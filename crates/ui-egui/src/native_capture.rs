@@ -6,6 +6,7 @@
 use std::io::Read;
 use std::path::Path;
 
+mod alerts;
 mod extraction_form;
 mod extraction_progress;
 mod filename_workflow;
@@ -28,6 +29,8 @@ pub use memory::ReadyMemoryAlert;
 pub use nested::ReadyNested;
 pub use passwords::ReadyPassword;
 pub use preparation::ReadyPreparation;
+#[cfg(test)]
+pub(crate) use rar::LONG_TAR_FIXTURE;
 pub use rar::ReadyOpenStatus;
 pub use recovery::ReadyRecovery;
 pub use storage::{MetadataLayout, ReadyAppleDoubleReport, ReadyMetadataView, ReadySplitZip};
@@ -231,6 +234,10 @@ pub enum Scene {
     /// has read, while it reads (#563). The capture holds the open after
     /// that report and lets it finish before scene 80.
     ArchiveSearchStatus,
+    /// Opening a large `.tar.gz`: the status line shows the bytes decoded
+    /// next to the share of the file that was read (#564). Held like scene
+    /// 105, after a report with bytes decoded.
+    DecodedOpenStatus,
     /// A large ZIP is being indexed and has published an intermediate count.
     ListPreparation,
     /// Hand a verified copy to the default editor before the driver writes it.
@@ -432,6 +439,7 @@ impl Scene {
         Self::AppleDoubleFile,
         Self::AppleDoubleOrphan,
         Self::ListPreparation,
+        Self::DecodedOpenStatus,
         Self::EditorHandoff,
         Self::EditorUpdate,
         Self::EditorSavedCopy,
@@ -545,6 +553,7 @@ impl Scene {
             Self::RarSavedCopy => "78-rar-saved-copy",
             Self::FilesSidebarArchives => "79-files-sidebar-archives",
             Self::ArchiveSearchStatus => "105-archive-search-status",
+            Self::DecodedOpenStatus => "118-decoded-open-status",
             Self::ListPreparation => "106-list-preparation",
             Self::EditorHandoff => "109-editor-handoff",
             Self::EditorUpdate => "110-editor-update",
@@ -1797,7 +1806,7 @@ impl ArchiveWorkspace {
     /// its temporary copies.
     pub fn finish_native_capture(&mut self) -> Result<bool, String> {
         arcforge_core::archive::memory::capture_memory::set(None);
-        self.release_search_hold();
+        self.release_status_hold(None);
         self.cancel_preparation_hold();
         self.release_nested_hold();
         if !self.capture_temporary_closed(None)? {
@@ -1872,9 +1881,7 @@ impl ArchiveWorkspace {
         {
             return Ok(None);
         }
-        if scene != Scene::ArchiveSearchStatus {
-            self.release_search_hold();
-        }
+        self.release_status_hold(Some(scene));
         if scene != Scene::ListPreparation {
             self.cancel_preparation_hold();
         }
@@ -1917,8 +1924,8 @@ impl ArchiveWorkspace {
             Scene::EditorSavedCopy if !self.save_editor_capture(context, saved_copy)? => {
                 return Ok(None);
             }
-            Scene::ArchiveSearchStatus => {
-                return self.prepare_search_status_capture(context, saved_copy);
+            Scene::ArchiveSearchStatus | Scene::DecodedOpenStatus => {
+                return self.prepare_open_status_capture(scene, context, saved_copy);
             }
             Scene::FilenameGroupPreview
             | Scene::FilenameCancelled
@@ -2648,7 +2655,7 @@ impl ArchiveWorkspace {
             if self.add_review.is_some() {
                 return Ok(None);
             }
-            if scene == Scene::AddCancelled && self.status != "Your staged changes are unchanged." {
+            if scene == Scene::AddCancelled && self.status != self.unchanged_status() {
                 return Err("native Cancel did not leave the archive edits unchanged".into());
             }
             None

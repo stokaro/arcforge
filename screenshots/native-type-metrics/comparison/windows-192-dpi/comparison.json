@@ -1,0 +1,366 @@
+{
+  "appearances": {
+    "dark": {
+      "arcforge": {
+        "glyph": {
+          "background_luma": 38.0,
+          "cap_height_px": 17.0,
+          "cap_rows": 17,
+          "edge_px": 0.0,
+          "glyph_box": [
+            102,
+            359,
+            14,
+            17
+          ],
+          "stem": 1.0,
+          "word_columns": [
+            102,
+            219
+          ],
+          "word_width_px": 117
+        },
+        "report": {
+          "appearance": "dark",
+          "architecture": "x86_64",
+          "capture_api": "egui::Context::request_screenshot",
+          "file_type_icons": {
+            "empty_folder": {
+              "bounds_px": [
+                56.0,
+                398.0,
+                88.0,
+                430.0
+              ],
+              "native": true
+            },
+            "files_only_folder": {
+              "bounds_px": [
+                56.0,
+                302.0,
+                88.0,
+                334.0
+              ],
+              "native": true
+            },
+            "folder": {
+              "bounds_px": [
+                56.0,
+                350.0,
+                88.0,
+                382.0
+              ],
+              "native": true
+            },
+            "image": {
+              "bounds_px": [
+                56.0,
+                446.0,
+                88.0,
+                478.0
+              ],
+              "native": true
+            },
+            "text": {
+              "bounds_px": [
+                56.0,
+                494.0,
+                88.0,
+                526.0
+              ],
+              "native": true
+            },
+            "unknown": {
+              "bounds_px": [
+                56.0,
+                590.0,
+                88.0,
+                622.0
+              ],
+              "native": true
+            }
+          },
+          "font": {
+            "embedded": false,
+            "name": "Segoe UI",
+            "points": 12.0,
+            "source_path": "C:\\Windows\\Fonts\\segoeui.ttf",
+            "weight": 400.0
+          },
+          "icon_points": 16.0,
+          "label": "Documents",
+          "label_rect": [
+            100.0,
+            350.0,
+            120.6875,
+            32.0
+          ],
+          "native_pixels_per_point": 2.0,
+          "os": "windows",
+          "pixel_dimensions": [
+            2560,
+            1600
+          ],
+          "png": "arcforge-dark.png",
+          "readme_modified": {
+            "clip_bounds_px": [
+              955.0,
+              486.0,
+              1259.0,
+              534.0
+            ],
+            "text": "1970-01-01 00:16:40",
+            "text_bounds_px": [
+              955.0,
+              494.0,
+              1172.3125,
+              526.0
+            ]
+          },
+          "row_points": 24.0,
+          "scale": 2.0,
+          "schema_version": 1,
+          "toolkit": "ArcForge (egui)"
+        }
+      },
+      "failure": null,
+      "matched": true,
+      "native": {
+        "glyph": {
+          "background_luma": 25.0,
+          "cap_height_px": 16.95,
+          "cap_rows": 17,
+          "edge_px": 1.0,
+          "glyph_box": [
+            8,
+            11,
+            14,
+            17
+          ],
+          "stem": 0.99,
+          "word_columns": [
+            8,
+            127
+          ],
+          "word_width_px": 119
+        },
+        "report": {
+          "appearance": "dark",
+          "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY) of the list client area",
+          "covered_by": null,
+          "dpi": 192,
+          "font": {
+            "name": "Segoe UI",
+            "points": 9.0,
+            "source": "SystemFonts.MessageBoxFont"
+          },
+          "font_smoothing": {
+            "contrast": 1200,
+            "enabled": true,
+            "type": 2
+          },
+          "label": "Documents",
+          "label_advances": {
+            "drawn_px": 122.0,
+            "em_px": 24.0,
+            "exact_px": 120.6796875
+          },
+          "label_rect": [
+            4,
+            0,
+            336,
+            36
+          ],
+          "process_id": 4212,
+          "scale": 2.0,
+          "status": "captured",
+          "theme": "DarkMode_Explorer",
+          "toolkit": "Win32 ListView (SysListView32), report view"
+        }
+      },
+      "side_by_side": "compare-dark.png"
+    },
+    "light": {
+      "arcforge": {
+        "glyph": {
+          "background_luma": 244.0,
+          "cap_height_px": 17.0,
+          "cap_rows": 17,
+          "edge_px": 1.0,
+          "glyph_box": [
+            102,
+            359,
+            14,
+            17
+          ],
+          "stem": 1.0,
+          "word_columns": [
+            102,
+            219
+          ],
+          "word_width_px": 117
+        },
+        "report": {
+          "appearance": "light",
+          "architecture": "x86_64",
+          "capture_api": "egui::Context::request_screenshot",
+          "file_type_icons": {
+            "empty_folder": {
+              "bounds_px": [
+                56.0,
+                398.0,
+                88.0,
+                430.0
+              ],
+              "native": true
+            },
+            "files_only_folder": {
+              "bounds_px": [
+                56.0,
+                302.0,
+                88.0,
+                334.0
+              ],
+              "native": true
+            },
+            "folder": {
+              "bounds_px": [
+                56.0,
+                350.0,
+                88.0,
+                382.0
+              ],
+              "native": true
+            },
+            "image": {
+              "bounds_px": [
+                56.0,
+                446.0,
+                88.0,
+                478.0
+              ],
+              "native": true
+            },
+            "text": {
+              "bounds_px": [
+                56.0,
+                494.0,
+                88.0,
+                526.0
+              ],
+              "native": true
+            },
+            "unknown": {
+              "bounds_px": [
+                56.0,
+                590.0,
+                88.0,
+                622.0
+              ],
+              "native": true
+            }
+          },
+          "font": {
+            "embedded": false,
+            "name": "Segoe UI",
+            "points": 12.0,
+            "source_path": "C:\\Windows\\Fonts\\segoeui.ttf",
+            "weight": 400.0
+          },
+          "icon_points": 16.0,
+          "label": "Documents",
+          "label_rect": [
+            100.0,
+            350.0,
+            120.6875,
+            32.0
+          ],
+          "native_pixels_per_point": 2.0,
+          "os": "windows",
+          "pixel_dimensions": [
+            2560,
+            1600
+          ],
+          "png": "arcforge-light.png",
+          "readme_modified": {
+            "clip_bounds_px": [
+              955.0,
+              486.0,
+              1259.0,
+              534.0
+            ],
+            "text": "1970-01-01 00:16:40",
+            "text_bounds_px": [
+              955.0,
+              494.0,
+              1172.3125,
+              526.0
+            ]
+          },
+          "row_points": 24.0,
+          "scale": 2.0,
+          "schema_version": 1,
+          "toolkit": "ArcForge (egui)"
+        }
+      },
+      "failure": null,
+      "matched": true,
+      "native": {
+        "glyph": {
+          "background_luma": 255.0,
+          "cap_height_px": 16.92,
+          "cap_rows": 17,
+          "edge_px": 1.0,
+          "glyph_box": [
+            8,
+            11,
+            14,
+            17
+          ],
+          "stem": 0.98,
+          "word_columns": [
+            8,
+            127
+          ],
+          "word_width_px": 119
+        },
+        "report": {
+          "appearance": "light",
+          "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY) of the list client area",
+          "covered_by": null,
+          "dpi": 192,
+          "font": {
+            "name": "Segoe UI",
+            "points": 9.0,
+            "source": "SystemFonts.MessageBoxFont"
+          },
+          "font_smoothing": {
+            "contrast": 1200,
+            "enabled": true,
+            "type": 2
+          },
+          "label": "Documents",
+          "label_advances": {
+            "drawn_px": 122.0,
+            "em_px": 24.0,
+            "exact_px": 120.6796875
+          },
+          "label_rect": [
+            4,
+            0,
+            336,
+            36
+          ],
+          "process_id": 6892,
+          "scale": 2.0,
+          "status": "captured",
+          "theme": "Explorer",
+          "toolkit": "Win32 ListView (SysListView32), report view"
+        }
+      },
+      "side_by_side": "compare-light.png"
+    }
+  },
+  "environment": null,
+  "requested_scale": null
+}

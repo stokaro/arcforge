@@ -152,6 +152,7 @@ pub(super) fn validate_state(value: &Value, scene: &str, entry_bytes: Option<u64
                     && (1..total).contains(&bytes)
                     && value["workspace_status"].as_str().is_some_and(|status| {
                         status.starts_with("Copying the archive to a private file… ")
+                            && status.ends_with(&format!(" ({}%)", bytes * 100 / total))
                     })
             }
             "116-nested-archive" => {
@@ -238,7 +239,7 @@ mod tests {
                 value["nested"]["can_go_forward"] = json!(false);
                 value["nested"]["copied"] = json!({"bytes": 65_536, "total_bytes": 6_300_000});
                 value["workspace_status"] =
-                    json!("Copying the archive to a private file… 64.0 KiB of 6.0 MiB");
+                    json!("Copying the archive to a private file… 64.0 KiB of 6.0 MiB (1%)");
             }
             "116-nested-archive" => {
                 value["snapshot_id"] = json!("child");

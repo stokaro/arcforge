@@ -200,6 +200,15 @@ struct Named {
 impl AppleDoubleIndex {
     pub(crate) fn build(entries: &[ArchiveEntry], later_entries_replace: bool) -> Self {
         let resolved = |entry: &&ArchiveEntry| entry.name.state == NameState::Resolved;
+        // Most archives have no such name, and the maps of every path below
+        // take a third of the time a list of a million entries needs.
+        if !entries
+            .iter()
+            .filter(resolved)
+            .any(|entry| apple_double_describes(&entry.name.display).is_some())
+        {
+            return Self::default();
+        }
         // Every path an entry has, with the entries that have it: only the
         // latest when a later entry replaces an earlier one.
         let mut items: HashMap<&str, Vec<EntryId>> = HashMap::new();

@@ -208,6 +208,18 @@ impl Producer {
                         .copied()
                         .filter(|&index| members.get(index).is_some_and(has_data))
                         .collect();
+                    // rars decodes the files before them in a solid set
+                    // anyway; asking for those too lets them be counted. A
+                    // link's target is a few bytes and goes uncounted.
+                    let mut walked = wanted.clone();
+                    if solid {
+                        let last = wanted.last().copied().unwrap_or(0);
+                        walked.extend((0..last).filter(|&index| {
+                            members
+                                .get(index)
+                                .is_some_and(|member| member_kind(member) == MemberKind::File)
+                        }));
+                    }
                     let current = std::cell::Cell::new(0usize);
                     let writer = |index: usize| ChannelWriter {
                         index,
@@ -217,11 +229,18 @@ impl Producer {
                     let result = volumes::walk_set(
                         &volume_set,
                         &members,
-                        &wanted,
+                        &walked,
                         options,
                         &mut |index| {
                             current.set(index);
-                            Ok(Box::new(writer(index)))
+                            if wanted.contains(&index) {
+                                return Ok(Box::new(writer(index)));
+                            }
+                            Ok(Box::new(Discarded {
+                                decoded: Arc::clone(&discarded),
+                                #[cfg(test)]
+                                stall: first_stall.take(),
+                            }))
                         },
                         &mut |index, target| {
                             current.set(index);

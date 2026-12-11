@@ -134,7 +134,7 @@ pub(super) struct ForgetAllDialog {
 }
 
 /// The confirmation before every remembered password is removed.
-fn forget_all_alert(
+pub(super) fn forget_all_alert(
     kind: StoreKind,
     appearance: arcforge_core::settings::Appearance,
 ) -> NativeAlert {

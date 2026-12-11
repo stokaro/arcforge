@@ -37,7 +37,9 @@ const EDGE_TOLERANCE_PX: f64 = 1.0;
 /// The whole rendered word may differ by one pixel after the two rasterizers
 /// choose their fractional origin. A larger difference catches tracking or
 /// coverage curves that expand every glyph while a single stem still passes.
-const WORD_WIDTH_TOLERANCE_PX: usize = 1;
+/// A list that rounds each letter's advance is compared without that rounding
+/// (`advance_rounding`).
+const WORD_WIDTH_TOLERANCE_PX: f64 = 1.0;
 /// ArcForge's stems may be at most this much weaker or heavier than the
 /// native ones, as a fraction of full ink. Heavier counts too: egui's dark
 /// text curve once drew Linux stems 0.2 heavier than GTK's.
@@ -302,7 +304,7 @@ fn capture_run(
                 .into());
             }
         }
-        let failure = compare(&app_glyph, &native_glyph);
+        let failure = compare(&app_glyph, &native_glyph, advance_rounding(&native)?);
         let side_by_side = format!("compare-{appearance}.png");
         compose(
             &directory.join(&side_by_side),
@@ -409,6 +411,33 @@ fn label_rect(report: &Value) -> Result<[f64; 4]> {
         }
         _ => Err("the capture report lacks the label's rectangle".into()),
     }
+}
+
+/// How much wider the native list lays the label out than the font's own
+/// advances make it. GDI rounds every letter's advance to a whole pixel and
+/// the Win32 helper reports both widths; ArcForge, AppKit and GTK keep the
+/// fractions, and their helpers report nothing.
+fn advance_rounding(report: &Value) -> Result<f64> {
+    if report["label_advances"].is_null() {
+        return Ok(0.0);
+    }
+    let width = |name: &str| {
+        report["label_advances"][name]
+            .as_f64()
+            .filter(|width| width.is_finite() && *width > 0.0)
+            .ok_or_else(|| format!("the native report lacks label_advances.{name}"))
+    };
+    let rounding = width("drawn_px")? - width("exact_px")?;
+    let letters = report["label"]
+        .as_str()
+        .map_or(0, |label| label.chars().count());
+    if rounding.abs() > 0.5 * letters as f64 {
+        return Err(format!(
+            "the native list's advances are {rounding:.2} px off, more than rounding {letters} letters explains"
+        )
+        .into());
+    }
+    Ok(rounding)
 }
 
 /// What the first glyph of a label looks like in one image.
@@ -567,7 +596,9 @@ pub(super) fn measure(raster: &Raster, rect: [f64; 4]) -> Result<Glyph> {
 }
 
 /// Why ArcForge's glyph does not match the native one, if it does not.
-pub(super) fn compare(app: &Glyph, native: &Glyph) -> Option<String> {
+/// `rounding` is the part of the native word's width that comes from whole
+/// pixel advances.
+pub(super) fn compare(app: &Glyph, native: &Glyph, rounding: f64) -> Option<String> {
     let cap_tolerance = (CAP_TOLERANCE_RATIO * native.cap_height).max(1.0);
     let mut reasons = Vec::new();
     if (app.cap_height - native.cap_height).abs() > cap_tolerance {
@@ -590,8 +621,15 @@ pub(super) fn compare(app: &Glyph, native: &Glyph) -> Option<String> {
     }
     let app_word = app.word[1] - app.word[0];
     let native_word = native.word[1] - native.word[0];
-    if app_word.abs_diff(native_word) > WORD_WIDTH_TOLERANCE_PX {
-        reasons.push(format!("word width {app_word} px against {native_word} px"));
+    if (app_word as f64 - (native_word as f64 - rounding)).abs() > WORD_WIDTH_TOLERANCE_PX {
+        let rounded = if rounding == 0.0 {
+            String::new()
+        } else {
+            format!(", {rounding:+.2} px of it from whole-pixel advances")
+        };
+        reasons.push(format!(
+            "word width {app_word} px against {native_word} px{rounded}"
+        ));
     }
     (!reasons.is_empty()).then(|| reasons.join(", "))
 }
@@ -799,16 +837,16 @@ mod tests {
         let crisp = measure(&specimen(10, false, false), RECT).unwrap();
         let soft = measure(&specimen(10, true, false), RECT).unwrap();
         assert!(soft.edge >= 1.0, "{soft:?}");
-        assert_eq!(compare(&soft, &crisp), None);
+        assert_eq!(compare(&soft, &crisp, 0.0), None);
         let wider = Glyph {
             edge: crisp.edge + EDGE_TOLERANCE_PX + 0.01,
             ..soft
         };
-        let failure = compare(&wider, &crisp).unwrap();
+        let failure = compare(&wider, &crisp, 0.0).unwrap();
         assert!(failure.contains("stem edge"), "{failure}");
-        assert_eq!(compare(&crisp, &crisp), None);
+        assert_eq!(compare(&crisp, &crisp, 0.0), None);
         // The crisp glyph is never held to a softer native one's edges.
-        assert_eq!(compare(&crisp, &wider), None);
+        assert_eq!(compare(&crisp, &wider, 0.0), None);
     }
 
     #[test]
@@ -820,11 +858,11 @@ mod tests {
         };
         let native = with_stem(0.7);
         for stem in [0.5, 0.9] {
-            let failure = compare(&with_stem(stem), &native).unwrap();
+            let failure = compare(&with_stem(stem), &native, 0.0).unwrap();
             assert!(failure.contains("stem strength"), "{failure}");
         }
-        assert_eq!(compare(&with_stem(0.6), &native), None);
-        assert_eq!(compare(&with_stem(0.8), &native), None);
+        assert_eq!(compare(&with_stem(0.6), &native, 0.0), None);
+        assert_eq!(compare(&with_stem(0.8), &native, 0.0), None);
     }
 
     #[test]
@@ -835,9 +873,38 @@ mod tests {
             ..native.clone()
         };
         let native_width = native.word[1] - native.word[0];
-        assert_eq!(compare(&with_width(native_width + 1), &native), None);
-        let failure = compare(&with_width(native_width + 2), &native).unwrap();
+        assert_eq!(compare(&with_width(native_width + 1), &native, 0.0), None);
+        let failure = compare(&with_width(native_width + 2), &native, 0.0).unwrap();
         assert!(failure.contains("word width"), "{failure}");
+    }
+
+    /// Segoe UI at 24 px: GDI's whole-pixel advances make the word wider
+    /// than its outlines, and only that part is taken off.
+    #[test]
+    fn whole_pixel_advances_of_the_native_list_are_not_a_difference() {
+        let report = |drawn: f64, exact: f64| json!({"label": "Documents", "label_advances": {"drawn_px": drawn, "exact_px": exact}});
+        let rounding = advance_rounding(&report(122.0, 120.7)).unwrap();
+        assert!((rounding - 1.3).abs() < 1e-9);
+        assert_eq!(
+            advance_rounding(&json!({"label": "Documents"})).unwrap(),
+            0.0
+        );
+        assert!(advance_rounding(&report(126.0, 120.7)).is_err());
+        assert!(advance_rounding(&json!({"label": "D", "label_advances": {}})).is_err());
+
+        let native = measure(&specimen(10, false, false), RECT).unwrap();
+        let native_width = native.word[1] - native.word[0];
+        let with_width = |width| Glyph {
+            word: [native.word[0], native.word[0] + width],
+            ..native.clone()
+        };
+        assert_eq!(
+            compare(&with_width(native_width - 2), &native, rounding),
+            None
+        );
+        let failure = compare(&with_width(native_width - 3), &native, rounding).unwrap();
+        assert!(failure.contains("+1.30 px"), "{failure}");
+        assert!(compare(&with_width(native_width + 1), &native, rounding).is_some());
     }
 
     #[test]
@@ -845,8 +912,8 @@ mod tests {
         let native = measure(&specimen(10, false, false), RECT).unwrap();
         let one_more = measure(&specimen(11, false, false), RECT).unwrap();
         let two_more = measure(&specimen(12, false, false), RECT).unwrap();
-        assert_eq!(compare(&one_more, &native), None);
-        let failure = compare(&two_more, &native).unwrap();
+        assert_eq!(compare(&one_more, &native, 0.0), None);
+        let failure = compare(&two_more, &native, 0.0).unwrap();
         assert!(
             failure.contains("cap height 12.00 px against 10.00 px"),
             "{failure}"

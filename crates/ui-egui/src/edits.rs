@@ -721,6 +721,17 @@ impl ArchiveWorkspace {
         self.has_staged_edits() || self.pending_comment_draft().is_some()
     }
 
+    /// What a canceled or failed review says about the document.
+    pub(super) fn unchanged_status(&self) -> &'static str {
+        if self.has_staged_edits() {
+            "Your staged changes are unchanged."
+        } else if self.pending_comment_draft().is_some() {
+            "Your unsaved comment is unchanged."
+        } else {
+            "The archive is unchanged."
+        }
+    }
+
     pub(super) fn delete_selection(&mut self, context: &egui::Context) {
         if self.toolbar_state().can_delete {
             self.edit(
@@ -969,23 +980,7 @@ impl ArchiveWorkspace {
     pub(super) fn hold_window_close(&mut self) -> bool {
         // A decision, or the save it chose, is pending. Repeated close events
         // and Quit wait for it instead of asking again or cancelling the save.
-        if self.transition.is_some()
-            || self.add_confirmation_open()
-            || self.save_review.is_some()
-            || self.write_limits_dialog.is_some()
-            || self.mac_metadata_dialog.is_some()
-            || self.reset_settings_dialog.is_some()
-            || self.extraction.metadata_review.is_some()
-            || self.modal_archive_alert_pending()
-            || self
-                .cleanup_review
-                .as_ref()
-                .is_some_and(super::portable_cleanup::CleanupReview::alert_open)
-            || self
-                .new_archive
-                .as_ref()
-                .is_some_and(super::new_archive::NewArchive::alert_open)
-        {
+        if self.transition.is_some() || self.native_alert_pending() {
             return true;
         }
         self.cancel_add_review();

@@ -2,6 +2,8 @@
 
 mod accessible_bounds;
 mod add_inputs;
+#[cfg(test)]
+mod alert_inventory;
 mod alert_process;
 mod appearance;
 mod apple_double_view;
@@ -858,6 +860,9 @@ pub struct ArchiveWorkspace {
     credentials: Option<arcforge_core::archive::credentials::RememberedPasswords>,
     /// Store calls whose answers are reported when they come.
     store_jobs: Vec<credentials::StoreJob>,
+    /// The replay of the alert inventory shows an alert.
+    #[cfg(feature = "native-capture")]
+    native_capture_alert: bool,
     /// File > Forget All Remembered Passwords is asking to confirm.
     forget_all_dialog: Option<credentials::ForgetAllDialog>,
     /// The archive opening with a password, to say where it came from.
@@ -946,9 +951,9 @@ pub struct ArchiveWorkspace {
     capture_favorites_viewport: Option<egui::Rect>,
     #[cfg(feature = "native-capture")]
     capture_favorites_rows: Vec<(PathBuf, egui::Rect)>,
-    /// Scene 105's open, held after a report of its search.
+    /// The open of scene 105 or 118, held after a report, with its scene.
     #[cfg(feature = "native-capture")]
-    capture_search_hold: Option<Arc<jobs::open_hold::Hold>>,
+    capture_status_hold: Option<(native_capture::Scene, Arc<jobs::open_hold::Hold>)>,
     #[cfg(feature = "native-capture")]
     capture_preparation_hold: Option<Arc<jobs::open_hold::Hold>>,
     /// Scene 115's open of an archive inside another, held during its copy.
@@ -1064,6 +1069,8 @@ pub struct ArchiveWorkspace {
     /// The open that waits for canceled ones to end, and the status it
     /// shows once it starts.
     waiting_open: Option<(Ticket, String)>,
+    /// The time left of the phase the running open is in, from its reports.
+    open_estimate: Option<(Ticket, arcforge_core::archive::OpenEstimate)>,
     blocks_selection: bool,
     source_changed: bool,
     status: String,
@@ -1274,6 +1281,8 @@ impl ArchiveWorkspace {
             password_prompt: None,
             credentials: None,
             store_jobs: Vec::new(),
+            #[cfg(feature = "native-capture")]
+            native_capture_alert: false,
             forget_all_dialog: None,
             password_open: None,
             password_source: None,
@@ -1325,7 +1334,7 @@ impl ArchiveWorkspace {
             #[cfg(feature = "native-capture")]
             capture_favorites_rows: Vec::new(),
             #[cfg(feature = "native-capture")]
-            capture_search_hold: None,
+            capture_status_hold: None,
             #[cfg(feature = "native-capture")]
             capture_preparation_hold: None,
             #[cfg(feature = "native-capture")]
@@ -1404,6 +1413,7 @@ impl ArchiveWorkspace {
             request: 0,
             current: None,
             waiting_open: None,
+            open_estimate: None,
             blocks_selection: false,
             source_changed: false,
             status: "Open an archive or drop one file into the workspace.".into(),
@@ -2211,11 +2221,14 @@ impl ArchiveWorkspace {
     }
 
     pub fn dispatch_command(&mut self, command: WorkspaceCommand, context: &egui::Context) {
-        if self.write_limits_dialog.is_some()
-            || self.mac_metadata_dialog.is_some()
-            || self.reset_settings_dialog.is_some()
-            || self.modal_archive_alert_pending()
-        {
+        // Closing the window withdraws a password prompt; an alert waits for
+        // its answer.
+        let under_dialog = if command == WorkspaceCommand::CloseWindow {
+            self.native_alert_pending()
+        } else {
+            self.modal_archive_alert_pending()
+        };
+        if under_dialog {
             return;
         }
         if matches!(
@@ -3022,7 +3035,7 @@ impl ArchiveWorkspace {
                     }
                     (NativePickerPurpose::ExportListing, None) => {
                         self.listing = listing::ListingExportState::default();
-                        self.status = "Listing export cancelled.".into();
+                        self.status = "Listing export canceled.".into();
                     }
                     (NativePickerPurpose::ExtractionParent { scope, keep_name }, Some(path)) => {
                         self.review_extraction_parent(scope, path, keep_name);
@@ -3964,8 +3977,8 @@ impl ArchiveWorkspace {
                         "Extracted {} · {} · Source archive unchanged",
                         counted(report.files_written, "file", "files"), format_bytes(report.bytes_written)
                     ),
-                    ExtractionStatus::Cancelled if report.destination_created => "Extraction cancelled; the new directory retains completed and partial output.".into(),
-                    ExtractionStatus::Cancelled => "Extraction cancelled; files written before it remain in the folder.".into(),
+                    ExtractionStatus::Cancelled if report.destination_created => "Extraction canceled; the new directory retains completed and partial output.".into(),
+                    ExtractionStatus::Cancelled => "Extraction canceled; files written before it remain in the folder.".into(),
                     ExtractionStatus::Failed if report.destination_created => "Extraction failed; inspect the retained output in the new directory.".into(),
                     ExtractionStatus::Failed => "Extraction failed; files written before the failure remain in the folder.".into(),
                 };
@@ -3980,7 +3993,15 @@ impl ArchiveWorkspace {
             Err(error) if preparing_filenames || applying_filenames => {
                 self.source_changed |= error == ArchiveError::SourceChanged;
                 self.filename_review.prepared = None;
-                self.status = "Filename operation did not complete. The document and staged changes are unchanged.".into();
+                // An archive that changed has the word in the error below.
+                self.status = if self.source_changed && !self.has_unsaved_changes() {
+                    "The filename operation did not complete.".into()
+                } else {
+                    format!(
+                        "The filename operation did not complete. {}",
+                        self.unchanged_status()
+                    )
+                };
                 self.error =
                     (error != ArchiveError::Cancelled).then(|| native_path::archive_error(&error));
             }
@@ -4041,7 +4062,7 @@ impl ArchiveWorkspace {
                     self.source_changed = true;
                 }
                 self.status = match error {
-                    ArchiveError::Cancelled => "Save cancelled. Your changes are still staged.",
+                    ArchiveError::Cancelled => "Save canceled. Your changes are still staged.",
                     ArchiveError::SaveNotPublished { .. } => {
                         "The archive was not replaced. Your changes are still staged."
                     }
@@ -4068,7 +4089,7 @@ impl ArchiveWorkspace {
             Err(error) if opening_file => {
                 self.source_changed |= error == ArchiveError::SourceChanged;
                 if error == ArchiveError::Cancelled {
-                    self.status = "File open cancelled.".into();
+                    self.status = "File open canceled.".into();
                     self.error = None;
                 } else {
                     self.status = "The file could not be opened.".into();
@@ -4557,7 +4578,7 @@ impl ArchiveWorkspace {
             self.policy = document.snapshot.policy.clone();
         }
         self.restore_filter();
-        self.status = "Operation cancelled; the archive was not changed.".into();
+        self.status = "Operation canceled; the archive was not changed.".into();
     }
 
     fn filter(&mut self, context: &egui::Context) {
@@ -5359,9 +5380,58 @@ impl ArchiveWorkspace {
         self.workspace_idle() && !self.blocks_selection
     }
 
-    /// Some compositors still route input to the workspace behind a native alert.
+    /// A native dialog is over the window. X11 and some compositors still
+    /// send the window input then, so it takes none and its commands look
+    /// unavailable.
     fn modal_archive_alert_pending(&self) -> bool {
+        self.native_alert_pending() || self.password_on_screen()
+    }
+
+    /// Take the clicks, the wheel and the keys out of `input` while a native
+    /// dialog is over the window. For the X11 desktops, where only the
+    /// toolkit of a window keeps input from it under a modal dialog.
+    pub fn hold_input_under_a_dialog(&self, input: &mut egui::RawInput) {
+        if self.modal_archive_alert_pending() {
+            input.events.retain(|event| {
+                !matches!(
+                    event,
+                    egui::Event::PointerButton { pressed: true, .. }
+                        | egui::Event::MouseWheel { .. }
+                        | egui::Event::Zoom(_)
+                        | egui::Event::Key { pressed: true, .. }
+                        | egui::Event::Text(_)
+                        | egui::Event::Cut
+                        | egui::Event::Copy
+                        | egui::Event::Paste(_)
+                )
+            });
+        }
+    }
+
+    /// An alert waits for its answer. Unlike the password prompt, which a
+    /// file opened from outside withdraws, it keeps the document and the
+    /// window as they are.
+    fn native_alert_pending(&self) -> bool {
+        #[cfg(feature = "native-capture")]
+        if self.native_capture_alert {
+            return true;
+        }
         self.alert_pending()
+            || self.write_limits_dialog.is_some()
+            || self.mac_metadata_dialog.is_some()
+            || self.reset_settings_dialog.is_some()
+            || self.forget_all_dialog.is_some()
+            || self.save_review.is_some()
+            || self.extraction.metadata_review.is_some()
+            || self.add_confirmation_open()
+            || self
+                .cleanup_review
+                .as_ref()
+                .is_some_and(portable_cleanup::CleanupReview::alert_open)
+            || self
+                .new_archive
+                .as_ref()
+                .is_some_and(new_archive::NewArchive::alert_open)
             || self.drop_choice.is_some()
             || self.memory_prompt_on_screen()
             || self.open_failure_on_screen()
@@ -5390,25 +5460,15 @@ impl ArchiveWorkspace {
             && !self.filename_review.open
             && self.add_review.is_none()
             && self.cleanup_review.is_none()
-            && self.extraction.metadata_review.is_none()
             // The job holding its decoder for the review still runs.
             && self.extraction.held.is_none()
             && self.new_archive.is_none()
-            && self.write_limits_dialog.is_none()
-            && self.mac_metadata_dialog.is_none()
-            && self.reset_settings_dialog.is_none()
             && !self.filename_review.preparing
             && !self.filename_review.check_placement
     }
 
     fn reject_during_file_job(&mut self) -> bool {
-        if self.write_limits_dialog.is_some()
-            || self.mac_metadata_dialog.is_some()
-            || self.reset_settings_dialog.is_some()
-            || self.extraction.metadata_review.is_some()
-            || self.save_review.is_some()
-            || self.modal_archive_alert_pending()
-        {
+        if self.native_alert_pending() {
             true
         } else if let Some(held) = &self.extraction.held {
             self.error = Some(if held.waiting() {
@@ -5595,7 +5655,7 @@ impl ArchiveWorkspace {
             self.release_held_extraction();
             self.extraction.state = ExtractionState::Editing;
             self.extraction.request = None;
-            self.status = "Extraction cancelled. Nothing was written.".into();
+            self.status = "Extraction canceled. Nothing was written.".into();
         }
     }
 
@@ -5842,6 +5902,28 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// Show how far the open `ticket` has come with `sample`, which came at
+    /// `now`, and about how long its phase still takes once that can be said.
+    fn show_open_progress(
+        &mut self,
+        ticket: Ticket,
+        sample: &arcforge_core::archive::OpenProgress,
+        now: std::time::Instant,
+    ) {
+        if self.status.starts_with("Cancellation requested") {
+            return;
+        }
+        let mut estimate = match self.open_estimate.take() {
+            Some((measured, estimate)) if measured == ticket => estimate,
+            _ => Default::default(),
+        };
+        self.status = open_progress_status(sample);
+        if let Some(left) = estimate.update(sample, now) {
+            self.status.push_str(&format!(" · {left}"));
+        }
+        self.open_estimate = Some((ticket, estimate));
+    }
+
     fn apply_progress(&mut self, reply: ProgressReply) {
         if self.current != Some(reply.ticket) {
             return;
@@ -5864,9 +5946,7 @@ impl ArchiveWorkspace {
                 return;
             }
             jobs::JobProgress::Open(sample) => {
-                if !self.status.starts_with("Cancellation requested") {
-                    self.status = open_progress_status(&sample);
-                }
+                self.show_open_progress(reply.ticket, &sample, std::time::Instant::now());
                 return;
             }
             jobs::JobProgress::Recovery(sample) => {
@@ -11107,7 +11187,7 @@ impl ArchiveWorkspace {
                     });
                 }
                 ExtractionState::Finished(Err(error)) => {
-                    ui.heading(if matches!(error, ArchiveError::Cancelled) { "Extraction cancelled" } else { "Could not extract" });
+                    ui.heading(if matches!(error, ArchiveError::Cancelled) { "Extraction canceled" } else { "Could not extract" });
                     ui.add_space(8.0);
                     ui.colored_label(ui.visuals().error_fg_color, native_path::archive_error(error));
                     let new_folder = self.extraction.placement == Placement::NewDirectory;
@@ -13869,15 +13949,25 @@ fn open_progress_status(sample: &arcforge_core::archive::OpenProgress) -> String
     }
 }
 
+/// The phase and its counters, with the share of the phase that is done
+/// where its total is known.
 fn open_phase_status(sample: &arcforge_core::archive::OpenProgress) -> String {
     use arcforge_core::archive::OpenPhase;
+    let percent = sample
+        .percent()
+        .map(|percent| format!(" ({percent}%)"))
+        .unwrap_or_default();
     let entries = match sample.total_entries {
-        Some(total) => format!("{} of {total} entries", sample.entries),
+        Some(total) => format!("{} of {total} entries{percent}", sample.entries),
         None => format!("{} entries", sample.entries),
     };
-    let bytes = || bytes_progress(sample.bytes, sample.total_bytes.unwrap_or(0));
+    let bytes = || {
+        let bytes = bytes_progress(sample.bytes, sample.total_bytes.unwrap_or(0));
+        format!("{bytes}{percent}")
+    };
     match sample.phase {
         OpenPhase::Detecting => format!("Looking for the archive… {}", bytes()),
+        OpenPhase::Joining => format!("Joining the volumes… {}", bytes()),
         // A RAR volume set reads each volume's headers in turn.
         OpenPhase::Reading if sample.volume != 0 => match sample.total_volumes {
             Some(total) => format!(
@@ -13895,7 +13985,7 @@ fn open_phase_status(sample: &arcforge_core::archive::OpenProgress) -> String {
         // RAR headers have no count until the end, only how far they are;
         // a scan finds entries as it goes.
         OpenPhase::Reading => match (sample.total_entries, sample.entries) {
-            (Some(_), _) => format!("Reading archive metadata… {entries}"),
+            (Some(_), _) => format!("Reading entries… {entries}"),
             (None, 0) => format!("Reading archive metadata… {}", bytes()),
             (None, _) => format!("Reading archive metadata… {entries} · {}", bytes()),
         },
@@ -13907,14 +13997,14 @@ fn open_phase_status(sample: &arcforge_core::archive::OpenProgress) -> String {
         OpenPhase::Verifying => format!("Verifying entry headers… {entries}"),
         OpenPhase::Listing => format!("Reading names… {entries}"),
         OpenPhase::Preparing if sample.total_entries == Some(sample.entries) => {
-            "Finalizing the list…".into()
+            match sample.total_steps.and(sample.percent()) {
+                Some(percent) => format!("Finalizing the list… {percent}%"),
+                None => "Finalizing the list…".into(),
+            }
         }
-        OpenPhase::Preparing => match sample.entries_percent() {
-            Some(percent) => format!("Preparing the list… {entries} ({percent}%)"),
-            None => format!("Preparing the list… {entries}"),
-        },
+        OpenPhase::Preparing => format!("Preparing the list… {entries}"),
         OpenPhase::Copying => format!("Copying the archive to a private file… {}", bytes()),
-        OpenPhase::Password => match sample.steps_percent() {
+        OpenPhase::Password => match sample.percent() {
             Some(percent) => format!("Checking the password… {percent}%"),
             None => "Checking the password…".into(),
         },

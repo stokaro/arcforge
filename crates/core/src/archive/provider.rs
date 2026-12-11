@@ -36,9 +36,11 @@ pub(super) use rewrite::{
     rewrite_revalidated_for_test as save_revalidated_with_hook,
 };
 
-use std::collections::BTreeMap;
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::fmt::Write as _;
 use std::fs::{self, File, Metadata};
+use std::hash::BuildHasher as _;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -1211,6 +1213,7 @@ impl ArchiveSession for SourceState {
         &self,
         policy: &FilenamePolicy,
         cancel: &CancellationToken,
+        progress: &OpenProgressSink,
     ) -> Result<Vec<ArchiveEntry>, ArchiveError> {
         validate_policy(policy, Some(self.records.len() as u64))?;
         // Reading the names another way is a listing the user waits for and
@@ -1220,7 +1223,7 @@ impl ArchiveSession for SourceState {
             policy,
             cancel,
             ArchiveLimits::user_started().operation_timeout,
-            &OpenProgressSink::default(),
+            progress,
         )?;
         Ok(entries)
     }
@@ -1522,6 +1525,7 @@ fn build_entries(
 ) -> Result<(Vec<ArchiveEntry>, u64, u64), ArchiveError> {
     let started = Instant::now();
     let mut entries = Vec::with_capacity(records.len());
+    let mut names = RepeatedNames::new(records.len());
     let mut compressed = 0_u64;
     let mut uncompressed = 0_u64;
     let total = Some(records.len() as u64);
@@ -1610,15 +1614,9 @@ fn build_entries(
                 junction: false,
             }),
         });
+        names.compare(&entries, &raw.name);
     }
-    // Every name is read; comparing them reports nothing, so show that now
-    // rather than up to 100 ms ago.
-    progress.report_now(OpenProgress::entries(
-        OpenPhase::Listing,
-        records.len() as u64,
-        total,
-    ));
-    add_collision_warnings(&mut entries, records, cancel, started, timeout)?;
+    names.warn(&mut entries, cancel)?;
     cancel.check()?;
     progress.finish(OpenProgress::entries(
         OpenPhase::Listing,
@@ -1726,55 +1724,76 @@ pub(super) fn civil_seconds(
     Some(timestamp.as_second())
 }
 
-fn add_collision_warnings(
-    entries: &mut [ArchiveEntry],
-    records: &[ProviderRecord],
-    cancel: &CancellationToken,
-    started: Instant,
-    timeout: std::time::Duration,
-) -> Result<(), ArchiveError> {
-    let mut raw_names = BTreeMap::new();
-    let mut display_names = BTreeMap::new();
-    let mut collisions = Vec::new();
-    for (index, entry) in entries.iter().enumerate() {
-        cancel.check()?;
-        if started.elapsed() >= timeout {
-            return Err(ArchiveError::LimitExceeded(
-                "filename collision time budget".into(),
-            ));
-        }
-        if let Some(&first) = raw_names.get(records[index].raw.name.as_slice()) {
-            collisions.push((first, index, false));
-        } else {
-            raw_names.insert(records[index].raw.name.as_slice(), index);
-        }
-        if let Some(&first) = display_names.get(entry.name.display.as_str()) {
-            collisions.push((first, index, true));
-        } else {
-            display_names.insert(entry.name.display.as_str(), index);
+/// The names that occur more than once, found as the entries are listed.
+/// Comparing a million names in a pass of its own left the progress of an
+/// open standing still for a third of a second.
+struct RepeatedNames<'a> {
+    /// The first entry with these original bytes.
+    raw: HashMap<&'a [u8], usize>,
+    /// The first entry with an interpreted name of this hash. A name is not
+    /// held here, because the list of entries that owns it still grows.
+    shown: HashMap<u64, usize>,
+    /// First entry, later entry, and whether the interpreted name repeats.
+    found: Vec<(usize, usize, bool)>,
+}
+
+impl<'a> RepeatedNames<'a> {
+    fn new(entries: usize) -> Self {
+        Self {
+            raw: HashMap::with_capacity(entries),
+            shown: HashMap::with_capacity(entries),
+            found: Vec::new(),
         }
     }
-    for (first, current, interpreted) in collisions {
-        cancel.check()?;
-        if started.elapsed() >= timeout {
-            return Err(ArchiveError::LimitExceeded(
-                "filename collision time budget".into(),
-            ));
-        }
-        let kind = if interpreted {
-            "Interpreted filename"
-        } else {
-            "Original filename bytes"
+
+    /// Compare the last of `entries`, whose original bytes are `raw`, with
+    /// those before it.
+    fn compare(&mut self, entries: &[ArchiveEntry], raw: &'a [u8]) {
+        let Some(last) = entries.len().checked_sub(1) else {
+            return;
         };
-        let general = format!("{kind} repeats; records remain distinct by entry ID.");
-        if !entries[first].warnings.contains(&general) {
-            entries[first].warnings.push(general);
+        match self.raw.entry(raw) {
+            Entry::Occupied(first) => self.found.push((*first.get(), last, false)),
+            Entry::Vacant(place) => {
+                place.insert(last);
+            }
         }
-        entries[current].warnings.push(format!(
-            "{kind} also occurs at entry {first}; records remain distinct."
-        ));
+        let name = entries[last].name.display.as_str();
+        let mut hash = self.shown.hasher().hash_one(name);
+        // Two different names of one hash take neighboring places.
+        while let Some(&first) = self.shown.get(&hash) {
+            if entries[first].name.display == name {
+                self.found.push((first, last, true));
+                return;
+            }
+            hash = hash.wrapping_add(1);
+        }
+        self.shown.insert(hash, last);
     }
-    Ok(())
+
+    /// Add the warnings to the entries of every repeated name.
+    fn warn(
+        self,
+        entries: &mut [ArchiveEntry],
+        cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        for (first, current, interpreted) in self.found {
+            cancel.check()?;
+            let kind = if interpreted {
+                "Interpreted filename"
+            } else {
+                "Original filename bytes"
+            };
+            let general = format!("{kind} repeats; records remain distinct by entry ID.");
+            if !entries[first].warnings.contains(&general) {
+                entries[first].warnings.push(general);
+            }
+            entries[current].warnings.push(format!(
+                "{kind} also occurs at entry {first}; records remain distinct."
+            ));
+        }
+        Ok(())
+    }
 }
 
 fn is_directory(record: &ProviderRecord) -> bool {

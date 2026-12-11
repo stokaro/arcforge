@@ -7,6 +7,8 @@ use std::process::ExitCode;
 use arcforge_core::application_info;
 use arcforge_ui_egui::ArchiveWorkspace;
 
+#[cfg(feature = "native-capture")]
+mod alert_replay;
 mod applications;
 #[cfg(feature = "native-capture")]
 mod capture;
@@ -32,6 +34,8 @@ enum Startup {
     Capture(capture::Options),
     #[cfg(feature = "native-capture")]
     TypeCapture(type_capture::Options),
+    #[cfg(feature = "native-capture")]
+    AlertReplay(alert_replay::Options),
 }
 
 fn parse_args(args: Vec<OsString>) -> Result<Startup, &'static str> {
@@ -57,6 +61,20 @@ fn parse_args(args: Vec<OsString>) -> Result<Startup, &'static str> {
         {
             Ok(Startup::TypeCapture(type_capture::Options {
                 directory: directory.into(),
+                archive: archive.into(),
+            }))
+        }
+        #[cfg(feature = "native-capture")]
+        [flag, inventory, answers, separator, archive]
+            if flag == "--show-alerts"
+                && separator == "--"
+                && !inventory.is_empty()
+                && !answers.is_empty()
+                && !archive.is_empty() =>
+        {
+            Ok(Startup::AlertReplay(alert_replay::Options {
+                inventory: inventory.into(),
+                answers: answers.into(),
                 archive: archive.into(),
             }))
         }
@@ -90,6 +108,8 @@ fn main() -> ExitCode {
         Startup::Capture(options) => return capture::run(options),
         #[cfg(feature = "native-capture")]
         Startup::TypeCapture(options) => return type_capture::run(options),
+        #[cfg(feature = "native-capture")]
+        Startup::AlertReplay(options) => return alert_replay::run(options),
         Startup::Version => {
             attach_command_line_console();
             let info = application_info();
@@ -197,6 +217,8 @@ struct DesktopApp {
     capture: Option<capture::Session>,
     #[cfg(feature = "native-capture")]
     type_capture: Option<type_capture::Session>,
+    #[cfg(feature = "native-capture")]
+    alert_replay: Option<alert_replay::Session>,
 }
 
 impl eframe::App for DesktopApp {
@@ -234,6 +256,8 @@ impl eframe::App for DesktopApp {
         }
         #[cfg(target_os = "macos")]
         ArchiveWorkspace::prepare_macos_pointer_input(context, input);
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        self.workspace.hold_input_under_a_dialog(input);
     }
 
     fn logic(&mut self, context: &eframe::egui::Context, _frame: &mut eframe::Frame) {
@@ -320,6 +344,10 @@ impl eframe::App for DesktopApp {
         #[cfg(feature = "native-capture")]
         if let Some(session) = &mut self.type_capture {
             session.after_frame(&mut self.workspace, ui.ctx());
+        }
+        #[cfg(feature = "native-capture")]
+        if let Some(session) = &mut self.alert_replay {
+            session.after_frame(&mut self.workspace, ui.ctx(), frame);
         }
         #[cfg(feature = "native-capture")]
         if let Some(capture) = &mut self.capture {
@@ -429,6 +457,32 @@ mod tests {
             vec!["--capture-type", "", "--", "demo.zip"],
             vec!["--capture-type", "type", "--", ""],
             vec!["--capture-type", "type", "demo.zip"],
+        ] {
+            assert!(parse_args(arguments(&args)).is_err(), "{args:?}");
+        }
+    }
+
+    #[cfg(feature = "native-capture")]
+    #[test]
+    fn alert_replay_requires_the_inventory_the_answers_and_one_archive() {
+        assert_eq!(
+            parse_args(arguments(&[
+                "--show-alerts",
+                "in.jsonl",
+                "out.jsonl",
+                "--",
+                "a.zip"
+            ])),
+            Ok(Startup::AlertReplay(alert_replay::Options {
+                inventory: "in.jsonl".into(),
+                answers: "out.jsonl".into(),
+                archive: "a.zip".into(),
+            }))
+        );
+        for args in [
+            vec!["--show-alerts", "in.jsonl", "--", "a.zip"],
+            vec!["--show-alerts", "", "out.jsonl", "--", "a.zip"],
+            vec!["--show-alerts", "in.jsonl", "out.jsonl", "a.zip"],
         ] {
             assert!(parse_args(arguments(&args)).is_err(), "{args:?}");
         }

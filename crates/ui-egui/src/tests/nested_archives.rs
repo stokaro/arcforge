@@ -694,7 +694,7 @@ fn a_nested_open_that_ends_without_a_reply_leaves_nothing_behind() {
     workspace.cancel();
     assert_eq!(
         workspace.status,
-        "Operation cancelled; the archive was not changed."
+        "Operation canceled; the archive was not changed."
     );
 }
 
@@ -1422,8 +1422,9 @@ fn the_nested_capture_scenes_hold_the_copy_open_the_child_and_return() {
     assert_eq!(
         progress.status,
         format!(
-            "Copying the archive to a private file… {}",
-            crate::bytes_progress(copied, total)
+            "Copying the archive to a private file… {} ({}%)",
+            crate::bytes_progress(copied, total),
+            copied * 100 / total
         )
     );
     assert_eq!(progress.folder.as_deref(), Some("Releases/"));

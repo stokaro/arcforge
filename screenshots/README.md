@@ -70,7 +70,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Archive workspace in Plasma Wayland](plasma-wayland/README.md) | View menu, pane motion, outside-window selection, compact Outline, and detached preview clipboard replay |
 | [Plasma Wayland at 200%](plasma-hidpi-workspace/README.md) | Breeze window chrome, normal and compact startup and PNG inspection, and the trailing table column revealed by the scrollbar |
 | [KDE pane motion](kde-pane-motion/README.md) | Both pane toggles with an archive open on KWin X11 and at empty startup on Plasma Wayland, with live animation preference changes |
-| [KDE document alerts](kde-alerts/README.md) | KWin X11 document alerts, Debian Plasma Wayland extraction and guarded Save, and installed-package archive reports and fallback |
+| [KDE document alerts](kde-alerts/README.md) | All 64 alerts on Plasma X11 and Wayland, KWin X11 document alerts, Debian Plasma Wayland extraction and guarded Save, and installed-package archive reports and fallback |
 | [Desktop pane motion](desktop-pane-motion/README.md) | Native toolbar clicks and rendered divider traces for desktop animation preferences |
 | [Pane motion, dividers and rectangle selection at 2×](parity-replay-2x/README.md) | Both pane toggles, held dividers that collapse and reopen, and rectangle selection released outside the window, with motion off and on, on macOS 26 at virtual 2×, Windows 11 ARM64 at 150% and Windows Server 2025 x64, GNOME Shell and Plasma Wayland at 2× |
 | [Scoped archive listings](scoped-listing/README.md) | Current View and Selection in TXT and CSV, cancellation and Unicode readback on Windows, GNOME Wayland, and Plasma Wayland with KDE FileChooser |
@@ -154,7 +154,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Native archive preview on macOS](native-archive-preview/macos/README.md) | Finder's Space-bar Quick Look panel for every declared format on Apple silicon macOS 15.8 and Intel macOS 15.7 CI runners, the shared corpus of 20 archives on macOS 26.7 and Intel macOS 15.7, with each preview's exact state, version, close and keyboard focus; client-area frames of the outline, columns and states on macOS 27.2 |
 | [macOS disk image install](macos-dmg/README.md) | The unsigned development image's Finder window in both appearances, Gatekeeper's verdict, the first launch and an archive opened from /Applications on Apple silicon macOS 15 and 26 and Intel macOS 15 CI runners, with Launch Services and Quick Look registrations through upgrade and uninstall |
 | [Quick Look extension lifecycle](quicklook-lifecycle/README.md) | System Settings' Quick Look sheet at the default election, off and on, on Apple silicon macOS 15 and 26 and Intel macOS 15, with pluginkit, Launch Services and Quick Look host records through install, Replace, repair, upgrade and uninstall beside a competing extension |
-| [Archive opening progress](archive-open-progress/README.md) | Byte progress and Stop while ArcForge searches for the archive header |
+| [Archive opening progress](archive-open-progress/README.md) | The phase, its counter and Stop while ArcForge searches, decodes and lists an archive |
 | [ZIP extraction](zip-extraction/README.md) | Earlier Linux workspace and extraction states; known visual differences from BetterZip 6 |
 
 ## Captures from CI

@@ -112,7 +112,7 @@ pub use mc_tree::McArchiveTree;
 pub use memory::{DecoderMemory, MemoryLimit};
 pub use metadata_policy::*;
 pub use names::*;
-pub use open_progress::{OpenPhase, OpenProgress, OpenProgressSink};
+pub use open_progress::{OpenEstimate, OpenPhase, OpenProgress, OpenProgressSink, TimeLeft};
 pub use password::{ArchivePassword, PasswordEvidence, PasswordInputError, PasswordStatus};
 pub use placement::{BlockReason, ConflictChoice, ExistingKind, SkipReason};
 pub use portable_cleanup::*;
@@ -1024,7 +1024,7 @@ impl fmt::Display for ArchiveError {
                 layout.description()
             ),
             Self::LimitExceeded(message) => write!(f, "archive limit exceeded: {message}"),
-            Self::Cancelled => f.write_str("archive operation cancelled"),
+            Self::Cancelled => f.write_str("archive operation canceled"),
             Self::SourceChanged => {
                 f.write_str("archive source changed; reopen it before continuing")
             }

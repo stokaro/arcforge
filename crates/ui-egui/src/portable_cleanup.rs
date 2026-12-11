@@ -118,7 +118,7 @@ impl CleanupReview {
                 }
             });
         }
-        NativeAlert {
+        let alert = NativeAlert {
             question: "Portable Cleanup".into(),
             detail,
             details,
@@ -138,7 +138,10 @@ impl CleanupReview {
                 Dismiss::Ok
             },
             appearance,
-        }
+        };
+        #[cfg(test)]
+        super::alert_inventory::record_offered(&alert, scroll);
+        alert
     }
 }
 
@@ -237,9 +240,9 @@ impl ArchiveWorkspace {
                     "Portable cleanup review is unavailable. {}",
                     escape_display(&reason)
                 ));
-                self.status = "The archive and staged changes are unchanged.".into();
+                self.status = self.unchanged_status().into();
             }
-            _ => self.status = "The archive and staged changes are unchanged.".into(),
+            _ => self.status = self.unchanged_status().into(),
         }
     }
 }
@@ -295,6 +298,8 @@ mod tests {
         workspace.dispatch_command(WorkspaceCommand::PortableCleanup, &context);
         finish_job(&mut workspace);
         let review = workspace.cleanup_review.as_ref().unwrap();
+        let dialog = review.native_alert(workspace.appearance, false);
+        assert!(dialog.detail.contains("._notes.txt"), "{dialog:?}");
         let alert = review.native_alert(workspace.appearance, true);
         let details = alert.details.unwrap();
         assert!(details.contains("Remove · ._notes.txt · AppleDouble metadata (resource fork)"));

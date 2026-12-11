@@ -1214,7 +1214,7 @@ fn rewrite_directory(
     let mut record = Vec::new();
     let mut at = start;
     let reading =
-        |at: u64| OpenProgress::bytes(OpenPhase::Reading, at - start, Some(directory.size));
+        |at: u64| OpenProgress::bytes(OpenPhase::Joining, at - start, Some(directory.size));
     for _ in 0..directory.count {
         // Each record's reads check Cancel through the budget.
         progress.report(reading(at));

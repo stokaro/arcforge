@@ -53,7 +53,7 @@ this change, 16c0170a, has the same code apart from one line of
   blocked wait: a waiter must look.
 - The desktop ran every archive job on **one** worker thread until #562
   (`crates/ui-egui/src/jobs.rs:1456-1504`). Stop on an open clears the
-  current ticket and shows "Operation cancelled" at once
+  current ticket and shows "Operation canceled" at once
   (`crates/ui-egui/src/lib.rs:3812-3908`); a reply or progress report with an
   old ticket is ignored (`lib.rs:5082`). The next request waits in the
   channel until the canceled job returns (`jobs.rs:1506-1533`). After the
@@ -90,16 +90,16 @@ detection without the password cannot say where it starts.
 
 | Provider | Header or directory reads | Decode or scan to list | Verification | List in core |
 | --- | --- | --- | --- | --- |
-| ZIP, ZIP64 | Reading: directory window copy in bytes of its size, every 1 MiB, Cancel per 64 KiB (`provider.rs:634-640`, `provider/io.rs:351-396`); then each central record, entries of the recorded count (`provider.rs:674-681`). Silent: preflight, a hash of the copy, the `zip` crate's `try_new` (`645-655`). **Since #563** the copy is hashed as it is made, so that pass is gone | None | Checking: one local header per entry (`716-729`). **Silent**: identity check and a re-hash of the whole directory from the file (`737-740`). **Since #563** the re-hash reports Verifying with the bytes hashed of the directory's size, then Verifying per entry (`743-750`) | Listing per entry (`1198-1204`); collision warnings report nothing (`1392-1441`). **Since #563** the last Listing report passes at once before them |
+| ZIP, ZIP64 | Reading: directory window copy in bytes of its size, every 1 MiB, Cancel per 64 KiB (`provider.rs:634-640`, `provider/io.rs:351-396`); then each central record, entries of the recorded count (`provider.rs:674-681`). Silent: preflight, a hash of the copy, the `zip` crate's `try_new` (`645-655`). **Since #563** the copy is hashed as it is made, so that pass is gone | None | Checking: one local header per entry (`716-729`). **Silent**: identity check and a re-hash of the whole directory from the file (`737-740`). **Since #563** the re-hash reports Verifying with the bytes hashed of the directory's size, then Verifying per entry (`743-750`) | Listing per entry (`1198-1204`); collision warnings report nothing (`1392-1441`). **Since #565** repeated names are found in the same pass, under the same count |
 | TAR, raw | Reading: file offset of file length (`tar/mod.rs:357-365`); members are passed with a seek. At 16c0170a the last report fell back to the header bytes read (`tar/mod.rs:398,482`). **Fixed here**. Moving the member index to its file at 64 MiB was a silent stretch; **since #563** the members held stay in memory and later ones go to the file | None | None | Listing (`tar/entries.rs:237,389`), then a silent pass that read every member back for the metadata revision. **Since #563** the revision is computed in the listing pass |
 | TAR, compressed | Reading: compressed bytes of file length. At 16c0170a a member was passed whole before a report, and reports needed 4 MiB of source (`tar/parse.rs:1592,1656`); the reader waited on `recv()` (`tar/input.rs:394`). **Fixed here** | The whole stream is decoded on a thread; the decoder's own progress callback is a no-op (`tar/input.rs:336`), the listing reports the compressed position instead. **Since #564** it reports the TAR position as decoded bytes too, with no total | The stream's own check at the end | Listing, as raw |
 | 7z | Reading: header bytes read, with **no total** although the header size is known (`sevenz.rs:294-299,370`). **Since #563** the total is the start header and the header it names, plus the packed bytes an encoded header names once it is read | An encoded header (up to 128 MiB) is decoded in `sevenz-rust2`; reads report and check Cancel, the in-memory parse after it has neither (`vendor/sevenz-rust2/src/reader.rs:676-723`). Solid blocks are not read | Stamp and handle recheck (`sevenz.rs:225`) | Cancel per entry, report every 1,024 (`sevenz.rs:205-223`); `layout()` has no Cancel check |
 | RAR, single or solid | rars reads headers and seeks over data, solid or not; Reading is the archive offset of the file length (`rar/mod.rs:1721-1757`) | Encrypted headers are parsed twice (`377-381`); the first parse has no password and derives nothing | With a password, RAR 5 key derivation ran with no progress and no Cancel (`rar/mod.rs:735,2317-2320`). **Fixed in #566**: it reports the Password phase with its iterations as steps and stops within 4096 iterations of Cancel, and every parse of one open shares one key cache, so a header-encrypted set derives its key once and a password checked at open is not derived again to read. Since the review of #566 the checks of the headers that listings, inventories and filename reviews make parse through that cache as well, under their own Cancel, and a refused password's key is not kept in it | Cancel and a report every 1,024 entries (`1431-1438`) |
 | RAR volume set | Volume 1 as above; **`volumes::open_set` takes no sink** and parses every later volume and the selected one again (`rar/mod.rs:585-595`, `rar/volumes.rs:200-209,546-837`). **Since #563** each parse reports Reading with the volume's number, the count of volumes named in order beside the first one, and the volume's bytes. Since the review of #563 the set keeps the open's parse of the selected volume rather than parse it again from its start, and counts the volumes named beside the first one, which lists their folder, only for an open that reports | – | Per-volume checks, silent | Cancel per volume (`volumes.rs:663`) |
-| Split ZIP | **`rewrite_directory` reads every central record and local header across parts with no report** (`source/split_zip.rs:1132-1313`), then the ZIP provider repeats its phases with progress. **Since #563** the pre-pass reports Reading with the directory's bytes | – | As ZIP | As ZIP |
+| Split ZIP | **`rewrite_directory` reads every central record and local header across parts with no report** (`source/split_zip.rs:1132-1313`), then the ZIP provider repeats its phases with progress. **Since #563** the pre-pass reports the directory's bytes, in a phase of its own (Joining) since #565 | – | As ZIP | As ZIP |
 | Numbered pieces (`.001`) and other joined bytes | Copying: bytes written of the known length, Cancel per 64 KiB (`source.rs:813,845-849,955`) | The provider opens the copy | A named part may be opened alone first, with detection again (`source/nested.rs:316-368`) | As the provider |
 | Single-file stream | **No open progress**: the provider keeps the default `open_with_progress` (`registry.rs:310-320`) | Only the facts are read, not the whole stream (`stream/provider.rs:150-180`) | – | One entry |
-| Nested (CLI `--inner`; the desktop does not open nested archives yet) | Copying: bytes of the declared size (`source/nested.rs:1045-1053`) | **The stream's progress is dropped** (`&mut \|_\| {}` at `nested.rs:1053`), so decoding the members before the entry in a solid block shows 0 bytes; the RAR producer is joined on drop (`rar/stream.rs:286`). **Since #564** the copy reports the stream's progress: the bytes written, and apart from them the bytes decoded to reach the entry in a solid 7z or RAR or a compressed TAR, counted as they are decoded. A RAR producer is canceled and never joined. The members before an entry of a solid RAR volume set are decoded inside rars and still not counted | Detection and a full open of the copy | As the provider |
+| Nested (CLI `--inner`; the desktop does not open nested archives yet) | Copying: bytes of the declared size (`source/nested.rs:1045-1053`) | **The stream's progress is dropped** (`&mut \|_\| {}` at `nested.rs:1053`), so decoding the members before the entry in a solid block shows 0 bytes; the RAR producer is joined on drop (`rar/stream.rs:286`). **Since #564** the copy reports the stream's progress: the bytes written, and apart from them the bytes decoded to reach the entry in a solid 7z or RAR or a compressed TAR, counted as they are decoded. A RAR producer is canceled and never joined. The members before an entry of a solid RAR volume set are counted the same way | Detection and a full open of the copy | As the provider |
 | Scan for Entries | Reading: entry offset of the file length and entries found, per entry (`recovery.rs:272-276`) | Inside one streamed entry the data-descriptor search reports nothing (`542-640`). **Since #563** every read reports the furthest offset reached | – | No report and no `finish` (`719-735`). **Since #563** Listing per entry, and a final report of Reading and of Listing |
 | Desktop, after the snapshot | Preparing reports entries indexed against the snapshot count. Folder totals, visible rows, and sort run under Finalizing, with cancellation checked during the work. A remembered filename policy may reinterpret the names before indexing | | | |
 
@@ -246,23 +246,22 @@ After #563 the archive's own stages showed a new status at least every
 112 ms on both platforms. In that Linux run, the longest wait was in list
 preparation, which still showed one status.
 
-The list-indexing follow-up for #565 reran `measure_desktop_open` twice on
-macOS 27.2.1 ARM64 with the release profile. The range records both runs
-with the same fixture while workspace verification was running.
+With #565 the list preparation counts its entries, the final steps are named,
+and repeated names are found while the entries are listed rather than in a
+pass after the last Listing report. `measure_desktop_open` now opens 1,000,000
+entries too. Two runs each, release profile, macOS 27.2.1 ARM64 with a load
+average under 1:
 
-| Measure | macOS ARM64, with counted indexing |
-| --- | --- |
-| Status lines during the open | 31–37 |
-| First progress status | 26–27 ms |
-| Longest time without a new status | 150–200 ms, before the document or before preparation |
-| Preparing the list, after the archive is read | 209–302 ms |
-| Whole open | 2,904–3,319 ms |
-| Stop while reading: Stop shown / next open done | 0 ms / 9–11 ms |
-| Stop while checking: Stop shown / next open done | 0 ms / 15–25 ms |
-| Stop while preparing the list: Stop shown / next open done | 0 ms / 93–116 ms |
+| Measure | 200,000 entries | 1,000,000 entries |
+| --- | --- | --- |
+| Status lines during the open | 23 | 45–47 |
+| First progress status | 15–18 ms | 3 ms |
+| Longest time without a new status | 102–105 ms, the pace of the reports | 175 ms, before the document |
+| Preparing the list, after the archive is read | 90–93 ms | 485–497 ms |
+| Whole open | 1,426–1,468 ms | 4,070–4,270 ms |
 
-Both runs kept the document absent when Stop ended preparation. The
-next one-entry archive opened after the worker returned.
+The separate pass over the names had left 373–376 ms without a new status at
+1,000,000 entries. Stop during any stage leaves no partial list.
 
 With #562 every open has its own thread, so the next open no longer waits
 for the canceled one. The same measurement, twice on each system with the
@@ -293,7 +292,8 @@ return.
   243 ms of it when timed in a scratch build. A slow source stretches each
   of these in proportion to the bytes it reads. After #563 every one of
   them reports ([Local opens after #563](#local-opens-after-563)): the
-  longest stretch is 112 ms. The ZIP64 open takes 28 to 34% less time and
+  longest stretch is 112 ms, and 175 ms at 1,000,000 entries since #565.
+  The ZIP64 open takes 28 to 34% less time and
   the TAR opens 35 to 65% less: the hash of the directory copy and the
   revision pass are gone, and the TAR index no longer copies its first
   64 MiB to its file. The macOS runs before #563 had a higher load, so
@@ -323,12 +323,13 @@ goes through its stages again, and their counters start over.
 | Opening | none (UI state) | Submit, open and stat the file and its parts | – | – |
 | Detecting | `Detecting` (#563) | Signatures, end records, a program's scan | bytes scanned | the bytes the scan will read, when it reads more than 1 MiB |
 | Copying | `Copying` | A private copy: joined pieces, an entry opened as an archive | bytes written; decoded bytes for a solid predecessor | the declared size |
+| Joining | `Joining` (#565) | The directory of a split ZIP and each entry's own header, across its volumes; the joined file is then read from the start | bytes of the directory | the directory size |
 | Reading | `Reading` | Headers or directory, and the decode a format needs to find them | source bytes read; entries found; decoded bytes where a decode is needed | file or directory size; the recorded entry count |
 | Password | `Password` (#566) | Deriving the key of the password the archive was opened with, which reads nothing; between or after reads | iterations as steps | the iterations the archive declares |
 | Checking | `Checking` | Each entry's own header against the directory | entries | the count |
 | Verifying | `Verifying` | Reading the same directory and headers again | bytes re-read, then entries (#563) | the directory size, then the count |
-| Listing | `Listing` | Names and the core listing | entries | the count |
-| Preparing | `Preparing` (desktop) | Index entries for the list, then finalize the view | entries indexed during the counted step | the snapshot count |
+| Listing | `Listing` | Names and the core listing; once more when the archive's filename encoding was remembered | entries | the count |
+| Preparing | `Preparing` (desktop) | Index entries for the list, then finalize the view | entries indexed during the counted step, then steps of the final part | the snapshot count, then 4 steps |
 | Ready | – | The reply of the current ticket replaces the document | – | – |
 
 ### Counters and units
@@ -364,6 +365,18 @@ goes through its stages again, and their counters start over.
   known in advance; never 100% before Ready. An estimate of the time left
   only for a byte counter with a known total after at least 2 s of steady
   throughput, and never for a decoded counter without a total.
+- The desktop and the CLI take both from the core since #565
+  (`OpenProgress::percent`, `OpenEstimate`), so they follow one rule:
+  - Entries of a known number measure a phase before its bytes do. The
+    bytes of a volume are of that volume, so a set has no percentage.
+  - A copy that first decodes what comes before its entry has both to do.
+    Its percentage is of the two together, and only where the archive
+    records the size of both or the entry itself is being written.
+  - "Steady" means that the last 2 s went between half and twice as fast as
+    the phase so far. The estimate is the bytes left at the speed of those
+    2 s. It changes at most once a second and is as coarse as it is
+    uncertain: "a few seconds left", "about 35 seconds left", "about 2
+    minutes left". It covers the current phase, not the ones after it.
 - When no report has arrived for a while, the last counters stay with the
   activity indicator; that is an honest stall, not a frozen window.
 
@@ -396,7 +409,7 @@ stateDiagram-v2
   chunks queued for the reader are freed when the reader drops.
 - A terminal state never changes again. A late Cancel after Completed or
   Failed does nothing; a completion after Cancel is Cancelled.
-- The desktop says "Operation cancelled" when the ticket is retired. That
+- The desktop says "Operation canceled" when the ticket is retired. That
   is true for what the user sees, since nothing of the job will be
   applied. It becomes untrue when the next request has to wait for the
   unwinding job; then the status must say so ("Stopping the previous
@@ -497,8 +510,9 @@ same measurement: the next open waited as long as the blocked read in the
 4. #564 (done): a decoded-bytes counter, decode progress forwarded in
    nested copies and previews (shared with #545), and no join of the RAR
    producer on drop.
-5. #565: counters for the desktop's list preparation, and the percentage
-   and estimate rules in the desktop and CLI.
+5. #565 (done): counters for the desktop's list preparation and for the
+   names read again with a remembered encoding, and the percentage and
+   estimate rules in the desktop and CLI.
 6. #566 (done): progress and Cancel for RAR 5 key derivation at open
    (rars, on the ArcForge branch), and one derivation per distinct key per
    open.

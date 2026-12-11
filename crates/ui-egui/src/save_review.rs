@@ -247,7 +247,7 @@ impl Review {
             }
             None
         };
-        NativeAlert {
+        let alert = NativeAlert {
             question,
             detail,
             details,
@@ -259,7 +259,10 @@ impl Review {
             dismiss: Dismiss::Cancel,
             appearance,
             close_requested: Some(self.close_requested.clone()),
-        }
+        };
+        #[cfg(test)]
+        super::alert_inventory::record_offered(&alert, scroll);
+        alert
     }
 }
 

@@ -568,7 +568,7 @@ fn canceling_open_with_releases_the_temporary_copy_and_preserves_selection() {
         workspace.temporary.copies().is_empty(),
         "dismissing the chooser without opening the file must release the temporary copy"
     );
-    assert_eq!(workspace.status, "File open cancelled.");
+    assert_eq!(workspace.status, "File open canceled.");
     assert!(workspace.error.is_none());
 }
 

@@ -477,10 +477,13 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         None
     }
 
+    /// The entries with their names read by `policy`, reporting to
+    /// `progress` as the listing does while the archive opens.
     fn reinterpret(
         &self,
         _policy: &FilenamePolicy,
         _cancel: &CancellationToken,
+        _progress: &OpenProgressSink,
     ) -> Result<Vec<ArchiveEntry>, ArchiveError> {
         Err(unavailable(ArchiveCapability::ReinterpretNames))
     }
@@ -1175,10 +1178,21 @@ pub fn reinterpret(
     policy: &FilenamePolicy,
     cancel: &CancellationToken,
 ) -> Result<ArchiveSnapshot, ArchiveError> {
+    reinterpret_with_progress(snapshot, policy, cancel, &OpenProgressSink::default())
+}
+
+/// As [`reinterpret`], reporting the names read as
+/// [`OpenPhase::Listing`](super::OpenPhase::Listing).
+pub fn reinterpret_with_progress(
+    snapshot: &ArchiveSnapshot,
+    policy: &FilenamePolicy,
+    cancel: &CancellationToken,
+    progress: &OpenProgressSink,
+) -> Result<ArchiveSnapshot, ArchiveError> {
     cancel.check()?;
     snapshot.require(ArchiveCapability::ReinterpretNames)?;
     snapshot.check_backing()?;
-    let entries = snapshot.session.reinterpret(policy, cancel)?;
+    let entries = snapshot.session.reinterpret(policy, cancel, progress)?;
     validate_entry_ids(&entries)?;
     if entries.len() != snapshot.entries.len() {
         return Err(ArchiveError::InvalidArchive(

@@ -3,7 +3,7 @@
 //! as a self-extracting RAR, and a volume set RAR made, opened from its
 //! last volume. Scenes 87 and 88 show a gzip-compressed TAR the same way.
 //! Scene 105 shows the search for the archive after a long program while
-//! it runs.
+//! it runs, and scene 118 a long `.tar.gz` while its entries are read.
 
 use std::path::Path;
 
@@ -21,17 +21,21 @@ const SFX_FIXTURE: &str = "Field Notes SFX.exe";
 /// The harness writes it like `SFX_FIXTURE`, with a 3 MiB program, so the
 /// search for the archive reads more than the 1 MiB that it reports from.
 pub(super) const SEARCH_FIXTURE: &str = "Field Notes Setup.exe";
+/// The harness writes it: a TAR in gzip whose CSV files decode to several
+/// times its size.
+pub(crate) const LONG_TAR_FIXTURE: &str = "Station Readings.tar.gz";
 
-/// Scene 105: the open of `SEARCH_FIXTURE`, held after a report of its
-/// search, and the status line that report wrote.
+/// Scenes 105 and 118: an open held after a report, and the status line
+/// that report wrote.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReadyOpenStatus {
     pub archive_name: String,
     pub status: String,
     /// The open is still running, with Stop shown.
     pub opening: bool,
-    pub scanned: u64,
-    pub scan_total: Option<u64>,
+    pub read: u64,
+    pub total: Option<u64>,
+    pub decoded: u64,
     pub error: Option<String>,
 }
 /// The harness writes it with the `tar` and `flate2` crates: a PAX TAR in
@@ -43,29 +47,42 @@ const TAR_ENTRY: &str = "Field Notes/Data/readings.csv";
 const VOLUME_SET_FIXTURE: &str = "Survey.part06.rar";
 
 impl ArchiveWorkspace {
-    /// Scene 105: open `SEARCH_FIXTURE` with its open held after a report
-    /// of the search with bytes scanned, and wait for that report's status.
-    pub(super) fn prepare_search_status_capture(
+    /// Scenes 105 and 118: open the scene's archive with its open held after
+    /// a report of the search, or with bytes decoded, and wait for that
+    /// report's status.
+    pub(super) fn prepare_open_status_capture(
         &mut self,
+        scene: Scene,
         context: &egui::Context,
         saved_copy: &Path,
     ) -> Result<Option<ReadyScene>, String> {
-        let Some(hold) = self.capture_search_hold.clone() else {
+        let decoded = scene == Scene::DecodedOpenStatus;
+        let name = if decoded {
+            LONG_TAR_FIXTURE
+        } else {
+            SEARCH_FIXTURE
+        };
+        let Some((_, hold)) = self.capture_status_hold.clone() else {
             if self.current.is_some() {
                 return Ok(None);
             }
             if self.has_unsaved_changes() {
-                return Err(format!("{SEARCH_FIXTURE} must replace a clean document"));
+                return Err(format!("{name} must replace a clean document"));
             }
-            let fixture = saved_copy.with_file_name(SEARCH_FIXTURE);
-            self.capture_search_hold = Some(crate::jobs::open_hold::arm(&fixture));
+            let fixture = saved_copy.with_file_name(name);
+            let hold = if decoded {
+                crate::jobs::open_hold::arm_decoded(&fixture)
+            } else {
+                crate::jobs::open_hold::arm(&fixture)
+            };
+            self.capture_status_hold = Some((scene, hold));
             self.open(fixture, context);
             return Ok(None);
         };
         let Some(sample) = hold.held() else {
             if self.current.is_none() {
                 return Err(format!(
-                    "{SEARCH_FIXTURE} was not searched for an archive: {}",
+                    "{name} did not report its progress: {}",
                     self.error.as_deref().unwrap_or(&self.status)
                 ));
             }
@@ -77,18 +94,22 @@ impl ArchiveWorkspace {
             return Ok(None);
         }
         Ok(Some(ReadyScene::OpenStatus(ReadyOpenStatus {
-            archive_name: SEARCH_FIXTURE.into(),
+            archive_name: name.into(),
             status: self.status.clone(),
             opening: self.current.is_some(),
-            scanned: sample.bytes,
-            scan_total: sample.total_bytes,
+            read: sample.bytes,
+            total: sample.total_bytes,
+            decoded: sample.decoded_bytes,
             error: self.error.clone(),
         })))
     }
 
-    /// Let scene 105's open finish.
-    pub(super) fn release_search_hold(&mut self) {
-        if let Some(hold) = self.capture_search_hold.take() {
+    /// Let the open of an earlier scene than `scene` finish.
+    pub(super) fn release_status_hold(&mut self, scene: Option<Scene>) {
+        if let Some((_, hold)) = self
+            .capture_status_hold
+            .take_if(|(held, _)| Some(*held) != scene)
+        {
             hold.release();
         }
     }

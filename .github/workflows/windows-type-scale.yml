@@ -1,0 +1,45 @@
+name: Windows list text at 200%
+
+# A hosted runner's own desktop stops at 125%. This logs on over Remote
+# Desktop to a session with a 200% desktop and compares the list text there.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      TARGET: x86_64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install FreeRDP
+        run: |
+          C:\msys64\usr\bin\bash.exe -lc 'pacman -Sy --noconfirm >/dev/null && pacman -S --noconfirm --needed mingw-w64-ucrt-x86_64-freerdp | tail -5 && pacman -Q mingw-w64-ucrt-x86_64-freerdp'
+          "RDP_CLIENT=$((Get-Item C:\msys64\ucrt64\bin\wfreerdp.exe).FullName)" >> $env:GITHUB_ENV
+      - run: rustup toolchain install 1.100.1 --profile minimal --target $env:TARGET
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ env.TARGET }}
+          cache-on-failure: true
+      - name: Build the native capture application
+        run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
+      - name: Prepare the pinned software OpenGL driver
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Compare the list text at 200%
+        run: |
+          ./scripts/run_scaled_windows_session.ps1 -Scale 200 -Client $env:RDP_CLIENT -Output "$env:RUNNER_TEMP/evidence/session" -Command "cargo xtask type-capture --target $env:TARGET --directory '$env:RUNNER_TEMP/evidence/type-capture'"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: windows-192-dpi
+          path: ${{ runner.temp }}/evidence
+          retention-days: 14

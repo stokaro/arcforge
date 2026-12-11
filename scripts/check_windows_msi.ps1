@@ -966,12 +966,21 @@ $Sample = Join-Path $Documents 'Заметки notes.txt'
 Set-Content -LiteralPath $Sample -Value 'Kept by every installer step.' -Encoding utf8
 $Archive = Join-Path $Documents 'Архив sample.zip'
 
+# ArcForge starts with a PATH of the Windows folder alone, so no developer
+# tool, runtime or archiver of the machine can help it.
+$WindowsPath = $env:SystemRoot
+function Start-WithWindowsPath([hashtable]$Start) {
+    $saved = $env:Path
+    try { $env:Path = $WindowsPath; Start-Process @Start } finally { $env:Path = $saved }
+}
 function Invoke-Cli([string]$Folder, [string[]]$Arguments) {
     $cli = Join-Path $Folder 'arcforge-cli.exe'
     $stdout = Join-Path $Output 'cli-stdout.txt'; $stderr = Join-Path $Output 'cli-stderr.txt'
     $quoted = ($Arguments | ForEach-Object { if ($_ -match '[\s"]') { '"' + $_ + '"' } else { $_ } }) -join ' '
-    $process = Start-Process -FilePath $cli -ArgumentList $quoted -Wait -PassThru -NoNewWindow `
-        -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+    $process = Start-WithWindowsPath @{
+        FilePath = $cli; ArgumentList = $quoted; Wait = $true; PassThru = $true; NoNewWindow = $true
+        RedirectStandardOutput = $stdout; RedirectStandardError = $stderr
+    }
     $result = [ordered]@{
         arguments = $Arguments
         exit_code = $process.ExitCode
@@ -1006,7 +1015,7 @@ function Test-ArchiveWorkflow([string]$Folder) {
     # 4 is an input/output failure (arcforge-cli --help).
     Assert ($missing.exit_code -eq 4) "A missing archive gave exit code $($missing.exit_code)"
     Remove-Item -LiteralPath $extracted -Recurse
-    [ordered]@{ version = $about.stdout.Trim(); exit_codes = [ordered]@{ success = 0; usage = $usage.exit_code; missing_archive = $missing.exit_code } }
+    [ordered]@{ version = $about.stdout.Trim(); path = $WindowsPath; exit_codes = [ordered]@{ success = 0; usage = $usage.exit_code; missing_archive = $missing.exit_code } }
 }
 
 # ------------------------------------------------------------ desktop
@@ -1134,7 +1143,7 @@ function Stop-ArcForge {
 function Start-Desktop([string]$File, [string]$Arguments) {
     $start = @{ FilePath = $File; PassThru = $true }
     if ($Arguments) { $start.ArgumentList = $Arguments }
-    Start-Process @start
+    Start-WithWindowsPath $start
 }
 function Find-Started([datetime]$Since, [string]$Folder) {
     $deadline = (Get-Date).AddSeconds(30)
@@ -1225,6 +1234,38 @@ Invoke-Check 'competing-default-handler' {
 
 $PreviewsBefore = Get-Previews
 Save-Json $PreviewsBefore 'previews-before.json'
+
+# The unpacked ZIP is the portable mode: it works from any folder and
+# registers nothing. Only ArcForge's settings go to the user's profile.
+Invoke-Check 'portable-copy-registers-nothing' {
+    $folder = Join-Path $Documents 'Portable ArcForge Копия'
+    Copy-Item -LiteralPath $Bundle -Destination $folder -Recurse
+    $result = [ordered]@{ folder = $folder; cli = Test-ArchiveWorkflow $folder }
+    if (-not $NoDesktop) {
+        Add-OpenGl $folder
+        $process = Start-Desktop (Join-Path $folder 'arcforge.exe') "-- `"$Archive`""
+        $name = Split-Path -Leaf $Archive
+        $window = Wait-Window $process.Id { $_[3] -like "*$name*" } 60
+        Assert ($null -ne $window) "No window of the portable copy shows $name."
+        Save-Capture $window[0] '08-portable-copy' 'The unpacked ZIP opened an archive without an installation' -Fit
+        [ArcForgeWindows]::Close($window[0])
+        Assert-Closed $process 'The portable copy did not close.'
+        $result.title = $window[3]
+    }
+    Assert-Removed $UserPrograms $UserShortcut
+    Assert (-not (Test-Path -LiteralPath $MachineShortcut)) 'The portable copy made a shortcut for all users.'
+    foreach ($scope in 'User', 'Machine') {
+        Assert (@(Get-PathEntries $scope | Where-Object { $_.StartsWith($folder, [StringComparison]::OrdinalIgnoreCase) }).Count -eq 0) "The $scope PATH lists the portable copy."
+    }
+    Assert-DefaultsKept $Before (Get-Associations) 'The portable copy' -Exact | Out-Null
+    Compare-Previews $PreviewsBefore 'The portable copy'
+    $result.settings = Test-Path -LiteralPath $Settings
+    # The first launch after the installation starts without settings.
+    Remove-Item -LiteralPath $Settings -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $folder, $Archive -Recurse
+    $result
+}
+
 Invoke-Check 'failed-install-rollback' {
     $run = Invoke-Msiexec "/i `"$FailingMsi`"" 'failing-install'
     Assert ($run.exit_code -eq 1603) "The failing package returned $($run.exit_code), not 1603."

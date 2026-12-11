@@ -47,6 +47,106 @@ fn prompt_answers(
     asked
 }
 
+/// The labels of the drawn buttons that take a click.
+fn enabled_buttons(context: &egui::Context, workspace: &mut ArchiveWorkspace) -> Vec<String> {
+    let size = egui::vec2(1280.0, 800.0);
+    native_workspace_frame(context, workspace, size, 1, vec![])
+        .platform_output
+        .accesskit_update
+        .expect("enabled accessibility tree")
+        .nodes
+        .iter()
+        .filter(|(_, node)| node.role() == egui::accesskit::Role::Button && !node.is_disabled())
+        .filter_map(|(_, node)| node.label().map(str::to_owned))
+        .collect()
+}
+
+/// X11 sends the window input under a modal dialog, so the window itself
+/// holds still, and all of its toolbar shows that (#751).
+#[test]
+fn the_window_holds_still_under_the_password_prompt() {
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut workspace = ArchiveWorkspace::default();
+    let before = enabled_buttons(&context, &mut workspace);
+    workspace.set_native_password_prompt(Box::new(|_, _| Box::pin(std::future::pending())));
+    let fixture = rar_copy("rar50/header_encrypted.rar", "locked.rar");
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert!(workspace.password_on_screen());
+    let under = enabled_buttons(&context, &mut workspace);
+    // "Open" on Windows and Linux, "Open Archive…" on macOS.
+    for label in ["Open", "New"] {
+        let shows = |labels: &[String]| labels.iter().any(|found| found.starts_with(label));
+        assert!(shows(&before), "{before:?}");
+        assert!(!shows(&under), "{under:?}");
+    }
+    workspace.dispatch_command(WorkspaceCommand::NewArchive, &context);
+    workspace.dispatch_command(WorkspaceCommand::OpenArchive, &context);
+    assert!(workspace.new_archive.is_none());
+    assert!(!workspace.native_picker_pending());
+
+    // The panes keep their look, so the desktop application drops the input.
+    let button = |pressed| egui::Event::PointerButton {
+        pos: egui::pos2(1000.0, 150.0),
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let input = || egui::RawInput {
+        events: vec![
+            egui::Event::PointerMoved(egui::pos2(1000.0, 150.0)),
+            button(true),
+            button(false),
+            egui::Event::Text("x".into()),
+        ],
+        ..Default::default()
+    };
+    let mut held = input();
+    workspace.hold_input_under_a_dialog(&mut held);
+    assert_eq!(held.events, [input().events[0].clone(), button(false)]);
+    let mut open = input();
+    ArchiveWorkspace::default().hold_input_under_a_dialog(&mut open);
+    assert_eq!(open.events, input().events);
+}
+
+/// Whether the command asked the platform to close the window.
+fn closes_the_window(workspace: &mut ArchiveWorkspace) -> bool {
+    let context = egui::Context::default();
+    let mut output = context.run_ui(egui::RawInput::default(), |_| {
+        workspace.dispatch_command(WorkspaceCommand::CloseWindow, &context);
+    });
+    output.textures_delta.clear();
+    output
+        .viewport_output
+        .values()
+        .flat_map(|viewport| &viewport.commands)
+        .any(|command| *command == egui::ViewportCommand::Close)
+}
+
+/// Quit and Close Window withdraw a password prompt with the window; an
+/// alert waits for its answer.
+#[test]
+fn the_window_closes_under_the_password_prompt_but_not_under_an_alert() {
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_native_password_prompt(Box::new(|_, _| Box::pin(std::future::pending())));
+    let fixture = rar_copy("rar50/header_encrypted.rar", "locked.rar");
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert!(workspace.password_on_screen());
+    assert!(closes_the_window(&mut workspace));
+
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_command_catalog_presenter(|_| Box::pin(std::future::pending()));
+    workspace.dispatch_command(WorkspaceCommand::ShowCommandAvailability, &context);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert!(workspace.modal_archive_alert_pending());
+    assert!(!closes_the_window(&mut workspace));
+}
+
 /// Run the worker and the prompt until neither has anything left to do.
 fn settle(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
     for _ in 0..16 {
@@ -511,6 +611,23 @@ mod remembered {
             Box::pin(std::future::ready(answer))
         }));
         asked
+    }
+
+    #[test]
+    fn the_window_holds_still_while_it_asks_to_forget_every_password() {
+        let fixture = Fixture::new(b"notes.txt");
+        let context = egui::Context::default();
+        let mut workspace = opened_workspace(&fixture, &context);
+        with_store(&mut workspace);
+        workspace.set_native_alerts(Box::new(|_, _| Box::pin(std::future::pending())));
+        assert!(workspace.workspace_idle());
+        workspace.dispatch_command(WorkspaceCommand::ForgetAllRememberedPasswords, &context);
+        workspace.service_native_picker(&NoNativeParent, &context);
+        assert!(workspace.forget_all_dialog.is_some());
+        assert!(!workspace.workspace_idle());
+        assert!(workspace.hold_window_close());
+        workspace.dispatch_command(WorkspaceCommand::CloseArchive, &context);
+        assert!(workspace.document.is_some());
     }
 
     /// Run the worker, the store and the prompt until nothing is left.

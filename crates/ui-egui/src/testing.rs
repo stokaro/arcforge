@@ -535,7 +535,7 @@ impl ArchiveWorkspace {
         );
         match error {
             ArchiveError::Cancelled => {
-                self.status = format!("The test of “{name}” was cancelled.");
+                self.status = format!("The test of “{name}” was canceled.");
             }
             ArchiveError::SourceChanged => {
                 self.source_changed = true;

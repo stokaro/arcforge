@@ -56,7 +56,7 @@ impl fmt::Display for FilenameProfileError {
             Self::Busy => f.write_str("another process is updating filename preferences; retry after it finishes"),
             Self::Changed => f.write_str("filename preferences changed during the update; retry with the current file"),
             Self::Exists => f.write_str("filename profile destination already exists"),
-            Self::Cancelled => f.write_str("filename profile operation cancelled"),
+            Self::Cancelled => f.write_str("filename profile operation canceled"),
         }
     }
 }

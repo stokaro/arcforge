@@ -16,7 +16,7 @@ use arcforge_core::archive::{
     FilenameDecisionScope, FilenameEncoding, NameState, OpenProgressSink, Utf8ConversionPlan,
     apply_filename_decision, forget_filename_policy, load_remembered_filename_policy,
     plan_utf8_conversion_with, preview_filename_decision_with_progress,
-    preview_filename_policy_with_progress, reinterpret, remember_filename_policy,
+    preview_filename_policy_with_progress, reinterpret_with_progress, remember_filename_policy,
 };
 
 use super::appearance::ContrastScroll as _;
@@ -255,11 +255,13 @@ pub(super) fn load_preferences(
         let loaded = load_remembered_filename_policy(path, &snapshot, now_seconds()?, cancel);
         preferences.diagnostic = loaded.diagnostic;
         if let Some(policy) = loaded.policy {
-            snapshot = reinterpret(&snapshot, &policy, cancel)?;
+            // The names are read again, so their count starts again.
+            snapshot = reinterpret_with_progress(&snapshot, &policy, cancel, progress)?;
             preferences.active = true;
             preferences.recorded = true;
         }
     }
+    progress.report_now(preparation_sample(0, snapshot.entries.len()));
     let mut document = PreparedDocument::with_edits_progress(
         Arc::new(snapshot),
         EditHistory::default(),
@@ -578,8 +580,7 @@ impl ArchiveWorkspace {
         self.cancel_worker();
         self.filename_review = FilenameReview::default();
         self.error = None;
-        self.status =
-            "Filename review cancelled; the document and staged changes are unchanged.".into();
+        self.status = format!("Filename review canceled. {}", self.unchanged_status());
     }
 
     pub(super) fn queue_filename_placement(&mut self, action: PlacementAction) {

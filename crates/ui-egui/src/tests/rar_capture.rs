@@ -1,8 +1,10 @@
 //! Scenes 70 to 81, 87 and 88 reach their ready state with the real RAR
-//! fixtures and a compressed TAR, and scene 94 its Separate Outputs review,
+//! fixtures and a compressed TAR, scenes 105 and
+//! 118 hold a running open, and scene 94 shows its Separate Outputs review,
 //! so a native capture run only has to add the pixels.
 
 use std::future::Future;
+use std::io::Write as _;
 use std::pin::Pin;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
@@ -10,10 +12,11 @@ use std::task::Poll;
 
 use arcforge_core::archive::rar::{RAR_CREATE_POLICY, SOLID_RAR4_WARNING};
 
+use super::large_open::ustar;
 use super::open_failure::{Apps, Shown};
 use super::*;
 use crate::filesystem::FilesystemBrowser;
-use crate::native_capture::{ReadyFilesSidebar, ReadyScene, Scene};
+use crate::native_capture::{LONG_TAR_FIXTURE, ReadyFilesSidebar, ReadyScene, Scene};
 use crate::new_archive::platform_case;
 use crate::{PasswordAnswer, PasswordRequest};
 
@@ -119,6 +122,22 @@ fn write_capture_folder_files(directory: &Path) {
     for name in ["Damaged.zip", "workspace-demo.zip"] {
         fs::write(directory.join(name), stored_zip(b"unused.txt", b"unused\n")).unwrap();
     }
+}
+
+/// A TAR in gzip that decodes to 16 MiB of text that compresses about 3:1.
+fn long_tar_gz() -> Vec<u8> {
+    let mut state = 1_u32;
+    let text: Vec<u8> = (0..1 << 20)
+        .flat_map(|_| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            format!("station,{:07}\n", state >> 9).into_bytes()
+        })
+        .collect();
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    encoder
+        .write_all(&ustar(&[("Readings.csv", &text)]))
+        .unwrap();
+    encoder.finish().unwrap()
 }
 
 /// Drive scene 79 at `size` until it is ready.
@@ -738,7 +757,7 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     assert!(canceled.alert.is_none());
     assert_eq!(
         canceled.status,
-        "Save cancelled. Your changes are still staged."
+        "Save canceled. Your changes are still staged."
     );
     assert_eq!(canceled.snapshot_id, staged.snapshot_id);
     assert_eq!(canceled.rows, staged_rows);
@@ -855,18 +874,44 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     };
     assert_eq!(search.archive_name, "Field Notes Setup.exe");
     assert!(search.opening && search.error.is_none());
-    let total = search.scan_total.unwrap();
+    let total = search.total.unwrap();
     assert_eq!(total, setup_bytes.len() as u64);
-    assert!((1..total).contains(&search.scanned), "{search:?}");
+    assert!((1..total).contains(&search.read), "{search:?}");
     assert_eq!(
         search.status,
         format!(
-            "Looking for the archive… {}",
-            crate::bytes_progress(search.scanned, total)
+            "Looking for the archive… {} ({}%)",
+            crate::bytes_progress(search.read, total),
+            search.read * 100 / total
         )
     );
     assert!(workspace.document.is_none());
     assert_eq!(fs::read(&setup).unwrap(), setup_bytes);
+
+    // Scene 118: the open of a long `.tar.gz`, held after a report with
+    // bytes decoded, which have no share on the status line.
+    let long_tar = setup.with_file_name(LONG_TAR_FIXTURE);
+    let long_tar_bytes = long_tar_gz();
+    fs::write(&long_tar, &long_tar_bytes).unwrap();
+    let ReadyScene::OpenStatus(reading) = ready(&mut workspace, Scene::DecodedOpenStatus) else {
+        panic!("scene 118 must report the running open");
+    };
+    assert_eq!(reading.archive_name, LONG_TAR_FIXTURE);
+    assert!(reading.opening && reading.error.is_none());
+    let total = reading.total.unwrap();
+    assert_eq!(total, long_tar_bytes.len() as u64);
+    assert!((1..total).contains(&reading.read), "{reading:?}");
+    assert_eq!(
+        reading.status,
+        format!(
+            "Reading archive metadata… {} ({}%) · {} decoded",
+            crate::bytes_progress(reading.read, total),
+            reading.read * 100 / total,
+            crate::bytes_progress(reading.decoded, 0)
+        )
+    );
+    assert!(workspace.document.is_none());
+    assert_eq!(fs::read(&long_tar).unwrap(), long_tar_bytes);
 
     let ReadyScene::Rar(sfx_info) = ready(&mut workspace, Scene::SfxArchiveInfo) else {
         panic!("scene 80 must report the RAR record");

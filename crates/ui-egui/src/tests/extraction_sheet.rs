@@ -1274,7 +1274,7 @@ fn escape_closes_the_list_as_cancel() {
     ));
     assert!(workspace.extraction.request.is_none());
     assert!(
-        workspace.status.contains("Extraction cancelled"),
+        workspace.status.contains("Extraction canceled"),
         "{}",
         workspace.status
     );

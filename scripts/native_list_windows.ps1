@@ -54,6 +54,57 @@ public static extern IntPtr WindowFromPoint(long point);
 public static extern int GetClassName(IntPtr window, StringBuilder name, int capacity);
 [DllImport("user32.dll")]
 public static extern bool PrintWindow(IntPtr window, IntPtr deviceContext, uint flags);
+
+[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+struct LogFont {
+    public int Height, Width, Escapement, Orientation, Weight;
+    public byte Italic, Underline, StrikeOut, Script, OutPrecision, ClipPrecision, Quality, PitchAndFamily;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string FaceName;
+}
+[StructLayout(LayoutKind.Sequential)]
+struct Extent { public int Width, Height; }
+[DllImport("user32.dll")]
+static extern IntPtr GetDC(IntPtr window);
+[DllImport("user32.dll")]
+static extern int ReleaseDC(IntPtr window, IntPtr deviceContext);
+[DllImport("gdi32.dll", CharSet = CharSet.Unicode)]
+static extern int GetObjectW(IntPtr font, int size, out LogFont value);
+[DllImport("gdi32.dll", CharSet = CharSet.Unicode)]
+static extern IntPtr CreateFontIndirectW(ref LogFont font);
+[DllImport("gdi32.dll")]
+static extern IntPtr SelectObject(IntPtr deviceContext, IntPtr value);
+[DllImport("gdi32.dll")]
+static extern bool DeleteObject(IntPtr value);
+[DllImport("gdi32.dll", CharSet = CharSet.Unicode)]
+static extern bool GetTextExtentPoint32W(IntPtr deviceContext, string text, int length, out Extent size);
+
+static int TextWidth(IntPtr deviceContext, IntPtr font, string text) {
+    IntPtr previous = SelectObject(deviceContext, font);
+    try {
+        if (!GetTextExtentPoint32W(deviceContext, text, text.Length, out Extent size))
+            throw new InvalidOperationException("GetTextExtentPoint32W failed");
+        return size.Width;
+    } finally { SelectObject(deviceContext, previous); }
+}
+// The width of the text in the window's font: as GDI lays it out, each
+// advance rounded to a whole pixel, and at the font's own advances, which a
+// font of one pixel per design unit gives exactly (2048 to the em in Segoe
+// UI).
+public static double[] TextWidths(IntPtr window, string text) {
+    IntPtr font = SendMessage(window, 0x31, IntPtr.Zero, IntPtr.Zero); // WM_GETFONT
+    if (GetObjectW(font, Marshal.SizeOf<LogFont>(), out LogFont description) == 0 || description.Height >= 0)
+        throw new InvalidOperationException("The list has no font with an em height.");
+    int em = -description.Height;
+    description.Height = -2048;
+    IntPtr design = CreateFontIndirectW(ref description);
+    IntPtr deviceContext = GetDC(window);
+    try {
+        return new[] { TextWidth(deviceContext, font, text), TextWidth(deviceContext, design, text) * em / 2048.0, em };
+    } finally {
+        ReleaseDC(window, deviceContext);
+        DeleteObject(design);
+    }
+}
 '@
 
     $Dark = $Appearance -eq 'dark'
@@ -138,6 +189,7 @@ public static extern bool PrintWindow(IntPtr window, IntPtr deviceContext, uint 
     $Bitmap.Dispose()
     $Dpi = [ArcForge.TypeCapture.Native]::GetDpiForWindow($List.Handle)
     $Font = $List.Font
+    $Widths = [ArcForge.TypeCapture.Native]::TextWidths($List.Handle, 'Documents')
     $Evidence = [ordered]@{
         status = 'captured'
         toolkit = 'Win32 ListView (SysListView32), report view'
@@ -145,6 +197,7 @@ public static extern bool PrintWindow(IntPtr window, IntPtr deviceContext, uint 
         theme = $Theme
         label = 'Documents'
         label_rect = @($Label.X, $Label.Y, $Label.Width, $Label.Height)
+        label_advances = [ordered]@{ drawn_px = $Widths[0]; exact_px = $Widths[1]; em_px = $Widths[2] }
         scale = $Dpi / 96.0
         dpi = $Dpi
         font = [ordered]@{

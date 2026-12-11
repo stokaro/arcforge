@@ -15,9 +15,9 @@ use super::super::source::{
 use super::super::{
     ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot, CancellationToken,
     ExtractionLimits, ExtractionSelection, ExtractionStatus, FilenamePolicy, IntegrityMode,
-    OpenFailure, StreamLimits, TestReport, UnsupportedLayout, archive_properties, builtin_registry,
-    diagnose_open, entry_properties, extract_archive, open_archive_with_password, preview_entry,
-    test_archive,
+    OpenFailure, StreamLimits, TestReport, UnsupportedLayout, archive_properties, begin_stream,
+    builtin_registry, diagnose_open, entry_properties, extract_archive, open_archive_with_password,
+    preview_entry, test_archive,
 };
 use super::tests::{Scratch, fixture, hex_files, names, open, sha256};
 
@@ -979,6 +979,54 @@ fn a_solid_set_extracts_one_member_from_the_last_volume() {
         sha256(&members[3].1)
     );
     assert!(!destination.join("first.txt").exists());
+}
+
+/// The files a solid set decodes to reach a later one are counted before
+/// the later one's own bytes, as in a single solid archive; a set that is
+/// not solid passes over them without decoding (#564).
+#[test]
+fn a_solid_set_counts_the_files_decoded_before_the_one_asked_for() {
+    let members = set_members();
+    let before: u64 = members[..3].iter().map(|(_, data)| data.len() as u64).sum();
+    for (version, solid) in [
+        (ArchiveVersion::Rar50, true),
+        (ArchiveVersion::Rar29, true),
+        (ArchiveVersion::Rar50, false),
+    ] {
+        let scratch = Scratch::new();
+        let volumes = write_set(
+            &scratch.0.join("set.rar"),
+            version,
+            16 * 1024,
+            &members,
+            |builder| builder.solid(solid),
+        );
+        let snapshot = open(&volumes[0]).unwrap();
+        let cancel = CancellationToken::new();
+        let mut stream = begin_stream(&snapshot, &StreamLimits::user_started(), &cancel).unwrap();
+        let mut reports = Vec::new();
+        let mut written = Vec::new();
+        stream
+            .copy_entry(3, &mut written, &mut |progress| {
+                reports.push((progress.bytes_discarded, progress.entry_bytes_written));
+            })
+            .unwrap();
+        assert_eq!(written, members[3].1, "{version:?}, solid {solid}");
+        let expected = if solid { before } else { 0 };
+        assert_eq!(
+            reports.last(),
+            Some(&(expected, written.len() as u64)),
+            "{version:?}, solid {solid}: {reports:?}"
+        );
+        assert_eq!(
+            reports
+                .iter()
+                .any(|&(discarded, own)| discarded > 0 && own == 0),
+            solid,
+            "{version:?}, solid {solid}: {reports:?}"
+        );
+        assert_eq!(stream.finish().unwrap().bytes_discarded, expected);
+    }
 }
 
 #[test]

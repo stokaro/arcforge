@@ -203,6 +203,7 @@ pub(crate) fn run(options: Options) -> ExitCode {
                 window_size: Default::default(),
                 capture: Some(capture),
                 type_capture: None,
+                alert_replay: None,
                 // Scenes are scripted: files the system sends are not
                 // listened for.
                 open_requests: Default::default(),
@@ -1882,9 +1883,10 @@ fn scene_metadata(
             value["open_running"] = json!(open.opening);
             value["workspace_status"] = json!(open.status);
             value["workspace_error"] = json!(open.error);
-            value["archive_search"] = json!({
-                "scanned_bytes": open.scanned,
-                "scan_total_bytes": open.scan_total,
+            value["open_progress"] = json!({
+                "bytes": open.read,
+                "total_bytes": open.total,
+                "decoded_bytes": open.decoded,
             });
         }
         ReadyScene::Nested(nested) => {

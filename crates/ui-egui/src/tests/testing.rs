@@ -305,7 +305,7 @@ fn cancel_stops_the_test_and_says_so() {
     );
     finish_job(&mut workspace);
     workspace.service_native_picker(&NoNativeParent, &context);
-    assert_eq!(workspace.status, "The test of “fixture.zip” was cancelled.");
+    assert_eq!(workspace.status, "The test of “fixture.zip” was canceled.");
     assert!(
         asked.lock().unwrap().is_empty(),
         "a cancelled test reports nothing"
