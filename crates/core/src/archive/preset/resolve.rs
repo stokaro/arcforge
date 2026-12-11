@@ -585,11 +585,10 @@ impl ResolvedCreate {
     }
 
     /// The plan as the command line writes it.
-    pub fn to_json(&self, problems: &[PresetProblem]) -> Value {
+    pub fn to_json(&self) -> Value {
         plan_json(
             self.preset.as_deref(),
             &self.values,
-            problems,
             &self.unapproved_programs,
         )
     }
@@ -608,26 +607,83 @@ impl ResolvedExtract {
     }
 
     /// The plan as the command line writes it.
-    pub fn to_json(&self, problems: &[PresetProblem]) -> Value {
+    pub fn to_json(&self) -> Value {
         plan_json(
             self.preset.as_deref(),
             &self.values,
-            problems,
             &self.unapproved_programs,
         )
+    }
+}
+
+impl Preset {
+    /// What the preset sets, in words and in the order of a plan, for a list
+    /// or an editor. What it leaves to the next layer is not in it.
+    pub fn summary(&self) -> Vec<ResolvedValue> {
+        let settings = Settings::default();
+        let (policy, beside, mut values) = match self {
+            Self::Create(values) => (
+                values.destination.as_ref(),
+                "Beside the source files",
+                resolve_create(
+                    &CreateRequest {
+                        preset: Some(UsedPreset {
+                            name: "",
+                            values,
+                            programs_approved: true,
+                        }),
+                        ..CreateRequest::default()
+                    },
+                    &settings,
+                )
+                .values,
+            ),
+            Self::Extract(values) => (
+                values.destination.as_ref(),
+                "Beside the archive",
+                resolve_extract(
+                    &ExtractRequest {
+                        explicit: ExtractPreset::default(),
+                        path: None,
+                        password_given: false,
+                        preset: Some(UsedPreset {
+                            name: "",
+                            values,
+                            programs_approved: true,
+                        }),
+                        archive: Path::new(""),
+                    },
+                    &settings,
+                )
+                .values,
+            ),
+        };
+        values.retain(|value| value.from == Origin::Preset);
+        // There is no source yet that the destination could be named after.
+        if let Some(policy) = policy
+            && let Some(value) = values
+                .iter_mut()
+                .find(|value| value.setting == PresetSetting::Destination)
+        {
+            value.value = preset_value(self, PresetSetting::Destination);
+            value.text = match policy {
+                DestinationPolicy::Ask => "Ask each time".into(),
+                DestinationPolicy::Beside => beside.into(),
+                DestinationPolicy::Folder(folder) => escape_display(&folder.to_string_lossy()),
+            };
+        }
+        values
     }
 }
 
 fn plan_json(
     preset: Option<&str>,
     values: &[ResolvedValue],
-    problems: &[PresetProblem],
     unapproved: &[ProgramAction],
 ) -> Value {
     json!({
         "name": preset,
         "settings": values,
-        "problems": problems,
         "unapproved_programs": unapproved,
     })
 }
@@ -854,15 +910,30 @@ impl Values {
         let Some(picked) = filter else {
             return self.add(PresetSetting::Filter, Value::Null, "None", Origin::Default);
         };
-        let rules = tests(&picked.value.include) + picked.value.exclude.as_ref().map_or(0, tests);
+        let take = |rules: usize| {
+            if rules == 1 {
+                "1 rule takes".to_owned()
+            } else {
+                format!("{rules} rules take")
+            }
+        };
+        let exclude = picked.value.exclude.as_ref().map(tests);
+        let text = match (tests(&picked.value.include), exclude) {
+            (0, None) => "Everything".to_owned(),
+            (0, Some(exclude)) => format!("Everything but what {}", take(exclude)),
+            (include, None) => format!("Only what {}", take(include)),
+            (include, Some(exclude)) => {
+                format!(
+                    "Only what {}, but not what {}",
+                    take(include),
+                    take(exclude)
+                )
+            }
+        };
         self.add(
             PresetSetting::Filter,
             serde_json::to_value(&picked.value).unwrap_or_default(),
-            if rules == 1 {
-                "Only what 1 rule takes".to_owned()
-            } else {
-                format!("Only what {rules} rules take")
-            },
+            text,
             picked.from,
         );
     }
