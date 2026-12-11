@@ -1,0 +1,312 @@
+//! Real dialogs on the test's own thread, driven from another thread with the
+//! messages their controls receive from the keyboard.
+
+use std::ptr::{null, null_mut};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use windows_sys::Win32::Foundation::HWND;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    IsWindowEnabled, VK_DOWN, VK_ESCAPE, VK_RETURN,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    BM_CLICK, CB_GETCURSEL, CB_SHOWDROPDOWN, CreateWindowExW, DestroyWindow, GUITHREADINFO,
+    GW_ENABLEDPOPUP, GetDlgItem, GetGUIThreadInfo, GetWindow, GetWindowThreadProcessId, IDCANCEL,
+    IDOK, SendMessageW, WM_CLOSE, WM_KEYDOWN, WM_NEXTDLGCTL, WS_OVERLAPPED,
+};
+
+use super::extraction_conflicts::{
+    self as conflicts, ExtractionConflictChange, ExtractionConflictChoice, ExtractionConflictEvent,
+    ExtractionConflictForm, ExtractionConflictRow, ExtractionConflictUpdate,
+};
+use super::extraction_form::{self as form, ExtractionForm};
+use super::extraction_progress::{
+    self as progress, ExtractionProgressEvent, ExtractionProgressForm,
+};
+use crate::OwnerWindow;
+
+const LIMIT: Duration = Duration::from_secs(10);
+
+fn owner() -> HWND {
+    let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+    // SAFETY: A plain window of a system class, owned by this test thread.
+    let window = unsafe {
+        CreateWindowExW(
+            0,
+            class.as_ptr(),
+            null(),
+            WS_OVERLAPPED,
+            0,
+            0,
+            200,
+            100,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            null(),
+        )
+    };
+    assert!(
+        !window.is_null(),
+        "the test could not create an owner window"
+    );
+    window
+}
+
+fn until(what: &str, mut ready: impl FnMut() -> bool) {
+    let deadline = Instant::now() + LIMIT;
+    while !ready() {
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// The dialog that `owner` shows, once it runs its message loop.
+fn dialog_of(owner: OwnerWindow) -> HWND {
+    let owner = owner as HWND;
+    let mut dialog = null_mut();
+    until("the dialog", || {
+        // SAFETY: Looks up the enabled window that `owner` currently owns.
+        dialog = unsafe { GetWindow(owner, GW_ENABLEDPOPUP) };
+        !dialog.is_null() && dialog != owner
+    });
+    dialog
+}
+
+fn item(dialog: HWND, id: u16) -> HWND {
+    // SAFETY: Looks up a child of a live dialog.
+    let item = unsafe { GetDlgItem(dialog, i32::from(id)) };
+    assert!(!item.is_null(), "the dialog has no control {id}");
+    item
+}
+
+fn send(window: HWND, message: u32, wparam: usize) -> isize {
+    // SAFETY: The messages used here carry no pointers. The call returns once
+    // the dialog thread has handled it.
+    unsafe { SendMessageW(window, message, wparam, 0) }
+}
+
+fn focus(dialog: HWND, id: u16) {
+    // SAFETY: A nonzero lparam says that wparam is the control's handle.
+    unsafe { SendMessageW(dialog, WM_NEXTDLGCTL, item(dialog, id) as usize, 1) };
+    assert_eq!(
+        focused(dialog),
+        item(dialog, id),
+        "control {id} took no focus"
+    );
+}
+
+/// The window that has the keyboard focus on the dialog's thread.
+fn focused(dialog: HWND) -> HWND {
+    let mut info = GUITHREADINFO {
+        cbSize: size_of::<GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: `info` states its size and receives plain handles.
+    unsafe {
+        let thread = GetWindowThreadProcessId(dialog, null_mut());
+        assert_ne!(GetGUIThreadInfo(thread, &raw mut info), 0);
+    }
+    info.hwndFocus
+}
+
+fn enabled(window: HWND) -> bool {
+    // SAFETY: Reads the state of a live control.
+    unsafe { IsWindowEnabled(window) != 0 }
+}
+
+/// Run `show` on this thread while `drive` works with its dialog on another.
+/// The dialog closes when `drive` ends, also when it panics.
+fn with_dialog(show: impl FnOnce(OwnerWindow), drive: impl FnOnce(HWND) + Send) {
+    struct Close(OwnerWindow);
+    impl Drop for Close {
+        fn drop(&mut self) {
+            send(self.0 as HWND, WM_CLOSE, 0);
+        }
+    }
+    let owner = owner() as OwnerWindow;
+    std::thread::scope(|scope| {
+        let driver = scope.spawn(move || {
+            let dialog = dialog_of(owner);
+            let _close = Close(dialog as OwnerWindow);
+            drive(dialog);
+        });
+        show(owner);
+        if let Err(panic) = driver.join() {
+            std::panic::resume_unwind(panic);
+        }
+    });
+    // SAFETY: The window belongs to this thread and nothing uses it anymore.
+    unsafe { DestroyWindow(owner as HWND) };
+}
+
+const SKIP: ExtractionConflictChoice = ExtractionConflictChoice {
+    key: 0,
+    label: "Skip",
+};
+const REPLACE: ExtractionConflictChoice = ExtractionConflictChoice {
+    key: 1,
+    label: "Replace",
+};
+
+#[test]
+fn canceling_a_conflict_list_brings_back_the_choice_that_applies() {
+    let (edits, received) = mpsc::channel();
+    let (updates, for_dialog) = mpsc::channel();
+    let form = ExtractionConflictForm {
+        heading: "Extract".into(),
+        destination: "C:\\Archive".into(),
+        summary: "1 item exists".into(),
+        notice: String::new(),
+        count: 1,
+        row: Box::new(|_| {
+            Some(ExtractionConflictRow {
+                path: "guide.txt".into(),
+                existing: "File",
+                allowed: vec![SKIP, REPLACE],
+                choice: Some(SKIP),
+            })
+        }),
+        bulk_choices: vec![SKIP, REPLACE],
+        update: ExtractionConflictUpdate {
+            revision: 0,
+            chosen: 1,
+            can_continue: true,
+            action: "Extract",
+        },
+    };
+    with_dialog(
+        |owner| {
+            conflicts::show_extraction_conflicts(owner, form, for_dialog, |event| {
+                // A panic here would abort the process. Once the driver is
+                // gone, the failed send closes the dialog instead.
+                match event {
+                    ExtractionConflictEvent::Edited { change, .. } => edits.send(change).is_ok(),
+                    ExtractionConflictEvent::Opened { .. } => true,
+                }
+            })
+            .unwrap();
+        },
+        move |dialog| {
+            let _open = updates;
+            for id in [conflicts::ROW_ACTION, conflicts::BULK_ACTION] {
+                let list = item(dialog, id);
+                let before = send(list, CB_GETCURSEL, 0);
+                send(list, CB_SHOWDROPDOWN, 1);
+                send(list, WM_KEYDOWN, usize::from(VK_DOWN));
+                assert_ne!(
+                    send(list, CB_GETCURSEL, 0),
+                    before,
+                    "the arrow key highlighted no other choice in list {id}"
+                );
+                send(list, WM_KEYDOWN, usize::from(VK_ESCAPE));
+                assert_eq!(
+                    send(list, CB_GETCURSEL, 0),
+                    before,
+                    "list {id} kept the choice that Escape canceled"
+                );
+                assert!(received.try_recv().is_err(), "Escape in list {id} chose");
+            }
+            assert!(
+                !enabled(item(dialog, conflicts::APPLY)),
+                "Apply is on without a choice for all items"
+            );
+
+            // Return still confirms the highlighted choice.
+            let list = item(dialog, conflicts::ROW_ACTION);
+            send(list, CB_SHOWDROPDOWN, 1);
+            send(list, WM_KEYDOWN, usize::from(VK_DOWN));
+            send(list, WM_KEYDOWN, usize::from(VK_RETURN));
+            assert!(matches!(
+                received.try_recv(),
+                Ok(ExtractionConflictChange::Choose { row: 0, key: 1 })
+            ));
+        },
+    );
+}
+
+#[test]
+fn turning_off_the_focused_extract_button_moves_the_focus_to_the_folder_name() {
+    let initial = ExtractionForm {
+        revision: 0,
+        heading: "Extract".into(),
+        destination: "C:\\Archive".into(),
+        destination_name: "Archive".into(),
+        selected: 0,
+        total: 1,
+        all: true,
+        new_folder: true,
+        folder_name: "guide".into(),
+        flatten: false,
+        skip_empty: false,
+        policies: Vec::new(),
+        note: String::new(),
+        limits: String::new(),
+        action: "Extract",
+        can_continue: true,
+    };
+    let (updates, for_dialog) = mpsc::channel();
+    let refused = ExtractionForm {
+        can_continue: false,
+        ..initial.clone()
+    };
+    with_dialog(
+        |owner| {
+            form::show_extraction_form(owner, initial, for_dialog, |_| true).unwrap();
+        },
+        move |dialog| {
+            let accept = item(dialog, IDOK as u16);
+            focus(dialog, IDOK as u16);
+            updates.send(refused).unwrap();
+            until("the disabled Extract button", || !enabled(accept));
+            assert_eq!(focused(dialog), item(dialog, form::NAME));
+        },
+    );
+}
+
+#[test]
+fn canceling_an_extraction_leaves_the_focus_in_the_progress_dialog() {
+    let initial = ExtractionProgressForm {
+        heading: "Extracting",
+        destination: "C:\\Archive".into(),
+        phase: "Writing files",
+        fraction: Some(500),
+        counts: None,
+        item: None,
+        notice: "",
+        can_cancel: true,
+    };
+    let (updates, for_dialog) = mpsc::channel();
+    let (canceled, cancels) = mpsc::channel();
+    let finishing = ExtractionProgressForm {
+        can_cancel: false,
+        ..initial.clone()
+    };
+    let resumed = initial.clone();
+    with_dialog(
+        |owner| {
+            progress::show_extraction_progress(owner, initial, for_dialog, |event| {
+                !matches!(event, ExtractionProgressEvent::Cancel) || canceled.send(()).is_ok()
+            })
+            .unwrap();
+        },
+        move |dialog| {
+            let cancel = item(dialog, IDCANCEL as u16);
+            focus(dialog, IDCANCEL as u16);
+
+            // A step that cannot be canceled, and one that can again.
+            updates.send(finishing).unwrap();
+            until("the disabled Cancel button", || !enabled(cancel));
+            assert_eq!(focused(dialog), item(dialog, progress::PHASE));
+            updates.send(resumed).unwrap();
+            until("the Cancel button", || enabled(cancel));
+            until("the focus on Cancel", || focused(dialog) == cancel);
+
+            send(cancel, BM_CLICK, 0);
+            cancels.recv_timeout(LIMIT).unwrap();
+            assert!(!enabled(cancel));
+            assert_eq!(focused(dialog), item(dialog, progress::PHASE));
+            drop(updates);
+        },
+    );
+}
