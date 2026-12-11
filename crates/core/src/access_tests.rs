@@ -307,3 +307,28 @@ fn a_file_of_bookmarks_that_cannot_be_read_counts_as_empty() {
         assert_eq!(hold(&next, "/work/a").len(), 1, "{text}");
     }
 }
+
+/// The panel spells the folder with its accents apart, and the archive in it
+/// is named as it is on disk, through a link.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_kept_folder_is_found_by_any_spelling_and_through_a_link() {
+    let folder = Folder::new();
+    let (disk, apart) = ("Pr\u{fc}fung", "Pru\u{308}fung");
+    fs::create_dir(folder.0.join(disk)).unwrap();
+    std::os::unix::fs::symlink(disk, folder.0.join("link")).unwrap();
+    let sandbox = Counting::default();
+    sandbox.choose("/");
+    let access = Access::sandboxed(sandbox, None);
+    access.keep(&folder.0.join(apart)).unwrap();
+    for name in [disk, apart, "link"] {
+        // The archive need not be there yet.
+        let archive = folder.0.join(name).join("new.zip");
+        let held = access.hold([archive.as_path()]);
+        assert_eq!(held.len(), 1, "{name}");
+        assert_eq!(held[0].path(), folder.0.join(disk).canonicalize().unwrap());
+    }
+    assert!(access.hold([folder.0.as_path()]).is_empty());
+    access.forget(&folder.0.join(apart)).unwrap();
+    assert!(access.hold([folder.0.join(disk).as_path()]).is_empty());
+}

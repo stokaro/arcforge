@@ -115,6 +115,7 @@ struct Folders {
 }
 
 struct Kept {
+    /// As [`real_path`] gives it.
     path: PathBuf,
     bookmark: Vec<u8>,
     active: Weak<Scope>,
@@ -164,11 +165,26 @@ impl Access {
             return Vec::new();
         };
         let mut held: Vec<Grant> = Vec::new();
+        if folders.kept().is_empty() {
+            return held;
+        }
+        let covered =
+            |held: &[Grant], path: &Path| held.iter().any(|grant| path.starts_with(grant.path()));
         for path in paths {
-            if held.iter().any(|grant| path.starts_with(grant.path())) {
+            if covered(&held, path) {
                 continue;
             }
-            held.extend(folders.start(path));
+            let real = real_path(path);
+            // A link lies in one folder and what it names in another.
+            let link = path
+                .file_name()
+                .map(|name| real_path(path.parent().unwrap_or(path)).join(name))
+                .filter(|link| *link != real);
+            for path in std::iter::once(real).chain(link) {
+                if !covered(&held, &path) {
+                    held.extend(folders.start(&path));
+                }
+            }
         }
         held
     }
@@ -179,6 +195,7 @@ impl Access {
         let Some(folders) = &self.0 else {
             return Ok(());
         };
+        let path = &real_path(path);
         let bookmark = folders
             .sandbox
             .bookmark(path)
@@ -186,7 +203,7 @@ impl Access {
         folders.change(|kept| {
             let active = kept
                 .iter()
-                .position(|folder| folder.path == path)
+                .position(|folder| folder.path == *path)
                 .map(|index| kept.remove(index).active)
                 .unwrap_or_default();
             kept.push(Kept {
@@ -202,10 +219,11 @@ impl Access {
     /// Stop keeping the folder at `path`. What holds it now keeps it until
     /// it ends.
     pub fn forget(&self, path: &Path) -> Result<(), SettingsError> {
-        match &self.0 {
-            Some(folders) => folders.change(|kept| kept.retain(|folder| folder.path != path)),
-            None => Ok(()),
-        }
+        let Some(folders) = &self.0 else {
+            return Ok(());
+        };
+        let path = real_path(path);
+        folders.change(|kept| kept.retain(|folder| folder.path != path))
     }
 }
 
@@ -253,7 +271,7 @@ impl Folders {
             };
             // The folder was moved: the bookmark follows it, and whatever
             // is at the old path now is not what the user allowed.
-            if !same_place(&started.path, &scope.path) {
+            if real_path(&started.path) != scope.path {
                 continue;
             }
             let mut folder = kept.remove(index);
@@ -282,13 +300,18 @@ impl Folders {
     }
 }
 
-/// Whether two paths name one folder, such as a link and its target.
-fn same_place(left: &Path, right: &Path) -> bool {
-    left == right
-        || matches!(
-            (left.canonicalize(), right.canonicalize()),
-            (Ok(left), Ok(right)) if left == right
-        )
+/// `path` without links and as the file system spells it. A panel and a
+/// bookmark spell a name with its accents apart, and the list of a folder as
+/// it is on disk. What is not there keeps its name in a folder that is.
+fn real_path(path: &Path) -> PathBuf {
+    if !cfg!(target_os = "macos") {
+        return path.to_owned();
+    }
+    path.canonicalize()
+        .unwrap_or_else(|_| match (path.parent(), path.file_name()) {
+            (Some(parent), Some(name)) => real_path(parent).join(name),
+            _ => path.to_owned(),
+        })
 }
 
 /// Whether the App Sandbox refuses this use of `path`. It answers `EPERM`; a
