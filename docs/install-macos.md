@@ -1,8 +1,8 @@
 # Installing ArcForge on macOS
 
 ArcForge runs on macOS 11 Big Sur and later, on Apple silicon and Intel
-Macs. On an older system, macOS itself says that ArcForge needs a newer
-version and does not open it.
+Macs. An older system does not open it: an alert of macOS itself says that
+this version of ArcForge cannot be used with that version of macOS.
 
 The universal disk image,
 `arcforge-{version}-universal-apple-darwin-unsigned.dmg`, works on every

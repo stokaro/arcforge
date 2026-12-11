@@ -840,6 +840,9 @@ Both architectures have the minimum 11.0, so `LSMinimumSystemVersion`
 states it for the whole bundle. The manifest is refused if the two rows
 ever differ: the bundle would then need
 `LSMinimumSystemVersionByArchitecture`, which the packager does not write.
+Launch Services reads the key before anything runs: on macOS 15, a copy of
+the bundle that asks for a newer system fails with -10825 and the system's
+own alert on both architectures, and no process starts.
 
 The native checks run on each kind of Mac. `verify-package` and
 `verify-dmg` write one evidence file per architecture, such as
