@@ -233,9 +233,9 @@ function Select-Report([IntPtr]$Window, [string]$Pattern) {
     Press 'Home'
     for ($i = 0; $i -lt 12; $i++) {
         Start-Sleep -Milliseconds 400
-        $report = @((Get-Texts $Window) -match "^$Pattern")
-        if ($report) {
-            Add-Step "select $Pattern" @('Home', 'Down') (Get-NativeFocus $Window) $report
+        $matching = @((Get-Texts $Window) -match "^$Pattern")
+        if ($matching) {
+            Add-Step "select $Pattern" @('Home', 'Down') (Get-NativeFocus $Window) $matching
             return
         }
         Press 'Down'
