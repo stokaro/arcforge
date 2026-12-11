@@ -547,9 +547,9 @@ impl Scene {
             Self::EditorHandoff => "109-editor-handoff",
             Self::EditorUpdate => "110-editor-update",
             Self::EditorSavedCopy => "111-editor-saved-copy",
-            Self::NestedOpenProgress => "112-nested-open-progress",
-            Self::NestedArchive => "113-nested-archive",
-            Self::NestedReturn => "114-nested-archive-return",
+            Self::NestedOpenProgress => "115-nested-open-progress",
+            Self::NestedArchive => "116-nested-archive",
+            Self::NestedReturn => "117-nested-archive-return",
             Self::SfxArchiveInfo => "80-sfx-archive-info",
             Self::ChangedCopyQuestion => "83-changed-copy-question",
             Self::RecoveryAlert => "84-recovery-alert",
@@ -733,7 +733,7 @@ pub enum ReadyScene {
     /// Scene 108: the memory alert in front of the tested file.
     MemoryAlert(ReadyMemoryAlert),
     ListPreparation(ReadyPreparation),
-    /// Scenes 112 to 114: the levels of an archive inside another.
+    /// Scenes 115 to 117: the levels of an archive inside another.
     Nested(ReadyNested),
     #[cfg(target_os = "macos")]
     OpenPanelRequested,
@@ -1179,6 +1179,8 @@ pub struct ReadyExtraction {
     pub placement: &'static str,
     /// The last component of the chosen folder.
     pub destination: String,
+    /// The name for a new folder, also while the form does not use it.
+    pub folder_name: String,
     pub top_level: Option<String>,
     pub files: &'static str,
     pub folders: &'static str,
@@ -1453,6 +1455,22 @@ impl ArchiveWorkspace {
         let clicked = files.iter().find(|(_, staged)| !staged)?.0.clone();
         let selected = files.iter().find(|(path, _)| *path != clicked)?.0.clone();
         Some((selected, clicked))
+    }
+
+    /// What the workspace was doing, for a scene that ran out of time.
+    pub fn capture_wait_state(&self) -> String {
+        format!(
+            "job {:?}, transition pending {}, extraction sheet {}, staged edits {}, selection {}, clipboard items {}, status {:?}, error {:?}",
+            self.current
+                .map(|ticket| (ticket.generation, ticket.request)),
+            self.transition.is_some(),
+            self.extraction.open,
+            self.has_staged_edits(),
+            self.selection_count(),
+            self.has_clipboard_items(),
+            self.status,
+            self.error
+        )
     }
 
     /// The error the workspace shows, if any.
@@ -4023,6 +4041,7 @@ impl ArchiveWorkspace {
                 super::Placement::NewDirectory => "new_directory",
             },
             destination: super::extract_into::folder_name(&self.extraction.parent()),
+            folder_name: self.extraction.name_input.clone(),
             top_level: match &self.extraction.top_level {
                 super::extract_into::TopLevel::One { name, .. } => Some(name.clone()),
                 _ => None,

@@ -1,7 +1,7 @@
-//! Scenes 112 to 114: an archive inside another opens in the same window
-//! (#54). Scene 112 holds the copy of the entry while it runs, scene 113
+//! Scenes 115 to 117: an archive inside another opens in the same window
+//! (#54). Scene 115 holds the copy of the entry while it runs, scene 116
 //! shows the child in one of its folders with its path and Info, and scene
-//! 114 shows the parent again after Back, with the entry selected.
+//! 117 shows the parent again after Back, with the entry selected.
 
 use std::path::Path;
 
@@ -12,10 +12,10 @@ use super::{ArchiveWorkspace, ReadyScene, Scene, WorkspaceCommand};
 pub(super) const NESTED_FIXTURE: &str = "Project files.zip";
 const RELEASES: &str = "Releases/";
 const INNER_ENTRY: &str = "Releases/Field Notes 1.0.zip";
-/// The child's folder scene 113 shows.
+/// The child's folder scene 116 shows.
 const INNER_FOLDER: &str = "Notes/";
 
-/// What scenes 112 to 114 show of the window and its levels.
+/// What scenes 115 to 117 show of the window and its levels.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReadyNested {
     /// The file the window opened.
@@ -38,7 +38,7 @@ pub struct ReadyNested {
     pub status: String,
     /// A job is running, with Stop shown.
     pub opening: bool,
-    /// Scene 112: the bytes copied of the entry's length.
+    /// Scene 115: the bytes copied of the entry's length.
     pub copied: Option<(u64, u64)>,
     pub can_go_back: bool,
     pub can_go_forward: bool,
@@ -69,7 +69,7 @@ impl ArchiveWorkspace {
         }
     }
 
-    /// Scene 112: open `NESTED_FIXTURE` in place of scene 111's clean
+    /// Scene 115: open `NESTED_FIXTURE` in place of scene 111's clean
     /// copy, show Releases with the inner ZIP selected, choose Go > Open
     /// and hold the copy after its first report with bytes copied.
     fn prepare_nested_progress(
@@ -148,7 +148,7 @@ impl ArchiveWorkspace {
         Ok(None)
     }
 
-    /// Scene 113: the copy goes on and the child opens; it shows its Notes
+    /// Scene 116: the copy goes on and the child opens; it shows its Notes
     /// folder with nothing selected and Info, which says where it is and
     /// why it is read-only.
     fn prepare_nested_child(
@@ -183,8 +183,8 @@ impl ArchiveWorkspace {
         self.ready_nested(fixture, None)
     }
 
-    /// Scene 114: Back to the child's root, then Back to the parent, in
-    /// Releases with the inner ZIP selected and its File tab, as scene 112
+    /// Scene 117: Back to the child's root, then Back to the parent, in
+    /// Releases with the inner ZIP selected and its File tab, as scene 115
     /// left it.
     fn prepare_nested_return(
         &mut self,
@@ -269,7 +269,7 @@ impl ArchiveWorkspace {
         })))
     }
 
-    /// Let scene 112's copy go on.
+    /// Let scene 115's copy go on.
     pub(super) fn release_nested_hold(&mut self) {
         if let Some(hold) = self.capture_nested_hold.take() {
             hold.release();

@@ -86,7 +86,10 @@ fn the_file_menu_offers_repair_and_rebuild_only_where_recovery_data_can_help() {
         "a ZIP has no recovery data"
     );
     assert_eq!(
-        file_item(&workspace, "Repair archive…"),
+        file_item(
+            &workspace,
+            &crate::new_archive::platform_case("Repair Archive…")
+        ),
         (false, WorkspaceCommand::RepairArchive)
     );
 
@@ -126,11 +129,17 @@ fn the_file_menu_offers_repair_and_rebuild_only_where_recovery_data_can_help() {
     let state = workspace.toolbar_state();
     assert!(!state.can_repair && state.can_rebuild_volumes);
     assert_eq!(
-        file_item(&workspace, "Repair archive…"),
+        file_item(
+            &workspace,
+            &crate::new_archive::platform_case("Repair Archive…")
+        ),
         (false, WorkspaceCommand::RepairArchive)
     );
     assert_eq!(
-        file_item(&workspace, "Rebuild volumes…"),
+        file_item(
+            &workspace,
+            &crate::new_archive::platform_case("Rebuild Volumes…")
+        ),
         (true, WorkspaceCommand::RebuildVolumes)
     );
 

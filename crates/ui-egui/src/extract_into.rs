@@ -729,6 +729,26 @@ pub(super) fn tail_to_fit(ui: &egui::Ui, text: &str, width: f32) -> String {
         .map_or_else(|| "…".to_owned(), |start| format!("…{}", &text[*start..]))
 }
 
+/// The height of a button with one line of text.
+pub(super) fn control_height(ui: &egui::Ui) -> f32 {
+    (ui.text_style_height(&egui::TextStyle::Button) + 2.0 * ui.spacing().button_padding.y)
+        .max(ui.spacing().interact_size.y)
+}
+
+/// A row whose labels share the center line of its buttons and fields. egui
+/// centers each widget in the height the row has so far, so a label before
+/// a taller control would stay above the control's text.
+pub(super) fn control_row<R>(
+    ui: &mut egui::Ui,
+    contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> egui::InnerResponse<R> {
+    let height = control_height(ui);
+    ui.horizontal(|ui| {
+        ui.set_min_height(height);
+        contents(ui)
+    })
+}
+
 /// A label that starts at the left of a cell of `width`, cut at its end.
 fn cell_label(ui: &mut egui::Ui, width: f32, height: f32, text: &str) -> egui::Response {
     ui.allocate_ui_with_layout(
@@ -792,7 +812,7 @@ pub(super) fn conflicts_ui(
     let mut step = ConflictStep::Stay;
     if count > 0 {
         ui.add_space(8.0);
-        ui.horizontal(|ui| {
+        control_row(ui, |ui| {
             ui.label("Apply to all:");
             for choice in BULK_CHOICES {
                 if conflicts.any_allows(choice) && ui.button(choice_label(choice)).clicked() {
@@ -801,7 +821,8 @@ pub(super) fn conflicts_ui(
             }
         });
         ui.add_space(4.0);
-        let row_height = ui.spacing().interact_size.y + 4.0;
+        // `show_rows` places rows by this height, so it must be the drawn one.
+        let row_height = control_height(ui);
         egui::Frame::group(ui.style()).show(ui, |ui| {
             egui::ScrollArea::vertical()
                 .id_salt("extraction_conflicts")
@@ -813,7 +834,7 @@ pub(super) fn conflicts_ui(
                         let shown = escape_display(&item.path);
                         let kind = existing_label(item);
                         let choice = conflicts.choice(row);
-                        ui.horizontal(|ui| {
+                        control_row(ui, |ui| {
                             let width = (ui.available_width() - 250.0).max(80.0);
                             cell_label(ui, width, row_height, &super::bounded_display(&shown))
                                 .on_hover_text(shown.as_str());

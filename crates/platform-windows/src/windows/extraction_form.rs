@@ -34,7 +34,7 @@ const SCOPE: u16 = 101;
 const DESTINATION: u16 = 102;
 const CHOOSE: u16 = 103;
 const PLACEMENT: u16 = 104;
-const NAME: u16 = 105;
+pub(super) const NAME: u16 = 105;
 const FLATTEN: u16 = 106;
 const SKIP_EMPTY: u16 = 107;
 const POLICY_LABELS: [u16; 2] = [108, 110];
@@ -357,7 +357,20 @@ unsafe fn render(
         set_text(dialog, NOTE, &form.note);
         set_text(dialog, LIMITS, &form.limits);
         set_text(dialog, IDOK as u16, form.action);
-        EnableWindow(control(dialog, IDOK as u16), i32::from(form.can_continue));
+        super::dialog_focus::enable(
+            dialog,
+            control(dialog, IDOK as u16),
+            form.can_continue,
+            // The name is usually what the workspace refused.
+            control(
+                dialog,
+                if form.new_folder {
+                    NAME
+                } else {
+                    IDCANCEL as u16
+                },
+            ),
+        );
     }
     state.updating.set(false);
 }

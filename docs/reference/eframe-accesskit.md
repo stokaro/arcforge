@@ -51,6 +51,56 @@ The [detached Preview replays](../../screenshots/wayland-detached-preview/README
 verify that AT-SPI can activate its Text and Hex toggle buttons on GNOME and
 Plasma Wayland, with keyboard focus returning to the archive after Escape.
 
+## Outline rows and panes on macOS
+
+A row of an `NSOutlineView` reports whether it is open, its level and its
+index. VoiceOver speaks them. accesskit_macos 0.27.2 passes none of the three
+on, and neither does 0.27.3, the newest release on 2026-12-11, whose source
+files are the same ([#715](https://github.com/stokaro/arcforge/issues/715)).
+
+It also gives a pane the role `AXUnknown`. The VoiceOver cursor passes over
+such an element and everything inside, so it reached neither the archive list
+nor Files ([#717](https://github.com/stokaro/arcforge/issues/717)).
+
+The local copy under [vendor/accesskit_macos](../../vendor/accesskit_macos)
+comes from the [accesskit_macos 0.27.2 package](https://crates.io/crates/accesskit_macos/0.27.2)
+at upstream revision [`f3026222`](https://github.com/AccessKit/accesskit/tree/f3026222559c7f5f46d8f25cb7404de68eb149f0/adapters/macos).
+The original registry package SHA-256 is
+`123828ceeec755b05255e3976cb0852993202de98a0626c97dd8d34246991f84`.
+The crate is **MIT OR Apache-2.0**, and its accessibility abstraction derives
+from Chromium under a BSD license. The package holds no license files, so
+[LICENSE-MIT](../../vendor/accesskit_macos/LICENSE-MIT),
+[LICENSE-APACHE](../../vendor/accesskit_macos/LICENSE-APACHE) and
+[LICENSE.chromium](../../vendor/accesskit_macos/LICENSE.chromium) come from
+the repository at the same revision.
+
+The local changes:
+
+- [`src/node.rs`](../../vendor/accesskit_macos/src/node.rs): a tree item
+  answers `isAccessibilityDisclosed`, `setAccessibilityDisclosed:`,
+  `accessibilityDisclosureLevel` and `accessibilityIndex`. Level and index
+  count from zero, as AppKit counts them, and are offered only when the
+  application sets them. Opening or closing sends the Expand or Collapse
+  action. A pane is an `AXGroup`.
+- [`src/filters.rs`](../../vendor/accesskit_macos/src/filters.rs): a pane
+  without a name is left out and its contents take its place, because a group
+  without a name is an empty stop for VoiceOver.
+- [`src/event.rs`](../../vendor/accesskit_macos/src/event.rs): a tree item
+  posts `NSAccessibilityRowExpandedNotification` or
+  `NSAccessibilityRowCollapsedNotification` when its state changes.
+- [`tests/integration/outline_rows.rs`](../../vendor/accesskit_macos/tests/integration/outline_rows.rs):
+  tests of the row's answers and actions. They do not cover the two
+  notifications.
+- [`tests/integration/panes.rs`](../../vendor/accesskit_macos/tests/integration/panes.rs):
+  a test of both kinds of pane. Run the tests with `cargo test` in a copy of
+  the directory outside the workspace.
+
+A native row also reports the rows it discloses and the row that discloses
+it. ArcForge leaves both out: a virtualized list has no elements for the rows
+outside its viewport, so the answers would be incomplete. A native row has no
+`AXExpanded` attribute, so ArcForge adds none. Remove the copy when a release
+of accesskit_macos reports the same state and the same groups.
+
 ## Wayland immediate viewport redraws
 
 An immediate child's UI runs in its parent's egui pass. A Wayland child that

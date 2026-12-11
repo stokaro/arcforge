@@ -174,6 +174,23 @@ fn menu_heading(ui: &mut egui::Ui, enabled: bool, button: egui::Button<'_>) -> e
     response
 }
 
+/// Left and Right move the focus between the headings while no menu is open.
+fn arrow_to_heading(ui: &egui::Ui, headings: &[&egui::Response]) {
+    let Some(index) = headings.iter().position(|heading| heading.has_focus()) else {
+        return;
+    };
+    let offset = if consume_plain_key(ui, egui::Key::ArrowLeft) {
+        headings.len() - 1
+    } else if consume_plain_key(ui, egui::Key::ArrowRight) {
+        1
+    } else {
+        return;
+    };
+    // Otherwise egui also goes to the nearest widget in that direction.
+    ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
+    headings[(index + offset) % headings.len()].request_focus();
+}
+
 #[cfg(any(windows, test))]
 fn opens_focused_heading(ui: &egui::Ui, response: &egui::Response) -> bool {
     response.enabled()
@@ -395,7 +412,7 @@ impl ArchiveWorkspace {
         height: f32,
         caption_buttons: f32,
     ) -> f32 {
-        use egui::{Align, Button, Key, Layout, Modifiers, RichText, pos2, vec2};
+        use egui::{Align, Button, Key, Layout, RichText, pos2, vec2};
 
         let entries = self.desktop_menus();
         let title = self.portable_window_title();
@@ -475,23 +492,12 @@ impl ArchiveWorkspace {
                         }
                     },
                 );
+                self.menu_headings = headings.iter().map(|heading| heading.id).collect();
                 if enabled && let Some(first) = headings.first() {
                     if consume_plain_key(ui, Key::F10) {
                         first.request_focus();
-                    } else if let Some(index) = headings.iter().position(egui::Response::has_focus)
-                    {
-                        let offset = ui.input_mut(|input| {
-                            if input.consume_key(Modifiers::NONE, Key::ArrowLeft) {
-                                headings.len() - 1
-                            } else if input.consume_key(Modifiers::NONE, Key::ArrowRight) {
-                                1
-                            } else {
-                                0
-                            }
-                        });
-                        if offset != 0 {
-                            headings[(index + offset) % headings.len()].request_focus();
-                        }
+                    } else {
+                        arrow_to_heading(ui, &headings.iter().collect::<Vec<_>>());
                     }
                 }
                 if compact && enabled {
@@ -558,9 +564,9 @@ impl ArchiveWorkspace {
         ]);
         view.push(action(
             if self.show_desktop_toolbar {
-                "Hide toolbar"
+                "Hide Toolbar"
             } else {
-                "Show toolbar"
+                "Show Toolbar"
             },
             true,
             Command::ToggleDesktopToolbar,
@@ -741,6 +747,8 @@ impl ArchiveWorkspace {
                             })
                         })
                         .collect();
+                    self.menu_headings =
+                        headings.iter().map(|heading| heading.response.id).collect();
                     for heading in &headings {
                         let open = egui::Popup::is_id_open(ui.ctx(), heading.popup_id());
                         describe_menu_opener(&heading.response, open);
@@ -819,6 +827,10 @@ impl ArchiveWorkspace {
         }
 
         let Some(current) = active else {
+            if keyboard_available {
+                let responses: Vec<_> = headings.iter().map(|heading| &heading.response).collect();
+                arrow_to_heading(ui, &responses);
+            }
             return;
         };
         let heading = &headings[current];
@@ -1026,8 +1038,8 @@ impl ArchiveWorkspace {
             })
             .collect();
         let export = [
-            ("Full archive", ListingScope::Archive),
-            ("Current view", ListingScope::CurrentView),
+            ("Full Archive", ListingScope::Archive),
+            ("Current View", ListingScope::CurrentView),
             ("Selection", ListingScope::Selection),
         ]
         .map(|(title, scope)| {
@@ -1042,17 +1054,17 @@ impl ArchiveWorkspace {
             )
         });
         let mut menu = vec![
-            action("New archive…", state.can_open, Command::NewArchive),
-            action("Open archive…", state.can_open, Command::OpenArchive),
+            action("New Archive…", state.can_open, Command::NewArchive),
+            action("Open Archive…", state.can_open, Command::OpenArchive),
             submenu(
-                "Open recent",
+                "Open Recent",
                 state.can_open && !self.recent_archives.is_empty(),
                 recent,
             ),
-            action("Open by path…", state.can_open_by_path, Command::OpenByPath),
-            action("Open as…", state.can_open_as, Command::OpenAs),
-            action("Close archive", state.can_close, Command::CloseArchive),
-            action("Revert to saved", state.can_reopen, Command::ReopenArchive),
+            action("Open by Path…", state.can_open_by_path, Command::OpenByPath),
+            action("Open As…", state.can_open_as, Command::OpenAs),
+            action("Close Archive", state.can_close, Command::CloseArchive),
+            action("Revert to Saved", state.can_reopen, Command::ReopenArchive),
         ];
         menu.extend(relocation::ARCHIVE_FILE_ITEMS.map(|(title, target)| {
             action(title, state.can_move_archive, Command::MoveArchive(target))
@@ -1060,76 +1072,76 @@ impl ArchiveWorkspace {
         menu.extend([
             MenuEntry::Separator,
             action("Save", state.can_save || state.can_save_as, Command::Save),
-            action("Save as…", state.can_save_as, Command::SaveAs),
+            action("Save As…", state.can_save_as, Command::SaveAs),
             submenu(
                 "Extract",
                 state.can_extract_all || state.can_extract_selected,
                 extract(state),
             ),
-            action("Test archive", state.can_test, Command::TestArchive),
-            action("Repair archive…", state.can_repair, Command::RepairArchive),
+            action("Test Archive", state.can_test, Command::TestArchive),
+            action("Repair Archive…", state.can_repair, Command::RepairArchive),
             action(
-                "Rebuild volumes…",
+                "Rebuild Volumes…",
                 state.can_rebuild_volumes,
                 Command::RebuildVolumes,
             ),
-            submenu("Export listing", state.can_export_listing, export.into()),
+            submenu("Export Listing", state.can_export_listing, export.into()),
             action(
-                "Add folder…",
+                "Add Folder…",
                 state.can_add,
                 Command::AddFolder(UpdateMode::AddReplace),
             ),
             action(
-                "Add files…",
+                "Add Files…",
                 state.can_add,
                 Command::AddFiles(UpdateMode::AddReplace),
             ),
             submenu(
-                "Update from disk",
+                "Update from Disk",
                 state.can_add,
                 vec![
                     action(
-                        "Update files…",
+                        "Update Files…",
                         state.can_add,
                         Command::AddFiles(UpdateMode::UpdateNewer),
                     ),
                     action(
-                        "Update folder…",
+                        "Update Folder…",
                         state.can_add,
                         Command::AddFolder(UpdateMode::UpdateNewer),
                     ),
                     action(
-                        "Freshen files…",
+                        "Freshen Files…",
                         state.can_add,
                         Command::AddFiles(UpdateMode::Freshen),
                     ),
                     action(
-                        "Freshen folder…",
+                        "Freshen Folder…",
                         state.can_add,
                         Command::AddFolder(UpdateMode::Freshen),
                     ),
                     MenuEntry::Separator,
                     action(
-                        "Synchronize folder…",
+                        "Synchronize Folder…",
                         state.can_add,
                         Command::AddFolder(UpdateMode::Synchronize),
                     ),
                 ],
             ),
-            action("New folder", state.can_new_folder, Command::NewFolder),
+            action("New Folder", state.can_new_folder, Command::NewFolder),
             MenuEntry::Separator,
             action(
-                "Portable cleanup…",
+                "Portable Cleanup…",
                 state.can_cleanup,
                 Command::PortableCleanup,
             ),
             action(
-                "Filename encoding…",
+                "Filename Encoding…",
                 state.can_filename_encoding,
                 Command::FilenameEncoding,
             ),
             action(
-                "Convert filenames to UTF-8…",
+                "Convert Filenames to UTF-8…",
                 state.can_convert_filenames,
                 Command::ConvertFilenamesToUtf8,
             ),
@@ -1148,12 +1160,12 @@ impl ArchiveWorkspace {
         if state.remembers_passwords {
             menu.extend([
                 action(
-                    "Forget remembered password",
+                    "Forget Remembered Password",
                     state.can_forget_password,
                     Command::ForgetRememberedPassword,
                 ),
                 action(
-                    "Forget all remembered passwords…",
+                    "Forget All Remembered Passwords…",
                     state.can_forget_all_passwords,
                     Command::ForgetAllRememberedPasswords,
                 ),
@@ -1163,7 +1175,7 @@ impl ArchiveWorkspace {
             action("Settings…", state.can_open_settings, Command::OpenSettings),
             MenuEntry::Separator,
             action(
-                "Cancel operation",
+                "Cancel Operation",
                 state.can_cancel,
                 Command::CancelOperation,
             ),
@@ -1214,8 +1226,8 @@ impl ArchiveWorkspace {
             action("Rename…", state.can_rename, Command::RenameSelected),
             action("Delete", state.can_delete, Command::DeleteSelected),
             MenuEntry::Separator,
-            action("Select all", state.can_select_all, Command::SelectAll),
-            action("Search archive", state.can_search, Command::FocusSearch),
+            action("Select All", state.can_select_all, Command::SelectAll),
+            action("Search Archive", state.can_search, Command::FocusSearch),
             // Files is the pane's name and keeps its case, as in Files pane.
             super::row_menu::named_item(
                 "Search in Files",
@@ -1241,7 +1253,7 @@ impl ArchiveWorkspace {
             .chain([
                 MenuEntry::Separator,
                 action(
-                    "Command availability…",
+                    "Command Availability…",
                     self.can_show_command_catalog(),
                     Command::ShowCommandAvailability,
                 ),
@@ -1253,19 +1265,19 @@ impl ArchiveWorkspace {
 pub(super) fn extract(state: &ToolbarState) -> Vec<MenuEntry> {
     vec![
         action(
-            "Extract selected…",
+            "Extract Selected…",
             state.can_extract_selected,
             Command::ExtractSelected,
         ),
-        action("Extract all…", state.can_extract_all, Command::ExtractAll),
+        action("Extract All…", state.can_extract_all, Command::ExtractAll),
     ]
 }
 
 pub(super) fn view(state: &ToolbarState, can_open_preview_window: bool) -> Vec<MenuEntry> {
     let mut entries: Vec<_> = [
         ("Outline", ListView::Outline, Command::ViewOutline),
-        ("Full paths", ListView::List, Command::ViewFlat),
-        ("Flat list", ListView::FlatList, Command::ViewFlatList),
+        ("Full Paths", ListView::List, Command::ViewFlat),
+        ("Flat List", ListView::FlatList, Command::ViewFlatList),
         ("Columns", ListView::Columns, Command::ViewColumns),
         ("Icons", ListView::Icons, Command::ViewIcons),
     ]
@@ -1283,7 +1295,7 @@ pub(super) fn view(state: &ToolbarState, can_open_preview_window: bool) -> Vec<M
     entries.extend([
         MenuEntry::Separator,
         action(
-            "Preview selected",
+            "Preview Selected",
             state.can_preview,
             Command::PreviewSelected,
         ),
@@ -1293,21 +1305,21 @@ pub(super) fn view(state: &ToolbarState, can_open_preview_window: bool) -> Vec<M
             Command::OpenPreviewWindow,
         ),
         marked(
-            "Large list icons",
+            "Large List Icons",
             state.can_change_view,
             state.large_list_icons,
             false,
             Command::ToggleLargeListIcons,
         ),
         marked(
-            "Folders first",
+            "Folders First",
             state.can_change_folder_order,
             state.folders_first,
             false,
             Command::ToggleFoldersFirst,
         ),
         submenu(
-            "Sort by",
+            "Sort By",
             true,
             super::columns::sort_menu(state.sort, state.column_mask, state.can_change_folder_order),
         ),
@@ -1320,21 +1332,21 @@ pub(super) fn view(state: &ToolbarState, can_open_preview_window: bool) -> Vec<M
             super::columns::visibility_menu(state.column_mask, state.auto_size_columns),
         ),
         marked(
-            "Only staged changes",
+            "Only Staged Changes",
             state.can_show_changes,
             state.showing_changes,
             false,
             Command::ToggleStagedChanges,
         ),
         marked(
-            "Files pane",
+            "Files Pane",
             true,
             state.favorites_visible,
             false,
             Command::ToggleFavorites,
         ),
         marked(
-            "Info and preview",
+            "Info and Preview",
             true,
             state.inspector_visible,
             false,
@@ -1358,7 +1370,7 @@ pub(super) fn view(state: &ToolbarState, can_open_preview_window: bool) -> Vec<M
                 .into(),
         ),
         marked(
-            "Hidden items",
+            "Hidden Items",
             true,
             state.hidden_files_visible,
             false,
@@ -1383,7 +1395,7 @@ pub(super) fn view(state: &ToolbarState, can_open_preview_window: bool) -> Vec<M
     if !cfg!(target_os = "macos") {
         entries.push(MenuEntry::Separator);
         entries.push(action(
-            "Customize toolbar…",
+            "Customize Toolbar…",
             state.can_open_settings,
             Command::OpenToolbarSettings,
         ));
@@ -1522,11 +1534,11 @@ mod tests {
             (node.role(), node.toggled())
         };
         assert_eq!(
-            state("Files pane"),
+            state(&platform_case("Files Pane")),
             (Role::MenuItemCheckBox, Some(Toggled::True))
         );
         assert_eq!(
-            state("Info and preview"),
+            state(&platform_case("Info and Preview")),
             (Role::MenuItemCheckBox, Some(Toggled::False))
         );
         assert_eq!(state("Outline"), (Role::MenuItemRadio, Some(Toggled::True)));
