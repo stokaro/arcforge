@@ -43,7 +43,7 @@ fn sizes(window: FormWindow) -> ([f32; 2], [f32; 2]) {
         FormWindow::Settings => ([780.0, 560.0], [560.0, 360.0]),
         FormWindow::Activity => ([860.0, 600.0], [520.0, 360.0]),
         FormWindow::Commands => ([600.0, 480.0], [400.0, 300.0]),
-        FormWindow::Filter => ([680.0, 820.0], [560.0, 400.0]),
+        FormWindow::Filter => ([680.0, 780.0], [560.0, 400.0]),
         FormWindow::Preset => ([740.0, 560.0], [560.0, 360.0]),
     }
 }
@@ -367,7 +367,7 @@ fn page_contents(ui: &mut egui::Ui, window: FormWindow, page: &Page, outcome: &m
 /// that takes the rest of it.
 const LIST_HEIGHT: f32 = 190.0;
 /// The same for a list with few rows.
-const SHORT_LIST_HEIGHT: f32 = 160.0;
+const SHORT_LIST_HEIGHT: f32 = 144.0;
 
 fn page_rows(ui: &mut egui::Ui, window: FormWindow, page: &Page, outcome: &mut Outcome) {
     const BETWEEN: f32 = 12.0;

@@ -38,7 +38,6 @@ mod key {
     pub const KIND: u16 = 8;
     pub const MATCH_CASE: u16 = 9;
     pub const AFFECTED: u16 = 10;
-    pub const START_AGAIN: u16 = 11;
 }
 
 mod button {
@@ -48,6 +47,7 @@ mod button {
     pub const SELECT: u16 = 4;
     pub const EXTRACT: u16 = 5;
     pub const DELETE: u16 = 6;
+    pub const START_OVER: u16 = 7;
 }
 
 /// Lines of the list of affected entries that are shown at once. A long
@@ -427,7 +427,7 @@ impl ArchiveWorkspace {
         state.follow(self.document.as_ref());
         state.update(context);
         let mut rows = self.filter_rows(&state);
-        rows.push(rules_row(&state));
+        rows.push(rules_row(&state, self.unsaved(&state.rules)));
         rows.extend(selected_rows(&state));
         rows.push(self.affected_row(&state));
         self.forms.filter = Some(state);
@@ -473,19 +473,6 @@ impl ArchiveWorkspace {
                 )
             });
         }
-        rows.push(Row {
-            enabled: unsaved,
-            ..row(
-                key::START_AGAIN,
-                "Start again",
-                "",
-                press(if from.is_some() {
-                    "Restore Saved Rules"
-                } else {
-                    "Clear All Rules"
-                }),
-            )
-        });
         rows.push(Row {
             enabled: state.problem().is_none(),
             ..row(
@@ -595,13 +582,6 @@ impl ArchiveWorkspace {
             FormEvent::Press {
                 row: key::SAVE_CHANGES,
             } => self.save_filter_changes(context),
-            FormEvent::Press {
-                row: key::START_AGAIN,
-            } => {
-                if let Some(state) = self.forms.filter.take() {
-                    self.forms.filter = Some(State::new(self.first_rules(&state.rules)));
-                }
-            }
             FormEvent::Select { row, item } => state.select(row, item),
             FormEvent::Filter {
                 row: key::AFFECTED,
@@ -633,6 +613,12 @@ impl ArchiveWorkspace {
                 {
                     state.selected = Some(next);
                     state.rules_changed();
+                }
+                return;
+            }
+            button::START_OVER => {
+                if let Some(state) = self.forms.filter.take() {
+                    self.forms.filter = Some(State::new(self.first_rules(&state.rules)));
                 }
                 return;
             }
@@ -789,7 +775,7 @@ fn conditions(leaf: &Leaf) -> Vec<Condition> {
     conditions
 }
 
-fn rules_row(state: &State) -> Row {
+fn rules_row(state: &State, unsaved: bool) -> Row {
     const INDENT: &str = "    ";
     let editor = &state.rules.editor;
     let wrong = state.problem().and_then(|problem| problem.key);
@@ -828,6 +814,8 @@ fn rules_row(state: &State) -> Row {
                 table_button(button::ADD_RULE, "Add Rule", true),
                 table_button(button::ADD_GROUP, "Add Group", true),
                 table_button(button::REMOVE, "Remove", editor.can_remove(state.selected)),
+                // Back to the saved rules, or to an empty filter.
+                table_button(button::START_OVER, "Start Over", unsaved),
             ],
             short: true,
             ..Table::default()
