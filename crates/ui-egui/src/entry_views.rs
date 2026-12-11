@@ -413,12 +413,14 @@ impl ArchiveWorkspace {
                         .layout(egui::Layout::top_down(egui::Align::Center)),
                     |ui| {
                         ui.shrink_clip_rect(label);
-                        ui.add(
+                        let label = ui.add(
                             // The tile handles selection and activation over both the icon and the name.
                             egui::Label::new(egui::RichText::new(&name).color(color))
                                 .selectable(false)
                                 .truncate(),
                         );
+                        // The tile has the name for assistive technology.
+                        super::status_announcement::hide_duplicate(&label);
                     },
                 );
             } else {
@@ -494,6 +496,9 @@ impl ArchiveWorkspace {
                 self.select_row_for_browsing(index, Modifiers::NONE, ui.ctx());
             }
             return;
+        }
+        if super::clicked_by_reader(ui, response.id) {
+            self.focus_pane_from_row(super::pane_focus::Pane::Archive, ui.ctx());
         }
         let modifiers = ui.input(|input| input.modifiers);
         if self.end_inline_rename_elsewhere(ui.ctx()) {

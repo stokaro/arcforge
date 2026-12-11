@@ -54,12 +54,7 @@ impl QueuedEvent {
             }
             Self::NodeDestroyed(node_id) => {
                 if let Some(platform_node) = context.remove_platform_node(node_id) {
-                    unsafe {
-                        NSAccessibilityPostNotification(
-                            &platform_node,
-                            NSAccessibilityUIElementDestroyedNotification,
-                        )
-                    };
+                    platform_node.post_destroyed();
                 }
             }
             Self::Announcement { text, priority } => {

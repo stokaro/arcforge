@@ -7,6 +7,7 @@ mod harness;
 mod outline_rows;
 mod panes;
 mod subclassing_adapter;
+mod tooltips;
 mod util;
 
 fn main() -> std::process::ExitCode {
@@ -14,5 +15,6 @@ fn main() -> std::process::ExitCode {
         ("outline_rows", outline_rows::TESTS),
         ("panes", panes::TESTS),
         ("subclassing_adapter", subclassing_adapter::TESTS),
+        ("tooltips", tooltips::TESTS),
     ])
 }
