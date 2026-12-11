@@ -11927,6 +11927,7 @@ fn pinned_folder_status_fits_the_visible_files_row_with_horizontal_overflow() {
         favorites_rows: vec![
             folder("Atlas", checking),
             folder("Birch", missing),
+            folder("Backup drive", missing),
             FavoritesRow {
                 root_id: egui::Id::NULL,
                 path: PathBuf::from("Long example archive.zip"),
@@ -11943,6 +11944,9 @@ fn pinned_folder_status_fits_the_visible_files_row_with_horizontal_overflow() {
     native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
     let narrow = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
     assert!(workspace.favorites_content_width > 170.0);
+    // The name is whole and the status is shortened, not the other way round.
+    let (name, clip) = painted_text_rect(&narrow, "Backup drive").expect("pinned folder name");
+    assert!(name.right() <= clip.right(), "{name:?} is cut by {clip:?}");
     for (name, status) in [("Atlas", checking), ("Birch", missing)] {
         let (label, _) = painted_text_rect(&narrow, name).expect("pinned folder name");
         let (text, clip) = painted_text_rect(&narrow, status).expect("pinned folder status");
