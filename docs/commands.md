@@ -11,7 +11,7 @@ ARCFORGE_UPDATE_COMMAND_DOCS=1 cargo test -p arcforge-platform-macos --test form
 
 To look up a command by what it does, use **Help > Find a Command…** on Windows and Linux (Ctrl+Shift+P). It searches names, menus and common synonyms such as "unzip", and runs the command. On macOS the search field in the Help menu does the same.
 
-Some titles change with the state: Show Toolbar and Hide Toolbar, or Show Inspector and Hide Inspector. The tables show them as a new window without an archive has them. [Why the shortcuts are what they are](reference/betterzip-6.md#settings-activity-and-find-a-command) records where they differ from Finder, File Explorer or BetterZip.
+Some titles change with the state: Show Toolbar and Hide Toolbar, or Show Inspector and Hide Inspector. The tables show them as a new window without an archive has them. On Windows and Linux, **File > Move Archive To** also lists Documents, Desktop, Downloads and the folders you added to Files. [Why the shortcuts are what they are](reference/betterzip-6.md#settings-activity-and-find-a-command) records where they differ from Finder, File Explorer or BetterZip.
 
 ## macOS
 
@@ -279,7 +279,9 @@ Some titles change with the state: Show Toolbar and Hide Toolbar, or Show Inspec
 | File | Close Archive | Ctrl+W |
 | File | Revert to Saved |  |
 | File | Rename Archive… |  |
-| File | Move Archive To… |  |
+| File › Move Archive To | Move to Trash |  |
+| File › Move Archive To | Other Folder… |  |
+| File › Move Archive To | Edit Places… |  |
 | File | Save | Ctrl+S |
 | File | Save As… | Ctrl+Shift+S |
 | File › Extract | Extract Selected… |  |

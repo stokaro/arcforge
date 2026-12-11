@@ -426,14 +426,21 @@ enum Action {
     DeselectAll,
     RefreshFiles,
     QuickLook,
+    EditPlaces,
+    /// A folder the user added, in the Move menu; its tag is
+    /// `MOVE_PLACE_TAG` plus the folder's index in `State::move_places`.
+    MovePlace,
 }
 
 /// The tags of the View > Sort By and View > Columns items for each
-/// column, and of the View > Inspector pages, above every other action's
-/// tag.
+/// column, of the View > Inspector pages, and of the user's folders in the
+/// Move menu, above every other action's tag.
 const SORT_COLUMN_TAG: isize = 1000;
 const TOGGLE_COLUMN_TAG: isize = 1100;
 const INSPECTOR_PAGE_TAG: isize = 1200;
+const MOVE_PLACE_TAG: isize = 1300;
+/// The settings keep 32 folders at most.
+const MOVE_PLACES: usize = 100;
 
 /// The Inspector's pages: the segment's symbol and the page's name.
 const INSPECTOR_PAGES: [(&str, &str); 3] = [
@@ -443,6 +450,11 @@ const INSPECTOR_PAGES: [(&str, &str); 3] = [
 ];
 
 /// The Inspector page of a View > Inspector item with this tag.
+fn move_place(tag: isize) -> Option<usize> {
+    let index = usize::try_from(tag.checked_sub(MOVE_PLACE_TAG)?).ok()?;
+    (index < MOVE_PLACES).then_some(index)
+}
+
 fn inspector_page(tag: isize) -> Option<u8> {
     let page = u8::try_from(tag.checked_sub(INSPECTOR_PAGE_TAG)?).ok()?;
     (usize::from(page) < INSPECTOR_PAGES.len()).then_some(page)
@@ -463,6 +475,7 @@ impl Action {
                 Some(Command::ToggleColumn(column_index(tag, TOGGLE_COLUMN_TAG)?))
             }
             Self::InspectorPage => Some(Command::SelectInspectorTab(inspector_page(tag)?)),
+            Self::MovePlace => Some(Command::MoveArchive(MoveItem::Added(move_place(tag)?))),
             _ => None,
         }
     }
@@ -566,6 +579,8 @@ impl Action {
             94 => Self::DeselectAll,
             95 => Self::RefreshFiles,
             96 => Self::QuickLook,
+            97 => Self::EditPlaces,
+            tag if move_place(tag).is_some() => Self::MovePlace,
             tag if column_index(tag, SORT_COLUMN_TAG).is_some() => Self::SortColumn,
             tag if column_index(tag, TOGGLE_COLUMN_TAG).is_some() => Self::ToggleColumn,
             tag if inspector_page(tag).is_some() => Self::InspectorPage,
@@ -578,7 +593,7 @@ impl Action {
             Self::Unavailable => false,
             Self::NewArchive | Self::Open => state.can_open,
             // Windows of their own, which a running task does not block.
-            Self::Settings | Self::Activity => true,
+            Self::Settings | Self::Activity | Self::EditPlaces => true,
             Self::OpenByPath => state.can_open_by_path,
             Self::ZipWriteLimits => state.can_choose_write_limits,
             Self::MacMetadata => state.can_choose_mac_metadata,
@@ -670,6 +685,7 @@ impl Action {
             Self::MoveDocuments
             | Self::MoveDesktop
             | Self::MoveDownloads
+            | Self::MovePlace
             | Self::MoveOther
             | Self::RenameArchive => state.can_move_archive,
         }
@@ -734,8 +750,10 @@ impl Action {
             Self::SortAscending => Command::SortDescending(false),
             Self::SortDescending => Command::SortDescending(true),
             Self::AutoSizeColumns => Command::ToggleAutoSizeColumns,
-            // The column or page comes from the item's tag; see `tagged_command`.
-            Self::SortColumn | Self::ToggleColumn | Self::InspectorPage => return None,
+            // The item's tag says which one; see `tagged_command`.
+            Self::SortColumn | Self::ToggleColumn | Self::InspectorPage | Self::MovePlace => {
+                return None;
+            }
             Self::Back => Command::GoBack,
             Self::Forward => Command::GoForward,
             Self::OpenSelectedFolder => Command::OpenSelectedFolder,
@@ -767,6 +785,7 @@ impl Action {
             Self::MoveDownloads => Command::MoveArchive(MoveItem::Downloads),
             Self::MoveOther => Command::MoveArchive(MoveItem::OtherFolder),
             Self::RenameArchive => Command::MoveArchive(MoveItem::Rename),
+            Self::EditPlaces => Command::EditPlaces,
             Self::Unavailable
             | Self::IconsOnly
             | Self::IconsAndLabels
@@ -1673,9 +1692,36 @@ impl ShellTarget {
         item.into_super()
     }
 
+    /// List the folders the user added below Downloads (#67). The menu
+    /// belongs to the toolbar item, so AppKit is not showing it while the
+    /// workspace sends a new state.
+    fn list_move_places(&self, menu: &NSMenu, state: &State) {
+        for item in menu.itemArray() {
+            if move_place(item.tag()).is_some() {
+                menu.removeItem(&item);
+            }
+        }
+        let first = menu.indexOfItemWithTag(Action::MoveDownloads as isize) + 1;
+        for ((title, available), index) in state.move_places.iter().zip(0..) {
+            // SAFETY: runMenuCommand: takes the NSMenuItem that sends it.
+            let item = unsafe {
+                menu.insertItemWithTitle_action_keyEquivalent_atIndex(
+                    &NSString::from_str(title),
+                    Some(sel!(runMenuCommand:)),
+                    &NSString::new(),
+                    first + index,
+                )
+            };
+            item.setTag(MOVE_PLACE_TAG + index);
+            item.setEnabled(*available && Action::MovePlace.enabled(state));
+            // SAFETY: The retained ShellTarget implements this item's action.
+            unsafe { item.setTarget(Some(self)) };
+        }
+    }
+
     /// Move the archive file, as BetterZip's Move menu does: the Trash,
-    /// the usual folders, or a folder from the Open panel. Clicking the
-    /// button itself opens the panel.
+    /// the usual folders, the folders the user added, or a folder from the
+    /// Open panel. Clicking the button itself opens the panel.
     fn move_item(&self) -> Retained<NSToolbarItem> {
         let item = NSMenuToolbarItem::initWithItemIdentifier(
             NSMenuToolbarItem::alloc(self.mtm()),
@@ -1695,6 +1741,8 @@ impl ShellTarget {
         }
         menu.addItem(&NSMenuItem::separatorItem(self.mtm()));
         self.add_menu_item(&menu, "Other Folder…", "", Action::MoveOther);
+        self.add_menu_item(&menu, "Edit Places…", "", Action::EditPlaces);
+        self.list_move_places(&menu, &self.ivars().state.borrow());
         item.setMenu(&menu);
         item.into_super()
     }
@@ -1884,6 +1932,25 @@ pub(crate) fn menu_bar_items() -> Result<(Vec<[String; 3]>, Vec<isize>), String>
         .filter(|tag| Action::from_tag(*tag).is_some() && !in_a_menu.contains(tag))
         .collect();
     Ok((found, without))
+}
+
+/// The Move menu made with `first` and then given `then`.
+pub(crate) fn move_menu_items(first: &State, then: &State) -> Result<Vec<(String, bool)>, String> {
+    let mtm = MainThreadMarker::new().ok_or("menus are built on the main thread")?;
+    let target = ShellTarget::new(mtm, || {});
+    target.ivars().state.replace(first.clone());
+    let item = target.move_item();
+    let menu = item
+        .downcast_ref::<NSMenuToolbarItem>()
+        .ok_or("Move is not a menu item")?
+        .menu();
+    target.list_move_places(&menu, then);
+    Ok(menu
+        .itemArray()
+        .iter()
+        .filter(|item| !item.isSeparatorItem())
+        .map(|item| (item.title().to_string(), item.isEnabled()))
+        .collect())
 }
 
 /// A menu item's key as Apple's guides write it, such as Shift-Command-N.
@@ -3396,7 +3463,18 @@ impl NativeShell {
     }
 
     pub fn update(&self, state: &State, pane_widths: [f64; 2]) {
-        *self.target.ivars().state.borrow_mut() = state.clone();
+        let before = self.target.ivars().state.replace(state.clone());
+        if before.move_places != state.move_places
+            || before.can_move_archive != state.can_move_archive
+        {
+            for item in self.toolbar.items() {
+                if item.tag() == Action::MoveOther as isize
+                    && let Some(item) = item.downcast_ref::<NSMenuToolbarItem>()
+                {
+                    self.target.list_move_places(&item.menu(), state);
+                }
+            }
+        }
         if self.window.title().to_string() != state.title {
             self.window.setTitle(&NSString::from_str(&state.title));
         }
@@ -3482,8 +3560,6 @@ impl NativeShell {
                 Action::AutoSizeColumns => state.auto_size_columns,
                 Action::InspectorPage => inspector_page(item.tag()) == Some(state.inspector_tab),
                 Action::StagedChanges => state.showing_changes,
-                Action::Favorites => state.favorites_visible,
-                Action::Inspector => state.inspector_visible,
                 Action::IconsOnly => self.toolbar.displayMode() == NSToolbarDisplayMode::IconOnly,
                 Action::IconsAndLabels => {
                     self.toolbar.displayMode() == NSToolbarDisplayMode::IconAndLabel
@@ -4531,5 +4607,9 @@ mod tests {
             );
         }
         assert_eq!(command(INSPECTOR_PAGE_TAG + 3), None);
+        assert_eq!(
+            command(MOVE_PLACE_TAG + 31),
+            Some(Command::MoveArchive(MoveItem::Added(31)))
+        );
     }
 }

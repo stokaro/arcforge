@@ -68,3 +68,12 @@ fn visible_part(widget: &WidgetRect) -> Rect {
     let (top, bottom) = axis(part.min.y, part.max.y, whole.max.y);
     Rect::from_min_max(pos2(left, top), pos2(right, bottom))
 }
+
+/// Give the window of `context` its title as its accessible name. macOS and
+/// Windows take it from the title bar; on Linux the frame has no name unless
+/// the application gives one (#766).
+pub(super) fn name_window(context: &egui::Context, title: &str) {
+    if context.os() == egui::os::OperatingSystem::Nix {
+        context.accesskit_node_builder(egui::accesskit_root_id(), |node| node.set_label(title));
+    }
+}

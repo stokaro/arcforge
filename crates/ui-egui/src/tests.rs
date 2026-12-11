@@ -10955,6 +10955,7 @@ mod context_menus;
 mod copying;
 mod disk_drop;
 mod drag_targets;
+mod drawn_forms;
 mod extraction_sheet;
 mod forms;
 mod help;

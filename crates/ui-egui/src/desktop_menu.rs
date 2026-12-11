@@ -7,8 +7,8 @@ use egui::{Key, KeyboardShortcut, Modifiers};
 use super::new_archive::platform_case;
 use super::{
     Appearance, ArchiveWorkspace, FilesAction, HelpItem, ListingFormat, ListingScope, MenuCommand,
-    MenuEntry, ToolbarState, WorkspaceCommand as Command, appearance, entry_views, native_path,
-    preferences, relocation,
+    MenuEntry, MoveTarget, ToolbarState, WorkspaceCommand as Command, appearance, entry_views,
+    native_path, preferences,
 };
 
 const CLOSE_ARCHIVE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::W);
@@ -1100,10 +1100,13 @@ impl ArchiveWorkspace {
             action("Open As…", state.can_open_as, Command::OpenAs),
             action("Close Archive", state.can_close, Command::CloseArchive),
             action("Revert to Saved", state.can_reopen, Command::ReopenArchive),
+            action(
+                "Rename Archive…",
+                state.can_move_archive,
+                Command::MoveArchive(MoveTarget::Rename),
+            ),
+            submenu("Move Archive To", true, self.move_menu()),
         ];
-        menu.extend(relocation::ARCHIVE_FILE_ITEMS.map(|(title, target)| {
-            action(title, state.can_move_archive, Command::MoveArchive(target))
-        }));
         menu.extend([
             MenuEntry::Separator,
             action("Save", state.can_save || state.can_save_as, Command::Save),

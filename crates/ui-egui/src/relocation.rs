@@ -1,6 +1,7 @@
-//! Moving, renaming and trashing the opened archive file (#141), from the
-//! toolbar's Move menu and File > Rename… and Move To…. Entries inside the
-//! archive move with drag and drop instead.
+//! Moving, renaming and trashing the opened archive file (#141): the Move
+//! menu of the macOS toolbar, and File > Rename Archive… and Move Archive To
+//! on Windows and Linux. Entries inside the archive move with drag and drop
+//! instead.
 //!
 //! Staged edits are asked about first through the document lifecycle. The
 //! file moves on a thread of its own; the window then shows the archive at
@@ -13,6 +14,7 @@ use std::sync::mpsc;
 use arcforge_core::archive::{ArchiveError, CancellationToken, MovedFile, move_file};
 use raw_window_handle::RawWindowHandle;
 
+use super::filesystem::PlaceStatus;
 use super::lifecycle::Transition;
 use super::row_menu::{MenuCommand, MenuEntry};
 use super::{ArchiveWorkspace, NativePickerPurpose, WorkspaceCommand, archive_label};
@@ -52,6 +54,8 @@ pub enum MoveTarget {
     /// The system Trash, or the Recycle Bin on Windows.
     Trash,
     Place(Place),
+    /// A folder the user added to Files, by its position in that list.
+    Favorite(usize),
     /// Other Folder… and File > Move To…: the native folder panel.
     ChooseFolder,
     /// File > Rename…: the native save panel in the archive's folder.
@@ -68,18 +72,23 @@ pub const MOVE_TO_TRASH: &str = if cfg!(windows) {
 /// Choose a folder from the Move menu; Windows writes it in sentence case.
 const OTHER_FOLDER: &str = "Other Folder…";
 
-/// The archive menu's items for the file itself, beside Close.
-pub(super) const ARCHIVE_FILE_ITEMS: [(&str, MoveTarget); 2] = if cfg!(windows) {
-    [
-        ("Rename archive…", MoveTarget::Rename),
-        ("Move archive to…", MoveTarget::ChooseFolder),
-    ]
-} else {
-    [
-        ("Rename Archive…", MoveTarget::Rename),
-        ("Move Archive To…", MoveTarget::ChooseFolder),
-    ]
-};
+/// Opens Settings at the folders the menu lists.
+const EDIT_PLACES: &str = "Edit Places…";
+
+/// A folder the user added to Files, as the Move menu lists it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MovePlace {
+    pub label: String,
+    /// The folder was there when the Files pane last looked.
+    pub available: bool,
+}
+
+/// The items for the file itself in the archive menu of the drawn toolbar,
+/// which macOS has when the AppKit shell could not attach.
+pub(super) const ARCHIVE_FILE_ITEMS: [(&str, MoveTarget); 2] = [
+    ("Rename Archive…", MoveTarget::Rename),
+    ("Move Archive To…", MoveTarget::ChooseFolder),
+];
 
 pub(super) const TRASH_NAME: &str = if cfg!(windows) {
     "the Recycle Bin"
@@ -120,9 +129,32 @@ impl ArchiveWorkspace {
         self.can_move_archive() && self.help.desktop.is_some()
     }
 
-    /// The toolbar's Move menu on Windows and Linux, as macOS builds it
-    /// natively: the Trash, the usual folders that exist here, and a folder
-    /// from the panel.
+    /// The folders of Settings > Places for the Move menu (#67). Their state
+    /// is the one the Files pane keeps, so a menu never waits for a network
+    /// folder.
+    pub(super) fn move_places(&self) -> Vec<MovePlace> {
+        let roots = self
+            .filesystem
+            .as_ref()
+            .map_or(&[][..], |files| files.roots());
+        self.favorite_places
+            .iter()
+            .map(|place| MovePlace {
+                label: place.label.clone(),
+                available: !roots.iter().any(|root| {
+                    root.path == place.path
+                        && matches!(
+                            root.status,
+                            PlaceStatus::Missing | PlaceStatus::Unavailable(_)
+                        )
+                }),
+            })
+            .collect()
+    }
+
+    /// File > Move Archive To on Windows and Linux, as the toolbar's Move
+    /// menu on macOS: the Trash, the usual folders that exist here, the
+    /// folders the user added to Files, and a folder from the panel.
     pub(super) fn move_menu(&self) -> Vec<MenuEntry> {
         let movable = self.can_move_archive();
         let item = |title: &str, enabled: bool, target: MoveTarget| MenuEntry::Item {
@@ -144,12 +176,27 @@ impl ArchiveWorkspace {
                 .filter(|place| place.path().is_some())
                 .map(|place| item(place.title(), movable, MoveTarget::Place(place))),
         );
+        entries.extend(self.move_places().iter().enumerate().map(|(index, place)| {
+            item(
+                &place.label,
+                movable && place.available,
+                MoveTarget::Favorite(index),
+            )
+        }));
         entries.push(MenuEntry::Separator);
         entries.push(item(
             &super::new_archive::platform_case(OTHER_FOLDER),
             movable,
             MoveTarget::ChooseFolder,
         ));
+        entries.push(MenuEntry::Item {
+            title: super::new_archive::platform_case(EDIT_PLACES),
+            enabled: self.can_open_settings(),
+            checked: None,
+            radio: false,
+            shortcut: None,
+            command: MenuCommand::Workspace(WorkspaceCommand::OpenPlacesSettings),
+        });
         entries
     }
 
@@ -187,6 +234,12 @@ impl ArchiveWorkspace {
                     self.error = Some(format!("The {} folder is not there.", place.title()));
                 }
             },
+            MoveTarget::Favorite(index) => {
+                // The list can have changed while the edits were saved.
+                if let Some(place) = self.favorite_places.get(index) {
+                    self.move_into(place.path.clone(), context);
+                }
+            }
             MoveTarget::ChooseFolder => {
                 self.native_picker_request = Some(NativePickerPurpose::MoveFolder);
             }

@@ -104,7 +104,7 @@ pub use open_with::{
     Application, Applications, Chooser, ChooserFuture, ChooserOutcome, DefaultChange,
 };
 pub use preferences::settings_path;
-pub use relocation::{MOVE_TO_TRASH, MoveTarget, Place};
+pub use relocation::{MOVE_TO_TRASH, MovePlace, MoveTarget, Place};
 pub use row_menu::{ChecksumAlgorithm, ContextMenu, FilesAction, MenuCommand, MenuEntry};
 pub use system_clipboard::{ClipboardError, SystemClipboard, install_clipboard};
 
@@ -191,6 +191,7 @@ pub enum WorkspaceCommand {
     OpenAsInterpretation(String),
     OpenSettings,
     OpenToolbarSettings,
+    OpenPlacesSettings,
     /// Window > Activity: the log of archive operations (#147).
     ShowActivity,
     /// Help > Find a Command: the menus in one searchable list (#146).
@@ -395,6 +396,8 @@ pub struct ToolbarState {
     /// The archive file can be moved or renamed, and moved to the Trash.
     pub can_move_archive: bool,
     pub can_trash_archive: bool,
+    /// The folders the user added to Files, which the Move menu lists too.
+    pub move_places: Vec<MovePlace>,
 }
 
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -1627,6 +1630,7 @@ impl ArchiveWorkspace {
             can_reveal_settings: self.help_item_enabled(HelpItem::RevealSettings),
             can_move_archive: self.can_move_archive(),
             can_trash_archive: self.can_trash_archive(),
+            move_places: self.move_places(),
         }
     }
 
@@ -2313,6 +2317,9 @@ impl ArchiveWorkspace {
             }
             WorkspaceCommand::OpenToolbarSettings if self.can_open_settings() => {
                 self.open_settings(Some(SettingsPage::Toolbar));
+            }
+            WorkspaceCommand::OpenPlacesSettings if self.can_open_settings() => {
+                self.open_settings(Some(SettingsPage::Places));
             }
             WorkspaceCommand::ShowActivity => self.open_activity(None),
             WorkspaceCommand::FindCommand if self.can_open_settings() => {
@@ -3078,6 +3085,7 @@ impl ArchiveWorkspace {
             self.quick_look_anchor = None;
         }
         self.native_startup_controls = [None; 2];
+        accessible_bounds::name_window(ui.ctx(), &self.portable_window_title());
         let retina = typography::uses_retina_text(ui.ctx());
         match self.style_retina.replace(retina) {
             None => {
@@ -4915,8 +4923,9 @@ impl ArchiveWorkspace {
         if self.prepare_quick_look(context, &document, entry) {
             return;
         }
+        let title = self.preview_window_title().expect("selected preview entry");
         let builder = egui::ViewportBuilder::default()
-            .with_title(self.preview_window_title().expect("selected preview entry"))
+            .with_title(&title)
             .with_inner_size([780.0, 540.0])
             .with_min_inner_size([320.0, 240.0])
             .with_transparent(false)
@@ -4925,6 +4934,9 @@ impl ArchiveWorkspace {
         let close = context.show_viewport_immediate(preview_window_id(), builder, |ui, class| {
             keys::drop_modified_activation(ui.ctx(), false);
             let native = class == egui::ViewportClass::Immediate;
+            if native {
+                accessible_bounds::name_window(ui.ctx(), &title);
+            }
             let close = (native && ui.input(|input| input.viewport().close_requested()))
                 || ui.input_mut(|input| {
                     keys::consume(input, egui::Modifiers::NONE, egui::Key::Escape)

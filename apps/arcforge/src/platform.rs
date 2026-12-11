@@ -2211,6 +2211,7 @@ fn workspace_command(
             arcforge_platform_macos::HelpItem::CopyDiagnostics => HelpItem::CopyDiagnostics,
             arcforge_platform_macos::HelpItem::RevealSettings => HelpItem::RevealSettings,
         }),
+        Native::EditPlaces => Workspace::OpenPlacesSettings,
         Native::MoveArchive(item) => {
             use arcforge_platform_macos::MoveItem;
             use arcforge_ui_egui::{MoveTarget, Place};
@@ -2219,6 +2220,7 @@ fn workspace_command(
                 MoveItem::Documents => MoveTarget::Place(Place::Documents),
                 MoveItem::Desktop => MoveTarget::Place(Place::Desktop),
                 MoveItem::Downloads => MoveTarget::Place(Place::Downloads),
+                MoveItem::Added(index) => MoveTarget::Favorite(index),
                 MoveItem::OtherFolder => MoveTarget::ChooseFolder,
                 MoveItem::Rename => MoveTarget::Rename,
             })
@@ -2367,6 +2369,11 @@ fn native_state(
         can_reveal_settings: state.can_reveal_settings,
         can_move_archive: state.can_move_archive,
         can_trash_archive: state.can_trash_archive,
+        move_places: state
+            .move_places
+            .into_iter()
+            .map(|place| (place.label, place.available))
+            .collect(),
     }
 }
 

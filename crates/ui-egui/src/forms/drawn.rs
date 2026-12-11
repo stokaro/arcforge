@@ -63,7 +63,7 @@ impl ArchiveWorkspace {
             let mut outcome = Outcome::default();
             if context.embed_viewports() {
                 // A test without windows of the system, and egui in a page.
-                let mut open = true;
+                let mut open = !closes(context, &mut query);
                 let bounds = context.content_rect();
                 egui::Window::new(&form.title)
                     .id(egui::Id::unique(("form", window)))
@@ -89,14 +89,12 @@ impl ArchiveWorkspace {
                     .with_app_id("org.stokaro.arcforge");
                 context.show_viewport_immediate(id, builder, |ui, _| {
                     keys::drop_modified_activation(ui.ctx(), false);
+                    crate::accessible_bounds::name_window(ui.ctx(), &form.title);
                     // The menu of a pop-up button here takes its keys first.
                     self.show_drawn_menu(ui.ctx());
-                    let escape = !egui::Popup::is_any_open(ui.ctx())
-                        && ui.input_mut(|input| {
-                            keys::consume(input, egui::Modifiers::NONE, egui::Key::Escape)
-                                || keys::consume(input, egui::Modifiers::COMMAND, egui::Key::W)
-                        });
-                    if escape || ui.input(|input| input.viewport().close_requested()) {
+                    if closes(ui.ctx(), &mut query)
+                        || ui.input(|input| input.viewport().close_requested())
+                    {
                         outcome.events.push(FormEvent::Closed);
                         ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                         ui.ctx().send_viewport_cmd_to(
@@ -123,6 +121,21 @@ impl ArchiveWorkspace {
     }
 }
 
+/// Whether a key closes the window. Escape ends a search first, as it does
+/// in the settings of GNOME and KDE.
+fn closes(context: &egui::Context, query: &mut String) -> bool {
+    if egui::Popup::is_any_open(context) {
+        return false;
+    }
+    let none = egui::Modifiers::NONE;
+    if context.input_mut(|input| keys::consume(input, none, egui::Key::Escape)) {
+        let searching = !query.is_empty();
+        query.clear();
+        return !searching;
+    }
+    context.input_mut(|input| keys::consume(input, egui::Modifiers::COMMAND, egui::Key::W))
+}
+
 fn contents(
     ui: &mut egui::Ui,
     window: FormWindow,
@@ -137,9 +150,25 @@ fn contents(
     }
 }
 
-/// A search field that is ready to type in when its window opens.
-fn search_field(ui: &mut egui::Ui, window: FormWindow, form: &Form, query: &mut String) {
+/// A search field that is ready to type in when its window opens. Ctrl+F
+/// returns to it, and Down goes to `list`, the list it searches.
+fn search_field(
+    ui: &mut egui::Ui,
+    window: FormWindow,
+    form: &Form,
+    query: &mut String,
+    list: Option<egui::Id>,
+) {
     let id = egui::Id::unique(("form-search", window));
+    if ui.input_mut(|input| keys::consume(input, egui::Modifiers::COMMAND, egui::Key::F)) {
+        ui.memory_mut(|memory| memory.request_focus(id));
+    }
+    if let Some(list) = list
+        && ui.memory(|memory| memory.has_focus(id))
+        && ui.input_mut(|input| keys::consume(input, egui::Modifiers::NONE, egui::Key::ArrowDown))
+    {
+        ui.memory_mut(|memory| memory.request_focus(list));
+    }
     let response = ui.add(
         egui::TextEdit::singleline(query)
             .id(id)
@@ -173,29 +202,13 @@ fn pages_window(
         .exact_size(PAGES_WIDTH)
         .resizable(false)
         .show(ui, |ui| {
-            search_field(ui, window, form, query);
+            let list = egui::Id::unique(("form-page-list", window));
+            search_field(ui, window, form, query, Some(list));
             ui.add_space(8.0);
-            let searching = !query.trim().is_empty();
-            ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
-                node.set_role(Role::TabList);
-                node.set_label("Pages");
-            });
-            for (index, page) in form.pages.iter().enumerate() {
-                let current = index == form.page && !searching;
-                let response = ui.add_sized(
-                    egui::vec2(ui.available_width(), ui.spacing().interact_size.y + 6.0),
-                    egui::Button::selectable(current, page.title.as_str())
-                        .right_text(egui::Atoms::default()),
-                );
-                ui.ctx().accesskit_node_builder(response.id, |node| {
-                    node.set_role(Role::Tab);
-                    node.clear_toggled();
-                    node.set_selected(current);
-                });
-                if response.clicked() {
-                    query.clear();
-                    outcome.events.push(FormEvent::Page(index));
-                }
+            let current = query.trim().is_empty().then_some(form.page);
+            if let Some(page) = page_list(ui, list, form, current) {
+                query.clear();
+                outcome.events.push(FormEvent::Page(page));
             }
         });
     let found;
@@ -209,6 +222,86 @@ fn pages_window(
     egui::Frame::NONE
         .inner_margin(egui::Margin::symmetric(14, 2))
         .show(ui, |ui| page_contents(ui, window, page, outcome));
+}
+
+/// The pages as one control: Tab reaches the list, and the arrow keys change
+/// the page. Returns the page the user chose. A search shows no page, so
+/// `current` is `None`.
+fn page_list(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    form: &Form,
+    current: Option<usize>,
+) -> Option<usize> {
+    let line = ui.spacing().interact_size.y + 6.0;
+    let gap = ui.spacing().item_spacing.y;
+    let count = form.pages.len();
+    let height = count as f32 * (line + gap) - gap;
+    let (outer, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), height),
+        egui::Sense::hover(),
+    );
+    let list = ui.interact(outer, id, egui::Sense::click());
+    ui.ctx().accesskit_node_builder(id, |node| {
+        node.set_role(Role::TabList);
+        node.set_label("Pages");
+        node.set_size_of_set(count);
+        node.add_action(Action::Focus);
+    });
+    let mut chosen = list_keys(ui, id, current, count, count);
+    for (index, page) in form.pages.iter().enumerate() {
+        let rect = egui::Rect::from_min_size(
+            outer.min + egui::vec2(0.0, index as f32 * (line + gap)),
+            egui::vec2(outer.width(), line),
+        );
+        let selected = current == Some(index);
+        let mut row = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt((id, index))
+                .max_rect(rect)
+                .layout(egui::Layout::top_down_justified(egui::Align::Min)),
+        );
+        let response = row.add_sized(
+            rect.size(),
+            egui::Button::selectable(selected, page.title.as_str())
+                .right_text(egui::Atoms::default())
+                .sense(egui::Sense::CLICK),
+        );
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            node.set_role(Role::Tab);
+            node.clear_toggled();
+            node.set_selected(selected);
+            node.set_position_in_set(index + 1);
+            node.add_action(Action::Click);
+            node.add_action(Action::Focus);
+        });
+        if selected {
+            let active = response.id.accesskit_id();
+            ui.ctx()
+                .accesskit_node_builder(id, |node| node.set_active_descendant(active));
+        }
+        // While a search hides the page, the ring is on the whole list.
+        if selected && list.has_focus() {
+            focus_ring(ui, rect.expand(2.0));
+        }
+        if response.clicked() || crate::focus_requested(ui, response.id) {
+            chosen = Some(index);
+            ui.memory_mut(|memory| memory.request_focus(id));
+        }
+    }
+    if current.is_none() && list.has_focus() {
+        focus_ring(ui, outer);
+    }
+    chosen.filter(|chosen| Some(*chosen) != current)
+}
+
+fn focus_ring(ui: &egui::Ui, rect: egui::Rect) {
+    ui.painter().rect_stroke(
+        rect,
+        6,
+        egui::Stroke::new(2.0, ui.visuals().selection.bg_fill),
+        egui::StrokeKind::Outside,
+    );
 }
 
 fn page_contents(ui: &mut egui::Ui, window: FormWindow, page: &Page, outcome: &mut Outcome) {
@@ -248,6 +341,14 @@ fn note(ui: &mut egui::Ui, text: &str) {
     }
 }
 
+/// Let a screen reader say the note of `row` with its control.
+fn describe(ui: &egui::Ui, control: egui::Id, row: &Row) {
+    if !row.detail.is_empty() {
+        ui.ctx()
+            .accesskit_node_builder(control, |node| node.set_description(row.detail.as_str()));
+    }
+}
+
 fn form_row(ui: &mut egui::Ui, window: FormWindow, row: &Row, outcome: &mut Outcome) {
     match &row.control {
         Control::Heading => {
@@ -258,10 +359,9 @@ fn form_row(ui: &mut egui::Ui, window: FormWindow, row: &Row, outcome: &mut Outc
             let mut on = *on;
             let box_width = ui.spacing().icon_width + ui.spacing().icon_spacing;
             let label = appearance::window_text(ui, row.label.as_str());
-            if ui
-                .add_enabled(row.enabled, egui::Checkbox::new(&mut on, label))
-                .changed()
-            {
+            let toggle = ui.add_enabled(row.enabled, egui::Checkbox::new(&mut on, label));
+            describe(ui, toggle.id, row);
+            if toggle.changed() {
                 outcome.events.push(FormEvent::Toggle { row: row.key, on });
             }
             ui.horizontal(|ui| {
@@ -272,6 +372,7 @@ fn form_row(ui: &mut egui::Ui, window: FormWindow, row: &Row, outcome: &mut Outc
         Control::Choice { options, selected } => labeled(ui, row, |ui| {
             let value = options.get(*selected).map_or("", String::as_str);
             let button = popup_button(ui, row.enabled, &row.label, value, Some(CHOICE_WIDTH));
+            describe(ui, button.id, row);
             if button.clicked() {
                 let entries = options
                     .iter()
@@ -294,6 +395,7 @@ fn form_row(ui: &mut egui::Ui, window: FormWindow, row: &Row, outcome: &mut Outc
         }),
         Control::Button { title } => labeled(ui, row, |ui| {
             let button = ui.add_enabled(row.enabled, egui::Button::new(title));
+            describe(ui, button.id, row);
             if button.clicked() {
                 outcome.events.push(FormEvent::Press { row: row.key });
             }
@@ -358,6 +460,7 @@ fn text_field(
     appearance::editor_outline(ui, &response);
     ui.ctx()
         .accesskit_node_builder(id, |node| node.set_label(row.label.as_str()));
+    describe(ui, id, row);
     if response.has_focus() {
         ui.data_mut(|data| data.insert_temp(id, text));
         None
@@ -381,7 +484,12 @@ fn table_window(
         return;
     };
     let before = query.clone();
-    search_field(ui, window, form, query);
+    // In a window that chooses a row, the arrow keys work in the field.
+    let list = form
+        .accept
+        .is_none()
+        .then(|| egui::Id::unique(("form-list", window, row.key)));
+    search_field(ui, window, form, query, list);
     ui.add_space(6.0);
     let shown = table.matching(query);
     if let Some(accept) = &form.accept {
@@ -517,8 +625,9 @@ fn detail_field(ui: &mut egui::Ui, window: FormWindow, row: &Row, table: &Table)
     egui::Frame::new()
         .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
         .corner_radius(4)
+        .inner_margin(egui::Margin::symmetric(6, 4))
         .show(ui, |ui| {
-            ui.set_height(DETAIL_HEIGHT - 2.0);
+            ui.set_height(DETAIL_HEIGHT - 10.0);
             egui::ScrollArea::vertical()
                 // Another row starts at the top of its text.
                 .id_salt(("form-detail", window, row.key, selection.map(|row| row.key)))
@@ -532,8 +641,12 @@ fn detail_field(ui: &mut egui::Ui, window: FormWindow, row: &Row, table: &Table)
                             .desired_width(f32::INFINITY)
                             .hint_text("Select a row to see its details."),
                     );
-                    ui.ctx()
-                        .accesskit_node_builder(response.id, |node| node.set_label("Details"));
+                    ui.ctx().accesskit_node_builder(response.id, |node| {
+                        node.set_label("Details");
+                        // The text can be read and copied, not changed.
+                        node.clear_disabled();
+                        node.set_read_only();
+                    });
                 });
         });
 }
@@ -571,6 +684,7 @@ fn table_list(
         node.set_size_of_set(shown.len());
         node.add_action(Action::Focus);
     });
+    describe(ui, id, row);
     let place = table
         .selected
         .and_then(|selected| shown.iter().position(|index| *index == selected));
@@ -590,7 +704,8 @@ fn table_list(
     let mut inner = ui.new_child(
         egui::UiBuilder::new()
             .id_salt(("form-list-contents", window, row.key))
-            .max_rect(outer.shrink(1.0))
+            // The rows leave room for the ring of the focused list.
+            .max_rect(outer.shrink(2.0))
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
     let ui = &mut inner;
@@ -616,7 +731,7 @@ fn table_list(
     };
     if titled {
         let (header, _) =
-            ui.allocate_exact_size(egui::vec2(width - 2.0, line), egui::Sense::hover());
+            ui.allocate_exact_size(egui::vec2(width - 4.0, line), egui::Sense::hover());
         for (column, cell) in table.columns.iter().zip(cells(header)) {
             let text = appearance::strong(ui, egui::RichText::new(&column.title).small());
             cell_text(ui, cell, text);

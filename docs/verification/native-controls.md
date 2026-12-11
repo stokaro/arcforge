@@ -28,8 +28,9 @@ separate evidence from a running screen reader.
 | Inspector filename encoding | Focus the encoding control and open it. Move to a different encoding, open the review, and cancel. | The current mode, alternative modes, and cancel action. The original filename remains in the archive. |
 | Appearance | Open View > Appearance, select a different appearance, restore the original appearance, and close the menu. | The three modes, the selected mode and the restored selection. |
 | Windows menu bar | Access the bar from the keyboard, open File and View, expand a submenu, and press Escape to return. | The top-level menus, submenu relationship and current menu item. |
-| Settings | Open Settings from the menu, move between pages, traverse a setting and dismiss the window. | Page names, the setting's role and value, and the Close or Cancel action. |
-| Command availability | Open the catalog, focus and scroll its content with the keyboard, then dismiss it. | The catalog name, readable command names, and the dismiss action. |
+| Settings | Open Settings from the menu, move between pages, search for "quarantine", change a setting and dismiss the window. | Page names, the setting's name, explanation, role and value, the search result, and the Close action. |
+| Activity | Test an archive, open Activity from the status bar, select a row, move to its report, and close the window. | The columns and the selected row, the report as a text field, and the buttons with their state. |
+| Find a Command (Windows and Linux) | Press Ctrl+Shift+P, type "unzip", move through the results with the arrow keys and press Enter. Open it again and press Escape. | The number or names of the results, the selected command with its menu and shortcut, and that an unavailable command does not run. |
 | Open by Path | Focus the path field, enter and amend a fixture path, and press Escape. Reopen, confirm the retained path, then submit it. | The path field's name, editable value, and Open and Cancel actions. |
 | Extraction options | Move through Scope, Where, Placement, conflict policies, and extraction limits. Enter an invalid new-folder name. Restore a valid name, then continue. | Control names and edited values, the validation message, and the enabled state of Continue before and after validation. |
 | Extraction conflict review | Navigate both fixture paths, choose Keep both for one row, and leave the other unresolved. Dismiss with Escape. | List rows and file types, the selected row's choice, the decision count, and disabled Extract. The original files remain at the destination. |
@@ -50,9 +51,9 @@ separate evidence from a running screen reader.
   [Extraction choices](../../screenshots/zip-extract-into/README.md)
 - **Linux Settings and archive panels.** The window manager supplies the
   frame for the separate Settings window. ArcForge uses the workspace
-  renderer for its Settings content, the command catalog, and the
+  renderer for Settings, Activity, Find a Command, and the
   extraction form and report. These controls edit ArcForge's own commands
-  and state. The desktop portals provide no Settings, command catalog, or
+  and state. The desktop portals provide no Settings, command search, or
   extraction-form service. ArcForge can use the native picker or a desktop
   companion for supported file, path, and confirmation dialogs.
   [Settings](../../screenshots/secondary-window-accessibility/README.md) ·
@@ -80,7 +81,7 @@ separate evidence from a running screen reader.
 
 The [extraction gallery](../../screenshots/zip-extract-into/README.md), [encoding
 picker gallery](../../screenshots/inspector-filename-encoding/README.md),
-[command catalog gallery](../../screenshots/command-availability/README.md),
+[Settings and Activity gallery](../../screenshots/settings-and-activity/README.md),
 and [Open by Path captures for
 macOS](../../screenshots/macos-open-by-path/README.md) and
 [Windows](../../screenshots/windows-open-by-path/README.md) identify their
@@ -89,6 +90,9 @@ record missing combinations. A result stays pending until the relevant
 control and action were exercised on that desktop.
 
 ## Appearance and command surfaces
+
+This replay is of the version before #146, which had a Command Availability
+window where Find a Command is now.
 
 AppKit exposed the three Appearance choices with Light marked, and
 Settings owned the Command Availability sheet. The Openbox X11 replay
