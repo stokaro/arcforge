@@ -961,6 +961,8 @@ impl ArchiveWorkspace {
         let widgets = &mut ui.visuals_mut().widgets;
         widgets.active.weak_bg_fill = widgets.hovered.weak_bg_fill;
         widgets.open.weak_bg_fill = widgets.hovered.weak_bg_fill;
+        // A row never wraps. With a scroll bar the menu gets wider instead.
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
         // AT-SPI does not expose keyboard_shortcut yet. Read the OS here
         // because widget_info can call its closure with the context locked.
         let shortcut_in_accessible_name = ui.ctx().os() == egui::os::OperatingSystem::Nix;
@@ -1472,6 +1474,7 @@ pub(super) fn view(state: &ToolbarState) -> Vec<MenuEntry> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use arcforge_core::archive::credentials::{MemoryStore, RememberedPasswords, StoreKind};
     use egui::accesskit::{Role, Toggled};
 
     /// #689: the bar is a menu bar, each title a menu item with a pop-up,
@@ -1600,6 +1603,81 @@ mod tests {
                 "{theme:?}: {chosen:?} on {menu:?}"
             );
         }
+    }
+
+    /// #772: the scroll bar took its width from the longest row, which then
+    /// wrapped to two lines. No system menu wraps a row.
+    #[test]
+    fn a_menu_with_a_scroll_bar_keeps_every_row_on_one_line() {
+        fn texts(shape: &egui::Shape, output: &mut Vec<(String, usize, egui::Rect)>) {
+            match shape {
+                egui::Shape::Text(text) => output.push((
+                    text.galley.job.text.clone(),
+                    text.galley.rows.len(),
+                    text.galley.rect.translate(text.pos.to_vec2()),
+                )),
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| texts(shape, output)),
+                _ => {}
+            }
+        }
+        let context = egui::Context::default();
+        crate::configure_style(&context);
+        let mut workspace = ArchiveWorkspace::default();
+        // The longest row is there only with a store for passwords.
+        workspace.set_credential_store(RememberedPasswords::new(std::sync::Arc::new(
+            MemoryStore::new(StoreKind::SecretService),
+        )));
+        let mut seconds = 0.0;
+        let mut frame = |events| {
+            seconds += 1.0;
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(900.0, 780.0),
+                    )),
+                    time: Some(seconds),
+                    focused: true,
+                    events,
+                    ..Default::default()
+                },
+                |ui| workspace.show_desktop_menu_bar(ui),
+            );
+            output.textures_delta.clear();
+            output.shapes
+        };
+        frame(vec![]);
+        frame(
+            [true, false]
+                .map(|pressed| egui::Event::Key {
+                    key: Key::F10,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers: Modifiers::NONE,
+                })
+                .to_vec(),
+        );
+        frame(vec![]);
+        let shapes = frame(vec![]);
+        let mut rows = Vec::new();
+        for clipped in &shapes {
+            let before = rows.len();
+            texts(&clipped.shape, &mut rows);
+            for (title, _, rect) in &rows[before..] {
+                assert!(
+                    rect.right() <= clipped.clip_rect.right(),
+                    "{title} is cut at the scroll bar"
+                );
+            }
+        }
+        assert!(
+            rows.iter()
+                .any(|(title, ..)| title.starts_with("Forget All")),
+            "{rows:?}"
+        );
+        let wrapped: Vec<_> = rows.iter().filter(|(_, lines, _)| *lines > 1).collect();
+        assert!(wrapped.is_empty(), "{wrapped:?}");
     }
 
     #[test]

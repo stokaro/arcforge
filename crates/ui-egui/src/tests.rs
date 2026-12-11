@@ -12005,8 +12005,6 @@ fn files_horizontal_scroll_reaches_long_names_inside_deep_folders() {
 
 #[test]
 fn pinned_folder_status_fits_the_visible_files_row_with_horizontal_overflow() {
-    let context = egui::Context::default();
-    configure_style(&context);
     let checking = filesystem::PlaceStatus::Checking.detail().unwrap();
     let missing = filesystem::PlaceStatus::Missing.detail().unwrap();
     let folder = |label: &str, status: &str| FavoritesRow {
@@ -12020,9 +12018,9 @@ fn pinned_folder_status_fits_the_visible_files_row_with_horizontal_overflow() {
         },
         status: Some(status.to_owned()),
     };
-    let mut workspace = ArchiveWorkspace {
+    let workspace_at = |width: f32| ArchiveWorkspace {
         show_sidebar: true,
-        sidebar_width: 170.0,
+        sidebar_width: width,
         favorites_rows: vec![
             folder("Atlas", checking),
             folder("Birch", missing),
@@ -12038,20 +12036,34 @@ fn pinned_folder_status_fits_the_visible_files_row_with_horizontal_overflow() {
         ],
         ..Default::default()
     };
-    workspace.set_native_toolbar_attached(cfg!(target_os = "macos"));
-    let size = egui::vec2(1280.0, 650.0);
-    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
-    let narrow = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
-    assert!(workspace.favorites_content_width > 170.0);
-    // The name is whole and the status is shortened, not the other way round.
-    let (name, clip) = painted_text_rect(&narrow, "Backup drive").expect("pinned folder name");
-    assert!(name.right() <= clip.right(), "{name:?} is cut by {clip:?}");
+    let frame = |width: f32| {
+        // The pane keeps the width it was first shown with.
+        let context = egui::Context::default();
+        configure_style(&context);
+        let mut workspace = workspace_at(width);
+        workspace.set_native_toolbar_attached(cfg!(target_os = "macos"));
+        let size = egui::vec2(1280.0, 650.0);
+        native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+        let shown = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+        assert!(workspace.favorites_content_width > 170.0);
+        shown
+    };
+    let narrow = frame(170.0);
     for (name, status) in [("Atlas", checking), ("Birch", missing)] {
         let (label, _) = painted_text_rect(&narrow, name).expect("pinned folder name");
         let (text, clip) = painted_text_rect(&narrow, status).expect("pinned folder status");
         assert!(
             text.width() > 0.0 && text.left() >= label.right() && text.right() <= clip.right(),
             "{status}: {text:?} overlaps {label:?} or extends past {clip:?}"
+        );
+    }
+    // At every width the name is whole, and the status has what is left.
+    for width in (170..=300).step_by(5) {
+        let shown = frame(width as f32);
+        let (name, clip) = painted_text_rect(&shown, "Backup drive").expect("pinned folder name");
+        assert!(
+            name.right() <= clip.right(),
+            "{width}: {name:?} is cut by {clip:?}"
         );
     }
 }

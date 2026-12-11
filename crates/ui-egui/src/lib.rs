@@ -2243,6 +2243,8 @@ impl ArchiveWorkspace {
             egui::pos2(pointer.x - dragged.grip, header.top()),
             rect.size(),
         );
+        // The heading below must not show through the text of this one.
+        ui.painter().rect_filled(ghost, 3, ui.visuals().window_fill);
         ui.painter()
             .rect_filled(ghost, 3, workspace_selection_color(ui).gamma_multiply(0.25));
         paint_header_cell(ui, ghost, dragged.column, None);
@@ -3047,7 +3049,12 @@ impl ArchiveWorkspace {
                         name: format!("{} {scope} listing.{extension}", stem.to_string_lossy()),
                     }
                 }
-                NativePickerPurpose::MoveAs => Save { name: archive_name },
+                NativePickerPurpose::MoveAs => {
+                    filter = save_format
+                        .filter(|_| cfg!(windows))
+                        .and_then(|format| relocation::panel_type(&format.label, &archive_name));
+                    Save { name: archive_name }
+                }
                 NativePickerPurpose::ExportAppleDoubleValue => {
                     let Some(export) = &self.apple_double.export else {
                         return;
@@ -4550,6 +4557,7 @@ impl ArchiveWorkspace {
         self.applied_query.clear();
         self.applied_folder = None;
         self.source_changed = false;
+        self.leave_inspector_with_document();
     }
 
     fn contents_scroll_area(
@@ -8194,8 +8202,10 @@ impl ArchiveWorkspace {
                                                 .size()
                                                 .x
                                         });
-                                        let status_max_width =
-                                            status_right - name_left - name_width - 5.0;
+                                        let status_max_width = status_right
+                                            - name_left
+                                            - name_width.ceil()
+                                            - STATUS_GAP;
                                         if status_max_width >= 2.0 * METRICS.small {
                                             let status_color = if contrast.is_some() {
                                                 color
@@ -8220,7 +8230,9 @@ impl ArchiveWorkspace {
                                                 galley,
                                                 status_color,
                                             );
-                                            label_right = position.x - 5.0;
+                                            // The name's cell has an inset at this end too.
+                                            label_right =
+                                                position.x - STATUS_GAP + CELL_HORIZONTAL_INSET;
                                         }
                                     }
                                 }
@@ -9665,7 +9677,7 @@ impl ArchiveWorkspace {
                                                 ui.ctx(),
                                             );
                                         }
-                                        clicked = Some((index, ui.input(|input| input.modifiers)));
+                                        clicked = Some((index, click_modifiers(ui, response.id)));
                                     }
                                 }
                             },
@@ -11600,6 +11612,8 @@ pub(crate) const STARTUP_ACTIONS: [&str; 2] = if cfg!(windows) {
 const DISCLOSURE_WIDTH: f32 = 16.0;
 /// Space between a row's icon and its label, including the label's inset.
 const LABEL_GAP: f32 = 6.0;
+/// Between the name of a folder in Files and its status.
+const STATUS_GAP: f32 = 11.0;
 
 fn configure_style(context: &egui::Context) {
     typography::install(context);
@@ -11812,6 +11826,19 @@ fn focus_requested(ui: &egui::Ui, id: egui::Id) -> bool {
 fn clicked_by_reader(ui: &egui::Ui, id: egui::Id) -> bool {
     cfg!(target_os = "macos")
         && ui.input(|input| input.has_accesskit_action_request(id, egui::accesskit::Action::Click))
+}
+
+/// The modifier keys of a click on the element `id`. A click from an
+/// accessibility client has none: keys that are down then are its own, such as
+/// Control-Option of VoiceOver, and do not ask for a multiple selection (#774).
+fn click_modifiers(ui: &egui::Ui, id: egui::Id) -> egui::Modifiers {
+    ui.input(|input| {
+        if input.has_accesskit_action_request(id, egui::accesskit::Action::Click) {
+            egui::Modifiers::NONE
+        } else {
+            input.modifiers
+        }
+    })
 }
 
 /// Whether a control that Tab passes over has the focus, taking it if an

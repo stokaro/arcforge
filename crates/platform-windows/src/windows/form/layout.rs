@@ -250,11 +250,11 @@ impl Room<'_> {
         // The last row takes the rest of the page. A row's full text gets a
         // third of what it shares with the list.
         let under = buttons_height + explanation + detail_gap;
-        let (mut list, mut detail) = (ruler.y(LIST), ruler.y(DETAIL));
+        let (mut list, mut detail) = (ruler.y(LIST), table.whole_lines(ruler, ruler.y(DETAIL)));
         if last {
             let rest = self.height - to.height - under;
             if has_detail {
-                detail = (rest / 3).max(detail);
+                detail = table.whole_lines(ruler, rest / 3).max(detail);
                 list = ruler.y(LIST_MIN).max(rest - detail);
             } else {
                 list = ruler.y(LIST_MIN).max(rest);

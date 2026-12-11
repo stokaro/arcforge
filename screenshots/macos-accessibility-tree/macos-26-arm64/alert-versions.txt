@@ -1,0 +1,11 @@
+probe_commit=86a0da52dae319ec6f78d97fda9a68b6c2f209f2
+package_commit=eef67ee3ef648d0374478c9c053a908fe3989d77
+tree_crates=afcfe0c87ca6f7e0d9b5588e04a404e926b6ab00
+tree_apps=e3bf6c0e497206203db423cc3c1ce1cf39916a1c
+blob_cargo_lock=e2a8f9082687a1c78bece1ccb44e7ec949ef893e
+runner=macos26 20261207.0551.1
+ProductName:		macOS
+ProductVersion:		26.7.3
+BuildVersion:		25G342
+arm64
+AppleInterfaceStyle=Light
