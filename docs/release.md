@@ -691,7 +691,8 @@ Services' default apps are compared before and after, the Quick Look
 extension's registration is followed through upgrade and uninstall, and
 Finder moves the app to the Trash. A step that Finder or `hdiutil` refuses
 fails the check; where it falls back to go on, the fallback is recorded and
-the check still fails.
+the check still fails. If the drag misses Applications, the report says where
+the app went, and the screen before and after the drag is kept.
 
 CI runs it on main only; pull requests skip it. The **Disk image install
 macOS 15 ARM64** job (`macos-dmg-install`) takes the aarch64 image the
