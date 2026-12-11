@@ -20,6 +20,6 @@ Builds on Windows, macOS, and Linux are part of the design. Avoid introducing a 
 
 ## Source reuse and licensing
 
-Original contributions use the repository's [MIT license](LICENSE). Existing adapted source retains its upstream notices. Record new source reuse in [docs/artcraft-reuse.md](docs/artcraft-reuse.md) or a corresponding inventory, with a pinned source URL and the applicable license text in `licenses/`.
+Original contributions use the repository's [MIT license](LICENSE), except in the four folders with code for Windows and macOS only ([licensing](docs/decisions/licensing.md)). Those are under the PolyForm Strict License, which does not allow changes without permission, so open an issue before you work on them. Existing adapted source retains its upstream notices. Record new source reuse in [docs/artcraft-reuse.md](docs/artcraft-reuse.md) or a corresponding inventory, with a pinned source URL and the applicable license text in `licenses/`.
 
 The ArtCraft code references include files offered under MIT or Apache-2.0; ArcForge selects MIT for its recorded adaptations. ArtCraft branding and the shared raven icon are not part of that permission and are not used here. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
