@@ -1204,6 +1204,11 @@ impl ArchiveWorkspace {
                 Command::ConvertFilenamesToUtf8,
             ),
             action(
+                "Set Password…",
+                state.can_change_password,
+                Command::ArchivePassword,
+            ),
+            action(
                 preferences::ZIP_WRITE_LIMITS,
                 state.can_choose_write_limits,
                 Command::ZipWriteLimits,
@@ -1683,7 +1688,7 @@ mod tests {
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
-                        egui::vec2(900.0, 780.0),
+                        egui::vec2(900.0, 805.0),
                     )),
                     time: Some(seconds),
                     focused: true,

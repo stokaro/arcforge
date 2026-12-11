@@ -16,7 +16,7 @@ use arcforge_core::archive::{
     ExtractionPreview, ExtractionProgress, ExtractionReport, ExtractionSelection, ExtractionStatus,
     FilenamePolicy, InputLimits, InputPlan, InputRequest, IntegrityMode, ListingFormat,
     ListingLimits, ListingReport, ListingRequest, ModifiedTime, NameProvenance, NameResolution,
-    NameState, NewFolders, OpenPhase, OpenProgress, OpenProgressSink, PlanSummary,
+    NameState, NewFolders, OpenPhase, OpenProgress, OpenProgressSink, PasswordChange, PlanSummary,
     RenameTarget, ReviewPoint, Reviewed, SaveTarget, StagedFiles, StreamLimits, WorkPhase,
     WorkProgress, WorkProgressSink, archive_properties, check_create_batch_options,
     check_creation_options, check_staged_files, create_archive_batch_encrypted,
@@ -2759,6 +2759,23 @@ pub(super) fn execute(
                         comment.clone(),
                         document.properties.comment.text.as_deref(),
                     );
+                    None
+                }
+                EditAction::Password(change) => {
+                    document
+                        .snapshot
+                        .require(ArchiveCapability::ChangePassword)?;
+                    let encrypted = document
+                        .snapshot
+                        .entries
+                        .iter()
+                        .any(|entry| entry.encrypted && !entry.is_directory);
+                    // Removing a password the archive does not have takes
+                    // back a staged one.
+                    edits.set_password(match change {
+                        PasswordChange::Remove if !encrypted => None,
+                        change => Some(change.clone()),
+                    });
                     None
                 }
                 EditAction::Undo => edits.undo(),

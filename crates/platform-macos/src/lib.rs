@@ -764,6 +764,9 @@ pub enum Command {
     OpenByPath,
     /// File > Open As…: open the archive file another way (#53).
     OpenAs,
+    /// File > Set Password…: a new password for the open archive's files,
+    /// or none (#77).
+    ArchivePassword,
     /// File > Forget Remembered Password (#49).
     ForgetRememberedPassword,
     /// File > Forget All Remembered Passwords… (#49).
@@ -1008,6 +1011,8 @@ pub struct State {
     pub can_reopen: bool,
     /// The archive file can be read another way, and nothing is staged.
     pub can_open_as: bool,
+    /// The open archive's provider changes the password of its files.
+    pub can_change_password: bool,
     /// The keychain holds a password ArcForge may remember for the open
     /// archive, and one archive is open.
     pub can_forget_password: bool,
@@ -1119,6 +1124,7 @@ impl Default for State {
             can_save_as: false,
             can_reopen: false,
             can_open_as: false,
+            can_change_password: false,
             can_forget_password: false,
             can_forget_all_passwords: false,
             can_filename_encoding: false,

@@ -8,6 +8,7 @@ mod alert_inventory;
 mod alert_process;
 mod appearance;
 mod apple_double_view;
+mod archive_password;
 mod changes;
 mod columns;
 mod comment;
@@ -243,6 +244,9 @@ pub enum WorkspaceCommand {
     ExtractAll,
     ExtractSelected,
     TestArchive,
+    /// File > Set Password…: stage a new password for every file of the
+    /// open ZIP, or none (#77).
+    ArchivePassword,
     /// Remove the open archive's password from the system's credential
     /// store (#49). The session keeps it while the archive stays open.
     ForgetRememberedPassword,
@@ -351,6 +355,9 @@ pub struct ToolbarState {
     pub can_filename_encoding: bool,
     pub can_cleanup: bool,
     pub can_convert_filenames: bool,
+    /// File > Set Password…: the provider changes the password of the open
+    /// archive's files.
+    pub can_change_password: bool,
     pub can_export_listing: bool,
     pub can_export_listing_selection: bool,
     pub can_open: bool,
@@ -929,6 +936,8 @@ pub struct ArchiveWorkspace {
     native_capture_alert: bool,
     /// File > Forget All Remembered Passwords is asking to confirm.
     forget_all_dialog: Option<credentials::ForgetAllDialog>,
+    /// File > Set Password… is asking.
+    archive_password: Option<archive_password::Dialog>,
     /// The archive opening with a password, to say where it came from.
     password_open: Option<password_prompt::OpenAttempt>,
     /// Where the password of the document with this token came from, so
@@ -1377,6 +1386,7 @@ impl ArchiveWorkspace {
             #[cfg(feature = "native-capture")]
             native_capture_alert: false,
             forget_all_dialog: None,
+            archive_password: None,
             password_open: None,
             password_source: None,
             remember_when_checked: None,
@@ -1614,6 +1624,7 @@ impl ArchiveWorkspace {
                 && supports(ArchiveCapability::SaveCopy)
                 && supports(ArchiveCapability::Extract),
             can_convert_filenames: ready && supports(ArchiveCapability::ConvertFilenames),
+            can_change_password: self.can_change_password(ready),
             can_export_listing: ready && supports(ArchiveCapability::Info),
             can_export_listing_selection: ready
                 && supports(ArchiveCapability::Info)
@@ -2591,6 +2602,7 @@ impl ArchiveWorkspace {
             WorkspaceCommand::ExtractAll => self.open_extraction(ExtractionScope::All),
             WorkspaceCommand::ExtractSelected => self.open_extraction(ExtractionScope::Selected),
             WorkspaceCommand::TestArchive => self.start_test(context),
+            WorkspaceCommand::ArchivePassword => self.request_archive_password(),
             WorkspaceCommand::ForgetRememberedPassword => self.forget_remembered_password(),
             WorkspaceCommand::ForgetAllRememberedPasswords => self.request_forget_all_passwords(),
             WorkspaceCommand::RepairArchive if self.toolbar_state().can_repair => {
@@ -2873,6 +2885,7 @@ impl ArchiveWorkspace {
         self.service_password_prompt(parent, context);
         self.service_store_jobs();
         self.service_forget_all(parent, context);
+        self.service_archive_password(parent, context);
         self.service_preset_password(parent, context);
         self.service_test_alert(parent, context);
         self.service_post_action_alert(parent, context);
@@ -5739,6 +5752,7 @@ impl ArchiveWorkspace {
             || self.reset_settings_dialog.is_some()
             || self.clear_log.is_some()
             || self.forget_all_dialog.is_some()
+            || self.archive_password.is_some()
             || self.save_review.is_some()
             || self.extraction.metadata_review.is_some()
             || self.add_confirmation_open()

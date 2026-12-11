@@ -452,6 +452,7 @@ enum Action {
     /// The same for Extract with Preset, above `EXTRACT_PRESET_TAG`.
     ExtractPreset,
     EditPresets,
+    ArchivePassword,
 }
 
 /// The tags of the View > Sort By and View > Columns items for each
@@ -641,6 +642,7 @@ impl Action {
             97 => Self::EditPlaces,
             98 => Self::SelectByFilter,
             102 => Self::EditPresets,
+            103 => Self::ArchivePassword,
             tag if preset(tag, CREATE_PRESET_TAG).is_some() => Self::CreatePreset,
             tag if preset(tag, EXTRACT_PRESET_TAG).is_some() => Self::ExtractPreset,
             tag if move_place(tag).is_some() => Self::MovePlace,
@@ -684,6 +686,7 @@ impl Action {
             Self::SaveAs => state.can_save_as,
             Self::Reopen => state.can_reopen,
             Self::OpenAs => state.can_open_as,
+            Self::ArchivePassword => state.can_change_password,
             Self::ForgetPassword => state.can_forget_password,
             Self::ForgetAllPasswords => state.can_forget_all_passwords,
             Self::FilenameEncoding => state.can_filename_encoding,
@@ -786,6 +789,7 @@ impl Action {
             Self::SaveAs => Command::SaveAs,
             Self::Reopen => Command::ReopenArchive,
             Self::OpenAs => Command::OpenAs,
+            Self::ArchivePassword => Command::ArchivePassword,
             Self::ForgetPassword => Command::ForgetRememberedPassword,
             Self::ForgetAllPasswords => Command::ForgetAllRememberedPasswords,
             Self::FilenameEncoding => Command::FilenameEncoding,
@@ -2499,6 +2503,8 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     target.add_menu_item(&file, "Rebuild Volumes…", "", Action::RebuildVolumes);
     target.add_menu_item(&file, "Portable Cleanup…", "", Action::PortableCleanup);
     file.addItem(&NSMenuItem::separatorItem(mtm));
+    // The password of the open archive's files (#77).
+    target.add_menu_item(&file, "Set Password…", "", Action::ArchivePassword);
     // Passwords remembered in the login keychain (#49). Disabled, as
     // capabilities are, when the shell installed no keychain store.
     target.add_menu_item(
