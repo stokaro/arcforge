@@ -84,7 +84,7 @@ eframe = { path = "vendor/eframe" }
 # Keep transactional presentation across the lifetime of the macOS root surface.
 egui-wgpu = { path = "vendor/egui-wgpu" }
 # Keep X11 input method preedits after the first commit (#686); see THIRD_PARTY_NOTICES.md.
-winit = { git = "https://github.com/stokaro/winit", rev = "94e21f06521732a94ce444f953e91e655894d316" }
+winit = { git = "https://github.com/stokaro/winit", rev = "ea7c387139b2d9a6b753da22bafdba6077b313ff" }
 # PdfCraft's bounded renderer, without its editor, user interface, or JavaScript.
 hayro = { path = "vendor/pdfcraft-renderer/hayro" }
 hayro-interpret = { path = "vendor/pdfcraft-renderer/hayro-interpret" }

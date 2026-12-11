@@ -1,4 +1,4 @@
-//! Scenes 112 to 114 (#54): an archive inside another opens in the same
+//! Scenes 115 to 117 (#54): an archive inside another opens in the same
 //! window, its copy shows progress, and Back returns to the parent with
 //! the entry selected.
 
@@ -18,9 +18,9 @@ const INNER_NAME: &str = "Field Notes 1.0.zip";
 /// report part way.
 const SAMPLES_BYTES: usize = 6 * 1024 * 1024;
 pub(super) const SCENES: [&str; 3] = [
-    "112-nested-open-progress",
-    "113-nested-archive",
-    "114-nested-archive-return",
+    "115-nested-open-progress",
+    "116-nested-archive",
+    "117-nested-archive-return",
 ];
 
 /// Write `NESTED_FIXTURE` and return its record.
@@ -108,7 +108,7 @@ fn window_title(names: &[&str]) -> String {
     names.join(separator)
 }
 
-/// Scenes 112 to 114: the copy running with the parent on screen, the
+/// Scenes 115 to 117: the copy running with the parent on screen, the
 /// child with its chain, and the parent again with the entry selected.
 pub(super) fn validate_state(value: &Value, scene: &str, entry_bytes: Option<u64>) -> Result<()> {
     let nested = &value["nested"];
@@ -141,7 +141,7 @@ pub(super) fn validate_state(value: &Value, scene: &str, entry_bytes: Option<u64
     };
     let valid = common
         && match scene {
-            "112-nested-open-progress" => {
+            "115-nested-open-progress" => {
                 let copied = &nested["copied"];
                 let total = copied["total_bytes"].as_u64().unwrap_or(0);
                 let bytes = copied["bytes"].as_u64().unwrap_or(0);
@@ -154,7 +154,7 @@ pub(super) fn validate_state(value: &Value, scene: &str, entry_bytes: Option<u64
                         status.starts_with("Copying the archive to a private file… ")
                     })
             }
-            "113-nested-archive" => {
+            "116-nested-archive" => {
                 nested["depth"] == 1
                     && value["open_running"] == false
                     && nested["title"] == INNER_NAME
@@ -175,7 +175,7 @@ pub(super) fn validate_state(value: &Value, scene: &str, entry_bytes: Option<u64
                     && nested["can_go_forward"] == false
                     && rows(&["Notes/Readings.csv", "Notes/Station log.txt"])
             }
-            "114-nested-archive-return" => parent(true) && value["open_running"] == false,
+            "117-nested-archive-return" => parent(true) && value["open_running"] == false,
             _ => false,
         };
     if valid {
@@ -188,15 +188,15 @@ pub(super) fn validate_state(value: &Value, scene: &str, entry_bytes: Option<u64
     }
 }
 
-/// Scene 113 shows a document of its own; scene 114 shows scene 112's
+/// Scene 116 shows a document of its own; scene 117 shows scene 115's
 /// parent again, the same snapshot.
 pub(super) fn validate_sequence(scene: &str, observed: &Value, progress: &Value) -> Result<()> {
     let same = observed["snapshot_id"] == progress["snapshot_id"];
     match scene {
-        "113-nested-archive" if same => {
+        "116-nested-archive" if same => {
             Err("the archive inside another shows its parent's snapshot".into())
         }
-        "114-nested-archive-return" if !same => {
+        "117-nested-archive-return" if !same => {
             Err("Back did not return to the parent's own snapshot".into())
         }
         _ => Ok(()),
@@ -233,14 +233,14 @@ mod tests {
             },
         });
         match scene {
-            "112-nested-open-progress" => {
+            "115-nested-open-progress" => {
                 value["open_running"] = json!(true);
                 value["nested"]["can_go_forward"] = json!(false);
                 value["nested"]["copied"] = json!({"bytes": 65_536, "total_bytes": 6_300_000});
                 value["workspace_status"] =
                     json!("Copying the archive to a private file… 64.0 KiB of 6.0 MiB");
             }
-            "113-nested-archive" => {
+            "116-nested-archive" => {
                 value["snapshot_id"] = json!("child");
                 value["selected_entry_name"] = json!(null);
                 value["inspector_tab"] = json!(1);
@@ -313,43 +313,43 @@ mod tests {
             validate_state(&value, scene, Some(6_300_000)).unwrap();
         }
         let invalid = [
-            ("112-nested-open-progress", "/open_running", json!(false)),
-            ("112-nested-open-progress", "/nested/copied/bytes", json!(0)),
+            ("115-nested-open-progress", "/open_running", json!(false)),
+            ("115-nested-open-progress", "/nested/copied/bytes", json!(0)),
             (
-                "112-nested-open-progress",
+                "115-nested-open-progress",
                 "/nested/copied/bytes",
                 json!(6_300_000),
             ),
             (
-                "112-nested-open-progress",
+                "115-nested-open-progress",
                 "/workspace_status",
                 json!("Opening"),
             ),
-            ("112-nested-open-progress", "/nested/depth", json!(1)),
-            ("113-nested-archive", "/nested/depth", json!(0)),
-            ("113-nested-archive", "/nested/subtitle", json!("")),
+            ("115-nested-open-progress", "/nested/depth", json!(1)),
+            ("116-nested-archive", "/nested/depth", json!(0)),
+            ("116-nested-archive", "/nested/subtitle", json!("")),
             (
-                "113-nested-archive",
+                "116-nested-archive",
                 "/nested/path/0",
                 json!("Field Notes 1.0.zip"),
             ),
-            ("113-nested-archive", "/nested/read_only", json!(null)),
-            ("113-nested-archive", "/nested/inside", json!(null)),
-            ("113-nested-archive", "/inspector_tab", json!(0)),
+            ("116-nested-archive", "/nested/read_only", json!(null)),
+            ("116-nested-archive", "/nested/inside", json!(null)),
+            ("116-nested-archive", "/inspector_tab", json!(0)),
             (
-                "114-nested-archive-return",
+                "117-nested-archive-return",
                 "/selected_entry_name",
                 json!(null),
             ),
-            ("114-nested-archive-return", "/nested/folder", json!(null)),
+            ("117-nested-archive-return", "/nested/folder", json!(null)),
             (
-                "114-nested-archive-return",
+                "117-nested-archive-return",
                 "/nested/can_go_forward",
                 json!(false),
             ),
-            ("114-nested-archive-return", "/inspector_tab", json!(1)),
+            ("117-nested-archive-return", "/inspector_tab", json!(1)),
             (
-                "114-nested-archive-return",
+                "117-nested-archive-return",
                 "/workspace_error",
                 json!("failed"),
             ),
@@ -362,28 +362,28 @@ mod tests {
                 "{scene} {pointer}"
             );
         }
-        let progress = record("112-nested-open-progress");
+        let progress = record("115-nested-open-progress");
         assert!(
-            validate_state(&progress, "112-nested-open-progress", Some(7_000_000)).is_err(),
+            validate_state(&progress, "115-nested-open-progress", Some(7_000_000)).is_err(),
             "the copy's length is the entry's"
         );
         validate_sequence(
-            "113-nested-archive",
-            &record("113-nested-archive"),
+            "116-nested-archive",
+            &record("116-nested-archive"),
             &progress,
         )
         .unwrap();
         validate_sequence(
-            "114-nested-archive-return",
-            &record("114-nested-archive-return"),
+            "117-nested-archive-return",
+            &record("117-nested-archive-return"),
             &progress,
         )
         .unwrap();
-        assert!(validate_sequence("113-nested-archive", &progress, &progress).is_err());
+        assert!(validate_sequence("116-nested-archive", &progress, &progress).is_err());
         assert!(
             validate_sequence(
-                "114-nested-archive-return",
-                &record("113-nested-archive"),
+                "117-nested-archive-return",
+                &record("116-nested-archive"),
                 &progress
             )
             .is_err()

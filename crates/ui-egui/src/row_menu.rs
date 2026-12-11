@@ -70,9 +70,12 @@ pub(super) fn popup_button(
     let button = match width {
         Some(width) => {
             let width = width.min(ui.available_width());
+            // `add_sized` centers the space it is given in the row. A button
+            // taller than that space would hang below the row's center.
+            let height = super::extract_into::control_height(ui);
             ui.add_enabled_ui(enabled, |ui| {
                 ui.add_sized(
-                    egui::vec2(width, ui.spacing().interact_size.y),
+                    egui::vec2(width, height),
                     egui::Button::new(value).truncate().right_text(disclosure),
                 )
             })

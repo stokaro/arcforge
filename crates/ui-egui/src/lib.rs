@@ -62,6 +62,7 @@ mod search_composition;
 mod shell_failure;
 mod side_pane;
 mod status_announcement;
+mod system_clipboard;
 mod system_open;
 mod tab_strip;
 mod temporary_copies;
@@ -101,6 +102,7 @@ pub use open_with::{Application, Applications, Chooser, ChooserFuture, ChooserOu
 pub use preferences::settings_path;
 pub use relocation::{MOVE_TO_TRASH, MoveTarget, Place};
 pub use row_menu::{ChecksumAlgorithm, ContextMenu, FilesAction, MenuCommand, MenuEntry};
+pub use system_clipboard::{ClipboardError, SystemClipboard, install_clipboard};
 
 pub use lifecycle::{
     AlertAction, AlertKind, AlertParent, Dismiss, NativeAlert, NativeAlertAnswer,
@@ -936,7 +938,7 @@ pub struct ArchiveWorkspace {
     capture_search_hold: Option<Arc<jobs::open_hold::Hold>>,
     #[cfg(feature = "native-capture")]
     capture_preparation_hold: Option<Arc<jobs::open_hold::Hold>>,
-    /// Scene 112's open of an archive inside another, held during its copy.
+    /// Scene 115's open of an archive inside another, held during its copy.
     #[cfg(feature = "native-capture")]
     capture_nested_hold: Option<Arc<jobs::open_hold::Hold>>,
     #[cfg(feature = "native-capture")]
@@ -3008,6 +3010,7 @@ impl ArchiveWorkspace {
         }
         let native_titlebar = self.reserve_native_titlebar(ui);
         self.poll();
+        self.report_clipboard_failures(ui.ctx());
         self.poll_settings();
         self.save_folder_order(ui.ctx());
         self.poll_open_with(ui.ctx());

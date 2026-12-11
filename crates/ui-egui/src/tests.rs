@@ -11062,6 +11062,7 @@ mod recovery;
 mod relocation;
 mod staged_changes;
 mod support;
+mod system_clipboard;
 mod system_open;
 mod temporary_copies;
 mod testing;
