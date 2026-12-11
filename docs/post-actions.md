@@ -104,6 +104,11 @@ source stays. ArcForge does not fall back to deleting.
 
 ## Programs
 
+The Mac App Store edition does not run programs, because the App Sandbox refuses
+the ones a user installed ([reason](mac-app-store-capabilities.md#what-is-left-out)).
+A command with a program step is refused there before the archive work starts, and
+the other actions work as here.
+
 A program is started directly from a full path, with an array of arguments.
 There is no shell, so nothing is expanded or split, and the path is not looked up
 in `PATH`. Three arguments stand for a value when they are the whole argument:

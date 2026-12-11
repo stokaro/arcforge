@@ -94,6 +94,7 @@ A preset can name [actions for after the operation](post-actions.md), the same a
 A program of a preset runs only when the user approved it on this computer:
 
 - Importing a preset, opening its file or looking at it runs nothing. An imported preset is never approved, whatever its file says: the file has no place for an approval.
+- The Mac App Store edition runs no programs. Its preset window has no program step, and shows Remove Programs for a preset that already has one. Until then the preset starts nothing.
 - The approval is kept beside the presets, as a SHA-256 digest of the programs, their arguments and their time limits. A change to any of them, in an editor or in the file, takes the approval away. Other changes to the preset do not.
 - The command line refuses a preset with programs that are not approved, before it creates or extracts anything. `--allow-programs` allows them for one command. The preset of a `--preset-file` always needs it.
 - `--dry-run` shows the programs, their arguments and what happens to the sources, and runs none of them.
