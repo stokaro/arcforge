@@ -443,7 +443,8 @@ fn bundle_of(program: &std::path::Path) -> Option<&std::path::Path> {
 
 /// Make the application bundle at `application` the default for files named
 /// as one of `names`. It needs macOS 12 or later. macOS may ask the user
-/// first, so this waits for the answer, off the event loop.
+/// about each type, so this waits for the answers, off the event loop. After
+/// an error some types can have changed.
 pub fn make_default(application: &std::path::Path, names: &[String]) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {

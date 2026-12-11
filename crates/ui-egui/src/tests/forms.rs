@@ -478,7 +478,8 @@ fn places_are_renamed_moved_and_removed() {
 /// An application list with a fixed default for each type.
 struct FakeApplications {
     changed: Arc<Mutex<Vec<String>>>,
-    refuse: bool,
+    /// The names that the user keeps for the other application.
+    refused: &'static [&'static str],
 }
 
 impl Applications for FakeApplications {
@@ -517,10 +518,12 @@ impl Applications for FakeApplications {
     }
 
     fn make_default(&self, names: &[String]) -> Result<(), String> {
-        if self.refuse {
+        let refused = |name: &String| self.refused.contains(&name.as_str());
+        let allowed = names.iter().filter(|name| !refused(name)).cloned();
+        self.changed.lock().unwrap().extend(allowed);
+        if names.iter().any(refused) {
             return Err("you declined".into());
         }
-        self.changed.lock().unwrap().extend_from_slice(names);
         Ok(())
     }
 }
@@ -549,7 +552,7 @@ fn formats_come_from_the_support_records_and_the_default_application_from_the_sy
     let changed = Arc::new(Mutex::new(Vec::new()));
     workspace.set_applications(Arc::new(FakeApplications {
         changed: changed.clone(),
-        refuse: false,
+        refused: &[],
     }));
     workspace.open_settings(Some(crate::SettingsPage::Formats));
     let formats = settled_formats(&mut workspace, &context);
@@ -636,7 +639,7 @@ fn a_refused_default_application_leaves_the_list_and_says_why() {
     let mut workspace = hosted(FormHost::Modeless);
     workspace.set_applications(Arc::new(FakeApplications {
         changed: Arc::default(),
-        refuse: true,
+        refused: &["archive.zip"],
     }));
     workspace.open_settings(Some(crate::SettingsPage::Formats));
     let formats = settled_formats(&mut workspace, &context);
@@ -668,6 +671,45 @@ fn a_refused_default_application_leaves_the_list_and_says_why() {
         table(&formats).selection().unwrap().cells[3],
         "Other Unpacker"
     );
+}
+
+#[test]
+fn a_default_application_changed_for_some_types_names_the_others() {
+    let context = egui::Context::default();
+    let mut workspace = hosted(FormHost::Modeless);
+    workspace.set_applications(Arc::new(FakeApplications {
+        changed: Arc::default(),
+        refused: &["archive.tgz", "archive.txz"],
+    }));
+    workspace.open_settings(Some(crate::SettingsPage::Formats));
+    let formats = settled_formats(&mut workspace, &context);
+    let tar = table(&formats)
+        .rows
+        .iter()
+        .find(|row| row.cells[1].starts_with(".tar, .tgz"))
+        .unwrap()
+        .key;
+    let select = FormEvent::Select {
+        row: formats.key,
+        item: Some(tar),
+    };
+    workspace.apply_form_event(SETTINGS, select, &context);
+    let formats = settled_formats(&mut workspace, &context);
+    press_button(
+        &mut workspace,
+        SETTINGS,
+        &formats,
+        "Always Open with ArcForge",
+        &context,
+    );
+    let formats = settled_formats(&mut workspace, &context);
+    assert_eq!(
+        formats.detail,
+        "Another application still opens .tgz, .txz: you declined"
+    );
+    let formats = table(&formats);
+    assert_eq!(formats.selection().unwrap().cells[3], "ArcForge");
+    assert!(formats.buttons[0].enabled, "two types are left");
 }
 
 #[test]
