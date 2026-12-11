@@ -975,7 +975,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::List,
                 S::Partial,
                 SEVENZ_PROVIDER,
-                "Plain and compressed headers with supported, unencrypted header codecs. An archive the user opens has no entry or header budget beyond the 128 MiB decoder cap, shows its progress and stops on Cancel; background reads keep a 2 MiB header allowance.",
+                "Plain and compressed headers with supported, unencrypted header codecs. An archive you open can have any number of entries; only the decoder is limited, to 128 MiB of memory. Opening shows its progress and stops on Cancel. A preview in the background reads headers up to 2 MiB.",
             ),
             offered(
                 O::Metadata,
