@@ -347,10 +347,14 @@ pub struct ToolbarState {
     pub can_repair: bool,
     pub can_rebuild_volumes: bool,
     pub can_preview: bool,
+    pub can_open_preview_window: bool,
     pub can_select_all: bool,
+    pub can_clear_selection: bool,
     pub can_cancel: bool,
     pub can_search: bool,
     pub can_search_files: bool,
+    /// A folder is selected in Files, whose listing can be read again.
+    pub can_refresh_files: bool,
     pub can_cycle_panes: bool,
     pub search_visible: bool,
     pub can_change_view: bool,
@@ -1457,6 +1461,12 @@ impl ArchiveWorkspace {
                 .is_some_and(|doc| doc.snapshot.capabilities().supports(capability))
         };
         let can_extract = ready && supports(ArchiveCapability::Extract);
+        let can_preview = ready
+            && supports(ArchiveCapability::Preview)
+            && self
+                .selected
+                .and_then(|id| self.document.as_ref()?.entry(id))
+                .is_some_and(|entry| !entry.is_directory);
         let dirty = self.has_unsaved_changes();
         ToolbarState {
             title: self.document.as_ref().map_or_else(
@@ -1533,13 +1543,12 @@ impl ArchiveWorkspace {
             can_forget_all_passwords: self.can_forget_all_passwords(),
             can_repair: self.can_use_recovery(ready, |data| data.record),
             can_rebuild_volumes: self.can_use_recovery(ready, |data| data.volume_set),
-            can_preview: ready
-                && supports(ArchiveCapability::Preview)
-                && self
-                    .selected
-                    .and_then(|id| self.document.as_ref()?.entry(id))
-                    .is_some_and(|entry| !entry.is_directory),
+            can_preview,
+            can_open_preview_window: can_preview
+                && self.archive_selection_count() == 1
+                && self.selected_folder.is_none(),
             can_select_all: has_archive && !self.blocks_selection && idle,
+            can_clear_selection: self.selection_count() != 0 && !self.blocks_selection && idle,
             can_cancel: (self.add_review.is_some() && !self.add_confirmation_open())
                 || self
                     .cleanup_review
@@ -1565,6 +1574,7 @@ impl ArchiveWorkspace {
                     )),
             can_search: has_archive && !self.source_changed && idle,
             can_search_files: idle && self.files_search_available(),
+            can_refresh_files: self.show_sidebar && self.selected_place.is_some(),
             can_cycle_panes: self.can_cycle_panes(),
             search_visible: self.show_search || !self.query.is_empty(),
             can_change_view: has_archive && !self.source_changed && idle,
@@ -3177,6 +3187,14 @@ impl ArchiveWorkspace {
                 ),
                 (command, egui::Key::J, WorkspaceCommand::ShowActivity),
                 (command, egui::Key::T, WorkspaceCommand::TestArchive),
+                // Windows has Alt+F4 for every window.
+                #[cfg(not(windows))]
+                (command, egui::Key::Q, WorkspaceCommand::CloseWindow),
+                (
+                    egui::Modifiers::NONE,
+                    egui::Key::F5,
+                    WorkspaceCommand::RefreshSelectedPlace,
+                ),
             ] {
                 if ui.input_mut(|input| keys::consume(input, modifiers, key)) {
                     self.dispatch_command(action, ui.ctx());
@@ -4813,9 +4831,7 @@ impl ArchiveWorkspace {
     }
 
     fn can_open_preview_window(&self) -> bool {
-        self.archive_selection_count() == 1
-            && self.selected_folder.is_none()
-            && self.toolbar_state().can_preview
+        self.toolbar_state().can_open_preview_window
     }
 
     fn open_preview_window(&mut self, context: &egui::Context) {

@@ -6848,7 +6848,9 @@ fn compact_application_file_menu_reaches_settings_with_mouse_and_keyboard() {
     assert!(visible(&reopened, &new_archive).is_some());
     assert!(visible(&reopened, "Settings…").is_none());
 
-    // Up from the File heading wraps to the last enabled command and reveals it.
+    // Up from the File heading wraps to the last enabled command and reveals
+    // it: Quit, and Settings above it.
+    render(&mut workspace, tap(Key::ArrowUp));
     render(&mut workspace, tap(Key::ArrowUp));
     assert!((0..4).any(|_| visible(&render(&mut workspace, vec![]), "Settings…").is_some()));
     render(&mut workspace, tap(Key::ArrowRight));
@@ -6858,6 +6860,7 @@ fn compact_application_file_menu_reaches_settings_with_mouse_and_keyboard() {
     let restored = render(&mut workspace, vec![]);
     assert!(visible(&restored, &new_archive).is_some());
     assert!(visible(&restored, "Settings…").is_none());
+    render(&mut workspace, tap(Key::ArrowUp));
     render(&mut workspace, tap(Key::ArrowUp));
     assert!((0..4).any(|_| visible(&render(&mut workspace, vec![]), "Settings…").is_some()));
     render(&mut workspace, tap(Key::Enter));
@@ -10947,6 +10950,7 @@ mod activity;
 mod add_inputs;
 mod appearance;
 mod apple_double;
+mod commands;
 mod context_menus;
 mod copying;
 mod disk_drop;

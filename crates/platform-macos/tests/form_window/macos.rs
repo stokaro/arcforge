@@ -6,6 +6,7 @@ use objc2_app_kit::NSApplication;
 
 mod drive;
 mod forms;
+mod menus;
 mod pages;
 mod pictures;
 mod tables;
@@ -28,7 +29,7 @@ pub(crate) fn main() {
     let filter = std::env::args().skip(1).find(|word| !word.starts_with('-'));
     let mut failed = 0;
     let mut passed = 0;
-    for (name, test) in pages::TESTS.iter().chain(tables::TESTS) {
+    for (name, test) in pages::TESTS.iter().chain(tables::TESTS).chain(menus::TESTS) {
         if filter.as_ref().is_some_and(|filter| !name.contains(filter)) {
             continue;
         }

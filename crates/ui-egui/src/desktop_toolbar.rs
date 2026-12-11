@@ -235,7 +235,7 @@ impl ArchiveWorkspace {
     fn toolbar_submenu(&self, item: ToolbarItem, state: &ToolbarState) -> Vec<MenuEntry> {
         match item {
             ToolbarItem::Extract => desktop_menu::extract(state),
-            ToolbarItem::View => desktop_menu::view(state, self.can_open_preview_window()),
+            ToolbarItem::View => desktop_menu::view(state),
             _ => Vec::new(),
         }
     }

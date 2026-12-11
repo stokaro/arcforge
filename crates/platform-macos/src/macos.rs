@@ -423,6 +423,9 @@ enum Action {
     /// page's index in `INSPECTOR_PAGES`.
     InspectorPage,
     Activity,
+    DeselectAll,
+    RefreshFiles,
+    QuickLook,
 }
 
 /// The tags of the View > Sort By and View > Columns items for each
@@ -560,6 +563,9 @@ impl Action {
             91 => Self::AutoSizeColumns,
             92 => Self::InspectorPage,
             93 => Self::Activity,
+            94 => Self::DeselectAll,
+            95 => Self::RefreshFiles,
+            96 => Self::QuickLook,
             tag if column_index(tag, SORT_COLUMN_TAG).is_some() => Self::SortColumn,
             tag if column_index(tag, TOGGLE_COLUMN_TAG).is_some() => Self::ToggleColumn,
             tag if inspector_page(tag).is_some() => Self::InspectorPage,
@@ -613,6 +619,7 @@ impl Action {
                 state.can_export_listing_selection
             }
             Self::Preview => state.can_preview,
+            Self::QuickLook => state.can_quick_look,
             Self::Outline | Self::Flat | Self::Columns | Self::EntryIcons | Self::FlatList => {
                 state.can_change_view
             }
@@ -631,6 +638,8 @@ impl Action {
             // The Rust dispatcher may have a text editor focused even when an
             // archive selection is unavailable; it owns that distinction.
             Self::SelectAll => true,
+            Self::DeselectAll => state.can_clear_selection,
+            Self::RefreshFiles => state.can_refresh_files,
             Self::Back => state.can_go_back,
             Self::Forward => state.can_go_forward,
             Self::OpenSelectedFolder => state.can_open_selected_folder,
@@ -671,6 +680,8 @@ impl Action {
             Self::NewArchive => Command::NewArchive,
             Self::PortableCleanup => Command::PortableCleanup,
             Self::Activity => Command::ShowActivity,
+            Self::DeselectAll => Command::ClearSelection,
+            Self::RefreshFiles => Command::RefreshSelectedPlace,
             Self::Open => Command::OpenArchive,
             Self::OpenByPath => Command::OpenByPath,
             Self::Settings => Command::OpenSettings,
@@ -711,6 +722,7 @@ impl Action {
             Self::RepairArchive => Command::RepairArchive,
             Self::RebuildVolumes => Command::RebuildVolumes,
             Self::Preview => Command::PreviewSelected,
+            Self::QuickLook => Command::OpenPreviewWindow,
             Self::Outline => Command::ViewOutline,
             Self::Flat => Command::ViewFlat,
             Self::Columns => Command::ViewColumns,
@@ -1011,7 +1023,7 @@ define_class!(
             {
                 return;
             }
-            if matches!(action, Action::SelectAll | Action::Copy | Action::Cut | Action::Paste)
+            if matches!(action, Action::SelectAll | Action::DeselectAll | Action::Copy | Action::Cut | Action::Paste)
                 && self.ivars().preview_window_title.borrow().as_ref().is_some_and(|title| {
                     NSApplication::sharedApplication(self.mtm()).keyWindow()
                         .is_some_and(|window| window.title().to_string() == *title)
@@ -1285,6 +1297,7 @@ impl ShellTarget {
             Action::Search => {
                 window.find();
             }
+            Action::DeselectAll => {}
             _ => {
                 let Some(selector) = action.edit_selector() else {
                     return false;
@@ -1834,6 +1847,76 @@ fn new_menu(mtm: MainThreadMarker, title: &str) -> Retained<NSMenu> {
     menu
 }
 
+/// The items of the menu bar as [menu, title, shortcut], and how many
+/// commands have no item. A test writes `docs/commands.md` from them.
+pub(crate) fn menu_bar_items() -> Result<(Vec<[String; 3]>, Vec<isize>), String> {
+    fn walk(menu: &NSMenu, path: &str, found: &mut Vec<[String; 3]>) {
+        for item in menu.itemArray() {
+            if item.isSeparatorItem() {
+                continue;
+            }
+            let title = item.title().to_string();
+            if let Some(submenu) = item.submenu() {
+                let path = if path.is_empty() {
+                    title
+                } else {
+                    format!("{path} › {title}")
+                };
+                walk(&submenu, &path, found);
+            } else {
+                found.push([path.to_owned(), title, shortcut_text(&item)]);
+            }
+        }
+    }
+    let mtm = MainThreadMarker::new().ok_or("menus are built on the main thread")?;
+    let target = ShellTarget::new(mtm, || {});
+    let (main, _, _) = build_menus(&target);
+    let mut found = Vec::new();
+    walk(&main, "", &mut found);
+    let in_a_menu: Vec<isize> = target
+        .ivars()
+        .menu_items
+        .borrow()
+        .iter()
+        .map(|(action, _)| *action as isize)
+        .collect();
+    let without = (1..SORT_COLUMN_TAG)
+        .filter(|tag| Action::from_tag(*tag).is_some() && !in_a_menu.contains(tag))
+        .collect();
+    Ok((found, without))
+}
+
+/// A menu item's key as Apple's guides write it, such as Shift-Command-N.
+fn shortcut_text(item: &NSMenuItem) -> String {
+    let key = item.keyEquivalent().to_string();
+    if key.is_empty() {
+        return String::new();
+    }
+    let mask = item.keyEquivalentModifierMask();
+    let mut text = String::new();
+    for (flag, name) in [
+        (NSEventModifierFlags::Control, "Control-"),
+        (NSEventModifierFlags::Option, "Option-"),
+        (NSEventModifierFlags::Shift, "Shift-"),
+        (NSEventModifierFlags::Command, "Command-"),
+    ] {
+        if mask.contains(flag) {
+            text.push_str(name);
+        }
+    }
+    text.push_str(match key.as_str() {
+        "\u{f700}" => "Up Arrow",
+        "\u{f701}" => "Down Arrow",
+        "\u{f702}" => "Left Arrow",
+        "\u{f703}" => "Right Arrow",
+        "." => "Period",
+        "," => "Comma",
+        "?" => "Question Mark",
+        _ => return text + &key.to_uppercase(),
+    });
+    text
+}
+
 fn add_submenu(parent: &NSMenu, title: &str, submenu: &NSMenu, mtm: MainThreadMarker) {
     // SAFETY: A submenu header has no action selector.
     let item = unsafe {
@@ -1910,6 +1993,8 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     target.add_menu_item(&file, "Open by Path…", "", Action::OpenByPath);
     // The other ways to read a file whose Info lists "Can also open as".
     target.add_menu_item(&file, "Open As…", "", Action::OpenAs);
+    // Finder's File menu has it with the same key.
+    target.add_menu_item(&file, "Quick Look", "y", Action::QuickLook);
     target.add_menu_item(&file, "Close Archive", "w", Action::Close);
     file.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&file, "Extract All…", "r", Action::ExtractAll);
@@ -2024,6 +2109,11 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     target.add_menu_item(&edit, "Rename…", "", Action::Rename);
     target.add_menu_item(&edit, "Delete Selected", "", Action::Delete);
     target.add_menu_item(&edit, "Select All", "a", Action::SelectAll);
+    // As in Finder, it takes the place of Select All while Option is down.
+    let deselect = target.add_menu_item(&edit, "Deselect All", "a", Action::DeselectAll);
+    deselect
+        .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Option);
+    deselect.setAlternate(true);
     edit.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&edit, "Find…", "f", Action::Search);
     let search_files = target.add_menu_item(&edit, "Search in Files", "f", Action::FilesSearch);
@@ -2037,6 +2127,7 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     target.add_menu_item(&view, "as Columns", "3", Action::Columns);
     target.add_menu_item(&view, "as Icons", "4", Action::EntryIcons);
     target.add_menu_item(&view, "as Flat List", "5", Action::FlatList);
+    target.add_menu_item(&view, "Preview Selected", "", Action::Preview);
     target.add_menu_item(&view, "Folders First", "", Action::FoldersFirst);
     // The column headers are not in the key view loop, as NSTableView's
     // are not, so the keyboard sorts and picks columns here (#703).
@@ -2092,6 +2183,7 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     let hidden = target.add_menu_item(&view, "Show Hidden Files", ".", Action::HiddenFiles);
     hidden
         .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
+    target.add_menu_item(&view, "Refresh Sidebar", "", Action::RefreshFiles);
     view.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&view, "Toolbar Icons Only", "", Action::IconsOnly);
     target.add_menu_item(&view, "Toolbar Icons and Text", "", Action::IconsAndLabels);

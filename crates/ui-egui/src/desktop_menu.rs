@@ -132,6 +132,8 @@ fn shortcut(command: &Command) -> Option<KeyboardShortcut> {
         Command::TestArchive => (ctrl, Key::T),
         Command::ShowActivity => (ctrl, Key::J),
         Command::FindCommand => (shift_ctrl, Key::P),
+        Command::CloseWindow if !cfg!(windows) => (ctrl, Key::Q),
+        Command::RefreshSelectedPlace => (Modifiers::NONE, Key::F5),
         Command::FocusSearch => return Some(SEARCH_ARCHIVE),
         Command::FocusFilesSearch => return Some(SEARCH_FILES),
         Command::FocusPreviousPane => return Some(pane_shortcut(cfg!(target_os = "macos"), false)),
@@ -574,7 +576,7 @@ impl ArchiveWorkspace {
     /// The current menu-bar commands and checked states for the native shell.
     pub fn desktop_menus(&self) -> Vec<MenuEntry> {
         let state = self.toolbar_state();
-        let mut view = view(&state, self.can_open_preview_window());
+        let mut view = view(&state);
         view.extend([
             MenuEntry::Separator,
             action(
@@ -1212,6 +1214,14 @@ impl ArchiveWorkspace {
                 state.can_cancel,
                 Command::CancelOperation,
             ),
+            MenuEntry::Separator,
+            // Alt+F4 belongs to the system, so Windows applications do not
+            // list it.
+            action(
+                if cfg!(windows) { "Exit" } else { "Quit" },
+                true,
+                Command::CloseWindow,
+            ),
         ]);
         menu
     }
@@ -1260,6 +1270,11 @@ impl ArchiveWorkspace {
             action("Delete", state.can_delete, Command::DeleteSelected),
             MenuEntry::Separator,
             action("Select All", state.can_select_all, Command::SelectAll),
+            action(
+                "Select None",
+                state.can_clear_selection,
+                Command::ClearSelection,
+            ),
             action("Search Archive", state.can_search, Command::FocusSearch),
             // Files is the pane's name and keeps its case, as in Files pane.
             super::row_menu::named_item(
@@ -1306,7 +1321,7 @@ pub(super) fn extract(state: &ToolbarState) -> Vec<MenuEntry> {
     ]
 }
 
-pub(super) fn view(state: &ToolbarState, can_open_preview_window: bool) -> Vec<MenuEntry> {
+pub(super) fn view(state: &ToolbarState) -> Vec<MenuEntry> {
     let mut entries: Vec<_> = [
         ("Outline", ListView::Outline, Command::ViewOutline),
         ("Full Paths", ListView::List, Command::ViewFlat),
@@ -1334,7 +1349,7 @@ pub(super) fn view(state: &ToolbarState, can_open_preview_window: bool) -> Vec<M
         ),
         action(
             "Open Preview Window",
-            can_open_preview_window,
+            state.can_open_preview_window,
             Command::OpenPreviewWindow,
         ),
         marked(
@@ -1408,6 +1423,16 @@ pub(super) fn view(state: &ToolbarState, can_open_preview_window: bool) -> Vec<M
             state.hidden_files_visible,
             false,
             Command::ToggleHiddenFiles,
+        ),
+        super::row_menu::named_item(
+            if cfg!(windows) {
+                "Refresh Files pane"
+            } else {
+                "Refresh Files Pane"
+            },
+            state.can_refresh_files,
+            shortcut(&Command::RefreshSelectedPlace),
+            MenuCommand::Workspace(Command::RefreshSelectedPlace),
         ),
         submenu(
             "Appearance",
@@ -1552,7 +1577,7 @@ mod tests {
             show_inspector: false,
             ..Default::default()
         };
-        let entries = view(&workspace.toolbar_state(), false);
+        let entries = view(&workspace.toolbar_state());
         let mut output = context.run_ui(egui::RawInput::default(), |ui| {
             workspace.desktop_menu_rows(ui, &entries, 400.0);
         });
