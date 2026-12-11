@@ -8,6 +8,7 @@ mod filters;
 pub mod saved;
 
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::fmt;
 use std::fs;
 use std::io::{self, Read, Write};
@@ -21,6 +22,11 @@ use crate::archive::{AppleDoubleChoice, StreamLimits};
 /// Most bytes read from a settings file: a handful of keys, and the filters
 /// the user saved.
 pub const MAX_SETTINGS_BYTES: u64 = 1024 * 1024;
+
+/// Names a folder that keeps the settings, for a copy of ArcForge that
+/// leaves the user's own alone.
+pub const PORTABLE_HOME: &str = "ARCFORGE_PORTABLE_HOME";
+const SETTINGS_FILE: &str = "settings.json";
 
 const APPEARANCE: &str = "appearance";
 const SHOW_HIDDEN_FILES: &str = "show_hidden_files";
@@ -308,7 +314,8 @@ pub enum ZipWriteProfile {
 impl ZipWriteProfile {
     pub const ALL: [Self; 3] = [Self::NoLimits, Self::Standard, Self::LargeArchives];
 
-    fn key(self) -> &'static str {
+    /// The value stored in the settings file.
+    pub fn key(self) -> &'static str {
         match self {
             Self::NoLimits => "no_limits",
             Self::Standard => "standard",
@@ -1049,6 +1056,25 @@ pub fn update(path: &Path, change: impl FnOnce(&mut Settings)) -> Result<Setting
     Ok(settings)
 }
 
+/// The settings file: in ArcForge's folder in `config`, the system's folder
+/// for the user's settings, or in `portable_home`, what the variable
+/// [`PORTABLE_HOME`] holds. A folder there that is no full path is refused:
+/// the settings of the user must not be changed instead. The desktop and the
+/// command line both ask here, so they have the same settings.
+pub fn location(
+    config: Option<PathBuf>,
+    portable_home: Option<&OsStr>,
+) -> Result<Option<PathBuf>, String> {
+    if let Some(portable_home) = portable_home {
+        let portable_home = Path::new(portable_home);
+        if portable_home.as_os_str().is_empty() || !portable_home.is_absolute() {
+            return Err(format!("{PORTABLE_HOME} must be an absolute directory"));
+        }
+        return Ok(Some(portable_home.join(SETTINGS_FILE)));
+    }
+    Ok(config.map(|path| path.join("ArcForge").join(SETTINGS_FILE)))
+}
+
 fn hex_encode(bytes: &[u8]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut encoded = String::with_capacity(bytes.len().saturating_mul(2));
@@ -1228,6 +1254,25 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn the_location_is_per_user_unless_an_absolute_portable_home_is_given() {
+        let base = std::env::current_dir().unwrap();
+        let profile = base.join("profile");
+        assert_eq!(
+            location(Some(profile.clone()), None).unwrap(),
+            Some(profile.join("ArcForge/settings.json"))
+        );
+        let portable = base.join("portable");
+        assert_eq!(
+            location(Some(profile), Some(portable.as_os_str())).unwrap(),
+            Some(portable.join("settings.json"))
+        );
+        for wrong in ["relative", ""] {
+            assert!(location(None, Some(OsStr::new(wrong))).is_err(), "{wrong}");
+        }
+        assert_eq!(location(None, None).unwrap(), None);
     }
 
     #[test]
