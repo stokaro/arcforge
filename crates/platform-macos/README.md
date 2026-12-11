@@ -1,5 +1,8 @@
 # macOS presentation boundary
 
+License: [PolyForm Strict 1.0.0](LICENSE), unlike the rest of ArcForge
+([licensing](../../docs/decisions/licensing.md)).
+
 This crate installs a real AppKit `NSToolbar`, `NSSearchToolbarItem`, and application
 `NSMenu` on the existing eframe window. AppKit draws and positions the real window
 controls, native toolbar materials, grouped controls, search field, menus and
@@ -19,10 +22,10 @@ from the installed operating system at runtime.
 ## Audited unsafe scope
 
 All unsafe code of this crate is confined to the private `macos` module. The rest
-of the crate denies unsafe code. `src/keychain.rs` and `src/memory.rs` are not part
-of this crate: they are compiled into `arcforge-platform-fs`, as its private macOS
-keychain and memory modules, and their audit is in that crate's README. The module supplies objc2 callback and target-action declarations
-and copies the AppKit file-type bitmap into an owned Rust buffer.
+of the crate denies unsafe code. The module supplies objc2 callback and
+target-action declarations and copies the AppKit file-type bitmap into an owned
+Rust buffer. The macOS calls of the core and the command-line program are in
+[`arcforge-platform-fs`](../platform-fs/README.md).
 
 - File-type icons use `NSWorkspace` with a uniform type derived from a suffix or
   `public.folder`. The worker renders each icon in a bounded AppKit-owned RGBA
@@ -180,7 +183,10 @@ and copies the AppKit file-type bitmap into an owned Rust buffer.
   replaced views alive with an autorelease, because the answer may update the
   window or drop its handle. An edit found during an update goes out from
   `performSelector:withObject:afterDelay:` with a nil object, for which the run
-  loop retains the host. The raw handle names the content view, which the window
+  loop retains the host. A field whose text counts while it is typed reports it
+  from `controlTextDidChange:`. While `hasMarkedText` says that an input method
+  has unfinished text in it, new views for the same page wait, because AppKit
+  would end that text. The raw handle names the content view, which the window
   retains, or the host when a form of another kind replaced it.
   `tests/form_window.rs` drives these windows without showing them, and with
   `ARCFORGE_FORM_PICTURES=<directory>` it writes pictures that AppKit draws into

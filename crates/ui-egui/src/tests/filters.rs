@@ -460,6 +460,81 @@ fn a_rule_that_cannot_be_used_says_why_and_takes_nothing() {
     }
 }
 
+/// The value counts with every letter (#788). The run over the archive waits
+/// until the user stops typing, also when the archive is large.
+#[test]
+fn a_typed_value_counts_at_once_and_the_archive_is_read_after_a_pause() {
+    let fixture = archive();
+    let context = egui::Context::default();
+    let mut workspace = opened_with(&fixture, FormHost::Modeless, &context);
+    workspace.dispatch_command(WorkspaceCommand::SelectByFilter(FilterStart::New), &context);
+    workspace.finish_filter(&context);
+    let window = form(&mut workspace, FILTER, &context);
+    let [value, name] = ["Value", "Save as"].map(|label| {
+        let mut rows = window.pages[0].rows.iter();
+        rows.find(|row| row.label == label).unwrap().key
+    });
+    assert!(window.is_live(value));
+    assert!(!window.is_live(name), "a name counts when it is complete");
+    let edits = window.edits;
+
+    let delays = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let asked = delays.clone();
+    context.set_request_repaint_callback(move |info| asked.lock().unwrap().push(info.delay));
+    let at = |time: f64| {
+        let mut output = context.run_ui(
+            egui::RawInput {
+                time: Some(time),
+                ..Default::default()
+            },
+            |_| {},
+        );
+        output.textures_delta.clear();
+    };
+    for (time, text) in [(10.0, "r"), (10.2, "ra"), (10.4, "raw")] {
+        at(time);
+        edit(&mut workspace, FILTER, "Value", text, &context);
+        // The rules follow at once, and the list says that it does not.
+        let lines = first_cells(&row(&mut workspace, FILTER, "Rules", &context));
+        assert_eq!(lines[1], format!("    Name contains “{text}”"));
+        let list = affected(&mut workspace, &context);
+        assert_eq!(list.label, "Affected entries: finding them…");
+        assert!(!button_enabled(&list, "Select"));
+        assert!(!workspace.filter_runs(), "{text} started a run");
+    }
+    assert_eq!(form(&mut workspace, FILTER, &context).edits, edits + 3);
+    // Frames that were asked for before come first.
+    for _ in 0..3 {
+        at(10.6);
+    }
+    delays.lock().unwrap().clear();
+    form(&mut workspace, FILTER, &context);
+    assert!(!workspace.filter_runs(), "the pause is not over");
+    let delay = *delays.lock().unwrap().last().expect("a later frame");
+    assert!(
+        delay.as_secs_f64() <= 0.05 + 1e-3,
+        "the next frame comes when the pause is over: {delay:?}"
+    );
+    at(10.65);
+    form(&mut workspace, FILTER, &context);
+    assert!(workspace.filter_runs());
+    workspace.finish_filter(&context);
+    assert_eq!(
+        first_cells(&affected(&mut workspace, &context)),
+        ["photos/raw/b.raw", "photos/raw/b.txt", "photos/raw/"]
+    );
+
+    // A choice is complete, so it does not wait.
+    let case = row(&mut workspace, FILTER, "Match case", &context).key;
+    let on = FormEvent::Toggle {
+        row: case,
+        on: true,
+    };
+    workspace.apply_form_event(FILTER, on, &context);
+    form(&mut workspace, FILTER, &context);
+    assert!(workspace.filter_runs());
+}
+
 #[test]
 fn another_state_of_the_archive_makes_the_list_again() {
     let fixture = archive();
@@ -830,14 +905,11 @@ fn filters_are_saved_and_changed_only_by_the_rows_that_say_so() {
     workspace.finish_filter(&context);
     assert_eq!(saved(&workspace), first);
     assert_eq!(workspace.query, "guide");
-    let changed = row(&mut workspace, FILTER, "Changed rules", &context);
-    workspace.apply_form_event(FILTER, FormEvent::Press { row: changed.key }, &context);
+    let rules = row(&mut workspace, FILTER, "Rules", &context);
+    press(&mut workspace, FILTER, &rules, "Save Changes", &context);
     assert_ne!(saved(&workspace), first);
-    assert!(
-        !rows(&mut workspace, FILTER, &context)
-            .iter()
-            .any(|row| row.label == "Changed rules")
-    );
+    let rules = row(&mut workspace, FILTER, "Rules", &context);
+    assert!(!button_enabled(&rules, "Save Changes"));
 
     // A name belongs to one filter, and the refused one stays to correct.
     edit(&mut workspace, FILTER, "Save as", "raw photos", &context);
@@ -895,7 +967,8 @@ fn rules_that_are_not_saved_come_back_with_their_filter() {
     edit(&mut workspace, FILTER, "Value", "docs", &context);
     choose(&mut workspace, "Filter", "Raw photos", &context);
     assert_eq!(value(&mut workspace), "jpg");
-    row(&mut workspace, FILTER, "Changed rules", &context);
+    let rules = row(&mut workspace, FILTER, "Rules", &context);
+    assert!(button_enabled(&rules, "Save Changes"));
     choose(
         &mut workspace,
         "Filter",

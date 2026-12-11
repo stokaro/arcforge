@@ -9,6 +9,9 @@ use windows_sys::Win32::Graphics::Gdi::{
     RDW_ERASE, RDW_FRAME, RDW_INVALIDATE, RedrawWindow, ReleaseDC, SelectObject,
 };
 use windows_sys::Win32::UI::Controls::{EM_GETSEL, EM_SETSEL};
+use windows_sys::Win32::UI::Input::Ime::{
+    GCS_COMPSTR, ImmGetCompositionStringW, ImmGetContext, ImmReleaseContext,
+};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, IsWindowEnabled};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BM_SETCHECK, CB_ADDSTRING, CB_RESETCONTENT, CB_SETCURSEL, CB_SETDROPPEDWIDTH, CreateWindowExW,
@@ -125,6 +128,26 @@ impl Control {
     pub(super) fn has_focus(self) -> bool {
         // SAFETY: Reads this thread's focus.
         self.exists() && unsafe { GetFocus() } == self.0
+    }
+
+    /// Whether an input method has text for this control that the user has
+    /// not confirmed.
+    pub(super) fn composes(self) -> bool {
+        #[cfg(test)]
+        if super::tests::COMPOSES.load(std::sync::atomic::Ordering::SeqCst) {
+            return true;
+        }
+        // SAFETY: Asks the input context of this thread's control for the
+        // length of that text, without a buffer, and gives the context back.
+        unsafe {
+            let context = ImmGetContext(self.0);
+            if context.is_null() {
+                return false;
+            }
+            let length = ImmGetCompositionStringW(context, GCS_COMPSTR, null_mut(), 0);
+            ImmReleaseContext(self.0, context);
+            length > 0
+        }
     }
 
     pub(super) fn is_enabled(self) -> bool {

@@ -4,6 +4,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::archive::CancellationToken;
+
 /// The actions only the platform can do.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum HostFeature {
@@ -36,7 +38,9 @@ pub trait PostActionHost {
     /// least one; a file manager that selects one item shows the first.
     fn reveal(&self, paths: &[PathBuf]) -> Result<(), String>;
 
-    fn notify(&self, notice: &Notice) -> Result<(), String>;
+    /// Show `notice`. A host that waits for the user, such as for the
+    /// permission to show it, gives up once `cancel` is cancelled.
+    fn notify(&self, notice: &Notice, cancel: &CancellationToken) -> Result<(), String>;
 
     /// Move one file or folder to the Trash, or the Recycle Bin.
     ///

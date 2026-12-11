@@ -71,6 +71,8 @@ pub(super) struct Session<'a> {
     owner_is_off: Cell<bool>,
     link: &'a Link,
     notify: &'a dyn Fn(FormEvent),
+    /// The texts that this window has reported, and the workspace before it.
+    sent_edits: Cell<u64>,
     pub(super) form: RefCell<Rc<Form>>,
     pub(super) page: RefCell<Echo<usize>>,
     /// The titles in the list of pages.
@@ -104,6 +106,9 @@ pub(super) struct Session<'a> {
     pub(super) dark: Cell<bool>,
     /// The controls of the page have to be made again.
     pub(super) stale: Cell<bool>,
+    /// New controls wait until the user confirms or drops the text of an
+    /// input method.
+    pub(super) held: Cell<bool>,
     /// The user moved the selection in the list of pages.
     page_due: Cell<bool>,
     failure: RefCell<Option<String>>,
@@ -130,6 +135,7 @@ impl<'a> Session<'a> {
             owner_is_off: Cell::new(false),
             link,
             notify,
+            sent_edits: Cell::new(form.edits),
             page: RefCell::new(Echo::new(form.page)),
             form: RefCell::new(Rc::new(form)),
             titles: RefCell::default(),
@@ -153,6 +159,7 @@ impl<'a> Session<'a> {
             closing: Cell::new(false),
             dark: Cell::new(dark::is_on()),
             stale: Cell::new(false),
+            held: Cell::new(false),
             page_due: Cell::new(false),
             failure: RefCell::default(),
         }
@@ -191,7 +198,15 @@ impl<'a> Session<'a> {
     }
 
     fn tell(&self, event: FormEvent) {
+        if matches!(event, FormEvent::Edit { .. }) {
+            self.sent_edits.set(self.sent_edits.get() + 1);
+        }
         (self.notify)(event);
+    }
+
+    /// Whether the form knows every text that the user typed.
+    pub(super) fn is_answered(&self) -> bool {
+        self.form.borrow().edits >= self.sent_edits.get()
     }
 
     /// Make the window, show it and give it the keyboard.
@@ -676,6 +691,7 @@ impl<'a> Session<'a> {
                 }
             }
             (Kind::Text(_), _, EN_KILLFOCUS) => self.finish(row),
+            (Kind::Text(_), _, EN_CHANGE) if self.form().is_live(key) => self.finish(row),
             _ => {}
         }
     }
@@ -785,6 +801,16 @@ impl<'a> Session<'a> {
             return self.fail(reason);
         }
         dialog.repaint_all();
+    }
+
+    /// Make the controls that waited for an input method.
+    pub(super) fn release(&self) {
+        if self.held.get()
+            && !self.closing.get()
+            && let Err(reason) = self.refresh()
+        {
+            self.fail(reason);
+        }
     }
 
     /// The system has other colors.

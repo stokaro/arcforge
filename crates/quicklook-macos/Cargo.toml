@@ -4,7 +4,8 @@ description = "ArcForge Quick Look preview extension: an archive outline in Find
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "LicenseRef-PolyForm-Strict-1.0.0"
+publish = false
 repository.workspace = true
 
 # The extension executable inside ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex.

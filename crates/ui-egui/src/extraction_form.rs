@@ -2,6 +2,7 @@
 
 use arcforge_core::archive::{ExtractionLimits, Placement};
 
+use super::appearance::ContrastScroll as _;
 use super::{
     ArchiveWorkspace, ExtractionDialog, ExtractionPolicy, ExtractionScope, ExtractionState,
     appearance, bounded_display, counted, dialog_actions, extract_into, format_bytes, native_path,
@@ -51,6 +52,14 @@ pub struct ExtractionFormView {
     pub limits: String,
     pub action: &'static str,
     pub can_continue: bool,
+}
+
+/// The room for the options in the drawn window: what the buttons, the space
+/// above them and the window's frame leave.
+fn options_height(ui: &egui::Ui) -> f32 {
+    let buttons = 10.0 + extract_into::control_height(ui) + 2.0 * ui.spacing().item_spacing.y;
+    let frame = ui.spacing().window_margin.bottomf() + 8.0;
+    (ui.ctx().content_rect().bottom() - ui.cursor().top() - buttons - frame).max(80.0)
 }
 
 #[derive(Default)]
@@ -188,11 +197,10 @@ impl ArchiveWorkspace {
             folder_error: (new_folder && !valid_new_folder_name(&form.name_input))
                 .then_some("Enter one folder name without / or \\, other than . or .."),
             limits: format!(
-                "Entries, file size, and time: No limit\nKept free on disk: Up to {}\nPath depth: {}   Path bytes: {}   Output paths: {}",
+                "Entries, file size, and time: No limit\nKept free on disk: Up to {}\nPath depth: {}   Path bytes: {}",
                 format_bytes(arcforge_core::archive::FREE_SPACE_RESERVE),
                 limits.max_path_depth,
-                limits.max_path_bytes,
-                limits.max_output_paths
+                limits.max_path_bytes
             ),
             action: if form.metadata_review_unavailable {
                 "Extract"
@@ -278,6 +286,44 @@ impl ArchiveWorkspace {
             ExtractionScope::All => "Extract archive".into(),
         });
         ui.add_space(10.0);
+        // The options scroll in a window too low for them; the buttons stay.
+        // The scroll bar stands beside the options, not over them.
+        let over = ui.spacing().scroll.floating_allocated_width;
+        ui.spacing_mut().scroll.floating_allocated_width = 12.0;
+        let field = egui::ScrollArea::vertical()
+            .id_salt("extraction-options")
+            .max_height(options_height(ui))
+            .show_contrasted(ui, |ui| {
+                ui.spacing_mut().scroll.floating_allocated_width = over;
+                let field = self.extraction_options(ui, selected, total, &mut actions);
+                appearance::reveal_focus(ui);
+                field
+            })
+            .inner;
+        ui.add_space(10.0);
+        let action = if self.extraction.metadata_review_unavailable {
+            ui.small("The native metadata review is unavailable. Extract uses the destination’s usual settings.");
+            "Extract"
+        } else {
+            "Continue…"
+        };
+        let allowed = can_extract && self.extraction.input_error(selected).is_none();
+        dialog_actions(ui, |ui| {
+            actions.start = ui.add_enabled(allowed, egui::Button::new(action)).clicked();
+            actions.dismiss = ui.button("Cancel").clicked();
+        });
+        actions.start |=
+            allowed && field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+        actions
+    }
+
+    fn extraction_options(
+        &mut self,
+        ui: &mut egui::Ui,
+        selected: usize,
+        total: usize,
+        actions: &mut FormActions,
+    ) -> egui::Response {
         ui.horizontal(|ui| {
             ui.label("Scope");
             ui.add_enabled_ui(selected > 0, |ui| {
@@ -468,23 +514,8 @@ impl ArchiveWorkspace {
                     );
                     property(ui, "Path depth", &limits.max_path_depth.to_string());
                     property(ui, "Path bytes", &limits.max_path_bytes.to_string());
-                    property(ui, "Output paths", &limits.max_output_paths.to_string());
                 });
         });
-        ui.add_space(10.0);
-        let action = if self.extraction.metadata_review_unavailable {
-            ui.small("The native metadata review is unavailable. Extract uses the destination’s usual settings.");
-            "Extract"
-        } else {
-            "Continue…"
-        };
-        let allowed = can_extract && self.extraction.input_error(selected).is_none();
-        dialog_actions(ui, |ui| {
-            actions.start = ui.add_enabled(allowed, egui::Button::new(action)).clicked();
-            actions.dismiss = ui.button("Cancel").clicked();
-        });
-        actions.start |=
-            allowed && field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-        actions
+        field
     }
 }

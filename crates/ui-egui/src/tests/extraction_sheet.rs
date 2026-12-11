@@ -2152,3 +2152,88 @@ fn drawn_extraction_labels_share_the_center_line_of_their_controls() {
         );
     }
 }
+
+/// With the limits open, the options are higher than the smallest window
+/// (#786). The buttons stay, and Tab scrolls to every control.
+#[test]
+fn the_drawn_form_keeps_its_buttons_and_the_focused_control_in_the_smallest_window() {
+    let fixture = archive(&[(b"a.txt", b"a"), (b"b.txt", b"b")]);
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut workspace = open(&fixture);
+    let size = egui::vec2(900.0, 440.0);
+    let mut frame_index = 0;
+    // A key, and the frames a scroll animation takes.
+    let mut press = |workspace: &mut ArchiveWorkspace, key: Option<egui::Key>| {
+        let mut update = None;
+        for step in 0..30 {
+            frame_index += 1;
+            let events = key.filter(|_| step == 0).map_or_else(Vec::new, |key| {
+                [true, false]
+                    .map(|pressed| egui::Event::Key {
+                        key,
+                        physical_key: Some(key),
+                        pressed,
+                        repeat: false,
+                        modifiers: egui::Modifiers::NONE,
+                    })
+                    .to_vec()
+            });
+            let modifiers = egui::Modifiers::NONE;
+            let output = native_workspace_frame_with(
+                &context,
+                workspace,
+                size,
+                frame_index,
+                events,
+                modifiers,
+            );
+            update = output.platform_output.accesskit_update;
+        }
+        update.expect("enabled accessibility tree")
+    };
+    press(&mut workspace, None);
+    choose_extraction_parent(&mut workspace, ExtractionScope::All);
+    press(&mut workspace, None);
+    let mut seen = Vec::new();
+    for _ in 0..24 {
+        let update = press(&mut workspace, Some(egui::Key::Tab));
+        let label = |node: &egui::accesskit::Node| node.label().unwrap_or_default().to_owned();
+        let focused = update.nodes.iter().find(|(id, _)| *id == update.focus);
+        let name = focused.map(|(_, node)| label(node)).unwrap_or_default();
+        let id = context.memory(|memory| memory.focused()).unwrap();
+        let control = context.read_response(id).unwrap();
+        assert_eq!(control.rect, control.interact_rect, "{name} is cut off");
+        if name == "Extraction limits" && !seen.contains(&name) {
+            press(&mut workspace, Some(egui::Key::Space));
+        }
+        for button in ["Continue…", "Cancel"] {
+            let (_, node) = update
+                .nodes
+                .iter()
+                .find(|(_, node)| node.label() == Some(button))
+                .unwrap();
+            let bounds = node.bounds().unwrap();
+            assert!(bounds.y1 < f64::from(size.y), "{button}: {bounds:?}");
+        }
+        seen.push(name);
+    }
+    for control in ["Choose…", "Extraction limits", "Continue…", "Cancel"] {
+        assert!(
+            seen.iter().any(|name| name == control),
+            "{control}: {seen:?}"
+        );
+    }
+}
+
+/// Work the user starts has no limit on its paths, so no number stands for it.
+#[test]
+fn the_forms_name_only_limits_that_exist() {
+    let fixture = archive(&[(b"a.txt", b"a")]);
+    let mut workspace = open(&fixture);
+    workspace.set_native_extraction_form_attached(true);
+    choose_extraction_parent(&mut workspace, ExtractionScope::All);
+    let limits = workspace.native_extraction_form().unwrap().limits;
+    assert!(limits.contains("No limit"), "{limits}");
+    assert!(!limits.contains(&usize::MAX.to_string()), "{limits}");
+}

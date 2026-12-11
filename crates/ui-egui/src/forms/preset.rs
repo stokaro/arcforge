@@ -384,7 +384,7 @@ impl ArchiveWorkspace {
             return None;
         };
         Some(Form {
-            title: platform_case(&format!("Preset “{}”", escape_display(&item.name))),
+            title: format!("Preset “{}”", escape_display(&item.name)),
             page: state.page.min(sections.len() - 1),
             pages: sections
                 .into_iter()
@@ -400,6 +400,7 @@ impl ArchiveWorkspace {
                 "Search".into()
             },
             accept: None,
+            ..Form::default()
         })
     }
 
@@ -503,6 +504,7 @@ impl ArchiveWorkspace {
                 Control::Text {
                     value: refused.map_or(&*item.name, |(text, _)| text).to_owned(),
                     hint: String::new(),
+                    live: false,
                 },
             )
             .into(),
@@ -737,6 +739,7 @@ impl ArchiveWorkspace {
                     (None, None) => String::new(),
                 },
                 hint: "{archive}".into(),
+                live: false,
             },
         );
         arguments.enabled = program.is_some();

@@ -67,7 +67,7 @@ impl PostActionHost for Host {
         Ok(())
     }
 
-    fn notify(&self, notice: &Notice) -> Result<(), String> {
+    fn notify(&self, notice: &Notice, _: &CancellationToken) -> Result<(), String> {
         self.0.asked.lock().unwrap().notices.push(notice.clone());
         Ok(())
     }
@@ -619,7 +619,8 @@ fn a_failure_waits_for_the_dialog_on_screen_and_holds_the_window() {
         "the user has not seen it yet"
     );
     workspace.native_picker_request = None;
-    // Without a presenter, a test gets an alert that nobody answers.
+    // An alert that nobody answers.
+    workspace.set_native_alerts(Box::new(|_, _| Box::pin(std::future::pending())));
     workspace.service_post_action_alert(&NoNativeParent, &context);
     assert!(workspace.post_actions.alert_on_screen());
     assert!(workspace.native_alert_pending());

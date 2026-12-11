@@ -1,9 +1,17 @@
 //! The keyboard in the windows the workspace draws on Linux.
 
+use arcforge_form::FormEvent;
 use egui::{Event, Key, Modifiers};
 
 use super::*;
 use crate::{FormHost, FormWindow};
+
+thread_local! {
+    static WINDOW: std::cell::Cell<egui::Vec2> = const { std::cell::Cell::new(egui::Vec2::ZERO) };
+    static EVENTS: std::cell::RefCell<Vec<Event>> = const { std::cell::RefCell::new(Vec::new()) };
+    static TREE: std::cell::RefCell<Option<egui::accesskit::TreeUpdate>> =
+        const { std::cell::RefCell::new(None) };
+}
 
 struct Drawn {
     context: egui::Context,
@@ -40,6 +48,33 @@ impl Drawn {
         );
         output.textures_delta.clear();
         output.platform_output.accesskit_update.unwrap()
+    }
+
+    /// Show each form in a window of the system of this size, as the app does.
+    fn give_windows(&self, size: egui::Vec2) {
+        WINDOW.set(size);
+        egui::Context::set_immediate_viewport_renderer(|context, mut viewport| {
+            let mut input = egui::RawInput {
+                viewport_id: viewport.ids.this,
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, WINDOW.get())),
+                events: EVENTS.take(),
+                ..Default::default()
+            };
+            input
+                .viewports
+                .insert(viewport.ids.this, Default::default());
+            let mut output = context.run_ui(input, |ui| (viewport.viewport_ui_cb)(ui));
+            output.textures_delta.clear();
+            TREE.set(output.platform_output.accesskit_update);
+        });
+        self.context.set_embed_viewports(false);
+    }
+
+    /// A frame of the form in its own window.
+    fn window_frame(&mut self, events: Vec<Event>) -> egui::accesskit::TreeUpdate {
+        EVENTS.set(events);
+        self.frame(Vec::new());
+        TREE.take().expect("the window is drawn")
     }
 
     fn press(&mut self, key: Key, modifiers: Modifiers) {
@@ -359,39 +394,233 @@ fn the_filter_window_fits_and_its_buttons_work() {
     assert_eq!(drawn.workspace.selected_entries, BTreeSet::from([0]));
 }
 
+/// A value counts while it is typed, and typing goes on undisturbed (#788).
+#[test]
+fn a_filter_value_counts_while_the_field_has_the_keyboard() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"docs/guide.txt", b"guide"), (b"readme.txt", b"readme")]),
+    )
+    .unwrap();
+    let mut drawn = Drawn::open(WorkspaceCommand::OpenSettings);
+    drawn.press(Key::Escape, Modifiers::NONE);
+    drawn.workspace.open(fixture.path.clone(), &drawn.context);
+    finish_job(&mut drawn.workspace);
+    drawn.workspace.dispatch_command(
+        WorkspaceCommand::SelectByFilter(crate::FilterStart::New),
+        &drawn.context,
+    );
+    drawn.frame(Vec::new());
+    // The text of the field, and what the workspace was told.
+    let value = |drawn: &mut Drawn| {
+        let context = drawn.context.clone();
+        let form = drawn.workspace.form(FormWindow::Filter, &context).unwrap();
+        let rows = &form.pages[0].rows;
+        let row = rows.iter().find(|row| row.label == "Value").unwrap();
+        let arcforge_form::Control::Text { value, .. } = &row.control else {
+            panic!("the value is a text")
+        };
+        (value.clone(), form.edits)
+    };
+    let shown = |drawn: &mut Drawn| {
+        let tree = drawn.frame(Vec::new());
+        let mut nodes = tree.nodes.iter();
+        let (_, field) = nodes
+            .find(|(_, node)| node.label() == Some("Value"))
+            .expect("the field");
+        field.value().unwrap_or_default().to_owned()
+    };
+
+    drawn.focus_on("Value");
+    for (letter, text) in [("g", "g"), ("u", "gu"), ("d", "gud"), ("e", "gude")] {
+        drawn.frame(vec![Event::Text(letter.into())]);
+        assert_eq!(value(&mut drawn).0, text);
+    }
+    // The caret stays where the user puts it, also between frames.
+    drawn.press(Key::ArrowLeft, Modifiers::NONE);
+    drawn.press(Key::ArrowLeft, Modifiers::NONE);
+    drawn.frame(vec![Event::Text("i".into())]);
+    drawn.frame(Vec::new());
+    assert_eq!(value(&mut drawn), ("guide".into(), 5));
+    assert_eq!(shown(&mut drawn), "guide");
+
+    // The list is there while the field still has the keyboard.
+    drawn.workspace.finish_filter(&drawn.context.clone());
+    let tree = drawn.frame(Vec::new());
+    let says = |tree: &egui::accesskit::TreeUpdate, text: &str| {
+        let mut nodes = tree.nodes.iter();
+        nodes.any(|(_, node)| node.label() == Some(text) || node.value() == Some(text))
+    };
+    assert!(says(&tree, "Affected entries: 1 file, 5 B"));
+    assert_eq!(drawn.focus(), "Value");
+
+    // An input method changes its text in place until the user confirms it.
+    drawn.press(Key::End, Modifiers::NONE);
+    let compose = |text: &str| {
+        Event::Ime(egui::ImeEvent::Preedit {
+            text: text.into(),
+            active_range_chars: None,
+        })
+    };
+    for text in ["ｇ", "が", "がい"] {
+        drawn.frame(vec![compose(text)]);
+        drawn.frame(Vec::new());
+        assert_eq!(shown(&mut drawn), format!("guide{text}"));
+    }
+    drawn.frame(vec![Event::Ime(egui::ImeEvent::Commit("ガイ".into()))]);
+    assert_eq!(shown(&mut drawn), "guideガイ");
+    assert_eq!(value(&mut drawn).0, "guideガイ");
+
+    // Return and leaving the field report nothing that is known already.
+    let (_, edits) = value(&mut drawn);
+    drawn.press(Key::Enter, Modifiers::NONE);
+    drawn.focus_on("Value");
+    drawn.press(Key::Tab, Modifiers::NONE);
+    assert_eq!(value(&mut drawn), ("guideガイ".into(), edits));
+
+    // A name for a saved filter counts when it is complete.
+    drawn.focus_on("Save as");
+    drawn.frame(vec![Event::Text("Gu".into())]);
+    drawn.frame(vec![Event::Text("ides".into())]);
+    assert_eq!(value(&mut drawn).1, edits);
+    assert!(drawn.workspace.saved_filters.named("Gu").is_none());
+    drawn.press(Key::Enter, Modifiers::NONE);
+    assert_eq!(value(&mut drawn).1, edits + 1);
+    assert!(drawn.workspace.saved_filters.named("Guides").is_some());
+}
+
+/// The filter window opens as high as its page, which then has no scroll bar.
+#[test]
+fn the_page_of_the_filter_window_does_not_scroll() {
+    let fixture = Fixture::new(b"unused.txt");
+    let mut drawn = Drawn::open(WorkspaceCommand::OpenSettings);
+    drawn.press(Key::Escape, Modifiers::NONE);
+    drawn.workspace.open(fixture.path.clone(), &drawn.context);
+    finish_job(&mut drawn.workspace);
+    drawn.workspace.dispatch_command(
+        WorkspaceCommand::SelectByFilter(crate::FilterStart::Last),
+        &drawn.context,
+    );
+    let mut page_bars = |height: f32| {
+        drawn.give_windows(egui::vec2(680.0, height));
+        for _ in 0..3 {
+            drawn.window_frame(Vec::new());
+        }
+        let tree = drawn.window_frame(Vec::new());
+        (tree.nodes.iter())
+            .filter(|(_, node)| node.label() == Some("Vertical scroll bar"))
+            .filter_map(|(_, node)| node.bounds())
+            .filter(|bar| bar.y1 - bar.y0 > f64::from(height) / 2.0)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(page_bars(780.0), []);
+    assert_eq!(page_bars(900.0), []);
+    assert_eq!(page_bars(500.0).len(), 1, "a low window scrolls");
+}
+
+/// With every rule and every note, and for a saved filter before and after a
+/// change, the whole page is in view. No row comes or goes with a letter.
+#[test]
+fn the_page_of_the_filter_window_fits_in_every_state() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"docs/guide.txt", b"guide"),
+            (b"docs/plan.txt", b"plan"),
+            (b"readme.txt", b"readme"),
+        ]),
+    )
+    .unwrap();
+    let mut drawn = Drawn::open(WorkspaceCommand::OpenSettings);
+    drawn.press(Key::Escape, Modifiers::NONE);
+    drawn.workspace.open(fixture.path.clone(), &drawn.context);
+    finish_job(&mut drawn.workspace);
+    drawn.workspace.dispatch_command(
+        WorkspaceCommand::SelectByFilter(crate::FilterStart::New),
+        &drawn.context,
+    );
+    drawn.give_windows(egui::vec2(680.0, 780.0));
+    let context = drawn.context.clone();
+    let row = |drawn: &mut Drawn, label: &str| {
+        let form = drawn.workspace.form(FormWindow::Filter, &context).unwrap();
+        let mut rows = form.pages.into_iter().flat_map(|page| page.rows);
+        rows.find(|row| row.label == label)
+    };
+    let act = |drawn: &mut Drawn, event: FormEvent| {
+        drawn
+            .workspace
+            .apply_form_event(FormWindow::Filter, event, &context);
+        drawn.workspace.finish_filter(&context);
+    };
+    let type_in = |drawn: &mut Drawn, label: &str, text: &str| {
+        let row = row(drawn, label).expect(label).key;
+        let text = text.into();
+        act(drawn, FormEvent::Edit { row, text });
+    };
+    let labels = |drawn: &mut Drawn| {
+        let form = drawn.workspace.form(FormWindow::Filter, &context).unwrap();
+        let rows = form.pages[0].rows.iter();
+        rows.map(|row| row.key).collect::<Vec<_>>()
+    };
+    let mut scrolls = Vec::new();
+    let mut check = |drawn: &mut Drawn, state: String| {
+        for _ in 0..3 {
+            drawn.window_frame(Vec::new());
+        }
+        let tree = drawn.window_frame(Vec::new());
+        let bars = (tree.nodes.iter())
+            .filter(|(_, node)| node.label() == Some("Vertical scroll bar"))
+            .filter_map(|(_, node)| node.bounds());
+        if bars.into_iter().any(|bar| bar.y1 - bar.y0 > 390.0) {
+            scrolls.push(state);
+        }
+    };
+
+    check(&mut drawn, "new".into());
+    type_in(&mut drawn, "Value", "guide");
+    type_in(&mut drawn, "Save as", "Guides");
+    check(&mut drawn, "saved".into());
+    let before = labels(&mut drawn);
+    type_in(&mut drawn, "Value", "guides");
+    check(&mut drawn, "changed".into());
+    assert_eq!(labels(&mut drawn), before, "no row moves the field away");
+    type_in(&mut drawn, "Save as", "Guides");
+    let refused = row(&mut drawn, "Save as").unwrap();
+    assert_eq!(refused.detail, "This name is in use. Choose another one.");
+    check(&mut drawn, "refused name".into());
+
+    let rule = row(&mut drawn, "Rule").unwrap();
+    let arcforge_form::Control::Choice { options, .. } = rule.control else {
+        panic!("the rule is a choice")
+    };
+    for (option, name) in options.into_iter().enumerate() {
+        act(
+            &mut drawn,
+            FormEvent::Choose {
+                row: rule.key,
+                option,
+            },
+        );
+        check(&mut drawn, name.clone());
+        for value in ["", "docs", "docs/**", "2020-01-01", "7"] {
+            if row(&mut drawn, "Value").is_some() {
+                type_in(&mut drawn, "Value", value);
+                check(&mut drawn, format!("{name} {value:?}"));
+            }
+        }
+    }
+    assert!(scrolls.is_empty(), "{scrolls:#?}");
+}
+
 /// Each window of the workspace is a window of the system in the app, and a
 /// button there has its menu over it, not over the archive.
 #[test]
 fn the_menu_of_a_button_opens_in_the_window_of_the_button() {
-    thread_local! {
-        static EVENTS: std::cell::RefCell<Vec<Event>> = const { std::cell::RefCell::new(Vec::new()) };
-        static TREE: std::cell::RefCell<Option<egui::accesskit::TreeUpdate>> =
-            const { std::cell::RefCell::new(None) };
-    }
     let mut drawn = Drawn::open(WorkspaceCommand::OpenSettings);
-    egui::Context::set_immediate_viewport_renderer(|context, mut viewport| {
-        let mut input = egui::RawInput {
-            viewport_id: viewport.ids.this,
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(780.0, 560.0),
-            )),
-            events: EVENTS.take(),
-            ..Default::default()
-        };
-        input
-            .viewports
-            .insert(viewport.ids.this, Default::default());
-        let mut output = context.run_ui(input, |ui| (viewport.viewport_ui_cb)(ui));
-        output.textures_delta.clear();
-        TREE.set(output.platform_output.accesskit_update);
-    });
-    drawn.context.set_embed_viewports(false);
-    let mut frame = |events: Vec<Event>| {
-        EVENTS.set(events);
-        drawn.frame(Vec::new());
-        TREE.take().expect("the window is drawn")
-    };
+    drawn.give_windows(egui::vec2(780.0, 560.0));
+    let mut frame = |events: Vec<Event>| drawn.window_frame(events);
     for _ in 0..3 {
         frame(Vec::new());
     }

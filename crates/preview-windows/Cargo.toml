@@ -4,7 +4,8 @@ description = "ArcForge archive preview handler for the Windows Explorer preview
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "LicenseRef-PolyForm-Strict-1.0.0"
+publish = false
 repository.workspace = true
 
 # Explorer's preview host loads the handler as arcforge_preview.dll. The

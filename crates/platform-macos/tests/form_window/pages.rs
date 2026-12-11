@@ -15,7 +15,7 @@ use objc2_foundation::{NSPoint, NSRange, NSRect, NSSize};
 
 use super::Test;
 use super::drive::{Driven, address, labels, send, wait, window};
-use super::forms::{self, FOLDER, HIDDEN, RESET, SUFFIX, THEME};
+use super::forms::{self, AFFECTED, FOLDER, HIDDEN, RESET, SAVE_AS, SUFFIX, THEME, VALUE};
 
 pub(crate) const TESTS: &[Test] = &[
     (
@@ -40,6 +40,14 @@ pub(crate) const TESTS: &[Test] = &[
     (
         "a_rebuilt_page_keeps_an_unfinished_edit",
         a_rebuilt_page_keeps_an_unfinished_edit,
+    ),
+    (
+        "a_live_text_counts_while_it_is_typed",
+        a_live_text_counts_while_it_is_typed,
+    ),
+    (
+        "an_input_method_is_not_interrupted",
+        an_input_method_is_not_interrupted,
     ),
     (
         "an_edit_is_reported_before_what_depends_on_it",
@@ -177,6 +185,7 @@ fn an_update_sends_nothing(_: MainThreadMarker) {
         row.control = Control::Text {
             value: " (2)".into(),
             hint: String::new(),
+            live: false,
         };
     });
     change(&mut form, RESET, |row| {
@@ -185,7 +194,7 @@ fn an_update_sends_nothing(_: MainThreadMarker) {
             title: "Reset".into(),
         };
     });
-    driven.form.update(form);
+    driven.update(form);
     wait();
     assert_eq!(driven.events(), []);
     assert_eq!(
@@ -205,7 +214,7 @@ fn an_update_sends_nothing(_: MainThreadMarker) {
 fn a_refused_change_goes_back(_: MainThreadMarker) {
     let driven = Driven::new(forms::settings());
     driven.click_control(HIDDEN);
-    driven.form.update(forms::settings());
+    driven.update(forms::settings());
     let switch = driven.view::<NSSwitch>(&name(HIDDEN));
     assert_eq!(switch.state(), NSControlStateValueOn);
 
@@ -214,7 +223,7 @@ fn a_refused_change_goes_back(_: MainThreadMarker) {
     driven.type_text("/");
     driven.window.makeFirstResponder(None);
     assert_eq!(driven.events().len(), 2);
-    driven.form.update(forms::settings());
+    driven.update(forms::settings());
     assert_eq!(driven.value(&name(SUFFIX)), " copy");
     assert_eq!(driven.events(), []);
 }
@@ -265,7 +274,7 @@ fn results_are_live_settings(_: MainThreadMarker) {
     });
     // The workspace may go to another page meanwhile.
     form.page = 1;
-    driven.form.update(form);
+    driven.update(form);
     assert_eq!(driven.value("search"), "hidden");
     let switch = driven.view::<NSSwitch>(&name(HIDDEN));
     assert_eq!(switch.state(), NSControlStateValueOff);
@@ -285,7 +294,7 @@ fn a_page_in_the_list_opens_it(_: MainThreadMarker) {
     assert_eq!(driven.events(), [FormEvent::Page(1)]);
     let mut form = forms::settings();
     form.page = 1;
-    driven.form.update(form);
+    driven.update(form);
     assert_eq!(driven.events(), []);
 
     driven.search("theme");
@@ -297,7 +306,7 @@ fn a_page_in_the_list_opens_it(_: MainThreadMarker) {
     driven.select("pages", 3);
     assert_eq!(driven.events(), [FormEvent::Page(3)]);
 
-    driven.form.update(forms::settings());
+    driven.update(forms::settings());
     assert_eq!(driven.view::<NSTableView>("pages").selectedRow(), 0);
     assert_eq!(driven.window.title().to_string(), "General");
     assert_eq!(driven.events(), []);
@@ -316,9 +325,10 @@ fn an_update_keeps_an_unfinished_edit(_: MainThreadMarker) {
         row.control = Control::Text {
             value: "Desktop".into(),
             hint: "Same folder as the files".into(),
+            live: false,
         };
     });
-    driven.form.update(form);
+    driven.update(form);
     assert_eq!(driven.value(&name(FOLDER)), "Archives");
     assert_eq!(driven.editor().selectedRange(), NSRange::new(3, 2));
     assert_eq!(driven.events(), []);
@@ -340,7 +350,7 @@ fn a_rebuilt_page_keeps_an_unfinished_edit(_: MainThreadMarker) {
         1,
         forms::row(99, "A new setting", "", Control::Toggle(false)),
     );
-    driven.form.update(form);
+    driven.update(form);
     assert!(driven.find(&name(99)).is_some());
     assert_eq!(driven.value(&name(FOLDER)), "Archives");
     driven.type_text("!");
@@ -359,7 +369,7 @@ fn a_rebuilt_page_keeps_an_unfinished_edit(_: MainThreadMarker) {
     driven.type_text("-2");
     let mut form = forms::settings();
     form.page = 1;
-    driven.form.update(form);
+    driven.update(form);
     assert_eq!(driven.events(), []);
     wait();
     let edit = FormEvent::Edit {
@@ -367,6 +377,134 @@ fn a_rebuilt_page_keeps_an_unfinished_edit(_: MainThreadMarker) {
         text: "-2".into(),
     };
     assert_eq!(driven.events(), [edit]);
+}
+
+/// Select by Filter with `value` in its rule.
+fn rule(value: &str) -> Form {
+    let mut form = forms::rules();
+    change(&mut form, VALUE, |row| {
+        if let Control::Text { value: shown, .. } = &mut row.control {
+            *shown = value.into();
+        }
+    });
+    form
+}
+
+fn edit(row: u16, text: &str) -> FormEvent {
+    FormEvent::Edit {
+        row,
+        text: text.into(),
+    }
+}
+
+/// A text that counts while it is typed (#788). An answer from before the
+/// last letter never takes that letter back.
+fn a_live_text_counts_while_it_is_typed(_: MainThreadMarker) {
+    let driven = Driven::new(rule(""));
+    let field = name(VALUE);
+    let state = || (driven.value(&field), driven.editor().selectedRange());
+    let at = |text: &str, caret: usize| (String::from(text), NSRange::new(caret, 0));
+    driven.focus(&field);
+    for (typed, text) in [("a", "a"), ("b", "ab"), ("", "a"), ("c", "ac")] {
+        if typed.is_empty() {
+            driven.command(sel!(deleteBackward:));
+        } else {
+            driven.type_text(typed);
+        }
+        assert_eq!(driven.events(), [edit(VALUE, text)]);
+    }
+    for (edits, text) in [(0, ""), (1, "a"), (2, "ab"), (3, "a"), (4, "ac")] {
+        driven.answer(rule(text), edits);
+        assert_eq!(state(), at("ac", 2), "the answer to text {edits}");
+    }
+
+    // The caret stays in the middle, also when the page gets new views.
+    let before = driven.find(&field).unwrap();
+    driven.editor().setSelectedRange(NSRange::new(1, 0));
+    driven.type_text("b");
+    assert_eq!(driven.events(), [edit(VALUE, "abc")]);
+    let without_parts = |value: &str| {
+        let mut form = rule(value);
+        forms::table(&mut form, AFFECTED).filters.clear();
+        form
+    };
+    driven.update(without_parts("abc"));
+    let after = driven.find(&field).unwrap();
+    assert_ne!(address(&before), address(&after), "the page has new views");
+    assert_eq!(state(), at("abc", 2));
+    // So it does when the answer is older than the last letter.
+    driven.type_text("!");
+    assert_eq!(driven.events(), [edit(VALUE, "ab!c")]);
+    driven.answer(rule("abc"), 5);
+    assert_eq!(state(), at("ab!c", 3));
+    driven.update(rule("ab!c"));
+    assert_eq!(state(), at("ab!c", 3));
+
+    // Return and leaving the field report nothing that is known already.
+    driven.command(sel!(insertNewline:));
+    driven.window.makeFirstResponder(None);
+    wait();
+    assert_eq!(driven.events(), []);
+    assert_eq!(driven.value(&field), "ab!c");
+    // Leaving the field before the last answer does not bring an older text.
+    driven.focus(&field);
+    driven.command(sel!(selectAll:));
+    driven.type_text("x");
+    driven.window.makeFirstResponder(None);
+    assert_eq!(driven.value(&field), "x");
+    assert_eq!(driven.events(), [edit(VALUE, "x")]);
+    // The workspace may show another rule here, also while the user is in
+    // the field: a click on a button leaves the keyboard there.
+    driven.focus(&field);
+    driven.update(rule("*.jpg"));
+    assert_eq!(driven.value(&field), "*.jpg");
+
+    // The name of a saved filter counts when it is complete.
+    driven.focus(&name(SAVE_AS));
+    driven.type_text("Raw");
+    assert_eq!(driven.events(), []);
+    driven.command(sel!(insertNewline:));
+    assert_eq!(driven.events(), [edit(SAVE_AS, "Raw")]);
+}
+
+/// Unfinished text of an input method stays as it is until the user confirms
+/// it, whatever the answers are.
+fn an_input_method_is_not_interrupted(_: MainThreadMarker) {
+    let driven = Driven::new(rule(""));
+    let field = name(VALUE);
+    driven.focus(&field);
+    let before = driven.find(&field).unwrap();
+    for text in ["k", "か", "かい"] {
+        driven.compose(text);
+        assert!(driven.composes());
+        // In place, with the text of the last answer and with an older one.
+        let edits = driven.edits.get();
+        driven.answer(rule(""), edits.saturating_sub(1));
+        let known = match driven.events().pop() {
+            Some(FormEvent::Edit { text, .. }) => text,
+            _ => String::new(),
+        };
+        driven.answer(rule(&known), edits);
+        assert!(driven.composes(), "{text} was ended");
+        assert_eq!(driven.value(&field), text);
+    }
+    // The page needs new views, and gets them when the text is confirmed.
+    let mut form = rule("かい");
+    forms::table(&mut form, AFFECTED).filters.clear();
+    driven.update(form.clone());
+    wait();
+    assert!(driven.composes());
+    assert_eq!(address(&before), address(&driven.find(&field).unwrap()));
+    driven.type_text("貝");
+    assert!(!driven.composes());
+    assert_eq!(driven.value(&field), "貝");
+    assert_eq!(driven.events(), [edit(VALUE, "貝")]);
+    wait();
+    assert_ne!(address(&before), address(&driven.find(&field).unwrap()));
+    assert_eq!(driven.value(&field), "貝");
+    assert_eq!(driven.editor().selectedRange(), NSRange::new(1, 0));
+    driven.type_text("!");
+    assert_eq!(driven.events(), [edit(VALUE, "貝!")]);
 }
 
 fn an_edit_is_reported_first(_: MainThreadMarker) {
@@ -421,17 +559,17 @@ fn an_update_keeps_the_scroll_position(_: MainThreadMarker) {
     change(&mut form, HIDDEN, |row| {
         row.control = Control::Toggle(false)
     });
-    driven.form.update(form.clone());
+    driven.update(form.clone());
     driven.window.layoutIfNeeded();
     assert_eq!(clip.bounds().origin, there, "other values");
     form.pages[0]
         .rows
         .push(forms::row(99, "A new setting", "", Control::Toggle(false)));
-    driven.form.update(form.clone());
+    driven.update(form.clone());
     driven.window.layoutIfNeeded();
     assert_eq!(clip.bounds().origin, there, "another row");
     form.page = 1;
-    driven.form.update(form);
+    driven.update(form);
     driven.window.layoutIfNeeded();
     assert_eq!(
         clip.bounds().origin.y,
@@ -597,7 +735,7 @@ fn nothing_overlaps_in(mut form: Form) {
     let least = driven.window.contentMinSize();
     for page in 0..form.pages.len() {
         form.page = page;
-        driven.form.update(form.clone());
+        driven.update(form.clone());
         for width in [least.width, 800.0, 1_400.0] {
             driven
                 .window
@@ -739,13 +877,13 @@ fn the_window_follows_its_owner(mtm: MainThreadMarker) {
 fn a_form_of_another_kind(_: MainThreadMarker) {
     let driven = Driven::new(forms::settings());
     driven.search("files");
-    driven.form.update(forms::activity(3));
+    driven.update(forms::activity(3));
     assert_eq!(driven.window.title().to_string(), "Activity");
     assert!(driven.find("pages").is_none());
     assert_eq!(driven.value("search"), "");
     let table = driven.view::<NSTableView>(&name(forms::ACTIVITY));
     assert_eq!(table.numberOfRows(), 3);
-    driven.form.update(forms::settings());
+    driven.update(forms::settings());
     assert_eq!(driven.view::<NSTableView>("pages").numberOfRows(), 4);
     assert_eq!(driven.events(), []);
 }

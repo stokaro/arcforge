@@ -13,6 +13,8 @@ pub(crate) const REVEAL: u16 = 21;
 pub(crate) const ACTIVITY: u16 = 30;
 pub(crate) const RULES: u16 = 50;
 pub(crate) const AFFECTED: u16 = 51;
+pub(crate) const SAVE_AS: u16 = 53;
+pub(crate) const VALUE: u16 = 55;
 pub(crate) const COPY: u16 = 1;
 pub(crate) const CLEAR: u16 = 2;
 
@@ -44,6 +46,7 @@ fn value(value: &str, hint: &str) -> Control {
     Control::Text {
         value: value.into(),
         hint: hint.into(),
+        live: false,
     }
 }
 
@@ -89,6 +92,7 @@ pub(crate) fn settings() -> Form {
         search_hint: "Search settings".into(),
         page: 0,
         accept: None,
+        edits: 0,
         pages: vec![
             Page {
                 title: "General".into(),
@@ -250,7 +254,12 @@ pub(crate) fn rules() -> Form {
                     "",
                     choice(&["New Filter", "Holiday Photos"], 1),
                 ),
-                row(53, "Save as", "", value("", "Name for a new saved filter")),
+                row(
+                    SAVE_AS,
+                    "Save as",
+                    "",
+                    value("", "Name for a new saved filter"),
+                ),
                 row(
                     RULES,
                     "Rules",
@@ -280,10 +289,14 @@ pub(crate) fn rules() -> Form {
                     choice(&["Name is", "Name matches regular expression"], 0),
                 ),
                 row(
-                    55,
+                    VALUE,
                     "Value",
                     "The name of the file or folder, without its path.",
-                    value("photos", ""),
+                    Control::Text {
+                        value: "photos".into(),
+                        hint: String::new(),
+                        live: true,
+                    },
                 ),
                 row(56, "Match case", "", Control::Toggle(false)),
                 row(
@@ -334,6 +347,7 @@ pub(crate) fn activity(count: u32) -> Form {
         search_hint: "Search activity".into(),
         page: 0,
         accept: None,
+        edits: 0,
         pages: vec![Page {
             title: "Activity".into(),
             symbol: "",

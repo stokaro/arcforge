@@ -188,10 +188,7 @@ fn full(name: &str) -> PathBuf {
 fn a_new_preset_is_edited_in_its_window_and_saved_as_it_is_changed() {
     let mut desk = Desk::new(FormHost::Modeless);
     desk.press(SETTINGS, "Presets", "New…");
-    assert_eq!(
-        desk.form(PRESET).title,
-        platform_case("Preset “New archive”")
-    );
+    assert_eq!(desk.form(PRESET).title, "Preset “New archive”");
     let listed = desk.row(SETTINGS, "Presets");
     assert_eq!(table(&listed).selected, Some(0));
     assert_eq!(
@@ -199,6 +196,9 @@ fn a_new_preset_is_edited_in_its_window_and_saved_as_it_is_changed() {
         ["New archive", "", "Nothing yet"]
     );
 
+    // Windows writes titles in sentence case, but a name is the user's own.
+    desk.type_in("Name", "Team Release");
+    assert_eq!(desk.form(PRESET).title, "Preset “Team Release”");
     desk.type_in("Name", "Release");
     desk.choose("Format", "RAR 5");
     desk.choose("Level", "Smallest");

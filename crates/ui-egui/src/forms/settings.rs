@@ -266,6 +266,7 @@ impl ArchiveWorkspace {
                 "Search".into()
             },
             accept: None,
+            ..Form::default()
         })
     }
 
@@ -635,6 +636,7 @@ impl ArchiveWorkspace {
                     Control::Text {
                         value: self.not_archives.join(", "),
                         hint: "docx, xlsx".into(),
+                        live: false,
                     },
                 )
             },
@@ -737,6 +739,7 @@ impl ArchiveWorkspace {
                             .map(|index| places[index].label.clone())
                             .unwrap_or_default(),
                         hint: String::new(),
+                        live: false,
                     },
                 )
             },

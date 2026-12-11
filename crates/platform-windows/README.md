@@ -1,5 +1,8 @@
 # Windows presentation boundary
 
+License: [PolyForm Strict 1.0.0](LICENSE), unlike the rest of ArcForge
+([licensing](../../docs/decisions/licensing.md)).
+
 This crate shows Windows' own task dialog for questions that need a native
 answer, starting with the unsaved-changes alert (#171). The desktop app
 translates the workspace's toolkit-free `NativeAlert` into an `Alert` and
@@ -22,9 +25,8 @@ file that did not open or a test that found damaged entries (#191).
 
 All unsafe code is confined to the private `windows` module, compiled only on Windows.
 Other modules deny unsafe code; other workspace crates continue to forbid it.
-`src/filesystem.rs`, `src/console.rs`, `src/credentials.rs` and `src/memory.rs` are
-compiled into `arcforge-platform-fs` instead, as its private Windows modules; their
-audit is in that crate's README.
+The Windows calls of the core and the command-line program are in
+[`arcforge-platform-fs`](../platform-fs/README.md).
 
 File-type icons call `SHGetFileInfoW` with `SHGFI_USEFILEATTRIBUTES` on a worker.
 The input is a generated suffix or directory hint. The Shell does not need an
@@ -121,6 +123,13 @@ and COM interfaces on the same thread.
   timer looks whether the owner still exists. A window that is the owner of a
   question lends its handle through `HasWindowHandle`; user32 refuses it once
   the window is gone.
+- A text field can report each change instead of the finished text. The
+  window's thread can then read a form that is older than the text, so each
+  form has the number of edits it knows, and an older one leaves the texts
+  alone. While an input method has unfinished text in a field, new controls
+  for the same page wait. `ImmGetContext`, `ImmGetCompositionStringW` without
+  a buffer and `ImmReleaseContext` ask for that text on the window's thread,
+  which releases the context before anything else runs.
 - Screen readers get the name of a field or a list from the label before it
   in the Tab order. Controls without a visible label have a hidden one.
   `form_pictures` draws the windows into files, for a look at them without a
@@ -273,7 +282,8 @@ The crate depends on `windows` 0.62 (`Win32_Foundation`,
 `Win32_System_LibraryLoader`, `Win32_System_Recovery`, `Win32_System_Shutdown`,
 `Win32_System_StationsAndDesktops`, `Win32_System_SystemInformation`, `Win32_System_Threading`,
 `Win32_UI_Accessibility`, `Win32_UI_Controls`, `Win32_UI_HiDpi`,
-`Win32_UI_Input_KeyboardAndMouse`, `Win32_UI_Shell`, and `Win32_UI_WindowsAndMessaging`).
+`Win32_UI_Input_Ime`, `Win32_UI_Input_KeyboardAndMouse`, `Win32_UI_Shell`, and
+`Win32_UI_WindowsAndMessaging`).
 The desktop executable's Common Controls v6 manifest provides `TaskDialogIndirect`
 and the themed edit and button controls.
 

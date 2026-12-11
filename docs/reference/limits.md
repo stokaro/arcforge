@@ -63,7 +63,7 @@ The owner of ArcForge decided on 2026-12-06 that the limits below go, by the rul
 | RAR 5 recovery volumes: at most 65,535 | [`rar/recovery.rs`](../../crates/core/src/archive/rar/recovery.rs) (`REV5_MAX_VOLUMES`) | "… can have at most N recovery volumes; choose fewer, or larger volumes" |
 | MS-DOS times have 2-second steps and no time zone | [`placement.rs`](../../crates/core/src/archive/placement.rs) | Keep Newer keeps the archive's copy when the times are too close to compare |
 | Windows paths of 32,767 UTF-16 units; names of 255 units on NTFS | [`platform-windows`](../../crates/platform-windows/src) | Open Archive by Path refuses a longer path; a longer name is refused |
-| Windows Credential Manager keeps at most 2,560 bytes | [`platform-windows/src/credentials.rs`](../../crates/platform-windows/src/credentials.rs) | The password is used but not remembered |
+| Windows Credential Manager keeps at most 2,560 bytes | [`platform-fs/src/windows/credentials.rs`](../../crates/platform-fs/src/windows/credentials.rs) | The password is used but not remembered |
 | Linux default ACL of at most 64 KiB (`XATTR_SIZE_MAX`) | [`extraction.rs`](../../crates/core/src/archive/extraction.rs) | "the destination ACL exceeds the metadata limit" |
 
 ## Structural validation

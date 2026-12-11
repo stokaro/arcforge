@@ -101,6 +101,8 @@ pub(super) struct Forms {
     /// What each window of the platform shows, by [`FormWindow`].
     shown: [Option<Form>; FormWindow::ALL.len()],
     activate: [bool; FormWindow::ALL.len()],
+    /// The texts that each window has reported: [`Form::edits`].
+    edits: [u64; FormWindow::ALL.len()],
     /// The window reported a change, and hears what became of it even when
     /// the form is the same: a control may show a value that was refused.
     answer: [bool; FormWindow::ALL.len()],
@@ -285,13 +287,17 @@ impl ArchiveWorkspace {
 
     /// The form of an open window, as the workspace is now.
     pub(super) fn form(&mut self, window: FormWindow, context: &egui::Context) -> Option<Form> {
-        match window {
+        let form = match window {
             FormWindow::Settings => self.settings_form(context),
             FormWindow::Activity => self.activity_form(),
             FormWindow::Commands => self.commands_form(context),
             FormWindow::Filter => self.filter_form(context),
             FormWindow::Preset => self.preset_form(),
-        }
+        }?;
+        Some(Form {
+            edits: self.forms.edits[window as usize],
+            ..form
+        })
     }
 
     /// What the platform's windows must do to match the workspace. Call it
@@ -380,6 +386,9 @@ impl ArchiveWorkspace {
             // The window is gone already.
             self.forms.shown[window as usize] = None;
         } else {
+            if matches!(event, FormEvent::Edit { .. }) {
+                self.forms.edits[window as usize] += 1;
+            }
             match window {
                 FormWindow::Settings => self.apply_settings_event(event, context),
                 FormWindow::Activity => self.apply_activity_event(event, context),

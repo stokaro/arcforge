@@ -87,11 +87,11 @@ struct Kept {
     tops: Vec<(u16, u32)>,
 }
 
-/// A text that the user has not finished.
-struct Unfinished {
+/// The text field that the user is in.
+struct Typed {
     row: u16,
     text: String,
-    /// What the workspace knows instead.
+    /// What the workspace knows, or has been told.
     known: String,
     selection: [u32; 2],
 }
@@ -132,10 +132,18 @@ impl Session<'_> {
         let table_window = form.is_table();
         let wanted = shape(contents, accept);
         let rows = self.rows();
-        let other = self.stale.replace(false)
+        let other = self.stale.get()
             || rows.place != shown.place()
             || rows.table_window != table_window
             || rows.shape != wanted;
+        // New controls would end the unfinished text of an input method.
+        self.held
+            .set(other && rows.place == shown.place() && self.composes());
+        if self.held.get() {
+            return Ok(());
+        }
+        self.stale.set(false);
+        let answered = self.is_answered();
         let pane = Control(self.pane.get());
         let mut kept = None;
         if other {
@@ -149,7 +157,7 @@ impl Session<'_> {
         {
             let ruler = self.ruler();
             for ((row, controls), texts) in contents.rows.iter().zip(&rows.controls).zip(&texts) {
-                moves |= controls.sync(row, texts, filter, accept, &ruler);
+                moves |= controls.sync(row, texts, filter, accept, answered, &ruler);
             }
         }
         self.shown.replace(Some(shown));
@@ -226,8 +234,17 @@ impl Session<'_> {
         moves
     }
 
-    /// Make the controls of `page`, without values but for a text that the
-    /// user has not finished.
+    /// Whether an input method has unfinished text in a field of the page.
+    fn composes(&self) -> bool {
+        // SAFETY: Reads this thread's focus.
+        let focus = Control(unsafe { GetFocus() });
+        let rows = self.rows();
+        let field = rows.find(focus);
+        field.is_some_and(|(row, _)| matches!(row.kind, Kind::Text(_))) && focus.composes()
+    }
+
+    /// Make the controls of `page`, without values but for the text that the
+    /// user is typing.
     fn build(
         &self,
         page: &Page,
@@ -245,8 +262,9 @@ impl Session<'_> {
                 .filter_map(|(row, table)| Some((row.key, table.top_key()?)))
                 .collect(),
         };
-        let unfinished = before.find(focus).and_then(|(row, _)| match &row.kind {
-            Kind::Text(known) if focus.text() != *known.borrow() => Some(Unfinished {
+        let answered = self.is_answered();
+        let typed = before.find(focus).and_then(|(row, _)| match &row.kind {
+            Kind::Text(known) => Some(Typed {
                 row: row.key,
                 text: focus.text(),
                 known: known.borrow().clone(),
@@ -296,11 +314,16 @@ impl Session<'_> {
                     table.filter.order_after(label);
                 }
                 Kind::Text(known) => {
-                    if let Some(typed) = unfinished.as_ref().filter(|one| one.row == row.key) {
-                        known.replace(typed.known.clone());
-                        built.control.set_text(&typed.text);
+                    if let Some(typed) = typed.as_ref().filter(|one| one.row == row.key) {
+                        // The form does not know this text yet.
+                        if !answered || typed.text != typed.known {
+                            known.replace(typed.known.clone());
+                            built.control.set_text(&typed.text);
+                        }
                         self.focus(built.control);
-                        built.control.select(typed.selection);
+                        if built.control.text() == typed.text {
+                            built.control.select(typed.selection);
+                        }
                     }
                 }
                 _ => {}

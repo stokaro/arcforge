@@ -82,6 +82,26 @@ pub(super) fn editor_outline(ui: &Ui, response: &egui::Response) {
     }
 }
 
+/// Scroll to the control that the keyboard went to. Call it inside a scroll
+/// area, after its contents.
+pub(super) fn reveal_focus(ui: &Ui) {
+    let focused = ui.memory(|memory| memory.focused());
+    let key = ui.unique_id().with("revealed-focus");
+    let changed = ui.data_mut(|data| {
+        let last = data.get_temp::<Option<egui::Id>>(key);
+        data.insert_temp(key, focused);
+        last.is_some_and(|last| last != focused)
+    });
+    if changed
+        && let Some(control) = focused.and_then(|id| ui.ctx().read_response(id))
+        && control.layer_id == ui.layer_id()
+        && ui.min_rect().contains_rect(control.rect)
+        && !ui.clip_rect().contains_rect(control.rect)
+    {
+        ui.scroll_to_rect(control.rect.expand(ui.spacing().item_spacing.y), None);
+    }
+}
+
 /// The border of an editor in a Windows contrast theme.
 pub(super) fn contrast_outline(ui: &Ui, response: &egui::Response) {
     if let Some(colors) = system_contrast(ui.ctx())

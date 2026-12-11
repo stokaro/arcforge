@@ -65,11 +65,11 @@ def settings(appearance, home):
                 "version": 1,
                 "include": {"path": {"test": "glob", "value": "Photos/**"}},
                 "exclude": {"any": [{"name": {"test": "glob", "value": "*.jpg"}},
-                                    {"name": {"test": "equals", "value": ".DS_Store"}}]}}),
+                                    {"name": {"test": "is", "value": ".DS_Store"}}]}}),
             saved("Large files of this year", {
                 "version": 1,
                 "include": {"all": [{"size": {"test": "larger_than", "value": 50000}},
-                                    {"modified": {"test": "newer_than", "value": "2026-01-01"}}]}}),
+                                    {"modified": {"test": "since", "value": "2026-01-01"}}]}}),
         ],
         "presets": [
             saved("Notes for the shelf", {
@@ -256,41 +256,51 @@ def run(application, output, source):
             keys("Return")
             time.sleep(1.5)
             frame("08-extraction", WORKSPACE)
-            if reach("Tab", "Extract", WORKSPACE, "button"):
+            if reach("Tab", "Continue…", WORKSPACE, "button"):
+                # The system's dialog asks for the metadata; Extract is its default.
+                keys("Return")
+                time.sleep(2.0)
+                frame("09-extraction-metadata")
                 keys("Return")
                 expect("the files are extracted", (home / "Inbox" / "Notes" / "Day 4.txt").is_file)
                 time.sleep(2.0)
-                frame("09-archive-stays")
-                keys("Escape")
+                frame("10-extraction-complete")
+                keys("Return")
+                time.sleep(1.5)
+                frame("11-archive-stays")
+                keys("Return")
                 time.sleep(1.0)
-                frame("10-after-the-alert", WORKSPACE)
+                frame("12-after-the-alerts", WORKSPACE)
 
             submenu("f", "New Archive with Preset", "Notes for the shelf")
-            frame("11-new-archive-with-preset")
+            frame("13-new-archive-with-preset")
             keys("Return")
             time.sleep(2.5)
-            frame("12-choose-items")
+            frame("14-choose-items")
+            # Add Files… is the default button. It opens the desktop's panel.
+            keys("Return")
+            time.sleep(3.0)
             xdotool("type", "--delay", "20", str(home / "Reports" / "Summary.txt"))
             keys("Return")
             time.sleep(2.0)
-            frame("13-items-chosen")
+            frame("15-items-chosen")
             keys("alt+r")
             time.sleep(2.0)
-            frame("14-creation-review")
+            frame("16-creation-review")
             keys("Return")
             expect("the archive is made", lambda: list((home / "Shelf").glob("*.7z")))
             time.sleep(1.5)
-            frame("15-archive-made")
+            frame("17-archive-made")
 
             keys("ctrl+comma")
             expect("Settings has the keyboard", lambda: titles().get(SETTINGS))
-            for page in ("Presets", "Filters"):
+            for page in ("Filters", "Presets"):
                 reach("Down", page, SETTINGS)
-                frame(f"16-settings-{page.lower()}", SETTINGS)
+                frame(f"18-settings-{page.lower()}", SETTINGS)
             close(SETTINGS)
             keys("ctrl+j")
             expect("Activity has the keyboard", lambda: titles().get("Activity"))
-            frame("17-activity", "Activity")
+            frame("19-activity", "Activity")
             close("Activity")
             keys("ctrl+q")
             report["exit"] = process.wait(timeout=15)

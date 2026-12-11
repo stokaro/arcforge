@@ -422,3 +422,45 @@ fn the_hex_view_names_its_scroll_bars() {
     );
     assert!(bars.iter().all(|(label, _)| label.is_some()), "{bars:?}");
 }
+
+/// egui gives a focused button the colors of a pressed one (#787).
+#[test]
+fn a_focused_button_keeps_its_fill_and_has_a_border_in_the_accent_color() {
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        drop(frame(&context, &mut workspace, Some(theme)));
+        let mut button = None;
+        let mut paint = || {
+            let input = egui::RawInput {
+                system_theme: Some(theme),
+                ..Default::default()
+            };
+            let mut output = context.run_ui(input, |ui| {
+                button = Some(ui.button("Continue…").id);
+            });
+            output.textures_delta.clear();
+            let frames: Vec<_> = output
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    egui::Shape::Rect(rect) => Some((rect.fill, rect.stroke)),
+                    _ => None,
+                })
+                .collect();
+            (button.unwrap(), frames)
+        };
+        let fill = context.global_style().visuals.widgets.inactive.weak_bg_fill;
+        let accent = egui::Stroke::new(2.0, crate::selection_color());
+        let (id, frames) = paint();
+        assert!(
+            frames.iter().any(|(inside, _)| *inside == fill),
+            "{frames:?}"
+        );
+        assert!(frames.iter().all(|(_, border)| *border != accent));
+        context.memory_mut(|memory| memory.request_focus(id));
+        paint();
+        let (_, frames) = paint();
+        assert!(frames.contains(&(fill, accent)), "{theme:?}: {frames:?}");
+    }
+}

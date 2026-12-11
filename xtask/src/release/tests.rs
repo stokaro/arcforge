@@ -52,6 +52,7 @@ fn fixture_root(path: &Path) -> Result<()> {
         "THIRD_PARTY_NOTICES.md",
         "README.md",
         "licenses/example.txt",
+        crate::licensing::POLYFORM_STRICT_TEXT,
         "docs/example.md",
     ] {
         fs::write(path.join(filename), format!("fixture {filename}\n"))?;
@@ -130,6 +131,7 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
         "THIRD_PARTY_NOTICES.md",
         "README.md",
         "licenses/example.txt",
+        crate::licensing::POLYFORM_STRICT_TEXT,
         "docs/example.md",
     ] {
         let destination = staging.0.join(filename);
@@ -176,6 +178,7 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
             "DEPENDENCIES.json",
             "BUILD-INFO.json",
             "licenses/example.txt",
+            crate::licensing::POLYFORM_STRICT_TEXT,
         ] {
             fs::copy(staging.0.join(filename), resources.join(filename))?;
         }

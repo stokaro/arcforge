@@ -2,10 +2,10 @@
 //! entries they take from the open archive.
 //!
 //! The list is found again after every change of the rules or of the
-//! document. Until it is there, and while a rule has no usable value, the
-//! buttons that act on it are off. The search field of the archive window
-//! plays no part here, and nothing here changes a saved filter except the
-//! rows that say so.
+//! document, and after a pause when the user types a value. Until it is
+//! there, and while a rule has no usable value, the buttons that act on it
+//! are off. The search field of the archive window plays no part here, and
+//! nothing here changes a saved filter except Save as and Save Changes.
 
 use std::sync::Arc;
 
@@ -14,7 +14,7 @@ use arcforge_core::settings::saved::{SavedError, SavedList};
 use arcforge_form::{Control, Form, FormEvent, Page, Row, Table, TableRow};
 
 use super::FormWindow;
-use super::settings::{choice, column, press, row, table_button};
+use super::settings::{choice, column, row, table_button};
 use crate::ArchiveWorkspace;
 use crate::display::format_bytes;
 use crate::filter_preview::{Finding, Job, Line, Preview};
@@ -30,7 +30,6 @@ use crate::preferences::{Change, FilterChange};
 mod key {
     pub const FILTER: u16 = 1;
     pub const SAVE_AS: u16 = 2;
-    pub const SAVE_CHANGES: u16 = 3;
     pub const RULES: u16 = 4;
     pub const GROUP: u16 = 5;
     pub const CONDITION: u16 = 6;
@@ -48,6 +47,7 @@ mod button {
     pub const EXTRACT: u16 = 5;
     pub const DELETE: u16 = 6;
     pub const START_OVER: u16 = 7;
+    pub const SAVE_CHANGES: u16 = 8;
 }
 
 /// Lines of the list of affected entries that are shown at once. A long
@@ -55,6 +55,9 @@ mod button {
 const PART: usize = 1000;
 /// Most parts the window offers; their size grows from there.
 const PARTS: usize = 500;
+/// How long the list waits for the next letter of a value, in seconds. A run
+/// over a large archive starts once the user stops typing, not at each letter.
+const PAUSE: f64 = 0.25;
 
 /// The rules the window opens with.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -98,6 +101,8 @@ pub(super) struct State {
     finding: Option<Finding>,
     /// Whether `finding` is for these rules and this state.
     current: bool,
+    /// When the next run may start, on egui's clock, after a typed letter.
+    due: Option<f64>,
     part: usize,
     /// The selected line of the list.
     line: Option<u32>,
@@ -114,6 +119,7 @@ impl State {
             job: None,
             finding: None,
             current: false,
+            due: None,
             part: 0,
             line: None,
         }
@@ -125,6 +131,7 @@ impl State {
 
     fn rules_changed(&mut self) {
         self.current = false;
+        self.due = None;
         self.job = None;
         self.refused = None;
     }
@@ -154,6 +161,12 @@ impl State {
             self.take(finding);
         }
         if !self.current && self.job.is_none() {
+            let now = context.input(|input| input.time);
+            let left = self.due.map_or(0.0, |due| due - now);
+            if left > 0.0 {
+                context.request_repaint_after_secs(left as f32);
+                return;
+            }
             let document = self
                 .document
                 .clone()
@@ -396,6 +409,14 @@ impl ArchiveWorkspace {
         !rules.editor.same_rules(&self.first_rules(rules).editor)
     }
 
+    /// Whether the saved filter of the window could take its rules.
+    fn can_save_changes(&self, state: &State) -> bool {
+        let saved = state.rules.saved.as_deref();
+        let saved = saved.and_then(|id| self.saved_rules(id));
+        state.problem().is_none()
+            && saved.is_some_and(|saved| !state.rules.editor.same_rules(&saved.editor))
+    }
+
     /// A saved filter goes, and with it what was changed in it.
     pub(super) fn forget_unsaved_filter(&mut self, id: &str) {
         self.forms
@@ -427,7 +448,8 @@ impl ArchiveWorkspace {
         state.follow(self.document.as_ref());
         state.update(context);
         let mut rows = self.filter_rows(&state);
-        rows.push(rules_row(&state, self.unsaved(&state.rules)));
+        let can_save = self.can_save_changes(&state);
+        rows.push(rules_row(&state, self.unsaved(&state.rules), can_save));
         rows.extend(selected_rows(&state));
         rows.push(self.affected_row(&state));
         self.forms.filter = Some(state);
@@ -461,18 +483,6 @@ impl ArchiveWorkspace {
                 selected: from.map_or(0, |at| at + 1),
             },
         )];
-        let unsaved = self.unsaved(&state.rules);
-        if let Some(at) = from.filter(|_| unsaved) {
-            rows.push(Row {
-                enabled: state.problem().is_none(),
-                ..row(
-                    key::SAVE_CHANGES,
-                    "Changed rules",
-                    format!("“{}” still has the old rules.", saved[at].1),
-                    press("Save Changes"),
-                )
-            });
-        }
         rows.push(Row {
             enabled: state.problem().is_none(),
             ..row(
@@ -490,6 +500,7 @@ impl ArchiveWorkspace {
                         .map(|(name, _)| name.clone())
                         .unwrap_or_default(),
                     hint: "Name for a new saved filter".into(),
+                    live: false,
                 },
             )
         });
@@ -574,14 +585,14 @@ impl ArchiveWorkspace {
             FormEvent::Edit {
                 row: key::VALUE,
                 text,
-            } => state.change(|leaf| leaf.text = text),
+            } => {
+                state.change(|leaf| leaf.text = text);
+                state.due = Some(context.input(|input| input.time) + PAUSE);
+            }
             FormEvent::Edit {
                 row: key::SAVE_AS,
                 text,
             } => self.save_filter_as(&text, context),
-            FormEvent::Press {
-                row: key::SAVE_CHANGES,
-            } => self.save_filter_changes(context),
             FormEvent::Select { row, item } => state.select(row, item),
             FormEvent::Filter {
                 row: key::AFFECTED,
@@ -622,6 +633,7 @@ impl ArchiveWorkspace {
                 }
                 return;
             }
+            button::SAVE_CHANGES => return self.save_filter_changes(context),
             button::SELECT => FilterAction::Select,
             button::EXTRACT => FilterAction::Extract,
             button::DELETE => FilterAction::Delete,
@@ -775,7 +787,7 @@ fn conditions(leaf: &Leaf) -> Vec<Condition> {
     conditions
 }
 
-fn rules_row(state: &State, unsaved: bool) -> Row {
+fn rules_row(state: &State, unsaved: bool, can_save: bool) -> Row {
     const INDENT: &str = "    ";
     let editor = &state.rules.editor;
     let wrong = state.problem().and_then(|problem| problem.key);
@@ -816,6 +828,7 @@ fn rules_row(state: &State, unsaved: bool) -> Row {
                 table_button(button::REMOVE, "Remove", editor.can_remove(state.selected)),
                 // Back to the saved rules, or to an empty filter.
                 table_button(button::START_OVER, "Start Over", unsaved),
+                table_button(button::SAVE_CHANGES, "Save Changes", can_save),
             ],
             short: true,
             ..Table::default()
@@ -885,6 +898,7 @@ fn selected_rows(state: &State) -> Vec<Row> {
             Control::Text {
                 value: leaf.text.clone(),
                 hint: leaf.condition.hint().into(),
+                live: true,
             },
         ));
     }
@@ -902,9 +916,20 @@ fn selected_rows(state: &State) -> Vec<Row> {
 /// Wait for the list, in a test that steps the workspace.
 #[cfg(test)]
 impl ArchiveWorkspace {
+    /// Whether a run over the archive is on its way.
+    pub(crate) fn filter_runs(&self) -> bool {
+        self.forms
+            .filter
+            .as_ref()
+            .is_some_and(|state| state.job.is_some())
+    }
+
     pub(crate) fn finish_filter(&mut self, context: &egui::Context) {
         while self.filter_form(context).is_some() {
             let state = self.forms.filter.as_mut().expect("the window is open");
+            if !state.current && state.due.take().is_some() && state.job.is_none() {
+                continue;
+            }
             let Some(job) = &state.job else {
                 return;
             };

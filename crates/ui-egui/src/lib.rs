@@ -3782,7 +3782,7 @@ impl ArchiveWorkspace {
             self.show_drawn_menu(ui.ctx());
             self.drag_badge(ui.ctx());
         }
-        self.finish_native_stops();
+        self.finish_native_stops(ui.ctx());
         self.finish_workspace_pane_focus(ui);
         self.open_path_window(ui.ctx());
         self.extraction_window(ui.ctx());
@@ -7781,6 +7781,7 @@ impl ArchiveWorkspace {
     /// when nothing is selected there (#711, #728).
     pub fn leave_search(&mut self, context: &egui::Context) {
         self.files_search_focus_pending = false;
+        self.native_stops.forget_overflow();
         self.last_workspace_pane = Some(pane_focus::Pane::Archive);
         self.pane_focus_requested = Some(pane_focus::Pane::Archive);
         context.request_repaint();
@@ -9184,6 +9185,7 @@ impl ArchiveWorkspace {
                 let row_scope = ui.make_persistent_id("archive-table-rows");
                 self.navigation_bar(ui, &document);
                 horizontal_hairline(ui);
+                self.toolbar_overflow_stop(ui);
                 // The list is one Tab stop, after the location bar (#703).
                 self.register_workspace_pane(ui, pane_focus::Pane::Archive);
                 // The element that takes the focus also holds the rows. As an
@@ -11856,6 +11858,11 @@ fn configure_style(context: &egui::Context) {
             style.visuals.widgets.inactive.bg_stroke =
                 egui::Stroke::new(1.0, egui::Color32::from_rgb(210, 213, 217));
         }
+        // The keyboard focus is a border in the accent color, as in editors.
+        // egui's own colors are those of a pressed button.
+        let widgets = &mut style.visuals.widgets;
+        widgets.active.weak_bg_fill = widgets.inactive.weak_bg_fill;
+        widgets.active.bg_stroke = egui::Stroke::new(2.0, selection_color());
     });
 }
 

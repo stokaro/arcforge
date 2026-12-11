@@ -147,6 +147,8 @@ struct FakeHost {
     revealed: RefCell<Vec<PathBuf>>,
     notices: RefCell<Vec<Notice>>,
     fail_reveal: Cell<bool>,
+    /// The user stops while the system waits for the permission.
+    unanswered: Cell<bool>,
     missing: Cell<Option<HostFeature>>,
 }
 
@@ -162,6 +164,7 @@ impl FakeHost {
             revealed: RefCell::default(),
             notices: RefCell::default(),
             fail_reveal: Cell::new(false),
+            unanswered: Cell::new(false),
             missing: Cell::new(None),
         }
     }
@@ -180,7 +183,11 @@ impl PostActionHost for FakeHost {
         Ok(())
     }
 
-    fn notify(&self, notice: &Notice) -> Result<(), String> {
+    fn notify(&self, notice: &Notice, cancel: &CancellationToken) -> Result<(), String> {
+        if self.unanswered.get() {
+            cancel.cancel();
+            return Err("nobody answered".into());
+        }
         self.notices.borrow_mut().push(notice.clone());
         Ok(())
     }

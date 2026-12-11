@@ -3,8 +3,9 @@
 //! like the archive window.
 
 use std::ptr::{null, null_mut};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{MutexGuard, PoisonError};
+use std::sync::{Arc, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use arcforge_form::{
@@ -15,8 +16,8 @@ use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::MapWindowPoints;
 use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows_sys::Win32::UI::Controls::{
-    BST_CHECKED, EM_GETRECT, EM_LINEINDEX, EM_POSFROMCHAR, LVIF_TEXT, LVIR_BOUNDS,
-    LVIS_STATEIMAGEMASK, LVITEMW, LVM_GETBKCOLOR, LVM_GETITEMCOUNT, LVM_GETITEMRECT,
+    BST_CHECKED, EM_GETRECT, EM_GETSEL, EM_LINEINDEX, EM_POSFROMCHAR, EM_SETSEL, LVIF_TEXT,
+    LVIR_BOUNDS, LVIS_STATEIMAGEMASK, LVITEMW, LVM_GETBKCOLOR, LVM_GETITEMCOUNT, LVM_GETITEMRECT,
     LVM_GETITEMSTATE, LVM_GETITEMTEXTW, LVM_GETNEXTITEM, LVM_GETTOPINDEX, LVM_SCROLL,
     LVM_SETITEMTEXTW, LVNI_SELECTED,
 };
@@ -44,6 +45,10 @@ use crate::OwnerWindow;
 use crate::windows::dialog_tests::DESKTOP;
 
 const LIMIT: Duration = Duration::from_secs(10);
+
+/// An input method has unfinished text in every field. A test system has no
+/// input method to ask.
+pub(super) static COMPOSES: AtomicBool = AtomicBool::new(false);
 
 type Job = Box<dyn FnOnce() + Send>;
 
@@ -150,6 +155,8 @@ struct Shown {
     window: Option<FormWindow>,
     dialog: OwnerWindow,
     events: Receiver<FormEvent>,
+    /// How many texts the window has reported.
+    edits: Arc<AtomicU64>,
     owner: Owner,
     _desktop: MutexGuard<'static, ()>,
 }
@@ -163,11 +170,16 @@ impl Shown {
         let desktop = DESKTOP.lock().unwrap_or_else(PoisonError::into_inner);
         let owner = Owner::new();
         let (sender, events) = mpsc::channel();
+        let edits = Arc::new(AtomicU64::new(0));
+        let reported = Arc::clone(&edits);
         let handle = owner.window;
         // Like the archive window, the owner opens the form and goes on.
         let window = owner
             .run(move || {
                 FormWindow::open_with_font(handle, form, modal, points, move |event| {
+                    if matches!(event, FormEvent::Edit { .. }) {
+                        reported.fetch_add(1, Ordering::SeqCst);
+                    }
                     let _ = sender.send(event);
                 })
             })
@@ -182,6 +194,7 @@ impl Shown {
             window: Some(window),
             dialog,
             events,
+            edits,
             owner,
             _desktop: desktop,
         };
@@ -212,8 +225,15 @@ impl Shown {
         }
     }
 
+    /// Answer with `form` after every event so far.
     fn update(&self, form: &Form) {
-        self.window().update(form.clone());
+        self.answer(form, self.edits.load(Ordering::SeqCst));
+    }
+
+    /// Answer with a form from after `edits` texts.
+    fn answer(&self, form: &Form, edits: u64) {
+        let form = form.clone();
+        self.window().update(Form { edits, ..form });
         self.settle();
     }
 
@@ -554,6 +574,7 @@ fn text_row(key: u16, label: &str, value: &str) -> Row {
     let control = Value::Text {
         value: value.into(),
         hint: "The archive's folder".into(),
+        live: false,
     };
     row(key, label, "Empty means the archive's own folder.", control)
 }
@@ -650,6 +671,7 @@ fn settings() -> Form {
         page: 0,
         search_hint: "Search settings".into(),
         accept: None,
+        edits: 0,
     }
 }
 
@@ -673,6 +695,7 @@ fn table_window(rows: Vec<TableRow>) -> Form {
 
 const RULES: u16 = 50;
 const AFFECTED: u16 = 51;
+const VALUE: u16 = 55;
 
 /// One page with two lists, as Select by filter is: the rules, the fields of
 /// the selected rule, and what the rules take.
@@ -715,7 +738,10 @@ fn rules_window() -> Form {
     if let Value::Text { hint, .. } = &mut name.control {
         *hint = "Name for a new saved filter".into();
     }
-    let mut rule = text_row(55, "Value", "photos");
+    let mut rule = text_row(VALUE, "Value", "photos");
+    if let Value::Text { live, .. } = &mut rule.control {
+        *live = true;
+    }
     rule.detail = "The name of the file or folder, without its path.".into();
     Form {
         title: "Select by filter".into(),
@@ -1042,6 +1068,136 @@ fn form_updates_keep_the_focus_and_an_unfinished_text() {
     assert_eq!(shown.next(), edit("E:\\"));
     assert_eq!(shown.next(), FormEvent::Closed);
     shown.ends();
+}
+
+/// A text that counts while it is typed (#788). The workspace is slower than
+/// a fast user, and none of its answers may change what was typed since.
+#[test]
+fn form_text_counts_while_it_is_typed_and_no_answer_disturbs_it() {
+    let mut form = rules_window();
+    let answer = |form: &mut Form, text: &str| {
+        if let Value::Text { value, .. } = &mut control(form, VALUE).control {
+            *value = text.into();
+        }
+    };
+    answer(&mut form, "");
+    let shown = Shown::new(form.clone());
+    let edit = |row: u16, typed: &str| FormEvent::Edit {
+        row,
+        text: typed.into(),
+    };
+    let caret = |field: OwnerWindow| {
+        let both = send(field, EM_GETSEL, 0, 0);
+        (both & 0xffff, both >> 16)
+    };
+    let field = shown.named("Value");
+    shown.focus(field);
+    let letter = |letter: char| {
+        send(field, WM_CHAR, u32::from(letter) as usize, 0);
+    };
+    const BACKSPACE: char = '\u{8}';
+    for (typed, whole) in [('a', "a"), ('b', "ab"), (BACKSPACE, "a"), ('c', "ac")] {
+        letter(typed);
+        assert_eq!(shown.only(), edit(VALUE, whole));
+    }
+    // The answers come one after the other. Two of them have a text that the
+    // field had before, and it has another one now.
+    for (edits, known) in [(0, ""), (1, "a"), (2, "ab"), (3, "a"), (4, "ac")] {
+        answer(&mut form, known);
+        shown.answer(&form, edits);
+        assert_eq!((text(field), caret(field)), ("ac".into(), (2, 2)));
+    }
+    shown.nothing();
+
+    // The caret stays in the middle, also when the page gets new controls.
+    send(field, EM_SETSEL, 1, 1);
+    letter('b');
+    assert_eq!(shown.only(), edit(VALUE, "abc"));
+    answer(&mut form, "abc");
+    let filters = |form: &mut Form, filters: &[&str]| {
+        if let Value::Table(table) = &mut control(form, AFFECTED).control {
+            table.filters = filters.iter().map(|title| (*title).into()).collect();
+        }
+    };
+    filters(&mut form, &[]);
+    shown.update(&form);
+    assert!(!alive(field), "the page has new controls");
+    let field = shown.named("Value");
+    assert_eq!(shown.focused(), field);
+    assert_eq!((text(field), caret(field)), ("abc".into(), (2, 2)));
+    // So it does when the answer is older than the last letter.
+    send(field, WM_CHAR, usize::from(b'!'), 0);
+    assert_eq!(shown.only(), edit(VALUE, "ab!c"));
+    filters(&mut form, &["Affected 1–1,000", "Affected 1,001–1,200"]);
+    shown.answer(&form, 5);
+    assert!(!alive(field), "the page has new controls");
+    let field = shown.named("Value");
+    assert_eq!((text(field), caret(field)), ("ab!c".into(), (3, 3)));
+    answer(&mut form, "ab!c");
+    shown.update(&form);
+    assert_eq!((text(field), caret(field)), ("ab!c".into(), (3, 3)));
+    // An explanation that comes and goes takes no new controls.
+    for detail in ["", "2 files have no recorded size."] {
+        control(&mut form, AFFECTED).detail = detail.into();
+        shown.update(&form);
+        assert_eq!(shown.focused(), field);
+    }
+
+    // Return and leaving the field report nothing that is known already.
+    shown.key(VK_RETURN);
+    shown.nothing();
+    let name = shown.named("Save as");
+    shown.focus(name);
+    shown.nothing();
+    // The workspace may show another rule here.
+    shown.focus(field);
+    answer(&mut form, "*.jpg");
+    shown.update(&form);
+    assert_eq!(text(field), "*.jpg");
+    shown.nothing();
+
+    // The name of a saved filter counts when it is complete.
+    shown.focus(name);
+    for letter in "Raw".encode_utf16() {
+        send(name, WM_CHAR, usize::from(letter), 0);
+    }
+    shown.nothing();
+    shown.key(VK_RETURN);
+    assert_eq!(shown.only(), edit(53, "Raw"));
+}
+
+/// New controls would end the text that an input method has not finished.
+#[test]
+fn form_waits_for_an_input_method_before_it_makes_new_controls() {
+    struct Composes;
+    impl Drop for Composes {
+        fn drop(&mut self) {
+            COMPOSES.store(false, Ordering::SeqCst);
+        }
+    }
+    let mut form = rules_window();
+    let shown = Shown::new(form.clone());
+    let field = shown.named("Value");
+    shown.focus(field);
+    let composes = Composes;
+    COMPOSES.store(true, Ordering::SeqCst);
+    if let Value::Table(table) = &mut control(&mut form, AFFECTED).control {
+        table.filters.clear();
+    }
+    control(&mut form, AFFECTED).label = "Affected entries: none".into();
+    shown.update(&form);
+    assert!(alive(field));
+    assert_eq!(shown.focused(), field);
+    drop(composes);
+    until("the new controls", || !alive(field));
+    shown.settle();
+    shown.named("Affected entries: none");
+    let field = shown.named("Value");
+    assert_eq!(
+        (shown.focused(), text(field)),
+        (field, String::from("photos"))
+    );
+    shown.nothing();
 }
 
 /// The workspace answers every event, also with the form from before it.
