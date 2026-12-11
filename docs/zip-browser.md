@@ -211,6 +211,10 @@ button, and the path bar below the list are AppKit controls next to the
 workspace view, so VoiceOver reaches them in the window's accessibility
 tree.
 
+### Select by rules
+
+**Edit > Select by Filter…** chooses entries by name, path, kind, size and date, with exceptions, and lists every entry it takes before anything happens to them. From there they can be selected, extracted or staged for deletion. [Filters](filters.md) describes the rules, the patterns and the saved filters.
+
 ### Open a file in the default app
 
 The built-in viewer shows an image at up to 2,048 pixels a side. It decodes
@@ -646,12 +650,13 @@ Open Settings with **ArcForge > Settings…** (Command-Comma) on macOS, and with
 | Opening Files | The filename encoding of the open archive, the types that are not archives, the applications chosen in Open With |
 | Formats | What ArcForge can do with each format, what does it, and which application opens it |
 | Places | The folders you added to Files and the Move menu: add, remove, reorder and rename |
+| Filters | The saved [filters](filters.md): make, edit, rename, duplicate, remove and copy as JSON |
 | Passwords | Forget every remembered password, where the system has a password store |
 | Advanced | How long the activity log is kept, Show Activity, Reset Settings |
 
 The search field finds a setting by its name, its explanation or a synonym, such as "quarantine" for the download mark, and shows the page with the result marked. Each setting says in one line what it does. Settings lists only what ArcForge can do now.
 
-**Reset Settings…** asks first. It returns every choice, the panes and the folders in Files to their defaults, and leaves archives and remembered passwords alone. The settings are in `settings.json`; Help > Show Settings File selects it. A damaged file, or one with values from a newer version, gives defaults for what cannot be read, and ArcForge does not overwrite a file it cannot read.
+**Reset Settings…** asks first. It returns every choice, the panes and the folders in Files to their defaults, removes the saved filters, and leaves archives and remembered passwords alone. The settings are in `settings.json`; Help > Show Settings File selects it. A damaged file, or one with values from a newer version, gives defaults for what cannot be read, and ArcForge does not overwrite a file it cannot read.
 
 #### Formats
 
@@ -714,6 +719,7 @@ arcforge-cli hash archive.zip --entry 0 --expect SHA256 --json
 arcforge-cli preview archive.zip --entry 0 --json
 arcforge-cli extract archive.zip --output new-output --json
 arcforge-cli extract archive.zip --output selected-output --entry 0 --entry 3 --json
+arcforge-cli extract archive.zip --output photos --include '*.jpg' --exclude 'raw/' --list-affected
 arcforge-cli extract archive.zip --into Downloads --dry-run
 arcforge-cli extract archive.zip --into Downloads --if-exists keep-newer --choice Docs/a.txt=replace --json
 arcforge-cli extract archive.zip --output photos --flat --if-exists keep-both
@@ -742,6 +748,8 @@ arcforge-cli list -- -option-like-filename.zip
 ```
 
 Entry IDs are zero-based central-directory ordinals. They are scoped to an opened snapshot, not derived from decoded paths. `list` includes both an ephemeral `id` for the open snapshot and a reproducible `metadata_revision`; `info` and `preview` expose `snapshot_id` and `metadata_revision`. A revision is SHA-256 over source length, directory location, original central records, footer/comment, and every retained original local fixed header, filename and extra field. It binds entry ordering and the full collected filename evidence independently of decoding policy. It is not a hash of every payload byte.
+
+`list`, `test`, `hash`, `extract`, `delete`, `create` and `update` also choose by rules: names, paths, kinds, sizes and dates. [Filters](filters.md#on-the-command-line) has the options and the JSON form. `--list-affected` prints the entry IDs a filter takes and does nothing else.
 
 Each `list --json` entry also has a `container` object with the provider-neutral facts: `size`, `packed_size`, `checksums` and `codec`, where `null` means the format does not record the value. `list --container --json` prints the [container entry model](architecture.md#container-entry-model) instead: parents, explicit synthetic folders for paths without a directory record, and the same facts. `formats` prints the [format support records](formats.md) with this machine's provider availability.
 
