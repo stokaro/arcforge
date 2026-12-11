@@ -45,6 +45,7 @@ impl InputFilter {
                     leave_out(item, InputSkip::Ignored);
                 }
             }
+            keep_folders_of_kept(items, &left_out);
         }
         let Some(program) = &self.program else {
             return Ok(());
@@ -148,6 +149,34 @@ impl InputFilter {
             }
         }
         Ok(())
+    }
+}
+
+/// Keep the record of each folder that Synchronize would delete around an
+/// item in `left_out`, as the rules do: a folder goes only whole.
+fn keep_folders_of_kept(items: &mut [PlannedInput], left_out: &[bool]) {
+    let mut folders = HashSet::new();
+    for (item, _) in items.iter().zip(left_out).filter(|(item, out)| {
+        **out && item.source.is_none() && matches!(item.action, InputAction::Keep { .. })
+    }) {
+        let mut path = item.path.trim_end_matches('/');
+        while let Some((parent, _)) = path.rsplit_once('/') {
+            if !folders.insert(parent.to_owned()) {
+                break;
+            }
+            path = parent;
+        }
+    }
+    for item in items {
+        if item.source.is_none()
+            && matches!(item.action, InputAction::Delete { .. })
+            && item.directory
+            && folders.contains(item.path.trim_end_matches('/'))
+        {
+            item.leave_out(InputAction::Keep {
+                reason: KeepReason::Filtered,
+            });
+        }
     }
 }
 

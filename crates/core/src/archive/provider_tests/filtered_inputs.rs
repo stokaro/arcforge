@@ -454,6 +454,11 @@ fn synchronize_keeps_what_gitignore_leaves_out() {
                 EntryFixture::stored(b"gone.o", b"2"),
                 EntryFixture::stored(b"sub/gone.x", b"3"),
                 EntryFixture::stored(b"sub/gone.c", b"4"),
+                EntryFixture::stored(b"old/", b""),
+                EntryFixture::stored(b"old/in/", b""),
+                EntryFixture::stored(b"old/in/gone.o", b"5"),
+                EntryFixture::stored(b"stale/", b""),
+                EntryFixture::stored(b"stale/gone.c", b"6"),
             ],
             b"",
         )
@@ -477,6 +482,11 @@ fn synchronize_keeps_what_gitignore_leaves_out() {
             ("sub/.gitignore", "add"),
             ("gone.c", "delete"),
             ("gone.o", "keep:Filtered"),
+            ("old/", "keep:Filtered"),
+            ("old/in/", "keep:Filtered"),
+            ("old/in/gone.o", "keep:Filtered"),
+            ("stale/", "delete"),
+            ("stale/gone.c", "delete"),
             ("sub/gone.c", "delete"),
             ("sub/gone.x", "keep:Filtered"),
         ])

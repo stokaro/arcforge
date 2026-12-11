@@ -122,5 +122,5 @@ A filter has at most 128 rules, groups 16 deep, patterns of 4,096 bytes and a fi
 `create` and `update` apply the filter to the files and folders that would go into the archive. `--dry-run` names each one that stays out and the reason.
 
 - A folder goes in when the rules take it or something in it, so the files keep their folders.
-- `update --mode sync` does not delete what the filter leaves out. A file that was not compared is no reason to remove the archive's copy.
+- `update --mode sync` does not delete what the filter leaves out, nor the folder it is in. A file that was not compared is no reason to remove the archive's copy.
 - `--gitignore` leaves out `.git` and what the `.gitignore` files in the selected folders name, with Git's own rules and whatever the system, in the same case. In a Git repository the files above the selection count too. ArcForge does not read Git's index: a file that Git tracks although a line names it stays out. It does not read `.git/info/exclude` and the user's Git configuration either.
