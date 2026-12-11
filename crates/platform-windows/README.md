@@ -142,8 +142,11 @@ and COM interfaces on the same thread.
   messages color the rest. It is on only where the dark menus below work. A
   contrast theme keeps its own colors. `dark.rs` draws the parts for which
   the theme has no readable color: the title of a check box, the hint of an
-  empty field and, in both appearances, a label that is off. The other
-  dialogs of this crate and the task dialogs stay light.
+  empty field and, in both appearances, a label that is off. The task dialogs
+  stay light.
+- The dialogs made from a template (Open by Path, the options, conflicts and
+  progress of an extraction, and the passwords) get the same dark look in
+  `dark_dialog.rs` when they open, and keep it until they close (#804).
 
 - Extraction progress uses an owned dialog with a native progress-bar
   control and Cancel button. A workspace stage owns each dialog session.

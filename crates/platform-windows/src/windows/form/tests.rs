@@ -2280,7 +2280,7 @@ fn form_pictures() {
     }
 }
 
-fn picture(window: OwnerWindow, file: &std::path::Path) {
+pub(in crate::windows) fn picture(window: OwnerWindow, file: &std::path::Path) {
     use windows_sys::Win32::Graphics::Gdi::{
         BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
         DeleteDC, DeleteObject, GdiFlush, SelectObject,

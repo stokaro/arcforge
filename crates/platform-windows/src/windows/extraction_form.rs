@@ -183,6 +183,7 @@ unsafe extern "system" fn dialog_proc(
                 SendMessageW(control(dialog, NAME), EM_SETLIMITTEXT, EDIT_LIMIT, 0);
                 ShowWindow(control(dialog, LIMITS), SW_HIDE);
                 render(dialog, state, None, &state.shown.borrow());
+                super::form::dark_dialog::dress(dialog);
                 let ready = SetTimer(dialog, UPDATE_TIMER, 30, None) != 0
                     && (state.notify)(ExtractionFormEvent::Opened {
                         window: dialog as OwnerWindow,
