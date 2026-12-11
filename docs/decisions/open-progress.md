@@ -51,7 +51,7 @@ this change, 16c0170a, has the same code apart from one line of
 - `CancellationToken` (`crates/core/src/archive/mod.rs:654`) is an atomic
   flag with child tokens and a shared flag for libraries. Nothing wakes a
   blocked wait: a waiter must look.
-- The desktop runs every archive job on **one** worker thread
+- The desktop ran every archive job on **one** worker thread until #562
   (`crates/ui-egui/src/jobs.rs:1456-1504`). Stop on an open clears the
   current ticket and shows "Operation cancelled" at once
   (`crates/ui-egui/src/lib.rs:3812-3908`); a reply or progress report with an
@@ -239,8 +239,8 @@ for that entire interval.
 | Stop while preparing the list: Stop shown / next open done | 0 ms / 48 ms | 0 ms / 96 ms | 0 ms / 53 ms | 0 ms / 84 ms |
 
 "Stop shown" is immediate because Stop only clears the ticket; "next open
-done" includes the wait for the canceled job on the one worker, then a
-whole open of a one-entry archive.
+done" includes the wait for the canceled job on the one worker, as it was
+before #562, then a whole open of a one-entry archive.
 
 After #563 the archive's own stages showed a new status at least every
 112 ms on both platforms. In that Linux run, the longest wait was in list
@@ -263,6 +263,19 @@ with the same fixture while workspace verification was running.
 
 Both runs kept the document absent when Stop ended preparation. The
 next one-entry archive opened after the worker returned.
+
+With #562 every open has its own thread, so the next open no longer waits
+for the canceled one. The same measurement, twice on each system with the
+release profile (macOS 27.2 ARM64, and Debian 12 x64 in a container), with
+one case more: Stop while the open is held inside a read that does not
+return.
+
+| From Stop to the next document | macOS | Linux |
+| --- | --- | --- |
+| Stop while reading | 5–6 ms | 4 ms |
+| Stop while checking | 6 ms | 4 ms |
+| Stop while preparing the list | 5–6 ms | 4 ms |
+| Stop while a read does not return | 6 ms | 4 ms |
 
 ### What the numbers say
 
@@ -425,14 +438,21 @@ end by itself at its next read or check.
 
 ### Starting another open
 
-Today the single worker takes the next open only when the canceled one has
-returned (`jobs.rs:1506-1533`, measured under [Desktop](#desktop)). With
-cooperative checks this is tens of milliseconds on a local disk, but it is
-as long as a blocked call on a share. Recommendation: run each read-only
-open on a thread of its own, keep at most two canceled opens unwinding,
-and when a third would be needed, show "Stopping the previous open…" until
-one ends. Side-effecting jobs (extraction, save, create) keep their
+Until #562 the single worker took the next open only when the canceled one
+had returned (`jobs.rs:1506-1533`, measured under [Desktop](#desktop)). With
+cooperative checks this was tens of milliseconds on a local disk, but it
+was as long as a blocked call on a share. Since #562 each open runs on a
+thread of its own (`Opener` in `crates/ui-egui/src/jobs.rs`). At most two
+canceled opens may still be ending when the next one starts; with a third,
+the new open waits and the status line says "Stopping the previous open…"
+until one ends. Side-effecting jobs (extraction, save, create) keep their
 exclusive tickets as they are (#46 owns their scheduling).
+
+The bound is two because each ending open can hold a decoder's memory and a
+private copy, and because a user who stops three opens in a row on a share
+that does not answer learns more from the status line than from a fourth
+thread. Reads of one document after it opened (previews, Test, extraction)
+stay on the worker.
 
 ### Large-file preview preparation (#545)
 
@@ -468,9 +488,9 @@ same measurement: the next open waited as long as the blocked read in the
 1. This change: the compressed TAR listing reports inside a member (1 MiB
    steps), reports after 64 KiB of source or 1,024 members, and waits on
    its decoder in 20 ms steps that check Cancel and the deadline.
-2. #562: the desktop never makes a new open wait for a canceled one, and
-   says so when it must. First, because it is the only remaining case where
-   one blocked read holds up work the user asked for next.
+2. #562 (done): the desktop does not make a new open wait for a canceled
+   one, and says so when it must. First, because it was the only remaining
+   case where one blocked read held up the open the user asked for next.
 3. #563 (done): report the silent stages measured on a local disk (ZIP's
    re-hash, the TAR metadata revision, split ZIP's pre-pass, RAR volume
    sets, 7z totals, detection's program scan) and add the Detecting phase.
