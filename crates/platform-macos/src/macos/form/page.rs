@@ -713,6 +713,8 @@ impl ControlView {
                     );
                     button.setTarget(Some(host));
                     button.setAction(Some(sel!(formChoose:)));
+                    // The end of a path says more than its middle.
+                    button.setLineBreakMode(NSLineBreakMode::ByTruncatingMiddle);
                     Self::Choice {
                         button,
                         options: RefCell::new(Vec::new()),
