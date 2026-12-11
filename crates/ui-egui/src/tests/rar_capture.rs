@@ -738,7 +738,7 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     assert!(canceled.alert.is_none());
     assert_eq!(
         canceled.status,
-        "Save cancelled. Your changes are still staged."
+        "Save canceled. Your changes are still staged."
     );
     assert_eq!(canceled.snapshot_id, staged.snapshot_id);
     assert_eq!(canceled.rows, staged_rows);

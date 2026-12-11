@@ -1024,7 +1024,7 @@ impl fmt::Display for ArchiveError {
                 layout.description()
             ),
             Self::LimitExceeded(message) => write!(f, "archive limit exceeded: {message}"),
-            Self::Cancelled => f.write_str("archive operation cancelled"),
+            Self::Cancelled => f.write_str("archive operation canceled"),
             Self::SourceChanged => {
                 f.write_str("archive source changed; reopen it before continuing")
             }

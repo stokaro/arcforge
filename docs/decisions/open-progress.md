@@ -53,7 +53,7 @@ this change, 16c0170a, has the same code apart from one line of
   blocked wait: a waiter must look.
 - The desktop ran every archive job on **one** worker thread until #562
   (`crates/ui-egui/src/jobs.rs:1456-1504`). Stop on an open clears the
-  current ticket and shows "Operation cancelled" at once
+  current ticket and shows "Operation canceled" at once
   (`crates/ui-egui/src/lib.rs:3812-3908`); a reply or progress report with an
   old ticket is ignored (`lib.rs:5082`). The next request waits in the
   channel until the canceled job returns (`jobs.rs:1506-1533`). After the
@@ -408,7 +408,7 @@ stateDiagram-v2
   chunks queued for the reader are freed when the reader drops.
 - A terminal state never changes again. A late Cancel after Completed or
   Failed does nothing; a completion after Cancel is Cancelled.
-- The desktop says "Operation cancelled" when the ticket is retired. That
+- The desktop says "Operation canceled" when the ticket is retired. That
   is true for what the user sees, since nothing of the job will be
   applied. It becomes untrue when the next request has to wait for the
   unwinding job; then the status must say so ("Stopping the previous

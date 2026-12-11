@@ -580,8 +580,7 @@ impl ArchiveWorkspace {
         self.cancel_worker();
         self.filename_review = FilenameReview::default();
         self.error = None;
-        self.status =
-            "Filename review cancelled; the document and staged changes are unchanged.".into();
+        self.status = format!("Filename review canceled. {}", self.unchanged_status());
     }
 
     pub(super) fn queue_filename_placement(&mut self, action: PlacementAction) {

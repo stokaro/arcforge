@@ -694,7 +694,7 @@ fn a_nested_open_that_ends_without_a_reply_leaves_nothing_behind() {
     workspace.cancel();
     assert_eq!(
         workspace.status,
-        "Operation cancelled; the archive was not changed."
+        "Operation canceled; the archive was not changed."
     );
 }
 

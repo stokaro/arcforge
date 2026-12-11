@@ -153,7 +153,7 @@ impl ArchiveWorkspace {
 
     pub(super) fn cancel_add_review(&mut self) {
         if !self.add_confirmation_open() && self.add_review.take().is_some() {
-            self.status = "Add canceled. Your staged changes are unchanged.".into();
+            self.status = format!("Add canceled. {}", self.unchanged_status());
         }
     }
 
@@ -203,7 +203,7 @@ impl ArchiveWorkspace {
                 self.error = Some(escape_display(&format!(
                     "Could not show the input review: {reason}"
                 )));
-                self.status = "Your staged changes are unchanged.".into();
+                self.status = self.unchanged_status().into();
             }
             NativeAlertAnswer::Action(0) if review.can_stage() => {
                 self.edit(EditAction::AddInputs(review.plan), context);
@@ -217,7 +217,7 @@ impl ArchiveWorkspace {
                 context.request_repaint();
             }
             _ => {
-                self.status = "Your staged changes are unchanged.".into();
+                self.status = self.unchanged_status().into();
             }
         }
     }

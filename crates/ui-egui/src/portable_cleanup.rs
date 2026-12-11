@@ -240,9 +240,9 @@ impl ArchiveWorkspace {
                     "Portable cleanup review is unavailable. {}",
                     escape_display(&reason)
                 ));
-                self.status = "The archive and staged changes are unchanged.".into();
+                self.status = self.unchanged_status().into();
             }
-            _ => self.status = "The archive and staged changes are unchanged.".into(),
+            _ => self.status = self.unchanged_status().into(),
         }
     }
 }

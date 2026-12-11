@@ -2649,7 +2649,7 @@ impl ArchiveWorkspace {
             if self.add_review.is_some() {
                 return Ok(None);
             }
-            if scene == Scene::AddCancelled && self.status != "Your staged changes are unchanged." {
+            if scene == Scene::AddCancelled && self.status != self.unchanged_status() {
                 return Err("native Cancel did not leave the archive edits unchanged".into());
             }
             None

@@ -27,7 +27,7 @@ pub(super) enum Presentation {
 pub(super) fn heading(status: ExtractionStatus) -> &'static str {
     match status {
         ExtractionStatus::Completed => "Extraction complete",
-        ExtractionStatus::Cancelled => "Extraction cancelled",
+        ExtractionStatus::Cancelled => "Extraction canceled",
         ExtractionStatus::Failed => "Extraction failed",
     }
 }
@@ -146,7 +146,7 @@ impl ArchiveWorkspace {
             ExtractionState::Finished(Err(error)) => {
                 let cancelled = matches!(error, ArchiveError::Cancelled);
                 alert.question = if cancelled {
-                    "Extraction cancelled"
+                    "Extraction canceled"
                 } else {
                     "Could not extract"
                 }

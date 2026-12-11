@@ -377,7 +377,7 @@ fn move_error(error: &ArchiveError) -> String {
     match error {
         ArchiveError::DestinationExists(path) => format!("{path} already exists"),
         ArchiveError::SourceChanged => "the archive changed while it was copied".into(),
-        ArchiveError::Cancelled => "the move was cancelled".into(),
+        ArchiveError::Cancelled => "the move was canceled".into(),
         ArchiveError::Io(message) | ArchiveError::InvalidDestination(message) => message.clone(),
         other => other.to_string(),
     }

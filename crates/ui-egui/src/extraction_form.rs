@@ -436,9 +436,9 @@ impl ArchiveWorkspace {
         });
         ui.add_space(8.0);
         ui.small(if new_folder {
-            "The new folder must not exist yet. The source archive stays unchanged. If extraction fails or is cancelled, completed files and partial output remain in the new folder."
+            "The new folder must not exist yet. The source archive stays unchanged. If extraction fails or is canceled, completed files and partial output remain in the new folder."
         } else {
-            "Nothing is written while an existing item has no action; with Ask, ArcForge lists those items first. The source archive is never replaced. If extraction fails or is cancelled, files written before it remain in the folder."
+            "Nothing is written while an existing item has no action; with Ask, ArcForge lists those items first. The source archive is never replaced. If extraction fails or is canceled, files written before it remain in the folder."
         });
         let limits = ExtractionLimits::default();
         ui.collapsing("Extraction limits", |ui| {

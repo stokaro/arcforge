@@ -4010,7 +4010,7 @@ fn validate_rar_edit_state(value: &Value, scene: &str) -> Result<()> {
             }
             "77-rar-save-canceled" => {
                 review.is_null()
-                    && value["workspace_status"] == "Save cancelled. Your changes are still staged."
+                    && value["workspace_status"] == "Save canceled. Your changes are still staged."
             }
             "78-rar-saved-copy" => {
                 review.is_null()
@@ -4374,8 +4374,7 @@ fn validate_add_state(value: &Value, scene: &str) -> Result<()> {
     } else if !review.is_null()
         || (staged && value["disk_input_staged"] != true)
         || (scene == "52-add-picker" && value["native_picker_pending"] != true)
-        || (scene == "49-add-cancelled"
-            && value["workspace_status"] != "Your staged changes are unchanged.")
+        || (scene == "49-add-cancelled" && value["workspace_status"] != "The archive is unchanged.")
     {
         return Err("the Add capture retained the review or missed the Cancel result".into());
     }
@@ -6866,7 +6865,7 @@ mod tests {
         assert!(validate_add_state(&outline, "47-before-add").is_ok());
         assert!(validate_add_state(&outline, "49-add-cancelled").is_err());
 
-        outline["workspace_status"] = json!("Your staged changes are unchanged.");
+        outline["workspace_status"] = json!("The archive is unchanged.");
         assert!(validate_add_state(&outline, "49-add-cancelled").is_ok());
 
         outline["add_review"] = json!({
@@ -8172,7 +8171,7 @@ mod tests {
 
         let mut canceled = staged.clone();
         canceled["scene"] = json!("77-rar-save-canceled");
-        canceled["workspace_status"] = json!("Save cancelled. Your changes are still staged.");
+        canceled["workspace_status"] = json!("Save canceled. Your changes are still staged.");
         assert!(!alert_scene("77-rar-save-canceled"));
         assert!(validate_scene(&canceled, "77-rar-save-canceled", None, [1280, 800]).is_ok());
         for (key, value) in [

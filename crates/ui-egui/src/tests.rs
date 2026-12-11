@@ -7416,7 +7416,7 @@ fn windows_caption_menu_shows_current_commands_after_the_export_picker_closes() 
             workspace.poll_native_picker(&context);
         }
 
-        assert_eq!(workspace.status, "Listing export cancelled.");
+        assert_eq!(workspace.status, "Listing export canceled.");
         if dismissal.is_some() {
             assert!(workspace.take_context_menu().is_none());
             continue;

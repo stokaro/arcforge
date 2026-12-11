@@ -3024,7 +3024,7 @@ impl ArchiveWorkspace {
                     }
                     (NativePickerPurpose::ExportListing, None) => {
                         self.listing = listing::ListingExportState::default();
-                        self.status = "Listing export cancelled.".into();
+                        self.status = "Listing export canceled.".into();
                     }
                     (NativePickerPurpose::ExtractionParent { scope, keep_name }, Some(path)) => {
                         self.review_extraction_parent(scope, path, keep_name);
@@ -3965,8 +3965,8 @@ impl ArchiveWorkspace {
                         "Extracted {} · {} · Source archive unchanged",
                         counted(report.files_written, "file", "files"), format_bytes(report.bytes_written)
                     ),
-                    ExtractionStatus::Cancelled if report.destination_created => "Extraction cancelled; the new directory retains completed and partial output.".into(),
-                    ExtractionStatus::Cancelled => "Extraction cancelled; files written before it remain in the folder.".into(),
+                    ExtractionStatus::Cancelled if report.destination_created => "Extraction canceled; the new directory retains completed and partial output.".into(),
+                    ExtractionStatus::Cancelled => "Extraction canceled; files written before it remain in the folder.".into(),
                     ExtractionStatus::Failed if report.destination_created => "Extraction failed; inspect the retained output in the new directory.".into(),
                     ExtractionStatus::Failed => "Extraction failed; files written before the failure remain in the folder.".into(),
                 };
@@ -3981,7 +3981,10 @@ impl ArchiveWorkspace {
             Err(error) if preparing_filenames || applying_filenames => {
                 self.source_changed |= error == ArchiveError::SourceChanged;
                 self.filename_review.prepared = None;
-                self.status = "Filename operation did not complete. The document and staged changes are unchanged.".into();
+                self.status = format!(
+                    "The filename operation did not complete. {}",
+                    self.unchanged_status()
+                );
                 self.error =
                     (error != ArchiveError::Cancelled).then(|| native_path::archive_error(&error));
             }
@@ -4042,7 +4045,7 @@ impl ArchiveWorkspace {
                     self.source_changed = true;
                 }
                 self.status = match error {
-                    ArchiveError::Cancelled => "Save cancelled. Your changes are still staged.",
+                    ArchiveError::Cancelled => "Save canceled. Your changes are still staged.",
                     ArchiveError::SaveNotPublished { .. } => {
                         "The archive was not replaced. Your changes are still staged."
                     }
@@ -4069,7 +4072,7 @@ impl ArchiveWorkspace {
             Err(error) if opening_file => {
                 self.source_changed |= error == ArchiveError::SourceChanged;
                 if error == ArchiveError::Cancelled {
-                    self.status = "File open cancelled.".into();
+                    self.status = "File open canceled.".into();
                     self.error = None;
                 } else {
                     self.status = "The file could not be opened.".into();
@@ -4557,7 +4560,7 @@ impl ArchiveWorkspace {
             self.policy = document.snapshot.policy.clone();
         }
         self.restore_filter();
-        self.status = "Operation cancelled; the archive was not changed.".into();
+        self.status = "Operation canceled; the archive was not changed.".into();
     }
 
     fn filter(&mut self, context: &egui::Context) {
@@ -5619,7 +5622,7 @@ impl ArchiveWorkspace {
             self.release_held_extraction();
             self.extraction.state = ExtractionState::Editing;
             self.extraction.request = None;
-            self.status = "Extraction cancelled. Nothing was written.".into();
+            self.status = "Extraction canceled. Nothing was written.".into();
         }
     }
 
@@ -11145,7 +11148,7 @@ impl ArchiveWorkspace {
                     });
                 }
                 ExtractionState::Finished(Err(error)) => {
-                    ui.heading(if matches!(error, ArchiveError::Cancelled) { "Extraction cancelled" } else { "Could not extract" });
+                    ui.heading(if matches!(error, ArchiveError::Cancelled) { "Extraction canceled" } else { "Could not extract" });
                     ui.add_space(8.0);
                     ui.colored_label(ui.visuals().error_fg_color, native_path::archive_error(error));
                     let new_folder = self.extraction.placement == Placement::NewDirectory;

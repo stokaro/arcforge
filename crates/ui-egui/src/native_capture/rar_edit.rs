@@ -23,7 +23,7 @@ const RAR_RENAMED_PATH: &str = "Field Notes/About.txt";
 pub(super) const RAR_REVIEW_TARGET: &str = "Field Notes copy.rar";
 /// The new file scene 78 saves.
 pub(super) const RAR_SAVED_COPY: &str = "Field Notes edited.rar";
-const CANCELED_STATUS: &str = "Save cancelled. Your changes are still staged.";
+const CANCELED_STATUS: &str = "Save canceled. Your changes are still staged.";
 
 impl ArchiveWorkspace {
     pub(crate) fn prepare_rar_edit_capture(

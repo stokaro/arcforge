@@ -332,6 +332,7 @@ fn a_canceled_picker_or_preview_keeps_all_prior_staged_edits() {
     assert!(Arc::ptr_eq(workspace.document.as_ref().unwrap(), &original));
     workspace.answer_add_alert(NativeAlertAnswer::Cancel, &context);
     assert!(workspace.add_review.is_none());
+    assert_eq!(workspace.status, "Your staged changes are unchanged.");
     assert!(Arc::ptr_eq(workspace.document.as_ref().unwrap(), &original));
     assert!(workspace.toolbar_state().can_undo);
 }
@@ -466,6 +467,7 @@ fn the_system_dialog_can_review_all_pages_without_staging() {
     assert!(second.detail.contains("Add · disk-6.txt"));
     assert_eq!(second.actions[1].label, "First Page");
     workspace.answer_add_alert(NativeAlertAnswer::Cancel, &context);
+    assert_eq!(workspace.status, "The archive is unchanged.");
     assert!(!workspace.has_staged_edits());
     assert!(workspace.add_review.is_none());
 }

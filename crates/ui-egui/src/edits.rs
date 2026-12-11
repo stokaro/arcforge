@@ -721,6 +721,15 @@ impl ArchiveWorkspace {
         self.has_staged_edits() || self.pending_comment_draft().is_some()
     }
 
+    /// What a canceled or failed review says about the document.
+    pub(super) fn unchanged_status(&self) -> &'static str {
+        if self.has_unsaved_changes() {
+            "Your staged changes are unchanged."
+        } else {
+            "The archive is unchanged."
+        }
+    }
+
     pub(super) fn delete_selection(&mut self, context: &egui::Context) {
         if self.toolbar_state().can_delete {
             self.edit(
