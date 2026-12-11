@@ -794,6 +794,9 @@ pub struct ArchiveWorkspace {
     /// The user's last answer to the choice to remember, kept for the
     /// prompt that asks again.
     remember_checked: bool,
+    /// The lookup before this prompt found the store of remembered
+    /// passwords unusable.
+    password_store_unusable: bool,
     /// The word that a remembered password was used, put before the
     /// resumed action's own status.
     resume_note: Option<String>,
@@ -1182,6 +1185,7 @@ impl ArchiveWorkspace {
             password_source: None,
             remember_when_checked: None,
             remember_checked: false,
+            password_store_unusable: false,
             resume_note: None,
             repaint: None,
             unlocking: None,
