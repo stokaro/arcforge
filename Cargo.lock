@@ -417,6 +417,7 @@ version = "0.1.0-dev"
 name = "arcforge-ui-egui"
 version = "0.1.0-dev"
 dependencies = [
+ "accesskit_consumer",
  "arcforge-core",
  "arcforge-save-name",
  "dirs",
