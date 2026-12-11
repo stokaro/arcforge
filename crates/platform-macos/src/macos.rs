@@ -2146,15 +2146,6 @@ fn toolbar_menus(toolbar: &NSToolbar, action: Action) -> Vec<Retained<NSMenu>> {
         .collect()
 }
 
-/// The Move menus of a toolbar.
-fn move_menus(toolbar: &NSToolbar) -> Vec<Retained<NSMenu>> {
-    menu_items(toolbar)
-        .into_iter()
-        .filter(|item| item.tag() == Action::MoveOther as isize)
-        .map(|item| item.menu())
-        .collect()
-}
-
 /// The toolbar's search field, unless customization removed it.
 fn search_field(toolbar: &NSToolbar) -> Option<Retained<NSSearchField>> {
     toolbar
