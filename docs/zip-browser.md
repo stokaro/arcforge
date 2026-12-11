@@ -188,6 +188,17 @@ tree.
 
 ### Open a file in the default app
 
+The built-in viewer shows an image at up to 2,048 pixels a side. It decodes
+an image whole when the pixels take at most 96 MiB. A larger JPEG, PNG or
+TIFF is reduced while it is decoded: the JPEG decoder builds a smaller
+picture, and the rows, strips or tiles of a PNG or TIFF are averaged one by
+one, so the full picture is never in memory. A PNG of 8000 × 6000 pixels
+needed 67 MiB that way and 153 MiB whole, in the same time (release build,
+macOS ARM64, largest resident size of a separate decoder process). Choosing
+another entry stops the decoder. Other formats can only be decoded whole;
+above the limit the preview names the picture's size, the memory it needs
+and the limit, and the Hex tab keeps the bytes.
+
 A single click selects a row and loads the built-in preview. Double-click a file in the archive to open it in the app associated with its file type. A file named as an archive ArcForge reads opens in the same window instead (see [Archives inside the archive](#archives-inside-the-archive)), unless a preferred editor is chosen for its extension. Choose **Preferred Editor** in a file's row menu to use a listed app for that filename extension in ArcForge. **System Default** clears the choice. **Open in Default App** can still open a file once with the system association. Double-click an Outline folder to enter it.
 
 ### Archives inside the archive

@@ -10,6 +10,7 @@ No version has been released yet. Development bundles contain the following.
 
 - Open ZIP and ZIP64 archives and browse them as an outline or a flat list, with search, Favorites for folders on disk, and an inspector.
 - Preview text and images in small entries, checked against their CRC.
+- A large photo or scan has a preview at a reduced size: JPEG, PNG and TIFF pictures are made smaller while they are decoded, whatever their size in pixels. For another format that needs too much memory, the preview says how much and offers the default image app or Hex.
 - On macOS, Space in Finder shows an archive's folders and files in Quick Look, with an Open in ArcForge button. `arcforge-cli quicklook status` says whether macOS has registered the extension, whether it is on, which other extensions preview the same types, and what to do next.
 - Choose how legacy filenames are read (CP437, CP850 and others) and review conflicting names before anything is written.
 - Export the archive listing as CSV or text.

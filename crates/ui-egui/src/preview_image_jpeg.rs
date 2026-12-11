@@ -5,7 +5,11 @@ use image::{DynamicImage, GrayAlphaImage, GrayImage, RgbImage, RgbaImage, metada
 use zune_jpeg::zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions};
 use zune_jpeg::{JpegDecoder, JpegScale, errors::DecodeErrors};
 
-use super::{MAX_PREVIEW_SIDE, MAX_SOURCE_PIXELS, MAX_SOURCE_SIDE};
+use super::MAX_PREVIEW_SIDE;
+
+/// A JPEG up to this size is decoded whole.
+const MAX_SOURCE_SIDE: u32 = 16_384;
+const MAX_SOURCE_PIXELS: u64 = 24 * 1024 * 1024;
 
 // Working memory for the decoder's sample planes, scan coefficients (when
 // needed), and packed RGB output. Entry bytes and the final texture have
