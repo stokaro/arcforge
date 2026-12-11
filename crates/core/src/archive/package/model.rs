@@ -1,0 +1,568 @@
+//! What every package format opens as: its members, where their data is,
+//! and the entries a listing shows for them.
+//!
+//! A format's reader fills [`Contents`] and does nothing else. Names, links,
+//! duplicates and reads are the same for all of them. The entries of a TAR
+//! inside a Debian package come from the TAR provider
+//! ([`TarPart`](super::super::tar::part::TarPart)).
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use super::super::stream::StreamFormat;
+use super::super::tar::part::{self, TarPart, TarPartEntries};
+use super::super::{
+    AppleDoubleContent, ArchiveEntry, ArchiveError, CancellationToken, EntryFacts, EntryId,
+    EntryKind, EntryLink, FilenamePolicy, FormatDetail, ModifiedTime, NameProvenance, OpenPhase,
+    OpenProgress, OpenProgressSink, SkipReason,
+};
+use super::digest::Check;
+use super::input::{Layer, Part, Window};
+
+/// The folder that holds what a package has besides the files it installs:
+/// control files, scripts, headers and receipts. `docs/packages.md` records
+/// why they are in one folder with a name of our own.
+pub(super) const PACKAGE_DATA: &str = "Package Data/";
+
+/// A path longer than this is no name of any of these formats.
+pub(super) const MAX_NAME: u64 = 64 * 1024;
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) enum Kind {
+    File,
+    Directory,
+    Symlink,
+    CharDevice,
+    BlockDevice,
+    Fifo,
+    Socket,
+    /// A type the format records and this reader does not know.
+    Other(Box<str>),
+}
+
+impl Kind {
+    /// The kind the type bits of a POSIX mode name.
+    pub(super) fn of_mode(mode: u32) -> Self {
+        match mode & 0o170_000 {
+            0o100_000 => Self::File,
+            0o040_000 => Self::Directory,
+            0o120_000 => Self::Symlink,
+            0o020_000 => Self::CharDevice,
+            0o060_000 => Self::BlockDevice,
+            0o010_000 => Self::Fifo,
+            0o140_000 => Self::Socket,
+            other => Self::Other(format!("{other:06o}").into()),
+        }
+    }
+
+    const fn type_bits(&self) -> u32 {
+        match self {
+            Self::File => 0o100_000,
+            Self::Directory => 0o040_000,
+            Self::Symlink => 0o120_000,
+            Self::CharDevice => 0o020_000,
+            Self::BlockDevice => 0o060_000,
+            Self::Fifo => 0o010_000,
+            Self::Socket => 0o140_000,
+            Self::Other(_) => 0,
+        }
+    }
+
+    fn label(&self) -> String {
+        match self {
+            Self::File => "File".to_owned(),
+            Self::Directory => "Folder".to_owned(),
+            Self::Symlink => "Symbolic link".to_owned(),
+            Self::CharDevice => "Character device (not created)".to_owned(),
+            Self::BlockDevice => "Block device (not created)".to_owned(),
+            Self::Fifo => "FIFO (not created)".to_owned(),
+            Self::Socket => "Socket (not created)".to_owned(),
+            Self::Other(name) => format!("{name} (not read)"),
+        }
+    }
+}
+
+/// How a XAR stores one member's data.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) enum Encoding {
+    Stored,
+    /// `application/x-gzip`, which the xar tools write as a zlib stream and
+    /// other writers as gzip: the first bytes say which.
+    Gzip,
+    Bzip2,
+    /// `application/x-lzma`, an `.lzma` or an XZ stream.
+    Lzma,
+    Xz,
+    /// One ArcForge does not read, by the name the archive gives it.
+    Other(Box<str>),
+}
+
+impl Encoding {
+    /// The decoder for data that starts with `head`.
+    pub(super) fn layers(&self, head: &[u8]) -> Result<Vec<Layer>, ArchiveError> {
+        let format = match self {
+            Self::Stored => return Ok(Vec::new()),
+            Self::Gzip if head.starts_with(&[0x1f, 0x8b]) => StreamFormat::Gzip,
+            Self::Gzip => StreamFormat::Zlib,
+            Self::Bzip2 => StreamFormat::Bzip2,
+            Self::Lzma if !head.starts_with(b"\xfd7zXZ\0") => StreamFormat::LzmaAlone,
+            Self::Lzma | Self::Xz => StreamFormat::Xz,
+            Self::Other(name) => {
+                return Err(ArchiveError::Unsupported(format!(
+                    "the member is stored as “{name}”, which ArcForge does not read"
+                )));
+            }
+        };
+        Ok(vec![Layer::Stream(format)])
+    }
+
+    pub(super) fn codec(&self) -> Option<&'static str> {
+        Some(match self {
+            Self::Stored => "stored",
+            Self::Gzip => StreamFormat::Gzip.codec(),
+            Self::Bzip2 => StreamFormat::Bzip2.codec(),
+            Self::Lzma => StreamFormat::LzmaAlone.codec(),
+            Self::Xz => StreamFormat::Xz.codec(),
+            Self::Other(_) => return None,
+        })
+    }
+}
+
+/// Where a member's data is.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) enum Body {
+    /// A folder, a link or a device.
+    None,
+    /// `size` bytes at `offset` of a part's content.
+    Range { part: usize, offset: u64 },
+    /// A window of its own, encoded on its own.
+    Alone { window: Window, encoding: Encoding },
+    /// Data that cannot be read, and why: damage.
+    Missing(Box<str>),
+    /// Data that cannot be read, and why: a form this build does not read.
+    Unsupported(Box<str>),
+}
+
+/// The owner's number and name.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(super) struct Owner {
+    pub id: Option<u64>,
+    pub name: Option<Arc<str>>,
+}
+
+impl Owner {
+    pub(super) fn id(id: u64) -> Self {
+        Self {
+            id: Some(id),
+            name: None,
+        }
+    }
+
+    fn label(&self) -> Option<String> {
+        match (&self.id, &self.name) {
+            (None, None) => None,
+            (Some(id), None) => Some(id.to_string()),
+            (None, Some(name)) => Some(name.to_string()),
+            (Some(id), Some(name)) => Some(format!("{name} ({id})")),
+        }
+    }
+}
+
+/// One member.
+#[derive(Clone, Debug)]
+pub(super) struct Item {
+    /// The name as stored, without a leading `./`.
+    pub name: Vec<u8>,
+    /// The format declares the name as UTF-8.
+    pub utf8: bool,
+    /// The folder the document shows it in, with a slash at the end.
+    pub folder: Option<Arc<str>>,
+    pub kind: Kind,
+    /// A symbolic link's target.
+    pub target: Vec<u8>,
+    /// The member of the same list whose data this hard link shares.
+    pub shares: Option<usize>,
+    pub size: u64,
+    /// Bytes the data takes in the file, where the member has its own.
+    pub packed: Option<u64>,
+    pub mode: Option<u32>,
+    pub modified: Option<i64>,
+    pub owner: Owner,
+    pub group: Owner,
+    pub device: Option<(u32, u32)>,
+    /// Where its header is, in the file or in the decoded payload.
+    pub offset: u64,
+    pub codec: Option<&'static str>,
+    pub body: Body,
+    pub check: Option<Check>,
+    /// A digest of the archive covers the name, the kind and the link, and
+    /// the open compared it. An entry without data has nothing else to
+    /// check.
+    pub attested: bool,
+    /// The data was compared when the archive was opened, as part of
+    /// something larger that a digest covers.
+    pub compared: bool,
+    /// Facts of this format besides those above.
+    pub facts: Vec<(&'static str, String)>,
+    pub warnings: Vec<String>,
+}
+
+impl Item {
+    pub(super) fn new(name: Vec<u8>, kind: Kind) -> Self {
+        Self {
+            name,
+            utf8: false,
+            folder: None,
+            kind,
+            target: Vec::new(),
+            shares: None,
+            size: 0,
+            packed: None,
+            mode: None,
+            modified: None,
+            owner: Owner::default(),
+            group: Owner::default(),
+            device: None,
+            offset: 0,
+            codec: None,
+            body: Body::None,
+            check: None,
+            attested: false,
+            compared: false,
+            facts: Vec::new(),
+            warnings: Vec::new(),
+        }
+    }
+
+    /// The same member shown in `folder`.
+    pub(super) fn inside(mut self, folder: &Arc<str>) -> Self {
+        self.folder = (!folder.is_empty()).then(|| Arc::clone(folder));
+        self
+    }
+
+    /// What Info shows.
+    pub(super) fn details(&self) -> Vec<FormatDetail> {
+        let mut details = vec![FormatDetail::new("Member type", self.kind.label())];
+        let mut push = |label, value| details.push(FormatDetail::new(label, value));
+        if let Some(mode) = self.mode {
+            push("Mode", format!("{mode:04o}"));
+        }
+        if let Some(owner) = self.owner.label() {
+            push("Owner", owner);
+        }
+        if let Some(group) = self.group.label() {
+            push("Group", group);
+        }
+        if let Some((major, minor)) = self.device {
+            push("Device", format!("{major}, {minor}"));
+        }
+        if let Some(check) = &self.check {
+            push(
+                "Recorded check",
+                format!("{}: {}", check.label(), check.value()),
+            );
+        }
+        for (label, value) in &self.facts {
+            push(label, value.clone());
+        }
+        push("Header offset", self.offset.to_string());
+        details
+    }
+}
+
+/// A list of members, in the order the document shows them.
+#[derive(Debug)]
+pub(super) enum Section {
+    Items(Vec<Item>),
+    /// The members of the TAR that is the content of `part`.
+    Tar {
+        part: usize,
+        tar: Box<TarPart>,
+        folder: Option<Arc<str>>,
+        /// MD5 digests a package lists for its files, by member. Only a test
+        /// compares them: they are the maintainer's list, not a check that
+        /// the format makes.
+        listed: HashMap<usize, Check>,
+    },
+}
+
+/// Everything a format's reader found.
+#[derive(Debug, Default)]
+pub(super) struct Contents {
+    pub parts: Vec<Part>,
+    pub sections: Vec<Section>,
+    /// What Info shows for the document.
+    pub facts: Vec<FormatDetail>,
+    /// What the open checked and what a read or a test checks, in words.
+    pub checks: Vec<String>,
+    pub warnings: Vec<String>,
+    /// What is damaged, or missing from a cut file. The entries listed are
+    /// read as they are.
+    pub damage: Option<String>,
+    /// Data in the file that is no part of what is listed.
+    pub unlisted: Option<String>,
+}
+
+impl Contents {
+    pub(super) fn fact(&mut self, label: &'static str, value: impl Into<String>) {
+        self.facts.push(FormatDetail::new(label, value.into()));
+    }
+
+    /// Note damage, keeping the first.
+    pub(super) fn damaged(&mut self, reason: impl Into<String>) {
+        let reason = reason.into();
+        self.warnings.push(sentence(&reason));
+        self.damage.get_or_insert(reason);
+    }
+
+    pub(super) fn len(&self) -> u64 {
+        self.sections
+            .iter()
+            .map(|section| match section {
+                Section::Items(items) => items.len() as u64,
+                Section::Tar { tar, .. } => tar.len() as u64,
+            })
+            .sum()
+    }
+}
+
+/// `reason`, a clause, as a sentence for a warning.
+fn sentence(reason: &str) -> String {
+    let mut characters = reason.chars();
+    let first = characters
+        .next()
+        .map(|first| first.to_uppercase().collect::<String>())
+        .unwrap_or_default();
+    format!("{first}{}.", characters.as_str())
+}
+
+/// Which member an entry is.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Place {
+    Item {
+        section: usize,
+        item: usize,
+    },
+    /// `data` is the member whose data the entry reads.
+    Tar {
+        section: usize,
+        member: usize,
+        data: usize,
+    },
+}
+
+pub(super) struct Built {
+    pub entries: Vec<ArchiveEntry>,
+    /// The member of each entry, by entry ID.
+    pub places: Vec<Place>,
+    pub skips: HashMap<EntryId, SkipReason>,
+    pub apple_double: HashMap<EntryId, AppleDoubleContent>,
+    pub warnings: Vec<String>,
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// The entries of `contents`, with names read by `policy`.
+pub(super) fn build(
+    contents: &Contents,
+    policy: &FilenamePolicy,
+    (cancel, progress): (&CancellationToken, &OpenProgressSink),
+) -> Result<Built, ArchiveError> {
+    let mut built = Built {
+        entries: Vec::new(),
+        places: Vec::new(),
+        skips: HashMap::new(),
+        apple_double: HashMap::new(),
+        warnings: Vec::new(),
+    };
+    let total = contents.len();
+    // Duplicates are looked for across the lists; within a TAR its own
+    // listing has found them.
+    let mut seen: HashMap<String, EntryId> = HashMap::new();
+    let with_items = contents
+        .sections
+        .iter()
+        .any(|section| matches!(section, Section::Items(_)));
+    for (section, list) in contents.sections.iter().enumerate() {
+        match list {
+            Section::Tar {
+                part, tar, folder, ..
+            } => {
+                let outer = contents.parts[*part]
+                    .layers
+                    .last()
+                    .and_then(|layer| match layer {
+                        Layer::Stream(format) => Some(*format),
+                        Layer::Pbzx => None,
+                    });
+                let first = built.entries.len() as EntryId;
+                let TarPartEntries {
+                    mut entries,
+                    members,
+                    data,
+                    skips,
+                    apple_double,
+                    warnings,
+                } = tar.entries(policy, first, outer, (cancel, progress))?;
+                for entry in &mut entries {
+                    if let Some(folder) = folder {
+                        entry.name.display.insert_str(0, folder);
+                    }
+                    if with_items {
+                        seen.entry(entry.name.display.clone()).or_insert(entry.id);
+                    }
+                }
+                built.entries.append(&mut entries);
+                built
+                    .places
+                    .extend(
+                        members
+                            .into_iter()
+                            .zip(data)
+                            .map(|(member, data)| Place::Tar {
+                                section,
+                                member,
+                                data,
+                            }),
+                    );
+                built.skips.extend(skips);
+                built.apple_double.extend(apple_double);
+                built.warnings.extend(warnings);
+            }
+            Section::Items(items) => {
+                let first = built.entries.len() as EntryId;
+                for (index, item) in items.iter().enumerate() {
+                    if index % 1024 == 0 {
+                        cancel.check()?;
+                        progress.report(OpenProgress::entries(
+                            OpenPhase::Listing,
+                            built.entries.len() as u64,
+                            Some(total),
+                        ));
+                    }
+                    let id = built.entries.len() as EntryId;
+                    let source = item.shares.map(|shared| first + shared as EntryId);
+                    let mut entry = entry(contents, item, id, source, policy);
+                    if matches!(item.kind, Kind::Other(_)) {
+                        built.skips.insert(id, SkipReason::UnknownType);
+                    }
+                    match seen.get(&entry.name.display) {
+                        Some(earlier) => entry.warnings.push(format!(
+                            "The name also occurs at entry {earlier}; extracting both writes the later one."
+                        )),
+                        None => {
+                            seen.insert(entry.name.display.clone(), id);
+                        }
+                    }
+                    built.entries.push(entry);
+                    built.places.push(Place::Item {
+                        section,
+                        item: index,
+                    });
+                }
+            }
+        }
+    }
+    cancel.check()?;
+    progress.finish(OpenProgress::entries(
+        OpenPhase::Listing,
+        total,
+        Some(total),
+    ));
+    Ok(built)
+}
+
+fn entry(
+    contents: &Contents,
+    item: &Item,
+    id: EntryId,
+    source: Option<EntryId>,
+    policy: &FilenamePolicy,
+) -> ArchiveEntry {
+    let choice = policy.choice_for(id);
+    let mut name = part::resolve(&item.name, item.utf8, choice);
+    if item.kind == Kind::Directory
+        && name.provenance != NameProvenance::EscapedBytes
+        && !name.display.ends_with('/')
+    {
+        name.display.push('/');
+    }
+    if let Some(folder) = &item.folder {
+        name.display.insert_str(0, folder);
+    }
+    let kind = match item.kind {
+        Kind::File => EntryKind::File,
+        Kind::Directory => EntryKind::Directory,
+        Kind::Symlink => EntryKind::Symlink,
+        _ => EntryKind::Special,
+    };
+    let link = match (&item.kind, source) {
+        (Kind::Symlink, _) => Some(EntryLink::Symbolic {
+            target: Some(part::resolve(&item.target, item.utf8, choice).display),
+            directory: None,
+            junction: false,
+        }),
+        (Kind::File, Some(source)) => Some(EntryLink::HardLink { source }),
+        _ => None,
+    };
+    // A hard link has no size of its own, as in a TAR: the data counts once.
+    let size = match (kind, source) {
+        (EntryKind::File, None) => item.size,
+        _ => 0,
+    };
+    // A part's members share its compression; only stored ones take a known
+    // number of bytes.
+    let (packed, codec) = match &item.body {
+        Body::Range { part, .. } => {
+            let part = &contents.parts[*part];
+            let packed = part.is_stored().then_some(item.size);
+            (packed, Some(part.codec()))
+        }
+        Body::Alone { window, encoding } => (Some(window.length), encoding.codec()),
+        _ => (item.packed, item.codec),
+    };
+    let permissions = item.mode.map(|mode| mode & 0o7777);
+    ArchiveEntry {
+        id,
+        raw_name_hex: hex(&item.name),
+        raw_extra_hex: String::new(),
+        raw_comment_hex: String::new(),
+        flags: 0,
+        raw_local_name_hex: hex(&item.name),
+        raw_local_extra_hex: String::new(),
+        local_flags: 0,
+        compressed_size: packed.unwrap_or(0),
+        size,
+        compression_method: 0,
+        crc32: 0,
+        kind,
+        // Extraction tells a device by its type, whatever mode it has.
+        unix_mode: match (permissions, kind) {
+            (None, EntryKind::Special) => Some(item.kind.type_bits()),
+            (permissions, _) => permissions.map(|mode| item.kind.type_bits() | mode),
+        }
+        .filter(|mode| *mode != 0),
+        posix_permissions: matches!(kind, EntryKind::File | EntryKind::Directory)
+            .then_some(permissions)
+            .flatten(),
+        is_directory: kind == EntryKind::Directory,
+        encrypted: false,
+        local_header_offset: item.offset,
+        modified: item.modified.and_then(part::utc_text),
+        modified_time: ModifiedTime {
+            utc_seconds: item.modified,
+            dos_seconds: None,
+        },
+        warnings: item.warnings.clone(),
+        container: EntryFacts {
+            size: Some(size),
+            packed_size: packed,
+            checksums: Vec::new(),
+            codec: codec.map(Into::into),
+        },
+        link,
+        name,
+    }
+}

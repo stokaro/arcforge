@@ -1301,7 +1301,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["application"]["version"] != VERSION
                 || value["data"]["application"]["stage"] != SMOKE_STAGE
                 || value["data"]["ready_for_archive_operations"] != true
-                || value["data"]["archive_provider_count"] != 5
+                || value["data"]["archive_provider_count"] != 7
                 || value["data"]["supported_archive_formats"]
                     != json!([
                         "zip",
@@ -1319,7 +1319,13 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                         "7z",
                         "tar-ustar",
                         "tar-pax",
-                        "tar-gnu"
+                        "tar-gnu",
+                        "ar",
+                        "cpio",
+                        "xar",
+                        "deb",
+                        "rpm",
+                        "pkg"
                     ])
                 || value["data"]["providers"][0]["operations"]
                     != json!([
@@ -1405,7 +1411,25 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                         "hash"
                     ])
                 || value["data"]["providers"][4]["write"] != true
-                || value["data"]["providers"][4]["encrypted_content"] != false)
+                || value["data"]["providers"][4]["encrypted_content"] != false
+                // AR, CPIO and XAR archives, and the packages made of them,
+                // are read only (#85).
+                || ["container-rs", "package-rs"].iter().enumerate().any(|(index, name)| {
+                    let provider = &value["data"]["providers"][5 + index];
+                    provider["name"] != *name
+                        || provider["operations"]
+                            != json!([
+                                "list",
+                                "info",
+                                "preview",
+                                "reinterpret_names",
+                                "extract",
+                                "test",
+                                "hash"
+                            ])
+                        || provider["write"] != false
+                        || provider["encrypted_content"] != false
+                }))
         {
             return Err("unpacked CLI violated the archive capability contract".into());
         } else if matches!(index, 4 | 10) {

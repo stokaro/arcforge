@@ -1027,7 +1027,7 @@ fn offered_claims_need_a_compiled_provider_and_complete_evidence() {
     let pending = FormatRecord {
         features: zip_record().features,
         extensions: &["GZIP"],
-        ..*format_record("ar").unwrap()
+        ..*format_record("cab").unwrap()
     };
     let problems: Vec<_> = validate(
         &[pending, *format_record("gzip").unwrap()],
@@ -1101,7 +1101,7 @@ fn the_report_is_versioned_and_states_every_status_meaning() {
 fn files_with_the_extension_of_a_listed_format_open() {
     for extension in [
         "zip", "ZIP", "rar", "Rar", "gz", "bz2", "xz", "zst", "lzma", "7z", "7Z", "tar", "tgz",
-        "TXZ",
+        "TXZ", "a", "cpio", "cpgz", "xar", "deb", "rpm", "pkg",
     ] {
         assert!(opens_extension(extension), "{extension}");
     }

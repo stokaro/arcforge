@@ -1053,7 +1053,7 @@ impl ReadMeter {
 
 /// Read up to `buffer.len()` bytes of `file` at `offset`, never past
 /// `length`, the length the source was opened with.
-fn read_file_at(
+pub(in crate::archive) fn read_file_at(
     file: &File,
     length: u64,
     offset: u64,

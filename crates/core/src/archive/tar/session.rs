@@ -374,6 +374,7 @@ impl ArchiveSession for TarSession {
         Ok(super::entries::build(
             &self.listing,
             policy,
+            0,
             outer,
             (cancel, progress),
             &mut |_| {},

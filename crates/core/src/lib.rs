@@ -551,7 +551,7 @@ mod tests {
     fn discovery_advertises_what_each_provider_does() {
         let report = diagnostics();
         assert!(report.ready_for_archive_operations);
-        assert_eq!(report.archive_provider_count, 5);
+        assert_eq!(report.archive_provider_count, 7);
         assert_eq!(
             report.supported_archive_formats,
             [
@@ -570,7 +570,13 @@ mod tests {
                 "7z",
                 "tar-ustar",
                 "tar-pax",
-                "tar-gnu"
+                "tar-gnu",
+                "ar",
+                "cpio",
+                "xar",
+                "deb",
+                "rpm",
+                "pkg"
             ]
         );
         assert_eq!(
@@ -646,7 +652,13 @@ mod tests {
                 "brotli",
                 "lzip",
                 "compress",
-                "rar"
+                "rar",
+                "ar",
+                "cpio",
+                "xar",
+                "deb",
+                "rpm",
+                "pkg"
             ]
         );
         assert_eq!(support.unavailable_here, 0);

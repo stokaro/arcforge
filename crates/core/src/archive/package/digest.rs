@@ -1,0 +1,200 @@
+//! The checks package formats record: the CPIO sum and message digests.
+//!
+//! A digest a format uses that ArcForge does not compute, such as SHA3-256,
+//! is named in Info and reported as not checked.
+
+use md5::Md5;
+use sha1::{Digest as _, Sha1};
+use sha2::{Digest as _, Sha224, Sha256, Sha384, Sha512};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Algorithm {
+    Md5,
+    Sha1,
+    Sha224,
+    Sha256,
+    Sha384,
+    Sha512,
+}
+
+impl Algorithm {
+    pub(super) const fn label(self) -> &'static str {
+        match self {
+            Self::Md5 => "MD5",
+            Self::Sha1 => "SHA-1",
+            Self::Sha224 => "SHA-224",
+            Self::Sha256 => "SHA-256",
+            Self::Sha384 => "SHA-384",
+            Self::Sha512 => "SHA-512",
+        }
+    }
+
+    const fn bytes(self) -> usize {
+        match self {
+            Self::Md5 => 16,
+            Self::Sha1 => 20,
+            Self::Sha224 => 28,
+            Self::Sha256 => 32,
+            Self::Sha384 => 48,
+            Self::Sha512 => 64,
+        }
+    }
+
+    /// The algorithm a XAR names in a `style` attribute.
+    pub(super) fn from_style(style: &str) -> Option<Self> {
+        Some(match style.to_ascii_lowercase().as_str() {
+            "md5" => Self::Md5,
+            "sha1" => Self::Sha1,
+            "sha224" => Self::Sha224,
+            "sha256" => Self::Sha256,
+            "sha384" => Self::Sha384,
+            "sha512" => Self::Sha512,
+            _ => return None,
+        })
+    }
+}
+
+/// A digest an archive records, to compare with the one its data has.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) struct Recorded {
+    pub algorithm: Algorithm,
+    pub value: Box<[u8]>,
+}
+
+impl Recorded {
+    /// The digest `hex` writes out; `None` when it is not one of this
+    /// algorithm's length in hexadecimal.
+    pub(super) fn from_hex(algorithm: Algorithm, hex: &str) -> Option<Self> {
+        let hex = hex.trim();
+        if hex.len() != algorithm.bytes() * 2 || !hex.is_ascii() {
+            return None;
+        }
+        let value = (0..algorithm.bytes())
+            .map(|at| u8::from_str_radix(&hex[at * 2..at * 2 + 2], 16).ok())
+            .collect::<Option<Vec<_>>>()?;
+        Some(Self {
+            algorithm,
+            value: value.into(),
+        })
+    }
+
+    pub(super) fn from_bytes(algorithm: Algorithm, value: &[u8]) -> Option<Self> {
+        (value.len() == algorithm.bytes()).then(|| Self {
+            algorithm,
+            value: value.into(),
+        })
+    }
+
+    pub(super) fn hex(&self) -> String {
+        self.value
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    }
+}
+
+/// A digest being computed.
+#[derive(Clone)]
+pub(super) enum Hasher {
+    Md5(Md5),
+    Sha1(Sha1),
+    Sha224(Sha224),
+    Sha256(Sha256),
+    Sha384(Sha384),
+    Sha512(Sha512),
+}
+
+impl Hasher {
+    pub(super) fn new(algorithm: Algorithm) -> Self {
+        match algorithm {
+            Algorithm::Md5 => Self::Md5(Md5::new()),
+            Algorithm::Sha1 => Self::Sha1(Sha1::new()),
+            Algorithm::Sha224 => Self::Sha224(Sha224::new()),
+            Algorithm::Sha256 => Self::Sha256(Sha256::new()),
+            Algorithm::Sha384 => Self::Sha384(Sha384::new()),
+            Algorithm::Sha512 => Self::Sha512(Sha512::new()),
+        }
+    }
+
+    pub(super) fn update(&mut self, bytes: &[u8]) {
+        match self {
+            Self::Md5(hasher) => hasher.update(bytes),
+            Self::Sha1(hasher) => hasher.update(bytes),
+            Self::Sha224(hasher) => hasher.update(bytes),
+            Self::Sha256(hasher) => hasher.update(bytes),
+            Self::Sha384(hasher) => hasher.update(bytes),
+            Self::Sha512(hasher) => hasher.update(bytes),
+        }
+    }
+
+    pub(super) fn matches(self, recorded: &Recorded) -> bool {
+        match self {
+            Self::Md5(hasher) => hasher.finalize()[..] == recorded.value[..],
+            Self::Sha1(hasher) => hasher.finalize()[..] == recorded.value[..],
+            Self::Sha224(hasher) => hasher.finalize()[..] == recorded.value[..],
+            Self::Sha256(hasher) => hasher.finalize()[..] == recorded.value[..],
+            Self::Sha384(hasher) => hasher.finalize()[..] == recorded.value[..],
+            Self::Sha512(hasher) => hasher.finalize()[..] == recorded.value[..],
+        }
+    }
+}
+
+/// What an entry's data is compared with when it is read.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) enum Check {
+    /// The sum of every byte, which the CPIO `crc` layout records. It is no
+    /// CRC, whatever its name says.
+    Sum(u32),
+    Digest(Recorded),
+}
+
+impl Check {
+    pub(super) const fn label(&self) -> &'static str {
+        match self {
+            Self::Sum(_) => "CPIO sum",
+            Self::Digest(recorded) => recorded.algorithm.label(),
+        }
+    }
+
+    pub(super) fn value(&self) -> String {
+        match self {
+            Self::Sum(sum) => format!("{sum:08x}"),
+            Self::Digest(recorded) => recorded.hex(),
+        }
+    }
+}
+
+/// A [`Check`] under way.
+pub(super) enum Checking<'a> {
+    Sum(u32, u32),
+    Digest(Box<Hasher>, &'a Recorded),
+}
+
+impl<'a> Checking<'a> {
+    pub(super) fn start(check: &'a Check) -> Self {
+        match check {
+            Check::Sum(sum) => Self::Sum(0, *sum),
+            Check::Digest(recorded) => {
+                Self::Digest(Box::new(Hasher::new(recorded.algorithm)), recorded)
+            }
+        }
+    }
+
+    pub(super) fn update(&mut self, bytes: &[u8]) {
+        match self {
+            Self::Sum(sum, _) => {
+                for &byte in bytes {
+                    *sum = sum.wrapping_add(u32::from(byte));
+                }
+            }
+            Self::Digest(hasher, _) => hasher.update(bytes),
+        }
+    }
+
+    pub(super) fn passes(self) -> bool {
+        match self {
+            Self::Sum(sum, recorded) => sum == recorded,
+            Self::Digest(hasher, recorded) => hasher.matches(recorded),
+        }
+    }
+}

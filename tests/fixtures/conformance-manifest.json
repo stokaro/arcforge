@@ -488,6 +488,395 @@
       "expected_by": {"name": "UnRAR", "version": "7.23"},
       "entries": [{"id": 0, "path": "hello.txt", "kind": "file", "size": 30, "sha256": "a291257d14e55204e3d38ee1bf4a3256a32a2630a76e3bf28953ed6fae2c7e8b"}],
       "test": "verified"
+    },
+    {
+      "id": "ar/gnu-long.a",
+      "provider": "container-rs",
+      "format": "ar",
+      "source": "tests/fixtures/package-corpus.txt#gnu-long.a",
+      "name": "gnu-long.a",
+      "creator": {"name": "GNU ar", "version": "2.44", "generator": "scripts/generate_package_fixtures.py"},
+      "input_sha256": "e08325d2aa2a3ab32876a8b519cf6c10e173cbdb1f482db4f0ba1c378893fe50",
+      "expected_by": {"name": "corpus table of the format's own tool", "version": "tests/fixtures/package-corpus.txt"},
+      "entries": [
+        {"id": 0, "path": "short.txt", "kind": "file", "size": 6, "sha256": "c962fa1be311981f0f965857e89b000707f9cea07a069d073461308f3019200f"},
+        {
+          "id": 1,
+          "path": "a-file-name-that-is-longer-than-the-sixteen-bytes-of-an-ar-header.txt",
+          "kind": "file",
+          "size": 79,
+          "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"
+        },
+        {"id": 2, "path": "odd.txt", "kind": "file", "size": 13, "sha256": "50612973103b44417e900e04856c9c255909030183c06c7fc659b6eaf66d15b2"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "ar/bsd-long.a",
+      "provider": "container-rs",
+      "format": "ar",
+      "source": "tests/fixtures/package-corpus.txt#bsd-long.a",
+      "name": "bsd-long.a",
+      "creator": {"name": "bsdtar", "version": "3.7.4", "generator": "scripts/generate_package_fixtures.py"},
+      "input_sha256": "d1f326946688e0c6a207532ab94820f0a3bd1ecb11ce426a99321d9c2ad7379e",
+      "expected_by": {"name": "corpus table of the format's own tool", "version": "tests/fixtures/package-corpus.txt"},
+      "entries": [
+        {"id": 0, "path": "odd.txt", "kind": "file", "size": 13, "sha256": "50612973103b44417e900e04856c9c255909030183c06c7fc659b6eaf66d15b2"},
+        {
+          "id": 1,
+          "path": "a-file-name-that-is-longer-than-the-sixteen-bytes-of-an-ar-header.txt",
+          "kind": "file",
+          "size": 79,
+          "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"
+        }
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "cpio/newc.cpio",
+      "provider": "container-rs",
+      "format": "cpio",
+      "source": "tests/fixtures/package-corpus.txt#newc.cpio",
+      "name": "newc.cpio",
+      "creator": {"name": "GNU cpio", "version": "2.15", "generator": "scripts/generate_package_fixtures.py"},
+      "input_sha256": "9538e0186f8de4601609dc2dc774d40ebf20674fe3f80307c2260b8219d58d24",
+      "expected_by": {"name": "corpus table of the format's own tool", "version": "tests/fixtures/package-corpus.txt"},
+      "entries": [
+        {"id": 0, "path": "etc", "kind": "directory"},
+        {"id": 1, "path": "etc/arcforge-fixture.conf", "kind": "file", "size": 10, "sha256": "2bb264bf86e6547af86ce050ef56c3c569dea500d3f3512f528584aabc7f62d1"},
+        {"id": 2, "path": "etc/fixture-null", "kind": "special"},
+        {"id": 3, "path": "etc/fixture-pipe", "kind": "special"},
+        {"id": 4, "path": "usr", "kind": "directory"},
+        {"id": 5, "path": "usr/bin", "kind": "directory"},
+        {"id": 6, "path": "usr/bin/arcforge-fixture", "kind": "file", "size": 23, "sha256": "6ecf06f6dbbab6a920b5b208bc7c4069ca266b150d6c00533a00b5975a8417ca"},
+        {"id": 7, "path": "usr/bin/arcforge-fixture-link", "kind": "symlink"},
+        {"id": 8, "path": "usr/share", "kind": "directory"},
+        {"id": 9, "path": "usr/share/arcforge-fixture", "kind": "directory"},
+        {"id": 10, "path": "usr/share/arcforge-fixture/Empty.txt", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 11, "path": "usr/share/arcforge-fixture/README-hard.txt", "kind": "file", "size": 79, "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"},
+        {"id": 12, "path": "usr/share/arcforge-fixture/README.txt", "kind": "file", "size": 79, "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"},
+        {"id": 13, "path": "usr/share/arcforge-fixture/data.bin", "kind": "file", "size": 768, "sha256": "c9c2a510ae063bad5d0a8bca8811c5684780bbb326f3cf3032dab1b6c594a599"},
+        {"id": 14, "path": "usr/share/arcforge-fixture/Привет.txt", "kind": "file", "size": 32, "sha256": "a162a987efe3267b523867b054e9cdb4d69a04da664370007567ca2f9e1629b3"}
+      ],
+      "test": "unverified",
+      "unwritten": [{"path": "etc/fixture-null", "reason": "ArcForge creates no device file, as for TAR."}, {"path": "etc/fixture-pipe", "reason": "ArcForge creates no FIFO, as for TAR."}]
+    },
+    {
+      "id": "cpio/ditto.cpgz",
+      "provider": "container-rs",
+      "format": "cpio",
+      "source": "tests/fixtures/package-corpus.txt#ditto.cpgz",
+      "name": "ditto.cpgz",
+      "creator": {"name": "ditto", "version": "macOS 27.2.1", "generator": "scripts/generate_package_fixtures.py"},
+      "input_sha256": "6d0a7cee2f6287c60e1824ece06db5d4cd5f4bdd5fe41ba270cf84304f55acff",
+      "expected_by": {"name": "corpus table of the format's own tool", "version": "tests/fixtures/package-corpus.txt"},
+      "entries": [
+        {"id": 0, "path": "usr", "kind": "directory"},
+        {"id": 1, "path": "usr/bin", "kind": "directory"},
+        {"id": 2, "path": "usr/bin/arcforge-fixture-link", "kind": "symlink"},
+        {"id": 3, "path": "usr/bin/arcforge-fixture", "kind": "file", "size": 23, "sha256": "6ecf06f6dbbab6a920b5b208bc7c4069ca266b150d6c00533a00b5975a8417ca"},
+        {"id": 4, "path": "usr/share", "kind": "directory"},
+        {"id": 5, "path": "usr/share/arcforge-fixture", "kind": "directory"},
+        {"id": 6, "path": "usr/share/arcforge-fixture/README-hard.txt", "kind": "file", "size": 79, "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"},
+        {"id": 7, "path": "usr/share/arcforge-fixture/Empty.txt", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 8, "path": "usr/share/arcforge-fixture/Привет.txt", "kind": "file", "size": 32, "sha256": "a162a987efe3267b523867b054e9cdb4d69a04da664370007567ca2f9e1629b3"},
+        {"id": 9, "path": "usr/share/arcforge-fixture/README.txt", "kind": "file", "size": 79, "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"},
+        {"id": 10, "path": "usr/share/arcforge-fixture/data.bin", "kind": "file", "size": 768, "sha256": "c9c2a510ae063bad5d0a8bca8811c5684780bbb326f3cf3032dab1b6c594a599"},
+        {"id": 11, "path": "etc", "kind": "directory"},
+        {"id": 12, "path": "etc/arcforge-fixture.conf", "kind": "file", "size": 10, "sha256": "2bb264bf86e6547af86ce050ef56c3c569dea500d3f3512f528584aabc7f62d1"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "xar/gzip-sha256.xar",
+      "provider": "container-rs",
+      "format": "xar",
+      "source": "tests/fixtures/package-corpus.txt#gzip-sha256.xar",
+      "name": "gzip-sha256.xar",
+      "creator": {"name": "xar", "version": "1.8dev", "generator": "scripts/generate_package_fixtures.py"},
+      "input_sha256": "a4ec3a8528dc6f3d625e20b8405d76e7445dd8e47dd558867eca03acb87b0c79",
+      "expected_by": {"name": "corpus table of the format's own tool", "version": "tests/fixtures/package-corpus.txt"},
+      "entries": [
+        {"id": 0, "path": "usr", "kind": "directory"},
+        {"id": 1, "path": "usr/bin", "kind": "directory"},
+        {"id": 2, "path": "usr/bin/arcforge-fixture", "kind": "file", "size": 23, "sha256": "6ecf06f6dbbab6a920b5b208bc7c4069ca266b150d6c00533a00b5975a8417ca"},
+        {"id": 3, "path": "usr/bin/arcforge-fixture-link", "kind": "symlink"},
+        {"id": 4, "path": "usr/share", "kind": "directory"},
+        {"id": 5, "path": "usr/share/arcforge-fixture", "kind": "directory"},
+        {"id": 6, "path": "usr/share/arcforge-fixture/README.txt", "kind": "file", "size": 79, "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"},
+        {"id": 7, "path": "usr/share/arcforge-fixture/Empty.txt", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 8, "path": "usr/share/arcforge-fixture/data.bin", "kind": "file", "size": 768, "sha256": "c9c2a510ae063bad5d0a8bca8811c5684780bbb326f3cf3032dab1b6c594a599"},
+        {"id": 9, "path": "usr/share/arcforge-fixture/Привет.txt", "kind": "file", "size": 32, "sha256": "a162a987efe3267b523867b054e9cdb4d69a04da664370007567ca2f9e1629b3"},
+        {"id": 10, "path": "usr/share/arcforge-fixture/README-hard.txt", "kind": "file", "size": 79, "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"},
+        {"id": 11, "path": "etc", "kind": "directory"},
+        {"id": 12, "path": "etc/arcforge-fixture.conf", "kind": "file", "size": 10, "sha256": "2bb264bf86e6547af86ce050ef56c3c569dea500d3f3512f528584aabc7f62d1"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "xar/bzip2-sha512.xar",
+      "provider": "container-rs",
+      "format": "xar",
+      "source": "tests/fixtures/package-corpus.txt#bzip2-sha512.xar",
+      "name": "bzip2-sha512.xar",
+      "creator": {"name": "xar", "version": "1.8dev", "generator": "scripts/generate_package_fixtures.py"},
+      "input_sha256": "353b97876495ee232baef5b5002b6b7099cbc210e80773c60609deb9daa27f33",
+      "expected_by": {"name": "corpus table of the format's own tool", "version": "tests/fixtures/package-corpus.txt"},
+      "entries": [
+        {"id": 0, "path": "usr", "kind": "directory"},
+        {"id": 1, "path": "usr/bin", "kind": "directory"},
+        {"id": 2, "path": "usr/bin/arcforge-fixture", "kind": "file", "size": 23, "sha256": "6ecf06f6dbbab6a920b5b208bc7c4069ca266b150d6c00533a00b5975a8417ca"},
+        {"id": 3, "path": "usr/bin/arcforge-fixture-link", "kind": "symlink"},
+        {"id": 4, "path": "usr/share", "kind": "directory"},
+        {"id": 5, "path": "usr/share/arcforge-fixture", "kind": "directory"},
+        {"id": 6, "path": "usr/share/arcforge-fixture/README.txt", "kind": "file", "size": 79, "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"},
+        {"id": 7, "path": "usr/share/arcforge-fixture/Empty.txt", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 8, "path": "usr/share/arcforge-fixture/data.bin", "kind": "file", "size": 768, "sha256": "c9c2a510ae063bad5d0a8bca8811c5684780bbb326f3cf3032dab1b6c594a599"},
+        {"id": 9, "path": "usr/share/arcforge-fixture/Привет.txt", "kind": "file", "size": 32, "sha256": "a162a987efe3267b523867b054e9cdb4d69a04da664370007567ca2f9e1629b3"},
+        {"id": 10, "path": "usr/share/arcforge-fixture/README-hard.txt", "kind": "file", "size": 79, "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"},
+        {"id": 11, "path": "etc", "kind": "directory"},
+        {"id": 12, "path": "etc/arcforge-fixture.conf", "kind": "file", "size": 10, "sha256": "2bb264bf86e6547af86ce050ef56c3c569dea500d3f3512f528584aabc7f62d1"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "deb/xz.deb",
+      "provider": "package-rs",
+      "format": "deb",
+      "source": "tests/fixtures/package-corpus.txt#xz.deb",
+      "name": "xz.deb",
+      "creator": {"name": "dpkg-deb", "version": "1.22.22", "generator": "scripts/generate_package_fixtures.py"},
+      "input_sha256": "f8a5c4745b95ab158fbae6e4089fb289a7561e1e8c7c2f96b28aa4af1af37612",
+      "expected_by": {"name": "corpus table of the format's own tool", "version": "tests/fixtures/package-corpus.txt"},
+      "entries": [
+        {"id": 0, "path": "etc", "kind": "directory"},
+        {"id": 1, "path": "etc/arcforge-fixture.conf", "kind": "file", "size": 10, "sha256": "2bb264bf86e6547af86ce050ef56c3c569dea500d3f3512f528584aabc7f62d1"},
+        {"id": 2, "path": "usr", "kind": "directory"},
+        {"id": 3, "path": "usr/bin", "kind": "directory"},
+        {"id": 4, "path": "usr/bin/arcforge-fixture", "kind": "file", "size": 23, "sha256": "6ecf06f6dbbab6a920b5b208bc7c4069ca266b150d6c00533a00b5975a8417ca"},
+        {"id": 5, "path": "usr/share", "kind": "directory"},
+        {"id": 6, "path": "usr/share/arcforge-fixture", "kind": "directory"},
+        {"id": 7, "path": "usr/share/arcforge-fixture/Empty.txt", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 8, "path": "usr/share/arcforge-fixture/README-hard.txt", "kind": "file", "size": 79, "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"},
+        {"id": 9, "path": "usr/share/arcforge-fixture/README.txt", "kind": "file", "size": 79, "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"},
+        {"id": 10, "path": "usr/share/arcforge-fixture/data.bin", "kind": "file", "size": 768, "sha256": "c9c2a510ae063bad5d0a8bca8811c5684780bbb326f3cf3032dab1b6c594a599"},
+        {"id": 11, "path": "usr/share/arcforge-fixture/Привет.txt", "kind": "file", "size": 32, "sha256": "a162a987efe3267b523867b054e9cdb4d69a04da664370007567ca2f9e1629b3"},
+        {"id": 12, "path": "usr/bin/arcforge-fixture-link", "kind": "symlink"},
+        {"id": 13, "path": "Package Data/conffiles", "kind": "file", "size": 27, "sha256": "ddcce6693afca1ad0c33cc1ebdebc47e336739430b8af71e9e87048f564d33be"},
+        {"id": 14, "path": "Package Data/control", "kind": "file", "size": 332, "sha256": "ef35eeef681975ac53babe68df38c0ff5ebbf4789fd85319fac149cbd094402f"},
+        {"id": 15, "path": "Package Data/md5sums", "kind": "file", "size": 410, "sha256": "8df10a2d12c6a0f86de7ee0bfdbf6560c4946d094fdd83dd109bcb357cd6e921"},
+        {"id": 16, "path": "Package Data/postinst", "kind": "file", "size": 60, "sha256": "09bdfa377f757d85d82d61e9b5ddf7362bdba4037ff62a891c05174441440d8d"},
+        {"id": 17, "path": "Package Data/prerm", "kind": "file", "size": 57, "sha256": "be14ce828631cd08ca065670e437ab1f886000864cb485dfbe866c09f7055dbf"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "deb/stored.deb",
+      "provider": "package-rs",
+      "format": "deb",
+      "source": "tests/fixtures/package-corpus.txt#stored.deb",
+      "name": "stored.deb",
+      "creator": {"name": "dpkg-deb", "version": "1.22.22", "generator": "scripts/generate_package_fixtures.py"},
+      "input_sha256": "786c02a922e099bdf0794fff3c27ae811ca1dcd77efc060ef58bcf53b0fa205c",
+      "expected_by": {"name": "corpus table of the format's own tool", "version": "tests/fixtures/package-corpus.txt"},
+      "entries": [
+        {"id": 0, "path": "etc", "kind": "directory"},
+        {"id": 1, "path": "etc/arcforge-fixture.conf", "kind": "file", "size": 10, "sha256": "2bb264bf86e6547af86ce050ef56c3c569dea500d3f3512f528584aabc7f62d1"},
+        {"id": 2, "path": "usr", "kind": "directory"},
+        {"id": 3, "path": "usr/bin", "kind": "directory"},
+        {"id": 4, "path": "usr/bin/arcforge-fixture", "kind": "file", "size": 23, "sha256": "6ecf06f6dbbab6a920b5b208bc7c4069ca266b150d6c00533a00b5975a8417ca"},
+        {"id": 5, "path": "usr/share", "kind": "directory"},
+        {"id": 6, "path": "usr/share/arcforge-fixture", "kind": "directory"},
+        {"id": 7, "path": "usr/share/arcforge-fixture/Empty.txt", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 8, "path": "usr/share/arcforge-fixture/README-hard.txt", "kind": "file", "size": 79, "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"},
+        {"id": 9, "path": "usr/share/arcforge-fixture/README.txt", "kind": "file", "size": 79, "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"},
+        {"id": 10, "path": "usr/share/arcforge-fixture/data.bin", "kind": "file", "size": 768, "sha256": "c9c2a510ae063bad5d0a8bca8811c5684780bbb326f3cf3032dab1b6c594a599"},
+        {"id": 11, "path": "usr/share/arcforge-fixture/Привет.txt", "kind": "file", "size": 32, "sha256": "a162a987efe3267b523867b054e9cdb4d69a04da664370007567ca2f9e1629b3"},
+        {"id": 12, "path": "usr/bin/arcforge-fixture-link", "kind": "symlink"},
+        {"id": 13, "path": "Package Data/conffiles", "kind": "file", "size": 27, "sha256": "ddcce6693afca1ad0c33cc1ebdebc47e336739430b8af71e9e87048f564d33be"},
+        {"id": 14, "path": "Package Data/control", "kind": "file", "size": 332, "sha256": "ef35eeef681975ac53babe68df38c0ff5ebbf4789fd85319fac149cbd094402f"},
+        {"id": 15, "path": "Package Data/md5sums", "kind": "file", "size": 410, "sha256": "8df10a2d12c6a0f86de7ee0bfdbf6560c4946d094fdd83dd109bcb357cd6e921"},
+        {"id": 16, "path": "Package Data/postinst", "kind": "file", "size": 60, "sha256": "09bdfa377f757d85d82d61e9b5ddf7362bdba4037ff62a891c05174441440d8d"},
+        {"id": 17, "path": "Package Data/prerm", "kind": "file", "size": 57, "sha256": "be14ce828631cd08ca065670e437ab1f886000864cb485dfbe866c09f7055dbf"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "rpm/v4-xz.rpm",
+      "provider": "package-rs",
+      "format": "rpm",
+      "source": "tests/fixtures/package-corpus.txt#v4-xz.rpm",
+      "name": "v4-xz.rpm",
+      "creator": {"name": "rpmbuild", "version": "4.20.1", "generator": "scripts/generate_package_fixtures.py"},
+      "input_sha256": "84397f85cfd131767323fb5d9f5747d3e5869aba40d21b5f84019e5c966ebc05",
+      "expected_by": {"name": "corpus table of the format's own tool", "version": "tests/fixtures/package-corpus.txt"},
+      "entries": [
+        {"id": 0, "path": "etc/arcforge-fixture.conf", "kind": "file", "size": 10, "sha256": "2bb264bf86e6547af86ce050ef56c3c569dea500d3f3512f528584aabc7f62d1"},
+        {"id": 1, "path": "usr/bin/arcforge-fixture", "kind": "file", "size": 23, "sha256": "6ecf06f6dbbab6a920b5b208bc7c4069ca266b150d6c00533a00b5975a8417ca"},
+        {"id": 2, "path": "usr/bin/arcforge-fixture-link", "kind": "symlink"},
+        {"id": 3, "path": "usr/share/arcforge-fixture", "kind": "directory"},
+        {"id": 4, "path": "usr/share/arcforge-fixture/Empty.txt", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 5, "path": "usr/share/arcforge-fixture/data.bin", "kind": "file", "size": 768, "sha256": "c9c2a510ae063bad5d0a8bca8811c5684780bbb326f3cf3032dab1b6c594a599"},
+        {"id": 6, "path": "usr/share/arcforge-fixture/Привет.txt", "kind": "file", "size": 32, "sha256": "a162a987efe3267b523867b054e9cdb4d69a04da664370007567ca2f9e1629b3"},
+        {"id": 7, "path": "usr/share/arcforge-fixture/README-hard.txt", "kind": "file", "size": 79, "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"},
+        {"id": 8, "path": "usr/share/arcforge-fixture/README.txt", "kind": "file", "size": 79, "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"},
+        {"id": 9, "path": "Package Data/Signature Header", "kind": "file", "size": 4404, "sha256": "c730daeba6e302edcdf0cf5f8a44d23e7809b5f7dd0765b98e71ab5f5a09d16c"},
+        {"id": 10, "path": "Package Data/Header", "kind": "file", "size": 3177, "sha256": "b08d92babaebd9151646a4afacbd461e45dec18c83c3bbcdcbe2ffee5b1a9aa4"},
+        {"id": 11, "path": "Package Data/Scripts/post", "kind": "file", "size": 45, "sha256": "5c8894d10c54d17b2f7c3fba96914793bdccc3b3f893e5a26a207c5164bd9c6d"},
+        {"id": 12, "path": "Package Data/Scripts/preun", "kind": "file", "size": 14, "sha256": "63499b5bed51cddc22c52bea4c21258e91e5edcd62900112ed40df130882eab1"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "rpm/v6-gzip-signed.rpm",
+      "provider": "package-rs",
+      "format": "rpm",
+      "source": "tests/fixtures/package-corpus.txt#v6-gzip-signed.rpm",
+      "name": "v6-gzip-signed.rpm",
+      "creator": {"name": "rpmbuild", "version": "6.0.2", "generator": "scripts/generate_package_fixtures.py"},
+      "input_sha256": "97b0fdfd07f581dfc6ac5201a8b18f166c32f2b7594f03f780b1fe99d818a3e9",
+      "expected_by": {"name": "corpus table of the format's own tool", "version": "tests/fixtures/package-corpus.txt"},
+      "entries": [
+        {"id": 0, "path": "etc/arcforge-fixture.conf", "kind": "file", "size": 10, "sha256": "2bb264bf86e6547af86ce050ef56c3c569dea500d3f3512f528584aabc7f62d1"},
+        {"id": 1, "path": "usr/bin/arcforge-fixture", "kind": "file", "size": 23, "sha256": "6ecf06f6dbbab6a920b5b208bc7c4069ca266b150d6c00533a00b5975a8417ca"},
+        {"id": 2, "path": "usr/bin/arcforge-fixture-link", "kind": "symlink"},
+        {"id": 3, "path": "usr/share/arcforge-fixture", "kind": "directory"},
+        {"id": 4, "path": "usr/share/arcforge-fixture/Empty.txt", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 5, "path": "usr/share/arcforge-fixture/data.bin", "kind": "file", "size": 768, "sha256": "c9c2a510ae063bad5d0a8bca8811c5684780bbb326f3cf3032dab1b6c594a599"},
+        {"id": 6, "path": "usr/share/arcforge-fixture/Привет.txt", "kind": "file", "size": 32, "sha256": "a162a987efe3267b523867b054e9cdb4d69a04da664370007567ca2f9e1629b3"},
+        {"id": 7, "path": "usr/share/arcforge-fixture/README-hard.txt", "kind": "file", "size": 79, "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"},
+        {"id": 8, "path": "usr/share/arcforge-fixture/README.txt", "kind": "file", "size": 79, "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"},
+        {"id": 9, "path": "Package Data/Signature Header", "kind": "file", "size": 4354, "sha256": "295a7a3048eda65017e34cdabc5528ef937f664b149ca341d7f903424d1d42ae"},
+        {"id": 10, "path": "Package Data/Header", "kind": "file", "size": 4070, "sha256": "d76bf9941c75154df3a64e82959feffe84d392ccbcc0ce36eb17c20ce46a15ff"},
+        {"id": 11, "path": "Package Data/Scripts/post", "kind": "file", "size": 45, "sha256": "5c8894d10c54d17b2f7c3fba96914793bdccc3b3f893e5a26a207c5164bd9c6d"},
+        {"id": 12, "path": "Package Data/Scripts/preun", "kind": "file", "size": 14, "sha256": "63499b5bed51cddc22c52bea4c21258e91e5edcd62900112ed40df130882eab1"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "pkg/component.pkg",
+      "provider": "package-rs",
+      "format": "pkg",
+      "source": "tests/fixtures/package-corpus.txt#component.pkg",
+      "name": "component.pkg",
+      "creator": {"name": "pkgbuild", "version": "macOS 27.2.1", "generator": "scripts/generate_package_fixtures.py"},
+      "input_sha256": "6042581917a64bdd6a3f159eef1819e587dedd193dbced6fcd29fc8e3b4e1abf",
+      "expected_by": {"name": "corpus table of the format's own tool", "version": "tests/fixtures/package-corpus.txt"},
+      "entries": [
+        {"id": 0, "path": "opt/fixture/usr", "kind": "directory"},
+        {"id": 1, "path": "opt/fixture/usr/bin", "kind": "directory"},
+        {"id": 2, "path": "opt/fixture/usr/bin/arcforge-fixture-link", "kind": "symlink"},
+        {"id": 3, "path": "opt/fixture/usr/bin/._arcforge-fixture-link", "kind": "file", "size": 163, "sha256": "9dbd9f293144f5d9aaa10a7e2f41c3bf00c0750dfbb98274c1c84c532748ed47"},
+        {"id": 4, "path": "opt/fixture/usr/bin/arcforge-fixture", "kind": "file", "size": 23, "sha256": "6ecf06f6dbbab6a920b5b208bc7c4069ca266b150d6c00533a00b5975a8417ca"},
+        {"id": 5, "path": "opt/fixture/usr/bin/._arcforge-fixture", "kind": "file", "size": 163, "sha256": "9dbd9f293144f5d9aaa10a7e2f41c3bf00c0750dfbb98274c1c84c532748ed47"},
+        {"id": 6, "path": "opt/fixture/usr/._bin", "kind": "file", "size": 163, "sha256": "9dbd9f293144f5d9aaa10a7e2f41c3bf00c0750dfbb98274c1c84c532748ed47"},
+        {"id": 7, "path": "opt/fixture/usr/share", "kind": "directory"},
+        {"id": 8, "path": "opt/fixture/usr/share/arcforge-fixture", "kind": "directory"},
+        {
+          "id": 9,
+          "path": "opt/fixture/usr/share/arcforge-fixture/README-hard.txt",
+          "kind": "file",
+          "size": 79,
+          "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"
+        },
+        {
+          "id": 10,
+          "path": "opt/fixture/usr/share/arcforge-fixture/._README-hard.txt",
+          "kind": "file",
+          "size": 163,
+          "sha256": "9dbd9f293144f5d9aaa10a7e2f41c3bf00c0750dfbb98274c1c84c532748ed47"
+        },
+        {
+          "id": 11,
+          "path": "opt/fixture/usr/share/arcforge-fixture/Empty.txt",
+          "kind": "file",
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "id": 12,
+          "path": "opt/fixture/usr/share/arcforge-fixture/._Empty.txt",
+          "kind": "file",
+          "size": 163,
+          "sha256": "9dbd9f293144f5d9aaa10a7e2f41c3bf00c0750dfbb98274c1c84c532748ed47"
+        },
+        {
+          "id": 13,
+          "path": "opt/fixture/usr/share/arcforge-fixture/Привет.txt",
+          "kind": "file",
+          "size": 32,
+          "sha256": "a162a987efe3267b523867b054e9cdb4d69a04da664370007567ca2f9e1629b3"
+        },
+        {
+          "id": 14,
+          "path": "opt/fixture/usr/share/arcforge-fixture/._Привет.txt",
+          "kind": "file",
+          "size": 163,
+          "sha256": "9dbd9f293144f5d9aaa10a7e2f41c3bf00c0750dfbb98274c1c84c532748ed47"
+        },
+        {
+          "id": 15,
+          "path": "opt/fixture/usr/share/arcforge-fixture/README.txt",
+          "kind": "file",
+          "size": 79,
+          "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"
+        },
+        {
+          "id": 16,
+          "path": "opt/fixture/usr/share/arcforge-fixture/._README.txt",
+          "kind": "file",
+          "size": 163,
+          "sha256": "9dbd9f293144f5d9aaa10a7e2f41c3bf00c0750dfbb98274c1c84c532748ed47"
+        },
+        {
+          "id": 17,
+          "path": "opt/fixture/usr/share/arcforge-fixture/data.bin",
+          "kind": "file",
+          "size": 768,
+          "sha256": "c9c2a510ae063bad5d0a8bca8811c5684780bbb326f3cf3032dab1b6c594a599"
+        },
+        {
+          "id": 18,
+          "path": "opt/fixture/usr/share/arcforge-fixture/._data.bin",
+          "kind": "file",
+          "size": 163,
+          "sha256": "9dbd9f293144f5d9aaa10a7e2f41c3bf00c0750dfbb98274c1c84c532748ed47"
+        },
+        {"id": 19, "path": "opt/fixture/usr/share/._arcforge-fixture", "kind": "file", "size": 163, "sha256": "9dbd9f293144f5d9aaa10a7e2f41c3bf00c0750dfbb98274c1c84c532748ed47"},
+        {"id": 20, "path": "opt/fixture/usr/._share", "kind": "file", "size": 163, "sha256": "9dbd9f293144f5d9aaa10a7e2f41c3bf00c0750dfbb98274c1c84c532748ed47"},
+        {"id": 21, "path": "opt/fixture/._usr", "kind": "file", "size": 163, "sha256": "9dbd9f293144f5d9aaa10a7e2f41c3bf00c0750dfbb98274c1c84c532748ed47"},
+        {"id": 22, "path": "opt/fixture/etc", "kind": "directory"},
+        {"id": 23, "path": "opt/fixture/etc/arcforge-fixture.conf", "kind": "file", "size": 10, "sha256": "2bb264bf86e6547af86ce050ef56c3c569dea500d3f3512f528584aabc7f62d1"},
+        {"id": 24, "path": "opt/fixture/etc/._arcforge-fixture.conf", "kind": "file", "size": 163, "sha256": "9dbd9f293144f5d9aaa10a7e2f41c3bf00c0750dfbb98274c1c84c532748ed47"},
+        {"id": 25, "path": "opt/fixture/._etc", "kind": "file", "size": 163, "sha256": "9dbd9f293144f5d9aaa10a7e2f41c3bf00c0750dfbb98274c1c84c532748ed47"},
+        {"id": 26, "path": "Package Data/PackageInfo", "kind": "file", "size": 626, "sha256": "662c64b15900680ab7fcd7fd96acd96301b962315f940ece354bea70ed6d1a5e"},
+        {"id": 27, "path": "Package Data/Bom", "kind": "file", "size": 39035, "sha256": "253cd1ba4039383bc724713987f162e69f7f87d2c2d3c6216b07b3cd85a1a968"},
+        {"id": 28, "path": "Package Data/Scripts/postinstall", "kind": "file", "size": 63, "sha256": "9ab9cc3c1d1c51f8af0111a29be0d333bd58a35fe55b76be42a743c6b00acc29"},
+        {"id": 29, "path": "Package Data/Scripts/._postinstall", "kind": "file", "size": 163, "sha256": "9dbd9f293144f5d9aaa10a7e2f41c3bf00c0750dfbb98274c1c84c532748ed47"},
+        {"id": 30, "path": "Package Data/Scripts/preinstall", "kind": "file", "size": 62, "sha256": "767b05472984daae5b616f486ec224f6340b6ef41fcc11750302915c453f734a"},
+        {"id": 31, "path": "Package Data/Scripts/._preinstall", "kind": "file", "size": 163, "sha256": "9dbd9f293144f5d9aaa10a7e2f41c3bf00c0750dfbb98274c1c84c532748ed47"}
+      ],
+      "test": "verified",
+      "transformed": {
+        "kind": "apple_double_metadata",
+        "members": [
+          {"member": "opt/fixture/usr/bin/._arcforge-fixture-link", "describes": "opt/fixture/usr/bin/arcforge-fixture-link"},
+          {"member": "opt/fixture/usr/bin/._arcforge-fixture", "describes": "opt/fixture/usr/bin/arcforge-fixture"},
+          {"member": "opt/fixture/usr/._bin", "describes": "opt/fixture/usr/bin"},
+          {"member": "opt/fixture/usr/share/arcforge-fixture/._README-hard.txt", "describes": "opt/fixture/usr/share/arcforge-fixture/README-hard.txt"},
+          {"member": "opt/fixture/usr/share/arcforge-fixture/._Empty.txt", "describes": "opt/fixture/usr/share/arcforge-fixture/Empty.txt"},
+          {"member": "opt/fixture/usr/share/arcforge-fixture/._Привет.txt", "describes": "opt/fixture/usr/share/arcforge-fixture/Привет.txt"},
+          {"member": "opt/fixture/usr/share/arcforge-fixture/._README.txt", "describes": "opt/fixture/usr/share/arcforge-fixture/README.txt"},
+          {"member": "opt/fixture/usr/share/arcforge-fixture/._data.bin", "describes": "opt/fixture/usr/share/arcforge-fixture/data.bin"},
+          {"member": "opt/fixture/usr/share/._arcforge-fixture", "describes": "opt/fixture/usr/share/arcforge-fixture"},
+          {"member": "opt/fixture/usr/._share", "describes": "opt/fixture/usr/share"},
+          {"member": "opt/fixture/._usr", "describes": "opt/fixture/usr"},
+          {"member": "opt/fixture/etc/._arcforge-fixture.conf", "describes": "opt/fixture/etc/arcforge-fixture.conf"},
+          {"member": "opt/fixture/._etc", "describes": "opt/fixture/etc"},
+          {"member": "Package Data/Scripts/._postinstall", "describes": "Package Data/Scripts/postinstall"},
+          {"member": "Package Data/Scripts/._preinstall", "describes": "Package Data/Scripts/preinstall"}
+        ]
+      }
     }
   ],
   "negative": [
@@ -852,6 +1241,138 @@
       "mutation": [{"set": {"offset": 141, "hex": "8501"}}, {"reseal": "rar5"}],
       "expect": {"operation": "read_stream", "error": "unsupported", "fails": ["tiny.txt"]},
       "note": "tiny.txt claims a compressed method of format version 5, which no RAR writes. The archive is not solid, so the files around it still read."
+    },
+    {
+      "id": "cpio/newc.cpio/truncated",
+      "category": "truncated",
+      "from": "cpio/newc.cpio",
+      "mutation": [{"truncate": 1000}],
+      "expect": {"operation": "test", "test": "damaged", "listed": 6},
+      "note": "Cut inside the data of a file; the members before it are listed."
+    },
+    {
+      "id": "cpio/newc.cpio/corrupt_header",
+      "category": "corrupt_header",
+      "from": "cpio/newc.cpio",
+      "mutation": [{"set": {"offset": 14, "hex": "7a"}}],
+      "expect": {"operation": "detect", "error": "unsupported", "diagnosis": "broken_archive"},
+      "note": "A letter in the first header's mode, which is hexadecimal."
+    },
+    {
+      "id": "cpio/newc.cpio/path_traversal",
+      "category": "path_traversal",
+      "from": "cpio/newc.cpio",
+      "mutation": [{"replace": {"from": "usr/bin/arcforge-fixture\u0000", "to": "../../../arcforge-fixtur\u0000", "count": 1}}],
+      "expect": {"operation": "raw_extract", "error": "unsafe_entry_path"},
+      "note": "The program is renamed to climb out of the destination; a CPIO header has no check."
+    },
+    {
+      "id": "cpio/newc.cpio/oversized_entry",
+      "category": "oversized_entry",
+      "from": "cpio/newc.cpio",
+      "max_entry_bytes": 10,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "Extraction may write 10 bytes per entry."
+    },
+    {
+      "id": "ar/gnu-long.a/unsupported_method",
+      "category": "unsupported_method",
+      "from": "ar/gnu-long.a",
+      "source": "tests/fixtures/package-corpus.txt#thin.a",
+      "source_sha256": "daa0cc8711d97a2d656e27c34db7d1ae4ed326b93567ef726785d4900019b45f",
+      "expect": {"operation": "detect", "error": "unsupported", "diagnosis": "other"},
+      "note": "A thin archive of GNU ar 2.44, which has the names of files and not their data."
+    },
+    {
+      "id": "ar/gnu-long.a/duplicate_name",
+      "category": "duplicate_name",
+      "from": "ar/gnu-long.a",
+      "mutation": [{"replace": {"from": "odd.txt/  ", "to": "short.txt/", "count": 1}}],
+      "expect": {"operation": "raw_extract", "error": "path_collision", "listed": 3},
+      "note": "odd.txt becomes a second member with the name of another."
+    },
+    {
+      "id": "ar/gnu-long.a/missing_volume",
+      "category": "missing_volume",
+      "from": "ar/gnu-long.a",
+      "mutation": [{"drop_first": 100}],
+      "name": "gnu-long.a.002",
+      "expect": {"operation": "detect", "error": "missing_sidecar", "diagnosis": "missing_sidecar"},
+      "note": "The archive from byte 100 on, named as part 2 of a numbered split, without part 1 beside it."
+    },
+    {
+      "id": "deb/xz.deb/truncated",
+      "category": "truncated",
+      "from": "deb/xz.deb",
+      "mutation": [{"truncate": -200}],
+      "expect": {"operation": "test", "test": "damaged"},
+      "note": "Cut inside the compressed data member."
+    },
+    {
+      "id": "rpm/v4-xz.rpm/corrupt_header",
+      "category": "corrupt_header",
+      "from": "rpm/v4-xz.rpm",
+      "mutation": [{"replace": {"from": "The first line", "to": "The fjrst line", "count": 1}}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "One letter of the description changes, so the header does not match its digest."
+    },
+    {
+      "id": "deb/stored.deb/path_traversal",
+      "category": "path_traversal",
+      "from": "deb/stored.deb",
+      "mutation": [{"replace": {"from": "./usr/bin/arcforge-fixture\u0000", "to": "./../../../arcforge-fixtur\u0000", "count": 1}}, {"reseal": "deb"}],
+      "expect": {"operation": "raw_extract", "error": "unsafe_entry_path"},
+      "note": "The program is renamed in the stored data member to climb out of the destination, with valid checksums."
+    },
+    {
+      "id": "deb/xz.deb/oversized_entry",
+      "category": "oversized_entry",
+      "from": "deb/xz.deb",
+      "max_entry_bytes": 10,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "Extraction may write 10 bytes per entry."
+    },
+    {
+      "id": "deb/xz.deb/unsupported_method",
+      "category": "unsupported_method",
+      "from": "deb/xz.deb",
+      "mutation": [{"replace": {"from": "data.tar.xz", "to": "data.tar.qq", "count": 1}}],
+      "expect": {"operation": "detect", "contained": true, "listed": 6},
+      "note": "The data member says that it is in a compression no DEB uses. As dpkg goes by the name, the package opens with its control files and the data member as it is, and a warning names the compression."
+    },
+    {
+      "id": "deb/stored.deb/duplicate_name",
+      "category": "duplicate_name",
+      "from": "deb/stored.deb",
+      "mutation": [{"replace": {"from": "./usr/share/arcforge-fixture/README.txt", "to": "./usr/share/arcforge-fixture/Empty.txt\u0000", "count": 1}}, {"reseal": "deb"}],
+      "expect": {
+        "operation": "raw_extract",
+        "contained": true,
+        "listed": 18,
+        "written": {
+          "etc/arcforge-fixture.conf": "etc/arcforge-fixture.conf",
+          "usr/bin/arcforge-fixture": "usr/bin/arcforge-fixture",
+          "usr/share/arcforge-fixture/Empty.txt": "usr/share/arcforge-fixture/README.txt",
+          "usr/share/arcforge-fixture/README-hard.txt": "usr/share/arcforge-fixture/README-hard.txt",
+          "usr/share/arcforge-fixture/data.bin": "usr/share/arcforge-fixture/data.bin",
+          "usr/share/arcforge-fixture/Привет.txt": "usr/share/arcforge-fixture/Привет.txt",
+          "Package Data/conffiles": "Package Data/conffiles",
+          "Package Data/control": "Package Data/control",
+          "Package Data/md5sums": "Package Data/md5sums",
+          "Package Data/postinst": "Package Data/postinst",
+          "Package Data/prerm": "Package Data/prerm"
+        }
+      },
+      "note": "README.txt becomes a second Empty.txt in the stored data member, with valid checksums. Both are listed and the later one is extracted, as from a TAR."
+    },
+    {
+      "id": "deb/xz.deb/missing_volume",
+      "category": "missing_volume",
+      "from": "deb/xz.deb",
+      "mutation": [{"drop_first": 1000}],
+      "name": "xz.deb.002",
+      "expect": {"operation": "detect", "error": "missing_sidecar", "diagnosis": "missing_sidecar"},
+      "note": "The package from byte 1000 on, named as part 2 of a numbered split, without part 1 beside it."
     }
   ],
   "not_applicable": [
@@ -869,7 +1390,9 @@
       "category": "missing_volume",
       "reason": "Scan for Entries reads the local headers of the one file it is given and never looks for another, so it can be used when a volume is missing."
     },
-    {"provider": "stream-rs", "category": "duplicate_name", "reason": "A stream holds one file."}
+    {"provider": "stream-rs", "category": "duplicate_name", "reason": "A stream holds one file."},
+    {"provider": "container-rs", "category": "wrong_password", "reason": "AR, CPIO and XAR have no encryption."},
+    {"provider": "package-rs", "category": "wrong_password", "reason": "DEB, RPM and PKG have no encryption."}
   ],
   "writes": [
     {"id": "zip/manifest-inputs/create", "provider": "zip-rs", "format": "zip", "operation": "create", "create": {"writer": "zip"}, "readers": ["python:zipfile"]},

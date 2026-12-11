@@ -1,6 +1,6 @@
 # Rust dependency licenses
 
-Generated with **cargo-about 0.9.3** for 561 packages in the active
+Generated with **cargo-about 0.9.3** for 562 packages in the active
 locked workspace graph, including all targets, activated workspace features,
 and build/development dependencies. Inactive optional entries that exist only
 in Cargo.lock are not a claim of code included in the binaries.
@@ -3391,7 +3391,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## 55. MIT License (MIT)
 
-Applies to: `sha1@0.11.0`, `sha2@0.11.3`.
+Applies to: `md-5@0.11.0`, `sha1@0.11.0`, `sha2@0.11.3`.
 
 ````text
 Copyright (c) 2016-2026 The RustCrypto Project Developers

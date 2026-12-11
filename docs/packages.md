@@ -1,0 +1,221 @@
+# Packages and Unix archives
+
+ArcForge reads AR, CPIO and XAR archives, and the Debian (DEB), RPM and
+macOS installer (PKG) packages made of them (#85). They open in the desktop,
+the CLI, Quick Look and the Explorer preview, also from inside another
+archive, and list, search, preview, hash, test and extract as a TAR does.
+They are read only. Nothing installs: no package manager runs, no script
+runs, and a signature is reported and never trusted.
+
+The readers are ArcForge's own, in `crates/core/src/archive/package`, written
+from the public descriptions listed under [Sources](#sources). They decode
+with the codecs of `stream-rs`, read XML with `quick-xml`, and compute
+digests with the RustCrypto `md-5`, `sha1` and `sha2` crates. No C library
+and no external program is used.
+
+## What a package shows
+
+A DEB, an RPM or a PKG opens as the files it would install, at the root of
+the archive, where they would go on the system. The package's own data is in
+one folder, **Package Data**:
+
+| Package | Files at the root | Package Data |
+| --- | --- | --- |
+| DEB | the members of `data.tar.*` | the members of `control.tar.*` (`control`, `md5sums`, `conffiles`, maintainer scripts, …), and any other member such as a signature (`_gpgorigin`) or `debian-binary` when it holds more than the version |
+| RPM | the files of the payload, under the names the header gives them | `Signature Header` and `Header`, the bytes of the two header structures, and `Scripts/<name>` for each script in the header (`pre`, `post`, `preun`, `postun`, `pretrans`, `posttrans`, triggers numbered) |
+| PKG | the payload of each component, under its install location | `PackageInfo`, `Distribution`, `Bom`, resources and any other XAR member, and each component's `Scripts` archive as the files in it |
+
+Choice: one view, with the installed files first. The files a package
+installs are what a user opening it looks for, and that is what the
+platform's own tools show (`dpkg -c`, `rpm -qlp`, `pkgutil --payload-files`).
+Putting the package's own data in one folder with a clear name keeps it
+reachable without a second view or a mode, and it cannot be mistaken for an
+installed file, since no package installs into a folder of that name at the
+root. Two other presentations were weighed: only the outer members, with
+the nested open ArcForge already has (`data.tar.xz` opens as a TAR), which
+hides the files behind two steps and gives an RPM nothing to open; and two
+views to switch between, which doubles the states of the workspace for
+little gain. The outer members stay reachable: **Open As** offers the AR
+archive of a DEB and the XAR archive of a PKG, and lists them as they are
+stored. An RPM has no outer archive, so its headers are entries.
+
+Every entry keeps the identity of its raw member: Info's **Stored in** names
+the member or part that holds it (`data.tar.xz`, `the payload`,
+`component.pkg/Payload`), and the test, the hash and the extraction read that
+member. Two entries with the same path stay two entries, listed and counted
+apart, and the second is marked in Info. Extraction writes the later one of a
+CPIO, a DEB, an RPM or a PKG, as their tools do when they write one after the
+other, and reports the earlier as superseded. In an AR or XAR archive, where
+two members of one name are different files, such as the objects of a
+library, extraction refuses the collision before it writes anything; each
+can be extracted by itself, or all of them with **Keep Both** in a flat
+extraction.
+
+Info shows the package's facts as data: name, version, architecture,
+summary and description, maintainer or packager, license, homepage, build
+time, installed size, dependencies as text, install location, the
+components of a product package, and the names of the scripts. RPM files
+that the package only names (`%ghost`) have no data and are counted, not
+listed. Scripts are entries of text: preview shows them as text, and
+extraction writes them as files. Nothing runs them.
+
+## Signatures and checks
+
+A signature is reported as **Present, not checked** with its kind (`OpenPGP`,
+`PGP`, `_gpgorigin`, the `RSA` or `CMS` signature of a XAR), or **None in
+the file**.
+ArcForge never checks a signature, so neither an open, a test nor an
+extraction says who made a package. Checksums the format has are checked,
+and the test report says which, in the CLI (`test` prints them after the
+summary, and `--json` has them as `checks`), in the desktop's test alert and
+in the activity log:
+
+| Format | Checked | When |
+| --- | --- | --- |
+| AR | nothing: the format has no check | members test as unverified |
+| CPIO | `crc` format: the sum of each file; a compressed CPIO: the stream's check | each file as it is read; the stream by Test |
+| XAR | the table of contents' checksum (SHA-1, SHA-256, SHA-512 or MD5); each member's extracted and archived checksum | the table when the archive opens; each member as it is read |
+| DEB | the check of each compressed member; the `md5sums` list of the installed files | members by Test; `md5sums` by Test only, as dpkg does not check it on install |
+| RPM | the header's SHA-256 or SHA-1, and SHA-256, SHA-512 or MD5 of the payload, in the signature header; each file's digest in the header | the header and the payload when the package opens; files as they are read |
+| PKG | as XAR, for every member and each payload | as XAR |
+
+A header or a table of contents that does not match its digest refuses the
+file, since its offsets and names cannot be trusted. A payload that does
+not match is damage that the open and the test report; the files listed
+before it stay readable. RPM 6's SHA-3 digests are named and not compared
+(#811).
+
+## Extraction
+
+Files, folders, symbolic links and hard links follow the shared placement,
+link and collision rules of a TAR ([TAR policies](tar.md)): a path that
+leaves the destination is refused before anything is written, a symbolic
+link is created only where its target stays inside, and a hard link is
+linked to its file or copied when the file system has no hard links. Device
+files and FIFOs are skipped and reported; ArcForge creates neither. Owners,
+groups, file capabilities, extended attributes, and the set-user-ID,
+set-group-ID and sticky bits are shown in Info and never applied. **Extract
+with metadata** restores modification times and safe permissions. A PKG's
+payload is extracted relative to the destination, never to its install
+location on the system.
+
+## Variants
+
+| Family | Read | Not read |
+| --- | --- | --- |
+| AR | common (System V), GNU long names (`//` table), BSD long names (`#1/n`), duplicate names; the GNU symbol table is named in Info and not listed, and BSD's `__.SYMDEF` is a member, as Apple's `ar x` extracts it | thin archives (`!<thin>`) and AIX archives (`<bigaf>`, `<aiaff>`), which are named and refused (#811) |
+| CPIO | new ASCII (`070701`), new ASCII with sums (`070702`), portable ASCII (`070707`), old binary in both byte orders; raw or in gzip (CPGZ), zlib, bzip2, XZ, LZMA, lzip, Zstandard, Brotli or compress | archives one after another in a file: the first is listed and a warning says that more follows |
+| XAR | version 1, encodings none, gzip (zlib data), bzip2, lzma, xz; files, folders, links, hard links, devices; checksums SHA-1, SHA-256, SHA-512, MD5 | another encoding: the member is listed and refused by name |
+| DEB | format 2.0 with control and data members stored or in gzip, XZ, Zstandard, bzip2 or LZMA; the format before 2.0 (`0.939000`) | a member in another compression: the package opens with that member as it is and a warning |
+| RPM | formats 3, 4 and 6; binary and source packages; payloads in CPIO with names, or without them (`07070X`, RPM 6 and `rpmbuild` with large files); stored, gzip, bzip2, XZ, LZMA, Zstandard | delta RPMs (`drpm`) and an unknown compression list the files of the header and refuse their data by name (#811) |
+| PKG | flat component and product packages; payloads and scripts in CPIO, stored, gzip or pbzx (`pkgbuild --compression latest`) | Apple Archive payloads (`AA01`, `YAA1`) stay one entry (#810); the old package that is a folder is not a file to open |
+
+## Malformed input
+
+Every length, offset, count and alignment read from a file is checked
+before it is used, against the file's size and against what the structure
+around it allows: an AR member against the file, a CPIO name against 64 KiB
+and its data against the stream, an RPM header's index and store against
+RPM's own limits and the file, each RPM tag's type, count and offset against
+the store, a XAR heap offset against the file and its nesting against 1024
+levels. A failure names what is wrong and where, as `the ar member at byte
+8 declares 4 bytes, more than the file has`. Damage after the first member
+lists what comes before it, with a warning, and the test reports the damage.
+
+Work the user starts has no entry, size or time limit: an open shows how
+much of the file it has read and stops when canceled, and the test, hash and
+extraction show progress and stop on Stop. Work in the background, such as
+an automatic preview or Quick Look, keeps to `ArchiveLimits::default()`. A
+compressed part is decoded as a stream, never held in memory. A XAR table
+of contents is read as a stream of elements, at most 1,024 deep and with at
+most 4 MiB of text in one element, and what it lists is charged to the
+metadata budget. The only things read into memory whole are an RPM header
+(with at most 65,535 tags and 256 MiB of data, RPM's own limits), a DEB's
+`control` file (at most 1 MiB) and `md5sums` list, and a PKG's
+`PackageInfo` and `Distribution` (at most 16 MiB each); each is charged to
+the metadata budget, which work in the background keeps to.
+
+The parsers are covered by cut and changed copies of every fixture and by
+random changes to a XAR table of contents, in
+`crates/core/src/archive/package/tests/malformed.rs`, and by the negative
+cases of the [conformance harness](conformance.md).
+
+## Detection
+
+Detection goes by content, never by the name. `!<arch>` is AR, and AR with
+`debian-binary` as its first member is a DEB; `xar!` is XAR, and a XAR whose
+table of contents names `PackageInfo` or `Distribution` at its top, or
+`PackageInfo` in a folder at its top, is a PKG;
+the RPM lead's signature is RPM; a CPIO header must be valid as a whole, not
+only its magic. A compressed CPIO opens as the CPIO, with its stream under
+Open As. An archive that only looks like a package, such as an AR whose
+first member is `debian-binary` without control or data members, opens as
+the archive it is, with a warning that says why.
+
+The formats are listed on [the formats page](formats.md), in the Files
+sidebar, in the macOS bundle's document types and in the Windows
+registration, at the same rank as the other formats: ArcForge is offered in
+Open With and never becomes the default. The open panel lists every file,
+as it does for the other formats, and the open goes by content. A double-click on a
+`.pkg` still opens Installer. macOS declares `.cpio`, `.cpgz`, `.xar` and
+`.pkg`; ArcForge imports `com.redhat.rpm-archive` and
+`org.debian.deb-archive` as other archive apps do, and gives `.a` no type.
+The Linux desktop file is unchanged; it lists ZIP alone.
+
+## Reference fixtures
+
+`tests/fixtures/package-corpus.txt` holds 42 files: each was written by the
+format's own tool and read back by it, and the corpus records every member's
+kind, mode, size and SHA-256 as that tool extracted it. One of them,
+`thin.a`, is a thin archive that ArcForge names and refuses; the other 41
+open. ArcForge never wrote or read them while they were made. `scripts/generate_package_fixtures.py`
+records the commands; it runs on three systems and joins the parts:
+
+| Part | System | Tools |
+| --- | --- | --- |
+| `debian` | `debian:trixie` container on the `vcluster-mac` Docker context, as root | GNU ar 2.44, GNU cpio 2.15, dpkg-deb 1.22.22, rpmbuild 4.20.1, bsdtar 3.7.4, XZ Utils 5.8.1, zstd 1.5.7 |
+| `fedora` | `registry.fedoraproject.org/fedora:43` container on the same context, as root | rpmbuild and rpmsign 6.0.2, xar 1.8dev, and `rootfiles-5.2-5.noarch.rpm` of Red Hat Linux 6.2, an RPM 3 package written by RPM 2.92 |
+| `macos` | macOS 27.2.1 | ar, ditto, xar, pkgbuild, productbuild; `pkgutil --expand-full` reads the packages back |
+
+```sh
+docker --context vcluster-mac run -d --name b6pkg-debian debian:trixie sleep infinity
+docker --context vcluster-mac exec b6pkg-debian apt-get install -y binutils cpio dpkg-dev rpm libarchive-tools xz-utils zstd bzip2 python3
+docker --context vcluster-mac exec b6pkg-debian python3 -I /gen/generate_package_fixtures.py debian > debian.part
+docker --context vcluster-mac run -d --name b6pkg-fedora registry.fedoraproject.org/fedora:43 sleep infinity
+docker --context vcluster-mac exec b6pkg-fedora dnf install -y rpm-build rpm-sign xar gnupg2 cpio python3
+docker --context vcluster-mac exec b6pkg-fedora python3 -I /gen/generate_package_fixtures.py fedora /gen/rootfiles-5.2-5.noarch.rpm > fedora.part
+python3 -I scripts/generate_package_fixtures.py macos fedora.part > macos.part
+python3 -I scripts/generate_package_fixtures.py join debian.part fedora.part macos.part > tests/fixtures/package-corpus.txt
+```
+
+The script is copied into each container before it runs there, and the
+containers are removed afterwards. The RPM 3 package comes from
+`https://legacy.redhat.com/pub/redhat/linux/6.2/en/os/i386/RedHat/RPMS/` and
+is checked against the SHA-256 in the script; it holds public-domain files.
+Fedora's xar cannot read the Base64 names it writes for non-ASCII file
+names, so the macOS part extracts the XAR files of the Fedora part with
+Apple's xar.
+
+In the tests, `package::tests::corpus` lists and reads every fixture and
+compares each entry's path, kind, mode, size, SHA-256 and link target with
+the corpus, and the [conformance harness](conformance.md) extracts eleven of
+them and compares the files on disk.
+
+## Sources
+
+The readers follow these public descriptions; no source code of the tools
+was adapted.
+
+- AR: the System V, GNU and BSD layouts as `ar(5)` of FreeBSD and the GNU
+  Binutils manual describe them.
+- CPIO: `cpio(5)` of libarchive for the four layouts, and the GNU cpio
+  manual for the `crc` sum.
+- DEB: `deb(5)`, `deb-old(5)`, `deb-control(5)` and `deb-md5sums(5)` of dpkg.
+- RPM: the RPM file format and tag descriptions of rpm.org
+  (`docs/manual/format.md`, `tags.md` and `format_v6.md`), and the LSB's
+  RPM package format chapter for format 3.
+- XAR: the XAR file format description of the xar project (`xar.txt`) and
+  its table of contents schema.
+- PKG: Apple's `pkgbuild(1)`, `productbuild(1)` and `pkgutil(1)`, and the
+  distribution XML reference; pbzx from the description of its chunk layout
+  in the same project's notes.

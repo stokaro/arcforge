@@ -13,9 +13,9 @@ use crate::archive::sevenz::SevenZipWriteOptions;
 use crate::archive::stream::{StreamFormat, StreamWriteOptions};
 use crate::archive::tar::{TarVariant, TarWriteOptions};
 use crate::archive::{
-    AppleDoubleChoice, AppleDoubleResult, ArchiveCapability, ArchiveEdits, ArchiveError,
-    ArchiveLimits, ArchivePassword, ArchiveSnapshot, CancellationToken, CreateFormat,
-    CreateOptions, EntryKind, ExtractionLimits, ExtractionOptions, ExtractionReport,
+    AppleDoubleChoice, AppleDoubleResult, AppleDoubleSkip, ArchiveCapability, ArchiveEdits,
+    ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot, CancellationToken, CreateFormat,
+    CreateOptions, EntryKind, EntryLink, ExtractionLimits, ExtractionOptions, ExtractionReport,
     ExtractionSelection, FilenamePolicy, InputLimits, IntegrityMode, InventoryError,
     NO_STAGED_FILES, NewArchiveEncryption, Renames, SaveTarget, StreamLimits, Utf8Conversions,
     archive_properties, create_archive_encrypted, diagnose_open, entry_properties, export_entry,
@@ -776,12 +776,24 @@ fn operations(
     if found != wanted {
         list.push(format!("listed {found:?}, expected {wanted:?}"));
     }
+    // A hard link has the size of no data of its own; its reader gives the
+    // file's.
+    let is_link = |id: u64| {
+        snapshot
+            .entry(id)
+            .is_some_and(|listed| matches!(listed.link, Some(EntryLink::HardLink { .. })))
+    };
     for entry in fixture.entries.iter().filter(|entry| entry.is_file()) {
         let recorded = snapshot
             .entry(entry.id)
             .and_then(|listed| listed.container.size);
+        let wanted = if is_link(entry.id) {
+            Some(0)
+        } else {
+            entry.size
+        };
         if let Some(size) = recorded
-            && Some(size) != entry.size
+            && Some(size) != wanted
         {
             list.push(format!("{} is listed with {size} bytes", entry.path));
         }
@@ -803,7 +815,12 @@ fn operations(
                     properties.archive.files
                 ));
             }
-            let bytes: u64 = fixture.entries.iter().filter_map(|entry| entry.size).sum();
+            let bytes: u64 = fixture
+                .entries
+                .iter()
+                .filter(|entry| !is_link(entry.id))
+                .filter_map(|entry| entry.size)
+                .sum();
             if properties.archive.unknown_sizes == 0 && properties.archive.original_bytes != bytes {
                 metadata.push(format!(
                     "Info totals {} bytes, expected {bytes}",
@@ -1077,6 +1094,10 @@ fn transformed_problems(
                 problems.push(format!("{} lost its own bytes", member.describes));
             }
         }
+        let described_link = fixture
+            .entries
+            .iter()
+            .any(|entry| entry.path == member.describes && entry.kind == "symlink");
         // Provenance: the report names the member and the item.
         let outcome = report
             .apple_double
@@ -1108,6 +1129,13 @@ fn transformed_problems(
                         AppleDoubleChoice::Apply,
                     ) if !applied.is_empty() || !not_applied.is_empty() => {}
                     (AppleDoubleResult::Skipped { .. }, AppleDoubleChoice::Skip) => {}
+                    // A link cannot hold the metadata: only its target can.
+                    (
+                        AppleDoubleResult::Skipped {
+                            reason: AppleDoubleSkip::NotAFileOrFolder,
+                        },
+                        AppleDoubleChoice::Apply,
+                    ) if described_link => {}
                     (result, _) => problems.push(format!(
                         "{} came out as {result:?} with {choice:?}",
                         member.member

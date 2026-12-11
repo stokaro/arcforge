@@ -25,6 +25,8 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `zip-scan` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1` | all six release targets | explicit: Scan for Entries on a ZIP whose directory is missing or damaged |
 | `stream-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `lzma-rust2 0.26.0` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `twox-hash 2.1.5`, `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: opening a file whose first bytes are a stream signature, or a .br, .zz or .lzma file that no signature claims |
 | `tar-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `lzma-rust2 0.26.0` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `twox-hash 2.1.5`, `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: opening a file whose first 512 bytes are a TAR header with a valid checksum, or a compressed stream whose first 512 decoded bytes are |
+| `container-rs` | 0.1.0-dev | native Rust | bundled | `quick-xml 0.41.0`, `md-5 0.11.0`, `sha1 0.11.0`, `sha2 0.10.9` | all six release targets | registered: opening a file that starts with an ar or XAR signature or a valid CPIO header, or a compressed stream whose decoded start is a CPIO header |
+| `package-rs` | 0.1.0-dev | native Rust | bundled | `quick-xml 0.41.0`, `md-5 0.11.0`, `sha1 0.11.0`, `sha2 0.10.9` | all six release targets | registered: opening a file that starts with the RPM signature or an old DEB's version line, an ar archive whose first member is debian-binary, or a XAR whose table of contents names PackageInfo or Distribution |
 | `rars` | 0.13.3+arcforge | native Rust | bundled | `rars 0.13.3+arcforge` (default), `crc32fast 1.5.6`, `blake2s_simd 1.0.5`, `aes 0.9.4`, `hmac 0.13.0`, `sha1 0.11.0`, `sha2 0.11.3`, `chardetng 1.0.0`, `encoding_rs 0.8.44`, `rayon 1.12.0` | all six release targets | registered: opening a file whose first bytes are a RAR signature, or a program with a RAR archive in its first 8 MiB that no other provider claims |
 | `sevenz-rust2` | 0.27.0 | native Rust | bundled | `sevenz-rust2 0.27.0` (compress), `lzma-rust2 0.26.0` (std, optimization), `crc32fast 1.5.6` | all six release targets | registered: opening a file whose first bytes are the 7z signature |
 
@@ -604,6 +606,211 @@ Epic #6 row: RAR generations/RAR5/new versions/solid/passwords/volumes/recovery.
 | rar5 | partial | partial | #403 | RAR 5 compression with its x86, ARM and delta filters. New RAR 5 archives use it, with levels tuned to RAR's sizes and times: on the benchmark set levels 3 to 5 take within 1.2 times RAR's time, but at level 3 source code and executables pack about 8% larger than RAR, executables in 1.3 to 1.6 times its time, and on source code levels 4 and 5 take 2.5 to 3 times its CPU time (#403). |
 | rar7 | partial | unsupported |  | RAR 7 compression, which official RAR writes only for dictionaries over 4 GiB. Dictionaries up to RAR 7's 64 GiB are read; a file takes the memory its window can hold, at most its dictionary, and a window over 4 GiB is read only once the user allows it, as RAR and UnRAR read one only with -md (#583). A larger dictionary is refused for its entry. Not written: for a 4224 MiB dictionary rars needs 72 GiB of working memory, RAR 10 GiB (#405). |
 
+### AR (`ar`)
+
+Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `container-rs`. Common, GNU and BSD archives, with any number of members of one name. Object files in a library are files; their symbols are not read.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | By the signature !<arch>. An archive whose first member is debian-binary opens as a DEB, with AR under Open As. Thin and AIX archives are named and refused (#811). |
+| list | partial |  | Every member in one pass, with no entry, metadata, read or time limit: opening shows how much of the file it has read and stops when canceled. Lengths, offsets, alignment and counts are checked before they are used, and a file damaged after its first member lists what comes before the damage, with a warning. |
+| metadata | partial |  | Names from the header, the GNU name table and BSD's names before the data, with which of them; modification time, owner and group IDs and permissions. The symbol table is named in Info and not listed. |
+| read_stream | partial |  | Preview and Hash read the member. In a compressed part, the part is decoded from its start to the member, within the preview's read and time limits; a member whose earlier data is over the automatic preview's budget waits for Load Preview. Hash gives the SHA-256 of a member the archive records no check for, marked unconfirmed. |
+| raw_extract | partial |  | Files, folders, symbolic links and hard links, through the shared placement, link and collision policy; a path outside the destination is refused and two entries with one path stay two entries. Each compressed part is decoded once. Device files, FIFOs and entries without their data are skipped and reported. Package scripts are written as text files and nothing runs them. |
+| transformed_export | unsupported |  | The members are files already; there is no decoded representation to export. |
+| test | partial |  | Reads every member and checks the headers. AR records no check of the data, so every member is reported unverified. |
+| create | unsupported |  | Read only: TAR, which ArcForge writes, holds the same files with more of their metadata. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Damage is reported; writing a repaired file is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The format has no encryption. |
+| header_encryption | unsupported |  | The format has no encryption. |
+| solid_streams | unsupported |  | Members are stored one after another, each on its own. |
+| volumes | unsupported |  | The format is one file. A byte split of one opens from any part as the joined file (#84). |
+| comments | unsupported |  | AR has no comments. |
+| metadata_preservation | partial |  | Modification times and safe permissions can be restored, as for TAR. Owners, capabilities, extended attributes and the set-ID and sticky bits are shown or named and never applied; docs/packages.md lists them. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Members are stored as they are. |
+
+### CPIO (`cpio`)
+
+Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `container-rs`. One archive. Archives one after another in a file, as in a Linux initramfs, list the first, with a warning.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | By a valid header: new ASCII, with and without sums, portable ASCII, and old binary in both byte orders. A compressed stream whose decoded start is one opens as the CPIO, with the stream under Open As; .cpgz is CPIO in gzip. |
+| list | partial |  | Every member in one pass, with no entry, metadata, read or time limit: opening shows how much of the file it has read and stops when canceled. Lengths, offsets, alignment and counts are checked before they are used, and a file damaged after its first member lists what comes before the damage, with a warning. |
+| metadata | partial |  | Names, modification times, owner and group IDs, permissions, device numbers and hard links, and which header each member has. |
+| read_stream | partial |  | Preview and Hash read the member. In a compressed part, the part is decoded from its start to the member, within the preview's read and time limits; a member whose earlier data is over the automatic preview's budget waits for Load Preview. Hash gives the SHA-256 of a member the archive records no check for, marked unconfirmed. |
+| raw_extract | partial |  | Files, folders, symbolic links and hard links, through the shared placement, link and collision policy; a path outside the destination is refused and two entries with one path stay two entries. Each compressed part is decoded once. Device files, FIFOs and entries without their data are skipped and reported. Package scripts are written as text files and nothing runs them. |
+| transformed_export | unsupported |  | The members are files already; there is no decoded representation to export. |
+| test | partial |  | Reads every member and checks headers and sizes. The crc format records the sum of each file's bytes, which is compared, and a compressed CPIO is verified by its stream's own check. Other members are reported unverified. |
+| create | unsupported |  | Read only: TAR, which ArcForge writes, holds the same files with more of their metadata. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Damage is reported; writing a repaired file is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The format has no encryption. |
+| header_encryption | unsupported |  | The format has no encryption. |
+| solid_streams | partial |  | A compressed CPIO is one stream: members asked for in archive order are read in one pass, and a member before the current one decodes the stream again from its start. |
+| volumes | unsupported |  | The format is one file. A byte split of one opens from any part as the joined file (#84). |
+| comments | unsupported |  | CPIO has no comments. |
+| metadata_preservation | partial |  | Modification times and safe permissions can be restored, as for TAR. Owners, capabilities, extended attributes and the set-ID and sticky bits are shown or named and never applied; docs/packages.md lists them. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | No compression around the CPIO. |
+| deflate | partial | unsupported |  | gzip or zlib around the CPIO. |
+| bzip2 | partial | unsupported |  | bzip2 around the CPIO. |
+| lzma2 | partial | unsupported |  | XZ around the CPIO. |
+| lzma | partial | unsupported |  | lzip or .lzma around the CPIO. |
+| zstd | partial | unsupported |  | Zstandard around the CPIO. |
+| brotli | partial | unsupported |  | Brotli around the CPIO, with a .br name. |
+| lzw | partial | unsupported |  | Unix compress around the CPIO. |
+
+### XAR (`xar`)
+
+Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `container-rs`. Format version 1. An encoding of another name is listed and its member refused by name.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | By the signature xar!. An archive with PackageInfo or Distribution at its top, or PackageInfo in a top folder, opens as a PKG, with XAR under Open As. |
+| list | partial |  | Every member in one pass, with no entry, metadata, read or time limit: opening shows how much of the file it has read and stops when canceled. Lengths, offsets, alignment and counts are checked before they are used, and a file damaged after its first member lists what comes before the damage, with a warning. |
+| metadata | partial |  | Names, modification times, owners and groups, permissions, device numbers, links and the encoding of each member from the table of contents; extended attributes are named. |
+| read_stream | partial |  | Preview and Hash read the member. In a compressed part, the part is decoded from its start to the member, within the preview's read and time limits; a member whose earlier data is over the automatic preview's budget waits for Load Preview. Hash gives the SHA-256 of a member the archive records no check for, marked unconfirmed. |
+| raw_extract | partial |  | Files, folders, symbolic links and hard links, through the shared placement, link and collision policy; a path outside the destination is refused and two entries with one path stay two entries. Each compressed part is decoded once. Device files, FIFOs and entries without their data are skipped and reported. Package scripts are written as text files and nothing runs them. |
+| transformed_export | unsupported |  | The members are files already; there is no decoded representation to export. |
+| test | partial |  | The table of contents must match its checksum before anything is listed. Each member is compared with the SHA-1, SHA-256, SHA-512 or MD5 the table records for it. |
+| create | unsupported |  | Read only: TAR, which ArcForge writes, holds the same files with more of their metadata. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Damage is reported; writing a repaired file is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The format has no encryption. |
+| header_encryption | unsupported |  | The format has no encryption. |
+| solid_streams | unsupported |  | Each member is compressed on its own. |
+| volumes | unsupported |  | The format is one file. A byte split of one opens from any part as the joined file (#84). |
+| comments | unsupported |  | XAR has no comments. |
+| metadata_preservation | partial |  | Modification times and safe permissions can be restored, as for TAR. Owners, capabilities, extended attributes and the set-ID and sticky bits are shown or named and never applied; docs/packages.md lists them. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Members stored as they are. |
+| deflate | partial | unsupported |  | The gzip encoding, which holds zlib data. |
+| bzip2 | partial | unsupported |  | The bzip2 encoding. |
+| lzma | partial | unsupported |  | The lzma encoding; XZ data under that name is read too. |
+| lzma2 | partial | unsupported |  | The xz encoding. |
+
+### DEB (`deb`)
+
+Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `package-rs`. The installed files are at the top and the package's own files in Package Data. Nothing installs, and no script runs. Dependencies are text.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | By the ar signature with debian-binary as the first member, or by the version line of the format before 2.0. Open As AR shows the members as they are. |
+| list | partial |  | Every member in one pass, with no entry, metadata, read or time limit: opening shows how much of the file it has read and stops when canceled. Lengths, offsets, alignment and counts are checked before they are used, and a file damaged after its first member lists what comes before the damage, with a warning. |
+| metadata | partial |  | The fields of the control file as data: name, version, architecture, description, maintainer, dependencies and others, and the names of the scripts. A signature member is reported as present or absent and is never checked, so neither opening nor testing says who made the package. |
+| read_stream | partial |  | Preview and Hash read the member. In a compressed part, the part is decoded from its start to the member, within the preview's read and time limits; a member whose earlier data is over the automatic preview's budget waits for Load Preview. Hash gives the SHA-256 of a member the archive records no check for, marked unconfirmed. |
+| raw_extract | partial |  | Files, folders, symbolic links and hard links, through the shared placement, link and collision policy; a path outside the destination is refused and two entries with one path stay two entries. Each compressed part is decoded once. Device files, FIFOs and entries without their data are skipped and reported. Package scripts are written as text files and nothing runs them. |
+| transformed_export | unsupported |  | The members are files already; there is no decoded representation to export. |
+| test | partial |  | Reads both members to their end and compares the check of their compression. Installed files are also compared with the package's md5sums list, which is all that a stored or .lzma member has. |
+| create | unsupported |  | Read only: a package is made by its system's own tools, which fill in what its package manager checks. |
+| rewrite | unsupported |  | Read only: a changed package would no longer match its signature and its package manager's checks. |
+| repair | unsupported |  | Damage is reported; writing a repaired file is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The format has no encryption. |
+| header_encryption | unsupported |  | The format has no encryption. |
+| solid_streams | partial |  | The control and the data member are one stream each, decoded in archive order. |
+| volumes | unsupported |  | The format is one file. A byte split of one opens from any part as the joined file (#84). |
+| comments | unsupported |  | DEB has no comments; the description is shown in Info. |
+| metadata_preservation | partial |  | Modification times and safe permissions can be restored, as for TAR. Owners, capabilities, extended attributes and the set-ID and sticky bits are shown or named and never applied; docs/packages.md lists them. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | control.tar and data.tar. |
+| deflate | partial | unsupported |  | gzip members. |
+| bzip2 | partial | unsupported |  | A bzip2 data member. |
+| lzma | partial | unsupported |  | An .lzma data member. |
+| lzma2 | partial | unsupported |  | XZ members. |
+| zstd | partial | unsupported |  | Zstandard members, as Ubuntu writes. |
+
+### RPM (`rpm`)
+
+Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `package-rs`. Payloads in CPIO, with names in it or in the header alone. A delta RPM (#811) and a compression ArcForge does not read list the files of the header, and their data is refused by name. Nothing installs, and no script runs.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | By the signature of the RPM lead. Versions 3, 4 and 6 of the format, binary and source packages. |
+| list | partial |  | Every member in one pass, with no entry, metadata, read or time limit: opening shows how much of the file it has read and stops when canceled. Lengths, offsets, alignment and counts are checked before they are used, and a file damaged after its first member lists what comes before the damage, with a warning. |
+| metadata | partial |  | The header as data: name, version, architecture, summary, license, build host and time, digests and scripts, and each file's owner, permissions and flags; a file that the package only names is counted and not listed. A signature is reported as present or absent and is never checked, so neither opening nor testing says who made the package. |
+| read_stream | partial |  | Preview and Hash read the member. In a compressed part, the part is decoded from its start to the member, within the preview's read and time limits; a member whose earlier data is over the automatic preview's budget waits for Load Preview. Hash gives the SHA-256 of a member the archive records no check for, marked unconfirmed. |
+| raw_extract | partial |  | Files, folders, symbolic links and hard links, through the shared placement, link and collision policy; a path outside the destination is refused and two entries with one path stay two entries. Each compressed part is decoded once. Device files, FIFOs and entries without their data are skipped and reported. Package scripts are written as text files and nothing runs them. |
+| transformed_export | unsupported |  | The members are files already; there is no decoded representation to export. |
+| test | partial |  | The header must match its SHA-256 or SHA-1 and the payload is compared with its SHA-256, SHA-512 or MD5 when the package opens; each file is compared with the digest the header lists. SHA-3 digests are named and not compared (#811). Only the signature header has nothing that covers it. |
+| create | unsupported |  | Read only: a package is made by its system's own tools, which fill in what its package manager checks. |
+| rewrite | unsupported |  | Read only: a changed package would no longer match its signature and its package manager's checks. |
+| repair | unsupported |  | Damage is reported; writing a repaired file is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The format has no encryption. |
+| header_encryption | unsupported |  | The format has no encryption. |
+| solid_streams | partial |  | The payload is one stream: files asked for in archive order are read in one pass. |
+| volumes | unsupported |  | The format is one file. A byte split of one opens from any part as the joined file (#84). |
+| comments | unsupported |  | RPM has no comments; the description is shown in Info. |
+| metadata_preservation | partial |  | Modification times and safe permissions can be restored, as for TAR. Owners, capabilities, extended attributes and the set-ID and sticky bits are shown or named and never applied; docs/packages.md lists them. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | A payload without compression. |
+| deflate | partial | unsupported |  | A gzip payload. |
+| bzip2 | partial | unsupported |  | A bzip2 payload. |
+| lzma | partial | unsupported |  | An lzma payload. |
+| lzma2 | partial | unsupported |  | An XZ payload. |
+| zstd | partial | unsupported |  | A Zstandard payload. |
+
+### PKG (`pkg`)
+
+Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `package-rs`. Flat component and product packages. The files are shown where they would be installed and the package's own files in Package Data. An Apple Archive payload stays one entry (#810). The older package that is a folder is not a file to open. Nothing installs, and no script runs.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | By the XAR signature and PackageInfo or Distribution in its table of contents. Open As XAR shows the members as they are. |
+| list | partial |  | Every member in one pass, with no entry, metadata, read or time limit: opening shows how much of the file it has read and stops when canceled. Lengths, offsets, alignment and counts are checked before they are used, and a file damaged after its first member lists what comes before the damage, with a warning. |
+| metadata | partial |  | Identifier, version, title, install location, installed size and the components of a product, from PackageInfo and Distribution, and the names of the scripts. A signature is reported as present or absent and is never checked, so neither opening nor testing says who made the package. |
+| read_stream | partial |  | Preview and Hash read the member. In a compressed part, the part is decoded from its start to the member, within the preview's read and time limits; a member whose earlier data is over the automatic preview's budget waits for Load Preview. Hash gives the SHA-256 of a member the archive records no check for, marked unconfirmed. |
+| raw_extract | partial |  | Files, folders, symbolic links and hard links, through the shared placement, link and collision policy; a path outside the destination is refused and two entries with one path stay two entries. Each compressed part is decoded once. Device files, FIFOs and entries without their data are skipped and reported. Package scripts are written as text files and nothing runs them. |
+| transformed_export | unsupported |  | The members are files already; there is no decoded representation to export. |
+| test | partial |  | Every member is compared with its checksum in the table of contents, the payloads when the package opens and again to their end in a test. |
+| create | unsupported |  | Read only: a package is made by its system's own tools, which fill in what its package manager checks. |
+| rewrite | unsupported |  | Read only: a changed package would no longer match its signature and its package manager's checks. |
+| repair | unsupported |  | Damage is reported; writing a repaired file is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The format has no encryption. |
+| header_encryption | unsupported |  | The format has no encryption. |
+| solid_streams | partial |  | A component's payload is one stream, decoded in archive order. |
+| volumes | unsupported |  | The format is one file. A byte split of one opens from any part as the joined file (#84). |
+| comments | unsupported |  | PKG has no comments. |
+| metadata_preservation | partial |  | Modification times and safe permissions can be restored, as for TAR. Owners, capabilities, extended attributes and the set-ID and sticky bits are shown or named and never applied; docs/packages.md lists them. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Members stored as they are. |
+| deflate | partial | unsupported |  | A gzip payload, and the XAR's gzip encoding. |
+| bzip2 | partial | unsupported |  | The XAR's bzip2 encoding. |
+| lzma | partial | unsupported |  | The XAR's lzma encoding. |
+| lzma2 | partial | unsupported |  | A payload in pbzx chunks, as pkgbuild --compression latest writes. |
+
 ## Pending formats
 
 Each row is planned for every operation; the linked issues own the work and the boundary says what a future provider must not assume.
@@ -613,11 +820,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 | Writing 7z volumes and self-extracting archives (`7z-volumes-sfx`) | 7z volumes and Windows SFX creation | 7z.001, 7z sfx | #78, #120 | A 7z split into volumes opens from any part, and `arcforge-cli split` writes one from a 7z (see the 7z record, #84); New Archive does not offer 7z volumes (#78). Creating an SFX is an explicit output mode with stub provenance; rewriting arbitrary executables stays disabled. |
 | Raw Deflate stream (`deflate-raw`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z |  | #378 | A raw stream has no header or check; it is never chosen from an extension alone. |
 | Raw LZMA2 stream (`lzma2-raw`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z |  | #378 | Needs an explicit framing contract rather than extension guessing. |
-| Unix ar (`ar`) | AR/DEB/CPIO/CPGZ/RPM/XAR | a | #85 | Static payload export only. |
-| Debian package (`deb`) | AR/DEB/CPIO/CPGZ/RPM/XAR |  | #85 | Static payload export; signatures and rebuilding are separate. |
-| cpio (`cpio`) | AR/DEB/CPIO/CPGZ/RPM/XAR | cpgz | #85 | CPGZ is cpio inside gzip and composes with the gzip stream. |
-| RPM package (`rpm`) | AR/DEB/CPIO/CPGZ/RPM/XAR |  | #85 | Static payload export; scripts never run. |
-| XAR (`xar`) | AR/DEB/CPIO/CPGZ/RPM/XAR | pkg | #85 | Static payload export; signatures are reported, not trusted. |
 | Microsoft Cabinet (`cab`) | CAB None/MSZIP/LZX/Quantum, cabinet sets |  | #86 | Distinct from InstallShield CAB; codec and encoder claims cover a subset. |
 | WIM, split WIM and ESD (`wim`) | WIM/split WIM/ESD/solid variants | swm, esd | #87 | Per-image, per-codec and preservation evidence. |
 | LHA and ARJ (`lha`) | LHA/LZH/ARJ/CHM/HXS | lzh, arj | #113 | Research needs production follow-ups; the family stays pending until then. |
@@ -659,7 +861,7 @@ Each row is planned for every operation; the linked issues own the work and the 
 | IMP, AIN, UC2, RK, Limit and old JAR (`legacy-archives`) | IMP/AIN/UC2/RK/Limit-LIM/old JAR .j | imp, ain, uc2, rk, lim, j | #113 | Old .j is not a Java JAR; each family stays tracked. |
 | User helper formats and WCX compatibility (`helper-formats`) | User helper formats/Windows WCX/Observer compatibility | wcx, observer | #114 | A portable protocol is distinct from the Windows plugin ABI; host isolation is required. |
 
-65 records cover 47 matrix rows; aliases and extensions are not counted as formats.
+66 records cover 47 matrix rows; aliases and extensions are not counted as formats.
 
 ## Native preview hosts
 

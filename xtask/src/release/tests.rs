@@ -1027,9 +1027,10 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
     let doctor = json!({"kind":"doctor", "data": {
         "application":{"name":"ArcForge","version":VERSION,"stage":SMOKE_STAGE},
         "ready_for_archive_operations":true,
-        "archive_provider_count":5,
+        "archive_provider_count":7,
         "supported_archive_formats":["zip","zip64","gzip","zlib","bzip2","xz","lzma-alone","zstd",
-            "brotli","lzip","compress","rar","7z","tar-ustar","tar-pax","tar-gnu"],
+            "brotli","lzip","compress","rar","7z","tar-ustar","tar-pax","tar-gnu","ar","cpio","xar",
+            "deb","rpm","pkg"],
         "providers":[{
             "operations":["list","info","preview","reinterpret_names","convert_filenames","create",
                 "extract","delete","rename","copy_entries","new_folder","edit_comment","change_password",
@@ -1057,6 +1058,16 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
             "operations":["list","info","preview","reinterpret_names","create","extract","delete",
                 "rename","test","hash"],
             "write":true,
+            "encrypted_content":false,
+        }, {
+            "name":"container-rs",
+            "operations":["list","info","preview","reinterpret_names","extract","test","hash"],
+            "write":false,
+            "encrypted_content":false,
+        }, {
+            "name":"package-rs",
+            "operations":["list","info","preview","reinterpret_names","extract","test","hash"],
+            "write":false,
             "encrypted_content":false,
         }],
     }});
@@ -1109,6 +1120,18 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
         .unwrap()
         .truncate(4);
     assert!(validate_smoke_output(2, &serde_json::to_vec(&without_tar)?).is_err());
+    // A build without the package readers, or whose packages could be
+    // written, fails.
+    let mut without_packages = doctor.clone();
+    without_packages["data"]["archive_provider_count"] = json!(5);
+    without_packages["data"]["providers"]
+        .as_array_mut()
+        .unwrap()
+        .truncate(5);
+    assert!(validate_smoke_output(2, &serde_json::to_vec(&without_packages)?).is_err());
+    let mut writing = doctor.clone();
+    writing["data"]["providers"][6]["write"] = json!(true);
+    assert!(validate_smoke_output(2, &serde_json::to_vec(&writing)?).is_err());
     let mut zip_only = doctor.clone();
     zip_only["data"]["archive_provider_count"] = json!(1);
     zip_only["data"]["supported_archive_formats"] = json!(["zip", "zip64"]);

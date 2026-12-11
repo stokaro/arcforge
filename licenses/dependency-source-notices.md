@@ -5172,6 +5172,26 @@ SHA-256: `ef2b3bbd7b718a7881253226313f103e89b379e1279681a3c1ebcb65a27d209d`.
 
 [Full notice](#notice-ef2b3bbd7b718a7881253226313f103e89b379e1279681a3c1ebcb65a27d209d).
 
+## md-5@0.11.0
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/RustCrypto/hashes>.
+
+Manifest authors (not a substituted copyright notice): RustCrypto Developers.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5`.
+
+[Full notice](#notice-a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `831e0f43ad0bf014c1c4fec5767aae470434c1d66d6e671be2d823e729063e25`.
+
+[Full notice](#notice-831e0f43ad0bf014c1c4fec5767aae470434c1d66d6e671be2d823e729063e25).
+
 ## memchr@2.8.3
 
 Declared license: `Unlicense OR MIT`.

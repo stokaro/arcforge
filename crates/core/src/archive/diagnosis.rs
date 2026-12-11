@@ -16,8 +16,7 @@ const HEAD: usize = 0x8006;
 const TAIL: u64 = 22 + u16::MAX as u64;
 /// What ArcForge opens, for a file it does not: a family for every format
 /// record that offers to list.
-const OPENED: &str =
-    "This version of ArcForge opens ZIP, 7z, RAR and TAR archives and single compressed files.";
+const OPENED: &str = "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO and XAR archives, DEB, RPM and macOS installer packages, and single compressed files.";
 
 /// What kept a file from opening.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -504,6 +503,7 @@ fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> 
         "Microsoft Cabinet" => "cab",
         "XAR" => "xar",
         "ar" => "ar",
+        "CPIO" => "cpio",
         "ARJ" | "LHA" => "lha",
         "lzip" => "lzip",
         "RPM" => "rpm",
@@ -706,6 +706,12 @@ fn recognize(head: &[u8]) -> Content {
         (b"MSCF", "Microsoft Cabinet"),
         (b"xar!", "XAR"),
         (b"!<arch>\n", "ar"),
+        (b"!<thin>\n", "ar"),
+        (b"<bigaf>\n", "ar"),
+        (b"<aiaff>\n", "ar"),
+        (b"070701", "CPIO"),
+        (b"070702", "CPIO"),
+        (b"070707", "CPIO"),
         (b"\x60\xea", "ARJ"),
         (b"LZIP", "lzip"),
         (b"\xed\xab\xee\xdb", "RPM"),
@@ -970,6 +976,12 @@ mod tests {
                 id if id.starts_with("tar-") => "TAR",
                 "7z" => "7z",
                 "rar" => "RAR",
+                "ar" => "AR",
+                "cpio" => "CPIO",
+                "xar" => "XAR",
+                "deb" => "DEB",
+                "rpm" => "RPM",
+                "pkg" => "macOS installer packages",
                 id if StreamFormat::ALL.iter().any(|stream| stream.id() == id) => {
                     "single compressed files"
                 }

@@ -10,8 +10,9 @@
 //! packaged build with a broken codec library fails its first `doctor`
 //! check instead of failing on a user's archive.
 //!
-//! Streams, and TARs inside them, are also refused before any work when
-//! their backend failed ([`require_stream`]). ZIP, 7z and RAR are not:
+//! Streams, the archives inside them, and the compressed parts of packages
+//! are also refused before any work when their backend failed
+//! ([`require_stream`]). ZIP, 7z and RAR are not:
 //! they open, read and write without asking, and a broken library shows
 //! there as a failed entry or a failed check of the written archive.
 

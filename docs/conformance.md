@@ -105,6 +105,13 @@ TAR fixtures come from `tests/fixtures/tar-reference-corpus.txt`, which
 `scripts/generate_tar_fixtures.py` writes with GNU tar and bsdtar; the
 packaged checks in `docs/release.md` read the same corpus.
 
+AR, CPIO, XAR, DEB, RPM and PKG fixtures come from
+`tests/fixtures/package-corpus.txt` ([docs/packages.md](packages.md)). The
+script reads them with small readers of its own, in Python, and holds every
+file they find to the digests of what the format's own tool extracted when
+the corpus was made; the readers give the order and the package's own data,
+which no tool lists the way ArcForge does.
+
 ## What the harness checks
 
 For each fixture, each operation is its own case, `<format>/<label>/<operation>`:

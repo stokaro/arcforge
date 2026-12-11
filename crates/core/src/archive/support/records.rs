@@ -8,6 +8,7 @@ use super::{
     PreviewHostRecord, PreviewHostSource, ProviderRecord, ProviderRoute, SupportFeature as F,
     SupportOperation as O, SupportStatus as S,
 };
+use crate::archive::package::{CONTAINER_PROVIDER, PACKAGE_PROVIDER, PackageFormat};
 use crate::archive::rar::{RAR_PROVIDER, RARS_VERSION};
 use crate::archive::sevenz::{PROVIDER as SEVENZ_PROVIDER, VERSION as SEVENZ_VERSION};
 use crate::archive::stream::{STREAM_PROVIDER, StreamFormat};
@@ -207,6 +208,24 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         entry_point: "registered: opening a file whose first 512 bytes are a TAR header with a valid checksum, or a compressed stream whose first 512 decoded bytes are",
     },
     ProviderRecord {
+        id: CONTAINER_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: PACKAGE_DEPENDENCIES,
+        targets: SIX_TARGETS,
+        entry_point: "registered: opening a file that starts with an ar or XAR signature or a valid CPIO header, or a compressed stream whose decoded start is a CPIO header",
+    },
+    ProviderRecord {
+        id: PACKAGE_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: PACKAGE_DEPENDENCIES,
+        targets: SIX_TARGETS,
+        entry_point: "registered: opening a file that starts with the RPM signature or an old DEB's version line, an ar archive whose first member is debian-binary, or a XAR whose table of contents names PackageInfo or Distribution",
+    },
+    ProviderRecord {
         id: RAR_PROVIDER,
         version: RARS_VERSION,
         route: ProviderRoute::NativeRust,
@@ -239,6 +258,32 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         ],
         targets: SIX_TARGETS,
         entry_point: "registered: opening a file whose first bytes are the 7z signature",
+    },
+];
+
+/// The parsers are ArcForge's own (docs/packages.md). These read the XML of
+/// a XAR and compute the digests that packages record; the decoders are the
+/// ones of `stream-rs`.
+const PACKAGE_DEPENDENCIES: &[Dependency] = &[
+    Dependency {
+        name: "quick-xml",
+        version: "0.41.0",
+        features: &[],
+    },
+    Dependency {
+        name: "md-5",
+        version: "0.11.0",
+        features: &[],
+    },
+    Dependency {
+        name: "sha1",
+        version: "0.11.0",
+        features: &[],
+    },
+    Dependency {
+        name: "sha2",
+        version: "0.10.9",
+        features: &[],
     },
 ];
 
@@ -907,6 +952,98 @@ const fn tar_codec(id: &'static str, encode: S, note: &'static str) -> CodecReco
     }
 }
 
+const PACKAGE_LIST: &str = "Every member in one pass, with no entry, metadata, read or time limit: opening shows how much of the file it has read and stops when canceled. Lengths, offsets, alignment and counts are checked before they are used, and a file damaged after its first member lists what comes before the damage, with a warning.";
+const PACKAGE_READ: &str = "Preview and Hash read the member. In a compressed part, the part is decoded from its start to the member, within the preview's read and time limits; a member whose earlier data is over the automatic preview's budget waits for Load Preview. Hash gives the SHA-256 of a member the archive records no check for, marked unconfirmed.";
+const PACKAGE_EXTRACT: &str = "Files, folders, symbolic links and hard links, through the shared placement, link and collision policy; a path outside the destination is refused and two entries with one path stay two entries. Each compressed part is decoded once. Device files, FIFOs and entries without their data are skipped and reported. Package scripts are written as text files and nothing runs them.";
+const PACKAGE_CREATE: &str = "Read only: a package is made by its system's own tools, which fill in what its package manager checks.";
+const PACKAGE_REWRITE: &str = "Read only: a changed package would no longer match its signature and its package manager's checks.";
+const ARCHIVE_CREATE: &str =
+    "Read only: TAR, which ArcForge writes, holds the same files with more of their metadata.";
+const ARCHIVE_REWRITE: &str = "Read only.";
+
+/// An archive or a package that `package` reads. A macro for the same
+/// reason as `stream!`.
+macro_rules! package {
+    (
+        $format:expr,
+        $provider:expr,
+        $aliases:expr,
+        $extensions:expr,
+        detect: $detect:expr,
+        metadata: $metadata:expr,
+        test: $test:expr,
+        create: $create:expr,
+        rewrite: $rewrite:expr,
+        streams: $solid:expr,
+        comments: $comments:expr,
+        codecs: $codecs:expr,
+        boundary: $boundary:expr $(,)?
+    ) => {
+        FormatRecord {
+            id: $format.id(),
+            label: $format.label(),
+            matrix_row: MATRIX_ROWS[8],
+            aliases: $aliases,
+            extensions: $extensions,
+            provider: Some($provider),
+            operations: &[
+                offered(O::Detect, S::Partial, $provider, $detect),
+                offered(O::List, S::Partial, $provider, PACKAGE_LIST),
+                offered(O::Metadata, S::Partial, $provider, $metadata),
+                offered(O::ReadStream, S::Partial, $provider, PACKAGE_READ),
+                offered(O::RawExtract, S::Partial, $provider, PACKAGE_EXTRACT),
+                not_offered(
+                    O::TransformedExport,
+                    S::Unsupported,
+                    &[],
+                    "The members are files already; there is no decoded representation to export.",
+                ),
+                offered(O::Test, S::Partial, $provider, $test),
+                not_offered(O::Create, S::Unsupported, &[], $create),
+                not_offered(O::Rewrite, S::Unsupported, &[], $rewrite),
+                not_offered(
+                    O::Repair,
+                    S::Unsupported,
+                    &[],
+                    "Damage is reported; writing a repaired file is not offered.",
+                ),
+            ],
+            features: &[
+                feature(F::ContentEncryption, S::Unsupported, &[], "The format has no encryption."),
+                feature(F::HeaderEncryption, S::Unsupported, &[], "The format has no encryption."),
+                feature(F::SolidStreams, if $format.solid() { S::Partial } else { S::Unsupported }, &[], $solid),
+                feature(
+                    F::Volumes,
+                    S::Unsupported,
+                    &[],
+                    "The format is one file. A byte split of one opens from any part as the joined file (#84).",
+                ),
+                feature(F::Comments, S::Unsupported, &[], $comments),
+                feature(
+                    F::MetadataPreservation,
+                    S::Partial,
+                    &[],
+                    "Modification times and safe permissions can be restored, as for TAR. Owners, capabilities, extended attributes and the set-ID and sticky bits are shown or named and never applied; docs/packages.md lists them.",
+                ),
+            ],
+            codecs: $codecs,
+            pending: &[],
+            boundary: $boundary,
+        }
+    };
+}
+
+const fn package_codec(id: &'static str, note: &'static str) -> CodecRecord {
+    CodecRecord {
+        id,
+        decode: S::Partial,
+        encode: S::Unsupported,
+        evidence: None,
+        pending: &[],
+        note,
+    }
+}
+
 pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "zip",
@@ -1427,45 +1564,130 @@ pub const RECORDS: &[FormatRecord] = &[
         pending: &[],
         boundary: "Reading, testing and extracting RAR 1.3 to 7, creating RAR 4 and RAR 5 with recovery records and recovery volumes, deleting, renaming and commenting in RAR 1.5 to 5, repairing from a recovery record and rebuilding volumes from recovery volumes (#83). Reading and writing encrypted archives with a session password or one remembered in the system's credential store (#49), and reading and writing volume sets (#84), and editing encrypted archives with it (#402, #507).",
     },
-    pending(
-        "ar",
-        "Unix ar",
-        8,
+    package!(
+        PackageFormat::Ar,
+        CONTAINER_PROVIDER,
+        &[],
         &["a"],
-        &[85],
-        "Static payload export only.",
+        detect: "By the signature !<arch>. An archive whose first member is debian-binary opens as a DEB, with AR under Open As. Thin and AIX archives are named and refused (#811).",
+        metadata: "Names from the header, the GNU name table and BSD's names before the data, with which of them; modification time, owner and group IDs and permissions. The symbol table is named in Info and not listed.",
+        test: "Reads every member and checks the headers. AR records no check of the data, so every member is reported unverified.",
+        create: ARCHIVE_CREATE,
+        rewrite: ARCHIVE_REWRITE,
+        streams: "Members are stored one after another, each on its own.",
+        comments: "AR has no comments.",
+        codecs: &[package_codec("stored", "Members are stored as they are.")],
+        boundary: "Common, GNU and BSD archives, with any number of members of one name. Object files in a library are files; their symbols are not read.",
     ),
-    pending(
-        "deb",
-        "Debian package",
-        8,
+    package!(
+        PackageFormat::Cpio,
+        CONTAINER_PROVIDER,
         &[],
-        &[85],
-        "Static payload export; signatures and rebuilding are separate.",
+        &["cpio", "cpgz"],
+        detect: "By a valid header: new ASCII, with and without sums, portable ASCII, and old binary in both byte orders. A compressed stream whose decoded start is one opens as the CPIO, with the stream under Open As; .cpgz is CPIO in gzip.",
+        metadata: "Names, modification times, owner and group IDs, permissions, device numbers and hard links, and which header each member has.",
+        test: "Reads every member and checks headers and sizes. The crc format records the sum of each file's bytes, which is compared, and a compressed CPIO is verified by its stream's own check. Other members are reported unverified.",
+        create: ARCHIVE_CREATE,
+        rewrite: ARCHIVE_REWRITE,
+        streams: "A compressed CPIO is one stream: members asked for in archive order are read in one pass, and a member before the current one decodes the stream again from its start.",
+        comments: "CPIO has no comments.",
+        codecs: &[
+            package_codec("stored", "No compression around the CPIO."),
+            package_codec("deflate", "gzip or zlib around the CPIO."),
+            package_codec("bzip2", "bzip2 around the CPIO."),
+            package_codec("lzma2", "XZ around the CPIO."),
+            package_codec("lzma", "lzip or .lzma around the CPIO."),
+            package_codec("zstd", "Zstandard around the CPIO."),
+            package_codec("brotli", "Brotli around the CPIO, with a .br name."),
+            package_codec("lzw", "Unix compress around the CPIO."),
+        ],
+        boundary: "One archive. Archives one after another in a file, as in a Linux initramfs, list the first, with a warning.",
     ),
-    pending(
-        "cpio",
-        "cpio",
-        8,
-        &["cpgz"],
-        &[85],
-        "CPGZ is cpio inside gzip and composes with the gzip stream.",
-    ),
-    pending(
-        "rpm",
-        "RPM package",
-        8,
+    package!(
+        PackageFormat::Xar,
+        CONTAINER_PROVIDER,
         &[],
-        &[85],
-        "Static payload export; scripts never run.",
+        &["xar"],
+        detect: "By the signature xar!. An archive with PackageInfo or Distribution at its top, or PackageInfo in a top folder, opens as a PKG, with XAR under Open As.",
+        metadata: "Names, modification times, owners and groups, permissions, device numbers, links and the encoding of each member from the table of contents; extended attributes are named.",
+        test: "The table of contents must match its checksum before anything is listed. Each member is compared with the SHA-1, SHA-256, SHA-512 or MD5 the table records for it.",
+        create: ARCHIVE_CREATE,
+        rewrite: ARCHIVE_REWRITE,
+        streams: "Each member is compressed on its own.",
+        comments: "XAR has no comments.",
+        codecs: &[
+            package_codec("stored", "Members stored as they are."),
+            package_codec("deflate", "The gzip encoding, which holds zlib data."),
+            package_codec("bzip2", "The bzip2 encoding."),
+            package_codec("lzma", "The lzma encoding; XZ data under that name is read too."),
+            package_codec("lzma2", "The xz encoding."),
+        ],
+        boundary: "Format version 1. An encoding of another name is listed and its member refused by name.",
     ),
-    pending(
-        "xar",
-        "XAR",
-        8,
+    package!(
+        PackageFormat::Deb,
+        PACKAGE_PROVIDER,
+        &["udeb"],
+        &["deb"],
+        detect: "By the ar signature with debian-binary as the first member, or by the version line of the format before 2.0. Open As AR shows the members as they are.",
+        metadata: "The fields of the control file as data: name, version, architecture, description, maintainer, dependencies and others, and the names of the scripts. A signature member is reported as present or absent and is never checked, so neither opening nor testing says who made the package.",
+        test: "Reads both members to their end and compares the check of their compression. Installed files are also compared with the package's md5sums list, which is all that a stored or .lzma member has.",
+        create: PACKAGE_CREATE,
+        rewrite: PACKAGE_REWRITE,
+        streams: "The control and the data member are one stream each, decoded in archive order.",
+        comments: "DEB has no comments; the description is shown in Info.",
+        codecs: &[
+            package_codec("stored", "control.tar and data.tar."),
+            package_codec("deflate", "gzip members."),
+            package_codec("bzip2", "A bzip2 data member."),
+            package_codec("lzma", "An .lzma data member."),
+            package_codec("lzma2", "XZ members."),
+            package_codec("zstd", "Zstandard members, as Ubuntu writes."),
+        ],
+        boundary: "The installed files are at the top and the package's own files in Package Data. Nothing installs, and no script runs. Dependencies are text.",
+    ),
+    package!(
+        PackageFormat::Rpm,
+        PACKAGE_PROVIDER,
+        &["srpm"],
+        &["rpm"],
+        detect: "By the signature of the RPM lead. Versions 3, 4 and 6 of the format, binary and source packages.",
+        metadata: "The header as data: name, version, architecture, summary, license, build host and time, digests and scripts, and each file's owner, permissions and flags; a file that the package only names is counted and not listed. A signature is reported as present or absent and is never checked, so neither opening nor testing says who made the package.",
+        test: "The header must match its SHA-256 or SHA-1 and the payload is compared with its SHA-256, SHA-512 or MD5 when the package opens; each file is compared with the digest the header lists. SHA-3 digests are named and not compared (#811). Only the signature header has nothing that covers it.",
+        create: PACKAGE_CREATE,
+        rewrite: PACKAGE_REWRITE,
+        streams: "The payload is one stream: files asked for in archive order are read in one pass.",
+        comments: "RPM has no comments; the description is shown in Info.",
+        codecs: &[
+            package_codec("stored", "A payload without compression."),
+            package_codec("deflate", "A gzip payload."),
+            package_codec("bzip2", "A bzip2 payload."),
+            package_codec("lzma", "An lzma payload."),
+            package_codec("lzma2", "An XZ payload."),
+            package_codec("zstd", "A Zstandard payload."),
+        ],
+        boundary: "Payloads in CPIO, with names in it or in the header alone. A delta RPM (#811) and a compression ArcForge does not read list the files of the header, and their data is refused by name. Nothing installs, and no script runs.",
+    ),
+    package!(
+        PackageFormat::Pkg,
+        PACKAGE_PROVIDER,
+        &["mpkg"],
         &["pkg"],
-        &[85],
-        "Static payload export; signatures are reported, not trusted.",
+        detect: "By the XAR signature and PackageInfo or Distribution in its table of contents. Open As XAR shows the members as they are.",
+        metadata: "Identifier, version, title, install location, installed size and the components of a product, from PackageInfo and Distribution, and the names of the scripts. A signature is reported as present or absent and is never checked, so neither opening nor testing says who made the package.",
+        test: "Every member is compared with its checksum in the table of contents, the payloads when the package opens and again to their end in a test.",
+        create: PACKAGE_CREATE,
+        rewrite: PACKAGE_REWRITE,
+        streams: "A component's payload is one stream, decoded in archive order.",
+        comments: "PKG has no comments.",
+        codecs: &[
+            package_codec("stored", "Members stored as they are."),
+            package_codec("deflate", "A gzip payload, and the XAR's gzip encoding."),
+            package_codec("bzip2", "The XAR's bzip2 encoding."),
+            package_codec("lzma", "The XAR's lzma encoding."),
+            package_codec("lzma2", "A payload in pbzx chunks, as pkgbuild --compression latest writes."),
+        ],
+        boundary: "Flat component and product packages. The files are shown where they would be installed and the package's own files in Package Data. An Apple Archive payload stays one entry (#810). The older package that is a folder is not a file to open. Nothing installs, and no script runs.",
     ),
     pending(
         "cab",
