@@ -532,6 +532,29 @@ fn tree_comparison_names_each_difference() {
     }
 }
 
+/// A writer that stores a path twice is caught even when the last entry
+/// of that name is the right one.
+#[test]
+fn tree_comparison_names_a_repeated_path() {
+    let expected = vec![
+        entry("a.txt", "file", Some("a")),
+        entry("Notes", "directory", None),
+    ];
+    let mut found = expected.clone();
+    found.insert(0, entry("a.txt", "file", Some("another")));
+    found.push(entry("Notes", "directory", None));
+    let problems = compare_tree(&expected, &found).join("\n");
+    for needle in [
+        "file a.txt is there 2 times",
+        "directory Notes is there 2 times",
+    ] {
+        assert!(problems.contains(needle), "{needle} in {problems:?}");
+    }
+    // One name for a file and a folder is a repeated path too.
+    let found = [&expected[..], &[entry("Notes", "file", Some(""))]].concat();
+    assert!(!compare_tree(&expected, &found).is_empty());
+}
+
 /// What a case is includes the shared inputs when it archives them, so
 /// changing an input changes the digest of every `create` case and of no
 /// other.

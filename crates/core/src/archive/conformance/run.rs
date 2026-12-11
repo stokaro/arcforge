@@ -118,7 +118,9 @@ fn as_read(entry: &ExpectedEntry) -> ReadEntry {
 
 /// Compare what a reader found with what was expected: files by size and
 /// hash, links by path, folders explicitly or implied by a path inside
-/// them, as readers differ on storing folder records.
+/// them, as readers differ on storing folder records. No path may come
+/// twice: an extraction keeps only one of the two, and which one depends
+/// on the reader.
 pub(super) fn compare_tree(expected: &[ReadEntry], found: &[ReadEntry]) -> Vec<String> {
     fn by_kind<'a>(entries: &'a [ReadEntry], kind: &str) -> BTreeMap<&'a str, &'a ReadEntry> {
         entries
@@ -139,6 +141,15 @@ pub(super) fn compare_tree(expected: &[ReadEntry], found: &[ReadEntry]) -> Vec<S
         folders
     }
     let mut problems = Vec::new();
+    let mut times: BTreeMap<&str, (&str, usize)> = BTreeMap::new();
+    for entry in found {
+        times.entry(&entry.path).or_insert((&entry.kind, 0)).1 += 1;
+    }
+    for (path, (kind, count)) in times {
+        if count > 1 {
+            problems.push(format!("{kind} {path} is there {count} times"));
+        }
+    }
     for kind in ["file", "symlink", "special"] {
         let (want, got) = (by_kind(expected, kind), by_kind(found, kind));
         for (path, entry) in &want {
