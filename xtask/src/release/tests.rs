@@ -709,6 +709,7 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
         "copy",
         "new-folder",
         "comment",
+        "password",
         "export-listing",
         "filename-preview",
         "filename-profile",
@@ -731,6 +732,7 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
         "filename-profile",
         "convert-filenames",
         "portable-cleanup",
+        "password",
     ] {
         let mut missing = commands.clone();
         missing["data"]

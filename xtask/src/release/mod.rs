@@ -1135,6 +1135,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 "update",
                 "new-folder",
                 "comment",
+                "password",
                 "test",
                 "hash",
                 "export-listing",
