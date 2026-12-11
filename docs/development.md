@@ -282,6 +282,15 @@ log lines that name it. `--screenshot-on-failure` also saves the screen as
 `failure.png`; it needs screen recording permission, so CI passes it and a
 desktop run does not.
 
+### macOS toolbar overflow check
+
+`scripts/check_macos_toolbar_overflow.swift` compares the toolbar's overflow
+menu with the buttons that are not in the toolbar, at 1050 and 900 points. It
+opens the menu with a real click, so it refuses to run anywhere except on a
+GitHub-hosted runner. CI's macOS native jobs run it on macOS 15 with the bundle
+that the open-documents check unpacked. Its `report.json` is in the
+`toolbar-overflow` folder of the native GUI evidence.
+
 ### macOS test VMs
 
 Quick Look, Finder, open and save panels, clicks, privacy prompts and DMG

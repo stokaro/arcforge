@@ -80,11 +80,11 @@ each menu.
 An archive opened at the start of ArcForge has no focused element before the
 first key (#728).
 
-On macOS 15 the overflow menu keeps the items it had when it was opened first in
-a window. If the Archive group leaves the toolbar later, its commands are missing
-from that menu until ArcForge starts again. They stay in the menu bar. macOS 26
-does not do this. For this reason the script chooses Toolbar Icons and Text on
-macOS 15 before it opens the overflow menu.
+In a window 900 points wide, the icons of macOS 15 leave room for the Archive
+group, and those of macOS 26 do not. The script therefore chooses Toolbar Icons
+and Text on macOS 15 before it opens the overflow menu.
+`scripts/check_macos_toolbar_overflow.swift` compares that menu with the hidden
+buttons at two widths, in CI on macOS 15 (#777).
 
 VoiceOver, Increase Contrast, Intel and macOS 11 to 14 were not checked for this
 topic.
