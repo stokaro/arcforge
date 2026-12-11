@@ -906,6 +906,85 @@ fn form_updates_keep_the_focus_and_an_unfinished_text() {
     shown.ends();
 }
 
+/// The workspace answers every event, also with the form from before it.
+#[test]
+fn form_shows_the_settled_values_after_a_refused_or_corrected_one() {
+    let mut form = settings();
+    form.page = 1;
+    let shown = Shown::new(form.clone());
+    let field = shown.named("Destination");
+    let edit = |text: &str| FormEvent::Edit {
+        row: FOLDER,
+        text: text.into(),
+    };
+    shown.type_in(field, "docx,, XLSX");
+    shown.key(VK_RETURN);
+    assert_eq!(shown.only(), edit("docx,, XLSX"));
+    if let Value::Text { value, .. } = &mut control(&mut form, FOLDER).control {
+        *value = "docx xlsx".into();
+    }
+    shown.update(&form);
+    assert_eq!(text(field), "docx xlsx");
+    // The same list again, so the form stays as it is.
+    shown.type_in(field, "docx,, XLSX");
+    shown.key(VK_RETURN);
+    assert_eq!(shown.only(), edit("docx,, XLSX"));
+    shown.update(&form);
+    assert_eq!(
+        (shown.focused(), text(field).as_str()),
+        (field, "docx xlsx")
+    );
+    // Leaving the field ends the editing, and the answer comes after that.
+    shown.type_in(field, "docx,, XLSX");
+    let mark = shown.named("Keep the download mark on extracted files");
+    shown.focus(mark);
+    assert_eq!(shown.only(), edit("docx,, XLSX"));
+    shown.update(&form);
+    assert_eq!((shown.focused(), text(field).as_str()), (mark, "docx xlsx"));
+
+    // A refused check box, check mark and choice go back too.
+    click(mark, 5, 5, CLICK);
+    let off = FormEvent::Toggle {
+        row: MARK,
+        on: false,
+    };
+    assert_eq!(shown.only(), off);
+    shown.update(&form);
+    assert_eq!(send(mark, BM_GETCHECK, 0, 0), BST_CHECKED as isize);
+    let checked = |row: usize| {
+        send(
+            shown.list(),
+            LVM_GETITEMSTATE,
+            row,
+            LVIS_STATEIMAGEMASK as isize,
+        )
+    };
+    let before = checked(1);
+    shown.click_row(1, 8, CLICK);
+    let on = FormEvent::Check {
+        row: FORMATS,
+        item: 11,
+        on: true,
+    };
+    assert_eq!(shown.only(), on);
+    assert_ne!(checked(1), before);
+    shown.update(&form);
+    assert_eq!(checked(1), before);
+    form.page = 0;
+    shown.update(&form);
+    let theme = shown.named("Appearance");
+    shown.focus(theme);
+    shown.key(VK_DOWN);
+    let light = FormEvent::Choose {
+        row: THEME,
+        option: 1,
+    };
+    assert_eq!(shown.only(), light);
+    shown.update(&form);
+    assert_eq!(send(theme, CB_GETCURSEL, 0, 0), 0);
+    shown.nothing();
+}
+
 #[test]
 fn form_table_selects_checks_filters_and_presses_buttons() {
     let mut form = settings();
