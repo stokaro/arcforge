@@ -925,8 +925,12 @@ do {
         try require(places.filter { $0 == "Files tree" }.count == 1, "The Files tree is not one Tab stop: \(places)")
         try require(!stops.contains { ($0["label"] as? String)?.hasPrefix("No archives") == true },
                     "The empty-folder text is a Tab stop: \(places)")
-        try require(Array(places.prefix(3)) == ["archive list", "Search Files", "Files tree"],
-                    "Tab does not go from the list to Search Files and the Files tree: \(places)")
+        // The runner's default passes over the AppKit buttons; the placement
+        // check walks the whole cycle with Full Keyboard Access off and on.
+        let tree = places.firstIndex(of: "Files tree") ?? 0
+        try require(Array(places.prefix(3)) == ["archive list", "Search Files", "AXButton: Pin Folder to Sidebar"]
+                        && tree > 2 && places[2..<tree].allSatisfy { $0.hasPrefix("AXButton: ") },
+                    "Tab does not go from the list to Search Files, the Files buttons and the Files tree: \(places)")
         try require(names.count <= 1 && (names.isEmpty || stops.last?["is_archive_name"] as? Bool == true),
                     "The archive name was a Tab stop twice: \(detail)")
         return detail.merging(["first_stop_is_selected_row": stops.first?["is_selected_row"] as? Bool ?? false]) { _, new in new }
@@ -1114,7 +1118,7 @@ do {
         moves.append(try lands(Key.tab, [], "Tab", on: "Search Files"))
         moves.append(try lands(Key.tab, .maskShift, "Shift-Tab", on: "archive list"))
         moves.append(try lands(Key.tab, [], "Tab", on: "Search Files"))
-        moves.append(try lands(Key.tab, [], "Tab", on: "Files tree"))
+        moves.append(try lands(Key.tab, [], "Tab", on: "AXButton: Pin Folder to Sidebar"))
         moves.append(try lands(Key.f, .maskCommand, "Command-F", on: "toolbar search"))
         moves.append(try lands(Key.escape, [], "Escape", on: "archive list"))
         try require(!moves.contains { $0["ok"] as? Bool != true }, "A key left a search field for the wrong place: \(moves)")

@@ -465,13 +465,13 @@ do {
         press(118, vo.union(.maskShift), "VO-Shift-F4 (cursor to keyboard focus)", phase: phase, listening: 2, extra: .maskSecondaryFn)
     }
     func toArchiveList(_ phase: String) {
-        for _ in 0..<14 where !focusIsIn(target, "Archive contents") {
+        for _ in 0..<24 where !focusIsIn(target, "Archive contents") {
             press(48, [], "Tab (to the list)", phase: phase, listening: 0.8)
         }
     }
 
     // The Files tree (#707): one stop, then the keys inside it.
-    for _ in 0..<14 where !focusIsIn(app, "Files") { press(48, [], "Tab (to Files)", phase: "files", listening: 1.2) }
+    for _ in 0..<24 where !focusIsIn(app, "Files") { press(48, [], "Tab (to Files)", phase: "files", listening: 1.2) }
     var files: [String: Any] = ["reached": focusIsIn(app, "Files"), "rows": rowStates(app, in: "Files")]
     files["moves"] = [(115, "Home"), (125, "Down"), (125, "Down"), (119, "End"), (115, "Home")].map { code, name -> [String: Any] in
         ["key": name, "heard": press(CGKeyCode(code), [], name, phase: "files", listening: 2)]
@@ -631,7 +631,7 @@ do {
         var silent = 0
         var depth = 0
         var unnamedGroups = 0
-        var entered: [String] = []
+        var entered: [[String: Any]] = []
         for _ in 0..<limit {
             let heard = press(124, vo, "VO-Right", phase: phase, listening: 1.2)
             silent = heard.isEmpty ? silent + 1 : 0
@@ -641,12 +641,13 @@ do {
             let isGroup = first.split(whereSeparator: { " ,".contains($0) }).contains("group")
             if first.trimmingCharacters(in: .whitespaces) == "group" { unnamedGroups += 1 }
             if entering && isGroup && depth < 4 {
-                press(125, vo.union(.maskShift), "VO-Shift-Down (enter the group)", phase: phase, listening: 1.2)
-                entered.append(first)
+                let into = press(125, vo.union(.maskShift), "VO-Shift-Down (enter the group)", phase: phase, listening: 1.2)
+                entered.append(["group": first, "entering": into])
                 depth += 1
                 silent = 0
             } else if silent >= 3 && depth > 0 {
-                press(126, vo.union(.maskShift), "VO-Shift-Up (leave the group)", phase: phase, listening: 1.2)
+                let out = press(126, vo.union(.maskShift), "VO-Shift-Up (leave the group)", phase: phase, listening: 1.2)
+                if let open = entered.lastIndex(where: { $0["leaving"] == nil }) { entered[open]["leaving"] = out }
                 depth -= 1
                 silent = 0
             } else if silent >= 4 { break }
@@ -659,10 +660,18 @@ do {
             "archive_list": says(["Archive contents"]), "archive_rows": says(["Guide.txt", "Notes.txt"]),
             "files_tree": says(["Files outline", "Files table"]), "files_rows": says(["Desktop", "Documents"]),
             "unnamed_groups": unnamedGroups, "groups_entered": entered,
+            // Every phrase that names one of the three panes (#717).
+            "pane_phrases": ["Files sidebar", "Archive", "Inspector"].reduce(into: [String: Any]()) { result, pane in
+                result[pane] = heard.filter { $0.contains(pane) && $0.contains("group") }
+            },
         ]
     }
     let plainSweep = sweep(entering: false, phase: "sweep", limit: 60)
     let groupSweep = sweep(entering: true, phase: "sweep into groups", limit: 90)
+    report["pane_groups"] = mainWindow(app).map { window in
+        tree(window).filter { ["AXGroup", "AXUnknown"].contains(string($0, "AXRole") ?? "") }
+            .map { ["role": string($0, "AXRole") ?? "", "name": name($0) ?? ""] }
+    } ?? []
     report["sweep"] = plainSweep
     report["sweep_into_groups"] = groupSweep
 
@@ -686,6 +695,11 @@ do {
         where plainSweep[key] as? Bool != true && groupSweep[key] as? Bool != true {
             problems.append("no VO-Right sweep named \(key) (#717)")
         }
+        let groups = report["pane_groups"] as? [[String: String]] ?? []
+        for pane in ["Files sidebar", "Archive", "Inspector"] where groups.filter({ $0["role"] == "AXGroup" && $0["name"] == pane }).count != 1 {
+            problems.append("the window has no single AXGroup named \(pane) (#717)")
+        }
+        if groups.contains(where: { $0["role"] == "AXUnknown" }) { problems.append("AXUnknown containers remain (#717)") }
         for item in report["leave_path_bar"] as? [[String: Any]] ?? []
         where (item["key"] as? String)?.hasSuffix("Tab") == true && item["left"] as? Bool != true {
             problems.append("\(item["key"] ?? "") did not leave the path bar (#718)")

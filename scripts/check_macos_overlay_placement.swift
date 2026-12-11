@@ -619,53 +619,154 @@ func textEditCheck() throws -> [String: Any] {
     return shortcutCheck(textEdit.processIdentifier)
 }
 
-/// Give each AppKit control the keyboard, as VoiceOver does, then check that
-/// Tab and Shift-Tab leave it and that the workspace gets the next key (#718).
-func leaveControls(_ mode: String) throws -> [String: Any] {
-    var entry: [String: Any] = [:]
-    var problems: [String] = []
-    func focus() -> AXUIElement? { element(appElement, "AXFocusedUIElement") }
-    func state() -> [String] {
-        rows().filter { text($0.1, "AXSelected") == "true" }.map { $0.0 } + [String(describing: describe(focus()))]
+/// The stop that has the keyboard, in the terms of the Tab cycle.
+func tabStop() -> String {
+    guard let node = element(appElement, "AXFocusedUIElement") else { return "none" }
+    let found = findControls()
+    func inside(_ container: AXUIElement?) -> Bool { container.map { isSameOrAncestor($0, of: node) } ?? false }
+    let files = mainWindow().flatMap { descendants($0).first { text($0, "AXRole") == "AXOutline" && label($0) == "Files" } }
+    let name = label(node) ?? ""
+    let role = text(node, "AXRole") ?? "?"
+    if inside(found.list) { return "archive list" }
+    if inside(files) { return "Files tree" }
+    if inside(found.path) { return "path bar" }
+    if inside(found.refresh) { return "Refresh" }
+    if inside(found.page) { return "page control" }
+    if name == "Search Files" { return "Search Files" }
+    if role == "AXSplitter" { return "divider" }
+    if ["Pin Folder to Sidebar", "Unpin Folder", "Rename Pinned Folder", "Move Location Up", "Move Location Down"].contains(name) {
+        return "Files buttons"
     }
-    for name in ["path bar", "Refresh Folder", "page control"] {
-        for (keyName, flags) in [("Tab", []), ("Shift-Tab", .maskShift)] as [(String, CGEventFlags)] {
+    if ["Back", "Forward", fixture.lastPathComponent].contains(name) && role == "AXButton" { return "location bar" }
+    if let frame = bounds(node), let list = found.list.flatMap(bounds), frame.minX >= list.maxX { return "Inspector" }
+    return "\(role): \(name)"
+}
+
+/// The whole Tab cycle, and the way out of each AppKit control once an
+/// accessibility client has given it the keyboard (#718). Full Keyboard
+/// Access adds the AppKit buttons to the cycle; Search Files is always in it.
+func tabCycle(_ mode: String, all: Bool) throws -> [String: Any] {
+    var problems: [String] = []
+    try selectGuide()
+    for _ in 0..<40 where tabStop() != "archive list" { try key(48) }
+    try require(tabStop() == "archive list", "Tab never reached the archive list")
+    var stops: [[String: Any]] = [["stop": "archive list", "element": describe(element(appElement, "AXFocusedUIElement"))]]
+    for _ in 0..<40 {
+        try key(48)
+        pause(0.25)
+        let stop = tabStop()
+        stops.append(["stop": stop, "element": describe(element(appElement, "AXFocusedUIElement"))])
+        if stop == "archive list" { break }
+    }
+    var order: [String] = []
+    for stop in stops.compactMap({ $0["stop"] as? String }) where stop != order.last { order.append(stop) }
+    let expected = ["archive list", "path bar", "Search Files", "Refresh", "Files buttons", "Files tree", "divider",
+                    "page control", "Inspector", "divider", "location bar", "archive list"]
+        .filter { all || !["path bar", "Refresh", "page control"].contains($0) }
+    if order != expected { problems.append("the Tab cycle is \(order), not \(expected)") }
+    if !all, stops.contains(where: { (($0["element"] as? [String: Any])?["label"] as? String) == "Open Preview Window" }) {
+        problems.append("Open Preview Window is a Tab stop with the setting off")
+    }
+
+    var leaving: [String: Any] = [:]
+    for (name, next, previous) in [("path bar", "Search Files", "archive list"), ("Refresh", "Files buttons", "Search Files"),
+                                   ("page control", "Inspector", "divider")] {
+        for (keyName, flags, target) in [("Tab", [], next), ("Shift-Tab", .maskShift, previous)] as [(String, CGEventFlags, String)] {
             try selectGuide()
             let found = findControls()
-            let control = name == "path bar" ? found.path : name == "page control"
-                ? found.page.flatMap { segment($0, "Overview") ?? $0 } : found.refresh
+            let control = name == "path bar" ? found.path : name == "Refresh" ? found.refresh
+                : found.page.flatMap { segment($0, "Overview") ?? $0 }
             guard let control else { problems.append("\(name) missing"); continue }
             let result = AXUIElementSetAttributeValue(control, "AXFocused" as CFString, kCFBooleanTrue)
             pause(0.5)
-            let took = isSameOrAncestor(control, of: focus())
-            var item: [String: Any] = ["focus_request": result.rawValue, "took_keyboard": took, "focus_before": describe(focus())]
-            if took {
+            let took = tabStop()
+            var item: [String: Any] = ["focus_request": result.rawValue, "stop_before": took, "expected": target]
+            if took == name {
                 try key(48, flags)
                 pause(0.5)
-                let left = !isSameOrAncestor(control, of: focus())
-                item["left"] = left
-                item["focus_after"] = describe(focus())
-                // The next keys: an arrow moves a selection, or Tab goes on.
-                let before = state()
-                try key(125)
-                pause(0.4)
-                let arrow = state() != before
-                var reached = arrow
-                if !arrow {
-                    try key(48)
-                    pause(0.4)
-                    reached = state() != before
-                }
-                item["next_key_reached_workspace"] = reached ? (arrow ? "Down" : "Tab") : "no"
-                if !left { problems.append("\(keyName) did not leave \(name)") }
-                else if !reached { problems.append("no key reached the workspace after \(keyName) left \(name)") }
+                item["stop_after"] = tabStop()
+                if tabStop() != target { problems.append("\(keyName) went from \(name) to \(tabStop()), not \(target)") }
+            } else {
+                item["untested"] = "the control did not take the keyboard"
             }
-            entry["\(name), \(keyName)"] = item
+            leaving["\(name), \(keyName)"] = item
         }
     }
-    entry["problems"] = problems
     if !problems.isEmpty { failures.append("\(mode) (#718): \(problems.joined(separator: "; "))") }
-    return entry
+    return ["stops": stops, "order": order, "leaving": leaving, "problems": problems]
+}
+
+/// A folder closes over its selected file (#701): nothing is selected, the
+/// keyboard stays at the folder, and opening it again selects nothing.
+func collapseOverSelection() throws -> [String: Any] {
+    func selection() -> [String] { rows().filter { text($0.1, "AXSelected") == "true" }.map { $0.0 } }
+    func row(_ name: String) -> AXUIElement? { rows().first { $0.0.hasPrefix(name) }?.1 }
+    func clickRow(_ name: String, _ flags: CGEventFlags = []) throws {
+        guard let frame = row(name).flatMap(bounds) else { throw Failure("No \(name) row") }
+        let point = CGPoint(x: frame.minX + min(80, frame.width / 2), y: frame.midY)
+        postModifiers(flags, down: true)
+        for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+            let event = CGEvent(mouseEventSource: eventSource, mouseType: type, mouseCursorPosition: point, mouseButton: .left)
+            event?.flags = flags
+            event?.post(tap: .cghidEventTap)
+            pause(0.06)
+        }
+        postModifiers(flags, down: false)
+        pause(0.4)
+    }
+    func disclose(_ open: Bool) throws {
+        guard let zeta = row("Zeta") else { throw Failure("No Zeta row") }
+        AXUIElementSetAttributeValue(zeta, "AXDisclosing" as CFString, open as CFBoolean)
+        _ = try awaitState("Zeta did not \(open ? "open" : "close")", timeout: 5) { (row("Inner.txt") != nil) == open ? true : nil }
+        pause(0.4)
+    }
+    func deleteEnabled() -> String {
+        mainWindow().flatMap { window in children(window).first { text($0, "AXRole") == "AXToolbar" } }
+            .flatMap { descendants($0).first { label($0) == "Delete" } }.flatMap { text($0, "AXEnabled") } ?? "no Delete button"
+    }
+    var steps: [[String: Any]] = []
+    var problems: [String] = []
+    func note(_ name: String, selected: [String]) {
+        let focus = element(appElement, "AXFocusedUIElement")
+        let now = selection()
+        steps.append(["after": name, "selected": now, "focus": describe(focus), "focus_selected": focus.flatMap { text($0, "AXSelected") } ?? "none",
+                      "delete_enabled": deleteEnabled(), "rows": rows().map { $0.0 }])
+        if now.count != selected.count || !zip(now, selected).allSatisfy({ $0.hasPrefix($1) }) {
+            problems.append("after \(name) \(now) is selected, not \(selected)")
+        }
+    }
+    func startClosed() throws {
+        try disclose(true)
+        try clickRow("Inner.txt")
+        note("selecting Inner.txt", selected: ["Inner.txt"])
+        try disclose(false)
+        note("closing Zeta", selected: [])
+        let focus = element(appElement, "AXFocusedUIElement")
+        if focus.flatMap(label)?.hasPrefix("Zeta") != true { problems.append("the keyboard is not at Zeta: \(describe(focus))") }
+        if deleteEnabled() != "false" { problems.append("Delete is \(deleteEnabled()) with nothing selected") }
+    }
+    try startClosed()
+    capture("13-closed-over-selection")
+    let order = rows().map { $0.0 }
+    guard let index = order.firstIndex(where: { $0.hasPrefix("Zeta") }), index > 0, index + 1 < order.count else {
+        throw Failure("Zeta has no row on both sides: \(order)")
+    }
+    try key(125)
+    note("Down", selected: [order[index + 1]])
+    try startClosed()
+    try key(126)
+    note("Up", selected: [order[index - 1]])
+    try startClosed()
+    try key(124)
+    _ = try awaitState("Right did not open Zeta again", timeout: 5) { row("Inner.txt") }
+    note("Right opens Zeta again", selected: [])
+    try clickRow("Inner.txt")
+    try clickRow("Guide.txt", .maskCommand)
+    note("selecting Inner.txt and Guide.txt", selected: ["Inner.txt", "Guide.txt"])
+    try disclose(false)
+    note("closing Zeta over a multiple selection", selected: ["Guide.txt"])
+    try require(problems.isEmpty, "Closing a folder over its selection (#701): \(problems.joined(separator: "; "))")
+    return ["steps": steps]
 }
 
 func command(_ path: String, _ arguments: [String]) -> (Int32, String) {
@@ -924,7 +1025,7 @@ do {
     try python("""
     import sys, zipfile
     with zipfile.ZipFile(sys.argv[1], "w") as archive:
-        for name in ("Guide.txt", "Notes.txt", "Plan.txt", "Docs/Readme.txt"):
+        for name in ("Guide.txt", "Notes.txt", "Plan.txt", "Docs/Readme.txt", "Zeta/Inner.txt"):
             archive.writestr(zipfile.ZipInfo(name, (2026, 1, 15, 10, 30, 0)), f"{name} for the placement check.\\n")
     """, [fixture.path])
     // An archive in Downloads gives the Files tree a row of level 1.
@@ -1035,9 +1136,9 @@ for (mode, value) in [("Full Keyboard Access off", "0"), ("Full Keyboard Access 
     let effective = command(CommandLine.arguments[0], ["--keyboard-access"]).1
     do {
         application = try launch()
-        var entry = try leaveControls(mode)
+        var entry = try tabCycle(mode, all: value == "2")
         entry["effective"] = effective
-        report["leave controls: \(mode)"] = entry
+        report["tab_cycle: \(mode)"] = entry
     } catch { failures.append("\(mode): \(error)") }
     if application.isRunning {
         application.terminate()
@@ -1047,6 +1148,14 @@ for (mode, value) in [("Full Keyboard Access off", "0"), ("Full Keyboard Access 
 _ = accessBefore.0 == 0
     ? command("/usr/bin/defaults", ["write", "-g", "AppleKeyboardUIMode", "-int", accessBefore.1])
     : command("/usr/bin/defaults", ["delete", "-g", "AppleKeyboardUIMode"])
+do {
+    application = try launch()
+    report["collapse_over_selection"] = try collapseOverSelection()
+} catch { failures.append(String(describing: error)) }
+if application.isRunning {
+    application.terminate()
+    application.waitUntilExit()
+}
 do { report["finder_collapse"] = try finderCollapse() } catch { report["finder_collapse"] = "not measured: \(error)" }
 do { report["shortcuts: TextEdit"] = try textEditCheck() } catch { report["shortcuts: TextEdit"] = String(describing: error) }
 report["states"] = states
