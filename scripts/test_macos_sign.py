@@ -102,6 +102,7 @@ class SigningTests(unittest.TestCase):
             if path.name == Path(macos_sign.APPEX).name:
                 self.assertEqual(args[args.index("--entitlements") + 1], str(macos_sign.APPEX_ENTITLEMENTS))
                 (path / "Contents/MacOS/arcforge-quicklook").write_bytes(b"signed extension")
+                (path / "Contents/_CodeSignature").mkdir(exist_ok=True)
                 (path / "Contents/_CodeSignature/CodeResources").write_bytes(b"extension seal")
             elif path.name == macos_sign.APP:
                 (path / "Contents/MacOS/arcforge").write_bytes(b"signed main")
@@ -110,6 +111,8 @@ class SigningTests(unittest.TestCase):
                 resources.write_bytes(b"resource seal")
             else:
                 path.write_bytes(b"signed helper")
+        elif args[:2] == ["xcrun", "clang"]:
+            Path(args[args.index("-o") + 1]).write_bytes(b"probe")
         elif args[:2] == ["lipo", "-archs"]:
             output = "arm64\n"
         elif args[:2] == ["codesign", "--display"] and "--entitlements" in args:
@@ -161,6 +164,19 @@ class SigningTests(unittest.TestCase):
                 self.assertNotIn(self.values["APPLE_CERTIFICATE_PASSWORD"], str(caught.exception))
                 self.assertFalse((self.staging / macos_sign.REPORT).exists())
                 self.assert_credentials_removed()
+
+    def test_the_credential_smoke_signs_and_verifies_everything_a_package_has(self):
+        directory = self.root / "smoke"
+        directory.mkdir()
+        self.staging = directory / "arcforge-signing-smoke"
+        with patch.object(subprocess, "run", side_effect=self.run_apple_tool):
+            macos_sign.smoke(directory, self.diagnostics)
+        self.assertEqual(self.notary_operations, ["store-credentials", "submit", "wait", "log"])
+        self.assertEqual(macos_sign.validate_report(self.staging)["submission_id"], SUBMISSION_ID)
+        restored = directory / "restored"
+        self.assertEqual(macos_sign.validate_report(restored)["submission_id"], SUBMISSION_ID)
+        self.assertIn(["codesign", "--verify", "--strict", "--verbose=2", str(restored / macos_sign.APPEX)], self.commands)
+        self.assert_credentials_removed()
 
     def test_missing_secret_fails_before_any_apple_command(self):
         os.environ.pop("APPLE_CERTIFICATE_BASE64")

@@ -21,6 +21,7 @@ import signal
 import subprocess
 import tempfile
 import uuid
+import zipfile
 
 
 TEAM_ID = "G663WAP3L2"
@@ -310,28 +311,43 @@ def sign(staging, diagnostics):
                 shutil.rmtree(work)
 
 
-def smoke(directory, diagnostics):
+def probe_bundle(directory):
+    """A small bundle with every code file that `sign` requires: the app, both
+    CLIs and the Quick Look extension."""
     staging = directory / "arcforge-signing-smoke"
     app = staging / APP / "Contents"
-    (app / "MacOS").mkdir(parents=True)
-    (app / "Resources").mkdir()
+    (app / "Resources").mkdir(parents=True)
     source = directory / "probe.c"
     source.write_text('#include <stdio.h>\nint main(void) { puts("ArcForge signing probe"); return 0; }\n')
-    command("xcrun", "clang", source, "-o", app / "MacOS/arcforge")
-    shutil.copy2(app / "MacOS/arcforge", app / "MacOS/arcforge-cli")
-    shutil.copy2(app / "MacOS/arcforge", staging / "arcforge-cli")
+    program = directory / "probe"
+    command("xcrun", "clang", source, "-o", program)
+    for relative in (*PAYLOADS, EXTENSION[0]):
+        (staging / relative).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(program, staging / relative)
+    identifier = "com.stokaro.arcforge.signing-probe"
+    versions = {"CFBundleVersion": "1", "CFBundleShortVersionString": "1.0"}
     (app / "Info.plist").write_bytes(plistlib.dumps({
-        "CFBundleIdentifier": "com.stokaro.arcforge.signing-probe",
+        "CFBundleIdentifier": identifier,
         "CFBundleName": "ArcForge Signing Probe",
-        "CFBundleExecutable": "arcforge",
+        "CFBundleExecutable": Path(PAYLOADS[0]).name,
         "CFBundlePackageType": "APPL",
-        "CFBundleVersion": "1",
-        "CFBundleShortVersionString": "1.0",
+        **versions,
+    }))
+    # No NSExtension entry: the probe is signed, never loaded by Quick Look.
+    (staging / APPEX / "Contents/Info.plist").write_bytes(plistlib.dumps({
+        "CFBundleIdentifier": f"{identifier}.quicklook",
+        "CFBundleName": "ArcForge Signing Probe Extension",
+        "CFBundleExecutable": Path(EXTENSION[0]).name,
+        "CFBundlePackageType": "XPC!",
+        **versions,
     }))
     build = {"target": "aarch64-apple-darwin", "source_commit": os.environ.get("GITHUB_SHA"), "source_dirty": False, "signing_probe": True}
     (staging / "BUILD-INFO.json").write_text(json.dumps(build))
-    sign(staging, diagnostics)
-    import zipfile
+    return staging
+
+
+def zip_round_trip(staging, directory):
+    """The bundle as a user unpacks it from a stored ZIP."""
     archive_path = directory / "signed-probe.zip"
     with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_STORED) as archive:
         for path in sorted(staging.rglob("*")):
@@ -340,8 +356,15 @@ def smoke(directory, diagnostics):
     restored = directory / "restored"
     with zipfile.ZipFile(archive_path) as archive:
         archive.extractall(restored)
-    for relative in PAYLOADS:
+    for relative in (*PAYLOADS, EXTENSION[0]):
         (restored / relative).chmod(0o755)
+    return restored
+
+
+def smoke(directory, diagnostics):
+    staging = probe_bundle(directory)
+    sign(staging, diagnostics)
+    restored = zip_round_trip(staging, directory)
     verify(restored)
     for relative in PAYLOADS:
         command(restored / relative, "--version")
