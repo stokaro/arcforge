@@ -831,18 +831,17 @@ two archives. A per-architecture bundle that is packaged again makes the
 universal one stale, and the release gate refuses it.
 
 `verify-package` and `verify-release` need the two per-architecture ZIPs
-beside the universal one and compare them. Every Mach-O file must hold
-exactly one x86_64 and one arm64 slice; a missing slice, a third one,
-arm64e, overlapping slices or data after the last one fails. Each slice
-must be the file it was merged from. Signing again replaces the code
-signature, which ends the slice, and with it three numbers: the
-signature's size in `LC_CODE_SIGNATURE` and the file and memory size of the
-`__LINKEDIT` segment. The comparison leaves out the signature and these numbers, and
-every other byte must be equal. The comparison reads the files itself, so
-the gate runs on any host. The minimum macOS and the system libraries are
-checked for each slice, and the signed entitlements of the extension too:
-`codesign --verify` covers all slices, but `codesign --display` shows one
-unless it is told which.
+beside the universal one and compare them. Every Mach-O file must hold exactly
+one x86_64 and one arm64 slice; a missing slice, a third one, arm64e,
+overlapping slices or data after the last one fails. Each slice must be the
+file it was merged from. Signing again replaces the code signature, which ends
+the slice, and with it three numbers: the signature's size in
+`LC_CODE_SIGNATURE` and the file and memory size of the `__LINKEDIT` segment.
+The comparison leaves out the signature and these numbers, and every other
+byte must be equal. The comparison reads the files itself, so the gate runs on
+any host. The minimum macOS and the system libraries are checked for each
+slice, and the signed entitlements of the extension too: `codesign --verify`
+covers all slices, but `codesign --display` shows one unless it is told which.
 
 Both architectures have the minimum 11.0, so `LSMinimumSystemVersion`
 states it for the whole bundle. The manifest is refused if the two rows
@@ -935,33 +934,36 @@ It also runs the existing twenty-four command checks from the extracted bundle.
 This verifies the actual shipped ZIP, including preservation of its ticket.
 
 `verify-release --sign-macos` requires this signed evidence for both macOS
-targets and for the universal bundle. Its portable metadata checks bind the report to the delivered bytes
-and source revision; Apple's cryptographic validation runs on the native Mac
-before the evidence is uploaded. The report is trusted CI evidence, not an
-independent signature. Signing adds no asset, because the signing report is
-inside each macOS ZIP. Apple submission responses and logs are
-separate workflow artifacts named `notarization-{target}`.
+targets and for the universal bundle. Its portable metadata checks bind the
+report to the delivered bytes and source revision; Apple's cryptographic
+validation runs on the native Mac before the evidence is uploaded. The report
+is trusted CI evidence, not an independent signature. Signing adds no asset,
+because the signing report is inside each macOS ZIP. Apple submission
+responses and logs are separate workflow artifacts named
+`notarization-{target}`.
 
 ### Test without creating a release
 
 Run the existing **CI** workflow manually on the intended branch:
 
-- `macos_signing_smoke: true` runs only a small native probe application and CLI
-  through the production signing helper, Apple's service, stapling and a ZIP
-  extraction/verification round trip. It verifies credentials and packaging
-  mechanics; it does not build or prove ArcForge's application behavior.
+- `macos_signing_smoke: true` runs only a small native probe application, with a
+  CLI and an extension like ArcForge's, through the production signing helper,
+  Apple's service, stapling and a ZIP extraction/verification round trip. It
+  verifies credentials and packaging mechanics; it does not build or prove
+  ArcForge's application behavior.
 - `sign_macos: true`, leaving `macos_signing_smoke: false`, runs the complete
   six-target product build and verification with signed macOS bundles, the
-  universal one included. It uploads normal workflow artifacts and does not create a GitHub release.
+  universal one included. It uploads normal workflow artifacts and does not
+  create a GitHub release.
 
 Only trusted same-repository manual runs and the version-tag caller use these
 secrets. Ordinary PR builds keep `sign_macos: false` and require no Apple
 credentials. The smoke job allows 75 minutes; signed macOS native jobs allow
-135 minutes for the build, Apple wait and final verification, and the
-signed merge 90. An unfinished
-Apple submission remains a failed run: its ID and status are retained for
-diagnosis, and no success is claimed for `In Progress`. A wait timeout can leave
-Apple still processing the submission; it does not establish a rejection.
+135 minutes for the build, Apple wait and final verification, and the signed
+merge 90. An unfinished Apple submission remains a failed run: its ID and status
+are retained for diagnosis, and no success is claimed for `In Progress`. A wait
+timeout can leave Apple still processing the submission; it does not establish a
+rejection.
 
 References: [Apple distribution signing](https://developer.apple.com/documentation/xcode/creating-distribution-signed-code-for-the-mac/),
 [custom notarization workflows and stapling limitations](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow/),
@@ -1020,13 +1022,14 @@ complete-set validation (including signed and notarized macOS bundles), download
 the artifacts, and verifies all 28 against the checked-out tag commit again with
 `verify-release --sign-macos`.
 
-Only after that gate, [release_assets.py](../scripts/release_assets.py) partitions
-the exact manifest inventory into 18 Windows/Linux files for GitHub and ten
-macOS files for the direct channel, four of them for the universal bundle. It rejects missing, additional or symlinked
-assets and requires fresh output directories. GitHub release creation receives
-an explicit NUL-delimited public file list rather than the complete `dist/*`.
-The macOS handoff is an Actions artifact named
-`macos-direct-delivery-{tag}`, retained for 14 days; it is not a website upload.
+Only after that gate, [release_assets.py](../scripts/release_assets.py)
+partitions the exact manifest inventory into 18 Windows/Linux files for GitHub
+and ten macOS files for the direct channel, four of them for the universal
+bundle. It rejects missing, additional or symlinked assets and requires fresh
+output directories. GitHub release creation receives an explicit NUL-delimited
+public file list rather than the complete `dist/*`. The macOS handoff is an
+Actions artifact named `macos-direct-delivery-{tag}`, retained for 14 days; it
+is not a website upload.
 
 The workflow creates a **draft** GitHub release containing only the public
 subset. It downloads those files into a fresh directory, requires exactly that
