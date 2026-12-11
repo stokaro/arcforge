@@ -259,6 +259,7 @@ fn pending_disk_files_hide_packed_totals_until_saved() {
             folder: Some(folder),
             depth: 0,
             column: None,
+            enclosed: 0,
         };
         assert_eq!(
             totals.known_size(),

@@ -249,9 +249,10 @@ combo box had no name (#676).
 | Run | [48695649146](https://github.com/stokaro/arcforge/actions/runs/48695649146), jobs `x11-keyboard`, `gnome-keyboard` and `plasma-keyboard` |
 
 Run [48694022250](https://github.com/stokaro/arcforge/actions/runs/48694022250)
-on the same product passed on X11 and GNOME and stopped on Plasma: the script
-looked for a row once, while the Files pane was sliding open. It now waits for
-the row.
+on the same product passed on X11 and GNOME and stopped on Plasma, because the
+script did not find the row `Guide.txt`. The frame shows the row drawn and
+selected. The script had looked once, right after the Files pane opened, and now
+waits for the row; the cause was not examined further.
 
 On `2d9f65c1` (run
 [48685605252](https://github.com/stokaro/arcforge/actions/runs/48685605252))
