@@ -287,13 +287,6 @@ try {
         Close-Menus
         Wait-Workspace "Escape in the $name menu"
     }
-    Open-MoveMenu
-    $items = @([ArcForgeDesktop]::PopupLabels($app.Id))
-    Add-Step 'open File > Move archive to' @('Alt+F', 'Down until Move archive to', 'Right') $null @([ArcForgeDesktop]::Popups($app.Id))
-    Save-Frame $workspace '02-menu-file-move-archive-to'
-    if ('R&D archives' -notin $items) { throw "The Move menu has no item R&D archives: $($items -join ', ')" }
-    Close-Menus
-    Wait-Workspace 'Escape in the Move menu'
 
     $report.stage = 'Settings'
     Press 'Ctrl+Comma'
@@ -388,6 +381,10 @@ try {
 
     Open-MoveMenu
     Move-MenuTo $app.Id 'R&D archives'
+    Start-Sleep -Milliseconds 300
+    Add-Step 'go to R&D archives in File > Move archive to' @('Alt+F', 'Down until Move archive to', 'Right', 'Down until R&D archives') `
+        $null @([ArcForgeDesktop]::Popups($app.Id))
+    Save-Frame $workspace '09-move-archive-to'
     Press 'Enter'
     $moved = Join-Path $shelf 'Field report.zip'
     $null = Wait-For 'the archive in R&D archives' { (Test-Path -LiteralPath $moved) -and -not (Test-Path -LiteralPath $good) }
@@ -396,8 +393,8 @@ try {
     $null = Wait-For 'the moved archive in its window' { Find-Row $workspace 'Notes.txt' }
     Start-Sleep -Milliseconds 800
     Wait-Workspace 'the move'
-    Add-Step 'move the archive to R&D archives' @('Alt+F', 'Move archive to', 'R&D archives', 'Enter') (Get-WorkspaceFocus) `
-        @('the file is in the folder with the same bytes')
+    Add-Step 'move the archive to R&D archives' @('Enter') (Get-WorkspaceFocus) @('the file is in the folder with the same bytes')
+    Save-Frame $workspace '10-archive-moved'
 
     Open-MoveMenu
     Move-MenuTo $app.Id 'Move to Recycle Bin'
