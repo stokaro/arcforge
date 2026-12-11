@@ -113,7 +113,11 @@ impl<T: SavedValue> SavedList<T> {
     fn read(list: &[Value]) -> Self {
         let mut items: Vec<Saved<T>> = Vec::new();
         for (position, item) in list.iter().enumerate() {
-            let raw = item.as_object().cloned().unwrap_or_default();
+            // Something that is no item keeps its content as the value.
+            let raw = item
+                .as_object()
+                .cloned()
+                .unwrap_or_else(|| Map::from_iter([(VALUE.to_owned(), item.clone())]));
             let text = |key: &str| raw.get(key).and_then(Value::as_str);
             let id = text(ID)
                 .filter(|id| !items.iter().any(|item| item.id == *id))

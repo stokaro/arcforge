@@ -172,6 +172,7 @@ mod tests {
         );
         assert_eq!(item["color"], 3, "what this version does not know");
         assert_eq!(item["name"], "Newer");
+        assert_eq!(settings.values["filters"][1]["value"], 7, "kept too");
         assert_eq!(CURRENT_SETTINGS_VERSION, 1);
     }
 
