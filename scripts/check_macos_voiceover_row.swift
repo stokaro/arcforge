@@ -739,9 +739,12 @@ main: do {
         }
         let previews = (entering + moved + arrow + rest).flatMap { $0["heard"] as? [String] ?? [] }.filter { $0.hasPrefix("Previewed ") }
         if !previews.isEmpty { problems.append("\(phase): VoiceOver says \(previews) for a preview that nobody asked for") }
-        // The keyboard was in Search Files, and goes with the cursor.
+        // The keyboard was in an AppKit control, and goes with the cursor.
+        // With a file selected, Open Preview Window takes it after Search Files.
         let keyboardBefore = entry["keyboard_before_the_list"] as? [String: String] ?? [:]
-        if keyboardBefore["AXDescription"] != searchFiles { problems.append("\(phase): the keyboard was not in Search Files before the list: \(keyboardBefore)") }
+        if ![searchFiles, "Open Preview Window"].contains(keyboardBefore["AXDescription"] ?? "") {
+            problems.append("\(phase): the keyboard was not in an AppKit control before the list: \(keyboardBefore)")
+        }
         for step in moved where step["keyboard_on_the_item"] as? Bool != true {
             problems.append("\(phase): after \(step["key"] ?? "") to \(step["item"] ?? "") the keyboard is on \(step["focus"] ?? "")")
         }
@@ -1216,10 +1219,9 @@ main: do {
     // A folder of 200 files, of which the list has only the visible rows:
     // how many does VoiceOver count (#739)?
     toArchiveList("long folder")
-    // Home selects nothing while no row is selected; Down selects the first.
-    for (code, key) in [(115, "Home"), (125, "Down"), (115, "Home")] as [(CGKeyCode, String)] where selection(target) != ["Big"] {
-        press(code, [], "\(key) (to Big)", phase: "long folder", listening: 1.6)
-    }
+    // Big is the first row. Home only scrolls, as in a native list.
+    if selection(target).isEmpty { press(125, [], "Down (to Big)", phase: "long folder", listening: 1.6) }
+    for _ in 0..<4 where selection(target) != ["Big"] { press(126, [], "Up (to Big)", phase: "long folder", listening: 1.6) }
     if selection(target) != ["Big"] { problems.append("The check did not select Big: \(selection(target))") }
     _ = cursorToFocus("long folder")
     press(124, [], "Right (opens Big)", phase: "long folder", listening: 2)
