@@ -172,10 +172,10 @@ pub(crate) fn associations_source(associations: &[Association]) -> String {
             let user = format!("ARCFORGE_DEFAULT_USER_{upper}");
             let machine = format!("ARCFORGE_DEFAULT_MACHINE_{upper}");
             searches.push_str(&format!(
-                r#"    <Property Id="{user}">
+                r#"    <Property Id="{user}" Secure="yes">
       <RegistrySearch Id="DefaultUser_{id}" Root="HKCU" Key="Software\Classes\.{extension}" Type="raw" />
     </Property>
-    <Property Id="{machine}">
+    <Property Id="{machine}" Secure="yes">
       <RegistrySearch Id="DefaultMachine_{id}" Root="HKLM" Key="Software\Classes\.{extension}" Type="raw" Bitness="always64" />
     </Property>
 "#
@@ -719,6 +719,9 @@ mod tests {
         }]);
         for (extension, id, upper) in [("Z", "z", "Z"), ("taz", "taz", "TAZ")] {
             for expected in [
+                // See `only_the_found_handlers_are_secure`.
+                format!(r#"<Property Id="ARCFORGE_DEFAULT_USER_{upper}" Secure="yes">"#),
+                format!(r#"<Property Id="ARCFORGE_DEFAULT_MACHINE_{upper}" Secure="yes">"#),
                 format!(
                     r#"<RegistrySearch Id="DefaultUser_{id}" Root="HKCU" Key="Software\Classes\.{extension}" Type="raw" />"#
                 ),
