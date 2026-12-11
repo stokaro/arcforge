@@ -103,7 +103,7 @@ impl Drawn {
 fn the_arrow_keys_change_the_page_of_settings() {
     // AppKit has its own sheet for the toolbar.
     let second = if cfg!(target_os = "macos") {
-        "Extracting"
+        "Columns"
     } else {
         "Toolbar"
     };
