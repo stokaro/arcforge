@@ -5,26 +5,25 @@ use std::cell::{Cell, RefCell};
 
 use arcforge_form::{Table, TableRow};
 use windows_sys::Win32::Foundation::{LPARAM, RECT};
-use windows_sys::Win32::Graphics::Gdi::{COLOR_GRAYTEXT, GetSysColor};
 use windows_sys::Win32::UI::Controls::{
     CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDRF_DODEFAULT, CDRF_NOTIFYITEMDRAW, EM_GETFIRSTVISIBLELINE,
-    EM_LINESCROLL, LVCF_FMT, LVCF_TEXT, LVCFMT_LEFT, LVCOLUMNW, LVHITTESTINFO,
-    LVHT_ONITEMSTATEICON, LVIF_TEXT, LVIR_BOUNDS, LVIS_FOCUSED, LVIS_SELECTED, LVIS_STATEIMAGEMASK,
-    LVITEMW, LVM_DELETEALLITEMS, LVM_DELETEITEM, LVM_ENSUREVISIBLE, LVM_GETCOUNTPERPAGE,
-    LVM_GETHEADER, LVM_GETITEMRECT, LVM_GETNEXTITEM, LVM_GETTOPINDEX, LVM_INSERTCOLUMNW,
-    LVM_INSERTITEMW, LVM_SCROLL, LVM_SETCOLUMNWIDTH, LVM_SETEXTENDEDLISTVIEWSTYLE,
-    LVM_SETITEMSTATE, LVM_SETITEMTEXTW, LVM_SUBITEMHITTEST, LVN_ITEMCHANGED, LVN_ITEMCHANGING,
-    LVNI_FOCUSED, LVNI_SELECTED, LVS_EX_CHECKBOXES, LVS_EX_DOUBLEBUFFER, LVS_EX_FULLROWSELECT,
-    LVS_EX_LABELTIP, LVS_NOCOLUMNHEADER, LVS_NOSORTHEADER, LVS_REPORT, LVS_SHOWSELALWAYS,
-    LVS_SINGLESEL, NM_CUSTOMDRAW, NM_DBLCLK, NMHDR, NMITEMACTIVATE, NMLISTVIEW, NMLVCUSTOMDRAW,
-    SetWindowTheme,
+    EM_GETLINECOUNT, EM_GETRECT, EM_LINESCROLL, LVCF_FMT, LVCF_TEXT, LVCFMT_LEFT, LVCOLUMNW,
+    LVHITTESTINFO, LVHT_ONITEMSTATEICON, LVIR_BOUNDS, LVIS_FOCUSED, LVIS_SELECTED,
+    LVIS_STATEIMAGEMASK, LVITEMW, LVM_DELETEALLITEMS, LVM_DELETEITEM, LVM_ENSUREVISIBLE,
+    LVM_GETCOUNTPERPAGE, LVM_GETHEADER, LVM_GETITEMRECT, LVM_GETTOPINDEX, LVM_INSERTCOLUMNW,
+    LVM_SCROLL, LVM_SETCOLUMNWIDTH, LVM_SETITEMTEXTW, LVM_SUBITEMHITTEST, LVN_ITEMCHANGED,
+    LVN_ITEMCHANGING, LVNI_FOCUSED, LVNI_SELECTED, LVS_EX_CHECKBOXES, LVS_NOCOLUMNHEADER,
+    LVS_NOSORTHEADER, NM_CUSTOMDRAW, NM_DBLCLK, NMHDR, NMITEMACTIVATE, NMLISTVIEW, NMLVCUSTOMDRAW,
+    ShowScrollBar,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BS_MULTILINE, CBS_DROPDOWNLIST, ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, GetClientRect,
+    BS_MULTILINE, CBS_DROPDOWNLIST, ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, SB_VERT,
     WS_CLIPSIBLINGS, WS_EX_CLIENTEDGE, WS_GROUP, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
 
-use super::controls::{BUTTON, Builder, COMBO, Control, EDIT, LIST_VIEW, Ruler, STATIC, wide};
+use super::controls::{BUTTON, Builder, COMBO, Control, EDIT, Ruler, STATIC, wide};
+use super::dark;
+use super::list::{add_list, index};
 use super::rows::{RowTexts, enable, shown_buttons};
 use super::{SS_CENTER, SS_NOPREFIX};
 use crate::form_sync::{Echo, Step, steps};
@@ -116,31 +115,13 @@ impl TableControls {
         pane.add(STATIC, name, SS_NOPREFIX, 0);
         let untitled = matches!(table.columns.as_slice(), [only] if only.title.is_empty());
         let header = if untitled { LVS_NOCOLUMNHEADER } else { 0 };
-        let list = pane.add(
-            LIST_VIEW,
-            name,
-            WS_VISIBLE
-                | WS_TABSTOP
-                | WS_GROUP
-                | WS_CLIPSIBLINGS
-                | LVS_REPORT
-                | LVS_SINGLESEL
-                | LVS_SHOWSELALWAYS
-                | LVS_NOSORTHEADER
-                | header,
-            WS_EX_CLIENTEDGE,
-        );
-        // SAFETY: Both names are terminated. A contrast theme ignores them.
-        unsafe { SetWindowTheme(list.0, wide("Explorer").as_ptr(), std::ptr::null()) };
-        let mut extended = LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_LABELTIP;
-        if table.checkable {
-            extended |= LVS_EX_CHECKBOXES;
-        }
-        list.send(
-            LVM_SETEXTENDEDLISTVIEWSTYLE,
-            extended as usize,
-            extended as isize,
-        );
+        let style = WS_VISIBLE | WS_CLIPSIBLINGS | LVS_NOSORTHEADER | header;
+        let boxes = if table.checkable {
+            LVS_EX_CHECKBOXES
+        } else {
+            0
+        };
+        let list = add_list(pane, name, style, boxes);
         for (index, column) in table.columns.iter().enumerate() {
             let mut title = wide(&column.title);
             let mut column = LVCOLUMNW {
@@ -222,7 +203,7 @@ impl TableControls {
         }
         enable(self.list, enabled, Control::NONE);
         self.fill(table, query);
-        self.show_detail(table);
+        self.show_detail(table, ruler);
         for (button, (text, (_, control))) in
             shown_buttons(table, accept).zip(texts.buttons.iter().zip(&self.buttons))
         {
@@ -323,14 +304,8 @@ impl TableControls {
     }
 
     fn insert(&self, at: usize, row: &TableRow) -> Item {
-        let mut text = wide(&cell(row.cells.first().map_or("", String::as_str)));
-        let mut item = LVITEMW {
-            mask: LVIF_TEXT,
-            iItem: index(at),
-            pszText: text.as_mut_ptr(),
-            ..LVITEMW::default()
-        };
-        self.list.send_struct(LVM_INSERTITEMW, 0, &mut item);
+        let first = row.cells.first().map_or("", String::as_str);
+        self.list.insert_item(at, &cell(first));
         for (column, text) in row.cells.iter().enumerate().skip(1) {
             if !text.is_empty() {
                 self.set_cell(at, column, text);
@@ -359,35 +334,20 @@ impl TableControls {
 
     fn set_check(&self, at: usize, checked: bool) {
         if self.checkable {
-            self.set_state(at, check_image(checked), LVIS_STATEIMAGEMASK);
+            let image = check_image(checked);
+            self.list.set_item_state(at, image, LVIS_STATEIMAGEMASK);
         }
-    }
-
-    /// `at` may be `usize::MAX`, which names every item.
-    fn set_state(&self, at: usize, state: u32, mask: u32) {
-        let mut item = LVITEMW {
-            state,
-            stateMask: mask,
-            ..LVITEMW::default()
-        };
-        self.list.send_struct(LVM_SETITEMSTATE, at, &mut item);
     }
 
     /// Select the row with `key`, or none when the list does not show it.
     pub(super) fn select(&self, key: Option<u32>, reveal: bool) {
         let at = key.and_then(|key| self.items.borrow().iter().position(|item| item.key == key));
         if self.selected_at() != at {
-            match at {
-                Some(at) => {
-                    let state = LVIS_SELECTED | LVIS_FOCUSED;
-                    self.set_state(at, state, state);
-                }
-                None => self.set_state(usize::MAX, 0, LVIS_SELECTED),
-            }
+            self.list.select_item(at);
         }
         // The arrow keys start at the focused row.
-        if self.next_item(LVNI_FOCUSED).is_none() && !self.items.borrow().is_empty() {
-            self.set_state(0, LVIS_FOCUSED, LVIS_FOCUSED);
+        if self.list.item_with(LVNI_FOCUSED).is_none() && !self.items.borrow().is_empty() {
+            self.list.set_item_state(0, LVIS_FOCUSED, LVIS_FOCUSED);
         }
         if reveal && let Some(at) = at {
             self.list.send(LVM_ENSUREVISIBLE, at, 0);
@@ -411,7 +371,7 @@ impl TableControls {
     }
 
     /// Show the full text of the selected row.
-    pub(super) fn show_detail(&self, table: &Table) {
+    pub(super) fn show_detail(&self, table: &Table, ruler: &Ruler) {
         if !self.detail.exists() {
             return;
         }
@@ -432,19 +392,38 @@ impl TableControls {
         let reads_on = self.detail_of.replace(selected) == selected;
         let line = self.detail.send(EM_GETFIRSTVISIBLELINE, 0, 0);
         let range = self.detail.selection();
-        if self.detail.set_text(&text) && reads_on {
+        if !self.detail.set_text(&text) {
+            return;
+        }
+        self.fit_detail(ruler);
+        if reads_on {
             self.detail.select(range);
             self.detail.send(EM_LINESCROLL, 0, line);
         }
     }
 
+    /// Show the scroll bar of the full text only when there is more of it
+    /// than fits.
+    pub(super) fn fit_detail(&self, ruler: &Ruler) {
+        let mut room = RECT::default();
+        self.detail.send_struct(EM_GETRECT, 0, &mut room);
+        let lines = |shown: i32| {
+            // SAFETY: Changes the scroll bar of this module's control.
+            unsafe { ShowScrollBar(self.detail.0, SB_VERT, shown) };
+            self.detail.send(EM_GETLINECOUNT, 0, 0)
+        };
+        // Painted once, at the end.
+        self.detail.hold(true);
+        if lines(0) > ((room.bottom - room.top) / ruler.line().max(1)) as isize {
+            lines(1);
+        }
+        self.detail.hold(false);
+    }
+
     /// Divide the list's width among its columns. Widths that the user chose
     /// stay until the list gets another width.
     pub(super) fn fit(&self) {
-        let mut client = RECT::default();
-        // SAFETY: Reads the size of the list into `client`.
-        unsafe { GetClientRect(self.list.0, &raw mut client) };
-        let width = client.right;
+        let width = self.list.client_width();
         if width <= 0 || self.fitted.replace(width) == width {
             return;
         }
@@ -512,13 +491,7 @@ impl TableControls {
     }
 
     fn selected_at(&self) -> Option<usize> {
-        self.next_item(LVNI_SELECTED)
-    }
-
-    fn next_item(&self, state: u32) -> Option<usize> {
-        // The search starts before the first item.
-        let found = self.list.send(LVM_GETNEXTITEM, usize::MAX, state as isize);
-        usize::try_from(found).ok()
+        self.list.item_with(LVNI_SELECTED)
     }
 
     /// Read a message of the list. Those that this program causes, while
@@ -599,8 +572,7 @@ impl TableControls {
                 // color, so the selected row keeps that.
                 let selected = self.selected_at() == Some(at);
                 if off && !(selected && system_contrast_colors().is_some()) {
-                    // SAFETY: Reads a system color.
-                    draw.clrText = unsafe { GetSysColor(COLOR_GRAYTEXT) };
+                    draw.clrText = dark::off();
                 }
                 CDRF_DODEFAULT
             }
@@ -624,8 +596,4 @@ fn check_image(checked: bool) -> u32 {
 /// A list has one line per row.
 fn cell(text: &str) -> String {
     text.replace("\r\n", " ").replace(['\r', '\n', '\t'], " ")
-}
-
-fn index(at: usize) -> i32 {
-    i32::try_from(at).unwrap_or(i32::MAX)
 }

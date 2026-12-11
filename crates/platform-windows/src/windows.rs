@@ -399,6 +399,8 @@ pub(super) fn set_menu_appearance(appearance: MenuAppearance) -> bool {
         set_mode(mode);
         flush();
     }
+    // The form windows follow the menus.
+    form::dark::set(appearance == MenuAppearance::Dark);
     true
 }
 

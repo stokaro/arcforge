@@ -15,27 +15,28 @@ use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::MapWindowPoints;
 use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows_sys::Win32::UI::Controls::{
-    BST_CHECKED, LVIF_TEXT, LVIR_BOUNDS, LVIS_STATEIMAGEMASK, LVITEMW, LVM_GETITEMCOUNT,
-    LVM_GETITEMRECT, LVM_GETITEMSTATE, LVM_GETITEMTEXTW, LVM_GETNEXTITEM, LVM_GETTOPINDEX,
-    LVM_SCROLL, LVM_SETITEMTEXTW, LVNI_SELECTED,
+    BST_CHECKED, LVIF_TEXT, LVIR_BOUNDS, LVIS_STATEIMAGEMASK, LVITEMW, LVM_GETBKCOLOR,
+    LVM_GETITEMCOUNT, LVM_GETITEMRECT, LVM_GETITEMSTATE, LVM_GETITEMTEXTW, LVM_GETNEXTITEM,
+    LVM_GETTOPINDEX, LVM_SCROLL, LVM_SETITEMTEXTW, LVNI_SELECTED,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyboardState, IsWindowEnabled, SetKeyboardState, VIRTUAL_KEY, VK_CONTROL, VK_DOWN,
     VK_ESCAPE, VK_F, VK_RETURN, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BM_GETCHECK, CB_GETCURSEL, CB_SHOWDROPDOWN, CreateWindowExW, DestroyWindow, DispatchMessageW,
-    GUITHREADINFO, GW_CHILD, GW_HWNDNEXT, GWL_STYLE, GetClassNameW, GetClientRect, GetDlgItem,
-    GetGUIThreadInfo, GetMessageW, GetParent, GetWindow, GetWindowLongPtrW, GetWindowRect,
-    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsWindow, LB_GETCURSEL,
-    MINMAXINFO, MSG, PostMessageW, PostThreadMessageW, SW_SHOW, SWP_NOMOVE, SWP_NOZORDER,
-    SendMessageW, SetWindowPos, ShowWindow, WM_APP, WM_CHAR, WM_CLOSE, WM_GETMINMAXINFO,
-    WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_NEXTDLGCTL, WM_NULL, WM_QUIT,
-    WM_SETTEXT, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+    BM_GETCHECK, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, BS_TYPEMASK, CB_GETCURSEL, CB_SHOWDROPDOWN,
+    CreateWindowExW, DestroyWindow, DispatchMessageW, GUITHREADINFO, GW_CHILD, GW_HWNDNEXT,
+    GWL_STYLE, GetClassNameW, GetClientRect, GetDlgItem, GetGUIThreadInfo, GetMessageW, GetParent,
+    GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
+    GetWindowThreadProcessId, IsWindow, MINMAXINFO, MSG, PostMessageW, PostThreadMessageW, SW_SHOW,
+    SWP_NOMOVE, SWP_NOZORDER, SendMessageW, SetWindowPos, ShowWindow, WM_APP, WM_CHAR, WM_CLOSE,
+    WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_NEXTDLGCTL,
+    WM_NULL, WM_QUIT, WM_SETTEXT, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
 };
 
 use super::FormWindow;
 use super::controls::wide;
+use super::dark;
 use super::session::{ACCEPT, CLOSE, PAGES, SEARCH};
 use crate::OwnerWindow;
 use crate::windows::dialog_tests::DESKTOP;
@@ -276,7 +277,9 @@ impl Shown {
     }
 
     fn list(&self) -> OwnerWindow {
-        self.of_class("SysListView32")[0]
+        let mut controls = children(self.pane()).into_iter();
+        let list = controls.find(|&child| class(child) == "SysListView32");
+        list.expect("a table")
     }
 
     fn focused(&self) -> OwnerWindow {
@@ -316,13 +319,12 @@ impl Shown {
     }
 
     fn selected(&self) -> Option<usize> {
-        let found = send(
-            self.list(),
-            LVM_GETNEXTITEM,
-            usize::MAX,
-            LVNI_SELECTED as isize,
-        );
-        usize::try_from(found).ok()
+        selected_in(self.list())
+    }
+
+    /// The page that the list of pages shows as selected.
+    fn page(&self) -> Option<usize> {
+        selected_in(self.item(PAGES))
     }
 
     fn rows(&self) -> usize {
@@ -366,11 +368,14 @@ impl Shown {
 
     /// Click a row of the list, `x` pixels from its start.
     fn click_row(&self, row: usize, x: i32, messages: &[u32]) {
+        self.click_item(self.list(), row, x, messages);
+    }
+
+    fn click_item(&self, list: OwnerWindow, row: usize, x: i32, messages: &[u32]) {
         let mut place = RECT {
             left: LVIR_BOUNDS as i32,
             ..RECT::default()
         };
-        let list = self.list();
         // SAFETY: As for `cell`.
         unsafe {
             SendMessageW(
@@ -390,6 +395,11 @@ impl Drop for Shown {
         // Also after a failed check, so that the owner's thread can end.
         self.window.take();
     }
+}
+
+fn selected_in(list: OwnerWindow) -> Option<usize> {
+    let state = LVNI_SELECTED as isize;
+    usize::try_from(send(list, LVM_GETNEXTITEM, usize::MAX, state)).ok()
 }
 
 const CLICK: &[u32] = &[WM_LBUTTONDOWN, WM_LBUTTONUP];
@@ -428,8 +438,12 @@ fn enabled(window: OwnerWindow) -> bool {
 /// Whether the window itself is shown. `IsWindowVisible` also asks whether
 /// its desktop is, which is not so in a container.
 fn visible(window: OwnerWindow) -> bool {
-    // SAFETY: Reads the style of a window.
-    unsafe { GetWindowLongPtrW(window as HWND, GWL_STYLE) as u32 & WS_VISIBLE != 0 }
+    style(window) & WS_VISIBLE != 0
+}
+
+fn style(window: OwnerWindow) -> u32 {
+    // SAFETY: Reads a window style.
+    unsafe { GetWindowLongPtrW(window as HWND, GWL_STYLE) as u32 }
 }
 
 fn alive(window: OwnerWindow) -> bool {
@@ -758,13 +772,22 @@ fn form_pages_change_at_once_and_follow_the_workspace() {
     shown.named("Destination");
     form.page = 1;
     shown.update(&form);
-    assert_eq!(send(shown.item(PAGES), LB_GETCURSEL, 0, 0), 1);
+    assert_eq!(shown.page(), Some(1));
     assert_eq!(shown.focused(), shown.item(PAGES));
     // The workspace opens another page itself.
     form.page = 0;
     shown.update(&form);
     shown.named("Appearance");
-    assert_eq!(send(shown.item(PAGES), LB_GETCURSEL, 0, 0), 0);
+    assert_eq!(shown.page(), Some(0));
+    shown.nothing();
+    // A click chooses a page, and one under the last page changes nothing.
+    let pages = shown.item(PAGES);
+    shown.click_item(pages, 1, 20, CLICK);
+    assert_eq!(shown.only(), FormEvent::Page(1));
+    click(pages, 20, client(pages).bottom - 10, CLICK);
+    shown.settle();
+    assert_eq!(shown.page(), Some(1));
+    shown.named("Destination");
     shown.nothing();
 }
 
@@ -781,11 +804,7 @@ fn form_search_shows_results_and_returns_to_the_page() {
         .map(plain)
         .collect();
     assert_eq!(headings, ["General", "Lists names that start with a dot."]);
-    assert_eq!(
-        send(shown.item(PAGES), LB_GETCURSEL, 0, 0),
-        -1,
-        "the results belong to no page"
-    );
+    assert_eq!(shown.page(), None, "the results belong to no page");
     shown.nothing();
 
     // An update keeps the search, and a result works like its row.
@@ -819,7 +838,7 @@ fn form_search_shows_results_and_returns_to_the_page() {
     shown.key(VK_ESCAPE);
     assert_eq!(text(search), "");
     shown.named("Appearance");
-    assert_eq!(send(shown.item(PAGES), LB_GETCURSEL, 0, 0), 0);
+    assert_eq!(shown.page(), Some(0));
     shown.nothing();
     shown.type_in(search, "no such thing");
     let message = children(shown.pane())[0];
@@ -1111,6 +1130,9 @@ fn form_that_chooses_a_row_selects_a_match_and_accepts_it() {
     assert_eq!(shown.focused(), search);
     assert!(!enabled(run), "nothing is selected");
     assert_eq!(text(shown.item(CLOSE)), "Cancel");
+    let looks = [run, shown.item(CLOSE)].map(|button| style(button) & BS_TYPEMASK as u32);
+    let [default, plain_look] = [BS_DEFPUSHBUTTON, BS_PUSHBUTTON].map(|look| look as u32);
+    assert_eq!(looks, [default, plain_look], "one button is the default");
     let titles: Vec<String> = shown.of_class("Button").into_iter().map(plain).collect();
     assert!(
         !titles.contains(&"Move up".to_owned()),
@@ -1672,12 +1694,65 @@ fn form_tab_reaches_every_control_and_scrolls_it_into_view() {
         reached.push(focus);
     }
     let names: Vec<String> = reached.iter().map(|&control| class(control)).collect();
-    let mut expected = vec!["ListBox", "ComboBox", "Button", "Button", "Button", "Edit"];
+    let mut expected = vec![
+        "SysListView32",
+        "ComboBox",
+        "Button",
+        "Button",
+        "Button",
+        "Edit",
+    ];
     expected.extend(["Button"; 5]);
     expected.push("Button");
     assert_eq!(names, expected);
     assert_eq!(reached.last(), Some(&shown.item(CLOSE)));
     assert_eq!(reached.first(), Some(&shown.item(PAGES)));
+}
+
+#[test]
+fn form_follows_the_dark_appearance() {
+    let mut form = settings();
+    form.page = 1;
+    let shown = Shown::new(form.clone());
+    let back = |list| send(list, LVM_GETBKCOLOR, 0, 0) as u32;
+    let light = back(shown.list());
+    let field = shown.named("Destination");
+    shown.type_in(field, "D:\\Extr");
+    let checked = |shown: &Shown| {
+        send(
+            shown.list(),
+            LVM_GETITEMSTATE,
+            0,
+            LVIS_STATEIMAGEMASK as isize,
+        )
+    };
+    let before = checked(&shown);
+
+    // Settings itself can ask for the dark appearance, so the window follows
+    // while it is open.
+    struct Light;
+    impl Drop for Light {
+        fn drop(&mut self) {
+            dark::set(false);
+        }
+    }
+    let _light = Light;
+    dark::set(true);
+    until("a dark list", || back(shown.item(PAGES)) == dark::FIELD);
+    shown.settle();
+    assert_eq!(back(shown.list()), dark::FIELD);
+    assert_eq!(checked(&shown), before);
+    let field = shown.named("Destination");
+    assert_eq!((shown.focused(), text(field).as_str()), (field, "D:\\Extr"));
+    shown.nothing();
+    drop(shown);
+
+    let shown = Shown::new(form);
+    assert_eq!(back(shown.list()), dark::FIELD, "a new window");
+    dark::set(false);
+    until("a light list", || back(shown.list()) == light);
+    assert_eq!(back(shown.item(PAGES)), light);
+    shown.nothing();
 }
 
 /// Draw windows into files, to look at them where there is no desktop. The
@@ -1699,7 +1774,8 @@ fn form_pictures() {
     let mut activity = table_window(log(0..40));
     table(&mut activity).selected = Some(2);
     table(&mut activity).rows[2].detail = "Extracted 12 files.\nNothing was skipped.".into();
-    for (points, dpi) in [(9, 96), (18, 192)] {
+    for (points, dpi, dark) in [(9, 96, ""), (18, 192, ""), (9, 96, "-dark")] {
+        dark::set(!dark.is_empty());
         for (name, form) in [
             ("general", settings()),
             ("extracting", second.clone()),
@@ -1712,10 +1788,16 @@ fn form_pictures() {
             if name == "finder" {
                 shown.type_in(shown.item(SEARCH), "archive 1");
             }
-            picture(shown.dialog, &folder.join(format!("{name}-{dpi}.bmp")));
+            picture(
+                shown.dialog,
+                &folder.join(format!("{name}-{dpi}{dark}.bmp")),
+            );
             if name == "general" {
                 shown.type_in(shown.item(SEARCH), "files");
-                picture(shown.dialog, &folder.join(format!("results-{dpi}.bmp")));
+                picture(
+                    shown.dialog,
+                    &folder.join(format!("results-{dpi}{dark}.bmp")),
+                );
             }
         }
     }

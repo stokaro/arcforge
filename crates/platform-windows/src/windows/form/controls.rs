@@ -5,8 +5,8 @@ use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
     DRAW_TEXT_FORMAT, DT_CALCRECT, DT_EDITCONTROL, DT_EXPANDTABS, DT_NOPREFIX, DT_WORDBREAK,
-    DrawTextW, GetDC, HDC, HFONT, HGDIOBJ, InvalidateRect, MapWindowPoints, ReleaseDC,
-    SelectObject,
+    DrawTextW, GetDC, HDC, HFONT, HGDIOBJ, InvalidateRect, MapWindowPoints, RDW_ALLCHILDREN,
+    RDW_ERASE, RDW_FRAME, RDW_INVALIDATE, RedrawWindow, ReleaseDC, SelectObject,
 };
 use windows_sys::Win32::UI::Controls::{EM_GETSEL, EM_SETSEL};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, IsWindowEnabled};
@@ -18,6 +18,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, WM_SETFONT, WM_SETREDRAW,
     WS_CHILD, WS_VISIBLE,
 };
+
+use super::dark::dress;
 
 pub(super) const STATIC: &str = "STATIC";
 pub(super) const EDIT: &str = "EDIT";
@@ -171,6 +173,13 @@ impl Control {
         unsafe { InvalidateRect(self.0, null(), 1) };
     }
 
+    /// Paint the window, its frame and everything in it again.
+    pub(super) fn repaint_all(self) {
+        let all = RDW_ERASE | RDW_FRAME | RDW_INVALIDATE | RDW_ALLCHILDREN;
+        // SAFETY: Marks this thread's window for the next paint.
+        unsafe { RedrawWindow(self.0, null(), null_mut(), all) };
+    }
+
     /// The rectangle in the coordinates of `parent`.
     pub(super) fn rect(self, parent: HWND) -> RECT {
         let mut rect = RECT::default();
@@ -279,6 +288,7 @@ pub(super) struct Builder {
     pub(super) parent: HWND,
     pub(super) font: HFONT,
     pub(super) next_id: usize,
+    pub(super) dark: bool,
     /// Why a control could not be made.
     pub(super) failure: Option<String>,
 }
@@ -311,6 +321,9 @@ impl Builder {
         }
         let control = Control(window);
         control.send(WM_SETFONT, self.font as usize, 0);
+        if self.dark || class == LIST_VIEW {
+            dress(control, self.dark);
+        }
         control
     }
 }

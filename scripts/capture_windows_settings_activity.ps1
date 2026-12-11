@@ -8,6 +8,7 @@ param(
 )
 
 . "$PSScriptRoot/windows_desktop_input.ps1"
+Add-Type -AssemblyName System.Windows.Forms
 if (-not $IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
     -not [Environment]::UserInteractive) {
     throw 'The captures require a disposable interactive GitHub-hosted Windows desktop.'
@@ -82,6 +83,8 @@ function Start-Workspace([string]$Archive) {
         }
     } 30
     [ArcForgeDesktop]::MoveIntoView($workspace)
+    # Away from the windows, where it would highlight a row.
+    [System.Windows.Forms.Cursor]::Position = [System.Drawing.Point]::new(0, 767)
     Start-Sleep -Milliseconds 800
 }
 
@@ -242,31 +245,39 @@ try {
     $cycle = Get-NativeTabCycle $window
     Add-Step 'go once around General' @("Tab, $($cycle.Count) times") (Get-NativeFocus $window) $cycle
 
+    $focus = Open-Page $window 'Toolbar'
+    Add-Step 'open Toolbar' @('Home', 'Down until Toolbar') $focus
+    $focus = Move-NativeFocus $window 'Tab' { param($focus) $focus.class -ceq 'SysListView32' -and $focus.name -cne 'Pages' }
+    Add-Step 'go to the buttons of the toolbar' @('Tab until the list') $focus
+    Save-Frame $window '02-settings-toolbar'
+
     $focus = Open-Page $window 'Formats'
-    Add-Step 'open Formats' @('Home', 'Down until Formats') $focus
-    $null = Move-NativeFocus $window 'Tab' { param($focus) $focus.class -ceq 'SysListView32' }
-    $focus = Move-NativeFocus $window 'Down' { param($focus) Test-Item $focus '^(ZIP|7z)\b' } 12
+    Add-Step 'open Formats' @('Shift+Tab until Pages', 'Home', 'Down until Formats') $focus
+    $null = Move-NativeFocus $window 'Tab' { param($focus) $focus.Contains('name') -and $focus.name -ceq 'Formats' }
+    # The first row has the focus and is not selected yet.
+    Press 'Down'
+    $focus = Move-NativeFocus $window 'Down' { param($focus) Test-Item $focus '^7z\b' } 12
     Start-Sleep -Milliseconds 800
-    Add-Step 'select a format' @('Tab until the list', 'Down') $focus
-    Save-Frame $window '02-settings-formats'
+    Add-Step 'select a format' @('Tab until the list', 'Down until 7z') $focus
+    Save-Frame $window '03-settings-formats'
 
     $focus = Open-Page $window 'Opening files'
     Add-Step 'open Opening files' @('Shift+Tab until Pages', 'Home', 'Down until Opening files') $focus
     $focus = Move-NativeFocus $window 'Tab' { param($focus) $focus.Contains('name') -and $focus.name -ceq 'Not archives' }
     Add-Step 'go to Not archives' @('Tab until Not archives') $focus
     Start-Sleep -Milliseconds 400
-    Save-Frame $window '03-settings-opening-files'
+    Save-Frame $window '04-settings-opening-files'
 
     # The choices about the activity log.
     $focus = Open-Page $window 'Advanced'
     Add-Step 'open Advanced' @('Shift+Tab until Pages', 'Home', 'Down until Advanced') $focus
-    Save-Frame $window '04-settings-advanced'
+    Save-Frame $window '05-settings-advanced'
 
     Press 'Ctrl+F'
     Add-Step 'go to the search field' @('Ctrl+F') (Get-NativeFocus $window)
     [ArcForgeDesktop]::TypeText($app.Id, 'hidden')
     Start-Sleep -Milliseconds 500
-    Save-Frame $window '05-settings-search'
+    Save-Frame $window '06-settings-search'
     Add-Step 'search' @('type hidden') (Get-NativeFocus $window)
     Press 'Enter'
     Start-Sleep -Milliseconds 200
@@ -287,11 +298,11 @@ try {
     Press 'Home'
     Start-Sleep -Milliseconds 800
     Add-Step 'select the extraction' @('Tab until the list', 'Home') (Get-NativeFocus $window)
-    Save-Frame $window '06-activity-extraction'
+    Save-Frame $window '07-activity-extraction'
     Press 'End'
     Start-Sleep -Milliseconds 800
     Add-Step 'select the failed test' @('End') (Get-NativeFocus $window)
-    Save-Frame $window '07-activity-failed-test'
+    Save-Frame $window '08-activity-failed-test'
     $cycle = Get-NativeTabCycle $window
     Add-Step 'go once around Activity' @("Tab, $($cycle.Count) times") (Get-NativeFocus $window) $cycle
     Press 'Escape'
@@ -306,7 +317,7 @@ try {
     Press 'Down'
     Start-Sleep -Milliseconds 600
     Add-Step 'search and move to the second match' @('type archive', 'Down') (Get-NativeFocus $window)
-    Save-Frame $window '08-find-a-command'
+    Save-Frame $window '09-find-a-command'
     Press 'Escape'
     Start-Sleep -Milliseconds 300
     Press 'Escape'
@@ -314,7 +325,7 @@ try {
     Add-Step 'close Find a Command' @('Escape', 'Escape') (Get-WorkspaceFocus)
 
     $report.stage = 'the menus'
-    $number = 9
+    $number = 10
     foreach ($menu in @(@('View', 'V', 'Activity'), @('Go', 'G', 'Back'), @('Edit', 'E', 'Undo'), @('File', 'F', 'Test archive'),
             @('Help', 'H', 'Find a command'))) {
         $name, $letter, $item = $menu

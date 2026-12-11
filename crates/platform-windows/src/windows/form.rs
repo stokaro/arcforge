@@ -9,7 +9,9 @@
 
 mod contents;
 mod controls;
+pub(super) mod dark;
 mod layout;
+mod list;
 mod messages;
 mod rows;
 mod session;

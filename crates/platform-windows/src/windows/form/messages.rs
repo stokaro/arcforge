@@ -9,13 +9,15 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetClientRect, GetWindowLongPtrW, GetWindowRect, IsWindow, MINMAXINFO, PostMessageW,
-    SetWindowLongPtrW, WM_CLOSE, WM_COMMAND, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED,
-    WM_GETMINMAXINFO, WM_INITDIALOG, WM_MOUSEWHEEL, WM_NCDESTROY, WM_NOTIFY, WM_SIZE,
-    WM_SYSCOLORCHANGE, WM_TIMER, WM_VSCROLL,
+    SetWindowLongPtrW, WM_CLOSE, WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLORDLG, WM_CTLCOLOREDIT,
+    WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED, WM_GETMINMAXINFO,
+    WM_INITDIALOG, WM_MOUSEWHEEL, WM_NCDESTROY, WM_NOTIFY, WM_SIZE, WM_SYSCOLORCHANGE, WM_TIMER,
+    WM_VSCROLL,
 };
 
 use super::WM_MAIL;
 use super::controls::Control;
+use super::dark;
 use super::session::{OWNER_TIMER, ROWS, Session, WM_SELECTION};
 use crate::system_contrast_colors;
 
@@ -49,13 +51,28 @@ impl Session<'_> {
         info.ptMinTrackSize.y = ruler.y(height) + window.bottom - window.top - client.bottom;
     }
 
-    /// Color the line of explanation and the text of an empty list. The
-    /// answer is the brush behind them, or zero for the usual colors.
-    fn colors(&self, dc: HDC, control: Control) -> isize {
+    /// Color the line of explanation and the text of an empty list, and
+    /// everything in a dark window. The answer is the brush behind the text,
+    /// or zero for the usual colors.
+    fn colors(&self, message: u32, dc: HDC, control: Control) -> isize {
         let rows = self.rows();
-        let (text, back) = if rows.controls.iter().any(|row| row.detail == control) {
+        let explains = rows.controls.iter().any(|row| row.detail == control);
+        let empty = rows.tables().any(|(_, table)| table.empty == control);
+        if self.dark.get() {
+            let field = empty || matches!(message, WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX);
+            return dark::paint(
+                dc,
+                if explains || empty {
+                    dark::MUTED
+                } else {
+                    dark::TEXT
+                },
+                if field { dark::FIELD } else { dark::BACK },
+            );
+        }
+        let (text, back) = if explains {
             (COLOR_BTNTEXT, COLOR_3DFACE)
-        } else if rows.tables().any(|(_, table)| table.empty == control) {
+        } else if empty {
             (COLOR_WINDOWTEXT, COLOR_WINDOW)
         } else {
             return 0;
@@ -117,10 +134,26 @@ pub(super) unsafe extern "system" fn frame_proc(
             session.command(control, id, code);
         }
         WM_MAIL => session.read_mail(),
-        WM_SELECTION => session.flush_selections(),
-        // SAFETY: Checks a handle.
-        WM_TIMER if wparam == OWNER_TIMER && unsafe { IsWindow(session.owner) } == 0 => {
-            session.close();
+        WM_SELECTION => {
+            session.flush_page();
+            session.flush_selections();
+        }
+        WM_NOTIFY if lparam != 0 => {
+            // SAFETY: `lparam` is that of this WM_NOTIFY.
+            unsafe { session.notice(lparam) };
+            return 0;
+        }
+        WM_TIMER if wparam == OWNER_TIMER => {
+            // SAFETY: Checks a handle.
+            if unsafe { IsWindow(session.owner) } == 0 {
+                session.close();
+            } else {
+                session.follow_appearance();
+            }
+        }
+        WM_CTLCOLORDLG | WM_CTLCOLORSTATIC | WM_CTLCOLORBTN | WM_CTLCOLOREDIT
+        | WM_CTLCOLORLISTBOX => {
+            return session.colors(message, wparam as HDC, Control(lparam as HWND));
         }
         WM_SIZE => session.arrange(),
         WM_GETMINMAXINFO if lparam != 0 => {
@@ -139,10 +172,7 @@ pub(super) unsafe extern "system" fn frame_proc(
             session.arrange();
         }
         WM_SYSCOLORCHANGE => {
-            // Only top-level windows hear of new colors.
-            for (_, table) in session.rows().tables() {
-                table.list.send(WM_SYSCOLORCHANGE, 0, 0);
-            }
+            session.follow_colors();
             return 0;
         }
         WM_CLOSE => session.close(),
@@ -194,7 +224,10 @@ pub(super) unsafe extern "system" fn pane_proc(
             let delta = ((wparam >> 16) & 0xffff) as u16;
             session.scroll_by_wheel(i32::from(delta.cast_signed()));
         }
-        WM_CTLCOLORSTATIC => return session.colors(wparam as HDC, Control(lparam as HWND)),
+        WM_CTLCOLORDLG | WM_CTLCOLORSTATIC | WM_CTLCOLORBTN | WM_CTLCOLOREDIT
+        | WM_CTLCOLORLISTBOX => {
+            return session.colors(message, wparam as HDC, Control(lparam as HWND));
+        }
         // A field with several lines sends this when it gets Escape.
         WM_CLOSE => {}
         _ => return 0,

@@ -12,7 +12,8 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::UI::Controls::{
     BST_CHECKED, ICC_LISTVIEW_CLASSES, ICC_STANDARD_CLASSES, INITCOMMONCONTROLSEX,
-    InitCommonControlsEx, NMHDR,
+    InitCommonControlsEx, LVIS_SELECTED, LVN_ITEMCHANGED, NM_CUSTOMDRAW, NMCUSTOMDRAW, NMHDR,
+    NMLISTVIEW,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     EnableWindow, GetFocus, GetKeyState, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_F, VK_MENU, VK_NEXT,
@@ -22,15 +23,17 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     BM_GETCHECK, BN_CLICKED, BS_DEFPUSHBUTTON, CB_GETCURSEL, CB_GETDROPPEDSTATE, CBN_CLOSEUP,
     CBN_SELCHANGE, CBN_SELENDOK, CreateDialogIndirectParamW, DS_CENTER, DS_CONTROL, DS_MODALFRAME,
     DestroyWindow, EN_CHANGE, EN_KILLFOCUS, ES_AUTOHSCROLL, GetWindowRect, IDCANCEL, IDCLOSE, IDOK,
-    IsIconic, LB_GETCURSEL, LBN_SELCHANGE, LBS_NOINTEGRALHEIGHT, LBS_NOTIFY, MSG, PostMessageW,
-    PostQuitMessage, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow, SetTimer,
-    SetWindowPos, ShowWindow, WM_GETFONT, WM_KEYDOWN, WM_MOUSEWHEEL, WM_NEXTDLGCTL, WM_SETFONT,
-    WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_EX_CLIENTEDGE, WS_GROUP, WS_POPUP, WS_SYSMENU,
-    WS_TABSTOP, WS_THICKFRAME, WS_VISIBLE, WS_VSCROLL,
+    IsIconic, MSG, PostMessageW, PostQuitMessage, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER,
+    SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow, WM_GETFONT, WM_KEYDOWN, WM_MOUSEWHEEL,
+    WM_NEXTDLGCTL, WM_SETFONT, WM_SYSCOLORCHANGE, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN,
+    WS_EX_CLIENTEDGE, WS_GROUP, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_THICKFRAME, WS_VISIBLE,
+    WS_VSCROLL,
 };
 
 use super::contents::{Rows, Shown};
 use super::controls::{BUTTON, Builder, Control, EDIT, Ruler, STATIC};
+use super::dark;
+use super::list::Pages;
 use super::messages::{frame_proc, pane_proc};
 use super::rows::{Kind, Part, RowControls};
 use super::table::Notice;
@@ -57,7 +60,7 @@ const CANCEL: usize = IDCANCEL as usize;
 
 /// Window sizes in dialog units, without the frame.
 const SIZE_PAGES: [u16; 2] = [400, 270];
-const SIZE_TABLE: [u16; 2] = [380, 250];
+const SIZE_TABLE: [u16; 2] = [440, 280];
 const SIZE_PAGE: [u16; 2] = [300, 220];
 
 /// The state of the window. Window messages come back into it at any call
@@ -78,7 +81,7 @@ pub(super) struct Session<'a> {
     /// The scrolling child dialog with the rows.
     pub(super) pane: Cell<HWND>,
     pub(super) search: Cell<Control>,
-    pub(super) pages: Cell<Control>,
+    pub(super) pages: Cell<Pages>,
     pub(super) accept: Cell<Control>,
     pub(super) close: Cell<Control>,
     pub(super) font: Cell<HFONT>,
@@ -97,6 +100,12 @@ pub(super) struct Session<'a> {
     /// say nothing about the user.
     quiet: Cell<u32>,
     closing: Cell<bool>,
+    /// The controls have their dark look.
+    pub(super) dark: Cell<bool>,
+    /// The controls of the page have to be made again.
+    pub(super) stale: Cell<bool>,
+    /// The user moved the selection in the list of pages.
+    page_due: Cell<bool>,
     failure: RefCell<Option<String>>,
 }
 
@@ -129,7 +138,7 @@ impl<'a> Session<'a> {
             dialog: Cell::new(null_mut()),
             pane: Cell::new(null_mut()),
             search: Cell::new(Control::NONE),
-            pages: Cell::new(Control::NONE),
+            pages: Cell::new(Pages::NONE),
             accept: Cell::new(Control::NONE),
             close: Cell::new(Control::NONE),
             font: Cell::new(null_mut()),
@@ -142,6 +151,9 @@ impl<'a> Session<'a> {
             wheel: Cell::new(0),
             quiet: Cell::new(0),
             closing: Cell::new(false),
+            dark: Cell::new(dark::is_on()),
+            stale: Cell::new(false),
+            page_due: Cell::new(false),
             failure: RefCell::default(),
         }
     }
@@ -258,12 +270,14 @@ impl<'a> Session<'a> {
             return Err(std::io::Error::last_os_error().to_string());
         }
         self.dialog.set(dialog);
+        dark::set_caption(dialog, self.dark.get());
         self.set_fonts();
 
         let mut frame = Builder {
             parent: dialog,
             font: self.font.get(),
             next_id: SEARCH - 1,
+            dark: self.dark.get(),
             failure: None,
         };
         // A hidden label before each of the first two controls names it for
@@ -273,9 +287,7 @@ impl<'a> Session<'a> {
         self.search
             .set(frame.add(EDIT, "", field, WS_EX_CLIENTEDGE));
         frame.add(STATIC, "Pages", 0, 0);
-        let list = WS_TABSTOP | WS_GROUP | WS_VSCROLL | (LBS_NOTIFY | LBS_NOINTEGRALHEIGHT) as u32;
-        self.pages
-            .set(frame.add("LISTBOX", "", list, WS_EX_CLIENTEDGE));
+        self.pages.set(Pages::add(&mut frame));
 
         let style = WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_CLIPCHILDREN | DS_CONTROL as u32;
         let pane = Template::with_font("", [1, 1], 0, style, points);
@@ -293,6 +305,7 @@ impl<'a> Session<'a> {
             return Err(std::io::Error::last_os_error().to_string());
         }
         self.pane.set(pane);
+        dark::dress_scroller(pane, self.dark.get());
 
         frame.next_id = ACCEPT;
         self.accept
@@ -399,7 +412,7 @@ impl<'a> Session<'a> {
     /// The control where the user most likely starts.
     pub(super) fn focus_first(&self) {
         let search = self.search.get();
-        let pages = self.pages.get();
+        let pages = self.pages.get().0;
         if search.is_shown() && self.accept_key().is_some() {
             self.focus(search);
         } else if pages.is_shown() {
@@ -552,7 +565,7 @@ impl<'a> Session<'a> {
             let other = list.selection.borrow_mut().send(selected);
             {
                 let _quiet = self.quiet();
-                list.show_detail(table);
+                list.show_detail(table, &self.ruler());
             }
             if other {
                 self.tell(FormEvent::Select {
@@ -589,9 +602,17 @@ impl<'a> Session<'a> {
         self.flush_selections();
     }
 
-    /// The user chose a page in the list of pages.
-    fn go(&self) {
-        let Ok(page) = usize::try_from(self.pages.get().send(LB_GETCURSEL, 0, 0)) else {
+    /// Follow the selection in the list of pages. The list tells about it
+    /// twice, as a table does.
+    pub(super) fn flush_page(&self) {
+        if !self.page_due.replace(false) {
+            return;
+        }
+        let Some(page) = self.pages.get().selected() else {
+            // A click under the last page leaves the list without one.
+            if let Err(reason) = self.refresh() {
+                self.fail(reason);
+            }
             return;
         };
         {
@@ -615,12 +636,6 @@ impl<'a> Session<'a> {
         if control.exists() && control == self.search.get() {
             if code == EN_CHANGE {
                 self.search();
-            }
-            return;
-        }
-        if control.exists() && control == self.pages.get() {
-            if code == LBN_SELCHANGE {
-                self.go();
             }
             return;
         }
@@ -692,8 +707,32 @@ impl<'a> Session<'a> {
     /// `lparam` must be that of a `WM_NOTIFY` message.
     pub(super) unsafe fn notice(&self, lparam: LPARAM) -> Option<isize> {
         // SAFETY: Every such message points to an NMHDR.
-        let from = Control(unsafe { (*(lparam as *const NMHDR)).hwndFrom });
+        let (from, code) = unsafe {
+            let header = &*(lparam as *const NMHDR);
+            (Control(header.hwndFrom), header.code)
+        };
+        if from == self.pages.get().0 {
+            if code == LVN_ITEMCHANGED && self.quiet.get() == 0 {
+                // SAFETY: This code comes with an NMLISTVIEW.
+                let change = unsafe { &*(lparam as *const NMLISTVIEW) };
+                if (change.uOldState ^ change.uNewState) & LVIS_SELECTED != 0
+                    && !self.page_due.replace(true)
+                {
+                    self.post(WM_SELECTION);
+                }
+            }
+            return None;
+        }
         let rows = self.rows();
+        if code == NM_CUSTOMDRAW
+            && self.dark.get()
+            && let Some((row, _)) = rows.find(from)
+            && matches!(row.kind, Kind::Toggle(_))
+        {
+            // SAFETY: This code comes with an NMCUSTOMDRAW.
+            let draw = unsafe { &*(lparam as *const NMCUSTOMDRAW) };
+            return Some(dark::draw_check_box(from, draw) as isize);
+        }
         let (row, table) = rows.tables().find(|(_, table)| table.list == from)?;
         // SAFETY: The message is from this table's list.
         match unsafe { table.notice(lparam, self.quiet.get() > 0) } {
@@ -701,9 +740,7 @@ impl<'a> Session<'a> {
             Notice::Reply(answer) => return Some(answer),
             Notice::Selected => {
                 if !table.selection_due.replace(true) {
-                    // SAFETY: Posts a message without parameters to this
-                    // thread's own window.
-                    unsafe { PostMessageW(self.dialog.get(), WM_SELECTION, 0, 0) };
+                    self.post(WM_SELECTION);
                 }
             }
             Notice::Checked { item, on } => {
@@ -713,6 +750,43 @@ impl<'a> Session<'a> {
             Notice::Opened => self.choose(),
         }
         None
+    }
+
+    fn post(&self, message: u32) {
+        // SAFETY: Posts a message without parameters to this thread's own
+        // window.
+        unsafe { PostMessageW(self.dialog.get(), message, 0, 0) };
+    }
+
+    /// Turn dark or light along with the archive window.
+    pub(super) fn follow_appearance(&self) {
+        let dark = dark::is_on();
+        if self.closing.get() || self.dark.replace(dark) == dark {
+            return;
+        }
+        let dialog = Control(self.dialog.get());
+        dark::set_caption(dialog.0, dark);
+        for control in dialog.children() {
+            dark::dress(control, dark);
+        }
+        dark::dress_scroller(self.pane.get(), dark);
+        // The boxes in a list keep the look that they were made with.
+        self.stale.set(true);
+        if let Err(reason) = self.refresh() {
+            return self.fail(reason);
+        }
+        dialog.repaint_all();
+    }
+
+    /// The system has other colors.
+    pub(super) fn follow_colors(&self) {
+        let rows = self.rows();
+        let tables = rows.tables().map(|(_, table)| table.list);
+        for list in tables.chain([self.pages.get().0]) {
+            dark::dress(list, self.dark.get());
+            // Only top-level windows hear of new colors.
+            list.send(WM_SYSCOLORCHANGE, 0, 0);
+        }
     }
 
     /// Take what the archive window left in the mailbox.
@@ -731,6 +805,7 @@ impl<'a> Session<'a> {
         {
             return self.fail(reason);
         }
+        self.follow_appearance();
         if close {
             self.close();
         } else if activate {
