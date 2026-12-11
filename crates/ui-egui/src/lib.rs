@@ -73,6 +73,7 @@ mod system_open;
 mod tab_strip;
 mod temporary_copies;
 mod testing;
+mod thumbnails;
 pub mod typography;
 pub mod zenity;
 
@@ -773,6 +774,8 @@ pub struct ArchiveWorkspace {
     favorites_content_width: f32,
     favorites_names_only: bool,
     file_icons: Option<file_icons::FileIcons>,
+    /// Started by the first Icons view.
+    thumbnails: Option<thumbnails::Thumbnails>,
     show_sidebar: bool,
     /// Favorites and Inspector visibility as last saved.
     saved_panes: (bool, bool),
@@ -1217,6 +1220,7 @@ impl ArchiveWorkspace {
             favorites_content_width: 0.0,
             favorites_names_only: false,
             file_icons: None,
+            thumbnails: None,
             show_sidebar: true,
             saved_panes: (true, true),
             settings_unreadable: false,
@@ -3126,6 +3130,9 @@ impl ArchiveWorkspace {
         self.poll_open_with(ui.ctx());
         if let Some(icons) = &mut self.file_icons {
             icons.poll(ui.ctx());
+        }
+        if let Some(thumbnails) = &mut self.thumbnails {
+            thumbnails.poll(self.document.as_deref(), ui.ctx());
         }
         self.poll_help();
         self.poll_relocation(ui.ctx());

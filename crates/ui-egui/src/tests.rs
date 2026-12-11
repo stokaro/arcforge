@@ -11044,6 +11044,7 @@ mod system_clipboard;
 mod system_open;
 mod temporary_copies;
 mod testing;
+mod thumbnails;
 mod user_started_work;
 
 /// A parent without native handles, as in a headless test.
