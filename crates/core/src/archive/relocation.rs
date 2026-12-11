@@ -121,21 +121,7 @@ fn copy_then_remove(
             // The source is removed next. A network volume can report a
             // write error only now, and a power loss must not leave neither
             // the archive nor its copy, so the copy is flushed first.
-            match fs::OpenOptions::new().write(true).open(&partial) {
-                Ok(file) => crate::durable::sync_all(&file),
-                // `fs::copy` keeps a read-only mode. A read handle flushes on
-                // Unix; Windows needs write access, so such a copy is not
-                // flushed there, as before.
-                Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
-                    if cfg!(unix) {
-                        fs::File::open(&partial).and_then(|file| crate::durable::sync_all(&file))
-                    } else {
-                        Ok(())
-                    }
-                }
-                Err(error) => Err(error),
-            }
-            .map_err(|error| {
+            sync_copy(&partial).map_err(|error| {
                 io_error(
                     "the copy could not be written to its volume, so the archive was kept",
                     &error,
@@ -182,11 +168,29 @@ fn copy_then_remove(
     })
 }
 
+/// Flush a file that `fs::copy` wrote.
+pub(super) fn sync_copy(path: &Path) -> io::Result<()> {
+    match fs::OpenOptions::new().write(true).open(path) {
+        Ok(file) => crate::durable::sync_all(&file),
+        // `fs::copy` keeps a read-only mode. A read handle flushes on
+        // Unix; Windows needs write access, so such a copy is not
+        // flushed there, as before.
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            if cfg!(unix) {
+                fs::File::open(path).and_then(|file| crate::durable::sync_all(&file))
+            } else {
+                Ok(())
+            }
+        }
+        Err(error) => Err(error),
+    }
+}
+
 /// Flush the folder that holds `path`. A file system that cannot flush a
 /// folder says `EINVAL` or `ENOTSUP`; nothing more can be done there, so
 /// that counts as flushed. Windows has no folder flush through std, and
 /// NTFS journals the rename.
-fn sync_folder(path: &Path) -> std::io::Result<()> {
+pub(super) fn sync_folder(path: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     {
         use rustix::io::Errno;

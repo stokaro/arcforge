@@ -597,6 +597,13 @@ impl ReadSource for JoinedSource {
         self.files.len()
     }
 
+    fn set_files(&self) -> Vec<PathBuf> {
+        self.files
+            .iter()
+            .map(|file| file.path().to_owned())
+            .collect()
+    }
+
     fn joined_modified(&self) -> Option<std::time::SystemTime> {
         self.files
             .iter()

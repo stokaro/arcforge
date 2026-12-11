@@ -11,15 +11,29 @@
 //! kept apart: a failed action never turns a good archive into a failure,
 //! and [`PostActionReport`] never claims more than what happened.
 
+mod archived;
+mod attributes;
+mod context;
 mod describe;
+mod exclusive;
+mod extracted;
+mod files;
 mod host;
 pub(in crate::archive) mod path;
 mod plan;
+mod process_tree;
+mod program;
+mod relocate;
 mod report;
+mod run;
+mod work;
 
 #[cfg(test)]
 mod plan_tests;
+#[cfg(test)]
+mod tests;
 
+pub use archived::{ArchivedInputs, WrittenArchive};
 pub use describe::{PlanLine, PlanSubject, describe_plan};
 pub use host::{HostFeature, Notice, PostActionHost, Trashed};
 pub use plan::{
@@ -31,3 +45,5 @@ pub use report::{
     KeptReason, PostActionReport, ProgramReport, SourceOutcome, SourceReport, StepOutcome,
     StepReport,
 };
+pub use run::{PostActions, PreparedPostActions};
+pub use work::{PostActionProgress, PostActionWork};

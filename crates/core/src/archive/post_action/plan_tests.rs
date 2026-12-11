@@ -277,7 +277,7 @@ fn a_description_names_each_action_in_order() {
 }
 
 #[test]
-fn a_report_offers_only_what_was_not_done() {
+fn a_report_succeeds_only_when_every_action_did() {
     let step = |step, outcome| StepReport {
         step,
         outcome,
@@ -296,7 +296,6 @@ fn a_report_offers_only_what_was_not_done() {
         ],
     };
     assert!(!report.succeeded());
-    assert_eq!(report.retryable(), [PostActionStep::Sources]);
     let json = serde_json::to_value(&report).unwrap();
     assert_eq!(json["steps"][0]["step"], "program");
     assert_eq!(json["steps"][0]["index"], 0);
@@ -304,5 +303,4 @@ fn a_report_offers_only_what_was_not_done() {
     assert_eq!(json["steps"][1]["reason"], "the Trash is full");
     report.steps[1].outcome = StepOutcome::Succeeded;
     assert!(report.succeeded());
-    assert_eq!(report.retryable(), []);
 }

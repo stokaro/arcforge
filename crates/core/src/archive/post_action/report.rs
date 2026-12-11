@@ -149,16 +149,6 @@ impl PostActionReport {
         self.steps.iter().find(|report| report.step == step)
     }
 
-    /// The actions that can be tried again: those that failed, were stopped
-    /// or did not start. An action that succeeded is never repeated.
-    pub fn retryable(&self) -> Vec<PostActionStep> {
-        self.steps
-            .iter()
-            .filter(|step| step.outcome != StepOutcome::Succeeded)
-            .map(|step| step.step)
-            .collect()
-    }
-
     /// Sources that are still where they were, and why.
     pub fn kept_sources(&self) -> impl Iterator<Item = &SourceReport> {
         self.steps

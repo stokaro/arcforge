@@ -1,0 +1,101 @@
+//! Whether an extraction took everything out of its archive, so that the
+//! archive can be moved.
+//!
+//! Every file, folder and link the archive holds is required. The rule does
+//! not depend on why one is missing: a selection, a filter, Skip for a file
+//! that exists, an unsafe link and a failure all keep the archive. Only
+//! folders that a flat extraction or Skip Empty Folders leaves out are not
+//! required, because they hold nothing themselves.
+
+use std::collections::{HashMap, HashSet};
+
+use super::plan::shown;
+use crate::archive::placement::SkipReason;
+use crate::archive::recovery::RECOVERED_FORMAT;
+use crate::archive::source::SourceLocation;
+use crate::archive::{
+    AppleDoubleResult, ArchiveSnapshot, EntryId, ExtractionReport, ExtractionStatus,
+};
+
+/// Why an archive cannot be moved after any extraction, or `None`.
+pub(super) fn never_whole(snapshot: &ArchiveSnapshot) -> Option<String> {
+    if snapshot.is_lent()
+        || snapshot
+            .location
+            .as_ref()
+            .is_some_and(SourceLocation::is_nested)
+    {
+        return Some(
+            "it is inside another archive, and only the file that holds both could be moved".into(),
+        );
+    }
+    if snapshot.capabilities().format.id == RECOVERED_FORMAT {
+        return Some(
+            "its list was recovered by a scan, which cannot show that it is complete".into(),
+        );
+    }
+    let layer = snapshot
+        .location
+        .as_ref()
+        .and_then(|location| location.layers.last());
+    if layer.is_some_and(|layer| layer.interpretation.starts_after_program()) {
+        return Some("its file also holds a program or other data before the archive".into());
+    }
+    snapshot.session.unlisted_part()
+}
+
+/// Fail with the reason unless `report` says that everything `snapshot`
+/// holds was extracted.
+pub(super) fn check_whole(
+    snapshot: &ArchiveSnapshot,
+    report: &ExtractionReport,
+) -> Result<(), String> {
+    if let Some(reason) = never_whole(snapshot) {
+        return Err(reason);
+    }
+    if report.status != ExtractionStatus::Completed
+        || report.error.is_some()
+        || report.incomplete.is_some()
+    {
+        return Err("the extraction did not finish".into());
+    }
+    let done: HashSet<EntryId> = report.completed_entries.iter().copied().collect();
+    let skipped: HashMap<EntryId, SkipReason> = report
+        .skipped
+        .iter()
+        .filter_map(|output| Some((output.entry_id?, output.reason)))
+        .collect();
+    let metadata: HashMap<EntryId, &AppleDoubleResult> = report
+        .apple_double
+        .iter()
+        .map(|outcome| (outcome.entry_id, &outcome.result))
+        .collect();
+    let mut missing = snapshot.entries.iter().filter_map(|entry| {
+        let why = match (skipped.get(&entry.id), metadata.get(&entry.id)) {
+            // A folder without anything of its own.
+            (Some(SkipReason::Layout | SkipReason::MacMetadataFolder), _) if entry.is_directory => {
+                return None;
+            }
+            (Some(_), _) => "was skipped",
+            (None, Some(AppleDoubleResult::Applied { not_applied, .. }))
+                if not_applied.is_empty() =>
+            {
+                return None;
+            }
+            (None, Some(AppleDoubleResult::Applied { .. })) => "was applied only in part",
+            (None, Some(AppleDoubleResult::Skipped { .. })) => "was not applied",
+            (None, Some(AppleDoubleResult::Kept { .. })) => return None,
+            (None, None) if done.contains(&entry.id) => return None,
+            (None, None) => "was not selected",
+        };
+        Some((entry, why))
+    });
+    let Some((first, why)) = missing.next() else {
+        return Ok(());
+    };
+    let name = shown(std::path::Path::new(&first.name.display));
+    Err(match missing.count() {
+        0 => format!("“{name}” {why}"),
+        more => format!("“{name}” {why}, and {more} more items are not extracted"),
+    })
+}

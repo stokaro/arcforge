@@ -456,6 +456,23 @@ impl ArchiveSession for TarSession {
         })
     }
 
+    fn unlisted_part(&self) -> Option<String> {
+        self.damage()
+            .or_else(|| {
+                (self.listing.end == End::Missing)
+                    .then(|| "the archive has no end marker, so its end may be cut off".to_owned())
+            })
+            .or_else(|| {
+                let trailing = self.listing.trailing_data
+                    || self
+                        .outer
+                        .as_ref()
+                        .is_some_and(|outer| outer.trailing.is_some());
+                trailing
+                    .then(|| "the file also holds data that is not part of the archive".to_owned())
+            })
+    }
+
     fn disabled_reason(&self, capability: ArchiveCapability) -> Option<String> {
         matches!(
             capability,

@@ -671,6 +671,11 @@ impl PlannedInput {
         self.staged = None;
     }
 
+    /// The version of the disk item the plan writes, if it writes one.
+    pub(super) fn staged(&self) -> Option<&StagedInput> {
+        self.staged.as_ref()
+    }
+
     pub fn metadata(&self) -> Option<ZipInputMetadata> {
         self.staged.as_ref().map(StagedInput::zip_metadata)
     }
@@ -1077,7 +1082,7 @@ fn top_level_sources(
 
 /// Redundant trailing slashes and dots must not change how the final
 /// component is checked for a link. Keep the parent and leaf as OS paths.
-fn input_source_path(path: &Path) -> PathBuf {
+pub(super) fn input_source_path(path: &Path) -> PathBuf {
     match (path.parent(), path.file_name()) {
         (Some(parent), Some(leaf)) => parent.join(leaf),
         _ => path.to_owned(),

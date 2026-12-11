@@ -1476,6 +1476,14 @@ impl ReadSource for SplitZipSet {
         self.disks.files.len()
     }
 
+    fn set_files(&self) -> Vec<std::path::PathBuf> {
+        self.disks
+            .files
+            .iter()
+            .map(|file| file.path().to_owned())
+            .collect()
+    }
+
     fn in_place_set(&self) -> Option<&InPlaceSet> {
         Some(&self.set)
     }
