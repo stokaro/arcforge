@@ -491,6 +491,8 @@ fn a_filter_value_counts_while_the_field_has_the_keyboard() {
 }
 
 /// The filter window opens as high as its page, which then has no scroll bar.
+/// Only Linux shows the drawn window, so only its fonts count.
+#[cfg(target_os = "linux")]
 #[test]
 fn the_page_of_the_filter_window_does_not_scroll() {
     let fixture = Fixture::new(b"unused.txt");
@@ -521,6 +523,8 @@ fn the_page_of_the_filter_window_does_not_scroll() {
 
 /// With every rule and every note, and for a saved filter before and after a
 /// change, the whole page is in view. No row comes or goes with a letter.
+/// Only Linux shows the drawn window, so only its fonts count.
+#[cfg(target_os = "linux")]
 #[test]
 fn the_page_of_the_filter_window_fits_in_every_state() {
     let fixture = Fixture::new(b"unused.txt");
