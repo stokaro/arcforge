@@ -5,7 +5,8 @@
 mod compression;
 mod extraction;
 mod moving;
-#[cfg(unix)]
+// The sandboxed editions run none.
+#[cfg(all(unix, not(arcforge_variant = "app-store")))]
 mod programs;
 #[cfg(windows)]
 mod programs_windows;

@@ -13,7 +13,7 @@ use std::fs::File;
 use std::io;
 use std::path::Path;
 
-use super::super::{RewriteAttribute, RewriteAttributeAction, RewriteDownloadMark};
+use super::super::{RewriteAttribute, RewriteAttributeAction, RewriteDownloadMark, folder};
 
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 const MAX_REVIEW_ATTRIBUTE_BYTES: usize = 64 * 1024;
@@ -82,13 +82,7 @@ pub(super) fn review_download_mark(
 fn download_mark_present(file: (&File, &Path)) -> Option<bool> {
     #[cfg(target_os = "macos")]
     {
-        match rustix::fs::fgetxattr_query(file.0, QUARANTINE) {
-            Ok(_) => Some(true),
-            Err(error) if error.raw_os_error() == no_attribute() || cannot_store(error) => {
-                Some(false)
-            }
-            Err(_) => None,
-        }
+        read_mark(file.0).ok().map(|mark| mark.is_some())
     }
     #[cfg(windows)]
     {
@@ -233,18 +227,7 @@ impl DownloadMark {
         #[cfg(target_os = "macos")]
         {
             let _ = source_path;
-            match read_attribute(source, QUARANTINE) {
-                Ok(value) => Ok(Some(Self { value })),
-                Err(error)
-                    if error.raw_os_error() == Some(no_attribute())
-                        || error.raw_os_error().is_some_and(|code| {
-                            cannot_store(rustix::io::Errno::from_raw_os_error(code))
-                        }) =>
-                {
-                    Ok(None)
-                }
-                Err(error) => Err(error),
-            }
+            Ok(read_mark(source)?.map(|value| Self { value }))
         }
         #[cfg(windows)]
         {
@@ -389,19 +372,128 @@ impl DownloadMark {
 
     #[cfg(target_os = "macos")]
     fn set_attribute(&self, target: impl rustix::fd::AsFd) -> io::Result<bool> {
-        match rustix::fs::fsetxattr(
-            target,
-            QUARANTINE,
-            &self.value,
-            rustix::fs::XattrFlags::empty(),
-        ) {
-            Ok(()) => Ok(true),
-            Err(error) if cannot_store(error) => Ok(false),
-            Err(error) => Err(io::Error::other(format!(
+        write_mark(target, &self.value).map_err(|error| {
+            io::Error::other(format!(
                 "the download quarantine attribute could not be set: {error}"
-            ))),
+            ))
+        })
+    }
+}
+
+/// The download mark of a staged file, to set again once the file has its
+/// name. When a sandboxed application moves a file out of its container,
+/// macOS takes the attribute off it. In the other variants a file keeps its
+/// mark, and this holds nothing.
+#[derive(Debug, Default)]
+pub(in crate::archive) struct CarriedMark(Option<DownloadMark>);
+
+impl CarriedMark {
+    pub(in crate::archive) fn of(staged: &File) -> io::Result<Self> {
+        if !folder::has_files_only() {
+            return Ok(Self::default());
+        }
+        DownloadMark::read(staged, Path::new("")).map(Self)
+    }
+
+    /// The mark of the file at `path`, opened only where that is needed.
+    pub(in crate::archive) fn at(path: &Path) -> io::Result<Self> {
+        if !folder::has_files_only() {
+            return Ok(Self::default());
+        }
+        Self::of(&File::open(path)?)
+    }
+
+    pub(in crate::archive) fn restore_at(&self, path: &Path) -> io::Result<()> {
+        match &self.0 {
+            Some(_) => self.restore(&File::open(path)?),
+            None => Ok(()),
         }
     }
+
+    /// Set the mark on the published file where it lost it.
+    pub(in crate::archive) fn restore(&self, published: &File) -> io::Result<()> {
+        #[cfg(target_os = "macos")]
+        if let Some(mark) = &self.0
+            && read_mark(published)?.is_none()
+            && !mark.set_attribute(published)?
+        {
+            return Err(io::Error::other(MARK_NOT_KEPT));
+        }
+        let _ = published;
+        Ok(())
+    }
+}
+
+/// The quarantine attribute of `file`, unless it has none or it is only
+/// what macOS writes on each file of a sandboxed application's container.
+#[cfg(target_os = "macos")]
+fn read_mark(file: &File) -> io::Result<Option<Vec<u8>>> {
+    match read_attribute(file, QUARANTINE) {
+        Ok(value) if !says_downloaded(&value) && in_own_container(file) => Ok(None),
+        Ok(value) => Ok(Some(value)),
+        Err(error)
+            if error.raw_os_error() == Some(no_attribute())
+                || error.raw_os_error().is_some_and(|code| {
+                    cannot_store(rustix::io::Errno::from_raw_os_error(code))
+                }) =>
+        {
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Give `target` the quarantine attribute `value`. The App Sandbox refuses
+/// that, so there macOS writes a mark of its own, which says the same about
+/// the download. Returns `false` when the file system stores no attributes.
+#[cfg(target_os = "macos")]
+fn write_mark(target: impl rustix::fd::AsFd, value: &[u8]) -> io::Result<bool> {
+    let written =
+        rustix::fs::fsetxattr(&target, QUARANTINE, value, rustix::fs::XattrFlags::empty());
+    match written {
+        Ok(()) => Ok(true),
+        Err(error) if cannot_store(error) => Ok(false),
+        Err(error) if folder::not_granted(&error.into()) => {
+            use std::os::unix::ffi::OsStrExt as _;
+            let path = rustix::fs::getpath(&target)?;
+            arcforge_platform_fs::mark_downloaded(Path::new(std::ffi::OsStr::from_bytes(
+                path.to_bytes(),
+            )))?;
+            // The mark was set through the path. The handle says whether it
+            // is on this file.
+            let file = File::from(target.as_fd().try_clone_to_owned()?);
+            if says_downloaded(&read_attribute(&file, QUARANTINE)?) {
+                Ok(true)
+            } else {
+                Err(error.into())
+            }
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// The attribute is `flags;time;application;event`, with the flags in hex.
+/// The lowest one says that the file was downloaded.
+#[cfg(target_os = "macos")]
+fn says_downloaded(value: &[u8]) -> bool {
+    value
+        .split(|byte| *byte == b';')
+        .next()
+        .and_then(|flags| std::str::from_utf8(flags).ok())
+        .and_then(|flags| u32::from_str_radix(flags, 16).ok())
+        .is_some_and(|flags| flags & 1 != 0)
+}
+
+/// Whether `file` is a private copy or a stage of a sandboxed variant.
+#[cfg(target_os = "macos")]
+fn in_own_container(file: &File) -> bool {
+    use std::os::unix::ffi::OsStrExt as _;
+    folder::has_files_only()
+        && rustix::fs::getpath(file).is_ok_and(|path| {
+            std::env::temp_dir().canonicalize().is_ok_and(|container| {
+                Path::new(std::ffi::OsStr::from_bytes(path.to_bytes())).starts_with(container)
+            })
+        })
 }
 
 /// The extraction report's warning when the destination cannot store the mark.
@@ -439,7 +531,7 @@ pub(super) fn copy_from_replaced(
 
 /// Carry the source's download mark, when it has one, to an archive written
 /// from it. Returns `false` when the destination cannot store the mark.
-pub(super) fn copy_download_mark(
+pub(in crate::archive) fn copy_download_mark(
     source: &File,
     source_path: &Path,
     staged: &File,
@@ -489,19 +581,21 @@ fn copy_extended_attributes(from: &File, to: &File, only: Option<&[u8]>) -> io::
             Err(error) if error.raw_os_error() == Some(no_attribute()) => continue,
             Err(error) => return Err(error),
         };
+        #[cfg(target_os = "macos")]
+        if name == QUARANTINE {
+            if !says_downloaded(&value) && in_own_container(from) {
+                continue;
+            }
+            not_kept.mark |= !write_mark(to, &value).map_err(|error| {
+                io::Error::other(format!(
+                    "the download quarantine attribute could not be kept: {error}"
+                ))
+            })?;
+            continue;
+        }
         if let Err(error) =
             rustix::fs::fsetxattr(to, &name[..], &value, rustix::fs::XattrFlags::empty())
         {
-            #[cfg(target_os = "macos")]
-            if name == QUARANTINE {
-                if cannot_store(error) {
-                    not_kept.mark = true;
-                    continue;
-                }
-                return Err(io::Error::other(format!(
-                    "the download quarantine attribute could not be kept: {error}"
-                )));
-            }
             let _ = error;
             not_kept
                 .attributes
@@ -664,6 +758,46 @@ mod tests {
         ] {
             assert!(!cannot_store(error), "{error}");
         }
+    }
+
+    /// macOS gives every file of a sandboxed application's container the
+    /// attribute without the download flag. An archive inside another one
+    /// is read from such a copy, so it is no mark there. Elsewhere it is.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn only_the_attribute_of_the_own_container_is_no_mark() {
+        let folder = std::env::temp_dir().join(format!("arcforge-mark-{}", std::process::id()));
+        std::fs::create_dir(&folder).unwrap();
+        let path = folder.join("copy");
+        std::fs::write(&path, b"copy").unwrap();
+        let file = File::open(&path).unwrap();
+        let set = |value: &[u8]| {
+            rustix::fs::fsetxattr(&file, QUARANTINE, value, rustix::fs::XattrFlags::empty())
+                .unwrap();
+        };
+        let (own, downloaded) = (
+            &b"0086;6b1c2f01;arcforge;"[..],
+            &b"0087;6b1c2f01;arcforge;E04E83CF-AEDE-465A-8089-C3DDE8658D4D"[..],
+        );
+        assert_eq!(read_mark(&file).unwrap(), None);
+        set(own);
+        if !crate::BuildVariant::CURRENT.is_sandboxed() {
+            assert_eq!(read_mark(&file).unwrap().as_deref(), Some(own));
+        }
+        assert_eq!(CarriedMark::of(&file).unwrap().0, None);
+        {
+            let _files_only = folder::files_only();
+            assert_eq!(read_mark(&file).unwrap(), None);
+            assert_eq!(CarriedMark::of(&file).unwrap().0, None);
+            set(downloaded);
+            assert_eq!(read_mark(&file).unwrap().as_deref(), Some(downloaded));
+            // A rename out of the container takes the attribute.
+            let mark = CarriedMark::of(&file).unwrap();
+            rustix::fs::fremovexattr(&file, QUARANTINE).unwrap();
+            mark.restore(&file).unwrap();
+            assert_eq!(read_mark(&file).unwrap().as_deref(), Some(downloaded));
+        }
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

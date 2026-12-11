@@ -18,6 +18,7 @@ mod extraction;
 mod filename_decisions;
 mod filename_profiles;
 mod filter;
+mod folder;
 mod free_space;
 mod inputs;
 mod integrity;
@@ -100,6 +101,8 @@ pub use extraction::*;
 pub use filename_decisions::*;
 pub use filename_profiles::*;
 pub use filter::*;
+#[cfg(target_os = "macos")]
+pub(crate) use folder::may_save;
 pub use free_space::FREE_SPACE_RESERVE;
 pub use inputs::{
     ArchiveItem, InputAction, InputLimits, InputPlan, InputRequest, InputSkip, KeepReason,
@@ -938,6 +941,15 @@ pub enum ArchiveError {
         path: String,
         reason: String,
     },
+    /// The operation needs this folder, and the user has allowed ArcForge
+    /// only files in it. Nothing was published. Only a variant in the App
+    /// Sandbox reports it.
+    FolderNotGranted {
+        folder: String,
+        /// The folder as the file system has it, to ask the user for it.
+        #[serde(skip)]
+        native: Box<std::path::PathBuf>,
+    },
     /// The destination volume is low on free space. Extraction has no size
     /// limit; it stops while `reserve` bytes are still free so the disk does
     /// not fill. `needed` is set when recorded sizes showed the shortfall
@@ -1145,6 +1157,9 @@ impl fmt::Display for ArchiveError {
             }
             Self::DestinationNotWritable { path, reason } => {
                 write!(f, "cannot replace {path:?}: {reason}")
+            }
+            Self::FolderNotGranted { folder, .. } => {
+                write!(f, "macOS has not allowed ArcForge to use the folder {folder:?}")
             }
             Self::InsufficientSpace {
                 available,

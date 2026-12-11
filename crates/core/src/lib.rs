@@ -1,5 +1,6 @@
 //! Shared application commands and truthful capabilities, independent of the UI.
 
+pub mod access;
 pub mod activity;
 pub mod archive;
 mod build_variant;

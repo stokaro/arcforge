@@ -12,12 +12,12 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt};
-use cap_std::ambient_authority;
-use cap_std::fs::{Dir, Metadata, OpenOptions};
+use cap_std::fs::{Metadata, OpenOptions};
 use crc32fast::Hasher;
 use flate2::Compression;
 use flate2::write::DeflateEncoder;
 
+use super::super::folder;
 use super::super::inputs::InputStamp;
 use super::super::zip_metadata::EntryTime;
 use super::super::{ArchiveEntry, ArchiveError, CancellationToken, StagedInput};
@@ -199,7 +199,7 @@ fn open_input(input: &StagedInput) -> Result<(File, Option<(i64, i64)>), Archive
         io::ErrorKind::NotFound => unavailable(input, "no longer exists".into()),
         _ => unreadable(input, &error),
     };
-    let directory = Dir::open_ambient_dir(parent, ambient_authority()).map_err(open_error)?;
+    let directory = folder::open(parent).map_err(open_error)?;
     // Opening a device or a pipe can block or have effects of its own, so
     // look before opening.
     if !directory

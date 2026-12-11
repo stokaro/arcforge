@@ -12,6 +12,8 @@ mod alert_replay;
 mod applications;
 #[cfg(feature = "native-capture")]
 mod capture;
+#[cfg(target_os = "macos")]
+mod folder_access;
 #[cfg(any(windows, target_os = "macos"))]
 mod form_windows;
 mod open_requests;
@@ -161,6 +163,8 @@ fn main() -> ExitCode {
         options,
         Box::new(move |creation| {
             let mut workspace = desktop_workspace(path);
+            #[cfg(target_os = "macos")]
+            folder_access::install(&mut workspace, settings.as_deref());
             // A few bytes, read once before the window first draws, so it
             // opens in the saved appearance and layout.
             if let Some(settings) = settings {

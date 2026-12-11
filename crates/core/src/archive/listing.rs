@@ -16,7 +16,8 @@ use same_file::Handle;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use super::destination::{DestinationParent, directory_identity, private_directory_builder};
+use super::destination::{DestinationParent, directory_identity};
+use super::folder::StageHome;
 use super::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveSnapshot,
     CancellationToken, EntryAccess, EntryId, EntryKind, NameState, WorkProgress, WorkProgressSink,
@@ -791,6 +792,7 @@ struct ListingStage {
 
 struct ListingLocation {
     target: Arc<DestinationParent>,
+    home: Arc<StageHome>,
     leaf: PathBuf,
     verified: bool,
     #[cfg(unix)]
@@ -813,14 +815,13 @@ impl ListingStage {
         let mut active = active_listing_stages();
         cancel.check()?;
         target.verify_parent()?;
-        target
-            .parent
-            .create_dir_with(&leaf, &private_directory_builder())?;
-        let directory = Arc::new(target.parent.open_dir_nofollow(&leaf)?);
+        let home = Arc::new(StageHome::create(target, &leaf)?);
+        let directory = Arc::new(home.folder(target).0.open_dir_nofollow(&leaf)?);
         let identity = Arc::new(directory_identity(&directory)?);
         #[cfg(unix)]
         active.push(ActiveListingStage {
             target: Arc::clone(target),
+            home: Arc::clone(&home),
             directory: Arc::clone(&directory),
             identity: Arc::clone(&identity),
             leaf: leaf.clone(),
@@ -833,6 +834,7 @@ impl ListingStage {
             identity,
             cleanup: ListingLocation {
                 target: Arc::clone(target),
+                home,
                 leaf,
                 verified: false,
                 #[cfg(unix)]
@@ -856,8 +858,8 @@ impl ListingStage {
     }
     fn verify(&self) -> Result<(), ArchiveError> {
         self.cleanup
-            .target
-            .verify_directory(&self.cleanup.leaf, &self.identity)
+            .home
+            .verify(&self.cleanup.target, &self.cleanup.leaf, &self.identity)
     }
 }
 
@@ -873,7 +875,7 @@ impl Drop for ListingLocation {
         #[cfg(unix)]
         let mut active = active_listing_stages();
         if self.verified {
-            let _ = self.target.parent.remove_dir(&self.leaf);
+            let _ = self.home.folder(&self.target).0.remove_dir(&self.leaf);
         }
         #[cfg(unix)]
         active.retain(|stage| !Arc::ptr_eq(&stage.identity, &self.active_identity));
@@ -883,6 +885,7 @@ impl Drop for ListingLocation {
 #[cfg(unix)]
 struct ActiveListingStage {
     target: Arc<DestinationParent>,
+    home: Arc<StageHome>,
     directory: Arc<Dir>,
     identity: Arc<Handle>,
     leaf: PathBuf,
@@ -907,11 +910,11 @@ pub fn remove_active_listing_stages() -> ListingStagesRemoved {
     for stage in active.drain(..) {
         let _ = stage.directory.remove_file("listing");
         if stage
-            .target
-            .verify_directory(&stage.leaf, &stage.identity)
+            .home
+            .verify(&stage.target, &stage.leaf, &stage.identity)
             .is_ok()
         {
-            let _ = stage.target.parent.remove_dir(&stage.leaf);
+            let _ = stage.home.folder(&stage.target).0.remove_dir(&stage.leaf);
         }
     }
     ListingStagesRemoved { _active: active }

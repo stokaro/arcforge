@@ -8,6 +8,7 @@ use arcforge_core::archive::{
     Utf8Conversions,
 };
 
+use super::file_access::Need;
 use super::jobs::{PreparedDocument, SaveDestination, Task, ViewRow};
 use super::lifecycle::Transition;
 use super::{ArchiveWorkspace, NativePickerPurpose, RowKey, archive_label};
@@ -878,6 +879,28 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn start_save_with_review_timeout(
+        &mut self,
+        destination: SaveDestination,
+        context: &egui::Context,
+        review_timeout: Option<std::time::Duration>,
+    ) {
+        let path = match (&destination, &self.document) {
+            (SaveDestination::Chosen(path) | SaveDestination::NewFile(path), _) => path.clone(),
+            (SaveDestination::ReplaceSource, Some(document)) => document.snapshot.path().to_owned(),
+            (SaveDestination::ReplaceSource, None) => return,
+        };
+        self.with_access(
+            [Need::save(&path)],
+            context,
+            move |workspace, allowed, context| {
+                if allowed {
+                    workspace.start_allowed_save(destination, context, review_timeout);
+                }
+            },
+        );
+    }
+
+    fn start_allowed_save(
         &mut self,
         destination: SaveDestination,
         context: &egui::Context,

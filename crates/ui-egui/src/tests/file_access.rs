@@ -1,0 +1,574 @@
+//! Commands that need access in the App Sandbox of macOS (#634), with a
+//! sandbox that only says what it refuses and counts. What macOS really
+//! refuses is in docs/mac-app-store-capabilities.md.
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::io;
+use std::sync::Mutex;
+use std::sync::atomic::AtomicUsize;
+use std::time::{Duration, Instant};
+
+use arcforge_core::access::{Access, Sandbox, Started, Use};
+
+use super::temporary_copies::script_alerts;
+use super::*;
+use crate::file_picker::{FilePickerFuture, FilePickerRequest, Picked};
+
+/// What the sandbox allows: what the user named in this run, and the
+/// folders a bookmark has started.
+#[derive(Default)]
+struct State {
+    named: Mutex<Vec<PathBuf>>,
+    running: Mutex<BTreeMap<PathBuf, usize>>,
+    starts: AtomicUsize,
+    stops: AtomicUsize,
+}
+
+impl State {
+    fn balance(&self) -> (usize, usize) {
+        (
+            self.starts.load(Ordering::SeqCst),
+            self.stops.load(Ordering::SeqCst),
+        )
+    }
+
+    fn name(&self, path: &Path) {
+        self.named.lock().unwrap().push(path.to_owned());
+    }
+
+    /// A restart: what the user named is forgotten, and bookmarks stay.
+    fn restart(&self) {
+        self.named.lock().unwrap().clear();
+    }
+}
+
+struct FakeSandbox(Arc<State>);
+
+impl Sandbox for FakeSandbox {
+    fn refuses(&self, path: &Path, _: Use) -> bool {
+        let named = self.0.named.lock().unwrap();
+        let running = self.0.running.lock().unwrap();
+        // The temporary folder of macOS is behind a link.
+        let real = path.canonicalize().unwrap_or_else(|_| path.to_owned());
+        path.exists_or_has_parent()
+            && !named
+                .iter()
+                .chain(running.keys())
+                .any(|allowed| path.starts_with(allowed) || real.starts_with(allowed))
+    }
+
+    fn bookmark(&self, path: &Path) -> io::Result<Vec<u8>> {
+        Ok(path.to_str().unwrap().as_bytes().to_vec())
+    }
+
+    fn start(&self, bookmark: &[u8]) -> io::Result<Started> {
+        let path = PathBuf::from(std::str::from_utf8(bookmark).unwrap());
+        self.0.starts.fetch_add(1, Ordering::SeqCst);
+        *(self.0.running.lock().unwrap())
+            .entry(path.clone())
+            .or_default() += 1;
+        let (state, stopped) = (Arc::clone(&self.0), path.clone());
+        Ok(Started {
+            path,
+            stale: false,
+            stop: Box::new(move || {
+                state.stops.fetch_add(1, Ordering::SeqCst);
+                let mut running = state.running.lock().unwrap();
+                let count = running.get_mut(&stopped).unwrap();
+                *count -= 1;
+                if *count == 0 {
+                    running.remove(&stopped);
+                }
+            }),
+        })
+    }
+}
+
+trait MissingPath {
+    fn exists_or_has_parent(&self) -> bool;
+}
+
+impl MissingPath for Path {
+    /// A missing folder is not refused: it is missing.
+    fn exists_or_has_parent(&self) -> bool {
+        self.exists() || self.parent().is_some_and(Path::exists)
+    }
+}
+
+#[derive(Clone, Debug)]
+enum Answer {
+    Allow,
+    /// Something else than what was asked for.
+    Choose(PathBuf),
+    Cancel,
+}
+
+thread_local! {
+    static STATE: RefCell<Arc<State>> = RefCell::default();
+    static ANSWER: RefCell<Answer> = const { RefCell::new(Answer::Allow) };
+    static ASKED: RefCell<Vec<(PathBuf, String)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The native panel: what the user chooses in it is allowed from then on.
+fn panel(request: &FilePickerRequest, _: AlertParent) -> Option<FilePickerFuture> {
+    let question = request.access.clone().expect("a question about access");
+    assert_eq!(question.button, "Allow");
+    assert_eq!(request.directory.as_ref(), Some(&question.path));
+    ASKED.with_borrow_mut(|asked| asked.push((question.path.clone(), question.message)));
+    let chosen = match ANSWER.with_borrow(Clone::clone) {
+        Answer::Allow => Some(question.path),
+        Answer::Choose(path) => Some(path),
+        Answer::Cancel => None,
+    };
+    if let Some(path) = &chosen {
+        STATE.with_borrow(|state| state.name(path));
+    }
+    Some(Box::pin(std::future::ready(Ok(
+        chosen.map(|path| Picked::paths(vec![path]))
+    ))))
+}
+
+fn answer(answer: Answer) {
+    ANSWER.set(answer);
+}
+
+/// The questions since the last call.
+fn asked() -> Vec<(PathBuf, String)> {
+    ASKED.take()
+}
+
+/// A workspace in a sandbox that allows nothing yet.
+fn sandboxed(context: &egui::Context) -> (ArchiveWorkspace, Arc<State>) {
+    let state = Arc::<State>::default();
+    STATE.set(Arc::clone(&state));
+    answer(Answer::Allow);
+    asked();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_folder_access(Access::sandboxed(FakeSandbox(Arc::clone(&state)), None));
+    workspace.set_native_file_picker(panel);
+    workspace.repaint = Some(context.clone());
+    (workspace, state)
+}
+
+/// Run frames until nothing waits for access and no job runs.
+fn settle(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        workspace.service_native_picker(&NoNativeParent, context);
+        if workspace.file_access.is_none() {
+            finish_job(workspace);
+            workspace.poll_relocation(context);
+            if workspace.file_access.is_none()
+                && workspace.relocating.is_none()
+                && workspace.current.is_none()
+            {
+                return;
+            }
+        }
+        assert!(Instant::now() < deadline, "the command did not finish");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// Wait until everything a finished job held has ended.
+fn balanced(state: &State) -> (usize, usize) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let (starts, stops) = state.balance();
+        if starts == stops || Instant::now() >= deadline {
+            return (starts, stops);
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// Open `fixture` as the user does in a panel: the file is allowed.
+fn opened(fixture: &Fixture, context: &egui::Context) -> (ArchiveWorkspace, Arc<State>) {
+    let (mut workspace, state) = sandboxed(context);
+    state.name(&fixture.path);
+    workspace.open(fixture.path.clone(), context);
+    settle(&mut workspace, context);
+    assert!(workspace.document.is_some(), "{:?}", workspace.error);
+    assert_eq!(asked(), [], "the file itself is allowed");
+    (workspace, state)
+}
+
+fn extract_to(workspace: &mut ArchiveWorkspace, folder: &Path, context: &egui::Context) {
+    workspace.review_extraction_parent(ExtractionScope::All, folder.to_owned(), false);
+    workspace.start_extraction(context);
+    settle(workspace, context);
+}
+
+#[test]
+fn an_extraction_beside_the_archive_asks_once_for_the_folder() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let (mut workspace, state) = opened(&fixture, &context);
+    let folder = fixture.directory.clone();
+
+    answer(Answer::Cancel);
+    extract_to(&mut workspace, &folder, &context);
+    let name = archive_label(&folder);
+    assert_eq!(
+        asked(),
+        [(
+            folder.clone(),
+            format!("Allow ArcForge to use “{name}” to extract the files there.")
+        )]
+    );
+    assert!(workspace.extraction.open, "the options stay");
+    assert!(matches!(
+        workspace.extraction.state,
+        ExtractionState::Editing
+    ));
+    assert_eq!(
+        workspace.status,
+        format!("Canceled. ArcForge was not allowed to use “{name}”.")
+    );
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+
+    // Choosing another folder is no way around it.
+    let other = fixture.directory.join("other");
+    fs::create_dir(&other).unwrap();
+    answer(Answer::Choose(other));
+    workspace.start_extraction(&context);
+    settle(&mut workspace, &context);
+    assert_eq!(asked().len(), 1, "one question, not one after another");
+    assert!(
+        workspace
+            .error
+            .as_ref()
+            .is_some_and(|error| error.starts_with("ArcForge still cannot use")),
+        "{:?}",
+        workspace.error
+    );
+
+    answer(Answer::Allow);
+    workspace.start_extraction(&context);
+    settle(&mut workspace, &context);
+    assert_eq!(asked().len(), 1);
+    workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), &context);
+    settle(&mut workspace, &context);
+    assert_eq!(
+        fs::read(folder.join("notes.txt")).unwrap(),
+        b"Fixture preview\n"
+    );
+
+    // The next run has the bookmark, so it does not ask.
+    state.restart();
+    state.name(&fixture.path);
+    fs::remove_file(folder.join("notes.txt")).unwrap();
+    extract_to(&mut workspace, &folder, &context);
+    assert_eq!(asked(), []);
+    workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), &context);
+    settle(&mut workspace, &context);
+    assert!(folder.join("notes.txt").exists());
+
+    drop(workspace);
+    let (starts, stops) = balanced(&state);
+    assert!(starts > 0);
+    assert_eq!(starts, stops);
+}
+
+#[test]
+fn a_save_that_may_not_write_keeps_the_edits_and_the_source() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let (mut workspace, state) = opened(&fixture, &context);
+    workspace.edit(EditAction::Comment("changed".into()), &context);
+    settle(&mut workspace, &context);
+    let source = fs::read(&fixture.path).unwrap();
+
+    // The file was opened by the user: no question.
+    let beside = fixture.directory.join("copy.zip");
+    answer(Answer::Cancel);
+    workspace.start_save(jobs::SaveDestination::Chosen(beside.clone()), &context);
+    settle(&mut workspace, &context);
+    let [(asked_for, message)] = &asked()[..] else {
+        panic!("one question");
+    };
+    assert_eq!(asked_for, &fixture.directory);
+    assert!(message.ends_with("to save “copy.zip” there."), "{message}");
+    assert!(workspace.has_staged_edits());
+    assert!(!beside.exists());
+    assert_eq!(fs::read(&fixture.path).unwrap(), source);
+
+    // Closing the window waits for the save, and stays open without it.
+    state.restart();
+    workspace.request_transition(Transition::CloseArchive, &context);
+    workspace.answer_transition(Decision::Save, &context);
+    assert!(workspace.hold_window_close());
+    settle(&mut workspace, &context);
+    assert_eq!(asked().len(), 1);
+    assert!(workspace.transition.is_none());
+    assert!(workspace.has_staged_edits());
+    assert!(workspace.status.starts_with("The changes were not saved."));
+    assert_eq!(fs::read(&fixture.path).unwrap(), source);
+
+    state.name(&fixture.path);
+    workspace.start_save(jobs::SaveDestination::ReplaceSource, &context);
+    settle(&mut workspace, &context);
+    assert_eq!(asked(), []);
+    assert!(!workspace.has_staged_edits(), "{:?}", workspace.error);
+    assert_ne!(fs::read(&fixture.path).unwrap(), source);
+}
+
+#[test]
+fn a_move_into_a_folder_asks_for_it() {
+    let fixture = Fixture::new(b"entry.txt");
+    let context = egui::Context::default();
+    let (mut workspace, state) = opened(&fixture, &context);
+    let folder = fixture.directory.join("Archive Folder");
+    fs::create_dir(&folder).unwrap();
+    answer(Answer::Cancel);
+    workspace.move_into(folder.clone(), &context);
+    settle(&mut workspace, &context);
+    assert_eq!(
+        asked(),
+        [(
+            folder.clone(),
+            "Allow ArcForge to use “Archive Folder” to move the archive there.".to_owned()
+        )]
+    );
+    assert!(fixture.path.exists());
+    assert!(workspace.document.is_some());
+
+    answer(Answer::Allow);
+    workspace.move_into(folder.clone(), &context);
+    settle(&mut workspace, &context);
+    assert!(folder.join("fixture.zip").exists(), "{:?}", workspace.error);
+    assert!(workspace.document.is_some(), "{:?}", workspace.error);
+    drop(workspace);
+    let (starts, stops) = balanced(&state);
+    assert_eq!(starts, stops);
+}
+
+/// The fake cannot refuse an open, so the file's permissions do, and the
+/// answer of the panel gives them back.
+#[cfg(unix)]
+#[test]
+fn a_typed_path_asks_for_the_file() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let fixture = Fixture::new(b"entry.txt");
+    let mode = |mode| {
+        fs::set_permissions(&fixture.path, fs::Permissions::from_mode(mode)).unwrap();
+    };
+    mode(0);
+    if fs::File::open(&fixture.path).is_ok() {
+        return; // root reads everything
+    }
+    let context = egui::Context::default();
+    let (mut workspace, _state) = sandboxed(&context);
+    let alerts = Arc::new(Mutex::new(0));
+    let counted = Arc::clone(&alerts);
+    workspace.set_native_alerts(Box::new(move |_, _| {
+        *counted.lock().unwrap() += 1;
+        Box::pin(std::future::ready(NativeAlertAnswer::Cancel))
+    }));
+    answer(Answer::Cancel);
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    settle(&mut workspace, &context);
+    assert_eq!(
+        asked(),
+        [(
+            fixture.path.clone(),
+            "Allow ArcForge to open “fixture.zip”.".to_owned()
+        )]
+    );
+    assert!(workspace.document.is_none());
+    assert_eq!(
+        workspace.status,
+        "“fixture.zip” was not opened: ArcForge is not allowed to read it."
+    );
+    assert_eq!(*alerts.lock().unwrap(), 0, "the user knows why");
+
+    answer(Answer::Allow);
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    mode(0o600);
+    settle(&mut workspace, &context);
+    assert_eq!(asked().len(), 1);
+    assert!(workspace.document.is_some(), "{:?}", workspace.error);
+}
+
+/// A RAR set whose later volumes are missing at first: the open fails as it
+/// does when the sandbox refuses them.
+#[test]
+fn the_other_volumes_of_a_set_ask_for_their_folder() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/rars/rar50");
+    let fixture = Fixture::new(b"unused.txt");
+    let volume = |number| format!("multivol.part{number}.rar");
+    let first = fixture.directory.join(volume(1));
+    fs::copy(fixtures.join(volume(1)), &first).unwrap();
+    let context = egui::Context::default();
+    let (mut workspace, state) = sandboxed(&context);
+    let alerts = script_alerts(&mut workspace, &[]);
+    workspace.set_native_file_picker(panel);
+    state.name(&first);
+
+    // Without the folder the alert can still choose each volume.
+    answer(Answer::Cancel);
+    workspace.open(first.clone(), &context);
+    finish_job(&mut workspace);
+    settle(&mut workspace, &context);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    let [(asked_for, message)] = &asked()[..] else {
+        panic!("one question");
+    };
+    assert_eq!(asked_for, &fixture.directory);
+    assert!(
+        message.ends_with("to open the other files of “multivol.part1.rar”."),
+        "{message}"
+    );
+    assert_eq!(alerts.lock().unwrap().len(), 1);
+
+    answer(Answer::Allow);
+    workspace.open(first, &context);
+    finish_job(&mut workspace);
+    for number in 2..=3 {
+        fs::copy(
+            fixtures.join(volume(number)),
+            fixture.directory.join(volume(number)),
+        )
+        .unwrap();
+    }
+    settle(&mut workspace, &context);
+    assert_eq!(asked().len(), 1);
+    assert!(
+        workspace.document.is_some(),
+        "{} {:?}",
+        workspace.status,
+        alerts.lock().unwrap().last()
+    );
+
+    // After a restart the kept folder is enough, and the document has it
+    // for as long as it is open.
+    drop(workspace);
+    state.restart();
+    let (mut workspace, state) = {
+        let mut workspace = ArchiveWorkspace::default();
+        let access = Access::sandboxed(FakeSandbox(Arc::clone(&state)), None);
+        access.keep(&fixture.directory).unwrap();
+        workspace.set_folder_access(access);
+        workspace.set_native_file_picker(panel);
+        (workspace, state)
+    };
+    let before = balanced(&state).0;
+    workspace.open(fixture.directory.join(volume(1)), &context);
+    settle(&mut workspace, &context);
+    assert!(workspace.document.is_some(), "{:?}", workspace.error);
+    assert_eq!(asked(), []);
+    let (starts, stops) = state.balance();
+    assert!(starts > before);
+    assert_eq!(starts, stops + 1, "the document holds its folder");
+    workspace.close(&context);
+    drop(workspace);
+    let (starts, stops) = balanced(&state);
+    assert_eq!(starts, stops);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_refused_place_closes_again_without_an_answer() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let fixture = Fixture::new(b"entry.txt");
+    let place = fixture.directory.join("Downloads");
+    fs::create_dir(&place).unwrap();
+    fs::write(place.join("a.zip"), b"").unwrap();
+    let mode = |mode| fs::set_permissions(&place, fs::Permissions::from_mode(mode)).unwrap();
+    mode(0);
+    if fs::read_dir(&place).is_ok() {
+        return; // root reads everything
+    }
+    let context = egui::Context::default();
+    let (mut workspace, state) = sandboxed(&context);
+    let mut browser = FilesystemBrowser::without_platform_places(context.clone()).unwrap();
+    browser.set_access(workspace.access.clone());
+    workspace.filesystem = Some(browser);
+    workspace.filesystem_startup_expanded = true;
+    let show = |workspace: &mut ArchiveWorkspace| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            workspace.poll_filesystem_favorites();
+            if workspace.file_access.is_some() {
+                // The answer of the panel also gives the permissions back.
+                if matches!(ANSWER.with_borrow(Clone::clone), Answer::Allow) {
+                    mode(0o700);
+                }
+                workspace.service_native_picker(&NoNativeParent, &context);
+            }
+            let pending = workspace.filesystem.as_ref().unwrap().pending(&place);
+            if !pending && workspace.file_access.is_none() && workspace.opened_place.is_none() {
+                return;
+            }
+            assert!(Instant::now() < deadline, "Files did not settle");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+    let question = (
+        place.clone(),
+        "Allow ArcForge to use “Downloads” to show the archives in it.".to_owned(),
+    );
+
+    answer(Answer::Cancel);
+    workspace.toggle_place(place.clone());
+    show(&mut workspace);
+    assert_eq!(asked(), std::slice::from_ref(&question));
+    assert!(!workspace.expanded_places.contains(&place));
+
+    // Opening it again asks again, and then lists it.
+    answer(Answer::Allow);
+    workspace.toggle_place(place.clone());
+    show(&mut workspace);
+    assert_eq!(asked(), std::slice::from_ref(&question));
+    let listing = workspace.filesystem.as_ref().unwrap().listing(&place);
+    let listing = listing.unwrap();
+    assert!(!listing.refused, "{:?}", listing.error);
+    assert_eq!(listing.entries.len(), 1);
+
+    // The next run lists it with the bookmark.
+    state.restart();
+    workspace.refresh_place(place.clone());
+    show(&mut workspace);
+    assert_eq!(asked(), []);
+    let (starts, stops) = balanced(&state);
+    assert_eq!(starts, stops);
+}
+
+#[test]
+fn another_archive_takes_precedence_over_the_question() {
+    let fixture = Fixture::new(b"entry.txt");
+    let context = egui::Context::default();
+    let (mut workspace, state) = opened(&fixture, &context);
+    workspace.review_extraction_parent(ExtractionScope::All, fixture.directory.clone(), false);
+    workspace.start_extraction(&context);
+    assert!(workspace.native_picker_pending());
+    state.name(&fixture.directory);
+    workspace.open_document(fixture.path.clone(), &context);
+    settle(&mut workspace, &context);
+    assert_eq!(asked(), []);
+    assert!(!workspace.extraction.open);
+    assert!(!fixture.directory.join("entry.txt").exists());
+}
+
+#[test]
+fn the_other_editions_ask_nothing_and_start_at_once() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_file_picker(panel);
+    asked();
+    workspace.review_extraction_parent(ExtractionScope::All, fixture.directory.clone(), false);
+    workspace.start_extraction(&context);
+    assert!(workspace.file_access.is_none());
+    workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), &context);
+    assert!(
+        workspace.current.is_some(),
+        "the job runs in the same frame"
+    );
+    finish_job(&mut workspace);
+    assert!(fixture.directory.join("notes.txt").exists());
+    assert_eq!(asked(), []);
+}

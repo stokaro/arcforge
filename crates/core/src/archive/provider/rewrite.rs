@@ -14,7 +14,8 @@ use jiff::tz::TimeZone;
 use same_file::Handle;
 use sha2::{Digest, Sha256};
 
-use super::super::destination::{DestinationParent, directory_identity, private_directory_builder};
+use super::super::destination::{DestinationParent, directory_identity};
+use super::super::folder::{self, StageHome};
 use super::super::free_space::SpaceChecked;
 use super::super::source::FileKey;
 #[cfg(test)]
@@ -1247,7 +1248,7 @@ fn rewrite_from_reader(
     }
     reader.check()?;
     if existing.is_some() {
-        staging.replace(&identity)?;
+        metadata_warnings.extend(staging.replace(&identity)?);
     } else {
         staging.publish(&identity)?;
     }
@@ -2013,8 +2014,16 @@ pub(in crate::archive) struct StagingZip<'a> {
 
 struct StagingLocation<'a> {
     target: &'a DestinationParent,
+    home: StageHome,
     leaf: PathBuf,
     remove_on_drop: bool,
+}
+
+impl StagingLocation<'_> {
+    /// The stage's path.
+    fn path(&self) -> PathBuf {
+        self.home.folder(self.target).1.join(&self.leaf)
+    }
 }
 
 impl<'a> StagingZip<'a> {
@@ -2024,16 +2033,23 @@ impl<'a> StagingZip<'a> {
             .map_err(|error| ArchiveError::Io(format!("temporary ZIP name: {error}")))?;
         let leaf = PathBuf::from(format!(".arcforge-save-{}", hex(&random)));
         target.verify_parent()?;
-        target
-            .parent
-            .create_dir_with(&leaf, &private_directory_builder())?;
-        let directory = target.parent.open_dir_nofollow(&leaf)?;
+        let cleanup = StagingLocation {
+            target,
+            home: StageHome::create(target, &leaf)?,
+            leaf,
+            remove_on_drop: false,
+        };
+        let directory = cleanup
+            .home
+            .folder(target)
+            .0
+            .open_dir_nofollow(&cleanup.leaf)?;
         let identity = directory_identity(&directory)?;
         // Without a session the save goes on unrecorded: no scan then ever
         // touches its stage.
         let journal = journal_session().and_then(|session| {
             session
-                .journal_save_in(&target.path, &leaf.to_string_lossy(), &directory)
+                .journal_save_in(&target.path, &cleanup.path(), &directory)
                 .ok()
         });
         Ok(Self {
@@ -2042,11 +2058,7 @@ impl<'a> StagingZip<'a> {
             retained: std::sync::atomic::AtomicBool::new(false),
             named: std::sync::Mutex::default(),
             linked: std::sync::Mutex::default(),
-            cleanup: StagingLocation {
-                target,
-                leaf,
-                remove_on_drop: false,
-            },
+            cleanup,
             journal: std::sync::Mutex::new(journal),
         })
     }
@@ -2218,11 +2230,7 @@ impl<'a> StagingZip<'a> {
 
     /// The path of a staged file, for opening it with its siblings.
     pub(in crate::archive) fn named_path(&self, name: &Path) -> PathBuf {
-        self.cleanup
-            .target
-            .parent_path
-            .join(&self.cleanup.leaf)
-            .join(name)
+        self.cleanup.path().join(name)
     }
 
     /// Give the staged file `name`, whose identity is `staged`, the name
@@ -2463,16 +2471,12 @@ impl<'a> StagingZip<'a> {
 
     pub(in crate::archive) fn verify(&self) -> Result<(), ArchiveError> {
         self.cleanup
-            .target
-            .verify_directory(&self.cleanup.leaf, &self.identity)
+            .home
+            .verify(self.cleanup.target, &self.cleanup.leaf, &self.identity)
     }
 
     pub(in crate::archive) fn path(&self) -> PathBuf {
-        self.cleanup
-            .target
-            .parent_path
-            .join(&self.cleanup.leaf)
-            .join(STAGED_FILE)
+        self.cleanup.path().join(STAGED_FILE)
     }
 
     /// Give the verified stage file the destination's name, never
@@ -2492,9 +2496,22 @@ impl<'a> StagingZip<'a> {
 
     /// Atomically rename the verified output over the existing destination.
     /// The previous file is never unlinked first. A failed rename keeps the
-    /// verified output and reports where it is.
-    pub(in crate::archive) fn replace(&mut self, staged: &Handle) -> Result<(), ArchiveError> {
+    /// verified output and reports where it is. Returns a warning when the
+    /// published file lost its download mark.
+    pub(in crate::archive) fn replace(
+        &mut self,
+        staged: &Handle,
+    ) -> Result<Option<String>, ArchiveError> {
         let target = self.cleanup.target;
+        let mark = file_metadata::CarriedMark::of(staged.as_file())?;
+        let carry = || {
+            let kept = mark.restore(staged.as_file());
+            kept.err().map(|error| {
+                format!(
+                    "the archive was saved without its downloaded-from-the-internet mark: {error}"
+                )
+            })
+        };
         self.mark_verified()?;
         #[cfg(test)]
         if let Some(error) = take_replace_failure() {
@@ -2506,12 +2523,12 @@ impl<'a> StagingZip<'a> {
         else {
             #[cfg(test)]
             crash::point(crash::Step::Placed)?;
-            return Ok(());
+            return Ok(carry());
         };
         // A network file system can report an error for a rename that took
         // effect. Then the name already holds the verified archive.
         if self.destination_matches(staged) {
-            return Ok(());
+            return Ok(carry());
         }
         Err(self.retain(&error))
     }
@@ -2739,6 +2756,7 @@ impl ExistingTarget {
             .parent
             .open_with(&target.leaf, &options)
             .map_err(|error| match error.kind() {
+                _ if folder::not_granted(&error) => folder::needed(&target.parent_path),
                 io::ErrorKind::PermissionDenied => {
                     not_writable("you do not have permission to change the file")
                 }
@@ -2903,7 +2921,7 @@ impl Drop for StagingZip<'_> {
 impl Drop for StagingLocation<'_> {
     fn drop(&mut self) {
         if self.remove_on_drop {
-            let _ = self.target.parent.remove_dir(&self.leaf);
+            let _ = self.home.folder(self.target).0.remove_dir(&self.leaf);
         }
     }
 }

@@ -596,12 +596,16 @@ mod tests {
                 .skip(1)
                 .filter_map(|rest| rest.split_once("</key>").map(|(name, _)| name))
                 .collect();
-            let expected = match code {
-                APP => "files.user-selected.read-write",
-                APPEX => "files.user-selected.read-only",
-                _ => "inherit",
+            let expected: &[&str] = match code {
+                APP => &[
+                    "app-sandbox",
+                    "files.user-selected.read-write",
+                    "files.user-selected.executable",
+                ],
+                APPEX => &["app-sandbox", "files.user-selected.read-only"],
+                _ => &["app-sandbox", "inherit"],
             };
-            assert_eq!(keys, ["app-sandbox", expected], "{code}");
+            assert_eq!(keys, expected, "{code}");
             assert_eq!(keys.len(), committed.matches("<key>").count());
             check_entitlements(Variant::AppStore, code, committed, committed)?;
         }

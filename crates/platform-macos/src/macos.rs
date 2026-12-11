@@ -41,7 +41,9 @@ use crate::{
     HelpItem, InputReview, MenuItem, MoveItem, State, WorkspaceControl,
 };
 
+mod access_panel;
 mod alert;
+mod bookmark;
 mod extraction_conflicts;
 mod extraction_form;
 mod extraction_progress;
@@ -55,7 +57,9 @@ mod password;
 mod quick_look;
 mod save_panel;
 mod sidebar_surface;
+pub use access_panel::ask_access;
 pub use alert::show_alert;
+pub use bookmark::{ScopedAccess, create_bookmark, start_bookmark};
 pub use file_icons::{
     disclosure_icons, file_path_icon, file_type_icon, folder_with_subfolders_icon,
     generic_file_icon,

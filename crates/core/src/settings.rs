@@ -1069,7 +1069,7 @@ pub(crate) fn replace_file(path: &Path, parent: &Path, bytes: &[u8]) -> Result<(
 /// Keep other processes from changing the settings between this one's read
 /// and its write (#778). Without the lock file, as in a folder that cannot
 /// be written, the save says what is wrong.
-fn lock(path: &Path) -> Option<Lock> {
+pub(crate) fn lock(path: &Path) -> Option<Lock> {
     if let Some(folder) = path.parent() {
         let _ = fs::create_dir_all(folder);
     }
@@ -1118,7 +1118,7 @@ pub fn location(
     Ok(config.map(|path| path.join("ArcForge").join(SETTINGS_FILE)))
 }
 
-fn hex_encode(bytes: &[u8]) -> String {
+pub(crate) fn hex_encode(bytes: &[u8]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut encoded = String::with_capacity(bytes.len().saturating_mul(2));
     for byte in bytes {
@@ -1128,7 +1128,7 @@ fn hex_encode(bytes: &[u8]) -> String {
     encoded
 }
 
-fn hex_decode(encoded: &str, max_bytes: usize) -> Option<Vec<u8>> {
+pub(crate) fn hex_decode(encoded: &str, max_bytes: usize) -> Option<Vec<u8>> {
     if !encoded.len().is_multiple_of(2) || encoded.len() / 2 > max_bytes {
         return None;
     }

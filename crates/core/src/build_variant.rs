@@ -39,6 +39,18 @@ impl BuildVariant {
         Self::Full
     };
 
+    /// Whether macOS runs it in the App Sandbox: it has the files and
+    /// folders the user names, and not the ones around them.
+    pub const fn is_sandboxed(self) -> bool {
+        matches!(self, Self::AppStore | Self::UnpackerFree)
+    }
+
+    /// Whether a preset may run programs after an archive operation. The App
+    /// Sandbox refuses programs the user installed.
+    pub const fn runs_programs(self) -> bool {
+        !self.is_sandboxed()
+    }
+
     /// The edition as a report names it, `None` for the full one. What an
     /// edition leaves out must not be taken for a bug.
     pub const fn edition(self) -> Option<&'static str> {

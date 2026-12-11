@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::task::{Context as TaskContext, Poll, Waker};
 
+use arcforge_core::BuildVariant;
 use arcforge_core::archive::credentials::{CredentialId, CredentialKey};
 use arcforge_core::archive::escape_display;
 use arcforge_core::archive::preset::{
@@ -229,7 +230,11 @@ impl ArchiveWorkspace {
                 ..row(
                     IMPORT,
                     "Presets from a file",
-                    "Adds the presets of an exported file. Their programs do not run until you allow them.",
+                    if BuildVariant::CURRENT.runs_programs() {
+                        "Adds the presets of an exported file. Their programs do not run until you allow them."
+                    } else {
+                        "Adds the presets of an exported file."
+                    },
                     press("Import…"),
                 )
             },
@@ -459,6 +464,9 @@ impl ArchiveWorkspace {
                 }
             }
             PresetPath::Destination | PresetPath::Sources | PresetPath::Program => {
+                if purpose != PresetPath::Program {
+                    self.keep_folder(path.clone());
+                }
                 self.preset_path_chosen(id, purpose, path, context);
             }
         }
@@ -583,10 +591,11 @@ impl ArchiveWorkspace {
             "Imported {}{more} from “{}”.{}",
             names.join(", "),
             file_name(path),
-            if waits {
-                " Allow their programs on the Afterward page before you use them."
-            } else {
-                ""
+            match (waits, BuildVariant::CURRENT.runs_programs()) {
+                (false, _) => "",
+                (true, true) => " Allow their programs on the Afterward page before you use them.",
+                (true, false) =>
+                    " This edition does not run their programs. Remove them on the Afterward page before you use them.",
             }
         ));
     }

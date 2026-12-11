@@ -1360,7 +1360,7 @@ fn save_planned(
     }
     cancel.check()?;
     let opened = if existing.is_some() {
-        staging.replace(&identity)?;
+        warnings.extend(staging.replace(&identity)?);
         opened
     } else {
         staging.publish(&identity)?;

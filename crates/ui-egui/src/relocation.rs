@@ -14,7 +14,8 @@ use std::sync::mpsc;
 use arcforge_core::archive::{ArchiveError, CancellationToken, MovedFile, move_file};
 use raw_window_handle::RawWindowHandle;
 
-use super::filesystem::PlaceStatus;
+use super::file_access::Need;
+use super::filesystem::{PlaceStatus, outside_container};
 use super::lifecycle::Transition;
 use super::row_menu::{MenuCommand, MenuEntry};
 use super::{ArchiveWorkspace, NativePickerPurpose, WorkspaceCommand, archive_label, native_path};
@@ -44,6 +45,7 @@ impl Place {
             Self::Desktop => dirs::desktop_dir(),
             Self::Downloads => dirs::download_dir(),
         }
+        .map(outside_container)
         .filter(|path| path.is_dir())
     }
 }
@@ -342,9 +344,14 @@ impl ArchiveWorkspace {
             );
             return;
         }
-        // Looking for that file is left to the thread: the folder can be on
-        // a server that does not answer.
-        self.spawn_move(source, destination, false, context);
+        let need = Need::change_folder(&folder, "move the archive there");
+        self.with_access([need], context, move |workspace, allowed, context| {
+            // Looking for that file is left to the thread: the folder can be
+            // on a server that does not answer.
+            if allowed {
+                workspace.spawn_move(source, destination, false, context);
+            }
+        });
     }
 
     /// The save panel chose `destination`; it asked before replacing a file.
@@ -379,7 +386,9 @@ impl ArchiveWorkspace {
         context: &egui::Context,
     ) {
         self.status = format!("Moving {}…", archive_label(&source));
+        let access = self.access.clone();
         self.spawn_relocation(source, context, move |source, cancel| {
+            let _held = access.hold([source, destination.as_path()]);
             match move_file(source, &destination, replace, cancel) {
                 Ok(moved) => Ok(Outcome::Moved(moved)),
                 Err(ArchiveError::DestinationExists(_)) if !replace => Ok(Outcome::NameTaken(
@@ -405,7 +414,9 @@ impl ArchiveWorkspace {
             return;
         };
         let trash = desktop.trash(parent);
+        let access = self.access.clone();
         self.spawn_relocation(source, context, move |source, _| {
+            let _held = access.hold([source]);
             trash(source).map(|()| Outcome::Trashed)
         });
     }

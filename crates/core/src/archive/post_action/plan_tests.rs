@@ -134,6 +134,7 @@ fn the_actions_run_in_one_order_with_the_sources_after_the_programs() {
     );
 }
 
+#[cfg(not(arcforge_variant = "app-store"))]
 #[test]
 fn an_edit_never_moves_its_archive_and_paths_must_be_full() {
     assert_eq!(whole().check(PostActionOperation::Create), Ok(()));
@@ -152,6 +153,7 @@ fn an_edit_never_moves_its_archive_and_paths_must_be_full() {
     assert!(plan.check(PostActionOperation::Edit).is_err());
 }
 
+#[cfg(not(arcforge_variant = "app-store"))]
 #[test]
 fn time_limits_and_arguments_have_bounds() {
     for (seconds, good) in [
@@ -173,6 +175,7 @@ fn time_limits_and_arguments_have_bounds() {
     assert!(plan.check(PostActionOperation::Create).is_err());
 }
 
+#[cfg(not(arcforge_variant = "app-store"))]
 #[test]
 fn an_archive_is_never_given_to_an_interpreter_as_its_script() {
     let refused: &[(&str, &[&str])] = &[
@@ -303,4 +306,24 @@ fn a_report_succeeds_only_when_every_action_did() {
     assert_eq!(json["steps"][1]["reason"], "the Trash is full");
     report.steps[1].outcome = StepOutcome::Succeeded;
     assert!(report.succeeded());
+}
+
+/// The App Sandbox refuses the user's own programs, so a plan with one is
+/// refused before the archive work and not after it.
+#[cfg(arcforge_variant = "app-store")]
+#[test]
+fn a_sandboxed_edition_refuses_programs_and_keeps_the_rest() {
+    let mut plan = program("/usr/bin/true", &[]);
+    plan.notify = true;
+    let refused = plan.check(PostActionOperation::Create).unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "this edition of ArcForge does not run programs"
+    );
+    assert_eq!(
+        PostActionPlan::from_json(plan.to_json().as_bytes()).unwrap(),
+        plan
+    );
+    plan.programs.clear();
+    plan.check(PostActionOperation::Create).unwrap();
 }

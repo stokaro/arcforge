@@ -15,9 +15,10 @@ windows-api = { package = "windows", version = "=0.62.2", features = ["Win32_Fou
 windows-core = "=0.62.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-# The Trash, through Foundation and without AppKit.
+# The Trash and the folder for a replacement file, through Foundation and
+# without AppKit.
 objc2 = "=0.6.5"
-objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSError", "NSFileManager", "NSString", "NSURL"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSDictionary", "NSError", "NSFileManager", "NSObject", "NSPathUtilities", "NSString", "NSURL"] }
 # The login keychain's items, through CoreFoundation types.
 objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["std", "CFArray", "CFBase", "CFData", "CFDictionary", "CFNumber", "CFString"] }
 

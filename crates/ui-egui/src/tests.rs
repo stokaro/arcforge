@@ -11120,6 +11120,7 @@ mod disk_drop;
 mod drag_targets;
 mod drawn_forms;
 mod extraction_sheet;
+mod file_access;
 mod filters;
 mod forms;
 mod help;

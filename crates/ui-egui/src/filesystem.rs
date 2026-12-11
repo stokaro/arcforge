@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
 use std::time::{Duration, Instant, SystemTime};
 
+use arcforge_core::access::{Access, Use};
 use arcforge_core::settings::{FavoritePlace, is_not_archive};
 
 const MAX_CACHE: usize = 32;
@@ -65,6 +66,9 @@ pub struct DirectoryListing {
     pub truncated: bool,
     pub more: bool,
     pub error: Option<String>,
+    /// The App Sandbox keeps the folder from this edition until the user
+    /// allows it.
+    pub refused: bool,
     pub generation: u64,
 }
 
@@ -120,6 +124,7 @@ struct Request {
     cancelled: Arc<AtomicBool>,
     entry_limit: usize,
     show: Show,
+    access: Access,
 }
 
 enum Reply {
@@ -177,6 +182,7 @@ pub struct FilesystemBrowser {
     watch_generation: u64,
     watched: BTreeSet<PathBuf>,
     show: Show,
+    access: Access,
 }
 
 impl FilesystemBrowser {
@@ -244,7 +250,13 @@ impl FilesystemBrowser {
             watch_generation: 0,
             watched: BTreeSet::new(),
             show: Show::default(),
+            access: Access::default(),
         })
+    }
+
+    /// The folders the user allows a sandboxed edition to list.
+    pub fn set_access(&mut self, access: Access) {
+        self.access = access;
     }
 
     /// List entries the platform hides, or leave them out. Every cached
@@ -525,6 +537,7 @@ impl FilesystemBrowser {
             cancelled,
             entry_limit,
             show: self.show.clone(),
+            access: self.access.clone(),
         });
         Ok(())
     }
@@ -654,6 +667,7 @@ impl FilesystemBrowser {
                 truncated: false,
                 more: false,
                 error: Some("Filesystem worker stopped before this scan completed.".into()),
+                refused: false,
                 generation: cached.generation,
             });
         }
@@ -700,7 +714,9 @@ fn run_requests(
             Err(mpsc::RecvTimeoutError::Timeout) => continue,
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         };
-        let listing = scan_directory(
+        // Watching reads the folder's dates, which needs no access.
+        let held = request.access.hold([request.path.as_path()]);
+        let mut listing = scan_directory(
             &request.path,
             request.generation,
             ScanLimits {
@@ -712,6 +728,11 @@ fn run_requests(
             shutdown,
             || fs::read_dir(&request.path),
         );
+        if listing.error.is_some() && !request.access.allows(&request.path, Use::Read) {
+            listing.refused = true;
+            listing.error = Some("ArcForge is not allowed to show this folder.".into());
+        }
+        drop(held);
         if shutdown.load(Ordering::Relaxed) {
             break;
         }
@@ -812,10 +833,11 @@ fn discover_roots(shutdown: &AtomicBool) -> Roots {
         ("Desktop", dirs::desktop_dir()),
         ("Documents", dirs::document_dir()),
         ("Downloads", dirs::download_dir()),
-    ];
+    ]
+    .map(|(label, path)| (label, path.map(outside_container)));
     let mut roots = existing_roots(candidates, shutdown);
     if roots.places.is_empty() && !shutdown.load(Ordering::Relaxed) {
-        let fallback = existing_roots([("Home", dirs::home_dir())], shutdown);
+        let fallback = existing_roots([("Home", user_home())], shutdown);
         roots.places = fallback.places;
         if let Some(error) = fallback.error {
             roots.error = Some(
@@ -826,6 +848,30 @@ fn discover_roots(shutdown: &AtomicBool) -> Roots {
         }
     }
     roots
+}
+
+/// The user's home folder.
+pub(super) fn user_home() -> Option<PathBuf> {
+    dirs::home_dir().map(outside_container)
+}
+
+/// `path` in the user's own home folder. In the App Sandbox of macOS the
+/// home folder of an application is
+/// `~/Library/Containers/<identifier>/Data`, which holds nothing of the
+/// user's.
+pub(super) fn outside_container(path: PathBuf) -> PathBuf {
+    let parts: Vec<_> = path.components().collect();
+    let names: Vec<_> = parts.iter().map(|part| part.as_os_str()).collect();
+    let Some(library) = names
+        .windows(4)
+        .position(|names| names[0] == "Library" && names[1] == "Containers" && names[3] == "Data")
+    else {
+        return path;
+    };
+    parts[..library]
+        .iter()
+        .chain(&parts[library + 4..])
+        .collect()
 }
 
 /// The place Files selects when it starts, and whether it may list that
@@ -841,11 +887,7 @@ pub(super) struct StartupPlace {
 /// access, so Files lists one only once the user opens it, never at start
 /// (#671). Windows and Linux ask no such question.
 pub(super) fn startup_place(places: &[Place]) -> Option<StartupPlace> {
-    startup_place_for(
-        places,
-        dirs::home_dir().as_deref(),
-        cfg!(target_os = "macos"),
-    )
+    startup_place_for(places, user_home().as_deref(), cfg!(target_os = "macos"))
 }
 
 pub(super) fn startup_place_for(
@@ -932,6 +974,7 @@ fn scan_directory<Entries: Iterator<Item = std::io::Result<fs::DirEntry>>>(
         truncated: false,
         more: false,
         error: None,
+        refused: false,
         generation,
     };
     let stopped = || cancelled.load(Ordering::Relaxed) || shutdown.load(Ordering::Relaxed);

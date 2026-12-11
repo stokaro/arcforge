@@ -409,6 +409,18 @@ impl PostActions {
         &self.prepared.archives
     }
 
+    /// The files and folders the actions read, move or write to.
+    pub fn paths(&self) -> impl Iterator<Item = &Path> {
+        let folder = match &self.prepared.plan.sources {
+            SourceAction::Move { folder } => Some(folder),
+            SourceAction::Keep | SourceAction::Trash => None,
+        };
+        let prepared = &self.prepared;
+        (prepared.archives.iter().chain(&prepared.sources))
+            .chain(folder)
+            .map(PathBuf::as_path)
+    }
+
     /// Whether an archive keeps its list of names secret. The reasons in the
     /// report can have such names, so a log must leave them out.
     pub fn hides_names(&self) -> bool {

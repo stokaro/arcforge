@@ -3,11 +3,13 @@
 //! A save writes the new archive into a private stage folder beside the
 //! archive, `.arcforge-save-<32 hex digits>`, reads it back, and only then
 //! gives it the archive's name (`provider::rewrite`). The stage has to be on
-//! the archive's volume, so it cannot be in the recovery root. The save
-//! records it in its session folder instead, as `save-<n>.json`:
+//! the archive's volume, so it cannot be in the recovery root. In the App
+//! Sandbox, which grants the archive and not its folder, the stage is in the
+//! folder macOS gives for replacing that file (`folder`). The save records
+//! it in its session folder instead, as `save-<n>.json`:
 //!
 //! - `writing` once the stage exists: the archive's path and the stage's
-//!   name and identity;
+//!   name, its folder when that is not the archive's, and its identity;
 //! - `verified` once the stage has been read back and checked: the staged
 //!   files, the names they are published under and their identities;
 //! - `retained` when the stage could not be published and stays for
@@ -52,6 +54,7 @@ use cap_std::ambient_authority;
 use cap_std::fs::{Dir, OpenOptions};
 use serde::{Deserialize, Serialize};
 
+use super::super::folder;
 use super::copy::{Naming, candidate_name};
 use super::scan::{ScanLimits, read_bounded};
 use super::session::Session;
@@ -119,8 +122,13 @@ pub(super) struct SaveRecord {
     /// The archive being written, in the settings file's reversible
     /// platform-tagged form.
     pub target: serde_json::Value,
-    /// The stage folder's name in the archive's folder.
+    /// The stage folder's name in the archive's folder, or in
+    /// `stage_folder`.
     pub stage: String,
+    /// The folder that holds the stage, in the form of `target`, when that
+    /// is not the archive's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage_folder: Option<serde_json::Value>,
     /// The stage folder's identity when it was made.
     pub stage_identity: String,
     pub state: SaveState,
@@ -135,7 +143,7 @@ pub(super) struct SaveRecord {
 /// recovery with [`Self::retain`].
 pub struct SaveJournal {
     session: Arc<Session>,
-    target: PathBuf,
+    stage: PathBuf,
     name: String,
     record: SaveRecord,
     keep: bool,
@@ -157,32 +165,42 @@ impl Session {
     /// archive the save writes. Record the checked stage with
     /// [`SaveJournal::verified`].
     pub fn journal_save(self: &Arc<Self>, target: &Path, stage: &str) -> io::Result<SaveJournal> {
-        let dir = open_stage(target, stage)?;
-        self.journal_save_in(target, stage, &dir)
+        let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "the archive has no folder");
+        let stage = target.parent().ok_or_else(invalid)?.join(stage);
+        let dir = open_stage(&stage)?;
+        self.journal_save_in(target, &stage, &dir)
     }
 
-    /// [`Self::journal_save`] for the stage folder `dir` the save holds
-    /// open.
+    /// [`Self::journal_save`] for the stage folder `dir` at `stage`, which
+    /// the save holds open.
     pub(in crate::archive) fn journal_save_in(
         self: &Arc<Self>,
         target: &Path,
-        stage: &str,
+        stage: &Path,
         dir: &Dir,
     ) -> io::Result<SaveJournal> {
-        if !stage_name(stage) || target.file_name().is_none() || target.parent().is_none() {
+        let name = stage.file_name().and_then(OsStr::to_str);
+        let (Some(name), Some(folder), Some(_), Some(beside)) = (
+            name.filter(|name| stage_name(name)),
+            stage.parent(),
+            target.file_name(),
+            target.parent(),
+        ) else {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "not a save's stage folder",
             ));
-        }
+        };
         let journal = SaveJournal {
             session: Arc::clone(self),
-            target: target.to_path_buf(),
+            stage: stage.to_path_buf(),
             name: format!("{SAVE_PREFIX}{}{SAVE_SUFFIX}", self.next_number()),
             record: SaveRecord {
                 format: RECORD_FORMAT,
                 target: crate::settings::encode_native_path(target),
-                stage: stage.to_owned(),
+                stage: name.to_owned(),
+                stage_folder: (folder != beside)
+                    .then(|| crate::settings::encode_native_path(folder)),
                 stage_identity: dir_identity(dir)?,
                 state: SaveState::Writing,
                 files: Vec::new(),
@@ -205,7 +223,7 @@ impl SaveJournal {
     /// files, by their names in the stage, each with the name it is
     /// published under in the archive's folder. Both are plain file names.
     pub fn verified(&mut self, files: &[(&Path, &Path)]) -> io::Result<()> {
-        let dir = open_stage(&self.target, &self.record.stage)?;
+        let dir = open_stage(&self.stage)?;
         if dir_identity(&dir)? != self.record.stage_identity {
             return Err(io::Error::other("the stage folder was replaced"));
         }
@@ -296,12 +314,15 @@ impl Drop for SaveJournal {
     }
 }
 
-/// Open the stage folder `stage` beside `target` without following a link.
-fn open_stage(target: &Path, stage: &str) -> io::Result<Dir> {
-    let folder = target
-        .parent()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "the archive has no folder"))?;
-    Dir::open_ambient_dir(folder, ambient_authority())?.open_dir_nofollow(stage)
+/// Open the stage folder at `stage` without following a link at its end.
+fn open_stage(stage: &Path) -> io::Result<Dir> {
+    let (Some(folder), Some(name)) = (stage.parent(), stage.file_name()) else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "not a save's stage folder",
+        ));
+    };
+    Dir::open_ambient_dir(folder, ambient_authority())?.open_dir_nofollow(name)
 }
 
 /// A file's identity, as a record keeps it: its file number on macOS and
@@ -312,7 +333,7 @@ fn open_stage(target: &Path, stage: &str) -> io::Result<Dir> {
 fn file_identity(file: &File) -> io::Result<String> {
     #[cfg(unix)]
     {
-        Ok(unix_identity(&file.metadata()?))
+        Ok(std_identity(&file.metadata()?))
     }
     #[cfg(windows)]
     {
@@ -328,28 +349,28 @@ fn file_identity(file: &File) -> io::Result<String> {
 /// The birth time tells them apart (statx on Linux, `st_birthtime` on
 /// macOS and the BSDs).
 #[cfg(unix)]
-fn unix_identity(metadata: &std::fs::Metadata) -> String {
-    use std::os::unix::fs::MetadataExt as _;
-    let born = metadata
-        .created()
-        .ok()
-        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok());
-    match born {
+fn unix_identity(inode: u64, born: Option<std::time::SystemTime>) -> String {
+    match born.and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok()) {
         Some(born) => format!(
-            "ino:{}:born:{}.{:09}",
-            metadata.ino(),
+            "ino:{inode}:born:{}.{:09}",
             born.as_secs(),
             born.subsec_nanos()
         ),
-        None => format!("ino:{}", metadata.ino()),
+        None => format!("ino:{inode}"),
     }
+}
+
+#[cfg(unix)]
+fn std_identity(metadata: &std::fs::Metadata) -> String {
+    use std::os::unix::fs::MetadataExt as _;
+    unix_identity(metadata.ino(), metadata.created().ok())
 }
 
 /// A folder's identity, as [`file_identity`].
 fn dir_identity(dir: &Dir) -> io::Result<String> {
     #[cfg(unix)]
     {
-        Ok(unix_identity(&dir.try_clone()?.into_std_file().metadata()?))
+        Ok(std_identity(&dir.try_clone()?.into_std_file().metadata()?))
     }
     #[cfg(windows)]
     {
@@ -368,33 +389,56 @@ struct StagedFile {
 /// A save's stage folder as its record describes it.
 #[derive(Clone, Debug)]
 struct StageRef {
+    /// The archive's folder.
     folder: PathBuf,
+    /// The folder that holds the stage when that is another one.
+    home: Option<PathBuf>,
     name: String,
     identity: String,
     files: Vec<StagedFile>,
 }
 
+/// A stage and the folders around it, open.
+struct OpenStage {
+    /// The archive's folder.
+    parent: Dir,
+    /// The folder that holds the stage when that is another one.
+    home: Option<Dir>,
+    dir: Dir,
+}
+
 impl StageRef {
-    /// Open the archive's folder and the stage in it: `None` when either is
-    /// gone, or when the stage is a link, belongs to another user or is not
-    /// the folder the save made.
-    fn open(&self) -> io::Result<Option<(Dir, Dir)>> {
-        let parent = match Dir::open_ambient_dir(&self.folder, ambient_authority()) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            result => result?,
+    /// Open the archive's folder and the stage: `None` when either is gone,
+    /// or when the stage is a link, belongs to another user or is not the
+    /// folder the save made.
+    fn open(&self) -> io::Result<Option<OpenStage>> {
+        let found = |result: io::Result<Dir>| match result {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            result => result.map(Some),
         };
-        let metadata = match parent.symlink_metadata(&self.name) {
+        let Some(parent) = found(folder::open(&self.folder))? else {
+            return Ok(None);
+        };
+        let home = match &self.home {
+            Some(home) => match found(Dir::open_ambient_dir(home, ambient_authority()))? {
+                Some(home) => Some(home),
+                None => return Ok(None),
+            },
+            None => None,
+        };
+        let holder = home.as_ref().unwrap_or(&parent);
+        let metadata = match holder.symlink_metadata(&self.name) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
             result => result?,
         };
         if private::is_link(&metadata) || !metadata.is_dir() {
             return Ok(None);
         }
-        let dir = parent.open_dir_nofollow(&self.name)?;
+        let dir = holder.open_dir_nofollow(&self.name)?;
         if !private::owned(&dir)? || dir_identity(&dir)? != self.identity {
             return Ok(None);
         }
-        Ok(Some((parent, dir)))
+        Ok(Some(OpenStage { parent, home, dir }))
     }
 
     /// The regular files and links in the stage, by name: `Err` when it
@@ -419,7 +463,7 @@ impl StageRef {
     /// left must still have its published name, which keeps its data; one
     /// that lost it is the only copy, and the stage is kept.
     fn remove(&self, published: bool, limit: usize) -> io::Result<()> {
-        let Some((parent, dir)) = self.open()? else {
+        let Some(OpenStage { parent, home, dir }) = self.open()? else {
             return Ok(());
         };
         let names = Self::files_in(&dir, limit.saturating_add(self.files.len()))?;
@@ -428,7 +472,7 @@ impl StageRef {
                 match open_regular(&dir, &file.staged) {
                     Ok(held) => {
                         let identity = file_identity(&held)?;
-                        if holds(&parent, &file.published, &identity).is_none() {
+                        if published_length(&parent, &file.published, &identity).is_none() {
                             return Err(io::Error::other(
                                 "a file ArcForge saved is no longer under its name, so its stage is kept",
                             ));
@@ -446,10 +490,15 @@ impl StageRef {
             }
         }
         drop(dir);
-        match parent.remove_dir(&self.name) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-            _ => Ok(()),
+        match home.as_ref().unwrap_or(&parent).remove_dir(&self.name) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            _ => {}
         }
+        if let Some(home) = &self.home {
+            // macOS made it for this save alone; it goes once it is empty.
+            let _ = std::fs::remove_dir(home);
+        }
+        Ok(())
     }
 }
 
@@ -474,6 +523,38 @@ fn open_regular(dir: &Dir, name: &OsStr) -> io::Result<File> {
 fn holds(folder: &Dir, name: &OsStr, identity: &str) -> Option<File> {
     let file = open_regular(folder, name).ok()?;
     (file_identity(&file).ok()? == identity).then_some(file)
+}
+
+/// The identity and the length of the regular file `name` in the archive's
+/// folder.
+fn file_beside(folder: &Dir, name: &OsStr) -> Option<(String, u64)> {
+    #[cfg(unix)]
+    {
+        // A name shows its file's identity without opening it, which the
+        // App Sandbox refuses after a restart.
+        use cap_std::fs::MetadataExt as _;
+        let metadata = folder.symlink_metadata(name).ok()?;
+        let born = metadata
+            .created()
+            .ok()
+            .map(cap_std::time::SystemTime::into_std);
+        metadata
+            .is_file()
+            .then(|| (unix_identity(metadata.ino(), born), metadata.len()))
+    }
+    #[cfg(not(unix))]
+    {
+        let file = open_regular(folder, name).ok()?;
+        Some((file_identity(&file).ok()?, file.metadata().ok()?.len()))
+    }
+}
+
+/// The length of the file `name` in the archive's folder when it is the file
+/// with `identity`, which the save then put there.
+fn published_length(folder: &Dir, name: &OsStr, identity: &str) -> Option<u64> {
+    file_beside(folder, name)
+        .filter(|(found, _)| found == identity)
+        .map(|(_, length)| length)
 }
 
 /// A checked archive an interrupted save left beside the archive it was
@@ -524,7 +605,7 @@ impl FoundSave {
                 "it is no longer where ArcForge left it",
             )
         };
-        let Some((parent, dir)) = self.stage.open()? else {
+        let Some(OpenStage { parent, dir, .. }) = self.stage.open()? else {
             return Err(gone());
         };
         // Where each file is now: in the stage, or published.
@@ -532,7 +613,7 @@ impl FoundSave {
         for file in &self.stage.files {
             if holds(&dir, &file.staged, &file.identity).is_some() {
                 sources.push((&dir, &file.staged, true, &file.published));
-            } else if holds(&parent, &file.published, &file.identity).is_some() {
+            } else if published_length(&parent, &file.published, &file.identity).is_some() {
                 sources.push((&parent, &file.published, false, &file.published));
             } else if !self.incomplete {
                 return Err(gone());
@@ -642,16 +723,29 @@ pub(super) fn examine(dir: &Dir, record: &str, limits: &ScanLimits) -> Result<Fi
     // A folder that cannot be opened is not a stage that is gone: the drive
     // may be disconnected, and the checked archive may be the only copy of
     // the user's edits.
-    if Dir::open_ambient_dir(folder, ambient_authority()).is_err() {
+    if folder::open(folder).is_err() {
         return Ok(Finding::Absent(record.to_owned()));
     }
+    let home = match &saved.stage_folder {
+        Some(home) => match crate::settings::decode_native_path(home) {
+            Some(home) => Some(home),
+            None => return settled(None, false),
+        },
+        None => None,
+    };
     let stage = StageRef {
         folder: folder.to_path_buf(),
+        home,
         name: saved.stage.clone(),
         identity: saved.stage_identity.clone(),
         files,
     };
-    let Some((parent, stage_dir)) = stage.open().map_err(|_| ())? else {
+    let Some(OpenStage {
+        parent,
+        dir: stage_dir,
+        ..
+    }) = stage.open().map_err(|_| ())?
+    else {
         return settled(None, false);
     };
     // A stage holds the files its record lists, however many parts a set
@@ -680,18 +774,18 @@ pub(super) fn examine(dir: &Dir, record: &str, limits: &ScanLimits) -> Result<Fi
                     // Not the file the save checked: left alone.
                     return settled(None, false);
                 }
-                if holds(&parent, &file.published, &file.identity).is_none() {
+                if published_length(&parent, &file.published, &file.identity).is_none() {
                     unpublished += 1;
                 }
                 count += 1;
                 size = size.saturating_add(length(&held));
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                match holds(&parent, &file.published, &file.identity) {
+                match published_length(&parent, &file.published, &file.identity) {
                     // Renamed into place.
-                    Some(published) => {
+                    Some(length) => {
                         count += 1;
-                        size = size.saturating_add(length(&published));
+                        size = size.saturating_add(length);
                     }
                     None => lost = true,
                 }
@@ -707,12 +801,9 @@ pub(super) fn examine(dir: &Dir, record: &str, limits: &ScanLimits) -> Result<Fi
         // was being removed, whose archive was not touched.
         return settled(Some(stage), false);
     }
-    let ours = |file: &File| {
-        file_identity(file)
-            .is_ok_and(|identity| stage.files.iter().any(|staged| staged.identity == identity))
-    };
-    let target_present = open_regular(&parent, leaf)
-        .is_ok_and(|file| file.metadata().is_ok_and(|meta| meta.len() > 0) && !ours(&file));
+    let target_present = file_beside(&parent, leaf).is_some_and(|(identity, length)| {
+        length > 0 && !stage.files.iter().any(|staged| staged.identity == identity)
+    });
     Ok(Finding::Kept(FoundSave {
         target,
         target_present,

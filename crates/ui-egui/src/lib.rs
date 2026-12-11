@@ -22,6 +22,7 @@ mod extraction_form;
 mod extraction_metadata;
 mod extraction_progress;
 mod extraction_report;
+mod file_access;
 mod file_icons;
 mod file_picker;
 mod filename_review;
@@ -135,8 +136,8 @@ pub mod native_capture;
 mod tests;
 
 pub use file_picker::{
-    FilePickerFuture, FilePickerMode, FilePickerPresenter, FilePickerRequest, Picked, SaveFormat,
-    SaveFormats,
+    AccessQuestion, FilePickerFuture, FilePickerMode, FilePickerPresenter, FilePickerRequest,
+    Picked, SaveFormat, SaveFormats,
 };
 
 use std::borrow::Cow;
@@ -148,6 +149,7 @@ use std::task::{Context as TaskContext, Poll, Wake, Waker};
 
 use arcforge_core::VERSION;
 use arcforge_core::archive::nesting::{FolderHistory, Levels, NestedEntry};
+use arcforge_core::archive::post_action::SourceAction;
 use arcforge_core::archive::preset::proposed_extraction_folder;
 use arcforge_core::archive::{
     AppleDoubleChoice, ArchiveCapability, ArchiveEntry, ArchiveError, CancellationToken,
@@ -158,6 +160,7 @@ use arcforge_core::archive::{
 };
 use display::format_bytes;
 use edits::EditAction;
+use file_access::Need;
 use filesystem::FilesystemBrowser;
 use jobs::{
     Completed, PreparedDocument, PreparedPreview, ProgressReply, Reply, Request, Task, Ticket,
@@ -797,6 +800,12 @@ pub struct ArchiveWorkspace {
     favorite_places: Vec<FavoritePlace>,
     favorite_label_edit: Option<(usize, String)>,
     filesystem: Option<FilesystemBrowser>,
+    /// The folders the user lets an edition in the App Sandbox use.
+    access: arcforge_core::access::Access,
+    /// A command that waits for the user to allow a file or folder.
+    file_access: Option<file_access::Waiting>,
+    /// The folder the user opened in Files last, until its listing is here.
+    opened_place: Option<PathBuf>,
     filesystem_initialized: bool,
     filesystem_startup_expanded: bool,
     filesystem_error: Option<String>,
@@ -1274,6 +1283,9 @@ impl ArchiveWorkspace {
             favorite_places: Vec::new(),
             favorite_label_edit: None,
             filesystem: None,
+            access: arcforge_core::access::Access::default(),
+            file_access: None,
+            opened_place: None,
             filesystem_initialized: false,
             filesystem_startup_expanded: false,
             filesystem_error: None,
@@ -1743,6 +1755,7 @@ impl ArchiveWorkspace {
                 browser.set_show_hidden(self.show_hidden_files);
                 browser.set_list_every_volume(self.list_every_volume);
                 browser.set_not_archives(self.not_archives.clone());
+                browser.set_access(self.access.clone());
                 if let Err(error) = browser.set_custom_places(&self.favorite_places) {
                     self.filesystem_error = Some(error);
                 }
@@ -1814,6 +1827,35 @@ impl ArchiveWorkspace {
             }
             self.rebuild_favorites_rows();
         }
+        self.ask_for_opened_place();
+    }
+
+    /// Ask for the folder that the user opened in Files and the App Sandbox
+    /// refuses. A folder that was open before is not asked for: it says why
+    /// it is empty, and opening or refreshing it asks.
+    fn ask_for_opened_place(&mut self) {
+        let (Some(path), Some(browser)) = (&self.opened_place, &self.filesystem) else {
+            return;
+        };
+        if browser.pending(path) || self.native_picker_pending() {
+            return;
+        }
+        let refused = browser.listing(path).is_some_and(|listing| listing.refused);
+        let path = self.opened_place.take().expect("checked above");
+        if !refused {
+            return;
+        }
+        let need = Need::read_folder(&path, "show the archives in it");
+        self.ask_access([need], move |workspace, allowed, _| {
+            if allowed {
+                workspace.refresh_place(path);
+            } else if workspace.expanded_places.remove(&path) {
+                if let Some(browser) = &mut workspace.filesystem {
+                    workspace.filesystem_error = browser.watch(&workspace.expanded_places).err();
+                }
+                workspace.rebuild_favorites_rows();
+            }
+        });
     }
 
     fn rebuild_favorites_rows(&mut self) {
@@ -1842,8 +1884,17 @@ impl ArchiveWorkspace {
                     let _ = browser.request(expanded.clone());
                 }
             }
-            match browser.request(path.clone()) {
+            let refused = browser
+                .listing(&path)
+                .is_some_and(|listing| listing.refused);
+            let requested = if refused {
+                browser.refresh(path.clone())
+            } else {
+                browser.request(path.clone())
+            };
+            match requested {
                 Ok(()) => {
+                    self.opened_place = Some(path.clone());
                     self.expanded_places.insert(path);
                     self.filesystem_error = None;
                 }
@@ -2004,6 +2055,7 @@ impl ArchiveWorkspace {
 
     fn refresh_place(&mut self, path: PathBuf) {
         if let Some(browser) = &mut self.filesystem {
+            self.opened_place = Some(path.clone());
             self.filesystem_error = browser.refresh(path).err();
             self.rebuild_favorites_rows();
         }
@@ -2060,6 +2112,7 @@ impl ArchiveWorkspace {
             path: path.clone(),
             label,
         });
+        self.keep_folder(path.clone());
         self.select_files_folder(path);
         self.persist_favorites(context);
     }
@@ -2072,6 +2125,7 @@ impl ArchiveWorkspace {
 
     fn remove_favorite(&mut self, index: usize, context: &egui::Context) {
         let removed = self.favorite_places.remove(index).path;
+        self.forget_folder(removed.clone());
         self.favorite_label_edit = None;
         self.expanded_places
             .retain(|path| !path.starts_with(&removed));
@@ -2890,6 +2944,7 @@ impl ArchiveWorkspace {
         }
         self.service_extraction_report(parent, context);
         self.service_temporary_work(parent, context);
+        self.service_file_access(parent, context);
         self.present_native_picker(parent, context);
         let window = AlertParent::of(parent);
         self.service_open_path_dialog(window, context);
@@ -2907,6 +2962,7 @@ impl ArchiveWorkspace {
         context: &egui::Context,
     ) {
         if self.native_picker.is_none()
+            && !self.file_access_pending()
             && let Some(purpose) = self.native_picker_request.take()
         {
             if self.file_job_active()
@@ -3180,6 +3236,7 @@ impl ArchiveWorkspace {
                 mode,
                 filter,
                 formats,
+                access: None,
             };
             let future = self
                 .native_picker_presenter
@@ -3206,6 +3263,7 @@ impl ArchiveWorkspace {
     fn native_picker_pending(&self) -> bool {
         self.native_picker_request.is_some()
             || self.native_picker.is_some()
+            || self.file_access_pending()
             || self.open_with_chooser.is_some()
     }
 
@@ -4526,7 +4584,7 @@ impl ArchiveWorkspace {
             request,
         };
         if self.worker.is_none() {
-            match Worker::new(context.clone()) {
+            match Worker::new(context.clone(), self.access.clone()) {
                 Ok(worker) => self.worker = Some(worker),
                 Err(error) => {
                     if let Some(document) = &self.document {
@@ -6023,7 +6081,29 @@ impl ArchiveWorkspace {
         )
     }
 
+    /// Extract, once ArcForge may use the folder the output goes into and
+    /// the one the archive moves to afterward.
     fn start_extraction(&mut self, context: &egui::Context) {
+        if !self.can_run_extraction() {
+            return;
+        }
+        let mut needs = vec![Need::change_folder(
+            &self.extraction.parent(),
+            "extract the files there",
+        )];
+        if let Some(preset) = &self.extraction.preset
+            && let SourceAction::Move { folder } = &preset.plan().sources
+        {
+            needs.push(Need::change_folder(folder, "move the archive there"));
+        }
+        self.with_access(needs, context, |workspace, allowed, context| {
+            if allowed {
+                workspace.start_allowed_extraction(context);
+            }
+        });
+    }
+
+    fn start_allowed_extraction(&mut self, context: &egui::Context) {
         if !self.can_run_extraction() {
             return;
         }

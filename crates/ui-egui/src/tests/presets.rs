@@ -8,6 +8,8 @@ use arcforge_core::archive::credentials::{
     CredentialKey, MemoryStore, RememberedPasswords, StoreKind,
 };
 use arcforge_core::archive::post_action::{Placeholder, ProgramArgument, SourceAction};
+#[cfg(arcforge_variant = "app-store")]
+use arcforge_core::archive::post_action::{PostActionPlan, ProgramAction};
 use arcforge_core::archive::preset::{
     CreateOutputs, DestinationPolicy, PasswordPolicy, Preset, PresetFile, PresetFormat, PresetKind,
     PresetLevel,
@@ -338,6 +340,7 @@ fn another_format_takes_the_options_it_cannot_use_with_it() {
     assert_eq!(values.outputs, None::<CreateOutputs>);
 }
 
+#[cfg(not(arcforge_variant = "app-store"))]
 #[test]
 fn programs_are_chosen_ordered_and_given_arguments() {
     let mut desk = Desk::new(FormHost::Modeless);
@@ -410,6 +413,7 @@ fn the_sources_go_to_a_chosen_folder() {
     assert_eq!(desk.preset("New archive").after(), None);
 }
 
+#[cfg(not(arcforge_variant = "app-store"))]
 #[test]
 fn an_imported_preset_runs_no_program_before_the_user_allows_it() {
     let source = {
@@ -700,4 +704,55 @@ fn a_preset_of_a_newer_version_is_listed_with_the_reason_and_kept() {
     })
     .unwrap();
     assert!(text.contains("99"), "{text}");
+}
+
+/// A preset made in another edition keeps its programs until the user takes
+/// them out, and nothing here adds one.
+#[cfg(arcforge_variant = "app-store")]
+#[test]
+fn a_sandboxed_edition_offers_no_programs() {
+    let mut desk = Desk::new(FormHost::Modeless);
+    desk.press(SETTINGS, "Presets", "New…");
+    let labels = |desk: &mut Desk| -> Vec<String> {
+        let rows = desk.rows(PRESET).into_iter();
+        rows.map(|row| row.label).collect()
+    };
+    let without = labels(&mut desk);
+    for label in ["Programs to run", "Arguments", "Time limit"] {
+        assert!(without.iter().all(|shown| shown != label), "{label}");
+    }
+
+    let mut item = desk.saved("New archive");
+    let Ok(Preset::Create(values)) = &mut item.value else {
+        panic!("it is for new archives")
+    };
+    values.after = Some(PostActionPlan {
+        programs: vec![ProgramAction::new(full("upload"))],
+        notify: true,
+        ..PostActionPlan::default()
+    });
+    let text = PresetFile::export(&[&item]).unwrap();
+    let file = desk.folder.path().join("from another edition.json");
+    fs::write(&file, text).unwrap();
+    desk.press(SETTINGS, "Presets", "Remove");
+    let import = desk.row(SETTINGS, "Presets from a file");
+    assert!(!import.detail.contains("programs"), "{}", import.detail);
+    desk.send(SETTINGS, FormEvent::Press { row: import.key });
+    desk.pick(Some(file));
+    let list = desk.row(SETTINGS, "Presets");
+    assert!(
+        list.detail.contains("does not run their programs"),
+        "{}",
+        list.detail
+    );
+    desk.press(SETTINGS, "Presets", "Edit…");
+    let row = desk.row(PRESET, "Programs to run");
+    assert_eq!(
+        row.detail,
+        "Cannot be used: this edition of ArcForge does not run programs."
+    );
+    desk.send(PRESET, FormEvent::Press { row: row.key });
+    assert_eq!(labels(&mut desk), without);
+    let after = desk.preset("New archive").after().cloned().unwrap();
+    assert!(after.programs.is_empty() && after.notify);
 }

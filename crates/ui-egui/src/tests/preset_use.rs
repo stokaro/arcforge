@@ -364,6 +364,7 @@ fn the_default_preset_is_used_unless_the_menu_says_otherwise() {
     );
 }
 
+#[cfg(not(arcforge_variant = "app-store"))]
 #[test]
 fn a_preset_with_programs_nobody_allowed_starts_nothing() {
     let untrusted = || {
