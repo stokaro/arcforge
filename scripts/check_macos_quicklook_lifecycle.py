@@ -663,7 +663,31 @@ return "no Done or Cancel button"''', timeout=30).stdout.strip()
         expected = [str(INSTALLED)] if declared else []
         self.require(scene, offered == expected,
                      f"Open With offers ArcForge from {offered}, not {expected}")
+        if version is None:
+            state["cli"] = self.cli_status(scene)
+            found = {other["identifier"]: other for other in state["cli"].get("competitors") or []}
+            shared = found.get(COMPETITOR_ID, {}).get("shared_content_types")
+            self.require(scene, shared == COMPETITOR_TYPES,
+                         f"arcforge-cli quicklook status reports {shared} as the competitor's types")
         self.unchanged(scene, state)
+
+    def cli_status(self, scene: str, enabled: bool = True, executable: bool = True, step: str | None = None) -> dict:
+        """What the installed `arcforge-cli quicklook status` reports (#684):
+        the one copy in /Applications, as macOS has it, and `step` as the
+        only next step besides the competitor's."""
+        answer = run(INSTALLED / "Contents/MacOS/arcforge-cli", "quicklook", "status", "--json", check=False)
+        if not self.require(scene, answer.returncode == 0,
+                            f"arcforge-cli quicklook status failed: {answer.stderr.strip()}"):
+            return {"status": answer.returncode, "stderr": answer.stderr.strip()}
+        status = json.loads(answer.stdout)["data"]
+        copies = [(copy["path"], copy["enabled"], copy["executable_exists"]) for copy in status["copies"]]
+        expected = [(str(INSTALLED / APPEX), enabled, executable)]
+        self.require(scene, copies == expected,
+                     f"arcforge-cli quicklook status reports the copies {copies}, not {expected}")
+        steps = [item["kind"] for item in status["steps"] if item["kind"] != "turn_off_competitor"]
+        self.require(scene, steps == ([step] if step else []),
+                     f"arcforge-cli quicklook status names the steps {steps}, not {step}")
+        return status
 
     def unchanged(self, scene: str, state: dict, baseline: dict | None = None, installed: bool = True) -> None:
         """Other Quick Look extensions as in `baseline`, and every default
@@ -1040,6 +1064,7 @@ end tell''', timeout=60)
         result = {"route": self.elect(scene, False, "disable")}
         state = result["state"] = self.state()
         self.unchanged(scene, state)
+        result["cli"] = self.cli_status(scene, enabled=False, step="turn_on")
         result["tar"] = self.preview("tar", "none")
         self.require(scene, "arcforge" != result["tar"]["served_by"] and EXTENSION_ID not in result["tar"]["launched"],
                      f"Quick Look launched the disabled extension: {result['tar']['launched']}")
@@ -1127,6 +1152,9 @@ end tell''', timeout=60)
         time.sleep(3)
         result["state"] = self.state()
         result["diagnostics"] = self.diagnose()
+        interrupted = damage == "interrupted copy"
+        result["cli"] = self.cli_status(scene, executable=not interrupted,
+                                        step="reinstall_app" if interrupted else None)
         self.require(scene, result["diagnostics"]["codesign_verify"]["status"] != 0,
                      "codesign accepted the damaged app, so the diagnostics would not show the damage")
         result["tar"] = self.preview("tar")
