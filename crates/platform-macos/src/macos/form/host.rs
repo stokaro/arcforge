@@ -40,6 +40,8 @@ pub(in crate::macos) struct HostState {
     quiet: Cell<bool>,
     /// The window is open: a close that comes now is the user's.
     pub(super) open: Cell<bool>,
+    /// The control that lost the keyboard because it was disabled.
+    parked: RefCell<Option<String>>,
     /// Events found during an update, for after it.
     late: RefCell<Vec<FormEvent>>,
     /// Content views that a form of another kind replaced. A window handle
@@ -287,6 +289,7 @@ impl FormHost {
             query: RefCell::new(String::new()),
             quiet: Cell::new(false),
             open: Cell::new(true),
+            parked: RefCell::new(None),
             late: RefCell::new(Vec::new()),
             retired: RefCell::new(Vec::new()),
         });
@@ -494,13 +497,39 @@ impl FormHost {
             let shown = self.shown().filter(|shown| shown.fits(place, &page, &form));
             match shown {
                 Some(shown) => {
+                    let focus = shown.focus(self.window());
                     if shown.apply(self, &page, &form, table_query) {
                         root.content.setNeedsLayout(true);
                     }
+                    self.keep_focus(&shown, focus.map(|focus| focus.identifier));
                 }
                 None => self.rebuild(&root, place, &page, &form, table_query),
             }
         });
+    }
+
+    /// AppKit takes the keyboard from a control that is disabled, such as a
+    /// button whose action has not ended. Give it back when the control is
+    /// enabled again, unless the user pressed a key or clicked since.
+    fn keep_focus(&self, shown: &Shown, before: Option<String>) {
+        let window = self.window();
+        if let Some(before) = before
+            && shown
+                .focus(window)
+                .is_none_or(|now| now.identifier != before)
+        {
+            self.ivars().parked.replace(Some(before));
+        }
+        let parked = self.ivars().parked.borrow().clone();
+        if let Some(stop) = parked.and_then(|parked| shown.enabled_stop(&parked)) {
+            window.makeFirstResponder(Some(&stop));
+            self.ivars().parked.replace(None);
+        }
+    }
+
+    /// The user pressed a key or clicked in the window.
+    pub(super) fn user_acted(&self) {
+        self.ivars().parked.replace(None);
     }
 
     /// Replace the views of the page.
@@ -508,6 +537,9 @@ impl FormHost {
         let old = self.ivars().shown.replace(None);
         let same_place = old.as_ref().is_some_and(|old| old.place == place);
         let focus = old.as_ref().and_then(|old| old.focus(self.window()));
+        if !same_place {
+            self.ivars().parked.replace(None);
+        }
         if !same_place && let Some(old) = &old {
             // The edit of a page that goes away counts; it is not dropped.
             for event in old.unfinished_edits() {

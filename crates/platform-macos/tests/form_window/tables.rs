@@ -2,7 +2,7 @@
 
 use std::sync::atomic::{AtomicIsize, Ordering};
 
-use arcforge_form::FormEvent;
+use arcforge_form::{Control, FormEvent};
 use objc2::rc::Retained;
 use objc2::runtime::Sel;
 use objc2::{MainThreadMarker, sel};
@@ -50,6 +50,10 @@ pub(crate) const TESTS: &[Test] = &[
         a_double_click_acts_on_its_row,
     ),
     ("tab_leaves_the_text_of_a_row", tab_leaves_the_text_of_a_row),
+    (
+        "a_button_gets_the_keyboard_back_when_enabled_again",
+        a_button_gets_the_keyboard_back,
+    ),
     ("an_empty_table_says_so", an_empty_table_says_so),
 ];
 
@@ -405,6 +409,38 @@ fn tab_leaves_the_text_of_a_row(_: MainThreadMarker) {
     let focused = driven.window.firstResponder().unwrap();
     let detail = driven.find(&format!("{ACTIVITY_TABLE}.detail")).unwrap();
     assert_ne!(address(&focused), address(&detail));
+}
+
+/// AppKit takes the keyboard from a button that is disabled.
+fn a_button_gets_the_keyboard_back(_: MainThreadMarker) {
+    let form = |enabled: bool| {
+        let mut form = forms::activity(3);
+        let Control::Table(table) = &mut form.pages[0].rows[0].control else {
+            unreachable!("Activity is a table");
+        };
+        for button in &mut table.buttons {
+            button.enabled = enabled;
+        }
+        form
+    };
+    let name = format!("{ACTIVITY_TABLE}.button.{CLEAR}");
+    let driven = Driven::new(form(true));
+    let has_keyboard = || {
+        let button = driven.find(&name).unwrap();
+        address(&driven.window.firstResponder().unwrap()) == address(&button)
+    };
+    driven.focus(&name);
+    assert!(has_keyboard());
+    driven.form.update(form(false));
+    assert!(!has_keyboard(), "a disabled button has no keyboard");
+    driven.form.update(form(true));
+    assert!(has_keyboard(), "the button can be pressed again");
+
+    // The user moved on while the button was disabled.
+    driven.form.update(form(false));
+    driven.key("\t", 48);
+    driven.form.update(form(true));
+    assert!(!has_keyboard());
 }
 
 fn an_empty_table_says_so(_: MainThreadMarker) {

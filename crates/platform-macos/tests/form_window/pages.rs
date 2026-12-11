@@ -8,7 +8,8 @@ use arcforge_platform_macos::FormWindow;
 use objc2::{MainThreadMarker, sel};
 use objc2_app_kit::{
     NSAccessibility, NSApplication, NSControl, NSControlStateValueOff, NSControlStateValueOn,
-    NSPopUpButton, NSScrollView, NSSearchField, NSSwitch, NSTableView, NSTextField, NSView,
+    NSPopUpButton, NSScrollView, NSScroller, NSSearchField, NSSwitch, NSTableView, NSTextField,
+    NSView,
 };
 use objc2_foundation::{NSPoint, NSRange, NSRect, NSSize};
 
@@ -74,6 +75,7 @@ pub(crate) const TESTS: &[Test] = &[
         nothing_overlaps_or_is_cut_off,
     ),
     ("tab_reaches_every_control", tab_reaches_every_control),
+    ("tab_passes_the_scroll_bars", tab_passes_the_scroll_bars),
     (
         "a_window_needs_the_main_thread",
         a_window_needs_the_main_thread,
@@ -649,6 +651,26 @@ fn tab_reaches_every_control(_: MainThreadMarker) {
         .chain([THEME, 6, HIDDEN, FOLDER, SUFFIX, 7, RESET].map(name))
         .collect();
     assert_eq!(reached, expected);
+}
+
+/// A scroll bar that the system always shows would be a stop for Tab, and
+/// no focus ring says so.
+fn tab_passes_the_scroll_bars(_: MainThreadMarker) {
+    fn bars(view: &NSView, found: &mut Vec<bool>) {
+        if let Some(bar) = view.downcast_ref::<NSScroller>() {
+            found.push(bar.acceptsFirstResponder());
+        }
+        for view in view.subviews() {
+            bars(&view, found);
+        }
+    }
+    for form in [forms::settings(), forms::activity(50)] {
+        let driven = Driven::new(form);
+        let mut found = Vec::new();
+        bars(&driven.window.contentView().unwrap(), &mut found);
+        assert!(found.len() > 1);
+        assert!(found.iter().all(|takes_keyboard| !takes_keyboard));
+    }
 }
 
 fn a_window_needs_the_main_thread(_: MainThreadMarker) {

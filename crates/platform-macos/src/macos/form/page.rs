@@ -95,7 +95,7 @@ enum ControlView {
 
 /// The view with the keyboard, and the edit in it.
 pub(super) struct Focus {
-    identifier: String,
+    pub(super) identifier: String,
     edit: Option<Edit>,
 }
 
@@ -368,6 +368,18 @@ impl Shown {
                 RowViews::Table(pane) => pane.stops(),
             })
             .collect()
+    }
+
+    /// The view that takes the keyboard under this accessibility
+    /// identifier, when it is enabled.
+    pub(super) fn enabled_stop(&self, identifier: &str) -> Option<Retained<NSView>> {
+        self.stops().into_iter().find(|stop| {
+            stop.accessibilityIdentifier()
+                .is_some_and(|name| name.to_string() == identifier)
+                && stop
+                    .downcast_ref::<NSControl>()
+                    .is_none_or(NSControl::isEnabled)
+        })
     }
 
     /// Where the keyboard is on this page.

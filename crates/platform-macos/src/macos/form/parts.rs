@@ -90,12 +90,20 @@ impl FormTable {
     }
 }
 
+/// Give `scroll` its scroll bar, which Tab passes over.
+pub(super) fn add_scroller(scroll: &NSScrollView) {
+    scroll.setHasVerticalScroller(true);
+    scroll.setAutohidesScrollers(true);
+    if let Some(bar) = scroll.verticalScroller() {
+        bar.setRefusesFirstResponder(true);
+    }
+}
+
 /// A scroll view with the border of a list.
 pub(super) fn bordered(mtm: MainThreadMarker, document: &NSView) -> Retained<NSScrollView> {
     let scroll =
         NSScrollView::initWithFrame(NSScrollView::alloc(mtm), rect(0.0, 0.0, 400.0, 200.0));
-    scroll.setHasVerticalScroller(true);
-    scroll.setAutohidesScrollers(true);
+    add_scroller(&scroll);
     scroll.setBorderType(NSBorderType::BezelBorder);
     scroll.setDocumentView(Some(document));
     scroll
