@@ -249,6 +249,30 @@ fn a_question_from_settings_opens_after_the_window_that_holds_the_archive_closed
     assert!(workspace.form_window_open(SETTINGS));
 }
 
+/// The control still shows what the user typed, so the window must hear
+/// the settled text even when it is the text from before.
+#[test]
+fn a_window_hears_back_after_an_event_that_changed_nothing() {
+    let context = egui::Context::default();
+    let mut workspace = hosted(FormHost::Modeless);
+    workspace.dispatch_command(WorkspaceCommand::OpenSettings, &context);
+    let list = row(&mut workspace, "Not archives", &context).key;
+    let edit = |text: &str| FormEvent::Edit {
+        row: list,
+        text: text.into(),
+    };
+    workspace.apply_form_event(SETTINGS, edit("docx xlsx"), &context);
+    workspace.take_form_updates(&context);
+    let settled = form(&mut workspace, SETTINGS, &context);
+
+    workspace.apply_form_event(SETTINGS, edit("docx,, XLSX"), &context);
+    assert_eq!(
+        workspace.take_form_updates(&context),
+        [(SETTINGS, FormUpdate::Update(settled))]
+    );
+    assert!(workspace.take_form_updates(&context).is_empty());
+}
+
 #[test]
 fn a_window_opens_once_changes_comes_forward_and_reports_a_failure() {
     let context = egui::Context::default();
