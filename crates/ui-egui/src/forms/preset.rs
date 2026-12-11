@@ -864,9 +864,9 @@ impl ArchiveWorkspace {
     /// the user changed them here. Those of an imported preset do not become
     /// approved by a change.
     pub(super) fn keep_preset(&mut self, item: Saved<Preset>, context: &egui::Context) {
-        let approved = self
-            .presets
-            .get(&item.id)
+        let old = self.presets.get(&item.id).cloned();
+        let approved = old
+            .as_ref()
             .is_none_or(|old| self.stored.preset_programs_approved(old));
         self.change_presets(
             PresetChange::Put {
@@ -876,6 +876,9 @@ impl ArchiveWorkspace {
             },
             context,
         );
+        if let Some(old) = old {
+            self.forget_replaced_password(&old);
+        }
     }
 
     fn change_preset(&mut self, change: impl FnOnce(&mut Preset), context: &egui::Context) {
@@ -1109,18 +1112,20 @@ impl ArchiveWorkspace {
         self.keep_preset(item, context);
     }
 
-    /// The password the user typed is in the store under `policy`.
+    /// The password the user typed is in the store under `password`. A
+    /// preset that is gone by now has no use for it.
     pub(super) fn preset_password_kept(
         &mut self,
         id: &str,
-        policy: PasswordPolicy,
+        password: arcforge_core::archive::credentials::CredentialId,
         context: &egui::Context,
     ) {
-        let Some(mut item) = self.presets.get(id).cloned() else {
-            return;
-        };
-        if let Ok(preset) = &mut item.value {
-            set_password(preset, policy);
+        let mut item = self.presets.get(id).cloned();
+        match item.as_mut().map(|item| &mut item.value) {
+            Some(Ok(preset)) => set_password(preset, PasswordPolicy::Stored(password)),
+            _ => return self.forget_preset_password(password),
+        }
+        if let Some(item) = item {
             self.keep_preset(item, context);
         }
     }

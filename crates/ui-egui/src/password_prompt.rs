@@ -245,6 +245,25 @@ pub(super) enum Source {
     Typed { remember: bool },
     /// Found in the store, tried once without asking.
     Remembered(StoreKind),
+    /// The one of the preset of an extraction, also in the store and tried
+    /// once (#48). It belongs to the preset, so a refusal leaves it there.
+    Preset(StoreKind),
+}
+
+impl Source {
+    /// The store the password came from.
+    fn store(self) -> Option<StoreKind> {
+        match self {
+            Self::Remembered(kind) | Self::Preset(kind) => Some(kind),
+            Self::Typed { .. } => None,
+        }
+    }
+}
+
+/// A password the store had, and whether it is the one of the preset.
+pub(super) struct Found {
+    password: ArchivePassword,
+    of_preset: bool,
 }
 
 /// What the store said when the workspace looked for a remembered
@@ -379,7 +398,10 @@ pub(super) enum Pending {
     Lookup {
         purpose: Purpose,
         kind: StoreKind,
-        reply: Reply<Option<ArchivePassword>>,
+        reply: Reply<Option<Found>>,
+        /// The archive's own password was found before and refused, so this
+        /// looks for the one of the preset only.
+        refused: Option<Retry>,
     },
     Ask {
         purpose: Purpose,
@@ -577,29 +599,8 @@ impl ArchiveWorkspace {
         // The first time an action needs the password, a remembered one is
         // tried once before asking. A retry never looks again, so a wrong
         // remembered password costs one attempt.
-        if retry.is_none()
-            && !purpose.nested()
-            && let Some(store) = &self.credentials
-        {
-            let kind = store.kind();
-            self.status = format!("Looking for the password for “{name}” in {}…", kind.name());
-            let path = purpose.path().to_path_buf();
-            // The archive's own password was accepted before, so it comes
-            // first; then the one of the preset (#48).
-            let preset = self.extraction_preset_password();
-            let reply = credentials::spawn(store, self.repaint.as_ref(), move |store| {
-                let own = store.find(&credentials::key(&path)?)?;
-                match preset {
-                    Some(id) if own.is_none() => store
-                        .find(&arcforge_core::archive::credentials::CredentialKey::for_preset(&id)),
-                    _ => Ok(own),
-                }
-            });
-            self.password_prompt = Some(Pending::Lookup {
-                purpose,
-                kind,
-                reply,
-            });
+        if retry.is_none() && !purpose.nested() && self.credentials.is_some() {
+            self.look_up_password(purpose, None);
             return;
         }
         self.status = format!("Enter the password for “{name}”.");
@@ -607,6 +608,48 @@ impl ArchiveWorkspace {
             purpose,
             retry,
             note: None,
+        });
+    }
+
+    /// Look in the store for a password to try before asking: the archive's
+    /// own, which was accepted before, or else the one of the preset of this
+    /// extraction (#48). When the archive `refused` its own, only the
+    /// preset's is left.
+    fn look_up_password(&mut self, purpose: Purpose, refused: Option<Retry>) {
+        let Some(store) = &self.credentials else {
+            return;
+        };
+        let kind = store.kind();
+        self.status = format!(
+            "Looking for the password for “{}” in {}…",
+            purpose.name(),
+            kind.name()
+        );
+        let path = refused.is_none().then(|| purpose.path().to_path_buf());
+        let preset = self.extraction_preset_password();
+        let reply = credentials::spawn(store, self.repaint.as_ref(), move |store| {
+            if let Some(path) = path
+                && let Some(password) = store.find(&credentials::key(&path)?)?
+            {
+                return Ok(Some(Found {
+                    password,
+                    of_preset: false,
+                }));
+            }
+            let Some(id) = preset else {
+                return Ok(None);
+            };
+            let key = arcforge_core::archive::credentials::CredentialKey::for_preset(&id);
+            Ok(store.find(&key)?.map(|password| Found {
+                password,
+                of_preset: true,
+            }))
+        });
+        self.password_prompt = Some(Pending::Lookup {
+            purpose,
+            kind,
+            reply,
+            refused,
         });
     }
 
@@ -781,7 +824,7 @@ impl ArchiveWorkspace {
         };
         self.password_source = Some((self.document_token, attempt.source));
         match attempt.source {
-            Source::Remembered(kind) => {
+            Source::Remembered(kind) | Source::Preset(kind) => {
                 let note = format!("Used the password remembered in {}.", kind.name());
                 self.status = if self.status.is_empty() {
                     note
@@ -809,27 +852,37 @@ impl ArchiveWorkspace {
         let Some(found) = credentials::poll(reply) else {
             return;
         };
-        let Some(Pending::Lookup { purpose, kind, .. }) = self.password_prompt.take() else {
+        let Some(Pending::Lookup {
+            purpose,
+            kind,
+            refused,
+            ..
+        }) = self.password_prompt.take()
+        else {
             return;
         };
         let name = purpose.name();
         match found {
-            Ok(Some(password)) => {
+            Ok(Some(found)) => {
                 self.status = format!(
                     "Trying the password remembered in {} for “{name}”…",
                     kind.name()
                 );
                 self.password_prompt = Some(Pending::Ready {
                     purpose,
-                    password,
-                    source: Source::Remembered(kind),
+                    password: found.password,
+                    source: if found.of_preset {
+                        Source::Preset(kind)
+                    } else {
+                        Source::Remembered(kind)
+                    },
                 });
             }
             Ok(None) => {
                 self.status = format!("Enter the password for “{name}”.");
                 self.password_prompt = Some(Pending::Ask {
                     purpose,
-                    retry: None,
+                    retry: refused,
                     note: None,
                 });
             }
@@ -840,7 +893,7 @@ impl ArchiveWorkspace {
                 self.password_store_unusable = matches!(note, StoreNote::Unavailable(_));
                 self.password_prompt = Some(Pending::Ask {
                     purpose,
-                    retry: None,
+                    retry: refused,
                     note: Some(note),
                 });
             }
@@ -991,7 +1044,7 @@ impl ArchiveWorkspace {
                         resume,
                         source,
                     });
-                    if let Source::Remembered(kind) = source {
+                    if let Some(kind) = source.store() {
                         self.status = format!(
                             "Trying the password remembered in {} for “{name}”…",
                             kind.name()
@@ -1043,34 +1096,40 @@ impl ArchiveWorkspace {
         let name = super::nested::level_label(&document.snapshot);
         match result {
             Ok(()) => {
-                self.status = match source {
-                    Source::Remembered(kind) => format!(
+                self.status = match source.store() {
+                    Some(kind) => format!(
                         "Used the password remembered in {} for “{name}”.",
                         kind.name()
                     ),
-                    Source::Typed { .. } => format!("Password accepted for “{name}”."),
+                    None => format!("Password accepted for “{name}”."),
                 };
                 self.remember_when_checked =
                     (source == Source::Typed { remember: true }).then_some(self.document_token);
                 self.password_source = Some((self.document_token, source));
                 self.remember_if_checked();
-                self.resume_note =
-                    matches!(source, Source::Remembered(_)).then(|| self.status.clone());
+                self.resume_note = source.store().map(|_| self.status.clone());
                 self.resume_after_unlock = Some((document, resume));
             }
             Err(ArchiveError::WrongPassword { evidence, .. }) => {
-                let retry = match source {
-                    Source::Remembered(kind) => Retry::Remembered(kind, evidence),
-                    Source::Typed { .. } => Retry::Wrong(evidence),
+                let retry = match source.store() {
+                    Some(kind) => Retry::Remembered(kind, evidence),
+                    None => Retry::Wrong(evidence),
                 };
-                self.ask_password(
-                    Purpose::Unlock {
-                        document,
-                        entry,
-                        resume,
-                    },
-                    Some(retry),
-                );
+                let purpose = Purpose::Unlock {
+                    document,
+                    entry,
+                    resume,
+                };
+                match source {
+                    Source::Preset(_) => self.extraction_preset_password_refused(),
+                    // The preset's has its turn before anyone is asked.
+                    Source::Remembered(_) if self.extraction_preset_password().is_some() => {
+                        self.look_up_password(purpose, Some(retry));
+                        return;
+                    }
+                    _ => {}
+                }
+                self.ask_password(purpose, Some(retry));
             }
             Err(ArchiveError::Cancelled) => {
                 self.status = format!("The password for “{name}” was not checked.");
@@ -1198,14 +1257,20 @@ impl ArchiveWorkspace {
         // A password from the store, or put there, that an entry refused
         // leaves the store too; the next prompt starts with the choice to
         // remember checked, so the right password replaces it.
-        let remembered = match self.password_source.take() {
-            Some((token, Source::Remembered(kind))) if token == self.document_token => Some(kind),
-            Some((token, Source::Typed { remember: true })) if token == self.document_token => {
-                self.credential_store()
-            }
+        let source = self
+            .password_source
+            .take()
+            .filter(|(token, _)| *token == self.document_token)
+            .map(|(_, source)| source);
+        let remembered = match source {
+            Some(Source::Remembered(kind) | Source::Preset(kind)) => Some(kind),
+            Some(Source::Typed { remember: true }) => self.credential_store(),
             _ => None,
         };
-        if remembered.is_some() {
+        if matches!(source, Some(Source::Preset(_))) {
+            // The preset keeps it for other archives.
+            self.extraction_preset_password_refused();
+        } else if remembered.is_some() {
             self.discard_remembered_password(document.snapshot.path());
         }
         // Decrypted copies go with the password that made them.
