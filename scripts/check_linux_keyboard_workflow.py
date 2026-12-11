@@ -5,11 +5,11 @@ GNOME Shell Wayland or Plasma Wayland session. XTEST key events reach the
 application through the X server or the nested compositor. AT-SPI, the
 X11 window manager or the Wayland client trace observe each step.
 
-The workflow itself uses keys only. Before it goes on from browsing, the
-replay also checks what a screen reader or a mouse starts: AT-SPI focus
-requests on an archive row, a menu heading and a toolbar button, and pointer
-clicks on a row and on a Files folder, which must take the keyboard from
-another pane.
+The workflow itself uses keys only. Between its steps the replay also checks
+what a screen reader or a mouse starts: AT-SPI focus requests on an archive
+row, a menu heading and a toolbar button, and pointer clicks on a row and on a
+Files folder, which must take the keyboard from another pane. It also presses
+keys with Alt, Ctrl+Alt or Super that must do nothing.
 """
 
 import json
@@ -45,6 +45,9 @@ EMPTY_FOLDER = "Empty shelf"
 FOLDER = "Replay shelf"
 FILES_ARCHIVE = "Files pane.zip"
 FILES_ENTRY = "From Files.txt"
+FILES_FOLDER = "Papers"
+FILES_INNER = "Inside.txt"
+FOOTER = ["Unpin Folder", "Rename Pinned Folder", "Move Location Up", "Move Location Down"]
 LAST_ARCHIVE = "Side archive.zip"
 SHORTCUT = re.compile(r" (?:(?:Ctrl|Shift|Alt)\+.+|F\d+|Space|Delete)$")
 # xdotool on Ubuntu 26.04 finds the function keys on a level of the keymap that
@@ -53,10 +56,13 @@ FUNCTION_KEYS = {"F2": "68", "F10": "76"}
 # A place on the outer screen beside the ArcForge window of both Wayland desktops.
 BESIDE = 1430, 450
 POINTER = re.compile(r"wl_pointer[@#]\d+\.enter\(\d+, wl_surface[@#](\d+), (-?[\d.]+), (-?[\d.]+)\)")
-# Key 60 is F2 in the Linux input event codes. Modifier bit 8 is Alt; GNOME Shell
-# sets a virtual modifier beside it.
-F2_PRESS = re.compile(r"wl_keyboard[@#]\d+\.key\(\d+, \d+, 60, 1\)")
 MODIFIERS = re.compile(r"wl_keyboard[@#]\d+\.modifiers\(\d+, (\d+), ")
+# Keys that ArcForge must leave alone (#729): the Linux input event code and the
+# modifier bits, where Control is 4, Alt is 8 and Super is 64.
+UNUSED_KEYS = {
+    "alt+F2": (60, 8), "alt+Delete": (111, 8), "super+F2": (60, 64), "super+Delete": (111, 64),
+    "ctrl+alt+s": (31, 12), "alt+Return": (28, 8),
+}
 CONTENTS = {GUIDE: b"ArcForge native desktop smoke test.\n", NOTES: b"Rename this entry from the keyboard.\n"}
 
 
@@ -71,7 +77,8 @@ def run(application, output, source):
     (home / FOLDER).mkdir()
     for path in (home / FOLDER / FILES_ARCHIVE, home / LAST_ARCHIVE):
         with zipfile.ZipFile(path, "x") as archive:
-            archive.writestr(zipfile.ZipInfo(FILES_ENTRY, (2026, 1, 15, 10, 30, 0)), b"Opened from the Files pane.\n")
+            for name in (FILES_ENTRY, f"{FILES_FOLDER}/{FILES_INNER}"):
+                archive.writestr(zipfile.ZipInfo(name, (2026, 1, 15, 10, 30, 0)), b"Opened from the Files pane.\n")
     (portable / "settings.json").write_text(json.dumps({
         "appearance": "light",
         "window": {"width": 1040, "height": 700},
@@ -322,27 +329,88 @@ def run(application, output, source):
         if reached and not list_focused():
             findings.append(f"{step} the focus or the selection changed: {report['empty_selection'][step]}")
 
-    def check_alt_f2():
-        """Only a plain F2 renames. Alt+F2 belongs to the desktop (#729)."""
+    def key_is_free(code, held):
+        """Whether no X11 client, such as the window manager, has taken the key for itself."""
+        from Xlib import X, display, error
+
+        connection = display.Display()
+        try:
+            root = connection.screen().root
+            denied = error.CatchError(error.BadAccess)
+            # An X key code is the input event code plus 8.
+            root.grab_key(code + 8, held, True, X.GrabModeAsync, X.GrabModeAsync, onerror=denied)
+            connection.sync()
+            root.ungrab_key(code + 8, held)
+            connection.sync()
+            return denied.get_error() is None
+        finally:
+            connection.close()
+
+    def press_unused(chord):
+        """Press a key that must do nothing, and check that the desktop let ArcForge have it."""
+        code, held = UNUSED_KEYS[chord]
+        reached = wayland or key_is_free(code, held)
         offset = trace.stat().st_size
-        press("alt+F2")
+        press(chord)
         time.sleep(1)
-        record = report["alt_f2"] = {
-            "editor": focused_editor(), "focused": focused_nodes(), "archive_window_focused": bool(state(ARCHIVE))}
         if wayland:
-            # Without this the check would also pass when the desktop kept the key.
             with trace.open(errors="replace") as events:
                 events.seek(offset)
                 received = events.read()
-            record["received_by_arcforge"] = bool(F2_PRESS.search(received)) and any(
-                int(held) & 8 for held in MODIFIERS.findall(received))
-            if not record["received_by_arcforge"]:
-                findings.append(f"Alt+F2 did not reach ArcForge: {record}")
-        if record["editor"] is not None:
-            press("Escape")
-        if record["editor"] is not None or record["focused"] != [["table row", NOTES]] or not (
-                record["archive_window_focused"]):
-            findings.append(f"Alt+F2 on the selected {NOTES} did something: {record}")
+            # GNOME Shell sets a virtual modifier beside Alt, so compare the bits.
+            reached = bool(re.search(rf"wl_keyboard[@#]\d+\.key\(\d+, \d+, {code}, 1\)", received)) and any(
+                int(bits) & held == held for bits in MODIFIERS.findall(received))
+        if not reached:
+            findings.append(f"{chord} did not reach ArcForge, so this run shows nothing about it")
+        record = {"keys": chord, "reached_arcforge": reached}
+        report.setdefault("unused_keys", []).append(record)
+        return record
+
+    def check_keys_with_modifiers():
+        """F2 and Delete act on the selected Notes.txt only without Alt and Super (#729)."""
+        # GNOME Shell and KWin keep Super for themselves, so X11 alone shows ArcForge's part.
+        for chord in ("alt+F2", "alt+Delete") if wayland else ("alt+F2", "alt+Delete", "super+F2", "super+Delete"):
+            record = press_unused(chord)
+            record.update(editor=focused_editor(), focused=focused_nodes(), archive_unchanged=bool(state(ARCHIVE)))
+            if (record["editor"], record["focused"], record["archive_unchanged"]) != (
+                    None, [["table row", NOTES]], True):
+                findings.append(f"{chord} on the selected {NOTES} did something: {record}")
+            if record["editor"] is not None:
+                press("Escape")
+            if state(ARCHIVE, staged=True):
+                press("ctrl+z")
+        if wayland:
+            return
+        # Super is up again, so the next Delete is a plain one.
+        press("super+Delete", "Delete")
+        deleted = expect("a plain Delete right after Super stages the deletion",
+                         lambda: state(ARCHIVE, staged=True) and not row(NOTES))
+        report["delete_after_super"] = {"staged": bool(deleted)}
+        press("ctrl+z")
+        expect("Undo brings Notes.txt back", lambda: state(ARCHIVE) and row(NOTES))
+        if not selected(NOTES):
+            grab_focus(row(NOTES), NOTES)
+        expect("Notes.txt is selected again", lambda: selected(NOTES) and not selected(GUIDE))
+        report["delete_after_super"]["undone"] = bool(state(ARCHIVE) and selected(NOTES))
+
+    def check_ctrl_alt_s():
+        """Ctrl+Alt+S types a letter on some layouts and saves nothing (#729)."""
+        record = press_unused("ctrl+alt+s")
+        record.update(still_staged=bool(state(ARCHIVE, staged=True)), file_unchanged=fixture.read_bytes() == original)
+        if not (record["still_staged"] and record["file_unchanged"]):
+            findings.append(f"Ctrl+Alt+S with a staged rename did something: {record}")
+
+    def check_folder_history():
+        """Alt with the arrows still goes through the folders of an archive (#729)."""
+        record = report["folder_history"] = []
+        grab_focus(row(FILES_FOLDER), FILES_FOLDER)
+        expect(f"AT-SPI focus selects the folder {FILES_FOLDER}",
+               lambda: selected(FILES_FOLDER) and focused_rows() == [FILES_FOLDER])
+        for key, inside in (("Return", True), ("alt+Up", False), ("alt+Left", True), ("alt+Right", False)):
+            press(key)
+            expect(f"{key} goes {'into' if inside else 'out of'} the folder {FILES_FOLDER}",
+                   lambda: bool(row(FILES_INNER)) == inside and bool(row(FILES_FOLDER)) != inside)
+            record.append({"keys": key, "inside_folder": bool(row(FILES_INNER)), "at_root": bool(row(FILES_FOLDER))})
 
     def enter_window(surface, point):
         """Move the pointer into the ArcForge window and return its place there.
@@ -530,6 +598,20 @@ def run(application, output, source):
             if key == "Return":
                 mark("02-menu-item-key")
 
+        def files_button():
+            """Whether the button is on and whether the pane that it controls is shown."""
+            return ("checked" in describe(named("Files", ("check box",))[0])["states"], bool(named("Files", ("tree",))))
+
+        # With Alt, Return leaves the button alone (#729). A plain Return presses it.
+        after = press_unused("alt+Return")
+        after.update(files_button_on=files_button()[0], files_pane_shown=files_button()[1], focused=focused_nodes())
+        if files_button() != (True, True) or after["focused"] != [button]:
+            findings.append(f"Alt+Return on the toolbar's Files button did something: {after}")
+        for shown in (False, True):
+            press("Return")
+            expect(f"Return on the Files button {'shows' if shown else 'hides'} the Files pane",
+                   lambda: files_button() == (shown, shown) and focused_nodes() == [button])
+
     def files_item():
         """The focused item of the Files tree."""
         app = workspace()
@@ -592,6 +674,12 @@ def run(application, output, source):
             time.sleep(0.25)
         if not expect("Tab enters the Files tree at Home", lambda: files_item_is("Home", "Expanded", 1, 4)):
             return
+        # Escape in Search Files goes to the tree that the field filters (#728).
+        press("ctrl+shift+f")
+        expect("Ctrl+Shift+F focuses Search Files", lambda: focused_nodes() == [["entry", "Search Files"]])
+        press("Escape")
+        expect("Escape in Search Files goes to the Files tree", lambda: files_item_is("Home", "Expanded", 1, 4))
+        record["after_escape_in_search_files"] = files_item()
         for key, name, description, position, size in (
             ("End", LAST_ARCHIVE, last, 4, 4),
             ("Home", "Home", "Expanded", 1, 4),
@@ -616,6 +704,13 @@ def run(application, output, source):
             if reached and not files_item_is(name, description, position, size):
                 findings.append(f"{step}: did not stay; now {files_item()}, selected: {files_selected()}")
             record["walk"].append({"key": key, "item": files_item(), "selected": files_selected()})
+            if key == "End":
+                # These commands change a pinned folder, and an archive is selected (#727).
+                buttons = record["pinned_folder_buttons"] = [
+                    describe(node) for title in FOOTER for node in named(title, BUTTONS)]
+                if [(item["name"], item["description"], "enabled" in item["states"]) for item in buttons] != [
+                        (title, "Select a pinned folder first.", False) for title in FOOTER]:
+                    findings.append(f"the pinned folder buttons are not off with their reason: {buttons}")
             if key == "Right" and name == EMPTY_FOLDER:
                 # The notice is text below the folder: no item, no stop, no action.
                 expect("the empty folder shows No archives", lambda: named("No archives"))
@@ -645,11 +740,18 @@ def run(application, output, source):
         press("Return")
         opened = expect(f"Return opens {FILES_ARCHIVE}", lambda: state(FILES_ARCHIVE) and row(FILES_ENTRY), timeout=15)
         record["opened"] = bool(opened)
-        expect(f"the open {FILES_ARCHIVE} is the only selected item, and not its folder",
-               lambda: files_selected() == [FILES_ARCHIVE])
+        here = "Open in this window"
+        expect(f"the open {FILES_ARCHIVE} says so and is the only selected item, without its folder",
+               lambda: files_item_is(FILES_ARCHIVE, here, 4, 5))
         record["selected_after_open"] = files_selected()
         record["focused_after_open"] = focused_nodes()
         mark("12-files-opened")
+        press("Up")
+        expect(f"Up from the open archive selects only {FOLDER}", lambda: files_item_is(FOLDER, "Expanded", 3, 5))
+        left = record["open_archive_after_up"] = [describe(node) for node in named(FILES_ARCHIVE, ("tree item",))]
+        if [(item["description"], "selected" in item["states"]) for item in left] != [(here, False)]:
+            findings.append(f"the open archive without the keyboard is not only marked as open: {left}")
+        mark("12-files-open-archive-mark")
 
     def guarded(check, *arguments):
         """Run one of the extra checks. An error in it is a finding, and the workflow goes on."""
@@ -897,12 +999,18 @@ def run(application, output, source):
             wait("focused archive search and the filtered Notes.txt row", search_is_filtered)
             mark("03-search", settle=False)
             assert search_is_filtered(), "Search text, focus, or results changed during capture"
-            press("ctrl+a", "BackSpace")
-            wait("both rows restored after clearing search", lambda: row(GUIDE) and row(NOTES))
             press("Escape")
             wait("search entry released keyboard focus", lambda: focused_editor() is None)
             guarded(check_empty_selection, "after Escape in Search")
+            assert row(NOTES) and not row(GUIDE), "Escape in Search changed the results"
             mark("03-list-after-search")
+            press("ctrl+f")
+            wait("the search text is still in the focused field", search_is_filtered)
+            press("ctrl+a", "BackSpace")
+            wait("both rows restored after clearing search", lambda: row(GUIDE) and row(NOTES))
+            press("Return")
+            wait("search entry released keyboard focus again", lambda: focused_editor() is None)
+            guarded(check_empty_selection, "after Return in Search")
 
             # Rename
             for _ in range(3):
@@ -912,7 +1020,7 @@ def run(application, output, source):
                 press("Down")
                 wait("a changed archive row selection", lambda: (selected(GUIDE), selected(NOTES)) != previous)
             assert selected(NOTES) and not selected(GUIDE), "Expected only Notes.txt before renaming"
-            guarded(check_alt_f2)
+            guarded(check_keys_with_modifiers)
             press("F2")
             wait("the focused Notes.txt rename editor", lambda: focused_editor() == NOTES)
             # The editor selects the stem, so typing replaces Notes and keeps .txt.
@@ -930,6 +1038,7 @@ def run(application, output, source):
             assert staged["surface"] == opened["surface"]
             assert fixture.read_bytes() == original
             mark("05-staged-rename")
+            guarded(check_ctrl_alt_s)
 
             # Save As a copy
             press("ctrl+shift+s")
@@ -1009,6 +1118,7 @@ def run(application, output, source):
 
             # Files pane
             guarded(check_files_tree, target.name)
+            guarded(check_folder_history)
 
             # Close
             press("ctrl+w")

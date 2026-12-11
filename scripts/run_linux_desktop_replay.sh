@@ -109,6 +109,10 @@ EOF
     fi
     dbus-update-activation-environment DISPLAY XDG_RUNTIME_DIR XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME \
         XDG_CURRENT_DESKTOP XDG_SESSION_TYPE GDK_BACKEND GSETTINGS_BACKEND
+    # Openbox goes to another desktop with Super+F1 to Super+F4. The keyboard
+    # replay checks what ArcForge does with Super+F2.
+    mkdir -p "$XDG_CONFIG_HOME/openbox"
+    sed '/<keybind key="W-F[1-4]">/,/<\/keybind>/d' /etc/xdg/openbox/rc.xml > "$XDG_CONFIG_HOME/openbox/rc.xml"
     openbox --sm-disable > "$output/openbox.log" 2>&1 &
     processes+=("$!")
     timeout 20 bash -c 'until xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q "window id"; do sleep .1; done'
@@ -175,9 +179,11 @@ EOF
     fi
     gsettings set org.gnome.desktop.interface enable-animations false
     gsettings set org.gnome.mutter auto-maximize false
-    # GNOME Shell runs its command prompt on Alt+F2. The keyboard replay checks
-    # what ArcForge does with that key.
+    # The keyboard replay checks what ArcForge does with Alt+F2, which opens the
+    # shell's command prompt, and with Ctrl+Alt+S, an old shortcut for rolling
+    # up a window that newer schemas can leave out.
     gsettings set org.gnome.desktop.wm.keybindings panel-run-dialog "[]"
+    gsettings set org.gnome.desktop.wm.keybindings toggle-shaded "[]" 2> /dev/null || true
     gsettings set org.gnome.desktop.screensaver lock-enabled false
     gsettings set org.gnome.desktop.notifications show-banners false
     gsettings set org.gnome.desktop.interface toolkit-accessibility true
