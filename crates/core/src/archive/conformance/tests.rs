@@ -499,6 +499,7 @@ fn providers_conform_on_reference_fixtures() {
         run.write(write);
     }
     let mut failed = failures(&run);
+    failed.extend(report::evidence_without_cases(&run.cases));
     if let Some(path) = report::write(&run.cases) {
         eprintln!("conformance report: {}", path.display());
         if readers::in_ci() {
@@ -762,6 +763,20 @@ fn the_report_carries_the_packaged_evidence_fields() {
     std::fs::remove_file(&path).unwrap();
     assert_eq!(value["schema"], report::REPORT_SCHEMA);
     assert_eq!(value["version"], report::REPORT_VERSION);
+    assert_eq!(
+        value.get("translation").and_then(|value| value.as_str()),
+        report::translation()
+    );
+    // Each evidence set lists the cases it names, so a report that lost one
+    // is told apart from a complete one.
+    let zip = value["evidence"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|set| set["id"] == "zip")
+        .unwrap();
+    let ids: Vec<&str> = run.cases.iter().map(|case| case.id.as_str()).collect();
+    assert_eq!(zip["cases"], serde_json::json!(ids));
     let case = &value["cases"][0];
     for field in [
         "id",

@@ -159,7 +159,9 @@ With `ARCFORGE_CONFORMANCE_REPORT=<file>`, the run writes one JSON document
   "passed": 211,
   "failed": 0,
   "recording": false,
-  "evidence": [{"id": "zip", "inputs_sha256": "…"}],
+  "evidence": [
+    {"id": "zip", "inputs_sha256": "…", "cases": ["zip/cpython-zipfile/detect", "…"]}
+  ],
   "cases": [
     {
       "id": "tar-pax/pax.tar/list",
@@ -188,6 +190,9 @@ reports therefore show when an expectation changed. `evidence` has the inputs
 digest of each support evidence set in this checkout and the cases the set
 names, and `recording` is set when `ARCFORGE_RECORDING_EVIDENCE` was (see
 below).
+
+`translation` is `rosetta-2` when an x86_64 macOS build ran on Apple silicon,
+as it does in CI, and is left out when a build ran on its own hardware.
 
 ## Readers in CI
 
@@ -220,6 +225,7 @@ A claim in `docs/formats.md` names an evidence set in
 `crates/core/src/archive/support/evidence.json` (schema
 `arcforge.support-evidence`, version 1) holds what CI recorded for each set:
 the source `revision` the run built, the `targets` whose reports passed, the
+targets among them that ran `translated` with the translator, the
 `inputs_sha256` of the set at that revision, and the run's address in `runs`.
 Nobody types these values; `scripts/update_support_evidence.py` writes them
 from the conformance reports.
@@ -236,10 +242,10 @@ other than `cfg(test)`, counts on the function, on a module around it, on the
 
 What fails and what only warns:
 
-| Claim | No CI record | Stale record |
+| Claim | No CI record, or not for every target of the provider | Stale record |
 | --- | --- | --- |
 | `verified` | `shipped_records_are_complete_and_match_the_compiled_providers` fails | `recorded_evidence_is_current` fails |
-| `partial`, `experimental` | the page says "not recorded by CI" | a warning in the test output; the page says "stale since `<revision>`" |
+| `partial`, `experimental` | the page says "not recorded by CI", or names the targets | a warning in the test output; the page says "stale since `<revision>`" |
 
 `docs/formats.md` and `crates/core/src/archive/support/stale-evidence.json`
 list the stale sets as the last regeneration found them, and
@@ -283,9 +289,18 @@ with the set, the revision it was recorded at, and the old and new digests.
    ARCFORGE_UPDATE_FORMAT_DOCS=1 cargo test -p arcforge-core --lib format_support_page
    ```
 
-   The script refuses reports from a dirty checkout, with a failed case, from
-   more than one revision, or that disagree on a digest. It keeps sets the
-   run did not report.
+   The script refuses a run that did not end in success. It needs a report
+   for every target in `release/targets.json`, all from one clean revision
+   and one manifest, without a failed case, and with the same digest for each
+   set. Every case that a set names must be in every report, and every write
+   among them must have an independent reader that passed. The script keeps
+   sets the run did not report.
+
+   The run's `support-evidence` job does the same with the six reports and
+   uploads the result as the `support-evidence` artifact. It starts when the
+   native legs and the bundles have passed, so the artifact is there also when
+   another job of the run failed. `--from-run` refuses such a run; commit the
+   artifact's `evidence.json` instead.
 4. Commit `evidence.json`, `stale-evidence.json` and `docs/formats.md`. That
    commit changes no input, so the evidence stays current.
 

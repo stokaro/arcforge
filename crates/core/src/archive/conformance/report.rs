@@ -77,6 +77,10 @@ struct Report<'a> {
     target: Option<&'static str>,
     os: &'static str,
     arch: &'static str,
+    /// `rosetta-2` when an x86_64 macOS build ran on Apple silicon, as in
+    /// CI: the target's code ran, its hardware did not.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    translation: Option<&'static str>,
     passed: usize,
     failed: usize,
     /// Set by a run that records evidence (`ARCFORGE_RECORDING_EVIDENCE`).
@@ -91,9 +95,12 @@ struct Report<'a> {
 struct EvidenceDigest {
     id: &'static str,
     inputs_sha256: String,
+    /// The IDs of the report's cases that the set names. A set is recorded
+    /// only when each of them is in `cases` and passed.
+    cases: Vec<String>,
 }
 
-fn evidence() -> Vec<EvidenceDigest> {
+fn evidence(cases: &[Case]) -> Vec<EvidenceDigest> {
     let root = super::manifest::repository();
     crate::archive::support::inputs::all_evidence()
         .into_iter()
@@ -101,8 +108,42 @@ fn evidence() -> Vec<EvidenceDigest> {
             id: evidence.id,
             inputs_sha256: crate::archive::support::inputs::inputs_sha256(evidence, &root)
                 .unwrap_or_else(|problem| panic!("evidence {}: {problem}", evidence.id)),
+            cases: cases
+                .iter()
+                .filter(|case| evidence.cases.iter().any(|named| names(named, &case.id)))
+                .map(|case| case.id.clone())
+                .collect(),
         })
         .collect()
+}
+
+/// The evidence sets' case names that no case of a full run has.
+pub(super) fn evidence_without_cases(cases: &[Case]) -> Vec<String> {
+    crate::archive::support::inputs::all_evidence()
+        .into_iter()
+        .flat_map(|evidence| evidence.cases.iter().map(move |named| (evidence.id, named)))
+        .filter(|(_, named)| !cases.iter().any(|case| names(named, &case.id)))
+        .map(|(id, named)| format!("evidence {id} names {named}, which is no case of this run"))
+        .collect()
+}
+
+/// Whether an evidence set's case name, an ID or a prefix that ends in
+/// `/`, names the case `id`.
+fn names(named: &str, id: &str) -> bool {
+    id == named || (named.ends_with('/') && id.starts_with(named))
+}
+
+/// How this binary runs: `rosetta-2` for an x86_64 build on Apple silicon,
+/// `None` on its own hardware.
+pub(super) fn translation() -> Option<&'static str> {
+    if target() != Some("x86_64-apple-darwin") {
+        return None;
+    }
+    let output = Command::new("/usr/sbin/sysctl")
+        .args(["-n", "hw.optional.arm64"])
+        .output()
+        .ok()?;
+    (output.stdout.trim_ascii() == b"1").then_some("rosetta-2")
 }
 
 /// The release target this test binary was built for, or `None`.
@@ -191,6 +232,7 @@ pub(super) fn write_to(path: &std::path::Path, cases: &[Case]) {
         target: target(),
         os: std::env::consts::OS,
         arch: std::env::consts::ARCH,
+        translation: translation(),
         passed: cases
             .iter()
             .filter(|case| case.outcome == Outcome::Passed)
@@ -200,7 +242,7 @@ pub(super) fn write_to(path: &std::path::Path, cases: &[Case]) {
             .filter(|case| case.outcome == Outcome::Failed)
             .count(),
         recording: std::env::var_os("ARCFORGE_RECORDING_EVIDENCE").is_some(),
-        evidence: evidence(),
+        evidence: evidence(cases),
         cases,
     };
     if let Some(parent) = path

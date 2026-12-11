@@ -26,7 +26,9 @@ fn shipped_records_are_complete_and_match_the_compiled_providers() {
     // A run that records evidence has no current record of it yet.
     if std::env::var_os("ARCFORGE_RECORDING_EVIDENCE").is_some() {
         problems.retain(|problem| {
-            !problem.contains("has no CI record") && !problem.contains("is stale since")
+            !["has no CI record", "is stale since", "was recorded without"]
+                .iter()
+                .any(|refreshed| problem.contains(refreshed))
         });
     }
     assert_eq!(problems, Vec::<String>::new());
@@ -458,6 +460,72 @@ fn a_set_behind_a_verified_claim_is_told_apart_from_a_partial_one() {
     );
 }
 
+/// A verified claim is about every target the provider is built for, so a
+/// record of one target does not back it. A partial claim may have less.
+#[test]
+fn a_verified_claim_needs_evidence_from_every_target_of_its_provider() {
+    let provider = PROVIDERS.iter().find(|item| item.id == "zip-rs").unwrap();
+    let zip = inputs::all_evidence()
+        .into_iter()
+        .find(|evidence| evidence.id == "zip")
+        .unwrap();
+    let problems = |status, targets: &[&str]| {
+        let recorded = RecordedEvidence {
+            id: "zip".into(),
+            revision: "0".repeat(40),
+            inputs_sha256: "0".repeat(64),
+            targets: targets.iter().map(|&target| target.into()).collect(),
+            translated: Default::default(),
+            runs: Vec::new(),
+        };
+        let mut problems = Vec::new();
+        check_recorded(
+            "zip",
+            "list",
+            status,
+            (zip, &recorded),
+            Some(provider),
+            &mut |_, problem| problems.push(problem),
+        );
+        // Whether the set is stale in this checkout is another question.
+        problems.retain(|problem| !problem.contains("is stale since"));
+        problems
+    };
+    let one = &provider.targets[..1];
+    assert!(provider.targets.len() > 1);
+    assert_eq!(
+        problems(SupportStatus::Verified, provider.targets),
+        Vec::<String>::new()
+    );
+    assert_eq!(problems(SupportStatus::Partial, one), Vec::<String>::new());
+    let problems = problems(SupportStatus::Verified, one).join("\n");
+    for target in &provider.targets[1..] {
+        assert!(problems.contains(target), "{target} in {problems:?}");
+    }
+}
+
+#[test]
+fn the_page_marks_stale_evidence_with_its_revision() {
+    let zip = inputs::all_evidence()
+        .into_iter()
+        .find(|evidence| evidence.id == "zip")
+        .unwrap();
+    let Some(recorded) = zip.recorded() else {
+        eprintln!("no CI record of the zip set here");
+        return;
+    };
+    let page = render_markdown_with(&|evidence| evidence.id == "zip");
+    assert!(
+        page.contains(&format!(
+            "`zip`, stale since `{}`",
+            &recorded.revision[..12]
+        )),
+        "{page}"
+    );
+    assert!(page.contains("stale: its inputs changed since"));
+    assert!(!render_markdown_with(&|_| false).contains("stale since"));
+}
+
 #[test]
 fn provider_dependencies_match_the_lockfile() {
     let lock = std::fs::read_to_string(repository().join("Cargo.lock")).unwrap();
@@ -560,6 +628,52 @@ fn a_recording_run_accepts_a_page_without_the_new_stale_markers() {
     }
     let edited = format!("{before}A line no record has.\n");
     assert_eq!(out_of_date(&edited, &none, &stale, true), files[1..]);
+}
+
+/// The page says which target's build ran translated, and a record may say
+/// so only about a target it names.
+#[test]
+fn a_target_that_ran_translated_is_named_so() {
+    let mut recorded = RecordedEvidence {
+        id: "zip".into(),
+        revision: "0".repeat(40),
+        inputs_sha256: "0".repeat(64),
+        targets: vec!["aarch64-apple-darwin".into(), "x86_64-apple-darwin".into()],
+        translated: BTreeMap::from([("x86_64-apple-darwin".into(), "rosetta-2".into())]),
+        runs: Vec::new(),
+    };
+    assert_eq!(
+        recorded.target_names(),
+        [
+            "aarch64-apple-darwin",
+            "x86_64-apple-darwin (under Rosetta 2)"
+        ]
+    );
+    let zip = inputs::all_evidence()
+        .into_iter()
+        .find(|evidence| evidence.id == "zip")
+        .unwrap();
+    let problems = |recorded: &RecordedEvidence| {
+        let mut problems = Vec::new();
+        let partial = SupportStatus::Partial;
+        check_recorded(
+            "zip",
+            "list",
+            partial,
+            (zip, recorded),
+            None,
+            &mut |_, problem| {
+                problems.push(problem);
+            },
+        );
+        problems
+    };
+    assert_eq!(problems(&recorded), Vec::<String>::new());
+    recorded.targets.pop();
+    assert_eq!(
+        problems(&recorded),
+        ["list evidence zip ran translated on x86_64-apple-darwin, which it does not name"]
+    );
 }
 
 fn zip_record() -> FormatRecord {
