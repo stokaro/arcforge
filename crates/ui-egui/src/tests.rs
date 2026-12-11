@@ -11117,6 +11117,7 @@ mod disk_drop;
 mod drag_targets;
 mod drawn_forms;
 mod extraction_sheet;
+mod filters;
 mod forms;
 mod help;
 mod hit_test;
@@ -11131,6 +11132,7 @@ mod open_with;
 mod palette;
 mod passwords;
 mod popup_buttons;
+mod presets;
 #[cfg(feature = "native-capture")]
 mod rar_capture;
 mod recovery;

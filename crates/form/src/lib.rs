@@ -1,7 +1,7 @@
 //! What a secondary window shows, for each platform's native controls.
 //!
-//! Settings (#142), its Formats page (#144), Activity (#147) and Find a
-//! Command (#146) are windows of the same kind: pages with labeled controls
+//! Settings (#142), its Formats page (#144), Activity (#147), Find a Command
+//! (#146) and Select by Filter (#47) are windows of the same kind: pages with labeled controls
 //! and tables. The workspace describes such a window as a [`Form`]. AppKit,
 //! Win32 and the Linux workspace window each draw a form with their own
 //! controls and report what the user did as a [`FormEvent`]. The workspace
@@ -104,6 +104,9 @@ pub struct Table {
     pub empty: String,
     /// Whether the selected row's `detail` has a text field under the list.
     pub shows_detail: bool,
+    /// The list has few rows, so it takes less height than others where it
+    /// shares its page. The last list of a page takes what is left.
+    pub short: bool,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]

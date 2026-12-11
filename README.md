@@ -88,7 +88,7 @@ Browse an archive like a folder, preview its contents, extract selected items, e
 - Add, move and replace entries, and save changes in place.
 - External-editor round trips and explicit handling of nested archive changes.
 - ZIP64 writing; 7z and TAR (with compressed TAR composition), adding files to RAR archives, and additional formats.
-- Encryption, split-volume handling, filters, conflict resolution, and independent batch jobs.
+- Encryption, split-volume handling, conflict resolution, and independent batch jobs.
 - Further desktop and CLI operations through the shared Rust core.
 - Platform integrations and automated build, package, and release workflows.
 

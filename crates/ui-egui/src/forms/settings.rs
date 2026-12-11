@@ -13,7 +13,7 @@ use arcforge_core::settings::{
 };
 use arcforge_form::{Column, Control, Form, FormEvent, Page, Row, Table, TableButton, TableRow};
 
-use super::{FormWindow, formats, table_key};
+use super::{FormWindow, formats, presets, saved_filters, table_key};
 use crate::columns::{Column as ListColumn, ColumnOrder};
 use crate::new_archive::platform_case;
 use crate::preferences::{self, Change};
@@ -36,13 +36,17 @@ pub enum SettingsPage {
     Opening,
     Formats,
     Places,
+    /// The saved filters (#47).
+    Filters,
+    /// The saved presets (#48).
+    Presets,
     /// Only where a store for passwords is installed.
     Passwords,
     Advanced,
 }
 
 impl SettingsPage {
-    const ALL: [Self; 10] = [
+    const ALL: [Self; 12] = [
         Self::General,
         Self::Toolbar,
         Self::Columns,
@@ -51,6 +55,8 @@ impl SettingsPage {
         Self::Opening,
         Self::Formats,
         Self::Places,
+        Self::Filters,
+        Self::Presets,
         Self::Passwords,
         Self::Advanced,
     ];
@@ -84,6 +90,7 @@ mod key {
     pub const RETENTION: u16 = 80;
     pub const SHOW_ACTIVITY: u16 = 81;
     pub const RESET: u16 = 82;
+    // 90 and 91 are on the Filters page, 100 and 101 on the Presets page.
 }
 
 /// The tables' buttons.
@@ -106,6 +113,8 @@ pub(super) struct State {
     editor: Option<u32>,
     place: Option<u32>,
     pub(super) formats: formats::State,
+    pub(super) filters: saved_filters::State,
+    pub(super) presets: presets::State,
 }
 
 fn place_key(place: &FavoritePlace) -> u32 {
@@ -122,11 +131,13 @@ impl State {
             editor: None,
             place: None,
             formats: formats::State::default(),
+            filters: saved_filters::State::default(),
+            presets: presets::State::default(),
         }
     }
 }
 
-fn row(key: u16, label: &str, detail: impl Into<String>, control: Control) -> Row {
+pub(super) fn row(key: u16, label: &str, detail: impl Into<String>, control: Control) -> Row {
     Row {
         key,
         label: label.into(),
@@ -137,7 +148,11 @@ fn row(key: u16, label: &str, detail: impl Into<String>, control: Control) -> Ro
     }
 }
 
-fn choice<T: PartialEq>(options: &[T], current: &T, label: impl Fn(&T) -> String) -> Control {
+pub(super) fn choice<T: PartialEq>(
+    options: &[T],
+    current: &T,
+    label: impl Fn(&T) -> String,
+) -> Control {
     Control::Choice {
         options: options.iter().map(label).collect(),
         selected: options
@@ -147,7 +162,7 @@ fn choice<T: PartialEq>(options: &[T], current: &T, label: impl Fn(&T) -> String
     }
 }
 
-fn press(title: &str) -> Control {
+pub(super) fn press(title: &str) -> Control {
     Control::Button {
         title: platform_case(title),
     }
@@ -281,6 +296,16 @@ impl ArchiveWorkspace {
                 vec![self.formats_row(key::FORMATS, &mut state.formats, context)],
             ),
             SettingsPage::Places => ("Places", "folder", self.places_rows(state)),
+            SettingsPage::Filters => (
+                "Filters",
+                "line.3.horizontal.decrease.circle",
+                self.saved_filter_rows(&state.filters),
+            ),
+            SettingsPage::Presets => (
+                "Presets",
+                "slider.horizontal.3",
+                self.preset_rows(&state.presets),
+            ),
             SettingsPage::Passwords => ("Passwords", "key", self.password_rows()),
             SettingsPage::Advanced => ("Advanced", "gearshape.2", self.advanced_rows()),
         };
@@ -762,7 +787,7 @@ impl ArchiveWorkspace {
                 ..row(
                     key::RESET,
                     "Settings",
-                    "Returns every choice, the panes and the folders in Files to their defaults.",
+                    "Returns every choice, the panes and the folders in Files to their defaults, and removes the saved filters and presets.",
                     press("Reset Settings…"),
                 )
             },
@@ -813,6 +838,14 @@ impl ArchiveWorkspace {
             } => {
                 if let Some(state) = &mut self.forms.settings {
                     state.formats.filter(filter);
+                }
+            }
+            FormEvent::Filter {
+                row: presets::LIST,
+                filter,
+            } => {
+                if let Some(state) = &mut self.forms.settings {
+                    state.presets.filter(filter);
                 }
             }
             FormEvent::TableButton { row, button, item } => {
@@ -908,6 +941,7 @@ impl ArchiveWorkspace {
                     self.save_setting(Change::NotArchives(list), context);
                 }
             }
+            saved_filters::NAME => self.rename_saved_filter(text, context),
             key::PLACE_NAME => {
                 let selected = self.forms.settings.as_ref().and_then(|state| state.place);
                 let name = text.trim();
@@ -943,6 +977,7 @@ impl ArchiveWorkspace {
                     context,
                 );
             }
+            presets::IMPORT => self.choose_preset_path(presets::PresetPath::Import),
             key::FORGET_PASSWORDS => {
                 self.ask_from_settings(WorkspaceCommand::ForgetAllRememberedPasswords, context);
             }
@@ -974,6 +1009,8 @@ impl ArchiveWorkspace {
             key::EDITORS => state.editor = item,
             key::PLACES => state.place = item,
             key::FORMATS => state.formats.select(item),
+            saved_filters::LIST => state.filters.select(item),
+            presets::LIST => state.presets.select(item),
             _ => {}
         }
     }
@@ -1020,6 +1057,8 @@ impl ArchiveWorkspace {
                     self.save_archive_columns(context);
                 }
             }
+            (saved_filters::LIST, _) => self.press_saved_filter(pressed, context),
+            (presets::LIST, _) => self.press_preset_button(pressed, context),
             (key::EDITORS, button::REMOVE) => {
                 let chosen = self
                     .preferred_editors
@@ -1038,11 +1077,8 @@ impl ArchiveWorkspace {
             (key::PLACES, button::ADD) => {
                 // The folder panel belongs to Settings where that window
                 // stays open, and to the archive window otherwise.
-                if self.forms.is_modal(FormWindow::Settings) {
-                    self.forms.return_to = self.forms.settings.take();
-                }
+                self.leave_for_a_question(FormWindow::Settings);
                 self.request_add_favorite();
-                self.forms.asked_from_settings = self.forms.host == crate::FormHost::Modeless;
             }
             (key::PLACES, button::REMOVE) => {
                 if let Some(index) = self.place_index(item) {

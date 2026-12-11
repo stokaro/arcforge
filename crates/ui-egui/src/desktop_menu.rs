@@ -6,9 +6,9 @@ use egui::{Key, KeyboardShortcut, Modifiers};
 
 use super::new_archive::platform_case;
 use super::{
-    Appearance, ArchiveWorkspace, FilesAction, HelpItem, ListingFormat, ListingScope, MenuCommand,
-    MenuEntry, MoveTarget, ToolbarState, WorkspaceCommand as Command, appearance, entry_views,
-    native_path, preferences,
+    Appearance, ArchiveWorkspace, FilesAction, FilterStart, HelpItem, ListingFormat, ListingScope,
+    MenuCommand, MenuEntry, MoveTarget, ToolbarState, WorkspaceCommand as Command, appearance,
+    entry_views, native_path, preferences,
 };
 
 const CLOSE_ARCHIVE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::W);
@@ -1284,6 +1284,11 @@ impl ArchiveWorkspace {
                 "Select None",
                 state.can_clear_selection,
                 Command::ClearSelection,
+            ),
+            action(
+                "Select by Filter…",
+                state.can_select_by_filter,
+                Command::SelectByFilter(FilterStart::Last),
             ),
             action("Search Archive", state.can_search, Command::FocusSearch),
             // Files is the pane's name and keeps its case, as in Files pane.

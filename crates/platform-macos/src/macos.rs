@@ -439,6 +439,7 @@ enum Action {
     RefreshFiles,
     QuickLook,
     EditPlaces,
+    SelectByFilter,
     /// A folder the user added, in the Move menu; its tag is
     /// `MOVE_PLACE_TAG` plus the folder's index in `State::move_places`.
     MovePlace,
@@ -592,6 +593,7 @@ impl Action {
             95 => Self::RefreshFiles,
             96 => Self::QuickLook,
             97 => Self::EditPlaces,
+            98 => Self::SelectByFilter,
             tag if move_place(tag).is_some() => Self::MovePlace,
             tag if column_index(tag, SORT_COLUMN_TAG).is_some() => Self::SortColumn,
             tag if column_index(tag, TOGGLE_COLUMN_TAG).is_some() => Self::ToggleColumn,
@@ -666,6 +668,7 @@ impl Action {
             // archive selection is unavailable; it owns that distinction.
             Self::SelectAll => true,
             Self::DeselectAll => state.can_clear_selection,
+            Self::SelectByFilter => state.can_select_by_filter,
             Self::RefreshFiles => state.can_refresh_files,
             Self::Back => state.can_go_back,
             Self::Forward => state.can_go_forward,
@@ -709,6 +712,7 @@ impl Action {
             Self::PortableCleanup => Command::PortableCleanup,
             Self::Activity => Command::ShowActivity,
             Self::DeselectAll => Command::ClearSelection,
+            Self::SelectByFilter => Command::SelectByFilter,
             Self::RefreshFiles => Command::RefreshSelectedPlace,
             Self::Open => Command::OpenArchive,
             Self::OpenByPath => Command::OpenByPath,
@@ -2222,6 +2226,7 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     deselect
         .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Option);
     deselect.setAlternate(true);
+    target.add_menu_item(&edit, "Select by Filter…", "", Action::SelectByFilter);
     edit.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&edit, "Find…", "f", Action::Search);
     let search_files = target.add_menu_item(&edit, "Search in Files", "f", Action::FilesSearch);

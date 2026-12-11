@@ -48,7 +48,7 @@ The owner supplied the following further images on 2026-11-28. Their display sca
 | Image | Pixels | Observed state / implementation consequence | SHA-256 |
 | --- | --- | --- | --- |
 | `image(20261128-100559).png` | 2048 × 1325 | `BetterZip-6.0b3.zip` workspace, expanded filesystem Favorites, narrow scrollable Info panel and icon preview. Shows sidebar counts and archive children; does not license copying its icon artwork. | `4cbc5b801bda785bd356bd997936cc850e6a44f023c5715d51fed06facadd64a` |
-| `image(20261128-100609).png` | 1926 × 1300 | Filtering settings with a modal Edit Filter sheet: All/Any group, field/operator/value rows, add/remove controls, filter name and Cancel/OK. Keep this as the target for the planned filter editor, not as evidence that filtering is implemented. | `74ce7dc3cfc4bda2afbe81b687678697c979b2d54176b074c66b3f1a2d055ec6` |
+| `image(20261128-100609).png` | 1926 × 1300 | Filtering settings with a modal Edit Filter sheet: All/Any group, field/operator/value rows, add/remove controls, filter name and Cancel/OK. The reference for [Select by Filter](#select-by-filter). | `74ce7dc3cfc4bda2afbe81b687678697c979b2d54176b074c66b3f1a2d055ec6` |
 | `image(20261128-100624).png` | 1024 × 716 | Empty Untitled document: places at left, central dashed drop target, No files selected inspector. The chrome is visibly from an older macOS style; use its observed empty-document structure, while retaining the current v6 shell reference. This supersedes the proposed OpenZip pane-free empty layout. | `0b2bd817d641047ef2b20ebfed9ff2226fe5c5131cdd0fbd8f1d03a62d17d635` |
 | `image(20261128-100632).png` | 2047 × 1301 | General Settings with tabs General, Presets, Helpers, Filtering, Archive Types, Files, Passwords, Places, Extensions, Advanced. Startup, Finder-opening, metadata and conflict settings are visible; functionality remains planned where unsupported. | `655d65716c35fcaa2f257bbc42ad84b82201f38e340af4ed1b9dbb2a7f2b8fb5` |
 | `image(20261128-100656).png` | 2047 × 1301 | Native Extract menu with Downloads/Documents/Desktop, Other Folder, preset section and Edit Presets; toolbar icon-and-label mode. Resolves action order as Extract, Save, Test, Move, Add, View, Delete, New Folder, Collect, Direct Mode, Share, Search. | `55f48e9485706f93eb7ffbb03aaff2e7dbd3f278995a02f7f1a7b4d4ad551f81` |
@@ -88,7 +88,7 @@ On 2026-11-29 the owner installed BetterZip 6.1 (build 261028.1, from its About 
 | General | Start with empty document or Drop Bar, quit after last window, menu bar icon, Direct Mode default, extract-on-open from Finder with Ctrl+Cmd swap, reset "Don't Ask Me" warnings | Startup and suppressed-prompt choices in Settings; open-means-extract choice with a modifier | #142, #56, #102, #103 |
 | Presets | Extract and Save segments; default, favorite star, destination, extra folder for multi-root archives, filter, rename, encoding, flat, empty folders, metadata, conflicts, after-extraction actions | Presets with a plain summary and a path preview for the current archive | #48, #38, #64 |
 | Helpers and Archive Types | Separate tabs for helper tools and for default-app handling; a list of extensions not treated as archives (office formats) | Implemented: one Formats page from the support records, with the default application, and a list of types that are not archives. An external helper appears there when ArcForge gets one | #144, #42, #56 |
-| Filtering | Named filters (build artifacts, version-control folders, a regular-expression example) | Shared filters with an exact affected-entry preview | #47 |
+| Filtering | Named filters (build artifacts, version-control folders, a regular-expression example) | Implemented: [Select by Filter](#select-by-filter), with every entry a filter takes on screen before anything happens | #47 |
 | Files | Per-type double-click action, application and preview mode; Known and Unknown file types | Per-type open rules with the existing handoff | #37 |
 | Passwords | Own password manager behind a master password, lock triggers, Touch ID through the keychain, passphrase suggestions, reveal toggle | Use the OS credential store directly; passphrase suggestions and a match indicator; no plain-text password editing | #49 |
 | Places | One list with sidebar, Move, Extract and Finder roles per folder; Trash in Move menu; indexing limit per Favorite | Implemented for Favorites: native folder selection, ordered custom places, display-only labels, missing/removable status and bounded nonrecursive refresh. Files and the Move menu read the same list. A role per folder was left out: a folder worth pinning is also a useful destination, and one list is easier to keep. The Extract menu follows with the presets. | #67 |
@@ -294,11 +294,11 @@ switches. Its Transcript window is a text log. ArcForge takes the subjects and
 orders them by task (#142, #144, #146, #147).
 
 - **Pages by task.** General, Toolbar, Columns, Extracting, Creating and
-  Saving, Opening Files, Formats, Places, Passwords and Advanced. Each setting has one
-  line that says what it does, so a page needs no manual. Settings for
-  features that do not exist yet are not shown.
+  Saving, Opening Files, Formats, Places, Filters, Presets, Passwords and
+  Advanced. Each setting has one line that says what it does, so a page
+  needs no manual. Settings for features that do not exist yet are not shown.
 - **Search finds the setting, not only the page.** It knows synonyms, such as
-  "quarantine" and "mark of the web" for the download mark. Ten pages are
+  "quarantine" and "mark of the web" for the download mark. Twelve pages are
   too many to look through.
 - **One Formats page.** A row answers what ArcForge can do with a format,
   what does it, and which application opens the file. The abilities come from
@@ -311,7 +311,7 @@ orders them by task (#142, #144, #146, #147).
   no passwords, and no names from an archive that hides them.
 
 The hosts differ where the systems do. macOS has a settings window with a
-sidebar, like System Settings, because nine or more toolbar tabs do not fit a window
+sidebar, like System Settings, because ten or more toolbar tabs do not fit a window
 that also has a search field. It is modeless: macOS applications let you
 change a setting and look at the document. Windows has a Win32 dialog with the
 same page list at the left, owned by the archive window, as a dialog of a
@@ -337,6 +337,32 @@ commands](../commands.md) have their shortcut in the menus.
 | Quit | Ctrl+Q on Linux | GNOME's and KDE's standard. Windows shows Exit without a key, because Alt+F4 belongs to the system. |
 
 [Captures on macOS, Windows and Linux](../../screenshots/settings-and-activity/README.md)
+
+### Select by Filter
+
+BetterZip has its filters in Settings and applies one by name while it
+extracts or saves. The user learns what the filter took from the result.
+ArcForge has the rules and what they take in one window (#47), so the list
+answers "what exactly?" while the rule is written, and the same list is what
+Select, Extract and Delete act on.
+
+- **A list of rules, and fields for the selected one.** BetterZip's sheet, like
+  Finder's search, has a line of pop-up menus and a field for each rule. Such
+  lines have no room for groups inside groups, an explanation of the value or
+  a message about a wrong one, and a screen reader meets the same three
+  unnamed controls on every line. The list reads as a sentence, and the
+  fields have their names. It also needs no control that the form windows
+  did not have on all three systems.
+- **Exceptions have their place.** "Leave out" is always on screen below
+  "Take". Most filters are "all of these, but not those", which a single
+  All/Any group cannot say.
+- **The list shows files, not a number alone.** A folder that matches brings
+  its contents, so each entry is listed with the folder it comes from.
+- **What cannot be answered is listed too.** An archive may have no dates or
+  sizes. Such an entry is never taken, and Undecided says why.
+- **In the Edit menu, without a shortcut.** It belongs to Select All. Ctrl+S is
+  Save, Ctrl+Shift+A is Deselect in KDE, and the numeric keypad's + of
+  two-pane file managers is missing on most laptops.
 
 ### Inspector filename encoding
 

@@ -81,15 +81,17 @@ impl Settings {
         }
     }
 
+    /// The ID of the default preset of a kind. The preset itself may be
+    /// gone or of a newer version: see [`Self::default_preset`].
+    pub fn default_preset_id(&self, kind: PresetKind) -> Option<&str> {
+        self.values.get(DEFAULT_PRESETS)?.get(kind.name())?.as_str()
+    }
+
     /// The default preset of a kind, when there is one this version can
     /// use. It is a proposal for the desktop: the command line uses a preset
     /// only when it is named.
     pub fn default_preset(&self, kind: PresetKind) -> Option<Saved<Preset>> {
-        let id = self
-            .values
-            .get(DEFAULT_PRESETS)?
-            .get(kind.name())?
-            .as_str()?;
+        let id = self.default_preset_id(kind)?;
         self.presets()
             .get(id)
             .filter(|saved| {

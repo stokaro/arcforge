@@ -72,6 +72,7 @@ Some titles change with the state: Show Toolbar and Hide Toolbar, or Show Inspec
 | Edit | Delete Selected |  |
 | Edit | Select All | Command-A |
 | Edit | Deselect All | Option-Command-A |
+| Edit | Select by Filter… |  |
 | Edit | Find… | Command-F |
 | Edit | Search in Files | Option-Command-F |
 | View | as Outline | Command-2 |
@@ -204,6 +205,7 @@ Some titles change with the state: Show Toolbar and Hide Toolbar, or Show Inspec
 | Edit | Delete | Delete |
 | Edit | Select all | Ctrl+A |
 | Edit | Select none |  |
+| Edit | Select by filter… |  |
 | Edit | Search archive | Ctrl+F |
 | Edit | Search in Files | Ctrl+Shift+F |
 | View | Outline | Ctrl+2 |
@@ -322,6 +324,7 @@ Some titles change with the state: Show Toolbar and Hide Toolbar, or Show Inspec
 | Edit | Delete | Delete |
 | Edit | Select All | Ctrl+A |
 | Edit | Select None |  |
+| Edit | Select by Filter… |  |
 | Edit | Search Archive | Ctrl+F |
 | Edit | Search in Files | Ctrl+Shift+F |
 | View | Outline | Ctrl+2 |

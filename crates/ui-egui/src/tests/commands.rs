@@ -109,6 +109,7 @@ commands! {
     C::RefreshSelectedPlace => C::RefreshSelectedPlace, IN_A_MENU;
     C::SelectAll => C::SelectAll, IN_A_MENU;
     C::ClearSelection => C::ClearSelection, IN_A_MENU;
+    C::SelectByFilter(_) => C::SelectByFilter(FilterStart::Last), IN_A_MENU;
     C::CancelOperation => C::CancelOperation, IN_A_MENU;
     C::Cut => C::Cut, IN_A_MENU;
     C::Copy => C::Copy, IN_A_MENU;
@@ -201,6 +202,10 @@ fn the_menus_follow_the_toolbar_state() {
                 (C::PreviewSelected, state.can_preview),
                 (C::OpenPreviewWindow, state.can_open_preview_window),
                 (C::ClearSelection, state.can_clear_selection),
+                (
+                    C::SelectByFilter(FilterStart::Last),
+                    state.can_select_by_filter,
+                ),
                 (C::RefreshSelectedPlace, state.can_refresh_files),
                 (
                     C::MoveArchive(MoveTarget::ChooseFolder),

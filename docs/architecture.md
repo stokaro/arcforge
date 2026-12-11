@@ -77,18 +77,18 @@ states while keeping metadata availability separate from provider-approved
 payload reads. It performs no payload I/O or filesystem mutation; native host
 extensions remain separate work.
 
-Settings, Activity and Find a Command are forms: `arcforge-form` describes a
-window as pages of rows, each with a label, one line of explanation, a control
-and search words. The workspace builds a form from its state in each frame and
-applies the events of a window by the key of a row. A host shows the form with
-the controls of the platform: AppKit in `arcforge-platform-macos`, Win32 in
-`arcforge-platform-windows`, and the workspace renderer in a separate window on
-Linux. The search is part of the model, so a query finds the same settings on
-every system. A host gets a new form when something changed and after each event
-it reported, because a control may show a text that the workspace refused or
-wrote in another way. Settings and Find a Command hold the archive window on
-Windows, as dialogs do there; a question over the archive window waits until
-such a window has closed.
+Settings, Activity, Find a Command and Select by Filter are forms:
+`arcforge-form` describes a window as pages of rows, each with a label, one
+line of explanation, a control and search words. The workspace builds a form
+from its state in each frame and applies the events of a window by the key of
+a row. A host shows the form with the controls of the platform: AppKit in
+`arcforge-platform-macos`, Win32 in `arcforge-platform-windows`, and the
+workspace renderer in a separate window on Linux. The search is part of the
+model, so a query finds the same settings on every system. A host gets a new
+form when something changed and after each event it reported, because a
+control may show a text that the workspace refused or wrote in another way.
+All but Activity hold the archive window on Windows, as dialogs do there; a
+question over the archive window waits until such a window has closed.
 
 Every command is in a menu. A test goes through all commands and asks for a
 reason when one has no menu item, and another compares the menus with
@@ -224,6 +224,8 @@ Maintain a distinct document identity and a monotonically increasing generation.
 Start each indexing, search, preview, metadata, or validation job against a defined snapshot. Capture the document identity, generation, backing-source identity, provider/configuration revision, and job/request identity. A snapshot may own immutable metadata and a bounded source reader; it does not imply copying the entire archive into memory. Describe the source's consistency guarantees, including how external writes, truncation, or replacement are detected. A pathname or timestamp alone is not proof that the bytes are unchanged.
 
 Apply results only while the captured document generation and relevant request remain current. Perform that comparison at the state-update boundary, together with checking cancellation, so a result cannot pass an earlier check and then overwrite a later edit. Request identity also matters when a user changes a search query or selected preview without changing document contents. Ignore stale progress and completion events, release resources owned by that job, and leave current UI/document state untouched. Cancellation is cooperative; its arrival does not prove a worker has stopped or undo a completed filesystem write. The inspector's SHA-256 action uses the integrity worker with a single saved entry ID. Its result is shown or copied only for that selected entry and document generation while the source remains current.
+
+The entries a [filter](filters.md) takes belong to one state of one document. `filter_archive` in the core runs the compiled rules over the archive's records and the staged changes, and its `FilterSelection` gives the entry IDs only for the `FilterScope` it was made for: the snapshot, the metadata revision and the caller's own count. Select by Filter raises that count whenever the workspace has another prepared document, which covers a staged change, an Undo, another reading of the filenames and a reload. It stops the run it had started, turns its buttons off and starts another one. Each run has a thread of its own and not the worker's, because the worker takes no such work during an operation, and the window must answer while one runs. A button uses the selection that was on screen: if the document changed since, `StaleSelection` refuses it, so nothing happens to entries the user has not seen. Select and Extract mark the rows once the list of the same request has arrived, and then compare the rows with the selection. If the list cannot show all of it, nothing is selected.
 
 A nested layer (#53) is a snapshot of its own, with its own identity and entry IDs, opened from a parent snapshot and bound to it through its `SourceLocation`. Its private copy checks the source it was copied from, so once the selected file is replaced or changed, every operation on a nested snapshot that reads (`check_backing`, streams, previews, extraction, a test, reinterpretation) fails with `SourceChanged`, and so does opening another child from the parent. `check_entry` answers from retained metadata and reads no file, so the interface can ask it while drawing. Revalidating a nested snapshot by reopening its path is refused; the enclosing document reopens it. The budget belongs to whoever owns the chain: a desktop document or one CLI invocation. Neither a child nor a provider retry can reset it. The CLI keeps one budget for the whole invocation, across password retries, `--open-as` and every `--inner` layer. The desktop sets no traversal limits, so a later attempt, after a password or another choice, runs as a job of its own with its own budget and Cancel.
 

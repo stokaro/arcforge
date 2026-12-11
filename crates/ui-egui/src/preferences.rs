@@ -13,11 +13,11 @@ use std::time::{Duration, Instant};
 
 use arcforge_core::activity::ActivityRetention;
 use arcforge_core::archive::preset::{Preset, PresetKind};
-use arcforge_core::archive::{AppleDoubleChoice, ArchiveError, escape_display};
-use arcforge_core::settings::saved::Saved;
+use arcforge_core::archive::{AppleDoubleChoice, ArchiveError, FilterRules, escape_display};
 use arcforge_core::settings::{
     self, ARCHIVE_COLUMN_SLOTS, Appearance, DesktopToolbar, FavoritePlace, PaneSizes, Settings,
     SizeUnits, WindowSize, ZipWriteProfile,
+    saved::{Saved, SavedList},
 };
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
@@ -76,6 +76,7 @@ pub(super) enum Change {
     NotArchives(Arc<Vec<String>>),
     ListEveryVolume(bool),
     Preset(PresetChange),
+    Filters(SavedList<FilterRules>),
     ResetOwned,
     /// Nothing to save: the file is only read again, for what another
     /// window or the command line changed in it.
@@ -174,6 +175,7 @@ impl Change {
             Self::NotArchives(list) => settings.set_not_archives(list),
             Self::ListEveryVolume(every) => settings.set_list_every_volume(*every),
             Self::Preset(change) => change.apply(settings),
+            Self::Filters(list) => settings.set_saved(list),
             Self::ResetOwned => settings.reset_owned(),
             Self::Refresh => {}
         }
@@ -203,6 +205,7 @@ impl Change {
             Self::NotArchives(_) => "list of files that are not archives",
             Self::ListEveryVolume(_) => "choice for volumes in Files",
             Self::Preset(_) => "preset",
+            Self::Filters(_) => "saved filters",
             Self::ResetOwned => "workspace settings",
             Self::Refresh => "list of presets",
         }
@@ -415,7 +418,7 @@ pub(super) struct ResetSettingsDialog {
 fn reset_settings_alert(appearance: Appearance) -> NativeAlert {
     NativeAlert {
         question: "Reset ArcForge settings?".into(),
-        detail: "This removes everything you chose in Settings, the panes, the view and the folders in Files. The activity log, your archives and settings of newer versions stay.".into(),
+        detail: "This removes everything you chose in Settings, the saved filters and presets, the panes, the view and the folders in Files. The activity log, your archives and settings of newer versions stay.".into(),
         details: None,
         actions: vec![AlertAction {
             label: "Reset Settings".into(),
@@ -721,6 +724,7 @@ impl ArchiveWorkspace {
         self.leave_out_download_mark = false;
         self.set_not_archives(Arc::new(Settings::default().not_archives()));
         self.set_every_volume_listed(false);
+        self.saved_filters = Settings::default().saved();
         self.activity.set_retention(ActivityRetention::default());
         self.set_hidden_files_shown(false);
         self.show_sidebar = true;
@@ -768,6 +772,7 @@ impl ArchiveWorkspace {
             self.load_activity(ActivityRetention::default(), context);
         }
         self.save_setting(Change::ResetOwned, context);
+        self.presets = self.stored.presets();
         if reorder {
             self.filter(context);
         }
@@ -858,6 +863,7 @@ impl ArchiveWorkspace {
         match Settings::load(&path) {
             Ok(settings) => {
                 self.stored = settings.clone();
+                self.presets = settings.presets();
                 self.desktop_toolbar_layout = settings.desktop_toolbar();
                 self.show_desktop_toolbar = settings.desktop_toolbar_visible();
                 self.appearance = settings.appearance();
@@ -873,6 +879,7 @@ impl ArchiveWorkspace {
                 self.show_sidebar = settings.favorites_visible();
                 self.show_inspector = settings.inspector_visible();
                 self.favorite_places = settings.favorite_places();
+                self.saved_filters = settings.saved();
                 if let Some(sizes) = settings.pane_sizes() {
                     self.sidebar_width = sizes.favorites;
                     self.inspector_width = sizes.inspector;
@@ -1008,7 +1015,10 @@ impl ArchiveWorkspace {
             saver.waiting = saver.waiting.saturating_sub(changes);
             match result {
                 // A later change is not in this file yet.
-                Ok(settings) if saver.waiting == 0 => self.stored = settings,
+                Ok(settings) if saver.waiting == 0 => {
+                    self.presets = settings.presets();
+                    self.stored = settings;
+                }
                 Ok(_) => {}
                 Err(error) => self.status = error,
             }
