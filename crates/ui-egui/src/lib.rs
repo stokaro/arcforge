@@ -12920,8 +12920,12 @@ impl InspectorCardLayout {
                             list_heights,
                         };
                     }
-                    // Exact sizes wrap. Other metadata can elide on one line.
-                    if matches!(name.as_ref(), "Size" | "Compressed" | "Size of all volumes") {
+                    // Exact sizes and the provider's short description wrap.
+                    // Other metadata, such as a path, can elide on one line.
+                    if matches!(
+                        name.as_ref(),
+                        "Size" | "Compressed" | "Size of all volumes" | "Implementation"
+                    ) {
                         let wrapped = wrap(value, value_width);
                         if wrapped.rows.len() > 1 {
                             return InspectorInlineRow {
