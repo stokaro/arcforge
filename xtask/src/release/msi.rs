@@ -24,6 +24,7 @@ pub(crate) const REQUIRED: &[&str] = &[
     "failed-install-rollback",
     "per-user-install",
     "open-with-lists-arcforge",
+    "a-later-default-is-kept",
     "cli-from-installed-location",
     "startup-failure-dialog",
     "first-launch-without-console",

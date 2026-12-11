@@ -1649,3 +1649,14 @@ fn a_core_conformance_report_from_this_checkout_validates() -> Result<()> {
     println!("{cases} cases");
     Ok(())
 }
+
+#[test]
+fn the_msi_script_runs_every_required_check_in_order() {
+    let script = include_str!("../../../scripts/check_windows_msi.ps1");
+    let checks: Vec<_> = script
+        .lines()
+        .filter_map(|line| line.strip_prefix("Invoke-Check '"))
+        .filter_map(|line| line.split('\'').next())
+        .collect();
+    assert_eq!(checks, super::msi::REQUIRED);
+}
