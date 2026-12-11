@@ -297,6 +297,85 @@ fn a_copy_that_changed_since_keeps_the_source() {
     assert!(!paths[1].exists());
 }
 
+/// Take `sources` together the way between volumes, and call `at` for each
+/// event.
+fn copy_over(
+    folder: &Folder,
+    sources: &[Source],
+    cancel: &CancellationToken,
+    at: &mut dyn FnMut(PostActionWork),
+) -> Vec<SourceOutcome> {
+    let done = folder.at("done");
+    if !done.exists() {
+        fs::create_dir(&done).unwrap();
+    }
+    move_by(
+        sources,
+        &MoveFolder::open(&done).unwrap(),
+        &mut Work::new(cancel, at),
+        other_volume,
+    )
+}
+
+/// The tags and comments that Linux desktops keep are values of the user.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn tags_and_comments_move_to_another_volume_too() {
+    use rustix::fs::{XattrFlags, getxattr, setxattr};
+    let folder = Folder::new();
+    let paths = folder.inputs();
+    let names = ["user.xdg.tags", "user.xdg.comment", "user.xdg.origin.url"];
+    for path in [&folder.at("in/Project"), &folder.at("in/letter.txt")] {
+        for name in names {
+            match setxattr(path, name, name.as_bytes(), XattrFlags::empty()) {
+                Ok(()) => {}
+                Err(rustix::io::Errno::NOTSUP) => return,
+                Err(error) => panic!("{error}"),
+            }
+        }
+    }
+    let sources = compared(&folder, &paths);
+    let outcome = copy_over(&folder, &sources, &CancellationToken::new(), &mut |_| {});
+    assert!(outcome.iter().all(|outcome| !outcome.kept()), "{outcome:?}");
+    for item in ["done/Project", "done/letter.txt"] {
+        for name in names {
+            let mut value = [0; 64];
+            let length = getxattr(folder.at(item), name, &mut value);
+            assert_eq!(length, Ok(name.len()), "{item} {name}");
+            assert_eq!(&value[..name.len()], name.as_bytes());
+        }
+    }
+}
+
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn the_creation_time_moves_too() {
+    #[cfg(target_os = "macos")]
+    use std::os::macos::fs::FileTimesExt;
+    #[cfg(windows)]
+    use std::os::windows::fs::FileTimesExt;
+    use std::time::{Duration, SystemTime};
+    let folder = Folder::new();
+    let file = folder.write("in/old.txt", b"from another year");
+    let created = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+    let times = fs::FileTimes::new()
+        .set_modified(created + Duration::from_secs(60))
+        .set_created(created);
+    let opened = fs::File::options().write(true).open(&file).unwrap();
+    opened.set_times(times).unwrap();
+    drop(opened);
+    let outcome = copy_over(
+        &folder,
+        &compared(&folder, &[file]),
+        &CancellationToken::new(),
+        &mut |_| {},
+    );
+    assert!(!outcome[0].kept(), "{outcome:?}");
+    let copy = fs::metadata(folder.at("done/old.txt")).unwrap();
+    assert_eq!(copy.created().unwrap(), created);
+    assert_eq!(copy.modified().unwrap(), created + Duration::from_secs(60));
+}
+
 #[cfg(unix)]
 #[test]
 fn a_source_that_cannot_be_removed_is_not_copied() {

@@ -93,10 +93,20 @@ replaced or changed stays, and the report says so.
 
 On one volume a source is renamed, and nothing in the folder is replaced. To
 another volume it is copied under a hidden name, the copy is compared with the
-SHA-256 from the check, put in place, and only then is the source removed. Times,
-permissions, the owner and extended attributes go with it. A source whose
-attributes or owner cannot be carried stays. When the copy is complete but the
-source cannot be removed, the report names both.
+SHA-256 from the check, put in place, and only then is the source removed.
+
+Times, permissions, the owner and extended attributes go with the copy. A source
+whose attributes or owner cannot be carried stays. Three things do not keep it:
+
+- attributes that the system gives each file itself: the three of macOS above,
+  and the labels and checksums of Linux (`security.selinux`,
+  `security.SMACK64`, `security.apparmor`, `security.ima`, `security.evm`)
+- the address a download came from on Linux (`user.xdg.origin.url`,
+  `user.xdg.referrer.url`), which is carried where the volume can hold it
+- the creation time, which macOS and Windows set on the copy where the volume has
+  one. Linux has no way to set it, so there the copy has a new one
+
+When the copy is complete but the source cannot be removed, the report names both.
 
 The Trash is the system's: `NSFileManager` on macOS, the Recycle Bin on Windows,
 and `gio trash` on Linux. Where a volume has no Trash, the move fails and the
