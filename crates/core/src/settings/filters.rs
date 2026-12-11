@@ -152,6 +152,25 @@ mod tests {
     }
 
     #[test]
+    fn an_item_from_another_copy_of_the_list_keeps_its_id() {
+        let mut window = filters(&Settings::default());
+        let mut file = window.clone();
+        let id = window.add("Links", links()).unwrap();
+        let other = file.add("links", links()).unwrap();
+        let first = file.items()[0].id.clone();
+        file.put(window.get(&id).unwrap().clone(), Some(&first))
+            .unwrap();
+        assert_eq!(file.items()[1].id, id);
+        assert_eq!(file.get(&id).unwrap().name, "Links 2", "the name is taken");
+        assert_eq!(file.get(&other).unwrap().name, "links");
+        window.rename(&id, "Symbolic Links").unwrap();
+        file.put(window.get(&id).unwrap().clone(), None).unwrap();
+        assert_eq!(file.items()[1].id, id, "it keeps its place");
+        assert_eq!(file.get(&id).unwrap().name, "Symbolic Links");
+        assert_eq!(file.items().len(), window.items().len() + 1);
+    }
+
+    #[test]
     fn a_filter_from_a_newer_version_stays_as_it_is() {
         let newer = r#"{"version": 9, "include": {"owner": "root"}, "sort": true}"#;
         let mut settings = settings(&format!(

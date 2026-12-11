@@ -1026,6 +1026,9 @@ pub struct ArchiveWorkspace {
     appearance: Appearance,
     settings_path: Option<PathBuf>,
     settings_saver: Option<preferences::SettingsSaver>,
+    /// The settings file as this window knows it, with every change it made
+    /// since. The presets and their defaults are read from here.
+    stored: arcforge_core::settings::Settings,
     /// Favorites list hidden entries. Off by default, as in the platform's
     /// file manager.
     show_hidden_files: bool,
@@ -1413,6 +1416,7 @@ impl ArchiveWorkspace {
             appearance: Appearance::System,
             settings_path: None,
             settings_saver: None,
+            stored: arcforge_core::settings::Settings::default(),
             show_hidden_files: false,
             opening_file: None,
             temporary: temporary_copies::TemporaryWork::default(),

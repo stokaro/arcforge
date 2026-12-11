@@ -567,6 +567,12 @@ pub fn resolve_extract(request: &ExtractRequest<'_>, settings: &Settings) -> Res
 }
 
 impl ResolvedCreate {
+    /// What is wrong with the settings themselves, whatever the computer has.
+    /// This reads no disk.
+    pub fn static_problems(&self) -> &[PresetProblem] {
+        &self.static_problems
+    }
+
     /// Why this plan cannot run here, one reason for each setting. Nothing
     /// may be written while there is one. It looks at the folder of the
     /// preset, so call it on a worker. `store` is the system's credential
@@ -595,6 +601,12 @@ impl ResolvedCreate {
 }
 
 impl ResolvedExtract {
+    /// What is wrong with the settings themselves, whatever the computer has.
+    /// This reads no disk.
+    pub fn static_problems(&self) -> &[PresetProblem] {
+        &self.static_problems
+    }
+
     /// See [`ResolvedCreate::problems`].
     pub fn problems(&self, store: Option<StoreKind>) -> Vec<PresetProblem> {
         problems::here(

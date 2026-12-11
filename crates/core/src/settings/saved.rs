@@ -197,6 +197,28 @@ impl<T: SavedValue> SavedList<T> {
         Ok(())
     }
 
+    /// Put `item` in the place of the one with its ID. A new one goes after
+    /// the item `after`, or to the end. The desktop changes its own list
+    /// first and then the one in the file, where another window or the
+    /// command line may have taken the name meanwhile: the item then gets a
+    /// free one.
+    pub fn put(&mut self, mut item: Saved<T>, after: Option<&str>) -> Result<(), SavedError> {
+        if self.checked_name(&item.name, Some(&item.id)) == Err(SavedError::NameTaken) {
+            item.name = self.free_name(&item.name);
+        }
+        match self.items.iter().position(|old| old.id == item.id) {
+            Some(position) => self.items[position] = item,
+            None if self.items.len() >= MAX_SAVED_ITEMS => return Err(SavedError::TooMany),
+            None => {
+                let place = after
+                    .and_then(|after| self.items.iter().position(|old| old.id == after))
+                    .map_or(self.items.len(), |position| position + 1);
+                self.items.insert(place, item);
+            }
+        }
+        Ok(())
+    }
+
     /// Copy an item under a free name, after the original.
     pub fn duplicate(&mut self, id: &str) -> Result<String, SavedError> {
         if self.items.len() >= MAX_SAVED_ITEMS {
