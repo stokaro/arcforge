@@ -544,7 +544,7 @@ fn lowercase(text: Option<&std::ffi::OsStr>) -> String {
 
 /// A path in a message: no control character of a name reaches a terminal.
 /// Windows shows its separator once, so it stays single there.
-pub(super) fn shown(path: &Path) -> String {
+pub fn shown(path: &Path) -> String {
     let text = crate::archive::escape_display(&path.to_string_lossy());
     if cfg!(windows) {
         text.replace("\\\\", "\\")

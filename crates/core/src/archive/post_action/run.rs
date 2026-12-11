@@ -235,19 +235,20 @@ impl PreparedPostActions {
         )
     }
 
-    /// The operation wrote `archives`. Nothing is read or run yet.
+    /// The operation wrote `archives`, in the order of the paths this was
+    /// prepared with. Nothing is read or run yet.
     pub fn after_writing(self, archives: Vec<WrittenArchive>) -> PostActions {
         let files = self
             .archives
             .iter()
             .enumerate()
             .map(|(index, path)| match archives.get(index) {
-                Some(archive) => ArchiveFiles {
+                Some(archive) if !archive.files().is_empty() => ArchiveFiles {
                     path: path.clone(),
                     files: archive.files(),
                     encrypted: archive.encrypted(),
                 },
-                None => ArchiveFiles {
+                _ => ArchiveFiles {
                     path: path.clone(),
                     files: vec![path.clone()],
                     encrypted: false,
@@ -255,6 +256,14 @@ impl PreparedPostActions {
             })
             .collect();
         PostActions::new(self, files, Evidence::Written(archives))
+    }
+
+    /// The operation wrote nothing, because it failed, was stopped or had
+    /// nothing to change. No action runs, and the report says `reason`.
+    pub fn without_result(self, reason: &str) -> PostActions {
+        let mut actions = PostActions::new(self, Vec::new(), Evidence::Written(Vec::new()));
+        actions.refuse_all(reason);
+        actions
     }
 
     /// The extraction of `snapshot` ended with `report`. After one that did
