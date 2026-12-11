@@ -8075,8 +8075,20 @@ impl ArchiveWorkspace {
                                         let status_right = row_right.min(clip.right());
                                         let name_left = (icon_rect.right() + CELL_HORIZONTAL_INSET)
                                             .max(clip.left());
-                                        // Keep room for the name and fit the status in the visible row.
-                                        let status_max_width = status_right - name_left - 40.0;
+                                        // The name comes first, and the status gets the rest of
+                                        // the visible row. The tooltip has both in full.
+                                        let name_width = ui.fonts_mut(|fonts| {
+                                            fonts
+                                                .layout_no_wrap(
+                                                    favorites_display_label(row),
+                                                    typography::regular(METRICS.body),
+                                                    color,
+                                                )
+                                                .size()
+                                                .x
+                                        });
+                                        let status_max_width =
+                                            status_right - name_left - name_width - 5.0;
                                         if status_max_width >= 2.0 * METRICS.small {
                                             let status_color = if contrast.is_some() {
                                                 color

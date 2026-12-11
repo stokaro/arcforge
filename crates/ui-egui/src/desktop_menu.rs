@@ -956,6 +956,11 @@ impl ArchiveWorkspace {
         menu_height: f32,
     ) -> MenuItemFocus {
         let mut focus = MenuItemFocus::None;
+        // egui's dark colors for a focused row and an open submenu are those
+        // of the menu itself. Every chosen row looks like a hovered one.
+        let widgets = &mut ui.visuals_mut().widgets;
+        widgets.active.weak_bg_fill = widgets.hovered.weak_bg_fill;
+        widgets.open.weak_bg_fill = widgets.hovered.weak_bg_fill;
         // AT-SPI does not expose keyboard_shortcut yet. Read the OS here
         // because widget_info can call its closure with the context locked.
         let shortcut_in_accessible_name = ui.ctx().os() == egui::os::OperatingSystem::Nix;
@@ -1528,6 +1533,73 @@ mod tests {
                 .any(|(_, node)| node.role() == Role::Menu && node.label().is_none()),
             "no unnamed menu"
         );
+    }
+
+    /// The keyboard's row has the color of a hovered one, which differs from
+    /// the menu's in both appearances.
+    #[test]
+    fn the_row_with_the_keyboard_stands_out_in_light_and_dark() {
+        for theme in [egui::Theme::Light, egui::Theme::Dark] {
+            let context = egui::Context::default();
+            crate::configure_style(&context);
+            context.set_theme(theme);
+            let mut workspace = ArchiveWorkspace::default();
+            // Whole seconds, so that the menu has faded in.
+            let mut seconds = 0.0;
+            let mut frame = |key: Option<Key>| {
+                seconds += 1.0;
+                let events = key
+                    .into_iter()
+                    .flat_map(|key| {
+                        [true, false].map(|pressed| egui::Event::Key {
+                            key,
+                            physical_key: None,
+                            pressed,
+                            repeat: false,
+                            modifiers: Modifiers::NONE,
+                        })
+                    })
+                    .collect();
+                let mut output = context.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(900.0, 900.0),
+                        )),
+                        time: Some(seconds),
+                        focused: true,
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| workspace.show_desktop_menu_bar(ui),
+                );
+                output.textures_delta.clear();
+                output.shapes
+            };
+            frame(None);
+            frame(Some(Key::F10));
+            frame(None);
+            frame(Some(Key::ArrowDown));
+            frame(None);
+            let shapes = frame(None);
+            let style = context.style_of(theme);
+            let (chosen, menu) = (
+                style.visuals.widgets.hovered.weak_bg_fill,
+                style.visuals.window_fill,
+            );
+            let rows = shapes
+                .iter()
+                .filter(|clipped| {
+                    matches!(&clipped.shape, egui::Shape::Rect(rect)
+                        if rect.fill == chosen && rect.rect.top() > 24.0)
+                })
+                .count();
+            assert_eq!(rows, 1, "{theme:?}");
+            assert!(
+                menu.r().abs_diff(chosen.r()) >= 16,
+                "{theme:?}: {chosen:?} on {menu:?}"
+            );
+        }
     }
 
     #[test]
