@@ -882,6 +882,10 @@ fn archive_options(
                 extraction.preserve_metadata = true;
                 continue;
             }
+            if option == "--leave-out-download-mark" {
+                extraction.leave_out_download_mark = true;
+                continue;
+            }
             if matches!(
                 option,
                 "--filename-encoding"
@@ -1472,6 +1476,7 @@ fn archive_options(
         "--flat",
         "--skip-empty-folders",
         "--preserve-metadata",
+        "--leave-out-download-mark",
         "--apple-double",
     ];
     if operation != ArchiveOperation::Extract

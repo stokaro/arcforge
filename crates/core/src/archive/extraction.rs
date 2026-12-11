@@ -204,6 +204,8 @@ pub enum DownloadMarkOutcome {
     Kept,
     /// The destination cannot store the mark, so the created files have none.
     NotStored,
+    /// The source has a mark, and the user chose to leave it out.
+    LeftOut,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -287,6 +289,9 @@ pub struct ExtractionOptions {
     /// from macOS tar. The default comes from the system; Apply is refused
     /// where macOS metadata cannot be stored.
     pub apple_double: AppleDoubleChoice,
+    /// Write the output without the source's mark of a download. The system
+    /// then does not check programs among the files before they run.
+    pub leave_out_download_mark: bool,
 }
 
 impl Default for ExtractionOptions {
@@ -300,6 +305,7 @@ impl Default for ExtractionOptions {
             folders: ConflictChoice::Merge,
             choices: BTreeMap::new(),
             apple_double: AppleDoubleChoice::default(),
+            leave_out_download_mark: false,
         }
     }
 }
@@ -1877,7 +1883,9 @@ fn preview_selected(
             .chain(apple_double::AppleDoubles::reads(&plan)),
     )?;
     // Review must refuse a mark that execution would fail to read or carry.
-    let _ = stream.download_mark()?;
+    if !options.leave_out_download_mark {
+        let _ = stream.download_mark()?;
+    }
     stream.finish()?;
     // `path` is the folder that `root` opens: for a new directory, the
     // parent it is created in.
@@ -2648,7 +2656,13 @@ fn extract_selected<'s>(
             )
         })
     };
-    let mark = stream.download_mark()?;
+    // A mark that cannot be read or carried stops an extraction that keeps
+    // it, not one that leaves it out.
+    let (mark, left_out) = if options.leave_out_download_mark {
+        (None, !matches!(stream.download_mark(), Ok(None)))
+    } else {
+        (stream.download_mark()?, false)
+    };
     let mut marker = Marker {
         mark: mark.as_ref(),
         not_stored: false,
@@ -2886,7 +2900,9 @@ fn extract_selected<'s>(
         staging.close(&mut report.warnings);
     }
     report.apple_double = apple.finish(&plan, &report);
-    if mark.is_some() {
+    if left_out {
+        report.download_mark = DownloadMarkOutcome::LeftOut;
+    } else if mark.is_some() {
         report.download_mark = if marker.not_stored {
             report.warnings.push(EXTRACTED_MARK_NOT_KEPT.into());
             DownloadMarkOutcome::NotStored

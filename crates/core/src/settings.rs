@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
+use crate::activity::ActivityRetention;
 use crate::archive::{AppleDoubleChoice, StreamLimits};
 
 /// Most bytes read from a settings file. Settings are a handful of keys.
@@ -44,6 +45,21 @@ const PANE_SIZES: &str = "pane_sizes";
 const DESKTOP_TOOLBAR: &str = "desktop_toolbar";
 const DESKTOP_TOOLBAR_VISIBLE: &str = "desktop_toolbar_visible";
 const PREFERRED_EDITORS: &str = "preferred_editors";
+const SIZE_UNITS: &str = "size_units";
+const RELATIVE_DATES: &str = "relative_dates";
+const LEAVE_OUT_DOWNLOAD_MARK: &str = "leave_out_download_mark";
+const ACTIVITY_RETENTION: &str = "activity_retention";
+const NOT_ARCHIVES: &str = "not_archives";
+const LIST_EVERY_VOLUME: &str = "list_every_volume";
+
+/// Documents and books packed as archives, which their own applications
+/// open. The user can change the list.
+pub const DEFAULT_NOT_ARCHIVES: &[&str] = &[
+    "docx", "docm", "xlsx", "xlsm", "pptx", "pptm", "odt", "ods", "odp", "pages", "numbers", "key",
+    "epub",
+];
+const MAX_NOT_ARCHIVES: usize = 200;
+const MAX_EXTENSION_BYTES: usize = 32;
 
 /// Settings written by this ArcForge version. Missing versions are the
 /// original schema and migrate in memory; future versions retain their value.
@@ -321,6 +337,62 @@ impl ZipWriteProfile {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Settings {
     values: Map<String, Value>,
+}
+
+/// How sizes are written.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum SizeUnits {
+    /// KiB, MiB, GiB: powers of 1024.
+    #[default]
+    Binary,
+    /// KB, MB, GB: powers of 1000, as Finder and GNOME Files count.
+    Decimal,
+}
+
+impl SizeUnits {
+    pub const ALL: [Self; 2] = [Self::Binary, Self::Decimal];
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::Binary => "binary",
+            Self::Decimal => "decimal",
+        }
+    }
+}
+
+fn retention_key(retention: ActivityRetention) -> &'static str {
+    match retention {
+        ActivityRetention::Session => "session",
+        ActivityRetention::Last100 => "last_100",
+        ActivityRetention::Last1000 => "last_1000",
+    }
+}
+
+/// Filename extensions typed as a list, such as ".docx, XLSX pptx", without
+/// dots, case and repetition. A word that is no extension is left out.
+pub fn extension_list(text: &str) -> Vec<String> {
+    extensions(text.split(|character: char| {
+        character.is_whitespace() || matches!(character, ',' | ';')
+    }))
+}
+
+fn extensions<'a>(words: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let mut list: Vec<String> = Vec::new();
+    for word in words {
+        let word = word
+            .trim_start_matches('*')
+            .trim_start_matches('.')
+            .to_lowercase();
+        let valid = !word.is_empty()
+            && word.len() <= MAX_EXTENSION_BYTES
+            && word
+                .chars()
+                .all(|character| character.is_alphanumeric() || matches!(character, '-' | '_' | '+'));
+        if valid && !list.contains(&word) && list.len() < MAX_NOT_ARCHIVES {
+            list.push(word);
+        }
+    }
+    list
 }
 
 impl Settings {
@@ -719,6 +791,79 @@ impl Settings {
         }
     }
 
+    pub fn size_units(&self) -> SizeUnits {
+        let key = self.values.get(SIZE_UNITS).and_then(Value::as_str);
+        SizeUnits::ALL
+            .into_iter()
+            .find(|units| Some(units.key()) == key)
+            .unwrap_or_default()
+    }
+
+    pub fn set_size_units(&mut self, units: SizeUnits) {
+        self.values.insert(SIZE_UNITS.into(), units.key().into());
+    }
+
+    /// Whether today's and yesterday's times show a word for the day.
+    pub fn relative_dates(&self) -> bool {
+        self.flag(RELATIVE_DATES, false)
+    }
+
+    pub fn set_relative_dates(&mut self, relative: bool) {
+        self.values.insert(RELATIVE_DATES.into(), relative.into());
+    }
+
+    /// Whether extracted files go without the archive's mark of a download.
+    /// The system then does not check programs among them.
+    pub fn leave_out_download_mark(&self) -> bool {
+        self.flag(LEAVE_OUT_DOWNLOAD_MARK, false)
+    }
+
+    pub fn set_leave_out_download_mark(&mut self, leave_out: bool) {
+        self.values
+            .insert(LEAVE_OUT_DOWNLOAD_MARK.into(), leave_out.into());
+    }
+
+    pub fn activity_retention(&self) -> ActivityRetention {
+        let key = self.values.get(ACTIVITY_RETENTION).and_then(Value::as_str);
+        ActivityRetention::ALL
+            .into_iter()
+            .find(|retention| Some(retention_key(*retention)) == key)
+            .unwrap_or_default()
+    }
+
+    pub fn set_activity_retention(&mut self, retention: ActivityRetention) {
+        self.values
+            .insert(ACTIVITY_RETENTION.into(), retention_key(retention).into());
+    }
+
+    /// Extensions of files that hold an archive but are not treated as one.
+    pub fn not_archives(&self) -> Vec<String> {
+        match self.values.get(NOT_ARCHIVES).and_then(Value::as_array) {
+            Some(list) => extensions(list.iter().filter_map(Value::as_str)),
+            None => DEFAULT_NOT_ARCHIVES
+                .iter()
+                .map(|&extension| extension.to_owned())
+                .collect(),
+        }
+    }
+
+    pub fn set_not_archives(&mut self, list: &[String]) {
+        if list == DEFAULT_NOT_ARCHIVES {
+            self.values.remove(NOT_ARCHIVES);
+        } else {
+            self.values.insert(NOT_ARCHIVES.into(), list.into());
+        }
+    }
+
+    /// Whether Files lists the second and later volumes of a set too.
+    pub fn list_every_volume(&self) -> bool {
+        self.flag(LIST_EVERY_VOLUME, false)
+    }
+
+    pub fn set_list_every_volume(&mut self, every: bool) {
+        self.values.insert(LIST_EVERY_VOLUME.into(), every.into());
+    }
+
     /// Remove only settings ArcForge currently owns. Keys written by a newer
     /// version or another tool stay intact.
     pub fn reset_owned(&mut self) {
@@ -742,6 +887,12 @@ impl Settings {
             DESKTOP_TOOLBAR,
             DESKTOP_TOOLBAR_VISIBLE,
             PREFERRED_EDITORS,
+            SIZE_UNITS,
+            RELATIVE_DATES,
+            LEAVE_OUT_DOWNLOAD_MARK,
+            ACTIVITY_RETENTION,
+            NOT_ARCHIVES,
+            LIST_EVERY_VOLUME,
         ] {
             self.values.remove(key);
         }
@@ -1316,6 +1467,64 @@ mod tests {
         let future: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert_eq!(future[SCHEMA_VERSION], 99);
         assert_eq!(future["future"], true);
+    }
+
+    #[test]
+    fn display_extraction_and_activity_choices_survive_a_restart_and_a_reset() {
+        let folder = Folder::new();
+        let path = folder.0.join("settings.json");
+        let state = |settings: &Settings| {
+            (
+                settings.size_units(),
+                settings.relative_dates(),
+                settings.leave_out_download_mark(),
+                settings.activity_retention(),
+                settings.not_archives(),
+                settings.list_every_volume(),
+            )
+        };
+        let defaults = state(&Settings::default());
+        assert_eq!(defaults.0, SizeUnits::Binary);
+        assert!(!defaults.1 && !defaults.2 && !defaults.5);
+        assert_eq!(defaults.3, ActivityRetention::Last1000);
+        assert_eq!(defaults.4, DEFAULT_NOT_ARCHIVES);
+
+        update(&path, |settings| {
+            settings.set_size_units(SizeUnits::Decimal);
+            settings.set_relative_dates(true);
+            settings.set_leave_out_download_mark(true);
+            settings.set_activity_retention(ActivityRetention::Session);
+            settings.set_not_archives(&extension_list("*.DOCX, cbz;.cbz  a/b"));
+            settings.set_list_every_volume(true);
+        })
+        .unwrap();
+        assert_eq!(
+            state(&Settings::load(&path).unwrap()),
+            (
+                SizeUnits::Decimal,
+                true,
+                true,
+                ActivityRetention::Session,
+                vec!["docx".to_owned(), "cbz".to_owned()],
+                true
+            )
+        );
+        // An empty list is a choice; the default list is not stored.
+        update(&path, |settings| settings.set_not_archives(&[])).unwrap();
+        assert!(Settings::load(&path).unwrap().not_archives().is_empty());
+        update(&path, |settings| settings.set_not_archives(&defaults.4)).unwrap();
+        let stored = fs::read_to_string(&path).unwrap();
+        assert!(!stored.contains(NOT_ARCHIVES), "{stored}");
+
+        update(&path, Settings::reset_owned).unwrap();
+        assert_eq!(state(&Settings::load(&path).unwrap()), defaults);
+        // Values of another type fall back to the defaults.
+        fs::write(
+            &path,
+            br#"{"size_units":7,"relative_dates":"yes","activity_retention":"forever","not_archives":"docx"}"#,
+        )
+        .unwrap();
+        assert_eq!(state(&Settings::load(&path).unwrap()), defaults);
     }
 
     #[test]
