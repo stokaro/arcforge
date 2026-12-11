@@ -9,7 +9,7 @@ The root `Cargo.toml` replaces the crates.io release through
 | Item | Value |
 | --- | --- |
 | Upstream base | tag `v0.30.13`, commit `e9809ef` |
-| Pinned commit | `ea7c387139b2d9a6b753da22bafdba6077b313ff` |
+| Pinned commit | `95380bc3df7b9160b570cec52c37fbe844926780` |
 | License | Apache-2.0, unchanged ([`LICENSE`](https://github.com/stokaro/winit/blob/arcforge-0.30/LICENSE)) |
 
 ## Modifications
@@ -39,9 +39,19 @@ The root `Cargo.toml` replaces the crates.io release through
    [rust-windowing/winit#4900](https://github.com/rust-windowing/winit/pull/4900),
    for the bug report
    [rust-windowing/winit#4899](https://github.com/rust-windowing/winit/issues/4899).
-4. `Cargo.toml`: `dpi` comes from crates.io, as in the published 0.30.13,
+4. `src/platform_impl/windows/event_loop.rs`: a press right after
+   `SetCursorPos` starts a click or drag where the cursor is
+   ([#731](https://github.com/stokaro/arcforge/issues/731)). A button message
+   now reports the cursor position it carries, because it can arrive before
+   the `WM_MOUSEMOVE` of that position. A `WM_MOUSELEAVE` is dropped when the
+   cursor is over the window again: while a button captures the mouse, Windows
+   holds the message back, and it could come right after the next press and
+   make egui give up the drag. winit's master branch carries the position in
+   its button event.
+5. `Cargo.toml`: `dpi` comes from crates.io, as in the published 0.30.13,
    instead of the repository's older in-tree copy. The resolved `dpi` stays
    0.1.2.
 
 The dependency set in `Cargo.lock` is otherwise identical to the crates.io
-release. Drop the patch when a winit release contains both upstream changes.
+release. Drop the patch when a winit release contains both upstream changes and passes
+`scripts/check_windows_marquee.ps1`, which covers item 4.
