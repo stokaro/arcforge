@@ -838,6 +838,7 @@ pub struct ArchiveWorkspace {
     /// The shell's own alert dialog, used instead of rfd's when set.
     native_alerts: Option<lifecycle::NativeAlertPresenter>,
     drop_choice: Option<disk_drop::DropChoice>,
+    document_choice: Option<system_open::DocumentChoice>,
     /// The platform shell could not attach (#664).
     native_shell_failure: Option<shell_failure::ShellFailure>,
     /// Work that stopped for memory, asking whether it may take it.
@@ -1271,6 +1272,7 @@ impl ArchiveWorkspace {
             inspector_tab: 0,
             native_alerts: None,
             drop_choice: None,
+            document_choice: None,
             native_shell_failure: None,
             memory_prompt: None,
             deferred_disk_drop: None,
@@ -1632,6 +1634,7 @@ impl ArchiveWorkspace {
             Ok(mut browser) => {
                 browser.set_show_hidden(self.show_hidden_files);
                 browser.set_list_every_volume(self.list_every_volume);
+                browser.set_not_archives(self.not_archives.clone());
                 if let Err(error) = browser.set_custom_places(&self.favorite_places) {
                     self.filesystem_error = Some(error);
                 }
@@ -2649,6 +2652,7 @@ impl ArchiveWorkspace {
         self.service_transition_alert(parent, context);
         self.service_shell_failure(parent, context);
         self.service_drop_choice(parent, context);
+        self.service_document_choice(parent, context);
         self.service_memory_prompt(parent, context);
         self.service_save_review(parent, context);
         self.service_open_failure_alert(parent, context);
@@ -3125,7 +3129,7 @@ impl ArchiveWorkspace {
         self.poll_filesystem_favorites();
         self.resume_transition(ui.ctx());
         if let Some(path) = self.initial_path.take() {
-            self.open(path, ui.ctx());
+            self.open_from_outside(path, ui.ctx());
         }
         self.service_system_open(ui.ctx());
         let dropped = ui.input_mut(|input| std::mem::take(&mut input.raw.dropped_files));
@@ -5440,6 +5444,7 @@ impl ArchiveWorkspace {
                 .as_ref()
                 .is_some_and(new_archive::NewArchive::alert_open)
             || self.drop_choice.is_some()
+            || self.document_choice.is_some()
             || self.memory_prompt_on_screen()
             || self.open_failure_on_screen()
             || self.test_alert_on_screen()

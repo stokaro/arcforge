@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
 use std::time::{Duration, Instant, SystemTime};
 
-use arcforge_core::settings::FavoritePlace;
+use arcforge_core::settings::{FavoritePlace, is_not_archive};
 
 const MAX_CACHE: usize = 32;
 const MAX_PENDING: usize = 16;
@@ -98,12 +98,14 @@ impl Default for ScanLimits {
 }
 
 /// What a listing has besides folders and archives.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 struct Show {
     /// Entries the platform hides.
     hidden: bool,
     /// The later volumes of a set whose first volume is listed.
     every_volume: bool,
+    /// Extensions of files that are not listed, though they hold archives.
+    not_archives: Arc<Vec<String>>,
 }
 
 #[derive(Default)]
@@ -251,7 +253,7 @@ impl FilesystemBrowser {
     pub fn set_show_hidden(&mut self, show: bool) {
         self.set_show(Show {
             hidden: show,
-            ..self.show
+            ..self.show.clone()
         });
     }
 
@@ -259,7 +261,15 @@ impl FilesystemBrowser {
     pub fn set_list_every_volume(&mut self, every: bool) {
         self.set_show(Show {
             every_volume: every,
-            ..self.show
+            ..self.show.clone()
+        });
+    }
+
+    /// Leave out files with these extensions, as documents.
+    pub fn set_not_archives(&mut self, extensions: Arc<Vec<String>>) {
+        self.set_show(Show {
+            not_archives: extensions,
+            ..self.show.clone()
         });
     }
 
@@ -514,7 +524,7 @@ impl FilesystemBrowser {
             generation,
             cancelled,
             entry_limit,
-            show: self.show,
+            show: self.show.clone(),
         });
         Ok(())
     }
@@ -968,7 +978,8 @@ fn scan_directory<Entries: Iterator<Item = std::io::Result<fs::DirEntry>>>(
             None => break,
         };
         let native_name = entry.file_name();
-        let is_archive_name = archive_extension(Path::new(&native_name));
+        let is_archive_name = archive_extension(Path::new(&native_name))
+            && !is_not_archive(&show.not_archives, Path::new(&native_name));
         let native_kind = entry.file_type();
         if native_kind.as_ref().is_ok_and(|kind| {
             !kind.is_dir() && !kind.is_symlink() && !(kind.is_file() && is_archive_name)

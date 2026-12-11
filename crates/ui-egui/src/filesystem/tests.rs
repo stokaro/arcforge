@@ -39,6 +39,7 @@ fn scan_with_hidden(path: &Path, limits: ScanLimits, show_hidden: bool) -> Direc
         Show {
             hidden: show_hidden,
             every_volume: true,
+            ..Show::default()
         },
         &AtomicBool::new(false),
         &AtomicBool::new(false),
@@ -274,6 +275,37 @@ fn files_lists_one_row_for_a_volume_set_unless_every_volume_is_asked_for() {
         ..Show::default()
     });
     assert_eq!(every.len(), 8);
+}
+
+#[test]
+fn files_that_settings_lists_as_documents_are_left_out() {
+    let directory = TemporaryDirectory::new();
+    for name in ["notes.zip", "comic.CBZ", "backup.7z"] {
+        fs::write(directory.0.join(name), b"fixture").unwrap();
+    }
+    let listed = |extensions: &[&str]| {
+        let listing = scan_directory(
+            &directory.0,
+            7,
+            ScanLimits::default(),
+            Show {
+                not_archives: Arc::new(extensions.iter().map(|&name| name.to_owned()).collect()),
+                ..Show::default()
+            },
+            &AtomicBool::new(false),
+            &AtomicBool::new(false),
+            || fs::read_dir(&directory.0),
+        );
+        labels(&listing)
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let every = listed(&[]);
+    assert!(every.iter().any(|name| name == "backup.7z"), "{every:?}");
+    let fewer = listed(&["7z"]);
+    assert_eq!(fewer.len(), every.len() - 1);
+    assert!(!fewer.iter().any(|name| name == "backup.7z"), "{fewer:?}");
 }
 
 #[test]
