@@ -213,6 +213,14 @@ fn shown_time(time: ModifiedTime, recorded: Option<&str>, zone: &TimeZone) -> St
         .unwrap_or_else(|| recorded.unwrap_or("Unknown").to_owned())
 }
 
+/// Seconds since 1970-01-01 00:00 on the clock of `zone`, as an MS-DOS time
+/// is stored: the column sorts as it reads.
+fn clock_seconds(utc_seconds: i64, zone: &TimeZone) -> i64 {
+    jiff::Timestamp::from_second(utc_seconds).map_or(utc_seconds, |moment| {
+        utc_seconds + i64::from(zone.to_offset(moment).seconds())
+    })
+}
+
 /// The Inspector's Modified value.
 pub(super) fn modified(entry: &ArchiveEntry) -> String {
     shown_time(
@@ -584,6 +592,11 @@ pub(super) fn sort_rows(
 fn option_sort_key(document: &PreparedDocument, row: ViewRow, column: Column) -> Option<Value<'_>> {
     match value(document, row, column)? {
         Value::Text(text) => Some(Value::Text(Cow::Owned(text.to_lowercase()))),
+        Value::Date(seconds, true, recorded) => Some(Value::Date(
+            clock_seconds(seconds, &TimeZone::system()),
+            true,
+            recorded,
+        )),
         value => Some(value),
     }
 }
@@ -611,5 +624,16 @@ mod tests {
         let dos = time(None, Some(1_719_824_400));
         assert_eq!(shown_time(dos, recorded, &prague), "2024-07-01 09:00:00");
         assert_eq!(shown_time(time(None, None), None, &prague), "Unknown");
+    }
+
+    /// 12:00 UTC shows as 14:00 in Prague, after an MS-DOS time of 13:00.
+    #[test]
+    fn a_moment_and_a_dos_time_sort_as_they_read() {
+        let prague = TimeZone::posix("CET-1CEST,M3.5.0,M10.5.0/3").unwrap();
+        let noon = 1_719_835_200;
+        assert_eq!(clock_seconds(noon, &prague), noon + 2 * 3_600);
+        assert!(clock_seconds(noon, &prague) > noon + 3_600);
+        assert_eq!(clock_seconds(1_704_164_646, &prague), 1_704_168_246);
+        assert_eq!(clock_seconds(i64::MAX, &prague), i64::MAX);
     }
 }

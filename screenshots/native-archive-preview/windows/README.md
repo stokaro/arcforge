@@ -132,6 +132,29 @@ In scenes 23 and 24 the 12 rows at 37 px need a vertical scroll bar, which leave
 The check box's focus rectangle and access key underline differ between runs and systems: at 125% the x64 frames of scenes 17 to 19 show them and the ARM64 frames do not, the other way round from the previous run. Windows shows these keyboard cues after keyboard input and hides them after mouse input, and the check's keys and UI Automation toggles leave them in either state.
 
 
+## The shared corpus and the installed handler
+
+Run [48713259852](https://github.com/stokaro/arcforge/actions/runs/48713259852) repeated the check with the product at `2154c421` on the same two systems at 100%, with the 20 archives of the [shared corpus](../../../docs/native-preview-model.md#one-corpus-for-both-hosts) (#99) added. For each archive it compares every name, the summary and the message in the pane with the corpus: 20 of 20 matched on both, in [report.json for x64](windows-server-2025-x64/corpus/report.json) and [for ARM64](windows-11-arm64/corpus/report.json). The scenes above passed again. Only the new captures are stored here.
+
+| Scene | x64 | ARM64 |
+| --- | --- | --- |
+| Folders two levels deep, all open | [window](windows-server-2025-x64/corpus/nested.png), [pane](windows-server-2025-x64/corpus/nested-pane.png) | [window](windows-11-arm64/corpus/nested.png), [pane](windows-11-arm64/corpus/nested-pane.png) |
+| Names in several scripts, two spellings of one name | [window](windows-server-2025-x64/corpus/unicode-names.png), [pane](windows-server-2025-x64/corpus/unicode-names-pane.png) | [window](windows-11-arm64/corpus/unicode-names.png), [pane](windows-11-arm64/corpus/unicode-names-pane.png) |
+| Names that are not valid paths | [window](windows-server-2025-x64/corpus/invalid-names.png), [pane](windows-server-2025-x64/corpus/invalid-names-pane.png) | [window](windows-11-arm64/corpus/invalid-names.png), [pane](windows-11-arm64/corpus/invalid-names-pane.png) |
+| After 82 selections in 8.6 s | [window](windows-server-2025-x64/corpus/after-quick-selection.png), [pane](windows-server-2025-x64/corpus/after-quick-selection-pane.png) | [window](windows-11-arm64/corpus/after-quick-selection.png), [pane](windows-11-arm64/corpus/after-quick-selection-pane.png) |
+
+Run [48724604334](https://github.com/stokaro/arcforge/actions/runs/48724604334) installed ArcForge from its MSI package (#98), with the product at `db3d40e7`, and previewed archives with the handler that the package registered. `report.json` in each folder names the DLL that `prevhost.exe` had loaded.
+
+| Scene | x64, for the user | x64, for all users | ARM64, for the user | ARM64, for all users |
+| --- | --- | --- | --- | --- |
+| 7z | [window](windows-server-2025-x64/installed-for-user/02-installed-7z.png) | [window](windows-server-2025-x64/installed-for-machine/02-installed-7z.png) | [window](windows-11-arm64/installed-for-user/02-installed-7z.png) | [window](windows-11-arm64/installed-for-machine/02-installed-7z.png) |
+| RAR | [window](windows-server-2025-x64/installed-for-user/03-installed-rar.png) | [window](windows-server-2025-x64/installed-for-machine/03-installed-rar.png) | [window](windows-11-arm64/installed-for-user/03-installed-rar.png) | [window](windows-11-arm64/installed-for-machine/03-installed-rar.png) |
+| ZIP | [window](windows-server-2025-x64/installed-for-user/04-installed-zip.png) | [window](windows-server-2025-x64/installed-for-machine/04-installed-zip.png) | [window](windows-11-arm64/installed-for-user/04-installed-zip.png) | [window](windows-11-arm64/installed-for-machine/04-installed-zip.png) |
+| The ZIP stays shown while an upgrade replaces the DLL | [window](windows-server-2025-x64/installed-for-user/05-after-the-upgrade.png) | – | [window](windows-11-arm64/installed-for-user/05-after-the-upgrade.png) | – |
+| 7z after the upgrade | [window](windows-server-2025-x64/installed-for-user/06-upgraded-7z.png) | – | [window](windows-11-arm64/installed-for-user/06-upgraded-7z.png) | – |
+
+The archives keep the icon and the type name that Windows gives them, here Compressed Archive Folder and Compressed (zipped) Folder: ArcForge adds itself to Open with and leaves the types that Windows opens alone ([#748](https://github.com/stokaro/arcforge/issues/748)).
+
 ## Measurements
 
 | | 100% | 125% |

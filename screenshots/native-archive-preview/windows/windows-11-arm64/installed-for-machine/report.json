@@ -1,0 +1,806 @@
+{
+ "source_commit": "db3d40e78efedc272dece82a4f291a9d9d3f3323",
+ "run": "https://github.com/stokaro/arcforge/actions/runs/48724604334",
+ "status": "captured",
+ "started": "2026-12-11T06:32:32.8196974Z",
+ "errors": [],
+ "notes": [],
+ "os": {
+  "productName": "Windows 10 Enterprise",
+  "displayVersion": "25H2",
+  "build": "26200.9974",
+  "installationType": "Client",
+  "architecture": "Arm64",
+  "processArchitecture": "Arm64",
+  "runnerImage": "win11-vs2026-arm64 20261207.238.1"
+ },
+ "dll": {
+  "path": "C:\\Program Files\\ArcForge\\arcforge_preview.dll",
+  "machine": "ARM64",
+  "bytes": 11205120,
+  "sha256": "ceab951e19ac9b9c57224c4dbd30bb21d90e322b2fe12d4adedb90665cf219fe"
+ },
+ "target": "aarch64-pc-windows-msvc",
+ "workArea": {
+  "Left": 0,
+  "Top": 0,
+  "Right": 1024,
+  "Bottom": 720
+ },
+ "visibleWindowsAtStart": [
+  "Shell_TrayWnd |  | explorer | 0,720,1024x48",
+  "ConsoleWindowClass | C:\\Windows\\system32\\wsl.exe | wsl | 31,130,993x519",
+  "ConsoleWindowClass | C:\\ProgramData\\GitHub\\HostedComputeAgent\\hosted-compute-agent | hosted-compute-agent | 26,26,993x519",
+  "Shell_OOBEProxy | Microsoft account | explorer | 0,0,1024x768",
+  "#32770 | System Properties | SystemPropertiesPerformance | 311,319,420x192",
+  "DummyDWMListenerWindow |  | explorer | 0,0,0x0",
+  "EdgeUiInputTopWndClass |  | explorer | 15,0,1009x4",
+  "DummyDWMListenerWindow |  | explorer | 0,0,0x0",
+  "DummyDWMListenerWindow |  | explorer | 0,0,0x0",
+  "DummyDWMListenerWindow |  | explorer | 0,0,0x0",
+  "DummyDWMListenerWindow |  | explorer | 0,0,0x0",
+  "Progman | Program Manager | explorer | 0,0,1024x768"
+ ],
+ "fixtures": [
+  {
+   "name": "Compressed.tar.gz",
+   "bytes": 7191,
+   "modified": "2026-12-11T06:32:33.7376026Z",
+   "sha256": "5f22d182b6380a3bc66359cb4b0c3b33f82a0b74ad7d513e1e4c1765b0861c74"
+  },
+  {
+   "name": "Cut Short.zip",
+   "bytes": 309,
+   "modified": "2026-12-11T06:32:33.7376026Z",
+   "sha256": "b6e612dd6dadb51e9cc67e1c8c375e5344faf5e72fa2ac9a981e1020b6094428"
+  },
+  {
+   "name": "Damaged Directory.zip",
+   "bytes": 119,
+   "modified": "2026-12-11T06:32:33.7376026Z",
+   "sha256": "50cc3e0ba59cff619c7784f6eb90b5e8c1a17049ea07cdc83a80cdd333393d06"
+  },
+  {
+   "name": "Damaged.zip",
+   "bytes": 963,
+   "modified": "2026-12-11T06:32:35.2392741Z",
+   "sha256": "a5757c39093d66e41259bcea341175e5c975537c136e164d32f777f711086c67"
+  },
+  {
+   "name": "Duplicates.zip",
+   "bytes": 608,
+   "modified": "2026-12-11T06:32:33.7376026Z",
+   "sha256": "afdef8162a5e3c7579ef6077372db594655031ca2694c97feb253ca5ebff6e6a"
+  },
+  {
+   "name": "Empty.zip",
+   "bytes": 22,
+   "modified": "2026-12-11T06:32:33.7376026Z",
+   "sha256": "8739c76e681f900923b900c9df0ef75cf421d39cabb54650c4b9ad19b6a76d85"
+  },
+  {
+   "name": "Encrypted and Unsupported.zip",
+   "bytes": 319,
+   "modified": "2026-12-11T06:32:33.7376026Z",
+   "sha256": "08476e78f46b8742641070a5b5991c7ece3b75d8f2dc2cfdb71b9c9988a3523a"
+  },
+  {
+   "name": "Encrypted.zip",
+   "bytes": 243,
+   "modified": "2026-12-11T06:32:35.2392741Z",
+   "sha256": "11e9f6a0889876f4f629fc0004d0c83c3ae22beeae7c1cea27a9f603e84799fa"
+  },
+  {
+   "name": "Field Notes.rar",
+   "bytes": 2272,
+   "modified": "2026-12-11T06:32:33.7355853Z",
+   "sha256": "85fadb8bee14db75fa7fd3b779e25640a9aad544482dc3f095be25e49837c77a"
+  },
+  {
+   "name": "Huge Declaration.zip",
+   "bytes": 243,
+   "modified": "2026-12-11T06:32:33.7376026Z",
+   "sha256": "75b5db5926dc9573194144ae38ff22b69b2c4cfa1a45cf7e62859e7e9ed5ba16"
+  },
+  {
+   "name": "Invalid Names.zip",
+   "bytes": 731,
+   "modified": "2026-12-11T06:32:33.7376026Z",
+   "sha256": "d3b0ed6f112434d4140002f24ff469fae32f9b7cc5819656d0452afbb7077a15"
+  },
+  {
+   "name": "Legacy Names.zip",
+   "bytes": 220,
+   "modified": "2026-12-11T06:32:33.7376026Z",
+   "sha256": "5bb1c97067648d0918e4233851f29a7a49be470ecc0e81a9b45d5d1196746413"
+  },
+  {
+   "name": "Links and Hidden.tar",
+   "bytes": 7168,
+   "modified": "2026-12-11T06:32:33.7376026Z",
+   "sha256": "5663429e8ebd88d3295e8d8688217adfa9b160e6a7b6036263caf40eb1d2f7a7"
+  },
+  {
+   "name": "Locked Headers.rar",
+   "bytes": 1806,
+   "modified": "2026-12-11T06:32:33.7376026Z",
+   "sha256": "f9ea64f7a556ee664802f27ea3339ad6d56735fe4ac2f2e76478db045fdf55b2"
+  },
+  {
+   "name": "Lying Count.zip",
+   "bytes": 119,
+   "modified": "2026-12-11T06:32:33.7376026Z",
+   "sha256": "d5a5ecd445973b2a6925376c01d6daa40dbca7ba5926457fed435e913a57af24"
+  },
+  {
+   "name": "Many Entries.zip",
+   "bytes": 6300022,
+   "modified": "2026-12-11T06:32:35.2412862Z",
+   "sha256": "5650783f5ac8e463b264863f401f1e483529425caa2a27a7a6783ab6e9847906"
+  },
+  {
+   "name": "Nested.zip",
+   "bytes": 339,
+   "modified": "2026-12-11T06:32:33.7376026Z",
+   "sha256": "efb5d351765498a46b6747cd28195b856a5b85b2ba7526f22e61c140824c1220"
+  },
+  {
+   "name": "Not an Archive.7z",
+   "bytes": 42,
+   "modified": "2026-12-11T06:32:33.7376026Z",
+   "sha256": "89e6a44ad8c986eacdd9d5e25763e112bedb6a6c91755a0b526fa55f930c9982"
+  },
+  {
+   "name": "Over the Copy Limit.tar",
+   "bytes": 268435457,
+   "modified": "2026-12-11T06:32:35.4966373Z",
+   "sha256": "5240b4bb3b3e6cae46ed3621fff2a573f729a5327166557e6de6a09f52da576b"
+  },
+  {
+   "name": "Solid.7z",
+   "bytes": 256,
+   "modified": "2026-12-11T06:32:33.7355853Z",
+   "sha256": "9295d6dcefa7f706cb1badbc8d06a441503be041e24cf82158cb95e594ce3c35"
+  },
+  {
+   "name": "Stream.txt.gz",
+   "bytes": 483,
+   "modified": "2026-12-11T06:32:33.7376026Z",
+   "sha256": "9bd985bf28c6c6bdf33f4db4b7ce3bf16c027d53a47a9abb5134d74df1b8ae55"
+  },
+  {
+   "name": "Too Many Entries.zip",
+   "bytes": 12601358,
+   "modified": "2026-12-11T06:32:35.2453104Z",
+   "sha256": "a7baa51bd22940b1f2066b6fe4706501c21ed4d10a365af9032ca87593581912"
+  },
+  {
+   "name": "Trip Photos.zip",
+   "bytes": 963,
+   "modified": "2026-12-11T06:32:33.7355853Z",
+   "sha256": "f5a5e25468fed4d7027f82af4b1357027a59a95db25a5db760ff184879508de6"
+  },
+  {
+   "name": "Unicode Names.zip",
+   "bytes": 552,
+   "modified": "2026-12-11T06:32:33.7376026Z",
+   "sha256": "dca0e87dc9a7c15a421c8c76582858c550e7b044bd026850ebfd59a9b81402ea"
+  },
+  {
+   "name": "Unknown Times.zip",
+   "bytes": 225,
+   "modified": "2026-12-11T06:32:33.7376026Z",
+   "sha256": "7a4b77c51f100d5634db98fb217cad8686262c85629dbc804cace55ef03e380e"
+  },
+  {
+   "name": "Vacation Photos.tar",
+   "bytes": 10240,
+   "modified": "2026-12-11T06:32:35.2372616Z",
+   "sha256": "5267a081e7b2a7d565f977ec5076f156ee47bb9b39a8ec238b449b55cb9e3e84"
+  },
+  {
+   "name": "Vacation Photos.tar.gz",
+   "bytes": 285,
+   "modified": "2026-12-11T06:32:35.2372616Z",
+   "sha256": "6e12b09c9d95dfb84d9a7eb5b44ca19a0536ab65a9eb1edc77013818c7231ace"
+  },
+  {
+   "name": "Vacation Photos.zip",
+   "bytes": 963,
+   "modified": "2026-12-11T06:32:35.2372616Z",
+   "sha256": "f5a5e25468fed4d7027f82af4b1357027a59a95db25a5db760ff184879508de6"
+  }
+ ],
+ "installed": "machine",
+ "registry": {
+  "before": {
+   "class": {
+    "default": "ArcForge archive preview",
+    "DisplayName": "ArcForge archive preview",
+    "AppID": "{6d2b5079-2f0b-48dd-ab7f-97cec514d30b}",
+    "InprocServer32": "C:\\Program Files\\ArcForge\\arcforge_preview.dll",
+    "ThreadingModel": "Apartment"
+   },
+   "previewHandlersValue": "ArcForge archive preview",
+   "associations": {
+    ".7z": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".br": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".bz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".bz2": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".gz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".lz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".lzma": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".rar": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".tar": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".taz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".tb2": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".tbz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".tbz2": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".tgz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".txz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".tzst": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".xz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".Z": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".zip": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".zst": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".zstd": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".zz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}"
+   },
+   "foreignAssociations": {
+    ".contact": "{13D3C4B8-B179-4ebb-BF62-F704173E7448}",
+    ".htm": "{f8b8412b-dea3-4130-b36c-5e8be73106ac}",
+    ".html": "{f8b8412b-dea3-4130-b36c-5e8be73106ac}",
+    ".mht": "{92dbad9f-5025-49b0-9078-2d78f935e341}",
+    ".mhtml": "{92dbad9f-5025-49b0-9078-2d78f935e341}",
+    ".msg": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    ".rtf": "{a42c2ccb-67d3-46fa-abe6-7d2f3488c7a3}",
+    "MAPI/Attachment": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "MAPI/IPM.Activity": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "MAPI/IPM.Appointment": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "MAPI/IPM.Contact": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "MAPI/IPM.DistList": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "MAPI/IPM.Message": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "MAPI/IPM.Note": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "MAPI/IPM.Note.Read": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "MAPI/IPM.Post": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "MAPI/IPM.Post.Rss": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "MAPI/IPM.Schedule.Meeting": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "MAPI/IPM.StickyNote": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "MAPI/IPM.Task": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "text": "{1531d583-8375-4d3f-b5fb-d23bbd169f22}"
+   }
+  },
+  "registered": {
+   "class": {
+    "default": "ArcForge archive preview",
+    "DisplayName": "ArcForge archive preview",
+    "AppID": "{6d2b5079-2f0b-48dd-ab7f-97cec514d30b}",
+    "InprocServer32": "C:\\Program Files\\ArcForge\\arcforge_preview.dll",
+    "ThreadingModel": "Apartment"
+   },
+   "previewHandlersValue": "ArcForge archive preview",
+   "associations": {
+    ".7z": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".br": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".bz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".bz2": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".gz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".lz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".lzma": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".rar": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".tar": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".taz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".tb2": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".tbz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".tbz2": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".tgz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".txz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".tzst": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".xz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".Z": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".zip": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".zst": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".zstd": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".zz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}"
+   },
+   "foreignAssociations": {
+    ".contact": "{13D3C4B8-B179-4ebb-BF62-F704173E7448}",
+    ".htm": "{f8b8412b-dea3-4130-b36c-5e8be73106ac}",
+    ".html": "{f8b8412b-dea3-4130-b36c-5e8be73106ac}",
+    ".mht": "{92dbad9f-5025-49b0-9078-2d78f935e341}",
+    ".mhtml": "{92dbad9f-5025-49b0-9078-2d78f935e341}",
+    ".msg": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    ".rtf": "{a42c2ccb-67d3-46fa-abe6-7d2f3488c7a3}",
+    "MAPI/Attachment": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "MAPI/IPM.Activity": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "MAPI/IPM.Appointment": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "MAPI/IPM.Contact": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "MAPI/IPM.DistList": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "MAPI/IPM.Message": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "MAPI/IPM.Note": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "MAPI/IPM.Note.Read": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "MAPI/IPM.Post": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "MAPI/IPM.Post.Rss": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "MAPI/IPM.Schedule.Meeting": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "MAPI/IPM.StickyNote": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "MAPI/IPM.Task": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "text": "{1531d583-8375-4d3f-b5fb-d23bbd169f22}"
+   }
+  },
+  "registeredAgain": {
+   "class": {
+    "default": "ArcForge archive preview",
+    "DisplayName": "ArcForge archive preview",
+    "AppID": "{6d2b5079-2f0b-48dd-ab7f-97cec514d30b}",
+    "InprocServer32": "C:\\Program Files\\ArcForge\\arcforge_preview.dll",
+    "ThreadingModel": "Apartment"
+   },
+   "previewHandlersValue": "ArcForge archive preview",
+   "associations": {
+    ".7z": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".br": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".bz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".bz2": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".gz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".lz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".lzma": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".rar": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".tar": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".taz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".tb2": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".tbz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".tbz2": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".tgz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".txz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".tzst": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".xz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".Z": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".zip": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".zst": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".zstd": "{204aa67f-c8c6-40db-b501-418ea1aa8498}",
+    ".zz": "{204aa67f-c8c6-40db-b501-418ea1aa8498}"
+   },
+   "foreignAssociations": {
+    ".contact": "{13D3C4B8-B179-4ebb-BF62-F704173E7448}",
+    ".htm": "{f8b8412b-dea3-4130-b36c-5e8be73106ac}",
+    ".html": "{f8b8412b-dea3-4130-b36c-5e8be73106ac}",
+    ".mht": "{92dbad9f-5025-49b0-9078-2d78f935e341}",
+    ".mhtml": "{92dbad9f-5025-49b0-9078-2d78f935e341}",
+    ".msg": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    ".rtf": "{a42c2ccb-67d3-46fa-abe6-7d2f3488c7a3}",
+    "MAPI/Attachment": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "MAPI/IPM.Activity": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "MAPI/IPM.Appointment": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "MAPI/IPM.Contact": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "MAPI/IPM.DistList": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "MAPI/IPM.Message": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "MAPI/IPM.Note": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "MAPI/IPM.Note.Read": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "MAPI/IPM.Post": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "MAPI/IPM.Post.Rss": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "MAPI/IPM.Schedule.Meeting": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "MAPI/IPM.StickyNote": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "MAPI/IPM.Task": "{53BEDF0B-4E5B-4183-8DC9-B844344FA104}",
+    "text": "{1531d583-8375-4d3f-b5fb-d23bbd169f22}"
+   }
+  }
+ },
+ "inProcess": {},
+ "userSessionsBefore": null,
+ "lookup": {
+  ".zip": {
+   "progId": "ArcForgeProbe.Competitor",
+   "userChoice": "CompressedFolder",
+   "extensionKey": null,
+   "progIdKey": null,
+   "userChoiceKey": null,
+   "systemFileAssociationsUser": null,
+   "systemFileAssociationsMachine": "{204aa67f-c8c6-40db-b501-418ea1aa8498}"
+  },
+  ".7z": {
+   "progId": "ArchiveFolder",
+   "userChoice": null,
+   "extensionKey": null,
+   "progIdKey": null,
+   "userChoiceKey": null,
+   "systemFileAssociationsUser": null,
+   "systemFileAssociationsMachine": "{204aa67f-c8c6-40db-b501-418ea1aa8498}"
+  },
+  ".rar": {
+   "progId": "ArchiveFolder",
+   "userChoice": null,
+   "extensionKey": null,
+   "progIdKey": null,
+   "userChoiceKey": null,
+   "systemFileAssociationsUser": null,
+   "systemFileAssociationsMachine": "{204aa67f-c8c6-40db-b501-418ea1aa8498}"
+  },
+  ".tar": {
+   "progId": "ArchiveFolder",
+   "userChoice": null,
+   "extensionKey": null,
+   "progIdKey": null,
+   "userChoiceKey": null,
+   "systemFileAssociationsUser": null,
+   "systemFileAssociationsMachine": "{204aa67f-c8c6-40db-b501-418ea1aa8498}"
+  },
+  ".gz": {
+   "progId": "ArchiveFolder",
+   "userChoice": null,
+   "extensionKey": null,
+   "progIdKey": null,
+   "userChoiceKey": null,
+   "systemFileAssociationsUser": null,
+   "systemFileAssociationsMachine": "{204aa67f-c8c6-40db-b501-418ea1aa8498}"
+  }
+ },
+ "detailsContainerBefore": null,
+ "hideFileExtBefore": 1,
+ "extensionsShownBefore": false,
+ "hideFileExt": 0,
+ "explorer": {
+  "frame": "0x100358",
+  "class": "CabinetWClass",
+  "title": "ArcForge Preview Check - File Explorer",
+  "process": {
+   "id": 5472,
+   "path": "C:\\Windows\\explorer.exe",
+   "machine": "ARM64",
+   "integrity": "high",
+   "moduleCount": 195,
+   "matchingModules": []
+  },
+  "foreground": true
+ },
+ "frameDescendantsAfterFirstSelection": [
+  "60386 parent=100358 TITLE_BAR_SCAFFOLDING_WINDOW_CLASS id=0 visible=True pid=5472 311,16,689x35",
+  "360316 parent=100358 InputNonClientPointerSource id=0 visible=True pid=5472 24,16,0x0",
+  "90018 parent=100358 ShellTabWindowClass id=0 visible=True pid=5472 24,152,976x544",
+  "601E4 parent=90018 DUIViewWndClassName id=0 visible=True pid=5472 24,152,976x544",
+  "801E6 parent=601E4 DirectUIHWND id=0 visible=True pid=5472 24,152,976x544",
+  "130016 parent=801E6 CtrlNotifySink id=0 visible=True pid=5472 26,152,154x520",
+  "13035C parent=130016 NamespaceTreeControl id=0 visible=True pid=5472 26,152,154x520",
+  "5036E parent=13035C Static id=0 visible=False pid=5472 26,152,0x0",
+  "2402AE parent=13035C SysTreeView32 id=100 visible=True pid=5472 26,152,154x520",
+  "1F02F8 parent=801E6 CtrlNotifySink id=0 visible=False pid=5472 196,164,0x0",
+  "110174 parent=1F02F8 Button id=0 visible=False pid=5472 196,164,0x0",
+  "5034A parent=801E6 CtrlNotifySink id=0 visible=False pid=5472 196,164,0x0",
+  "110364 parent=5034A Button id=0 visible=False pid=5472 196,164,0x0",
+  "2903AE parent=801E6 CtrlNotifySink id=0 visible=True pid=5472 726,152,274x520",
+  "8002E parent=2903AE Shell Preview Extension Host id=0 visible=True pid=5472 726,152,274x520",
+  "100250 parent=8002E Shell Preview Extension Host Previewer id=0 visible=True pid=1528 726,152,274x520",
+  "702EE parent=100250 ArcForgeArchivePreview id=0 visible=True pid=1528 726,152,274x520",
+  "802FC parent=702EE SysListView32 id=100 visible=True pid=1528 726,152,274x472",
+  "702DA parent=802FC SysHeader32 id=0 visible=True pid=1528 726,152,274x24",
+  "802FE parent=702EE Button id=101 visible=True pid=1528 734,649,119x17",
+  "802FA parent=702EE Static id=102 visible=True pid=1528 734,630,258x15",
+  "702F6 parent=702EE Static id=104 visible=False pid=1528 726,152,0x0",
+  "80312 parent=702EE Static id=103 visible=False pid=1528 726,152,0x0",
+  "90360 parent=801E6 CtrlNotifySink id=0 visible=True pid=5472 184,152,539x520",
+  "4015E parent=90360 SHELLDLL_DefView id=0 visible=True pid=5472 184,152,539x520",
+  "302E2 parent=4015E DirectUIHWND id=0 visible=True pid=5472 184,152,539x520",
+  "9015A parent=302E2 CtrlNotifySink id=0 visible=True pid=5472 184,655,522x17",
+  "4030C parent=9015A ScrollBar id=0 visible=True pid=5472 184,655,522x17",
+  "700EE parent=302E2 CtrlNotifySink id=0 visible=True pid=5472 706,152,17x503",
+  "60314 parent=700EE ScrollBar id=0 visible=True pid=5472 706,152,17x503",
+  "6034E parent=90018 msctls_statusbar32 id=40961 visible=False pid=5472 24,129,0x23",
+  "3B032E parent=100358 Microsoft.UI.Content.DesktopChildSiteBridge id=0 visible=True pid=5472 24,18,976x134",
+  "F01CE parent=3B032E InputSiteWindowClass id=0 visible=False pid=5472 24,18,0x0"
+ ],
+ "firstPreview": {
+  "settled": true,
+  "state": {
+   "window": "0x702EE",
+   "visible": true,
+   "bounds": [
+    726,
+    152,
+    274,
+    520
+   ],
+   "dpi": 96,
+   "dpiAwareness": "per-monitor v2",
+   "listVisible": true,
+   "rows": 3,
+   "focused": 0,
+   "columns": 3,
+   "names": [
+    "empty",
+    "Trip Photos",
+    "Readme.txt"
+   ],
+   "glyphs": [
+    0,
+    1,
+    0
+   ],
+   "statusVisible": false,
+   "status": "",
+   "title": "",
+   "body": "",
+   "columnWidths": [
+    130,
+    106,
+    38
+   ],
+   "listClientWidth": 274,
+   "summaryVisible": true,
+   "summary": "7 items, 26 bytes, 4 hidden",
+   "summaryRect": [
+    734,
+    630,
+    992,
+    645
+   ],
+   "hiddenRect": [
+    734,
+    649,
+    853,
+    666
+   ],
+   "hiddenVisible": true,
+   "hiddenChecked": false,
+   "readError": ""
+  }
+ },
+ "firstCapture": {
+  "file": "01-first-selection.png",
+  "pane": "01-first-selection-pane.png",
+  "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+ },
+ "prevhost": {
+  "id": 1528,
+  "path": "C:\\Windows\\System32\\prevhost.exe",
+  "machine": "ARM64",
+  "integrity": "low",
+  "moduleCount": 47,
+  "matchingModules": [
+   "C:\\Program Files\\ArcForge\\arcforge_preview.dll"
+  ]
+ },
+ "view": {
+  "class": "ArcForgeArchivePreview",
+  "dpi": 96,
+  "dpiAwareness": "per-monitor v2"
+ },
+ "scenes": {
+  "installed-7z": {
+   "file": "Solid.7z",
+   "selection": [
+    "Solid.7z"
+   ],
+   "settled": true,
+   "preview": {
+    "window": "0x802EE",
+    "visible": true,
+    "bounds": [
+     726,
+     152,
+     274,
+     520
+    ],
+    "dpi": 96,
+    "dpiAwareness": "per-monitor v2",
+    "listVisible": true,
+    "rows": 4,
+    "focused": 0,
+    "columns": 3,
+    "names": [
+     "Docs",
+     "Empty",
+     "Blank.txt",
+     "README.txt"
+    ],
+    "glyphs": [
+     1,
+     0,
+     0,
+     0
+    ],
+    "statusVisible": false,
+    "status": "",
+    "title": "",
+    "body": "",
+    "columnWidths": [
+     143,
+     93,
+     38
+    ],
+    "listClientWidth": 274,
+    "summaryVisible": true,
+    "summary": "5 items, 60 bytes",
+    "summaryRect": [
+     734,
+     650,
+     861,
+     665
+    ],
+    "hiddenRect": [
+     873,
+     649,
+     992,
+     666
+    ],
+    "hiddenVisible": true,
+    "hiddenChecked": false,
+    "readError": ""
+   },
+   "columnsFit": true,
+   "cellsMeasured": 2,
+   "widestCells": [
+    0,
+    23
+   ],
+   "cutCells": [],
+   "dateForm": null,
+   "summaryClearOfCheckBox": true,
+   "capture": {
+    "file": "02-installed-7z.png",
+    "pane": "02-installed-7z-pane.png",
+    "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+   },
+   "automationNames": [
+    "Docs",
+    "Empty",
+    "Blank.txt",
+    "README.txt"
+   ],
+   "rowPitch": 28.0
+  },
+  "installed-rar": {
+   "file": "Field Notes.rar",
+   "selection": [
+    "Field Notes.rar"
+   ],
+   "settled": true,
+   "preview": {
+    "window": "0x902EE",
+    "visible": true,
+    "bounds": [
+     726,
+     152,
+     274,
+     520
+    ],
+    "dpi": 96,
+    "dpiAwareness": "per-monitor v2",
+    "listVisible": true,
+    "rows": 1,
+    "focused": 0,
+    "columns": 3,
+    "names": [
+     "Field Notes"
+    ],
+    "glyphs": [
+     1
+    ],
+    "statusVisible": false,
+    "status": "",
+    "title": "",
+    "body": "",
+    "columnWidths": [
+     118,
+     118,
+     38
+    ],
+    "listClientWidth": 274,
+    "summaryVisible": true,
+    "summary": "7 items, 2.24 KB",
+    "summaryRect": [
+     734,
+     650,
+     861,
+     665
+    ],
+    "hiddenRect": [
+     873,
+     649,
+     992,
+     666
+    ],
+    "hiddenVisible": true,
+    "hiddenChecked": false,
+    "readError": ""
+   },
+   "columnsFit": true,
+   "cellsMeasured": 1,
+   "widestCells": [
+    104,
+    0
+   ],
+   "cutCells": [],
+   "dateForm": "date and time",
+   "summaryClearOfCheckBox": true,
+   "capture": {
+    "file": "03-installed-rar.png",
+    "pane": "03-installed-rar-pane.png",
+    "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+   },
+   "automationNames": [
+    "Field Notes"
+   ],
+   "rowPitch": -1.0
+  },
+  "installed-zip": {
+   "file": "Vacation Photos.zip",
+   "selection": [
+    "Vacation Photos.zip"
+   ],
+   "settled": true,
+   "preview": {
+    "window": "0xA02EE",
+    "visible": true,
+    "bounds": [
+     726,
+     152,
+     274,
+     520
+    ],
+    "dpi": 96,
+    "dpiAwareness": "per-monitor v2",
+    "listVisible": true,
+    "rows": 3,
+    "focused": 0,
+    "columns": 3,
+    "names": [
+     "empty",
+     "Trip Photos",
+     "Readme.txt"
+    ],
+    "glyphs": [
+     0,
+     1,
+     0
+    ],
+    "statusVisible": false,
+    "status": "",
+    "title": "",
+    "body": "",
+    "columnWidths": [
+     130,
+     106,
+     38
+    ],
+    "listClientWidth": 274,
+    "summaryVisible": true,
+    "summary": "7 items, 26 bytes, 4 hidden",
+    "summaryRect": [
+     734,
+     630,
+     992,
+     645
+    ],
+    "hiddenRect": [
+     734,
+     649,
+     853,
+     666
+    ],
+    "hiddenVisible": true,
+    "hiddenChecked": false,
+    "readError": ""
+   },
+   "columnsFit": true,
+   "cellsMeasured": 4,
+   "widestCells": [
+    92,
+    23
+   ],
+   "cutCells": [],
+   "dateForm": "date and time",
+   "summaryClearOfCheckBox": true,
+   "capture": {
+    "file": "04-installed-zip.png",
+    "pane": "04-installed-zip-pane.png",
+    "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+   },
+   "automationNames": [
+    "empty",
+    "Trip Photos",
+    "Readme.txt"
+   ],
+   "rowPitch": 28.0
+  }
+ },
+ "finished": "2026-12-11T06:32:55.3846012Z"
+}

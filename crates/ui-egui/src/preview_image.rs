@@ -48,6 +48,9 @@ fn decode_image(
     {
         return result;
     }
+    if format == ImageFormat::Tiff {
+        reduce::check_tiff(bytes)?;
+    }
     let mut limits = Limits::default();
     limits.max_alloc = Some(128 * 1024 * 1024);
     let mut reader = ImageReader::with_format(Cursor::new(bytes), format);

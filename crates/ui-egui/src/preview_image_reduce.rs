@@ -9,8 +9,9 @@ use image::{DynamicImage, RgbaImage};
 use tiff::decoder::{ChunkType, DecodingResult};
 use tiff::tags::{PlanarConfiguration, Tag};
 
-/// The largest decoded row, strip or tile. The preview's own sums are at
-/// most 64 MiB more.
+/// The largest decoded row, strip or tile. A 16-bit strip or tile also has
+/// an 8-bit copy of half its size. The preview's own sums take at most
+/// 64 MiB more, and its table of columns at most 32 MiB.
 const MAX_PART_BYTES: usize = 96 * 1024 * 1024;
 /// A wider image would need a large table of columns alone.
 const MAX_WIDTH: u64 = 16 * 1024 * 1024;
@@ -184,21 +185,49 @@ fn png_error(error: png::DecodingError) -> String {
     }
 }
 
-pub(super) fn tiff(
-    bytes: &[u8],
-    side: u16,
-    cancel: &CancellationToken,
-) -> Result<DynamicImage, String> {
+/// Refuses a TIFF with a row of a strip or tile over the limit. The decoder
+/// may allocate one such row from the declared width alone, which a file of
+/// a few bytes can put near 2^32 pixels.
+pub(super) fn check_tiff(bytes: &[u8]) -> Result<(), String> {
+    tiff_decoder(bytes).map(drop)
+}
+
+fn tiff_decoder(bytes: &[u8]) -> Result<tiff::decoder::Decoder<Cursor<&[u8]>>, String> {
     let mut limits = tiff::decoder::Limits::default();
     limits.decoding_buffer_size = MAX_PART_BYTES;
     limits.intermediate_buffer_size = MAX_PART_BYTES;
     let mut decoder = tiff::decoder::Decoder::new(Cursor::new(bytes))
         .map_err(tiff_error)?
         .with_limits(limits);
+    let samples = decoder
+        .find_tag_unsigned::<u16>(Tag::SamplesPerPixel)
+        .map_err(tiff_error)?
+        .unwrap_or(1);
+    let bits = decoder
+        .find_tag_unsigned_vec::<u16>(Tag::BitsPerSample)
+        .map_err(tiff_error)?
+        .and_then(|bits| bits.into_iter().max())
+        .unwrap_or(1);
+    let (columns, _) = decoder.chunk_dimensions();
+    let row = u64::from(columns) * u64::from(samples) * u64::from(bits) / 8;
+    if row > MAX_PART_BYTES as u64 {
+        return Err(part_too_large("strip or tile"));
+    }
+    Ok(decoder)
+}
+
+pub(super) fn tiff(
+    bytes: &[u8],
+    side: u16,
+    cancel: &CancellationToken,
+) -> Result<DynamicImage, String> {
+    let mut decoder = tiff_decoder(bytes)?;
     let (width, height) = decoder.dimensions().map_err(tiff_error)?;
     let color = decoder.colortype().map_err(tiff_error)?;
+    // A scan in black and white packs eight pixels in a byte.
+    let packed = color == tiff::ColorType::Gray(1);
     let (channels, cmyk) = match color {
-        tiff::ColorType::Gray(_) => (1, false),
+        tiff::ColorType::Gray(1 | 8 | 16) => (1, false),
         tiff::ColorType::GrayA(_) => (2, false),
         tiff::ColorType::RGB(_) => (3, false),
         tiff::ColorType::RGBA(_) => (4, false),
@@ -243,9 +272,15 @@ pub(super) fn tiff(
             }
             _ => return Err(UNSUPPORTED_TIFF.into()),
         };
-        let row_bytes = columns as usize * channels;
+        let row_bytes = if packed {
+            columns.div_ceil(8) as usize
+        } else {
+            columns as usize * channels
+        };
         for (y, row) in (y..height).zip(samples.chunks_exact(row_bytes.max(1))) {
-            if cmyk {
+            if packed {
+                reducer.add([x, y], 1, bits(row).take(columns as usize));
+            } else if cmyk {
                 reducer.add([x, y], 1, row.as_chunks().0.iter().map(cmyk_as_rgba));
             } else {
                 reducer.add([x, y], 1, rgba(row, channels));
@@ -253,6 +288,16 @@ pub(super) fn tiff(
         }
     }
     reducer.finish()
+}
+
+/// The pixels of a row in black and white, the first in the highest bit.
+fn bits(row: &[u8]) -> impl Iterator<Item = [u8; 4]> + '_ {
+    row.iter().flat_map(|byte| {
+        (0..8).rev().map(move |bit| {
+            let gray = if byte >> bit & 1 == 1 { 255 } else { 0 };
+            [gray, gray, gray, 255]
+        })
+    })
 }
 
 /// The conversion the image crate uses for a TIFF it decodes whole.
@@ -459,6 +504,123 @@ mod tests {
                 assert_eq!(reduced.get_pixel(x, y), pixel, "{x} {y}");
             }
         }
+    }
+
+    /// An uncompressed TIFF with `entries` and its one strip or its tiles
+    /// after them, for the layouts the encoder does not write.
+    fn raw_tiff(entries: &[(u16, u32)], parts: &[Vec<u8>], tiles: bool) -> Vec<u8> {
+        let (offsets, counts) = if tiles { (324, 325) } else { (273, 279) };
+        let mut tags: Vec<(u16, u32, Vec<u32>)> = entries
+            .iter()
+            .map(|&(tag, value)| (tag, 1, vec![value]))
+            .collect();
+        let lengths: Vec<u32> = parts.iter().map(|part| part.len() as u32).collect();
+        tags.push((offsets, lengths.len() as u32, Vec::new()));
+        tags.push((counts, lengths.len() as u32, lengths.clone()));
+        tags.sort_by_key(|(tag, ..)| *tag);
+        // Header, directory, then the two lists, then the parts.
+        let lists = 8 + 2 + tags.len() as u32 * 12 + 4;
+        let data = lists + lengths.len() as u32 * 8;
+        let mut starts = Vec::new();
+        let mut next = data;
+        for length in &lengths {
+            starts.push(next);
+            next += length;
+        }
+        let mut bytes = b"II*\0\x08\0\0\0".to_vec();
+        bytes.extend((tags.len() as u16).to_le_bytes());
+        for (tag, count, values) in &tags {
+            bytes.extend(tag.to_le_bytes());
+            bytes.extend(4u16.to_le_bytes());
+            bytes.extend(count.to_le_bytes());
+            let value = if *count > 1 {
+                lists + if *tag == offsets { 0 } else { *count * 4 }
+            } else if *tag == offsets {
+                starts[0]
+            } else {
+                values[0]
+            };
+            bytes.extend(value.to_le_bytes());
+        }
+        bytes.extend([0; 4]);
+        for value in starts.iter().chain(&lengths) {
+            bytes.extend(value.to_le_bytes());
+        }
+        bytes.extend(parts.concat());
+        bytes
+    }
+
+    const BLACK_AND_WHITE: [(u16, u32); 5] =
+        [(256, SIZE[0]), (257, SIZE[1]), (258, 1), (259, 1), (277, 1)];
+
+    fn white(x: u32, y: u32) -> bool {
+        (x / 3 + y / 5).is_multiple_of(2) || x == y
+    }
+
+    /// `rows` of `columns` pixels packed into bytes, from the corner `at`.
+    fn packed(at: [u32; 2], [columns, rows]: [u32; 2]) -> Vec<u8> {
+        (at[1]..at[1] + rows)
+            .flat_map(|y| {
+                (0..columns.div_ceil(8)).map(move |byte| {
+                    (0..8).fold(0, |bits, bit| {
+                        bits << 1 | u8::from(white(at[0] + byte * 8 + bit, y))
+                    })
+                })
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_scan_in_black_and_white_keeps_every_pixel() {
+        let cancel = CancellationToken::new();
+        let strip = packed([0, 0], SIZE);
+        for white_is_zero in [false, true] {
+            let mut entries = BLACK_AND_WHITE.to_vec();
+            entries.push((262, u32::from(!white_is_zero)));
+            entries.push((278, SIZE[1]));
+            let bytes = raw_tiff(&entries, std::slice::from_ref(&strip), false);
+            let reduced = tiff(&bytes, 2048, &cancel).unwrap().into_rgba8();
+            let whole = image::load_from_memory_with_format(&bytes, ImageFormat::Tiff).unwrap();
+            for (x, y, found) in reduced.enumerate_pixels() {
+                let gray = if white(x, y) != white_is_zero { 255 } else { 0 };
+                assert_eq!(found.0, [gray, gray, gray, 255], "{x} {y}");
+                assert_eq!(whole.get_pixel(x, y), *found, "{x} {y}");
+            }
+        }
+        // Tiles of 16 pixels a side, the last ones wider than the picture.
+        let mut entries = BLACK_AND_WHITE.to_vec();
+        entries.extend([(262, 1), (322, 16), (323, 16)]);
+        let tiles: Vec<Vec<u8>> = (0..SIZE[1].div_ceil(16))
+            .flat_map(|y| {
+                (0..SIZE[0].div_ceil(16)).map(move |x| packed([x * 16, y * 16], [16, 16]))
+            })
+            .collect();
+        let reduced = tiff(&raw_tiff(&entries, &tiles, true), 2048, &cancel).unwrap();
+        for (x, y, found) in reduced.into_rgba8().enumerate_pixels() {
+            let gray = if white(x, y) { 255 } else { 0 };
+            assert_eq!(found.0, [gray, gray, gray, 255], "{x} {y}");
+        }
+    }
+
+    #[test]
+    fn a_tile_of_billions_of_columns_is_refused_before_decoding() {
+        let entries = [
+            (256, 8),
+            (257, 8),
+            (258, 8),
+            (259, 1),
+            (262, 2),
+            (277, 4),
+            (322, 0xffff_fff0),
+            (323, 16),
+        ];
+        let bytes = raw_tiff(&entries, &[vec![0; 64]], true);
+        let refusal = check_tiff(&bytes).expect_err("one row would take 16 GiB");
+        assert!(refusal.contains("96 MiB"), "{refusal}");
+        assert_eq!(
+            tiff(&bytes, 20, &CancellationToken::new()),
+            Err(part_too_large("strip or tile"))
+        );
     }
 
     #[test]

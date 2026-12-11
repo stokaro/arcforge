@@ -14,7 +14,9 @@ use many_entries::{many_entries_name, write_many_entries};
 fn reports_open_progress(status: &str) -> bool {
     [
         "Looking for the archive… ",
+        "Joining the volumes… ",
         "Reading archive metadata… ",
+        "Reading entries… ",
         "Checking entry headers… ",
         "Verifying archive metadata… ",
         "Verifying entry headers… ",
@@ -749,6 +751,9 @@ fn the_search_volumes_and_second_hash_show_their_bytes() {
         detecting,
         "Looking for the archive… 4.0 MiB of 8.0 MiB (50%)"
     );
+    let joining = open_progress_status(&OpenProgress::bytes(OpenPhase::Joining, 1024, Some(2048)));
+    assert!(reports_open_progress(&joining), "{joining}");
+    assert_eq!(joining, "Joining the volumes… 1.0 KiB of 2.0 KiB (50%)");
     let volume = OpenProgress {
         volume: 2,
         total_volumes: Some(5),

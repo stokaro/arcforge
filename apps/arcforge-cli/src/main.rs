@@ -2965,7 +2965,7 @@ fn extraction_report_output(
         };
     }
     let status = if report.status == ExtractionStatus::Cancelled {
-        "cancelled"
+        "canceled"
     } else {
         "failed"
     };

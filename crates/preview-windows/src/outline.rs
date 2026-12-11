@@ -470,12 +470,11 @@ impl SortKey {
             .filter(|record| record.kind != EntryKind::Directory);
         match column {
             Column::Name => Self::Name,
-            Column::Modified => Self::Time(node.record.as_ref().and_then(|record| {
-                record
-                    .modified_time
-                    .utc_seconds
-                    .or(record.modified_time.dos_seconds)
-            })),
+            Column::Modified => Self::Time(
+                node.record
+                    .as_ref()
+                    .and_then(|record| formats.clock_seconds(record.modified_time)),
+            ),
             Column::Type => Self::Text(formats.name_key(&formats.type_name(node))),
             Column::Size => {
                 Self::Number(record.and_then(|record| record.original_size.map(u128::from)))

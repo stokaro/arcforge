@@ -860,10 +860,10 @@ pub struct ArchiveWorkspace {
     credentials: Option<arcforge_core::archive::credentials::RememberedPasswords>,
     /// Store calls whose answers are reported when they come.
     store_jobs: Vec<credentials::StoreJob>,
-    /// File > Forget All Remembered Passwords is asking to confirm.
     /// The replay of the alert inventory shows an alert.
     #[cfg(feature = "native-capture")]
     native_capture_alert: bool,
+    /// File > Forget All Remembered Passwords is asking to confirm.
     forget_all_dialog: Option<credentials::ForgetAllDialog>,
     /// The archive opening with a password, to say where it came from.
     password_open: Option<password_prompt::OpenAttempt>,
@@ -2217,7 +2217,14 @@ impl ArchiveWorkspace {
     }
 
     pub fn dispatch_command(&mut self, command: WorkspaceCommand, context: &egui::Context) {
-        if self.modal_archive_alert_pending() {
+        // Closing the window withdraws a password prompt; an alert waits for
+        // its answer.
+        let under_dialog = if command == WorkspaceCommand::CloseWindow {
+            self.native_alert_pending()
+        } else {
+            self.modal_archive_alert_pending()
+        };
+        if under_dialog {
             return;
         }
         if matches!(
@@ -3981,10 +3988,15 @@ impl ArchiveWorkspace {
             Err(error) if preparing_filenames || applying_filenames => {
                 self.source_changed |= error == ArchiveError::SourceChanged;
                 self.filename_review.prepared = None;
-                self.status = format!(
-                    "The filename operation did not complete. {}",
-                    self.unchanged_status()
-                );
+                // An archive that changed has the word in the error below.
+                self.status = if self.source_changed && !self.has_unsaved_changes() {
+                    "The filename operation did not complete.".into()
+                } else {
+                    format!(
+                        "The filename operation did not complete. {}",
+                        self.unchanged_status()
+                    )
+                };
                 self.error =
                     (error != ArchiveError::Cancelled).then(|| native_path::archive_error(&error));
             }
@@ -13907,6 +13919,7 @@ fn open_phase_status(sample: &arcforge_core::archive::OpenProgress) -> String {
     };
     match sample.phase {
         OpenPhase::Detecting => format!("Looking for the archive… {}", bytes()),
+        OpenPhase::Joining => format!("Joining the volumes… {}", bytes()),
         // A RAR volume set reads each volume's headers in turn.
         OpenPhase::Reading if sample.volume != 0 => match sample.total_volumes {
             Some(total) => format!(
@@ -13924,7 +13937,7 @@ fn open_phase_status(sample: &arcforge_core::archive::OpenProgress) -> String {
         // RAR headers have no count until the end, only how far they are;
         // a scan finds entries as it goes.
         OpenPhase::Reading => match (sample.total_entries, sample.entries) {
-            (Some(_), _) => format!("Reading archive metadata… {entries}"),
+            (Some(_), _) => format!("Reading entries… {entries}"),
             (None, 0) => format!("Reading archive metadata… {}", bytes()),
             (None, _) => format!("Reading archive metadata… {entries} · {}", bytes()),
         },
