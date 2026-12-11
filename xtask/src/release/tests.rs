@@ -295,6 +295,16 @@ fn msi_evidence_fixture(
     })
 }
 
+/// A check of the MSI evidence. The list grows, so no test counts on a place.
+fn check_named<'a>(evidence: &'a mut Value, name: &str) -> &'a mut Value {
+    evidence["checks"]
+        .as_array_mut()
+        .expect("checks")
+        .iter_mut()
+        .find(|check| check["name"] == name)
+        .unwrap_or_else(|| panic!("no check {name}"))
+}
+
 fn disk_image_evidence_fixture(
     target: &Target,
     build: &Value,
@@ -489,14 +499,16 @@ fn release_requires_every_asset_and_matching_source_evidence() -> Result<()> {
     )?;
     stale(
         &|e| {
-            e["checks"][14]["status"] = json!("skipped");
-            e["checks"][14]["skipped"] = json!("no interactive desktop");
+            let check = check_named(e, "other-preview-handlers-kept");
+            check["status"] = json!("skipped");
+            check["skipped"] = json!("no interactive desktop");
         },
         "did not pass",
     )?;
     let mut skipped = valid.clone();
-    skipped["checks"][6]["status"] = json!("skipped");
-    skipped["checks"][6]["skipped"] = json!("this machine provides OpenGL 2.0; the window started");
+    let check = check_named(&mut skipped, "startup-failure-dialog");
+    check["status"] = json!("skipped");
+    check["skipped"] = json!("this machine provides OpenGL 2.0; the window started");
     fs::write(&msi_evidence, serde_json::to_vec(&skipped)?)?;
     verify_release(&root, &options)?;
     fs::write(&msi_evidence, &original)?;
