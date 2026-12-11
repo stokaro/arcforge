@@ -341,7 +341,7 @@
         179,
         158,
         17,
-        60
+        74
       ],
       "interactive": true,
       "findings": [
@@ -364,9 +364,9 @@
       "has_keyboard_focus": false,
       "bounds": [
         179,
-        218,
+        232,
         17,
-        141
+        130
       ],
       "interactive": false,
       "findings": []
@@ -389,9 +389,9 @@
       "has_keyboard_focus": false,
       "bounds": [
         179,
-        359,
+        362,
         17,
-        40
+        37
       ],
       "interactive": true,
       "findings": [
@@ -473,7 +473,7 @@
       "has_keyboard_focus": false,
       "bounds": [
         93,
-        45,
+        13,
         37,
         32
       ],
@@ -505,7 +505,7 @@
       "has_keyboard_focus": false,
       "bounds": [
         93,
-        109,
+        77,
         47,
         32
       ],
@@ -533,11 +533,11 @@
       ],
       "keyboard_focusable": true,
       "enabled": true,
-      "offscreen": false,
+      "offscreen": true,
       "has_keyboard_focus": false,
       "bounds": [
         93,
-        141,
+        109,
         63,
         32
       ],
@@ -546,7 +546,7 @@
       "value": "Downloads",
       "read_only": false,
       "selected": false,
-      "expand_state": "LeafNode"
+      "expand_state": "Collapsed"
     },
     {
       "depth": 5,
@@ -569,7 +569,7 @@
       "has_keyboard_focus": false,
       "bounds": [
         93,
-        173,
+        141,
         65,
         32
       ],
@@ -601,7 +601,7 @@
       "has_keyboard_focus": false,
       "bounds": [
         93,
-        205,
+        173,
         46,
         32
       ],
@@ -633,7 +633,7 @@
       "has_keyboard_focus": false,
       "bounds": [
         93,
-        237,
+        205,
         36,
         32
       ],
@@ -665,7 +665,7 @@
       "has_keyboard_focus": false,
       "bounds": [
         93,
-        269,
+        237,
         39,
         32
       ],
@@ -697,13 +697,45 @@
       "has_keyboard_focus": false,
       "bounds": [
         93,
-        333,
+        301,
         44,
         32
       ],
       "interactive": true,
       "findings": [],
       "value": "This PC",
+      "read_only": false,
+      "selected": false,
+      "expand_state": "Collapsed"
+    },
+    {
+      "depth": 5,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Control Host” > Tree “Namespace Tree Control” > TreeItem “Desktop”",
+      "control_type": "TreeItem",
+      "localized_control_type": "tree item",
+      "name": "Temp (D:)",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "SelectionItem",
+        "ExpandCollapse",
+        "Value",
+        "ScrollItem"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        93,
+        333,
+        56,
+        32
+      ],
+      "interactive": true,
+      "findings": [],
+      "value": "Temp (D:)",
       "read_only": false,
       "selected": true,
       "expand_state": "Collapsed"
@@ -1298,7 +1330,7 @@
       ],
       "interactive": true,
       "findings": [],
-      "value": "‎12/‎10/‎2026 ‏‎2:31 PM",
+      "value": "‎12/‎10/‎2026 ‏‎5:25 PM",
       "read_only": true
     },
     {
@@ -1779,7 +1811,7 @@
       "control_type": "SplitButton",
       "localized_control_type": "split button",
       "name": "‎accessibility-tree",
-      "automation_id": "Item 1286",
+      "automation_id": "Item 1285",
       "class_name": null,
       "framework_id": "Win32",
       "patterns": [
@@ -1806,7 +1838,7 @@
       "control_type": "SplitButton",
       "localized_control_type": "split button",
       "name": "‎files",
-      "automation_id": "Item 1287",
+      "automation_id": "Item 1286",
       "class_name": null,
       "framework_id": "Win32",
       "patterns": [

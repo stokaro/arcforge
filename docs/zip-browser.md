@@ -20,6 +20,17 @@ Choose a mode from **View** or use **Command/Ctrl+1–5**. **List** (1) shows co
 
 Use Up and Down to move the selection. In Outline, Right expands a folder or selects its first child. Left collapses an open folder or selects the parent. Columns can move between parent and child lists, and the icon grid follows the direction of the arrow.
 
+An item whose row disappears leaves the selection, so Delete, Extract and the
+other commands never act on something the list does not show as selected. This
+applies to a search, a change of view or folder, and to a folder that closes
+over the item. After a folder closes, the arrow keys go on from its row, and a
+screen reader follows them there. The folder is not selected, because Delete
+would then stage everything in it, and opening it again does not bring the old
+selection back. An AppKit outline view (measured on macOS 27.2) also drops the
+hidden item, selects nothing in its place and restores nothing. ArcForge
+differs in one point: Down in the AppKit view then starts at the first row of
+the outline. File Explorer's tree selects the folder instead.
+
 **View > Appearance** chooses **System**, **Light** or **Dark** ("Use system setting" on Windows, "Follow System Style" on Linux, as Windows Terminal and GNOME apps label it). System is the default and follows the system as it changes: macOS and Windows tell the window, and on Linux ArcForge reads `color-scheme` from the desktop's Settings portal (`org.freedesktop.appearance`) and watches it. A chosen appearance also sets the native window's: on macOS the title bar, toolbar, menus and sheets, on Windows the title bar and the context menus (Windows 10 version 1903 and later). On Linux the unsaved-changes alert follows it through zenity's environment; the Windows task dialog stays light, because Windows has no dark task dialog. The choice is saved in `settings.json` in ArcForge's folder of the user configuration directory (`~/Library/Application Support/ArcForge` on macOS, `%APPDATA%\ArcForge` on Windows, `$XDG_CONFIG_HOME/ArcForge` on Linux). Setting `ARCFORGE_PORTABLE_HOME` to an absolute directory keeps the same bounded file there and never falls back to the user profile if the value is invalid. The file is replaced in one rename, its schema and unknown keys from a newer version stay intact, and a file that cannot be read is reported in the status bar and left as it is. Both appearances meet WCAG AA contrast: 4.5:1 for text and 3:1 for the staged-change markers.
 
 ArcForge opens the way it was left. The same file keeps whether Favorites and the Inspector are shown, their preferred logical widths, the ordered custom Favorites and their display-only labels, whichever command changed them (#212), and the archive view; the next archive, and a reverted one, opens in that view (#213). The current window always clamps the preferred widths so primary archive actions remain reachable, without replacing the saved preference at a narrow width or different display scale. On macOS AppKit keeps the window's size and place, and the toolbar's layout, label mode and visibility; **View > Customize Toolbar…** and the toolbar's context menu change them, and **View > Hide Toolbar** (Option-Command-T) hides it (#211, #214). **Find** brings back a hidden toolbar, and a search field removed by customization, since macOS has no other search field; the field stays in the toolbar afterwards. On Windows and Linux the settings file keeps the size of the normal window, in points at the default zoom, and whether it was maximized. A window larger than its monitor is reduced to fit, and the window manager places it, since a saved position can be off every screen once a display is gone (#214).
@@ -68,17 +79,29 @@ the folder hierarchy and each row shows its own name. A folder's
 directory record shares the folder's row, also when the format names
 the folder without a trailing slash, as RAR does.
 
-Click a column heading to sort. Click it again to reverse the order. Turn on
+Click a column heading to sort. Click it again to reverse the order. From
+the keyboard, choose a column, **Archive Order**, **Ascending** or
+**Descending** in **View > Sort By**. Turn on
 **Folders First** from **View** or the column header menu to put folders
 ahead of files in either direction. Outline applies the split among siblings
 at each level, keeping every folder with its children. Columns applies it
 within each folder pane.
 
 Right-click a heading to choose visible columns or toggle **Auto Size
-Columns**. On Windows and Linux, Tab to a column heading and press
-**Shift+F10** or the **Menu** key to open the same menu. Use the arrow keys
-and Enter to choose an option. Escape closes the menu and returns focus
-to the heading. The file selection stays in place. Drag a heading's right
+Columns**; **View > Columns** offers the same choices from the keyboard.
+On Windows and Linux that submenu is **View > Visible Columns** (**Visible
+columns** in Windows capitalization), because **Columns** there is already
+the view. GNOME Files uses this name for the same choice. File Explorer's
+**Choose details…** opens a dialog, so its name does not fit a submenu of
+check marks (#708). Every menu title is in title case on macOS and Linux,
+as the platforms' guidelines ask, and in sentence case on Windows.
+The archive list is one Tab stop, as a native list or outline view is: Tab
+moves into it after the location bar and out of it to the next control,
+and the arrow keys move the selection inside it (#703). The rows, the
+column headings, the folder disclosure triangles and the path bar below
+the list are not Tab stops. A screen reader can still focus a heading;
+**Shift+F10** or the **Menu** key then opens its menu, and Escape returns
+focus to the heading. The file selection stays in place. Drag a heading's right
 divider to set a manual width and switch off auto sizing. ArcForge remembers the manual widths when auto sizing is
 turned back on. **Name** always stays visible. Auto sizing samples the
 filtered list and holds widths steady while you scroll.
@@ -90,6 +113,34 @@ width. If the columns still overflow, scroll sideways to reach them.
 folder. **Packed** shows the stored compressed bytes. **Total Size** adds
 conventionally named AppleDouble metadata stored under `__MACOSX/`.
 ArcForge reads those sizes from the archive directory.
+
+The folders and archives in the Files sidebar are one Tab stop too, a tree as
+in File Explorer's navigation pane or an AppKit sidebar (#707). Up, Down, Home
+and End move in it. Right opens a folder or moves to its first item, Left
+closes it or moves to its parent, and Return opens an archive or opens and
+closes a folder. Moving onto a folder only selects it: ArcForge reads a
+folder when it is opened, so passing over Desktop or Documents on macOS asks
+for no permission. Notices such as "No archives" are text.
+
+For assistive technology, the element that takes the keyboard is also the one
+that holds the rows, in the archive list and in Files. It is named "Archive
+contents" or "Files", and no second pane or list has that name. On macOS the
+rows and controls are in three groups, "Files sidebar", "Archive" and
+"Inspector", which the VoiceOver cursor enters and leaves (#717).
+
+On Windows and Linux, Tab passes over the headings of the menu bar, as over a
+native menu bar. F10 and Alt with an access key reach them (#710). While a
+heading has the keyboard, Left and Right move between the headings, not in the
+archive list (#721).
+
+On macOS, Escape in the toolbar's search field clears the search and returns
+the keyboard to the archive list. Tab reaches **Search Files** before the
+Files tree, and Tab and Shift-Tab leave either search field for the
+workspace (#711). With **Keyboard navigation** on in System Settings, Tab also
+stops at **Refresh**, the path bar, the Inspector's page control and **Open
+Preview Window**, each where it is in the window. With the setting off, Tab
+passes over these controls, but VoiceOver can still put the keyboard on one.
+Tab and Shift-Tab then go to the stop after or before it (#718).
 
 On macOS, **View > Large List Icons** changes the archive list's icons and row
 height while retaining the text size and the application's zoom commands.
@@ -106,6 +157,13 @@ blank area below the archive rows clears the selection and returns the
 inspector to the archive overview. Clicking the open archive in Files also
 clears the selection and shows the archive overview. A selected file's
 CRC32, verification, and copy controls appear on the **Information** tab.
+**View > Inspector** chooses **Overview**, **Information** or **Hex** from
+the keyboard. On Windows and Linux, **View > Inspector tab** chooses
+**File**, **Info** or **Hex**. Either item shows a hidden Inspector on that
+page (#705). On macOS the page control, Search Files with its Refresh
+button, and the path bar below the list are AppKit controls next to the
+workspace view, so VoiceOver reaches them in the window's accessibility
+tree.
 
 ### Open a file in the default app
 
@@ -326,7 +384,7 @@ searches it again to find the archive; both report. An archive further into the 
 <a id="open-as"></a>
 **Open as ZIP** and **Open as RAR** open the file as that interpretation, as the CLI's `--open-as` does (see [Archives inside files](#archives-inside-files)). The alert has one button per interpretation and names each in its text with its byte offset; two of the same format also carry the offset in the button (**Open as ZIP at Byte 4,096**; sentence case on Windows). The Windows task dialog, ArcForge's GTK alert and zenity show any number of buttons; on KDE the alert comes from the GTK helper, since kdialog has room for two and no technical detail. On macOS the alert is ArcForge's own NSAlert sheet, which shows any number of buttons. An image with an archive appended also offers **Open in Default App**, which opens it in the image's application. The archive opens read-only, and the Info tab shows **Opened as**, **Can also open as** and, for an archive inside another, **Inside** with the nesting path, followed by the reason saving is off. A program with exactly one ZIP archive after it opens without the question, read-only, with the same rows; a self-extracting RAR opens as before.
 
-A file that opened and lists **Can also open as** is reopened another way with **File > Open As…** (Open as… in the Windows File menu and the GNOME primary menu), which asks with the same native alert, or from the Info card's context menu, which lists each interpretation. Both are available while nothing is staged and no task runs; the document is replaced only if it is still the one the choice was made for. The files beside an archive are resolved only by plain name in its own folder; a missing or refused one is reported with Choose File…, which opens the platform's open panel for it, and Show in Finder (see the table above). An entry of an open archive opens as an archive in the same window, read-only (see [Archives inside the archive](#archives-inside-the-archive)); the CLI's `--inner` reaches one too. Editing a child and saving it back stay in #54.
+A file that opened and lists **Can also open as** is reopened another way with **File > Open As…** (Open as… on Windows), which asks with the same native alert, or from the Info card's context menu, which lists each interpretation. Both are available while nothing is staged and no task runs; the document is replaced only if it is still the one the choice was made for. The files beside an archive are resolved only by plain name in its own folder; a missing or refused one is reported with Choose File…, which opens the platform's open panel for it, and Show in Finder (see the table above). An entry of an open archive opens as an archive in the same window, read-only (see [Archives inside the archive](#archives-inside-the-archive)); the CLI's `--inner` reaches one too. Editing a child and saving it back stay in #54.
 
 **Open in Default App** goes by what the file contains, not by its name. A PDF named “report.zip” would otherwise go back to the archiver its extension points at, possibly ArcForge itself. ArcForge asks the platform for the applications of the detected type (Launch Services on macOS, the shell's handlers on Windows, the XDG MIME database on Linux, as Open With does), passes over ArcForge, and opens the file with the default one. It is offered for documents, images, audio, text and the archive formats ArcForge does not read, and never for programs, installer packages (XAR, RPM, Debian), disk images, databases, web pages or older Office files, which share their format with installers.
 

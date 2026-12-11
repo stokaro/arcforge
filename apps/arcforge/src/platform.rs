@@ -989,6 +989,7 @@ impl NativeShell {
                 let zoom = context.zoom_factor().max(0.01);
                 workspace.set_native_text_editing(shell.is_editing_text());
                 workspace.set_native_files_search_focused(shell.files_search_focused());
+                workspace.set_native_keyboard_navigation(shell.keyboard_navigation());
                 workspace.set_native_titlebar_inset(shell.content_top_inset() / zoom);
                 workspace.set_native_workspace_colors(shell.workspace_colors().map(|colors| {
                     use eframe::egui::Color32;
@@ -1004,6 +1005,22 @@ impl NativeShell {
                 for command in shell.drain_commands() {
                     match command {
                         arcforge_platform_macos::Command::FocusSearch => shell.focus_search(),
+                        arcforge_platform_macos::Command::LeaveSearch => {
+                            shell.focus_workspace_view();
+                            workspace.set_native_text_editing(shell.is_editing_text());
+                            workspace.set_native_files_search_focused(shell.files_search_focused());
+                            workspace.leave_native_search(context);
+                        }
+                        arcforge_platform_macos::Command::LeaveControl { control, forward } => {
+                            shell.focus_workspace_view();
+                            workspace.set_native_text_editing(shell.is_editing_text());
+                            workspace.set_native_files_search_focused(shell.files_search_focused());
+                            workspace.leave_native_control(
+                                workspace_control(control),
+                                forward,
+                                context,
+                            );
+                        }
                         arcforge_platform_macos::Command::SwipeHistory { back } => {
                             workspace.navigate_with_pointer_history(back, context);
                         }
@@ -1249,7 +1266,6 @@ impl NativeShell {
         self.extraction_window.conflict_window_ids()
     }
 
-    /// Jobs and the portable content may have changed capabilities this frame.
     /// Update the extraction sheets before presenting another owned window.
     #[cfg(target_os = "macos")]
     pub(crate) fn sync_extraction_sheets(&self, workspace: &ArchiveWorkspace) {
@@ -1320,6 +1336,7 @@ impl NativeShell {
         }));
     }
 
+    /// Jobs and the portable content may have changed capabilities this frame.
     pub(crate) fn after_frame(
         &mut self,
         workspace: &mut ArchiveWorkspace,
@@ -1397,7 +1414,7 @@ impl NativeShell {
                 );
                 let startup_controls = workspace
                     .native_startup_controls()
-                    .map(|placement| placement.map(|(rect, focus)| (overlay_bounds(rect), focus)));
+                    .map(|place| place.map(overlay_bounds));
                 shell.update_startup_controls(startup_controls, state.can_open);
                 let pane_widths = workspace
                     .native_side_pane_widths()
@@ -1406,6 +1423,9 @@ impl NativeShell {
                     &native_state(state, zoom, context.text_edit_focused()),
                     pane_widths,
                 );
+                workspace.enter_native_control(context, |control| {
+                    shell.focus_control(shell_control(control))
+                });
                 if let Some(menu) = workspace.take_context_menu() {
                     shell.show_context_menu(
                         &mac_menu(&menu.entries),
@@ -2109,6 +2129,42 @@ fn settings_filename_option(workspace: &ArchiveWorkspace) -> (u64, usize, bool) 
     (generation, option, choice.recovery)
 }
 
+#[cfg(target_os = "macos")]
+fn workspace_control(
+    control: arcforge_platform_macos::WorkspaceControl,
+) -> arcforge_ui_egui::NativeControl {
+    use arcforge_platform_macos::WorkspaceControl as Shell;
+    use arcforge_ui_egui::NativeControl as Workspace;
+
+    match control {
+        Shell::FilesSearch => Workspace::FilesSearch,
+        Shell::FilesRefresh => Workspace::FilesRefresh,
+        Shell::ArchivePath => Workspace::ArchivePath,
+        Shell::InspectorTabs => Workspace::InspectorTabs,
+        Shell::InspectorPreview => Workspace::InspectorPreview,
+        Shell::OpenArchive => Workspace::OpenArchive,
+        Shell::NewArchive => Workspace::NewArchive,
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn shell_control(
+    control: arcforge_ui_egui::NativeControl,
+) -> arcforge_platform_macos::WorkspaceControl {
+    use arcforge_platform_macos::WorkspaceControl as Shell;
+    use arcforge_ui_egui::NativeControl as Workspace;
+
+    match control {
+        Workspace::FilesSearch => Shell::FilesSearch,
+        Workspace::FilesRefresh => Shell::FilesRefresh,
+        Workspace::ArchivePath => Shell::ArchivePath,
+        Workspace::InspectorTabs => Shell::InspectorTabs,
+        Workspace::InspectorPreview => Shell::InspectorPreview,
+        Workspace::OpenArchive => Shell::OpenArchive,
+        Workspace::NewArchive => Shell::NewArchive,
+    }
+}
+
 /// The workspace command for a menu or toolbar intent; None for intents the
 /// shell handles itself.
 #[cfg(target_os = "macos")]
@@ -2119,7 +2175,7 @@ fn workspace_command(
         FilenameChoice, FilenameEncoding, ListingFormat, ListingScope, UpdateMode,
     };
     use arcforge_platform_macos::Command as Native;
-    use arcforge_ui_egui::{HelpItem, WorkspaceCommand as Workspace};
+    use arcforge_ui_egui::{Column, HelpItem, WorkspaceCommand as Workspace};
     Some(match command {
         Native::ContextMenuChoice(_)
         | Native::OpenPathAnswered { .. }
@@ -2129,6 +2185,8 @@ fn workspace_command(
         | Native::CancelExtractionProgress(_)
         | Native::SettingsCommandAvailability
         | Native::ResetWorkspaceSettings
+        | Native::LeaveSearch
+        | Native::LeaveControl { .. }
         | Native::ConfirmedSettingsReset => return None,
         Native::NewArchive => Workspace::NewArchive,
         Native::PortableCleanup => Workspace::PortableCleanup,
@@ -2218,6 +2276,15 @@ fn workspace_command(
         Native::CopyPreview => Workspace::CopyPreview,
         Native::ToggleLargeListIcons => Workspace::ToggleLargeListIcons,
         Native::ToggleFoldersFirst => Workspace::ToggleFoldersFirst,
+        Native::SortBy(column) => Workspace::SortBy(match column {
+            Some(index) => Some(*Column::ALL.get(usize::from(index))?),
+            None => None,
+        }),
+        Native::SortDescending(descending) => Workspace::SortDescending(descending),
+        Native::ToggleColumn(index) => {
+            Workspace::ToggleColumn(*Column::ALL.get(usize::from(index))?)
+        }
+        Native::ToggleAutoSizeColumns => Workspace::ToggleAutoSizeColumns,
         Native::OpenArchivePathLevel(_) => return None,
         Native::ToggleStagedChanges => Workspace::ToggleStagedChanges,
         Native::GoBack => Workspace::GoBack,
@@ -2391,6 +2458,14 @@ fn native_state(
         large_list_icons: state.large_list_icons,
         can_change_folder_order: state.can_change_folder_order,
         folders_first: state.folders_first,
+        sort: state.sort.and_then(|(column, descending)| {
+            let index = arcforge_ui_egui::Column::ALL
+                .iter()
+                .position(|shown| *shown == column)?;
+            Some((u8::try_from(index).ok()?, descending))
+        }),
+        column_mask: state.column_mask,
+        auto_size_columns: state.auto_size_columns,
         can_show_changes: state.can_show_changes,
         showing_changes: state.showing_changes,
         search_query: state.search_query,

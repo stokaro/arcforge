@@ -111,9 +111,15 @@
       "session": "x11",
       "scales": [1.0],
       "checks": {
+        "keyboard": ["screenshots/linux-keyboard-workflow/README.md"],
+        "accessibility-tree": ["screenshots/linux-keyboard-workflow/README.md"],
         "announcements": ["docs/architecture.md#ui-and-platform-decisions"],
         "screen-reader-speech": ["docs/architecture.md#ui-and-platform-decisions"],
-        "ime": ["screenshots/zip-rename/x11-mozc/README.md"],
+        "ime": [
+          "screenshots/zip-rename/x11-mozc/README.md",
+          "screenshots/linux-ime-search/README.md"
+        ],
+        "dead-keys": ["screenshots/linux-ime-search/README.md"],
         "native-dialogs": ["screenshots/linux-file-chooser/README.md"]
       }
     },
@@ -123,12 +129,19 @@
       "version": "24.04.5",
       "desktop": "GNOME Shell 46.0",
       "session": "wayland",
-      "scales": [1.0],
+      "scales": [1.0, 2.0],
       "checks": {
-        "keyboard": ["screenshots/wayland-keyboard-workflow/README.md"],
+        "keyboard": [
+          "screenshots/wayland-keyboard-workflow/README.md",
+          "screenshots/linux-keyboard-workflow/README.md"
+        ],
+        "accessibility-tree": ["screenshots/linux-keyboard-workflow/README.md"],
         "announcements": ["docs/architecture.md#ui-and-platform-decisions"],
         "screen-reader-speech": ["docs/architecture.md#ui-and-platform-decisions"],
-        "dead-keys": ["screenshots/zip-rename/gnome-wayland-dead-keys/README.md"]
+        "ime": ["screenshots/linux-ime-search/README.md"],
+        "dead-keys": ["screenshots/zip-rename/gnome-wayland-dead-keys/README.md"],
+        "hidpi": ["screenshots/gnome-monitor-scale/README.md"],
+        "monitor-move": ["screenshots/gnome-monitor-scale/README.md"]
       }
     },
     {
@@ -141,8 +154,10 @@
       "checks": {
         "keyboard": [
           "screenshots/workspace-pane-focus/README.md",
-          "screenshots/wayland-keyboard-workflow/README.md"
+          "screenshots/wayland-keyboard-workflow/README.md",
+          "screenshots/linux-keyboard-workflow/README.md"
         ],
+        "accessibility-tree": ["screenshots/linux-keyboard-workflow/README.md"],
         "dead-keys": ["screenshots/zip-rename/plasma-wayland-dead-keys/README.md"],
         "native-dialogs": ["screenshots/archive-file-relocation/README.md"]
       }

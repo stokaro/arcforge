@@ -6,6 +6,12 @@ After reopening the menu, **Up** reveals the last item, **Method**. **Enter**
 enables it and returns focus to Name with the file still selected. A pointer
 resting over the popup leaves its keyboard highlight in place.
 
+These captures predate [#703](https://github.com/stokaro/arcforge/issues/703).
+The archive list is now one Tab stop, so Tab no longer reaches the
+headings. A screen reader can still focus a heading and open this menu.
+From the keyboard, **View > Visible Columns** (**View > Columns** on macOS)
+and **View > Sort by** offer the same choices.
+
 | Scene | Openbox X11 | GNOME Wayland | Windows 11 |
 | --- | --- | --- | --- |
 | Before the change, Shift+F10 on Name opens the file's menu | [Light](x11/light/01-before-row-menu.png) | | |

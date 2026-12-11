@@ -347,6 +347,15 @@ impl eframe::App for DesktopApp {
 mod tests {
     use super::*;
 
+    /// The AppKit View > Sort By and View > Columns items name the
+    /// workspace's columns by their index (#703).
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_native_column_menus_list_the_workspace_columns_in_order() {
+        let titles = arcforge_ui_egui::Column::ALL.map(arcforge_ui_egui::Column::title);
+        assert_eq!(arcforge_platform_macos::ARCHIVE_COLUMNS, titles);
+    }
+
     fn arguments(values: &[&str]) -> Vec<OsString> {
         values.iter().map(OsString::from).collect()
     }

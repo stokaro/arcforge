@@ -184,8 +184,6 @@ pub enum MenuCommand {
     /// Show the inspector for the selection, or for the archive when
     /// nothing is selected.
     ShowInfo,
-    ToggleColumn(super::Column),
-    ToggleAutoSizeColumns,
     ShowChecksum(ChecksumAlgorithm),
     SetInspectorFilenameEncoding {
         entry: EntryId,
@@ -946,16 +944,6 @@ impl ArchiveWorkspace {
             }
             MenuCommand::Files(action) => self.run_files_action(action, context),
             MenuCommand::AppleDouble(command) => self.run_apple_double_command(command, context),
-            MenuCommand::ToggleColumn(column) if column != super::Column::Name => {
-                self.column_mask ^= column.bit();
-                self.save_archive_columns(context);
-            }
-            MenuCommand::ToggleColumn(_) => {}
-            MenuCommand::ToggleAutoSizeColumns => {
-                self.column_resize = None;
-                self.auto_size_columns = !self.auto_size_columns;
-                self.save_archive_columns(context);
-            }
         }
     }
 

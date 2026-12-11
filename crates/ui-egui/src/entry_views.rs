@@ -162,7 +162,7 @@ impl ArchiveWorkspace {
                                         for index in range {
                                             let (rect, response) = ui.allocate_exact_size(
                                                 vec2(ui.available_width(), row_height),
-                                                Sense::click_and_drag(),
+                                                super::ARCHIVE_ITEM_SENSE,
                                             );
                                             content_bottom = rect.bottom();
                                             self.spatial_item(
@@ -264,7 +264,7 @@ impl ArchiveWorkspace {
                         let response = ui.interact(
                             bounds,
                             ui.scope_id().with(("icon", index)),
-                            Sense::click_and_drag(),
+                            super::ARCHIVE_ITEM_SENSE,
                         );
                         self.spatial_item(ui, document, index, bounds, response, true);
                     } else {
@@ -439,8 +439,16 @@ impl ArchiveWorkspace {
         response.widget_info(|| {
             egui::WidgetInfo::labeled(egui::Role::ListBoxOption, ui.is_enabled(), &name)
         });
-        ui.ctx()
-            .accesskit_node_builder(response.id, |node| node.set_selected(selected));
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            node.set_selected(selected);
+            node.add_action(egui::accesskit::Action::Focus);
+        });
+        // The view takes the focus and the item becomes the one it follows
+        // (#712).
+        let reader_focus = ui.is_enabled() && super::focus_requested(ui, response.id);
+        if reader_focus {
+            ui.memory_mut(|memory| memory.request_focus(super::pane_focus::Pane::Archive.id()));
+        }
         // Screen readers follow the keyboard-selected item (#681).
         if selected
             && self.active_row_key().as_ref() == Some(&key)
@@ -483,6 +491,9 @@ impl ArchiveWorkspace {
             response.dnd_set_drag_payload(payload);
         }
         if !response.clicked() && !response.double_clicked() {
+            if reader_focus && !selected && !self.end_inline_rename_elsewhere(ui.ctx()) {
+                self.select_row_for_browsing(index, Modifiers::NONE, ui.ctx());
+            }
             return;
         }
         let modifiers = ui.input(|input| input.modifiers);
@@ -579,6 +590,20 @@ impl ArchiveWorkspace {
             .filter(|key| self.row_selected(key))
     }
 
+    /// The row that the arrow keys start from, which is the one that screen
+    /// readers follow. It is not selected after a folder closed over the
+    /// selected row.
+    pub(super) fn keyboard_row_key(&self) -> Option<RowKey> {
+        self.keyboard_row.clone().or_else(|| self.active_row_key())
+    }
+
+    pub(super) fn keyboard_row_index(&self, document: &PreparedDocument) -> Option<usize> {
+        let key = self.keyboard_row_key()?;
+        self.rows
+            .iter()
+            .position(|row| super::row_is(document, *row, &key))
+    }
+
     pub(super) fn archive_arrow_keys(&mut self, ui: &mut Ui) {
         let Some(document) = self.document.clone().filter(|_| !self.rows.is_empty()) else {
             return;
@@ -599,13 +624,18 @@ impl ArchiveWorkspace {
         }) else {
             return;
         };
-        let selected = self.active_row_key().and_then(|key| {
-            self.rows
-                .iter()
-                .position(|row| row_key(&document, *row) == key)
-        });
-        let target = if let Some(index) = selected {
-            self.arrow_target(&document, index, key, ui.ctx())
+        let start = self.keyboard_row_index(&document);
+        let target = if let Some(index) = start {
+            let target = self.arrow_target(&document, index, key, ui.ctx());
+            // With no row beyond it, the keyboard row itself gets selected.
+            if target.is_none()
+                && self.selection_count() == 0
+                && matches!(key, Key::ArrowUp | Key::ArrowDown)
+            {
+                Some(index)
+            } else {
+                target
+            }
         } else if matches!(key, Key::ArrowUp | Key::ArrowDown) {
             let column = jobs::archive_columns(self.applied_folder.as_deref()).len() - 1;
             Some(if self.applied_view_mode == ViewMode::Columns {
@@ -622,7 +652,7 @@ impl ArchiveWorkspace {
             None
         };
         if let Some(index) = target {
-            let modifiers = if selected
+            let modifiers = if start
                 .is_some_and(|previous| self.rows[previous].column != self.rows[index].column)
             {
                 Modifiers::NONE

@@ -233,6 +233,7 @@ def main() -> None:
     vendor = ROOT / "vendor" / "pdfcraft-renderer"
     files += list(vendor.glob("*/Cargo.toml"))
     files += [p for p in vendor.rglob("*LICENSE*") if p.is_file()]
+    files += [ROOT / "vendor/accesskit_macos/Cargo.toml", *sorted((ROOT / "vendor/accesskit_macos").glob("LICENSE*"))]
     files += [ROOT / "vendor/eframe/Cargo.toml", ROOT / "vendor/eframe/LICENSE-MIT"]
     files += [ROOT / "vendor/egui-wgpu/Cargo.toml", ROOT / "vendor/egui-wgpu/LICENSE-MIT"]
     files += [ROOT / "vendor/sevenz-rust2/Cargo.toml", ROOT / "vendor/sevenz-rust2/LICENSE"]

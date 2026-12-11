@@ -3,9 +3,9 @@
   "stage": "close with Ctrl+W",
   "input": "SendInput keyboard events only",
   "product": {
-    "application_sha256": "526e31a3f0a90fe0de95d821668336f87e5f94be1a08e23209404ec3db342208",
-    "driver_commit": "04dae07552c485996ebc01d6a7ff3a86c8aa8ea2",
-    "product_commit": "cfad2ae943e9a408bb0c32fcb077620820ce1ab5"
+    "application_sha256": "e2ad2f9defcba6e171fdbafc6110764b26db1d70f0fe4d513363ddabf5ea9046",
+    "driver_commit": "94a7e830dd21ca66a439e7d0e024f2ea8d5aa581",
+    "product_commit": "ac84fd7c8406803bae1dffbc83180e2428fea59d"
   },
   "desktop": {
     "product": "Windows 10 Enterprise",
@@ -13,7 +13,7 @@
     "build": "26200.9974",
     "architecture": "Arm64",
     "runner_image": "win11-vs2026-arm64",
-    "runner_image_version": "20261127.230.1",
+    "runner_image_version": "20261207.238.1",
     "screen": [
       1024,
       768
@@ -81,26 +81,26 @@
       "observed": {
         "after_first_down": {
           "name": "Guide.txt",
-          "control_type": "DataItem",
+          "control_type": "TreeItem",
           "automation_id": "",
           "value": null,
-          "selected": null,
+          "selected": true,
           "keyboard_focus": true
         },
         "after_second_down": {
           "name": "Notes.txt",
-          "control_type": "DataItem",
+          "control_type": "TreeItem",
           "automation_id": "",
           "value": null,
-          "selected": null,
+          "selected": true,
           "keyboard_focus": true
         },
         "focused": {
           "name": "Guide.txt",
-          "control_type": "DataItem",
+          "control_type": "TreeItem",
           "automation_id": "",
           "value": null,
-          "selected": null,
+          "selected": true,
           "keyboard_focus": true
         }
       }
@@ -119,10 +119,10 @@
         "filtered_rows": "Notes.txt",
         "focused_after_escape": {
           "name": "Guide.txt",
-          "control_type": "DataItem",
+          "control_type": "TreeItem",
           "automation_id": "",
           "value": null,
-          "selected": null,
+          "selected": true,
           "keyboard_focus": true
         }
       }
@@ -250,6 +250,34 @@
       }
     },
     {
+      "step": "sort by size",
+      "keys": [
+        "Alt+V",
+        "Down until Sort by",
+        "Right",
+        "Down until Size",
+        "Enter"
+      ],
+      "observed": {
+        "rows_before": [
+          "Guide.txt",
+          "Notes renamed.txt"
+        ],
+        "view_menu": [
+          "Outline Full paths Flat list Columns Icons -Preview selected -Open preview window Large list icons Folders first Sort by Columns -Only staged changes Files pane Info and preview Hidden items Appearance Customize toolbar Focus previous pane Focus next pane Hide toolbar"
+        ],
+        "popups": [
+          "Archive order Name Modified [Size] Kind Ratio -Ascending -Descending",
+          "Outline Full paths Flat list Columns Icons -Preview selected -Open preview window Large list icons Folders first [Sort by] Columns -Only staged changes Files pane Info and preview Hidden items Appearance Customize toolbar Focus previous pane Focus next pane Hide toolbar"
+        ],
+        "rows_after": [
+          "Notes renamed.txt",
+          "Guide.txt"
+        ],
+        "reordered": true
+      }
+    },
+    {
       "step": "close",
       "keys": [
         "Ctrl+W"
@@ -360,6 +388,22 @@
     },
     {
       "name": "11-extraction-complete.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "11-sort-by-size-menu.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "11-sorted-by-size.png",
       "pixels": [
         922,
         611

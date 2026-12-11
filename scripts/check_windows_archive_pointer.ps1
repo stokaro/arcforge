@@ -381,9 +381,12 @@ $rightUp = 0x0010
 $leftUp = 0x0004
 
 function Archive-Row([IntPtr]$Window, [string]$EntryName) {
-    $list = $automation::FromHandle($Window).FindFirst([System.Windows.Automation.TreeScope]::Descendants, $contentsName)
-    if (-not $list) { return $null }
-    $list.FindAll([System.Windows.Automation.TreeScope]::Descendants, $rowTypes) | Where-Object {
+    # The element that takes the focus also holds the rows (#703). A second
+    # element of that name would hide them from a client that asks by name.
+    $named = $automation::FromHandle($Window).FindAll([System.Windows.Automation.TreeScope]::Descendants, $contentsName)
+    if ($named.Count -gt 1) { throw "$($named.Count) elements are named 'Archive contents'." }
+    if ($named.Count -eq 0) { return $null }
+    $named[0].FindAll([System.Windows.Automation.TreeScope]::Descendants, $rowTypes) | Where-Object {
         $_.Current.Name -ceq $EntryName -or $_.Current.Name.StartsWith("$EntryName, ", [StringComparison]::Ordinal)
     } | Select-Object -First 1
 }

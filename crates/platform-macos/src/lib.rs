@@ -602,6 +602,37 @@ pub struct ExtractionProgressForm<'a> {
     pub can_cancel: bool,
 }
 
+/// The archive list's columns in the workspace's order, as View > Sort By
+/// and View > Columns list them. The Name column cannot be hidden.
+pub const ARCHIVE_COLUMNS: [&str; 14] = [
+    "Name",
+    "Modified",
+    "Size",
+    "Kind",
+    "Packed",
+    "Ratio",
+    "Attributes",
+    "Path",
+    "CRC-32",
+    "Comment",
+    "Index",
+    "Status",
+    "Total Size",
+    "Method",
+];
+
+/// An AppKit control that the shell places over the workspace.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WorkspaceControl {
+    FilesSearch,
+    FilesRefresh,
+    ArchivePath,
+    InspectorTabs,
+    InspectorPreview,
+    OpenArchive,
+    NewArchive,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Command {
     PortableCleanup,
@@ -685,6 +716,13 @@ pub enum Command {
     CopyPreview,
     ToggleLargeListIcons,
     ToggleFoldersFirst,
+    /// View > Sort By: an index into [`ARCHIVE_COLUMNS`], or `None` for
+    /// the archive's own order.
+    SortBy(Option<u8>),
+    SortDescending(bool),
+    /// View > Columns: an index into [`ARCHIVE_COLUMNS`].
+    ToggleColumn(u8),
+    ToggleAutoSizeColumns,
     OpenArchivePathLevel(usize),
     ToggleStagedChanges,
     GoBack,
@@ -704,6 +742,13 @@ pub enum Command {
     FocusNextPane,
     SearchQuery(String),
     FilesSearchQuery(String),
+    /// Escape, Tab or Shift-Tab left the toolbar's search field.
+    LeaveSearch,
+    /// Tab (`forward`) or Shift-Tab left an AppKit control over the workspace.
+    LeaveControl {
+        control: WorkspaceControl,
+        forward: bool,
+    },
     RefreshSelectedPlace,
     SelectAll,
     Cut,
@@ -880,6 +925,12 @@ pub struct State {
     pub large_list_icons: bool,
     pub can_change_folder_order: bool,
     pub folders_first: bool,
+    /// The sorted column, an index into [`ARCHIVE_COLUMNS`], and whether
+    /// it is descending; `None` keeps the archive order.
+    pub sort: Option<(u8, bool)>,
+    /// The shown columns, bit `n` for `ARCHIVE_COLUMNS[n]`.
+    pub column_mask: u16,
+    pub auto_size_columns: bool,
     pub can_show_changes: bool,
     pub showing_changes: bool,
     pub search_query: String,
@@ -963,6 +1014,9 @@ impl Default for State {
             large_list_icons: false,
             can_change_folder_order: false,
             folders_first: false,
+            sort: None,
+            column_mask: 1,
+            auto_size_columns: true,
             can_show_changes: false,
             showing_changes: false,
             search_query: String::new(),

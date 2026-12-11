@@ -176,7 +176,7 @@ impl FilesystemBrowser {
 
     /// The same worker without the platform's places, so a test lists only
     /// the folders it pins and never the user's own.
-    #[cfg(all(test, feature = "native-capture"))]
+    #[cfg(test)]
     pub(crate) fn without_platform_places(context: egui::Context) -> std::io::Result<Self> {
         Self::start(context, |_| Roots::default())
     }
