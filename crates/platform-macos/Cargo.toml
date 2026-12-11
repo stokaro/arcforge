@@ -14,6 +14,11 @@ native-capture = []
 [dependencies]
 arcforge-save-name.workspace = true
 
+# AppKit runs on the main thread, which the test harness does not give.
+[[test]]
+name = "form_window"
+harness = false
+
 [target.'cfg(target_os = "macos")'.dependencies]
 arcforge-form.workspace = true
 block2 = "=0.6.2"

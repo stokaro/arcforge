@@ -1,0 +1,623 @@
+//! Windows with pages of settings.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use arcforge_form::{Control, Form, FormEvent, Row};
+use arcforge_platform_macos::FormWindow;
+use objc2::{MainThreadMarker, sel};
+use objc2_app_kit::{
+    NSAccessibility, NSApplication, NSControl, NSControlStateValueOff, NSControlStateValueOn,
+    NSPopUpButton, NSSearchField, NSSwitch, NSTableView, NSTextField, NSView,
+};
+use objc2_foundation::{NSPoint, NSRange};
+
+use super::Test;
+use super::drive::{Driven, address, labels, send, wait, window};
+use super::forms::{self, FOLDER, HIDDEN, RESET, SUFFIX, THEME};
+
+pub(crate) const TESTS: &[Test] = &[
+    (
+        "every_control_sends_its_event_once",
+        every_control_sends_its_event_once,
+    ),
+    (
+        "an_update_sends_nothing_and_shows_its_values",
+        an_update_sends_nothing,
+    ),
+    ("a_refused_change_goes_back", a_refused_change_goes_back),
+    (
+        "a_search_shows_results_and_clearing_it_the_page",
+        a_search_shows_results,
+    ),
+    ("results_are_live_settings", results_are_live_settings),
+    ("a_page_in_the_list_opens_it", a_page_in_the_list_opens_it),
+    (
+        "an_update_keeps_an_unfinished_edit",
+        an_update_keeps_an_unfinished_edit,
+    ),
+    (
+        "a_rebuilt_page_keeps_an_unfinished_edit",
+        a_rebuilt_page_keeps_an_unfinished_edit,
+    ),
+    (
+        "an_edit_is_reported_before_what_depends_on_it",
+        an_edit_is_reported_first,
+    ),
+    (
+        "escape_takes_an_edit_back_then_closes",
+        escape_takes_an_edit_back_then_closes,
+    ),
+    (
+        "an_update_keeps_the_scroll_position",
+        an_update_keeps_the_scroll_position,
+    ),
+    (
+        "an_answer_may_update_the_window",
+        an_answer_may_update_the_window,
+    ),
+    (
+        "an_answer_may_drop_the_window",
+        an_answer_may_drop_the_window,
+    ),
+    (
+        "closed_is_for_the_user_and_comes_once",
+        closed_is_for_the_user_and_comes_once,
+    ),
+    ("command_f_and_command_w", command_f_and_command_w),
+    (
+        "controls_have_names_for_voiceover",
+        controls_have_names_for_voiceover,
+    ),
+    ("tab_reaches_every_control", tab_reaches_every_control),
+    (
+        "a_window_needs_the_main_thread",
+        a_window_needs_the_main_thread,
+    ),
+    ("the_window_follows_its_owner", the_window_follows_its_owner),
+    (
+        "a_form_of_another_kind_replaces_the_window",
+        a_form_of_another_kind,
+    ),
+];
+
+fn change(form: &mut Form, key: u16, with: impl FnOnce(&mut Row)) {
+    let row = form
+        .pages
+        .iter_mut()
+        .flat_map(|page| &mut page.rows)
+        .find(|row| row.key == key)
+        .expect("the row");
+    with(row);
+}
+
+fn name(key: u16) -> String {
+    format!("row.{key}")
+}
+
+fn titles(driven: &Driven) -> Vec<String> {
+    labels(&driven.window.contentView().unwrap())
+}
+
+fn every_control_sends_its_event_once(_: MainThreadMarker) {
+    let driven = Driven::new(forms::settings());
+    let switch = driven.view::<NSSwitch>(&name(HIDDEN));
+    assert_eq!(switch.state(), NSControlStateValueOn);
+    driven.click_control(HIDDEN);
+    assert_eq!(
+        driven.events(),
+        [FormEvent::Toggle {
+            row: HIDDEN,
+            on: false
+        }]
+    );
+
+    let menu = driven.view::<NSPopUpButton>(&name(THEME));
+    menu.selectItemAtIndex(2);
+    send(&menu);
+    let chosen = FormEvent::Choose {
+        row: THEME,
+        option: 2,
+    };
+    assert_eq!(driven.events(), [chosen]);
+
+    driven.click(&name(RESET));
+    assert_eq!(driven.events(), [FormEvent::Press { row: RESET }]);
+
+    driven.focus(&name(FOLDER));
+    driven.type_text("Archives");
+    assert_eq!(driven.events(), [], "the edit has not ended");
+    driven.window.makeFirstResponder(None);
+    let edit = FormEvent::Edit {
+        row: FOLDER,
+        text: "Archives".into(),
+    };
+    assert_eq!(driven.events(), [edit]);
+
+    driven.focus(&name(FOLDER));
+    driven.window.makeFirstResponder(None);
+    assert_eq!(driven.events(), [], "the text did not change");
+
+    menu.selectItemAtIndex(0);
+    send(&menu);
+    assert_eq!(driven.events(), [], "the form has this option already");
+}
+
+impl Driven {
+    fn click_control(&self, key: u16) {
+        // SAFETY: nil is a valid sender.
+        unsafe { self.view::<NSControl>(&name(key)).performClick(None) };
+    }
+}
+
+fn an_update_sends_nothing(_: MainThreadMarker) {
+    let driven = Driven::new(forms::settings());
+    let before = driven.find(&name(THEME)).unwrap();
+    let mut form = forms::settings();
+    change(&mut form, HIDDEN, |row| {
+        row.control = Control::Toggle(false)
+    });
+    change(&mut form, THEME, |row| {
+        row.control = Control::Choice {
+            options: vec!["One".into(), "Two".into(), "Two".into()],
+            selected: 2,
+        };
+    });
+    change(&mut form, SUFFIX, |row| {
+        row.control = Control::Text {
+            value: " (2)".into(),
+            hint: String::new(),
+        };
+    });
+    change(&mut form, RESET, |row| {
+        row.enabled = false;
+        row.control = Control::Button {
+            title: "Reset".into(),
+        };
+    });
+    driven.form.update(form);
+    wait();
+    assert_eq!(driven.events(), []);
+    assert_eq!(
+        driven.view::<NSSwitch>(&name(HIDDEN)).state(),
+        NSControlStateValueOff
+    );
+    let menu = driven.view::<NSPopUpButton>(&name(THEME));
+    assert_eq!(menu.numberOfItems(), 3, "two options may have one title");
+    assert_eq!(menu.indexOfSelectedItem(), 2);
+    assert_eq!(driven.value(&name(SUFFIX)), " (2)");
+    let reset = driven.view::<objc2_app_kit::NSButton>(&name(RESET));
+    assert!(!reset.isEnabled());
+    assert_eq!(reset.title().to_string(), "Reset");
+    assert_eq!(address(&before), address(&menu), "the same control stays");
+}
+
+fn a_refused_change_goes_back(_: MainThreadMarker) {
+    let driven = Driven::new(forms::settings());
+    driven.click_control(HIDDEN);
+    driven.form.update(forms::settings());
+    let switch = driven.view::<NSSwitch>(&name(HIDDEN));
+    assert_eq!(switch.state(), NSControlStateValueOn);
+
+    driven.focus(&name(SUFFIX));
+    driven.command(sel!(selectAll:));
+    driven.type_text("/");
+    driven.window.makeFirstResponder(None);
+    assert_eq!(driven.events().len(), 2);
+    driven.form.update(forms::settings());
+    assert_eq!(driven.value(&name(SUFFIX)), " copy");
+    assert_eq!(driven.events(), []);
+}
+
+fn a_search_shows_results(_: MainThreadMarker) {
+    let driven = Driven::new(forms::settings());
+    assert_eq!(driven.window.title().to_string(), "General");
+    let pages = driven.view::<NSTableView>("pages");
+    assert_eq!(pages.selectedRow(), 0);
+
+    driven.search("files");
+    assert_eq!(driven.window.title().to_string(), "Search results");
+    let shown = titles(&driven);
+    for title in ["Show hidden files", "Files with a download mark"] {
+        assert!(shown.contains(&title.into()), "{title} in {shown:?}");
+    }
+    assert!(!shown.contains(&"Name of a copy".into()), "{shown:?}");
+    assert_eq!(pages.selectedRow(), -1, "the results are on no page");
+
+    driven.search("no such setting");
+    assert!(titles(&driven).contains(&"No setting matches “no such setting”.".into()));
+
+    driven.search("");
+    assert_eq!(driven.window.title().to_string(), "General");
+    assert_eq!(pages.selectedRow(), 0);
+    assert!(titles(&driven).contains(&"Name of a copy".into()));
+
+    driven.search("theme");
+    driven.focus("search");
+    driven.command(sel!(cancelOperation:));
+    assert_eq!(driven.value("search"), "", "Escape clears the search");
+    assert_eq!(driven.window.title().to_string(), "General");
+    assert_eq!(driven.events(), [], "the workspace does not hear of it");
+}
+
+fn results_are_live_settings(_: MainThreadMarker) {
+    let driven = Driven::new(forms::settings());
+    driven.search("hidden");
+    driven.click_control(HIDDEN);
+    let event = FormEvent::Toggle {
+        row: HIDDEN,
+        on: false,
+    };
+    assert_eq!(driven.events(), [event]);
+    let mut form = forms::settings();
+    change(&mut form, HIDDEN, |row| {
+        row.control = Control::Toggle(false)
+    });
+    // The workspace may go to another page meanwhile.
+    form.page = 1;
+    driven.form.update(form);
+    assert_eq!(driven.value("search"), "hidden");
+    let switch = driven.view::<NSSwitch>(&name(HIDDEN));
+    assert_eq!(switch.state(), NSControlStateValueOff);
+    driven.search("");
+    assert_eq!(driven.window.title().to_string(), "Extracting");
+    assert_eq!(driven.events(), []);
+}
+
+fn a_page_in_the_list_opens_it(_: MainThreadMarker) {
+    let driven = Driven::new(forms::settings());
+    let pages = driven.view::<NSTableView>("pages");
+    let column = pages.tableColumns().firstObject().expect("one column");
+    let room = pages.bounds().size.width - column.width();
+    assert!(room < 40.0, "the titles have the width of the list");
+    driven.select("pages", 1);
+    assert_eq!(driven.window.title().to_string(), "Extracting");
+    assert_eq!(driven.events(), [FormEvent::Page(1)]);
+    let mut form = forms::settings();
+    form.page = 1;
+    driven.form.update(form);
+    assert_eq!(driven.events(), []);
+
+    driven.search("theme");
+    driven.select("pages", 1);
+    assert_eq!(driven.value("search"), "", "the page replaces the results");
+    assert_eq!(driven.window.title().to_string(), "Extracting");
+    assert_eq!(driven.events(), [], "this page is the form's page");
+    driven.search("theme");
+    driven.select("pages", 3);
+    assert_eq!(driven.events(), [FormEvent::Page(3)]);
+
+    driven.form.update(forms::settings());
+    assert_eq!(driven.view::<NSTableView>("pages").selectedRow(), 0);
+    assert_eq!(driven.window.title().to_string(), "General");
+    assert_eq!(driven.events(), []);
+}
+
+fn an_update_keeps_an_unfinished_edit(_: MainThreadMarker) {
+    let driven = Driven::new(forms::settings());
+    driven.focus(&name(FOLDER));
+    driven.type_text("Archives");
+    driven.editor().setSelectedRange(NSRange::new(3, 2));
+    let mut form = forms::settings();
+    change(&mut form, HIDDEN, |row| {
+        row.control = Control::Toggle(false)
+    });
+    change(&mut form, FOLDER, |row| {
+        row.control = Control::Text {
+            value: "Desktop".into(),
+            hint: "Same folder as the files".into(),
+        };
+    });
+    driven.form.update(form);
+    assert_eq!(driven.value(&name(FOLDER)), "Archives");
+    assert_eq!(driven.editor().selectedRange(), NSRange::new(3, 2));
+    assert_eq!(driven.events(), []);
+    driven.window.makeFirstResponder(None);
+    let edit = FormEvent::Edit {
+        row: FOLDER,
+        text: "Archives".into(),
+    };
+    assert_eq!(driven.events(), [edit]);
+}
+
+fn a_rebuilt_page_keeps_an_unfinished_edit(_: MainThreadMarker) {
+    let driven = Driven::new(forms::settings());
+    driven.focus(&name(FOLDER));
+    driven.type_text("Archives");
+    driven.editor().setSelectedRange(NSRange::new(8, 0));
+    let mut form = forms::settings();
+    form.pages[0].rows.insert(
+        1,
+        forms::row(99, "A new setting", "", Control::Toggle(false)),
+    );
+    driven.form.update(form);
+    assert!(driven.find(&name(99)).is_some());
+    assert_eq!(driven.value(&name(FOLDER)), "Archives");
+    driven.type_text("!");
+    assert_eq!(driven.events(), []);
+    driven.window.makeFirstResponder(None);
+    let edit = FormEvent::Edit {
+        row: FOLDER,
+        text: "Archives!".into(),
+    };
+    assert_eq!(driven.events(), [edit]);
+
+    // The workspace goes to another page. The edit is not lost, and it does
+    // not arrive inside `update`.
+    driven.focus(&name(SUFFIX));
+    driven.command(sel!(selectAll:));
+    driven.type_text("-2");
+    let mut form = forms::settings();
+    form.page = 1;
+    driven.form.update(form);
+    assert_eq!(driven.events(), []);
+    wait();
+    let edit = FormEvent::Edit {
+        row: SUFFIX,
+        text: "-2".into(),
+    };
+    assert_eq!(driven.events(), [edit]);
+}
+
+fn an_edit_is_reported_first(_: MainThreadMarker) {
+    let driven = Driven::new(forms::settings());
+    driven.focus(&name(FOLDER));
+    driven.type_text("A");
+    driven.click(&name(RESET));
+    let edit = FormEvent::Edit {
+        row: FOLDER,
+        text: "A".into(),
+    };
+    assert_eq!(driven.events(), [edit, FormEvent::Press { row: RESET }]);
+    driven.window.makeFirstResponder(None);
+    assert_eq!(driven.events(), [], "not again when the field is left");
+}
+
+fn escape_takes_an_edit_back_then_closes(_: MainThreadMarker) {
+    let driven = Driven::new(forms::settings());
+    driven.focus(&name(SUFFIX));
+    driven.type_text("x");
+    driven.command(sel!(cancelOperation:));
+    assert_eq!(driven.value(&name(SUFFIX)), " copy");
+    assert_eq!(driven.events(), []);
+    driven.command(sel!(cancelOperation:));
+    assert_eq!(driven.events(), [FormEvent::Closed]);
+
+    let driven = Driven::new(forms::settings());
+    driven.focus("pages");
+    driven.search("theme");
+    driven.key("\u{1b}", 53);
+    assert_eq!(driven.value("search"), "");
+    assert_eq!(driven.events(), []);
+    driven.key("\u{1b}", 53);
+    assert_eq!(driven.events(), [FormEvent::Closed]);
+}
+
+fn an_update_keeps_the_scroll_position(_: MainThreadMarker) {
+    let driven = Driven::new(forms::settings());
+    driven
+        .window
+        .setContentSize(objc2_foundation::NSSize::new(740.0, 360.0));
+    driven.window.layoutIfNeeded();
+    let scroll = driven
+        .find(&name(HIDDEN))
+        .and_then(|view| view.enclosingScrollView())
+        .expect("the page scrolls");
+    let clip = scroll.contentView();
+    let there = NSPoint::new(0.0, 40.0);
+    clip.scrollToPoint(there);
+    scroll.reflectScrolledClipView(&clip);
+    assert_eq!(clip.bounds().origin, there);
+
+    let mut form = forms::settings();
+    change(&mut form, HIDDEN, |row| {
+        row.control = Control::Toggle(false)
+    });
+    driven.form.update(form.clone());
+    driven.window.layoutIfNeeded();
+    assert_eq!(clip.bounds().origin, there, "other values");
+    form.pages[0]
+        .rows
+        .push(forms::row(99, "A new setting", "", Control::Toggle(false)));
+    driven.form.update(form.clone());
+    driven.window.layoutIfNeeded();
+    assert_eq!(clip.bounds().origin, there, "another row");
+    form.page = 1;
+    driven.form.update(form);
+    driven.window.layoutIfNeeded();
+    assert_eq!(
+        clip.bounds().origin.y,
+        -scroll.contentInsets().top,
+        "another page starts at its top"
+    );
+}
+
+fn an_answer_may_update_the_window(_: MainThreadMarker) {
+    let driven = Driven::answered(forms::settings(), |window, event| {
+        let mut form = forms::settings();
+        if let FormEvent::Toggle { on, .. } = event {
+            change(&mut form, HIDDEN, |row| row.control = Control::Toggle(*on));
+            // The switch that was pressed goes away with its page's views.
+            form.pages[0].rows.remove(1);
+        }
+        if let FormEvent::Page(page) = event {
+            form.page = *page;
+        }
+        window.update(form);
+    });
+    let state = |driven: &Driven| driven.view::<NSSwitch>(&name(HIDDEN)).state();
+    driven.click_control(HIDDEN);
+    assert!(driven.find(&name(THEME)).is_none());
+    assert_eq!(state(&driven), NSControlStateValueOff);
+    driven.click_control(HIDDEN);
+    assert_eq!(state(&driven), NSControlStateValueOn);
+    assert_eq!(driven.events().len(), 2);
+    driven.select("pages", 1);
+    assert_eq!(driven.events(), [FormEvent::Page(1)]);
+    assert_eq!(driven.window.title().to_string(), "Extracting");
+}
+
+fn an_answer_may_drop_the_window(_: MainThreadMarker) {
+    let slot: Rc<RefCell<Option<FormWindow>>> = Rc::new(RefCell::new(None));
+    let closed = Rc::new(RefCell::new(0));
+    let (held, count) = (slot.clone(), closed.clone());
+    let form = FormWindow::prepare(None, "", forms::settings(), move |event| {
+        *count.borrow_mut() += 1;
+        assert!(matches!(event, FormEvent::Press { .. } | FormEvent::Closed));
+        let gone = held.borrow_mut().take();
+        drop(gone);
+    })
+    .expect("a form window");
+    let button = super::drive::find(&window(&form).contentView().unwrap(), &name(RESET))
+        .unwrap()
+        .downcast::<NSControl>()
+        .unwrap();
+    slot.replace(Some(form));
+    // SAFETY: nil is a valid sender.
+    unsafe { button.performClick(None) };
+    assert!(slot.borrow().is_none());
+    assert_eq!(*closed.borrow(), 1, "dropping the window is not an event");
+    wait();
+}
+
+fn closed_is_for_the_user_and_comes_once(_: MainThreadMarker) {
+    let driven = Driven::new(forms::settings());
+    driven.focus(&name(FOLDER));
+    driven.type_text("A");
+    driven.window.performClose(None);
+    let edit = FormEvent::Edit {
+        row: FOLDER,
+        text: "A".into(),
+    };
+    assert_eq!(driven.events(), [edit, FormEvent::Closed]);
+    driven.window.close();
+    driven.form.close();
+    wait();
+    assert_eq!(driven.events(), []);
+
+    let driven = Driven::new(forms::settings());
+    driven.form.close();
+    wait();
+    assert_eq!(driven.events(), [], "the workspace closed the window");
+}
+
+fn command_f_and_command_w(_: MainThreadMarker) {
+    let driven = Driven::new(forms::settings());
+    driven.focus("pages");
+    assert!(driven.shortcut("f"));
+    let search = driven.view::<NSSearchField>("search");
+    assert!(
+        search.currentEditor().is_some(),
+        "the search has the keyboard"
+    );
+    assert!(!driven.shortcut("k"));
+    assert_eq!(driven.events(), []);
+    assert!(driven.shortcut("w"));
+    assert_eq!(driven.events(), [FormEvent::Closed]);
+}
+
+fn controls_have_names_for_voiceover(_: MainThreadMarker) {
+    let driven = Driven::new(forms::settings());
+    for (key, label) in [
+        (THEME, "Appearance"),
+        (HIDDEN, "Show hidden files"),
+        (FOLDER, "Save in"),
+        (RESET, "Reset Settings…"),
+        (7, "Save mark, Choose…"),
+    ] {
+        let view = driven.find(&name(key)).unwrap();
+        let spoken = view.accessibilityLabel().map(|label| label.to_string());
+        assert_eq!(spoken.as_deref(), Some(label));
+    }
+    for (identifier, label) in [("search", "Search settings"), ("pages", "Pages")] {
+        let view = driven.find(identifier).unwrap();
+        let spoken = view.accessibilityLabel().map(|label| label.to_string());
+        assert_eq!(spoken.as_deref(), Some(label));
+    }
+    fn headings(view: &NSView, into: &mut Vec<String>) {
+        for view in view.subviews() {
+            let role = view.accessibilityRole().map(|role| role.to_string());
+            if role.as_deref() == Some("AXHeading") {
+                let label = view.downcast_ref::<NSTextField>().unwrap();
+                into.push(label.stringValue().to_string());
+            }
+            headings(&view, into);
+        }
+    }
+    let mut found = Vec::new();
+    headings(&driven.window.contentView().unwrap(), &mut found);
+    assert_eq!(found, ["Window", "New archives", "This Mac"]);
+}
+
+fn tab_reaches_every_control(_: MainThreadMarker) {
+    let driven = Driven::new(forms::settings());
+    driven.window.recalculateKeyViewLoop();
+    let mut reached = Vec::new();
+    let start = driven.find("search").unwrap();
+    let mut view = start.clone();
+    for _ in 0..1_000 {
+        let name = view.accessibilityIdentifier().map(|name| name.to_string());
+        reached.extend(name.filter(|name| !name.is_empty()));
+        // SAFETY: The window retains every view of its loop.
+        let next = unsafe { view.nextKeyView() };
+        let Some(next) = next else {
+            break;
+        };
+        if address(&next) == address(&start) {
+            break;
+        }
+        view = next;
+    }
+    reached.retain(|name| name == "search" || name == "pages" || name.starts_with("row."));
+    let expected: Vec<String> = ["search".to_owned(), "pages".to_owned()]
+        .into_iter()
+        .chain([THEME, 6, HIDDEN, FOLDER, SUFFIX, 7, RESET].map(name))
+        .collect();
+    assert_eq!(reached, expected);
+}
+
+fn a_window_needs_the_main_thread(_: MainThreadMarker) {
+    let refused =
+        std::thread::spawn(|| FormWindow::prepare(None, "", forms::settings(), |_| {}).err());
+    assert!(refused.join().unwrap().is_some());
+}
+
+fn the_window_follows_its_owner(mtm: MainThreadMarker) {
+    // SAFETY: AppKit exports this name on every supported macOS.
+    let dark = unsafe { objc2_app_kit::NSAppearanceNameDarkAqua };
+    let owner = super::pictures::owner(mtm, dark);
+    let form = FormWindow::prepare(
+        Some(super::pictures::handle(&owner)),
+        "",
+        forms::settings(),
+        |_| {},
+    )
+    .unwrap();
+    use objc2_app_kit::NSAppearanceCustomization;
+    let window = window(&form);
+    assert_eq!(
+        window.effectiveAppearance().name().to_string(),
+        dark.to_string()
+    );
+    // An alert finds the window through the handle's view in this list.
+    let app = NSApplication::sharedApplication(mtm);
+    assert!(
+        app.windows()
+            .iter()
+            .any(|one| address(&one) == address(&window))
+    );
+}
+
+fn a_form_of_another_kind(_: MainThreadMarker) {
+    let driven = Driven::new(forms::settings());
+    driven.search("files");
+    driven.form.update(forms::activity(3));
+    assert_eq!(driven.window.title().to_string(), "Activity");
+    assert!(driven.find("pages").is_none());
+    assert_eq!(driven.value("search"), "");
+    let table = driven.view::<NSTableView>(&name(forms::ACTIVITY));
+    assert_eq!(table.numberOfRows(), 3);
+    driven.form.update(forms::settings());
+    assert_eq!(driven.view::<NSTableView>("pages").numberOfRows(), 4);
+    assert_eq!(driven.events(), []);
+}
