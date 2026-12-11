@@ -879,17 +879,19 @@ the run with it is a rehearsal on a branch,
 | --- | --- | --- | --- |
 | Native aarch64-apple-darwin | 34:28 | 56:12 | 60 min |
 | Native x86_64-apple-darwin | 72:18 | 68:27 | 90 min |
-| Universal macOS bundle | | 4:02 | 30 min |
-| Universal bundle on aarch64-apple-darwin | | 7:20 | 45 min |
-| Universal bundle on x86_64-apple-darwin | | 11:37 | 45 min |
+| Universal macOS bundle | | 4:02, 3:45 | 30 min |
+| Universal bundle on aarch64-apple-darwin | | 7:20, 7:36 | 45 min |
+| Universal bundle on x86_64-apple-darwin | | 11:37, 14:42 | 45 min |
 
-The merge and the slower of the two checks add 16 minutes between the last
-native leg and the complete bundle set. The universal bundle adds no step to
-the native legs. The aarch64 leg was also slow without it: 50:12 in
+The universal jobs ran twice, because the Windows ARM64 leg had to be
+repeated. The merge and the slower of the two checks add 16 to 19 minutes
+between the last native leg and the complete bundle set, plus any wait for a
+macOS runner. The universal bundle adds no step to the native legs. The
+aarch64 leg was also slow without it: 50:12 in
 [48766904759](https://github.com/stokaro/arcforge/actions/runs/48766904759),
 where the tests and the release build took longer too, so its limit leaves
-little room. A signed build also waits for Apple in the merge job,
-whose limit is then 90 minutes; that wait has not been measured.
+little room. A signed build also waits for Apple in the merge job, whose
+limit is then 90 minutes; that wait has not been measured.
 
 ## macOS Developer ID signing
 
