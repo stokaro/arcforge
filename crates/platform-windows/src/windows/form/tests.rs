@@ -15,9 +15,10 @@ use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::MapWindowPoints;
 use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows_sys::Win32::UI::Controls::{
-    BST_CHECKED, LVIF_TEXT, LVIR_BOUNDS, LVIS_STATEIMAGEMASK, LVITEMW, LVM_GETBKCOLOR,
-    LVM_GETITEMCOUNT, LVM_GETITEMRECT, LVM_GETITEMSTATE, LVM_GETITEMTEXTW, LVM_GETNEXTITEM,
-    LVM_GETTOPINDEX, LVM_SCROLL, LVM_SETITEMTEXTW, LVNI_SELECTED,
+    BST_CHECKED, EM_GETRECT, EM_LINEINDEX, EM_POSFROMCHAR, LVIF_TEXT, LVIR_BOUNDS,
+    LVIS_STATEIMAGEMASK, LVITEMW, LVM_GETBKCOLOR, LVM_GETITEMCOUNT, LVM_GETITEMRECT,
+    LVM_GETITEMSTATE, LVM_GETITEMTEXTW, LVM_GETNEXTITEM, LVM_GETTOPINDEX, LVM_SCROLL,
+    LVM_SETITEMTEXTW, LVNI_SELECTED,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyboardState, IsWindowEnabled, SetKeyboardState, VIRTUAL_KEY, VK_CONTROL, VK_DOWN,
@@ -1814,6 +1815,46 @@ fn form_follows_the_dark_appearance() {
     shown.settle();
     assert_eq!(back(shown.list()), light);
     shown.nothing();
+}
+
+#[test]
+fn form_report_ends_with_a_whole_line() {
+    struct Light;
+    impl Drop for Light {
+        fn drop(&mut self) {
+            dark::set(false);
+        }
+    }
+    let _light = Light;
+    let mut form = table_window(log(0..3));
+    table(&mut form).selected = Some(0);
+    table(&mut form).rows[0].detail = "A line of the report.\n".repeat(40);
+    for (look, points) in [(false, 9), (true, 9), (false, 14), (true, 14)] {
+        dark::set(look);
+        let shown = Shown::with(form.clone(), false, points);
+        let window = rect(shown.dialog, 0);
+        for more in [0, 7, 22] {
+            let height = window.bottom - window.top - more;
+            resize(&shown, window.right - window.left, height);
+            let detail = *shown.of_class("Edit").last().unwrap();
+            let mut room = RECT::default();
+            // SAFETY: Both threads are in this process.
+            unsafe { SendMessageW(detail as HWND, EM_GETRECT, 0, (&raw mut room) as isize) };
+            let top = |line| {
+                let start = send(detail, EM_LINEINDEX, line, 0) as usize;
+                send(detail, EM_POSFROMCHAR, start, 0) >> 16
+            };
+            let line = (top(1) - top(0)) as i32;
+            assert_eq!(
+                (room.bottom - room.top) % line,
+                0,
+                "{points} points, dark {look}, {more} pixels less: {} pixels of text, {line} a \
+                 line, {} inside the border",
+                room.bottom - room.top,
+                client(detail).bottom
+            );
+        }
+    }
 }
 
 /// Draw windows into files, to look at them where there is no desktop. The

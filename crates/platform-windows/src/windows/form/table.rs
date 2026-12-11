@@ -17,8 +17,9 @@ use windows_sys::Win32::UI::Controls::{
     ShowScrollBar,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BS_MULTILINE, CBS_DROPDOWNLIST, ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, SB_VERT,
-    WS_CLIPSIBLINGS, WS_EX_CLIENTEDGE, WS_GROUP, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    BS_MULTILINE, CBS_DROPDOWNLIST, ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, GetSystemMetrics,
+    SB_VERT, SM_CYBORDER, WS_CLIPSIBLINGS, WS_EX_CLIENTEDGE, WS_GROUP, WS_TABSTOP, WS_VISIBLE,
+    WS_VSCROLL,
 };
 
 use super::controls::{BUTTON, Builder, COMBO, Control, EDIT, Ruler, STATIC, wide};
@@ -412,6 +413,15 @@ impl TableControls {
         let middle = if fits { SS_CENTERIMAGE } else { 0 };
         self.empty
             .set_style(self.empty.style() & !SS_CENTERIMAGE | middle);
+    }
+
+    /// `height` for the full text, less the part of a line at the end.
+    pub(super) fn whole_lines(&self, ruler: &Ruler, height: i32) -> i32 {
+        // An edit control keeps the width of a line free inside its border.
+        // SAFETY: Reads a system setting.
+        let free = unsafe { GetSystemMetrics(SM_CYBORDER) };
+        let around = 2 * (self.detail.border()[1] + free);
+        height - (height - around).max(0) % ruler.line().max(1)
     }
 
     /// Show the scroll bar of the full text only when there is more of it
