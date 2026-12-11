@@ -833,9 +833,13 @@ function Get-FocusedFilesItem([int]$AppId) {
 # ring. Rectangles are x, y, width, height in the window's capture.
 function Get-FilesRaw([IntPtr]$Window, [int]$AppId) {
     $origin = [ArcForgeDesktop]::Origin($Window)
+    # In a deep tree an item is wider than the pane. The part outside it would
+    # count the selected archive row next to it.
+    $edge = (Find-Typed $Window 'Files' ([System.Windows.Automation.ControlType]::Tree)).Current.BoundingRectangle.Right
     $rows = foreach ($item in Get-FilesItems $Window) {
         $current = $item.Current
         $rect = $current.BoundingRectangle
+        $shown = [int]([Math]::Min($rect.Right, $edge) - $rect.X)
         [ordered]@{
             name = $current.Name
             is_selected = (Describe-Element $item).selected
@@ -843,7 +847,7 @@ function Get-FilesRaw([IntPtr]$Window, [int]$AppId) {
             is_keyboard_focusable = $current.IsKeyboardFocusable
             expand_state = Get-ExpandState $item
             rectangle = "$([int]$rect.X - $origin[0]), $([int]$rect.Y - $origin[1]), $([int]$rect.Width), $([int]$rect.Height)"
-            ring_pixels = [ArcForgeDesktop]::BluePixels([int]$rect.X, [int]$rect.Y, [int]$rect.Width, [int]$rect.Height)
+            ring_pixels = [ArcForgeDesktop]::BluePixels([int]$rect.X, [int]$rect.Y, $shown, [int]$rect.Height)
             fill = [ArcForgeDesktop]::PixelAt([int]$rect.X + 4, [int]($rect.Y + $rect.Height / 2))
         }
     }
