@@ -80,6 +80,11 @@ pub trait Desktop: Send + Sync {
     /// window a confirmation from the system belongs to. Prepared on the UI
     /// thread and run off it.
     fn trash(&self, parent: Option<raw_window_handle::RawWindowHandle>) -> TrashFile;
+    /// What the actions after an archive operation use (#64). `None` where
+    /// the desktop has no such thing.
+    fn post_actions(&self) -> Option<super::post_actions::SharedPostActionHost> {
+        None
+    }
 }
 
 /// A prepared move to the Trash; see [`Desktop::trash`].

@@ -53,6 +53,7 @@ mod open_path;
 mod open_with;
 mod password_prompt;
 mod portable_cleanup;
+mod post_actions;
 mod preferences;
 mod preview_image;
 mod preview_pdf;
@@ -108,6 +109,7 @@ pub use open_path::{
 pub use open_with::{
     Application, Applications, Chooser, ChooserFuture, ChooserOutcome, DefaultChange,
 };
+pub use post_actions::SharedPostActionHost;
 pub use preferences::settings_path;
 pub use relocation::{MOVE_TO_TRASH, MovePlace, MoveTarget, Place};
 pub use row_menu::{ChecksumAlgorithm, ContextMenu, FilesAction, MenuCommand, MenuEntry};
@@ -1075,6 +1077,7 @@ pub struct ArchiveWorkspace {
     help: help::Help,
     /// The archive file being moved or trashed.
     relocating: Option<relocation::Relocating>,
+    post_actions: post_actions::PostActionRuns,
     /// The folder the Rename and Move save panel opens in.
     move_panel_folder: Option<PathBuf>,
     /// What the status bar says once the moved archive is open again.
@@ -1447,6 +1450,7 @@ impl ArchiveWorkspace {
             open_with_context: None,
             help: help::Help::default(),
             relocating: None,
+            post_actions: post_actions::PostActionRuns::default(),
             move_panel_folder: None,
             relocated_status: None,
             trash_request: None,
@@ -1615,6 +1619,7 @@ impl ArchiveWorkspace {
                     .as_ref()
                     .is_some_and(|review| !review.alert_open())
                 || self.relocating.is_some()
+                || self.post_actions.can_stop()
                 || (self.current.is_some()
                     && !self.native_picker_pending()
                     && self.saving != Some(true)
@@ -2759,6 +2764,9 @@ impl ArchiveWorkspace {
             WorkspaceCommand::CancelOperation if self.relocating.is_some() => {
                 self.cancel_relocation()
             }
+            WorkspaceCommand::CancelOperation if self.post_actions.can_stop() => {
+                self.stop_post_actions()
+            }
             // Outside a text field, Cut, Copy and Paste move and copy archive
             // items.
             WorkspaceCommand::Cut | WorkspaceCommand::Paste
@@ -2826,6 +2834,7 @@ impl ArchiveWorkspace {
         self.service_forget_all(parent, context);
         self.service_preset_password(parent, context);
         self.service_test_alert(parent, context);
+        self.service_post_action_alert(parent, context);
         self.service_recovery_alert(parent, context);
         self.service_add_alert(parent, context);
         self.service_cleanup_review(parent, context);
@@ -3307,6 +3316,7 @@ impl ArchiveWorkspace {
         }
         self.poll_help();
         self.poll_relocation(ui.ctx());
+        self.poll_post_actions(ui.ctx());
         // The click that ended the inline editor selects its row once the
         // typed name is staged.
         if self.rename_in_flight.is_none()
@@ -5678,6 +5688,7 @@ impl ArchiveWorkspace {
             || self.memory_prompt_on_screen()
             || self.open_failure_on_screen()
             || self.test_alert_on_screen()
+            || self.post_actions.alert_on_screen()
             || self.extraction_native_report_pending()
             || self.recovery_alert_on_screen()
             || self.native_open_path_draft().is_some()
@@ -7515,6 +7526,7 @@ impl ArchiveWorkspace {
                 self.cancel();
             }
         }
+        self.post_action_row(ui);
         let mut toggle_changes = false;
         // A separator goes between two items, never after the
         // last one: the status may be empty.
@@ -7618,6 +7630,7 @@ impl ArchiveWorkspace {
             || self.system_open.is_some()
             || self.source_changed
             || self.testing.running.is_some()
+            || self.post_actions.progress_shown()
             // A preview request is deliberately non-blocking and must not
             // make the client area jump when the first click starts it. Show
             // transient progress only for work that actually blocks the

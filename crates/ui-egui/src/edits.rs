@@ -1001,6 +1001,9 @@ impl ArchiveWorkspace {
             self.extraction.open |= self.extraction_active();
             return true;
         }
+        if self.hold_for_post_actions() {
+            return true;
+        }
         if self.native_picker_pending() {
             return true;
         }
