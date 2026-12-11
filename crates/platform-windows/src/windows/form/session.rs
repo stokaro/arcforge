@@ -61,7 +61,7 @@ const CANCEL: usize = IDCANCEL as usize;
 /// Window sizes in dialog units, without the frame.
 const SIZE_PAGES: [u16; 2] = [430, 270];
 const SIZE_TABLE: [u16; 2] = [470, 280];
-const SIZE_PAGE: [u16; 2] = [300, 220];
+const SIZE_PAGE: [u16; 2] = [350, 370];
 
 /// The state of the window. Window messages come back into it at any call
 /// that sends one, so shared parts are copied out of their cells first.

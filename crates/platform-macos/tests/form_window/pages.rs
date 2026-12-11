@@ -74,6 +74,10 @@ pub(crate) const TESTS: &[Test] = &[
         "nothing_overlaps_or_is_cut_off",
         nothing_overlaps_or_is_cut_off,
     ),
+    (
+        "a_short_list_leaves_room_for_the_last",
+        a_short_list_leaves_room_for_the_last,
+    ),
     ("tab_reaches_every_control", tab_reaches_every_control),
     ("tab_passes_the_scroll_bars", tab_passes_the_scroll_bars),
     (
@@ -583,6 +587,12 @@ fn nothing_overlaps_or_is_cut_off(_: MainThreadMarker) {
     change(&mut form, forms::FORMATS, |row| {
         row.detail = "A caption that does not fit beside the filters of the table.".into();
     });
+    for form in [form, forms::rules()] {
+        nothing_overlaps_in(form);
+    }
+}
+
+fn nothing_overlaps_in(mut form: Form) {
     let driven = Driven::new(form.clone());
     let least = driven.window.contentMinSize();
     for page in 0..form.pages.len() {
@@ -624,6 +634,27 @@ fn nothing_overlaps_or_is_cut_off(_: MainThreadMarker) {
             }
         }
     }
+}
+
+/// The list with few rows leaves its room to the last list of the page, and
+/// the window opens large enough for all of it.
+fn a_short_list_leaves_room_for_the_last(_: MainThreadMarker) {
+    let driven = Driven::new(forms::rules());
+    let [short, last] = [forms::RULES, forms::AFFECTED].map(|key| {
+        driven
+            .find(&name(key))
+            .and_then(|view| view.enclosingScrollView())
+            .expect("a list")
+    });
+    assert!(short.frame().size.height < last.frame().size.height);
+    let page = short.enclosingScrollView().expect("the page scrolls");
+    let document = page.documentView().expect("a page");
+    assert!(
+        document.frame().size.height <= page.contentSize().height,
+        "the page takes {} of {}",
+        document.frame().size.height,
+        page.contentSize().height
+    );
 }
 
 fn tab_reaches_every_control(_: MainThreadMarker) {

@@ -173,6 +173,9 @@ fn contents(
 ) {
     if form.is_table() {
         table_window(ui, window, form, query, outcome);
+    } else if let [page] = form.pages.as_slice() {
+        // The title of the window names the page.
+        page_rows(ui, window, page, outcome);
     } else {
         pages_window(ui, window, form, query, outcome);
     }
@@ -351,13 +354,28 @@ fn page_contents(ui: &mut egui::Ui, window: FormWindow, page: &Page, outcome: &m
         table_contents(ui, window, row, table, None, ui.available_height(), outcome);
         return;
     }
+    page_rows(ui, window, page, outcome);
+}
+
+/// The height of a list that shares its page, and the least one of a list
+/// that takes the rest of it.
+const LIST_HEIGHT: f32 = 190.0;
+/// The same for a list with few rows.
+const SHORT_LIST_HEIGHT: f32 = 120.0;
+
+fn page_rows(ui: &mut egui::Ui, window: FormWindow, page: &Page, outcome: &mut Outcome) {
+    const BETWEEN: f32 = 12.0;
+    let room = ui.available_height();
     egui::ScrollArea::vertical()
         .id_salt(("form-page", window, &page.title))
         .auto_shrink([false, false])
         .show_contrasted(ui, |ui| {
-            for row in &page.rows {
-                form_row(ui, window, row, outcome);
-                ui.add_space(12.0);
+            let top = ui.cursor().top();
+            for (index, row) in page.rows.iter().enumerate() {
+                let rest = (index + 1 == page.rows.len())
+                    .then(|| room - (ui.cursor().top() - top) - BETWEEN);
+                form_row(ui, window, row, rest, outcome);
+                ui.add_space(BETWEEN);
             }
         });
 }
@@ -377,7 +395,15 @@ fn describe(ui: &egui::Ui, control: egui::Id, row: &Row) {
     }
 }
 
-fn form_row(ui: &mut egui::Ui, window: FormWindow, row: &Row, outcome: &mut Outcome) {
+/// One row of a page. `rest` is the height the page has left for the last
+/// one, which a table takes.
+fn form_row(
+    ui: &mut egui::Ui,
+    window: FormWindow,
+    row: &Row,
+    rest: Option<f32>,
+    outcome: &mut Outcome,
+) {
     match &row.control {
         Control::Heading => {
             ui.add_space(4.0);
@@ -434,10 +460,17 @@ fn form_row(ui: &mut egui::Ui, window: FormWindow, row: &Row, outcome: &mut Outc
             }
         }),
         Control::Table(table) => {
+            let top = ui.cursor().top();
             ui.label(appearance::window_text(ui, row.label.as_str()));
             note(ui, &row.detail);
             ui.add_space(4.0);
-            table_contents(ui, window, row, table, None, 190.0, outcome);
+            let list = if table.short {
+                SHORT_LIST_HEIGHT
+            } else {
+                LIST_HEIGHT
+            };
+            let height = rest.map_or(list, |rest| (rest - (ui.cursor().top() - top)).max(list));
+            table_contents(ui, window, row, table, None, height, outcome);
         }
     }
 }

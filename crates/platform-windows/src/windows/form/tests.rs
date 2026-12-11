@@ -592,6 +592,7 @@ fn formats() -> Table {
         ],
         empty: "No format is enabled.".into(),
         shows_detail: true,
+        short: false,
     }
 }
 
@@ -657,6 +658,115 @@ fn table_window(rows: Vec<TableRow>) -> Form {
             rows: vec![row(FORMATS, "Activity", "", Value::Table(table))],
         }],
         search_hint: "Filter".into(),
+        ..Form::default()
+    }
+}
+
+const RULES: u16 = 50;
+const AFFECTED: u16 = 51;
+
+/// One page with two lists, as Select by filter is: the rules, the fields of
+/// the selected rule, and what the rules take.
+fn rules_window() -> Form {
+    let lines = |lines: &[&[&str]]| {
+        lines
+            .iter()
+            .zip(1..)
+            .map(|(cells, key)| TableRow {
+                key,
+                cells: cells.iter().map(|cell| (*cell).into()).collect(),
+                enabled: true,
+                ..TableRow::default()
+            })
+            .collect()
+    };
+    let columns = |columns: &[(&str, u8)]| {
+        columns
+            .iter()
+            .map(|(title, width)| Column {
+                title: (*title).into(),
+                width: *width,
+            })
+            .collect()
+    };
+    let buttons = |titles: &[&str]| {
+        titles
+            .iter()
+            .zip(1..)
+            .map(|(title, key)| TableButton {
+                key,
+                title: (*title).into(),
+                enabled: true,
+            })
+            .collect()
+    };
+    const PHOTO: &[&str] = &["photos/2026/a.jpg", "JPEG image", "2.1 MB", "In photos"];
+    let mut name = text_row(53, "Save as", "");
+    name.detail.clear();
+    if let Value::Text { hint, .. } = &mut name.control {
+        *hint = "Name for a new saved filter".into();
+    }
+    let mut rule = text_row(55, "Value", "photos");
+    rule.detail = "The name of the file or folder, without its path.".into();
+    Form {
+        title: "Select by filter".into(),
+        pages: vec![Page {
+            title: "Select by filter".into(),
+            symbol: "",
+            rows: vec![
+                row(
+                    52,
+                    "Filter",
+                    "",
+                    Value::Choice {
+                        options: vec!["New filter".into(), "Holiday photos".into()],
+                        selected: 1,
+                    },
+                ),
+                name,
+                row(
+                    RULES,
+                    "Rules",
+                    "A folder that matches brings everything in it. Select a rule to change it.",
+                    Value::Table(Table {
+                        columns: columns(&[("", 100)]),
+                        rows: lines(&[
+                            &["Take entries that match all of these:"],
+                            &["    Name is “photos”"],
+                            &["Leave out entries that match any of these:"],
+                            &["    Name matches pattern “*.txt”"],
+                        ]),
+                        selected: Some(1),
+                        buttons: buttons(&["Add rule", "Add group", "Remove"]),
+                        short: true,
+                        ..Table::default()
+                    }),
+                ),
+                row(
+                    54,
+                    "Rule",
+                    "",
+                    Value::Choice {
+                        options: vec!["Name is".into(), "Name matches regular expression".into()],
+                        selected: 0,
+                    },
+                ),
+                rule,
+                row(56, "Match case", "", Value::Toggle(false)),
+                row(
+                    AFFECTED,
+                    "Affected entries: 28 files and 2 folders, 61.3 MB",
+                    "28 of the files are taken through a matching folder.",
+                    Value::Table(Table {
+                        columns: columns(&[("Path", 50), ("Kind", 16), ("Size", 12), ("Why", 22)]),
+                        rows: lines(&[PHOTO; 30]),
+                        filters: vec!["Affected (30)".into(), "Undecided (2)".into()],
+                        buttons: buttons(&["Select", "Extract…", "Delete"]),
+                        ..Table::default()
+                    }),
+                ),
+            ],
+        }],
         ..Form::default()
     }
 }
@@ -1630,6 +1740,27 @@ fn form_layout_holds_at_every_scale_and_size() {
                 check_layout(&shown, &format!("{what}, large"));
             }
         }
+        {
+            let shown = Shown::with(rules_window(), false, points);
+            let what = format!("{dpi} DPI, two lists");
+            check_layout(&shown, &what);
+            let pane = client(shown.pane());
+            let mut lists = shown.of_class("SysListView32");
+            lists.retain(|&list| visible(list));
+            let [rules, affected] = lists[..] else {
+                panic!("{what}: {} lists", lists.len())
+            };
+            let [rules, affected] = [rules, affected].map(|list| rect(list, shown.pane()));
+            assert!(rules.bottom < affected.top, "{what}");
+            // A screen at 96 DPI has room for the whole page.
+            if dpi == 96 {
+                let last = shown.named("Delete");
+                let last = rect(last, shown.pane()).bottom;
+                assert!(last <= pane.bottom, "{what}: {last} of {}", pane.bottom);
+                let [short, rest] = [rules, affected].map(|list| list.bottom - list.top);
+                assert!(short <= rest, "{what}: {short} and {rest}");
+            }
+        }
         for accept in [false, true] {
             let mut form = table_window(log(0..30));
             form.accept = accept.then(|| Accept {
@@ -1782,6 +1913,7 @@ fn form_pictures() {
             ("long", long_settings()),
             ("activity", activity.clone()),
             ("finder", finder.clone()),
+            ("rules", rules_window()),
             ("empty", table_window(Vec::new())),
         ] {
             let shown = Shown::with(form, false, points);

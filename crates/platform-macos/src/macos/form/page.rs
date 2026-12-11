@@ -41,6 +41,8 @@ const WIDE_SHARE: f64 = 0.65;
 /// The list of a table that shares its page, and the least height of one
 /// that takes the rest of the page.
 const LIST_HEIGHT: f64 = 200.0;
+/// The same for a list with few rows.
+const SHORT_LIST_HEIGHT: f64 = 120.0;
 const LEAST_PANE: f64 = 220.0;
 
 /// The views of the page on screen.
@@ -263,7 +265,12 @@ impl Shown {
                     let tall = if last {
                         rest.max(LEAST_PANE)
                     } else {
-                        pane.height(LIST_HEIGHT, inner)
+                        let list = if pane.short {
+                            SHORT_LIST_HEIGHT
+                        } else {
+                            LIST_HEIGHT
+                        };
+                        pane.height(list, inner)
                     };
                     pane.lay_out(rect(left, top, inner, tall));
                     top += tall;
