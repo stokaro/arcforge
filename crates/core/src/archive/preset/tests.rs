@@ -844,6 +844,14 @@ fn a_summary_has_what_the_preset_sets_and_nothing_else() {
         Some("Beside the archive")
     );
     assert_eq!(extract.summary().len(), 12);
+    let mut moves = every_extract_setting();
+    if let Some(after) = &mut moves.after {
+        after.sources = SourceAction::Move {
+            folder: full("done"),
+        };
+    }
+    let after = text(&Preset::Extract(moves), PresetSetting::After).unwrap();
+    assert!(after.starts_with("Move the archive to “"), "{after}");
 }
 
 #[test]

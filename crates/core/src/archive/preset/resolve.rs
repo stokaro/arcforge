@@ -541,11 +541,9 @@ pub fn resolve_extract(request: &ExtractRequest<'_>, settings: &Settings) -> Res
     );
     values.filter(filter.as_ref());
     values.password(&password, request.password_given);
-    values.plan(
-        &after,
-        PostActionOperation::Extract,
-        &[request.archive.to_path_buf()],
-    );
+    // A preset's own summary has no archive to name.
+    let archive = (!request.archive.as_os_str().is_empty()).then(|| request.archive.to_path_buf());
+    values.plan(&after, PostActionOperation::Extract, archive.as_slice());
     ResolvedExtract {
         preset: request.preset.as_ref().map(|used| used.name.to_owned()),
         options,
