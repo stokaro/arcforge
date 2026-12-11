@@ -188,7 +188,7 @@ impl Room<'_> {
 
     /// The line of explanation under a control.
     fn explain(&self, to: &mut Arranged, row: &Row, controls: &RowControls, x: i32) {
-        if controls.detail.exists() {
+        if !row.detail.is_empty() {
             to.height += self.ruler.y(2);
             let height = self.explanation(row, x);
             self.put(to, controls.detail, x, [self.width - x, height]);
@@ -241,7 +241,7 @@ impl Room<'_> {
         } else {
             y + line + ruler.y(4)
         };
-        let explanation = if controls.detail.exists() {
+        let explanation = if !row.detail.is_empty() {
             self.explanation(row, 0) + ruler.y(4)
         } else {
             0
@@ -286,7 +286,7 @@ impl Room<'_> {
             }
         }
         to.height += buttons_height;
-        if controls.detail.exists() {
+        if !row.detail.is_empty() {
             to.height += ruler.y(4);
             let size = [self.width, self.explanation(row, 0)];
             self.put(to, controls.detail, 0, size);

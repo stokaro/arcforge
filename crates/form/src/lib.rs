@@ -30,6 +30,10 @@ pub struct Form {
     /// The command of the button that Return presses, for a window that
     /// exists to choose something. Otherwise the default button closes it.
     pub accept: Option<Accept>,
+    /// How many [`FormEvent::Edit`]s the workspace had applied when it made
+    /// this form. A window that has sent more since then shows texts that
+    /// this form does not know, and keeps them.
+    pub edits: u64,
 }
 
 /// The default button of a window that chooses a row of its table.
@@ -76,10 +80,14 @@ pub enum Control {
     Button {
         title: String,
     },
-    /// One line of text. The event comes when the user ends the editing.
+    /// One line of text.
     Text {
         value: String,
         hint: String,
+        /// Whether each change of the text is an event, for a text whose
+        /// effect is on screen while it is typed. Otherwise the event comes
+        /// when the user ends the editing.
+        live: bool,
     },
     Table(Table),
 }
@@ -265,6 +273,12 @@ impl Form {
             .iter()
             .flat_map(|page| &page.rows)
             .find(|row| row.key == key)
+    }
+
+    /// Whether the text of the row with `key` counts while it is typed.
+    pub fn is_live(&self, key: u16) -> bool {
+        self.row(key)
+            .is_some_and(|row| matches!(row.control, Control::Text { live: true, .. }))
     }
 
     /// Whether the window is one table, whose search field filters it.

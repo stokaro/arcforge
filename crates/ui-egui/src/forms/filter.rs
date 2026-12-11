@@ -490,6 +490,7 @@ impl ArchiveWorkspace {
                         .map(|(name, _)| name.clone())
                         .unwrap_or_default(),
                     hint: "Name for a new saved filter".into(),
+                    live: false,
                 },
             )
         });
@@ -885,6 +886,7 @@ fn selected_rows(state: &State) -> Vec<Row> {
             Control::Text {
                 value: leaf.text.clone(),
                 hint: leaf.condition.hint().into(),
+                live: false,
             },
         ));
     }

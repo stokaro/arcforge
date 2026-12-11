@@ -184,6 +184,7 @@ impl ArchiveWorkspace {
                 title: "Run".into(),
                 button: RUN,
             }),
+            ..Form::default()
         })
     }
 

@@ -21,7 +21,6 @@ pub(super) struct Shape {
     key: u16,
     kind: std::mem::Discriminant<Value>,
     has_label: bool,
-    has_detail: bool,
     table: Option<TableShape>,
 }
 
@@ -41,7 +40,6 @@ pub(super) fn shape(page: &Page, accept: Option<u16>) -> Vec<Shape> {
             key: row.key,
             kind: std::mem::discriminant(&row.control),
             has_label: !row.label.is_empty(),
-            has_detail: !row.detail.is_empty(),
             table: match &row.control {
                 Value::Table(table) => Some(TableShape {
                     columns: table.columns.clone(),
@@ -140,7 +138,8 @@ pub(super) struct RowControls {
     pub(super) label: Control,
     /// The control that the row is about; none for a heading.
     pub(super) control: Control,
-    /// The line of explanation.
+    /// The line of explanation. It is hidden while the row has none, as it
+    /// may come while the user types in another row.
     pub(super) detail: Control,
     pub(super) kind: Kind,
 }
@@ -208,7 +207,7 @@ impl RowControls {
                 control = pane.add(BUTTON, &texts.button, style, 0);
                 Kind::Button
             }
-            Value::Text { value, hint } => {
+            Value::Text { value, hint, .. } => {
                 add_label(pane, SS_EDITCONTROL);
                 let style = field | ES_AUTOHSCROLL as u32;
                 control = pane.add(EDIT, value, style, WS_EX_CLIENTEDGE);
@@ -223,8 +222,9 @@ impl RowControls {
             }
         };
         let mut detail = Control::NONE;
-        if !row.detail.is_empty() {
-            let style = WS_VISIBLE | WS_GROUP | SS_NOPREFIX | SS_EDITCONTROL;
+        if !matches!(kind, Kind::Heading) {
+            let shown = if row.detail.is_empty() { 0 } else { WS_VISIBLE };
+            let style = shown | WS_GROUP | SS_NOPREFIX | SS_EDITCONTROL;
             detail = pane.add(STATIC, &row.detail, style, 0);
         }
         Self {
@@ -237,13 +237,15 @@ impl RowControls {
     }
 
     /// Show the values of `row`, which has the shape these controls were made
-    /// for. True when a text changed, which may move the controls.
+    /// for. `answered` is false for a form that is older than a text the user
+    /// typed. True when a text changed, which may move the controls.
     pub(super) fn sync(
         &self,
         row: &Row,
         texts: &RowTexts,
         query: &str,
         accept: Option<u16>,
+        answered: bool,
         ruler: &Ruler,
     ) -> bool {
         let mut moves = false;
@@ -251,8 +253,9 @@ impl RowControls {
             moves |= self.label.set_text(&texts.label);
             enable(self.label, row.enabled, Control::NONE);
         }
-        if self.detail.exists() {
-            moves |= self.detail.set_text(&row.detail);
+        if self.detail.exists() && self.detail.set_text(&row.detail) {
+            self.detail.show(!row.detail.is_empty());
+            moves = true;
         }
         match (&self.kind, &row.control) {
             (Kind::Toggle(echo), Value::Toggle(on)) => {
@@ -285,11 +288,14 @@ impl RowControls {
             (Kind::Button, Value::Button { .. }) => {
                 moves |= self.control.set_text(&texts.button);
             }
-            (Kind::Text(known), Value::Text { value, hint }) => {
-                let unfinished = self.control.has_focus() && self.control.text() != *known.borrow();
-                known.replace(value.clone());
-                if !unfinished && self.control.set_text(value) && self.control.has_focus() {
-                    self.control.select([u32::MAX; 2]);
+            (Kind::Text(known), Value::Text { value, hint, .. }) => {
+                if answered {
+                    let unfinished =
+                        self.control.has_focus() && self.control.text() != *known.borrow();
+                    known.replace(value.clone());
+                    if !unfinished && self.control.set_text(value) && self.control.has_focus() {
+                        self.control.select([u32::MAX; 2]);
+                    }
                 }
                 self.control.send_text(EM_SETCUEBANNER, 1, hint);
             }

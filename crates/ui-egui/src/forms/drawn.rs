@@ -28,6 +28,17 @@ struct Outcome {
     menu: Option<(Vec<MenuEntry>, egui::Response)>,
 }
 
+impl Outcome {
+    /// The text that the user gave `row` in this frame. egui may draw a
+    /// frame twice, and the form has the text from before it both times.
+    fn typed(&self, row: u16) -> Option<&str> {
+        self.events.iter().rev().find_map(|event| match event {
+            FormEvent::Edit { row: edited, text } if *edited == row => Some(text.as_str()),
+            _ => None,
+        })
+    }
+}
+
 pub(in crate::forms) fn viewport(window: FormWindow) -> egui::ViewportId {
     egui::ViewportId::from_hash_of(match window {
         FormWindow::Settings => "arcforge-settings",
@@ -150,7 +161,8 @@ fn closes(context: &egui::Context, query: &mut String) -> bool {
     context.input_mut(|input| keys::consume(input, egui::Modifiers::COMMAND, egui::Key::W))
 }
 
-/// The id of a text field, which also holds its text while it is typed.
+/// The id of a text field. It also holds a text that counts only when the
+/// user ends the editing, until then.
 fn text_id(window: FormWindow, key: u16) -> egui::Id {
     egui::Id::unique(("form-text", window, key))
 }
@@ -468,8 +480,9 @@ fn form_row(
                 outcome.events.push(FormEvent::Press { row: row.key });
             }
         }),
-        Control::Text { value, hint } => labeled(ui, row, |ui| {
-            if let Some(text) = text_field(ui, window, row, value, hint) {
+        Control::Text { value, hint, live } => labeled(ui, row, |ui| {
+            let value = outcome.typed(row.key).unwrap_or(value).to_owned();
+            if let Some(text) = text_field(ui, window, row, &value, hint, *live) {
                 outcome.events.push(FormEvent::Edit { row: row.key, text });
             }
         }),
@@ -509,14 +522,16 @@ fn labeled(ui: &mut egui::Ui, row: &Row, control: impl FnOnce(&mut egui::Ui)) {
     });
 }
 
-/// A field whose text counts when the user leaves it or presses Return, as
-/// a settings file should not get every letter. Returns the new text.
+/// A field whose text counts while it is typed if it is `live`. Otherwise it
+/// counts when the user leaves the field or presses Return, as a settings
+/// file should not get every letter. Returns the new text.
 fn text_field(
     ui: &mut egui::Ui,
     window: FormWindow,
     row: &Row,
     value: &str,
     hint: &str,
+    live: bool,
 ) -> Option<String> {
     let id = text_id(window, row.key);
     let mut text = ui
@@ -536,7 +551,10 @@ fn text_field(
     ui.ctx()
         .accesskit_node_builder(id, |node| node.set_label(row.label.as_str()));
     describe(ui, id, row);
-    if response.has_focus() {
+    if live {
+        // The next frame's form has this text, so nothing is kept here.
+        (text != value).then_some(text)
+    } else if response.has_focus() {
         ui.data_mut(|data| data.insert_temp(id, text));
         None
     } else {

@@ -112,6 +112,7 @@ impl ArchiveWorkspace {
                             _ => String::new(),
                         },
                         hint: String::new(),
+                        live: false,
                     },
                 )
             },

@@ -44,6 +44,11 @@ pub(in crate::macos) struct HostState {
     parked: RefCell<Option<String>>,
     /// Events found during an update, for after it.
     late: RefCell<Vec<FormEvent>>,
+    /// The texts that this window has reported, and the workspace before it.
+    sent_edits: Cell<u64>,
+    /// New views wait until the user confirms or drops the text of an input
+    /// method.
+    held: Cell<bool>,
     /// Content views that a form of another kind replaced. A window handle
     /// may still name one.
     pub(super) retired: RefCell<Vec<Retained<NSView>>>,
@@ -94,6 +99,8 @@ define_class!(
         fn text_changed(&self, notification: &NSNotification) {
             if self.is_search(notification) {
                 self.search_changed();
+            } else if !self.ivars().quiet.get() {
+                self.text_typed(notification);
             }
         }
 
@@ -107,10 +114,11 @@ define_class!(
                 .and_then(|object| object.downcast::<NSTextField>().ok());
             if let Some(field) = field
                 && let Some(shown) = self.shown()
-                && let Some(event) = shown.end_edit(&field, &self.form())
+                && let Some(event) = shown.end_edit(&field, &self.form(), self.is_answered())
             {
                 self.notify(event);
             }
+            self.release_soon();
         }
 
         #[unsafe(method(control:textView:doCommandBySelector:))]
@@ -269,6 +277,9 @@ define_class!(
         #[unsafe(method(sendLateFormEvents:))]
         fn send_late(&self, _object: Option<&AnyObject>) {
             self.flush_late();
+            if self.ivars().held.get() {
+                self.refresh();
+            }
         }
     }
 );
@@ -280,6 +291,7 @@ impl FormHost {
         form: Form,
         notify: Box<dyn Fn(FormEvent)>,
     ) -> Retained<Self> {
+        let sent_edits = Cell::new(form.edits);
         let allocated = Self::alloc(mtm).set_ivars(HostState {
             notify,
             window: OnceCell::new(),
@@ -291,6 +303,8 @@ impl FormHost {
             open: Cell::new(true),
             parked: RefCell::new(None),
             late: RefCell::new(Vec::new()),
+            sent_edits,
+            held: Cell::new(false),
             retired: RefCell::new(Vec::new()),
         });
         // SAFETY: NSObject's initializer takes no arguments.
@@ -415,7 +429,38 @@ impl FormHost {
     /// the current event.
     fn notify(&self, event: FormEvent) {
         let _ = Retained::autorelease_ptr(self.retain());
+        if matches!(event, FormEvent::Edit { .. }) {
+            let sent = &self.ivars().sent_edits;
+            sent.set(sent.get() + 1);
+        }
         (self.ivars().notify)(event);
+    }
+
+    /// Whether the form knows every text that the user typed.
+    fn is_answered(&self) -> bool {
+        self.form().edits >= self.ivars().sent_edits.get()
+    }
+
+    /// The user changed a text of the page.
+    fn text_typed(&self, notification: &NSNotification) {
+        let field = notification
+            .object()
+            .and_then(|object| object.downcast::<NSTextField>().ok());
+        if let Some(field) = field
+            && let Some(shown) = self.shown()
+            && let Some(event) = shown.type_text(&field, &self.form())
+        {
+            self.notify(event);
+        }
+        self.release_soon();
+    }
+
+    /// Make the views that waited for an input method, when AppKit is done
+    /// with the text.
+    fn release_soon(&self) {
+        if self.ivars().held.get() && self.shown().is_none_or(|shown| !shown.composes()) {
+            self.call_soon();
+        }
     }
 
     /// Report the text edits that have not ended after the current call.
@@ -429,6 +474,11 @@ impl FormHost {
     /// Report `event` when the current call is over.
     fn later(&self, event: FormEvent) {
         self.ivars().late.borrow_mut().push(event);
+        self.call_soon();
+    }
+
+    /// Call `sendLateFormEvents:` when the current call is over.
+    fn call_soon(&self) {
         // SAFETY: The run loop retains the host and sends its one-argument
         // method once, on this thread.
         let _: () = unsafe {
@@ -494,16 +544,20 @@ impl FormHost {
             } else {
                 ""
             };
-            let shown = self.shown().filter(|shown| shown.fits(place, &page, &form));
-            match shown {
-                Some(shown) => {
+            self.ivars().held.set(false);
+            match self.shown() {
+                Some(shown) if shown.fits(place, &page, &form) => {
                     let focus = shown.focus(self.window());
-                    if shown.apply(self, &page, &form, table_query) {
+                    if shown.apply(self, &page, &form, table_query, self.is_answered()) {
                         root.content.setNeedsLayout(true);
                     }
                     self.keep_focus(&shown, focus.map(|focus| focus.identifier));
                 }
-                None => self.rebuild(&root, place, &page, &form, table_query),
+                // New views would end the unfinished text of an input method.
+                Some(shown) if shown.place == place && shown.composes() => {
+                    self.ivars().held.set(true);
+                }
+                _ => self.rebuild(&root, place, &page, &form, table_query),
             }
         });
     }
@@ -564,7 +618,7 @@ impl FormHost {
         let search = root.search.as_deref().filter(|_| root.kind == Kind::Table);
         let shown = Rc::new(Shown::new(self, place, page, form, search, &root.document));
         self.ivars().shown.replace(Some(shown.clone()));
-        shown.apply(self, page, form, query);
+        shown.apply(self, page, form, query, true);
         self.lay_out_content();
         let clip = root.scroll.contentView();
         let top = NSPoint::new(0.0, -root.scroll.contentInsets().top);
@@ -577,7 +631,7 @@ impl FormHost {
         );
         root.scroll.reflectScrolledClipView(&clip);
         if same_place && let Some(focus) = focus {
-            shown.restore_focus(self.window(), focus);
+            shown.restore_focus(self.window(), focus, self.is_answered());
         }
     }
 

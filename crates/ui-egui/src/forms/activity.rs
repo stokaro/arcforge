@@ -242,6 +242,7 @@ impl ArchiveWorkspace {
             page: 0,
             search_hint: "Search".into(),
             accept: None,
+            ..Form::default()
         })
     }
 

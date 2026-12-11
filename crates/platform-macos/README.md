@@ -180,7 +180,10 @@ and copies the AppKit file-type bitmap into an owned Rust buffer.
   replaced views alive with an autorelease, because the answer may update the
   window or drop its handle. An edit found during an update goes out from
   `performSelector:withObject:afterDelay:` with a nil object, for which the run
-  loop retains the host. The raw handle names the content view, which the window
+  loop retains the host. A field whose text counts while it is typed reports it
+  from `controlTextDidChange:`. While `hasMarkedText` says that an input method
+  has unfinished text in it, new views for the same page wait, because AppKit
+  would end that text. The raw handle names the content view, which the window
   retains, or the host when a form of another kind replaced it.
   `tests/form_window.rs` drives these windows without showing them, and with
   `ARCFORGE_FORM_PICTURES=<directory>` it writes pictures that AppKit draws into

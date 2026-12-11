@@ -113,7 +113,7 @@ fn a_table_checks_selects(_: MainThreadMarker) {
         on,
     };
     assert_eq!(driven.events(), [check(100, false)]);
-    driven.form.update(formats());
+    driven.update(formats());
     assert_eq!(
         check_box(&table, 0).state(),
         NSControlStateValueOn,
@@ -172,7 +172,7 @@ fn a_search_filters_the_rows(_: MainThreadMarker) {
 
     let mut form = forms::activity(40);
     forms::table(&mut form, ACTIVITY).selected = Some(4);
-    driven.form.update(form);
+    driven.update(form);
     assert_eq!(
         driven.value("search"),
         "damaged",
@@ -198,12 +198,12 @@ fn the_text_comes_with_the_update(_: MainThreadMarker) {
     };
     driven.select(ACTIVITY_TABLE, 1);
     assert_eq!(detail.string().to_string(), "");
-    driven.form.update(with_detail(1, "The report of 1"));
+    driven.update(with_detail(1, "The report of 1"));
     assert_eq!(detail.string().to_string(), "The report of 1");
     driven.select(ACTIVITY_TABLE, 2);
-    driven.form.update(with_detail(2, "The report of 2"));
+    driven.update(with_detail(2, "The report of 2"));
     assert_eq!(detail.string().to_string(), "The report of 2");
-    driven.form.update(with_detail(3, ""));
+    driven.update(with_detail(3, ""));
     assert_eq!(detail.string().to_string(), "", "a row without a report");
     assert!(!detail.isEditable() && detail.isSelectable());
     assert_eq!(driven.events(), [select(Some(1_001)), select(Some(1_002))]);
@@ -218,7 +218,7 @@ fn an_update_without_changes(_: MainThreadMarker) {
     marked.setStringValue(&NSString::from_str("marked"));
     let started = std::time::Instant::now();
     for _ in 0..20 {
-        driven.form.update(forms::activity(1_000));
+        driven.update(forms::activity(1_000));
     }
     println!("    20 updates of 1,000 rows: {:?}", started.elapsed());
     driven.window.layoutIfNeeded();
@@ -227,7 +227,7 @@ fn an_update_without_changes(_: MainThreadMarker) {
 
     let mut form = forms::activity(1_000);
     forms::table(&mut form, ACTIVITY).rows[1].cells[3] = "Canceled".into();
-    driven.form.update(form);
+    driven.update(form);
     assert_eq!(cell(&table, 3, 1).stringValue().to_string(), "Canceled");
     assert_eq!(
         cell(&table, 2, 0).stringValue().to_string(),
@@ -252,7 +252,7 @@ fn an_update_keeps_the_place(_: MainThreadMarker) {
 
     // A running job changes a row in view.
     forms::table(&mut form, ACTIVITY).rows[505].cells[3] = "42%".into();
-    driven.form.update(form.clone());
+    driven.update(form.clone());
     assert_eq!(clip.bounds().origin, there);
     assert_eq!(table.selectedRow(), 510);
 
@@ -262,7 +262,7 @@ fn an_update_keeps_the_place(_: MainThreadMarker) {
     new.key = 5_000;
     list.rows.insert(0, new);
     list.selected = Some(511);
-    driven.form.update(form.clone());
+    driven.update(form.clone());
     driven.window.layoutIfNeeded();
     let row_height = table.rectOfRow(1).origin.y - table.rectOfRow(0).origin.y;
     assert_eq!(clip.bounds().origin.y, there.y + row_height);
@@ -282,7 +282,7 @@ fn an_update_keeps_the_place(_: MainThreadMarker) {
     new.key = 5_001;
     list.rows.insert(0, new);
     list.selected = Some(512);
-    driven.form.update(form);
+    driven.update(form);
     assert_eq!(clip.bounds().origin, top.origin);
 }
 
@@ -312,13 +312,13 @@ fn report_grows(older: bool) {
         assert!(unsafe { detail.layoutManager() }.is_some());
         assert!(detail.textLayoutManager().is_none());
     }
-    driven.form.update(report(100));
+    driven.update(report(100));
     detail.setSelectedRange(NSRange::new(5, 10));
     let scroll = detail.enclosingScrollView().unwrap();
     let clip = scroll.contentView();
     clip.scrollToPoint(NSPoint::new(0.0, 300.0));
     scroll.reflectScrolledClipView(&clip);
-    driven.form.update(report(120));
+    driven.update(report(120));
     assert_eq!(detail.string().to_string().lines().count(), 120);
     assert_eq!(clip.bounds().origin.y, 300.0, "TextKit 1: {older}");
     assert_eq!(detail.selectedRange(), NSRange::new(5, 10));
@@ -476,7 +476,7 @@ fn a_button_gets_the_keyboard_back(_: MainThreadMarker) {
     };
     driven.focus(&name);
     assert!(has_keyboard());
-    driven.form.update(form(false));
+    driven.update(form(false));
     assert!(!has_keyboard(), "a disabled button has no keyboard");
     let list = driven.find(ACTIVITY_TABLE).unwrap();
     assert_eq!(
@@ -484,13 +484,13 @@ fn a_button_gets_the_keyboard_back(_: MainThreadMarker) {
         address(&list),
         "the list of a disabled button has the keyboard"
     );
-    driven.form.update(form(true));
+    driven.update(form(true));
     assert!(has_keyboard(), "the button can be pressed again");
 
     // The user moved on while the button was disabled.
-    driven.form.update(form(false));
+    driven.update(form(false));
     driven.key("\t", 48);
-    driven.form.update(form(true));
+    driven.update(form(true));
     assert!(!has_keyboard());
 }
 
@@ -503,7 +503,7 @@ fn an_empty_table_says_so(_: MainThreadMarker) {
             .any(|label| label == text)
     };
     assert!(says("Operations appear here while ArcForge is open."));
-    driven.form.update(forms::activity(2));
+    driven.update(forms::activity(2));
     assert!(!says("Operations appear here while ArcForge is open."));
     driven.search("nothing");
     assert!(says("No item matches “nothing”."));
