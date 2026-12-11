@@ -71,9 +71,10 @@ mod linux_memory;
 #[path = "macos/processes.rs"]
 mod macos_processes;
 
-/// The running processes, to end a program with everything it started.
+/// The running processes, to end a program with everything it started, and
+/// the signals this process ignores.
 #[cfg(target_os = "macos")]
-pub use macos_processes::{RunningProcess, running_processes};
+pub use macos_processes::{RunningProcess, running_processes, signal_is_ignored};
 
 #[cfg(windows)]
 #[allow(unsafe_code)]

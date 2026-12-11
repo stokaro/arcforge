@@ -203,7 +203,9 @@ The limits of a program:
 
 When the time is over or the user stops the command, the program ends with
 everything it started: on macOS and Linux with `SIGTERM` and, a second later,
-`SIGKILL`; on Windows at once, through a job object. On macOS and Linux, a
+`SIGKILL`; on Windows at once, through a job object. The same happens when the
+terminal closes. A second Ctrl+C ends the command at once, and the program with
+it. On macOS and Linux, a
 process that detached itself completely (a new session and another parent) is not
 found. What a program leaves running after it ended by itself goes on.
 
@@ -299,7 +301,7 @@ Exit codes:
 | Everything was done | 0 | stdout |
 | The archive work succeeded, an action was not done | 19 | stdout |
 | The archive work failed | The command's own code | stderr |
-| A signal stopped the actions | 130 or 143 | stdout, with the finished archive |
+| A signal stopped the actions | 130, 143 or 129 (the terminal closed) | stdout, with the finished archive |
 
 A command does not try again by itself. The core's `PostActions::retry` repeats
 one failed or stopped action and nothing else: the archive is not written again,

@@ -42,14 +42,66 @@ impl Running {
     }
 }
 
+/// The leaders of the programs that run now. A leader is in here only until
+/// it is reaped, so its ID is never the ID of another process.
+#[cfg(unix)]
+static LEADERS: std::sync::Mutex<Vec<rustix::process::Pid>> = std::sync::Mutex::new(Vec::new());
+
+/// End every program of a post-action and what it started, without the
+/// polite request first, and start no other. For a process that ends at
+/// once itself, without waiting for its actions: on Unix a program would go
+/// on without it. Windows ends the job with the process that holds it.
+pub fn end_running_programs() {
+    #[cfg(unix)]
+    {
+        use rustix::process::Signal;
+        let leaders = LEADERS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut trees: Vec<_> = leaders.iter().map(|&leader| Tree::of(leader)).collect();
+        // As in `end_all`: until no new process comes, but not for long.
+        for _ in 0..10 {
+            for tree in &mut trees {
+                tree.signal(Signal::KILL);
+                tree.look();
+            }
+            if !trees.iter().any(Tree::any_alive) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        // The process ends now. Until then nothing starts and nothing is
+        // reaped.
+        std::mem::forget(leaders);
+    }
+}
+
 #[cfg(unix)]
 impl Running {
     pub fn start(command: &mut Command) -> io::Result<Self> {
         use std::os::unix::process::CommandExt;
         command.process_group(0);
-        Ok(Self {
+        // Held over the start, so that no program starts unseen while
+        // `end_running_programs` looks.
+        let mut leaders = LEADERS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let running = Self {
             child: command.spawn()?,
-        })
+        };
+        leaders.extend(running.leader());
+        Ok(running)
+    }
+
+    /// Reap the program, which must have ended or been killed.
+    fn reap(&mut self) -> io::Result<ExitStatus> {
+        if let Ok(own) = self.leader() {
+            LEADERS
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .retain(|&leader| leader != own);
+        }
+        self.child.wait()
     }
 
     /// The program's exit status once it ended. Until then its process ID,
@@ -57,7 +109,7 @@ impl Running {
     /// group never reaches another one.
     pub fn ended(&mut self) -> io::Result<Option<ExitStatus>> {
         if self.leader_ended()? {
-            self.child.wait().map(Some)
+            self.reap().map(Some)
         } else {
             Ok(None)
         }
@@ -122,7 +174,7 @@ impl Running {
             }
             std::thread::sleep(POLL);
         }
-        let _ = self.child.wait();
+        let _ = self.reap();
     }
 }
 

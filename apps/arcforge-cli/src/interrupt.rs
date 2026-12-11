@@ -1,22 +1,23 @@
-//! Stopping a command on Ctrl+C, SIGTERM or a console request to end,
-//! without leaving a stage or a private copy behind (#53, #458).
+//! Stopping a command on Ctrl+C, SIGTERM, the end of its terminal or a
+//! console request to end, without leaving a stage, a private copy or a
+//! program of a post-action behind (#53, #458).
 //!
 //! A command the user runs has no time limit, so a signal is how it is
-//! stopped. The first Ctrl+C or SIGTERM (on Windows: Ctrl+C, Ctrl+Break,
-//! closing the console window, signing out or shutting down) sets the flag
-//! that every token from [`cancellation`] shares. The running operation
+//! stopped. The first Ctrl+C, SIGTERM or SIGHUP, which the end of the
+//! terminal sends (on Windows: Ctrl+C, Ctrl+Break, closing the console
+//! window, signing out or shutting down) sets the flag that every token from [`cancellation`] shares. The running operation
 //! stops at its next check, removes its private stage, publishes nothing
 //! and returns Cancelled. The command then writes its message, [`finish`]
 //! removes the private copies that an `--inner` entry or a window of a
 //! larger file needed and the process's temporary session (#39), and
 //! [`end_if_interrupted`] ends the process the way the signal would have:
-//! on Unix by the signal itself, which a shell reports as 130 for Ctrl+C
-//! and 143 for SIGTERM, and on Windows with exit code 130.
+//! on Unix by the signal itself, which a shell reports as 130 for Ctrl+C,
+//! 143 for SIGTERM and 129 for SIGHUP, and on Windows with exit code 130.
 //!
 //! A second signal, or an operation that has not returned within
 //! [`GRACE`] (one blocked in a system call, or one that does not check
-//! the flag), makes the handler remove the copies and the session itself
-//! and end the process at once. What a process killed outright leaves is
+//! the flag), makes the handler end the programs that run, remove the copies
+//! and the session itself and end the process at once. What a process killed outright leaves is
 //! offered for deletion by the desktop's next start.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -92,8 +93,8 @@ pub fn finish() {
 
 /// The exit status a cancelled command reports, which is the status the
 /// shell sees when the process then ends by the signal: 128 plus its
-/// number, so 130 for Ctrl+C and 143 for SIGTERM on Unix, and 130 on
-/// Windows. 130 when no signal came.
+/// number, so 130 for Ctrl+C, 143 for SIGTERM and 129 for SIGHUP on Unix,
+/// and 130 on Windows. 130 when no signal came.
 pub(crate) fn cancelled_exit() -> u8 {
     let signal = INTERRUPT
         .get()
@@ -141,8 +142,9 @@ impl Drop for TerminalHold {
     }
 }
 
-/// Restore the terminal and remove private copies, the session, and on Unix
-/// listing stages before ending the process. Hold the cleanup guards until exit.
+/// Restore the terminal, end the programs of post-actions, and remove private
+/// copies, the session, and on Unix listing stages before ending the process.
+/// Hold the cleanup guards until exit.
 fn end_now() -> ! {
     if let Some(restore) = TERMINAL
         .lock()
@@ -151,6 +153,7 @@ fn end_now() -> ! {
     {
         restore();
     }
+    arcforge_core::archive::post_action::end_running_programs();
     #[cfg(unix)]
     let _listings = arcforge_core::archive::remove_active_listing_stages();
     let _held = remove_session();
@@ -173,7 +176,7 @@ pub fn install() {
     use std::io::{ErrorKind, Read as _};
     use std::os::unix::net::UnixStream;
 
-    use signal_hook::consts::{SIGINT, SIGTERM};
+    use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 
     let Ok((mut wake, writer)) = UnixStream::pair() else {
         return;
@@ -213,8 +216,8 @@ pub fn install() {
     let mut registered = Vec::new();
     // A signal ignored at startup stays ignored, as for a command that a
     // shell without job control starts in the background with `&`, which
-    // the terminal's Ctrl+C is not meant to stop.
-    for signal in [SIGINT, SIGTERM]
+    // the terminal's Ctrl+C is not meant to stop, and for one under `nohup`.
+    for signal in [SIGINT, SIGTERM, SIGHUP]
         .into_iter()
         .filter(|&signal| !ignored_at_start(signal))
     {
@@ -245,9 +248,7 @@ pub fn install() {
 }
 
 /// Whether `signal` was ignored when the process started. Linux lists the
-/// ignored signals in `/proc/self/status`. macOS has no way to ask without
-/// unsafe code, which the command line does not use, so there the handler
-/// takes the signal even when it was ignored, a known limitation.
+/// ignored signals in `/proc/self/status`.
 #[cfg(target_os = "linux")]
 fn ignored_at_start(signal: i32) -> bool {
     let Ok(status) = std::fs::read_to_string("/proc/self/status") else {
@@ -267,8 +268,8 @@ fn ignored_at_start(signal: i32) -> bool {
 }
 
 #[cfg(target_os = "macos")]
-fn ignored_at_start(_signal: i32) -> bool {
-    false
+fn ignored_at_start(signal: i32) -> bool {
+    arcforge_platform_fs::signal_is_ignored(signal)
 }
 
 #[cfg(windows)]
