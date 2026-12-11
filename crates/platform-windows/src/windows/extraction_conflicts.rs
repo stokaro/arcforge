@@ -621,21 +621,22 @@ fn conflict_template() -> Template {
         "Appl&y to all",
     );
     template.item(0x80, BACK, [10, 234, 58, 14], WS_TABSTOP, 0, "&Back");
-    template.item(
-        0x80,
-        IDCANCEL as u16,
-        [246, 234, 58, 14],
-        WS_TABSTOP,
-        0,
-        "Cancel",
-    );
+    // Windows puts Cancel last. The template's order is also the Tab order.
     template.item(
         0x80,
         IDOK as u16,
-        [312, 234, 64, 14],
+        [246, 234, 64, 14],
         WS_TABSTOP | BS_DEFPUSHBUTTON as u32,
         0,
         "",
+    );
+    template.item(
+        0x80,
+        IDCANCEL as u16,
+        [318, 234, 58, 14],
+        WS_TABSTOP,
+        0,
+        "Cancel",
     );
     template
 }
