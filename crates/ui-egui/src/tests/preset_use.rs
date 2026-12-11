@@ -115,10 +115,7 @@ impl Stage {
     }
 
     fn answer(&mut self, label: &str) {
-        self.answers
-            .lock()
-            .unwrap()
-            .push_back(platform_case(label).into());
+        self.answers.lock().unwrap().push_back(platform_case(label));
         self.service();
         assert!(self.answers.lock().unwrap().is_empty(), "nothing asked");
     }
@@ -641,9 +638,5 @@ fn a_filter_that_takes_no_file_says_so_in_the_review() {
         "{}",
         stage.detail()
     );
-    assert!(
-        !stage
-            .labels()
-            .contains(&platform_case("Create Archive").into())
-    );
+    assert!(!stage.labels().contains(&platform_case("Create Archive")));
 }
