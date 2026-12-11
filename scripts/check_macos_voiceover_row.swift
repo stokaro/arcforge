@@ -53,6 +53,57 @@ func lastPhrase() -> (Int32, String) {
     appleScript("tell application \"VoiceOver\" to return content of last phrase")
 }
 
+/// The phrases of VoiceOver with the time they were read. One osascript asks
+/// for the last phrase without a break and writes each new one. A new
+/// osascript for each question takes about 0.2 s and misses phrases that
+/// another one follows sooner.
+final class SpokenPhrases {
+    private let process = Process()
+    private let lock = NSLock()
+    private var unread = ""
+    private var read: [(time: Date, phrase: String)] = []
+    func start() {
+        let script = """
+        set AppleScript's text item delimiters to " "
+        set previous to ""
+        repeat
+            try
+                tell application "VoiceOver" to set phrase to content of last phrase
+                if phrase is not previous then
+                    log (paragraphs of phrase) as text
+                    set previous to phrase
+                end if
+            end try
+        end repeat
+        """
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        process.arguments = ["-e", script]
+        let pipe = Pipe()
+        process.standardError = pipe
+        process.standardOutput = FileHandle.nullDevice
+        pipe.fileHandleForReading.readabilityHandler = { [self] handle in
+            let now = Date()
+            lock.lock()
+            defer { lock.unlock() }
+            unread += String(decoding: handle.availableData, as: UTF8.self)
+            while let end = unread.firstIndex(of: "\n") {
+                let phrase = unread[..<end].trimmingCharacters(in: .whitespaces)
+                unread = String(unread[unread.index(after: end)...])
+                if !phrase.isEmpty { read.append((now, phrase)) }
+            }
+        }
+        try? process.run()
+    }
+    /// The phrases since the last call.
+    func take() -> [(time: Date, phrase: String)] {
+        lock.lock()
+        defer { lock.unlock(); read = [] }
+        return read
+    }
+    func stop() { if process.isRunning { process.terminate() } }
+}
+let spoken = SpokenPhrases()
+
 func attribute(_ node: AXUIElement, _ name: String) -> CFTypeRef? {
     var value: CFTypeRef?
     return AXUIElementCopyAttributeValue(node, name as CFString, &value) == .success ? value : nil
@@ -495,25 +546,8 @@ main: do {
     pause(1.5)
     let frontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier
     note("ArcForge frontmost", frontmost)
-    /// The phrases VoiceOver speaks after a key, in order. `content of last
-    /// phrase` keeps the previous phrase until VoiceOver says something
-    /// else, so the phrase current before the key is left out.
-    func listen(after baseline: String, _ seconds: TimeInterval) -> [String] {
-        var heard: [String] = []
-        var last = baseline
-        let until = Date().addingTimeInterval(seconds)
-        while Date() < until {
-            let phrase = lastPhrase()
-            if phrase.0 != 0 {
-                if heard.isEmpty { heard.append("error \(phrase.0): \(phrase.1)") }
-            } else if !phrase.1.isEmpty && phrase.1 != last {
-                heard.append(phrase.1)
-                last = phrase.1
-            }
-            pause(0.2)
-        }
-        return heard
-    }
+    spoken.start()
+    pause(1)
     func mentionsRow(_ heard: [String]) -> Bool {
         heard.contains { $0.contains("Guide.txt") || $0.contains("Notes.txt") }
     }
@@ -522,10 +556,14 @@ main: do {
     @discardableResult
     func press(_ code: CGKeyCode, _ flags: CGEventFlags, _ name: String, phase: String,
                listening seconds: TimeInterval = 1.6, extra: CGEventFlags = []) -> [String] {
-        let baseline = lastPhrase().1
+        _ = spoken.take()
+        let start = Date()
         send(code, flags, extra: extra)
-        let heard = listen(after: baseline, seconds)
+        pause(seconds)
+        let read = spoken.take()
+        let heard = read.map { $0.phrase }
         log.append(["phase": phase, "key": name, "heard": heard, "focus": focusDescription(target),
+                    "heard_after_ms": read.map { Int($0.time.timeIntervalSince(start) * 1000) },
                     "vo_cursor": voiceOverCursor()])
         phrases += heard
         return heard
@@ -717,7 +755,12 @@ main: do {
         result["selected"] = selection(target)
         result["heard_on_the_file"] = log.last?["heard"] ?? []
         result["button"] = cursorTo("Load Full Preview", "AXButton", phase: phase)
-        result["heard_after_the_request"] = press(49, vo, "VO-Space (Load Full Preview)", phase: phase, listening: 9)
+        let heard = press(49, vo, "VO-Space (Load Full Preview)", phase: phase, listening: 9)
+        result["heard_after_the_request"] = heard
+        result["heard_after_ms"] = log.last?["heard_after_ms"] ?? []
+        if !heard.contains(where: { $0.contains("Previewed") && $0.contains("CRC32 verified") }) {
+            problems.append("\(phase): VoiceOver does not say the result of Load Full Preview: \(heard)")
+        }
         // The button goes away. Something must have the keyboard after that.
         let focus = focusDescription(target)
         result["focus_after_the_request"] = focus
@@ -1498,6 +1541,8 @@ main: do {
 } catch {
     note("launch failed", String(describing: error))
 }
+// The reader would start VoiceOver again after it quits.
+spoken.stop()
 let quit = appleScript("tell application \"VoiceOver\" to quit")
 note("quit VoiceOver", ["status": quit.0, "output": quit.1])
 if NSWorkspace.shared.runningApplications.contains(where: { $0.bundleIdentifier == "com.apple.VoiceOver" }) {

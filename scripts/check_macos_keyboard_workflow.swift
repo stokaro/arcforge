@@ -606,18 +606,28 @@ func moveHighlight(to title: String, key code: CGKeyCode, name: String, maximum:
     throw Failure("\(name) did not highlight \(title); highlighted \(highlighted(items()) ?? "nothing")")
 }
 
-/// The menu bar heading that Control-F2 highlights in this application.
-/// Escape leaves the menu bar again.
-func controlF2(in app: AXUIElement, toArcForge: Bool) throws -> String {
-    try post(Key.f2, [.maskControl, .maskSecondaryFn], toArcForge: toArcForge)
+/// The menu bar heading that Control-F2 highlights in this application, and
+/// how many presses it took, at most two. Escape leaves the menu bar again.
+func controlF2(in app: AXUIElement, toArcForge: Bool) throws -> (heading: String?, tries: Int) {
     let headings = { element(app, "AXMenuBar").map { children($0) } ?? [] }
-    let first = try? awaitState("menu bar focus", timeout: 4) { highlighted(headings()) }
-    if first != nil {
+    for tries in 1...2 {
+        try post(Key.f2, [.maskControl, .maskSecondaryFn], toArcForge: toArcForge)
+        guard let heading = try? awaitState("menu bar focus", timeout: 4, { highlighted(headings()) }) else { continue }
         try post(Key.escape, [], toArcForge: toArcForge)
         pause(0.4)
+        return (heading, tries)
     }
-    return first ?? "no menu bar item highlighted"
+    return (nil, 2)
 }
+
+func describe(_ result: (heading: String?, tries: Int)) -> [String: Any] {
+    ["highlighted": result.heading ?? "no menu bar item highlighted", "tries": result.tries]
+}
+
+/// Whether TextEdit has missed Control-F2 in this run as well. Such a runner
+/// does not deliver the key, and its result says nothing about ArcForge.
+var textEditMissesControlF2 = false
+var runnerLimits: [String] = []
 
 /// The same key sent to TextEdit in the same session, as the control.
 func controlF2InTextEdit() throws -> [String: Any] {
@@ -636,39 +646,73 @@ func controlF2InTextEdit() throws -> [String: Any] {
     pause(1)
     let frontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier == textEdit.processIdentifier
     let result = try controlF2(in: AXUIElementCreateApplication(textEdit.processIdentifier), toArcForge: false)
+    textEditMissesControlF2 = result.heading == nil
     textEdit.terminate()
     pause(1)
     NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
     _ = try awaitState("ArcForge did not come back to the front") { foreground() ? true : nil }
     pause(0.6)
-    return ["frontmost": frontmost, "highlighted": result]
+    return describe(result).merging(["frontmost": frontmost]) { _, new in new }
 }
 
 /// Open a View submenu from the keyboard. Control-F2 moves focus to the
 /// menu bar, Right walks to View, Down opens it and moves to the submenu,
-/// and Right opens it.
+/// and Right opens it. On a runner that does not deliver Control-F2 to
+/// TextEdit either, AXPress opens View, the keyboard does the rest, and the
+/// report names the limit.
 func openViewSubmenu(_ title: String) throws -> [String: Any] {
-    var shortcut = ""
+    var tries = 0
     // A keyboard marks function keys with the Fn flag.
-    for (flags, name) in [(CGEventFlags([.maskControl, .maskSecondaryFn]), "Control-F2"),
-                          ([.maskControl, .maskSecondaryFn], "Control-F2 (second try)")] as [(CGEventFlags, String)] {
-        try key(Key.f2, flags, name: name)
-        if (try? awaitState("menu bar focus", timeout: 3) { highlighted(menuBarItems()) }) != nil {
-            shortcut = name
-            break
-        }
+    for name in ["Control-F2", "Control-F2 (second try)"] {
+        try key(Key.f2, [.maskControl, .maskSecondaryFn], name: name)
+        tries += 1
+        if (try? awaitState("menu bar focus", timeout: 3) { highlighted(menuBarItems()) }) != nil { break }
     }
-    try require(!shortcut.isEmpty, "Control-F2 did not move focus to the menu bar")
-    let first = highlighted(menuBarItems()) ?? ""
-    let rights = try moveHighlight(to: "View", key: Key.right, name: "Right", maximum: 10) { menuBarItems() }
-    try key(Key.down, name: "Down (open View)")
+    var detail: [String: Any] = ["control_f2_tries": tries]
+    if let first = highlighted(menuBarItems()) {
+        detail["opened_with"] = "Control-F2"
+        detail["menu_bar_first"] = first
+        detail["rights_to_view"] = try moveHighlight(to: "View", key: Key.right, name: "Right", maximum: 10) { menuBarItems() }
+        try key(Key.down, name: "Down (open View)")
+    } else {
+        if !textEditMissesControlF2 { detail["textedit"] = try controlF2InTextEdit() }
+        try require(textEditMissesControlF2, "Control-F2 did not move focus to the menu bar, and it does in TextEdit")
+        runnerLimits.append("\(stage): the runner does not deliver Control-F2, also not to TextEdit; AXPress opened View")
+        detail["opened_with"] = "AXPress, Control-F2 is missed in TextEdit too"
+        guard let view = menuBarItem("View") else { throw Failure("The menu bar has no View") }
+        keyLog.append("AXPress (View)")
+        // The call returns when the menu closes or at the messaging timeout.
+        _ = AXUIElementPerformAction(view, "AXPress" as CFString)
+        _ = try awaitState("AXPress did not open View") { highlighted(menuBarItems()) == "View" ? true : nil }
+    }
     pause(0.3)
     let downs = try moveHighlight(to: title, key: Key.down, name: "Down") { menuItems(of: menuBarItem("View")) }
     try key(Key.right, name: "Right (open \(title))")
     pause(0.3)
     _ = try awaitState("Right did not open \(title)") { highlighted(viewSubmenuItems(title)) }
-    return ["shortcut": shortcut, "menu_bar_first": first, "rights_to_view": rights, "downs_to_submenu": downs,
-            "items": viewSubmenuItems(title).compactMap { text($0, "AXTitle") }]
+    detail["downs_to_submenu"] = downs
+    detail["items"] = viewSubmenuItems(title).compactMap { text($0, "AXTitle") }
+    return detail
+}
+
+/// Give the path to the open panel's Go to Folder field and wait until the
+/// field is gone. A Return that comes earlier is lost. The waits are recorded
+/// and do not fail the step, because the step checks the result itself.
+func goTo(_ path: String, name: String, then: String) throws -> [String: Any] {
+    try key(Key.g, [.maskCommand, .maskShift], name: "Command-Shift-G")
+    let appeared = (try? awaitState("the path field", timeout: 5) { focusIsTextField() ? true : nil }) != nil
+    pause(0.3)
+    try paste(path, name: name)
+    let shown = (try? awaitState("the path", timeout: 5) {
+        focused().flatMap { text($0, "AXValue") }?.contains(URL(fileURLWithPath: path).lastPathComponent) == true ? true : nil
+    }) != nil
+    pause(0.6)
+    let returned = Date()
+    try key(Key.returnKey, name: "Return (\(then))")
+    let closed = (try? awaitState("the path field to close", timeout: 10) { focusIsTextField() ? nil : true }) != nil
+    let seconds = (Date().timeIntervalSince(returned) * 100).rounded() / 100
+    pause(0.8)
+    return ["field_appeared": appeared, "path_shown": shown, "field_closed": closed, "seconds_to_close": seconds]
 }
 
 func openSortBy() throws -> [String: Any] { try openViewSubmenu("Sort By") }
@@ -960,12 +1004,7 @@ do {
         let panel = try awaitState("Command-O did not show the owned Open panel") { sheet(withButton: ["Open"]) }
         let panelButtons = buttons(panel)
         capture("02-open-panel")
-        try key(Key.g, [.maskCommand, .maskShift], name: "Command-Shift-G")
-        pause(0.5)
-        try paste(original.path, name: "archive path")
-        pause(0.6)
-        try key(Key.returnKey, name: "Return (go to the file)")
-        pause(0.6)
+        let path = try goTo(original.path, name: "archive path", then: "go to the file")
         try key(Key.returnKey, name: "Return (Open)")
         _ = try awaitState("The Open panel did not open the ZIP") {
             focusedWindowIsMain() && sheets().isEmpty && windowTitle().contains(archiveName)
@@ -973,7 +1012,7 @@ do {
         }
         pause(0.4)
         capture("03-opened")
-        return ["panel_buttons": panelButtons]
+        return ["panel_buttons": panelButtons, "go_to_folder": path]
     }
     try step("focus after an archive opens", recover: {}) {
         let onList = (try? awaitState("focus on the list", timeout: 3) { focusIsTheListItself() ? true : nil }) != nil
@@ -987,20 +1026,20 @@ do {
     // The same shortcut later opens View > Inspector and Sort By. Trying it
     // in a fresh window shows whether an earlier step gets in its way.
     try step("Control-F2 in a fresh window", recover: {}) {
-        var seen: [String: Any] = ["before_the_open_panel": f2BeforeOpenPanel]
+        var seen: [String: Any] = ["before_the_open_panel": describe(f2BeforeOpenPanel)]
         keyLog.append("Control-F2")
         let first = try controlF2(in: appElement, toArcForge: true)
-        seen["after_the_open_panel"] = first
+        seen["after_the_open_panel"] = describe(first)
         // On some runners TextEdit does not answer the key either. Then the
         // result says nothing about ArcForge and is only recorded.
-        var onlyHere = first.hasPrefix("no ")
-        if onlyHere {
-            let control = try controlF2InTextEdit()
-            seen["textedit"] = control
-            onlyHere = (control["highlighted"] as? String)?.hasPrefix("no ") == false
-            seen["after_textedit"] = try controlF2(in: appElement, toArcForge: true)
+        var onlyHere = false
+        if first.heading == nil {
+            seen["textedit"] = try controlF2InTextEdit()
+            onlyHere = !textEditMissesControlF2
+            seen["after_textedit"] = describe(try controlF2(in: appElement, toArcForge: true))
+            if !onlyHere { runnerLimits.append("\(stage): the runner does not deliver Control-F2, also not to TextEdit") }
         }
-        seen["judged"] = onlyHere ? "ArcForge only" : first.hasPrefix("no ") ? "recorded, TextEdit too" : "pass"
+        seen["judged"] = onlyHere ? "ArcForge only" : first.heading == nil ? "recorded, TextEdit too" : "pass"
         report["control_f2"] = seen
         try require(!onlyHere, "Control-F2 moves focus to the menu bar in TextEdit and not in ArcForge: \(seen)")
         return seen
@@ -1435,12 +1474,7 @@ do {
         let panelButtons = buttons(panel)
         pause(0.4)
         capture("15-extract-folder-panel")
-        try key(Key.g, [.maskCommand, .maskShift], name: "Command-Shift-G")
-        pause(0.5)
-        try paste(destination.path, name: "destination path")
-        pause(0.6)
-        try key(Key.returnKey, name: "Return (go to the folder)")
-        pause(0.6)
+        report["go_to_the_extraction_folder"] = try goTo(destination.path, name: "destination path", then: "go to the folder")
         let windowsBefore = screenWindows()
         try key(Key.returnKey, name: "Return (choose the folder)")
         // The options are a native AppKit sheet on the archive window, whose
@@ -1860,12 +1894,7 @@ do {
         try key(Key.r, .maskCommand, name: "Command-R")
         _ = try awaitState("Command-R did not show the folder panel") { sheet(withButton: ["Open", "Choose"]) }
         pause(0.4)
-        try key(Key.g, [.maskCommand, .maskShift], name: "Command-Shift-G")
-        pause(0.5)
-        try paste(archive.deletingLastPathComponent().path, name: "destination path")
-        pause(0.6)
-        try key(Key.returnKey, name: "Return (go to the folder)")
-        pause(0.6)
+        _ = try goTo(archive.deletingLastPathComponent().path, name: "destination path", then: "go to the folder")
         try key(Key.returnKey, name: "Return (choose the folder)")
         _ = try awaitState("The extraction options did not appear") { sheet(withButton: ["Continue…"]) }
         pause(0.4)
@@ -1938,6 +1967,7 @@ report["steps"] = steps
 report["frames"] = frames
 report["audits"] = audits
 report["failures"] = failures
+report["runner_limits"] = runnerLimits
 if application.isRunning {
     application.terminate()
     application.waitUntilExit()
