@@ -1,14 +1,14 @@
 # Narrator reading an archive row and Settings on Windows
 
-The [native check](https://github.com/stokaro/arcforge/actions/runs/48602991915)
+The [native check](https://github.com/stokaro/arcforge/actions/runs/48711238117)
 ran Narrator on Windows Server 2025 Datacenter 24H2 build 26100.33828 x64
 (Narrator 10.0.26100.33296, runner image `win25-vs2026` 20261129.326.1) and
 Windows 11 25H2 build 26200.9974 ARM64 (Narrator 10.0.26100.8972,
-`win11-vs2026-arm64` 20261207.238.1), with a 1024 × 768 screen at 96 DPI
+`win11-vs2026-arm64` 20261127.230.1), with a 1024 × 768 screen at 96 DPI
 in light appearance, on a temporary interactive Win32 desktop. The
-application is a debug build of `p1/accessibility` at
-`ac84fd7c8406803bae1dffbc83180e2428fea59d`, whose product sources the job
-checked before building. The probe branch commit `94a7e830` ran
+application is a debug build of `feat/p1-closeout` at
+`e945d3403bc277c76e9cb905afda8506102ee294`, whose product sources the job
+checked before building. The probe branch commit `3aa75d67` ran
 [the check](../../scripts/check_windows_narrator_reading.ps1) through
 `scripts/run_windows_native_desktop.ps1 -Check NarratorReading`.
 
@@ -42,7 +42,9 @@ UIAutomationCore for the focused row; the .NET client does not expose them.
 
 ## Result
 
-The check passed on both architectures, with the same speech. It requires:
+The check passed on both architectures. The speech was the same except for the
+**Narrator updates** window, which came during the replay on x64. The check
+requires:
 
 - an Outline row utterance with the row's position among the visible rows,
   its level and "selected", and the same position in PositionInSet and
@@ -59,15 +61,17 @@ The check passed on both architectures, with the same speech. It requires:
 
 Speech recap holds, in order (Tab stops between the steps omitted):
 
-- "Narrator reading.zip - ArcForge region" for the title;
-- "Archive contents tree, Workspace speech proof.txt, 1 of 2 level 1,
-  selected" when Down moves focus to the row, and "Workspace speech
-  proof.txt, 1 of 2 level 1, selected" for Narrator+Tab;
+- "Narrator reading.zip - ArcForge region, Archive contents, tree" when the
+  archive opens (#728), and "Narrator reading.zip - ArcForge region" for the
+  title;
+- "Workspace speech proof.txt, 1 of 2 level 1, selected" when Down moves
+  focus to the row, and again for Narrator+Tab;
 - "Inspector tab, File tab item, 1 of 3, selected", "Info tab item, 2 of
   3", then "Checksum algorithm, CRC32, combo box, collapsed", twice;
 - around the window, "Resize panel, separator", "Narrator reading.zip,
   button", "Archive contents tree, Workspace speech proof.txt, 1 of 2 level
-  1, selected", then "File, button";
+  1, selected", then "Files check box checked", and for the Files tree "Files
+  tree, Downloads, 3 of 3 level 1, expanded, selected";
 - after Ctrl+1, "Workspace speech proof.txt disabled." while the view
   changes, then "Workspace speech proof.txt, 1 of 2, selected" in the List
   view;
@@ -90,16 +94,13 @@ The Tab cycle from the checksum pop-up button is:
 
 > Checksum algorithm > Read the complete preview and verify CRC32 > Copy
 > CRC32 > Resize panel > Narrator reading.zip > Workspace speech proof.txt >
-> File > Edit > View > Go > Help > Files > Open > Add files > Extract >
-> Delete selected > View > Search archive > Inspector > Search Files >
-> Refresh folder > Pin Folder to Sidebar > Desktop > Documents > Downloads >
-> No archives > Resize panel > File > Info > Hex
+> Files > Open > Add files > Extract > Delete selected > View > Search
+> archive > Inspector > Search Files > Refresh folder > Pin Folder to
+> Sidebar > Downloads > Resize panel > File > Info > Hex
 
-Narrator reads the Files pane's items as "Desktop, 1 of 4, off", "Downloads,
-3 of 4, on" and "No archives, 4 of 4, off", each a Tab stop (#707), and the
-menu headings as buttons (#710). On both
-architectures the recap ends with a lone "Vertical", spoken while Speech
-recap opened; the run does not show where it came from.
+The Files tree is one Tab stop, its selected item (#707), and Tab passes over
+the menu headings (#710). The last line of the reports, "Vertical", is the name
+of another element of the Speech recap window, not speech.
 
 | Scene | Windows 11 ARM64 | Windows Server 2025 x64 |
 | --- | --- | --- |
@@ -115,10 +116,12 @@ Speech recap 642 × 491, all with native chrome. The
 [ARM64 report](windows-11-arm64/narrator.json) and
 [x64 report](windows-server-2025-x64/narrator.json) hold the full recap
 text, the focused elements and the dismissed Narrator window. See the
-[ARM64 artifact](https://github.com/stokaro/arcforge/actions/runs/48602991915/artifacts/16432373526)
-and [x64 artifact](https://github.com/stokaro/arcforge/actions/runs/48602991915/artifacts/16433435942)
+[ARM64 artifact](https://github.com/stokaro/arcforge/actions/runs/48711238117/artifacts/16487370353)
+and [x64 artifact](https://github.com/stokaro/arcforge/actions/runs/48711238117/artifacts/16486312701)
 for the original files.
 
+On `ac84fd7c` ([run 48602991915](https://github.com/stokaro/arcforge/actions/runs/48602991915))
+every menu heading and every item of the Files pane was a Tab stop.
 On `9321e585` ([run 48595964540](https://github.com/stokaro/arcforge/actions/runs/48595964540))
 Tab stopped on the archive name twice, the five column headers and both rows
 (#703). On `8b1c658c` ([run 48587259166](https://github.com/stokaro/arcforge/actions/runs/48587259166))

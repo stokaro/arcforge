@@ -184,6 +184,23 @@ public static class ArcForgeDesktop
         return layout.ToInt64();
     }
 
+    [DllImport("user32.dll")] static extern int GetKeyboardLayoutList(int count, IntPtr[] layouts);
+    [DllImport("user32.dll", SetLastError = true)] static extern bool UnloadKeyboardLayout(IntPtr layout);
+
+    // The keyboard layouts loaded for the session.
+    public static string[] Layouts()
+    {
+        var layouts = new IntPtr[64];
+        int count = GetKeyboardLayoutList(layouts.Length, layouts);
+        var names = new List<string>();
+        for (int i = 0; i < count; i++) names.Add(((uint)layouts[i].ToInt64()).ToString("X8"));
+        return names.ToArray();
+    }
+
+    public static void ReturnToLayout(IntPtr hwnd, long layout) { PostMessage(hwnd, 0x0050, IntPtr.Zero, new IntPtr(layout)); }
+
+    public static bool UnloadLayout(long layout) { return UnloadKeyboardLayout(new IntPtr(layout)); }
+
     static bool Extended(ushort key)
     {
         return (key >= 0x21 && key <= 0x28) || key == 0x2D || key == 0x2E || key == 0x5B || key == 0x5C;
@@ -242,6 +259,78 @@ public static class ArcForgeDesktop
             Thread.Sleep(20);
         }
         Thread.Sleep(90);
+    }
+
+    [DllImport("user32.dll", SetLastError = true)] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
+
+    static void Button(uint flags)
+    {
+        Send(new[] { new Input { Type = 0, Data = new InputUnion { Mouse = new MouseInput { Flags = flags } } } });
+    }
+
+    public static void MovePointer(int x, int y)
+    {
+        if (!SetCursorPos(x, y)) throw new Win32Exception(Marshal.GetLastWin32Error(), "SetCursorPos");
+        Thread.Sleep(60);
+    }
+
+    // Click the primary button at a screen point that the window must own.
+    public static void ClickAt(IntPtr hwnd, int x, int y)
+    {
+        MovePointer(x, y);
+        if (GetForegroundWindow() != hwnd || WindowFromPoint(new Point(x, y)) != hwnd)
+            throw new InvalidOperationException("The window is not in the foreground under the pointer.");
+        Button(0x0002);
+        try { Thread.Sleep(45); }
+        finally { Button(0x0004); }
+        Thread.Sleep(90);
+    }
+
+    // The top left corner of the window's capture on the screen.
+    public static int[] Origin(IntPtr hwnd)
+    {
+        var area = Frame(hwnd);
+        return new[] { area.X, area.Y };
+    }
+
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")]
+    static extern IntPtr SendMessage(IntPtr hwnd, uint message, IntPtr wparam, IntPtr lparam);
+
+    // What the window answers to WM_NCHITTEST at a screen point: 1 is the
+    // client area, 2 the caption, 8 the Minimize button.
+    public static int HitTest(IntPtr hwnd, int x, int y)
+    {
+        return (int)SendMessage(hwnd, 0x0084, IntPtr.Zero, (IntPtr)((y << 16) | (x & 0xFFFF)));
+    }
+
+    // The color of one pixel on the screen, as #RRGGBB.
+    public static string PixelAt(int x, int y)
+    {
+        using var bitmap = new Bitmap(1, 1);
+        using var graphics = Graphics.FromImage(bitmap);
+        graphics.CopyFromScreen(new Point(x, y), Point.Empty, new Size(1, 1));
+        var color = bitmap.GetPixel(0, 0);
+        return $"#{color.R:X2}{color.G:X2}{color.B:X2}";
+    }
+
+    // Pixels on the screen in the accent blue of selections and focus rings.
+    public static int BluePixels(int x, int y, int width, int height)
+    {
+        DwmFlush();
+        Thread.Sleep(120);
+        DwmFlush();
+        using var bitmap = new Bitmap(width, height);
+        using var graphics = Graphics.FromImage(bitmap);
+        graphics.CopyFromScreen(new Point(x, y), Point.Empty, new Size(width, height));
+        int count = 0;
+        for (int row = 0; row < height; row++)
+            for (int column = 0; column < width; column++)
+            {
+                var color = bitmap.GetPixel(column, row);
+                if (color.B - color.R > 70) count++;
+            }
+        return count;
     }
 
     static void ForPopups(int pid, Func<IntPtr, IntPtr, bool> visitor)
@@ -385,9 +474,10 @@ public static class ArcForgeDesktop
 
 [ArcForgeDesktop]::SetNativeScale()
 
-# The .NET UI Automation client has no PositionInSet, SizeOfSet or Level
-# property, so these come from the UIAutomationCore COM interface (#698).
-# Only the vtable slots up to the methods called here are declared.
+# The .NET UI Automation client has no PositionInSet, SizeOfSet, Level or
+# FullDescription property, so these come from the UIAutomationCore COM
+# interface (#698). Only the vtable slots up to the methods called here are
+# declared.
 Add-Type -TypeDefinition @'
 using System;
 using System.Collections.Generic;
@@ -401,12 +491,44 @@ public static class ArcForgeUiaSet
     [ComImport, Guid("30cbe57d-d9d0-452a-ab13-7ac5ac4825ee"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     public interface IUIAutomation
     {
-        void CompareElements();
+        int CompareElements(IUIAutomationElement first, IUIAutomationElement second);
         void CompareRuntimeIds();
         void GetRootElement();
-        void ElementFromHandle();
+        [return: MarshalAs(UnmanagedType.Interface)] IUIAutomationElement ElementFromHandle(IntPtr hwnd);
         [return: MarshalAs(UnmanagedType.Interface)] IUIAutomationElement ElementFromPoint(NativePoint point);
         [return: MarshalAs(UnmanagedType.Interface)] IUIAutomationElement GetFocusedElement();
+        void GetRootElementBuildCache();
+        void ElementFromHandleBuildCache();
+        void ElementFromPointBuildCache();
+        void GetFocusedElementBuildCache();
+        void CreateTreeWalker();
+        void ControlViewWalker();
+        void ContentViewWalker();
+        [return: MarshalAs(UnmanagedType.Interface)] IUIAutomationTreeWalker RawViewWalker();
+        void RawViewCondition();
+        void ControlViewCondition();
+        void ContentViewCondition();
+        void CreateCacheRequest();
+        void CreateTrueCondition();
+        void CreateFalseCondition();
+        [return: MarshalAs(UnmanagedType.Interface)] IUIAutomationCondition CreatePropertyCondition(
+            int propertyId, [MarshalAs(UnmanagedType.Struct)] object value);
+    }
+
+    [ComImport, Guid("352ffba8-0973-437c-a61f-f64cafd81df9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IUIAutomationCondition { }
+
+    [ComImport, Guid("4042c624-389c-4afc-a630-9df854a541fc"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IUIAutomationTreeWalker
+    {
+        [return: MarshalAs(UnmanagedType.Interface)] IUIAutomationElement GetParentElement(IUIAutomationElement element);
+    }
+
+    [ComImport, Guid("14314595-b4bc-4055-95f2-58f2e42c9855"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IUIAutomationElementArray
+    {
+        int Length();
+        [return: MarshalAs(UnmanagedType.Interface)] IUIAutomationElement GetElement(int index);
     }
 
     [ComImport, Guid("d22108aa-8ac5-49a5-837b-37bbb3d7591e"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -415,7 +537,7 @@ public static class ArcForgeUiaSet
         void SetFocus();
         void GetRuntimeId();
         void FindFirst();
-        void FindAll();
+        [return: MarshalAs(UnmanagedType.Interface)] IUIAutomationElementArray FindAll(int scope, IUIAutomationCondition condition);
         void FindFirstBuildCache();
         void FindAllBuildCache();
         void BuildUpdatedCache();
@@ -435,6 +557,77 @@ public static class ArcForgeUiaSet
         }
     }
 
+    // Left, top, width and height on the screen.
+    static double[] Bounds(IUIAutomationElement element)
+    {
+        var bounds = element.GetCurrentPropertyValue(30001) as double[];
+        return bounds != null && bounds.Length == 4 ? bounds : null;
+    }
+
+    static List<IUIAutomationElement> Find(IntPtr hwnd, string name, int controlType)
+    {
+        var all = Automation.ElementFromHandle(hwnd).FindAll(4, Automation.CreatePropertyCondition(30005, name));
+        var found = new List<IUIAutomationElement>();
+        for (int i = 0; i < all.Length(); i++)
+            if ((int)all.GetElement(i).GetCurrentPropertyValue(30003) == controlType) found.Add(all.GetElement(i));
+        return found;
+    }
+
+    // The elements of a window with this name and control type.
+    public static Dictionary<string, object>[] Named(IntPtr hwnd, string name, int controlType)
+    {
+        return Find(hwnd, name, controlType).ConvertAll(Describe).ToArray();
+    }
+
+    // The point at the center of each element, the element UI Automation finds
+    // there, and whether that is the element itself or inside it. An element
+    // that scrolled out of view keeps a line at the edge, which is left out.
+    static Dictionary<string, object>[] HitTests(List<IUIAutomationElement> elements)
+    {
+        var tests = new List<Dictionary<string, object>>();
+        foreach (var element in elements)
+        {
+            var bounds = Bounds(element);
+            if (bounds == null || bounds[2] <= 2 || bounds[3] <= 2) continue;
+            var test = new Dictionary<string, object>();
+            test["control"] = Describe(element);
+            test["hit"] = false;
+            tests.Add(test);
+            var point = new NativePoint();
+            point.X = (int)(bounds[0] + bounds[2] / 2);
+            point.Y = (int)(bounds[1] + bounds[3] / 2);
+            test["point"] = new[] { point.X, point.Y };
+            var found = Automation.ElementFromPoint(point);
+            test["found"] = Describe(found);
+            var walker = Automation.RawViewWalker();
+            for (int depth = 0; found != null && depth < 32; depth++)
+            {
+                if (Automation.CompareElements(found, element) != 0) { test["hit"] = true; break; }
+                found = walker.GetParentElement(found);
+            }
+        }
+        return tests.ToArray();
+    }
+
+    public static Dictionary<string, object>[] HitTests(IntPtr hwnd, string name, int controlType)
+    {
+        return HitTests(Find(hwnd, name, controlType));
+    }
+
+    // The same for every control of these types that ArcForge draws.
+    public static Dictionary<string, object>[] DrawnHitTests(IntPtr hwnd, int[] controlTypes)
+    {
+        var all = Automation.ElementFromHandle(hwnd).FindAll(4, Automation.CreatePropertyCondition(30024, "AccessKit"));
+        var found = new List<IUIAutomationElement>();
+        for (int i = 0; i < all.Length(); i++)
+        {
+            var element = all.GetElement(i);
+            if (Array.IndexOf(controlTypes, (int)element.GetCurrentPropertyValue(30003)) >= 0 &&
+                !(bool)element.GetCurrentPropertyValue(30022)) found.Add(element);
+        }
+        return HitTests(found);
+    }
+
     static Dictionary<string, object> Describe(IUIAutomationElement element)
     {
         if (element == null) return null;
@@ -444,6 +637,12 @@ public static class ArcForgeUiaSet
         result["position_in_set"] = element.GetCurrentPropertyValue(30152);
         result["size_of_set"] = element.GetCurrentPropertyValue(30153);
         result["level"] = element.GetCurrentPropertyValue(30154);
+        result["help_text"] = element.GetCurrentPropertyValue(30013);
+        result["full_description"] = element.GetCurrentPropertyValue(30159);
+        result["enabled"] = element.GetCurrentPropertyValue(30010);
+        var bounds = Bounds(element);
+        result["bounds"] = bounds == null ? null : new[] {
+            (int)bounds[0], (int)bounds[1], (int)bounds[2], (int)bounds[3] };
         return result;
     }
 
@@ -566,6 +765,17 @@ function Get-RowSet($Row) {
     $set
 }
 
+# What UI Automation says about the row at a point besides its name. The Files
+# tree can show two rows of the same name, so the point tells them apart.
+function Get-UiaTexts([int]$X, [int]$Y, [string]$Name) {
+    $found = [ArcForgeUiaSet]::AtPoint($X, $Y)
+    $same = $found -and $found['name'] -ceq $Name
+    [ordered]@{
+        full_description = if ($same) { [string]$found['full_description'] }
+        help_text = if ($same) { [string]$found['help_text'] }
+    }
+}
+
 # The "Archive contents" element, which takes the focus and holds the rows:
 # a Tree in the Outline, a List in the List view, a Pane in Icons and
 # Columns (#688, #703). A second element of that name would hide the rows
@@ -587,7 +797,7 @@ function Get-ContentsType([IntPtr]$Window) {
 }
 
 $script:Keys = @{
-    Backspace = 0x08; Tab = 0x09; Enter = 0x0D; Shift = 0x10; Control = 0x11; Alt = 0x12; Escape = 0x1B
+    Backspace = 0x08; Tab = 0x09; Enter = 0x0D; Shift = 0x10; Control = 0x11; Alt = 0x12; CapsLock = 0x14; Escape = 0x1B
     Space = 0x20; End = 0x23; Home = 0x24; Left = 0x25; Up = 0x26; Right = 0x27; Down = 0x28
     Insert = 0x2D; Delete = 0x2E; Apostrophe = 0xDE; Comma = 0xBC
 }
@@ -601,6 +811,7 @@ function Get-VirtualKey([string]$Name) {
 
 # Send one chord such as 'Ctrl+Shift+S', 'Alt+F', 'Down' or 'F2' to the
 # foreground window, which must belong to process $AppId (0 skips the check).
+# AltGr is the right Alt key. Windows adds Ctrl to it on layouts that have it.
 function Send-Chord([int]$AppId, [string]$Chord) {
     $parts = @($Chord -split '\+')
     $modifiers = [Collections.Generic.List[uint16]]::new()
@@ -610,6 +821,7 @@ function Send-Chord([int]$AppId, [string]$Chord) {
             'Ctrl' { $modifiers.Add(0x11) }
             'Shift' { $modifiers.Add(0x10) }
             'Alt' { $modifiers.Add(0x12) }
+            'AltGr' { $modifiers.Add(0xA5) }
             'Win' { $modifiers.Add(0x5B) }
             'Insert' { $modifiers.Add(0x2D) }
             default { throw "Unknown modifier $part." }
@@ -686,6 +898,19 @@ function Find-NamesContaining([IntPtr]$Window, [string]$Text) {
     } | ForEach-Object { $_.Current.Name })
 }
 
+# A row that scrolled out of view keeps a line of one point at the edge (#738).
+function Test-Shown($Element) {
+    -not $Element.Current.IsOffscreen -and $Element.Current.BoundingRectangle.Height -gt 2 -and
+        $Element.Current.BoundingRectangle.Width -gt 2
+}
+
+# Put the pointer over the empty part of the archive list, where it shows no
+# tooltip and no highlight.
+function Move-PointerAside([IntPtr]$Window) {
+    $corner = [ArcForgeDesktop]::Origin($Window)
+    [ArcForgeDesktop]::MovePointer($corner[0] + 488, $corner[1] + 360)
+}
+
 # The visible archive rows: the items of the list (List view) or tree
 # (Outline) named "Archive contents" (#688). A staged row appends its change,
 # as in "Notes renamed.txt, renamed".
@@ -703,7 +928,7 @@ function Get-Rows([IntPtr]$Window) {
         })
         $condition = if ($types.Count -eq 1) { $types[0] } else { [System.Windows.Automation.OrCondition]::new($types) }
         $rows = @($list.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition) |
-            Where-Object { -not $_.Current.IsOffscreen })
+            Where-Object { Test-Shown $_ })
         if ($rows.Count) { return $rows }
     }
     @()
@@ -839,7 +1064,7 @@ function Get-FilesItems([IntPtr]$Window) {
     if (-not $tree) { return @() }
     @($tree.FindAll([System.Windows.Automation.TreeScope]::Descendants,
             [System.Windows.Automation.PropertyCondition]::new($automation::ControlTypeProperty, $types::TreeItem)) |
-        Where-Object { -not $_.Current.IsOffscreen } | Sort-Object { $_.Current.BoundingRectangle.Y })
+        Where-Object { Test-Shown $_ } | Sort-Object { $_.Current.BoundingRectangle.Y })
 }
 
 # The focused item of the Files tree with its place and state, if any.
@@ -851,6 +1076,150 @@ function Get-FocusedFilesItem([int]$AppId) {
     foreach ($key in 'position_in_set', 'size_of_set', 'level') { $item[$key] = if ($set) { $set[$key] } }
     $item.expand_state = Get-ExpandState $focused
     $item
+}
+
+# What UI Automation reports for each on-screen Files item, next to what the
+# screen shows: the fill at the row's left edge and the pixels of the focus
+# ring. Rectangles are x, y, width, height in the window's capture.
+function Get-FilesRaw([IntPtr]$Window, [int]$AppId) {
+    $origin = [ArcForgeDesktop]::Origin($Window)
+    # In a deep tree an item is wider than the pane. The part outside it would
+    # count the selected archive row next to it.
+    $edge = (Find-Typed $Window 'Files' ([System.Windows.Automation.ControlType]::Tree)).Current.BoundingRectangle.Right
+    $rows = foreach ($item in Get-FilesItems $Window) {
+        $current = $item.Current
+        $rect = $current.BoundingRectangle
+        $shown = [int]([Math]::Min($rect.Right, $edge) - $rect.X)
+        $texts = Get-UiaTexts ([int]($rect.X + $shown / 2)) ([int]($rect.Y + $rect.Height / 2)) $current.Name
+        [ordered]@{
+            name = $current.Name
+            is_selected = (Describe-Element $item).selected
+            has_keyboard_focus = $current.HasKeyboardFocus
+            is_keyboard_focusable = $current.IsKeyboardFocusable
+            expand_state = Get-ExpandState $item
+            rectangle = "$([int]$rect.X - $origin[0]), $([int]$rect.Y - $origin[1]), $([int]$rect.Width), $([int]$rect.Height)"
+            ring_pixels = [ArcForgeDesktop]::BluePixels([int]$rect.X, [int]$rect.Y, $shown, [int]$rect.Height)
+            fill = [ArcForgeDesktop]::PixelAt([int]$rect.X + 4, [int]($rect.Y + $rect.Height / 2))
+            full_description = $texts.full_description
+            help_text = $texts.help_text
+        }
+    }
+    [ordered]@{ focused = Describe-Element (Get-Focused $AppId); rows = @($rows) }
+}
+
+# The Files tree selects one item at a time, the one the keyboard is on
+# (#727): only $Name has the focus, IsSelected and the highlight, and with
+# $Ring only $Name has the focus ring. Returns what is wrong.
+function Test-FilesRaw($Raw, [string]$Name, [bool]$Ring = $true) {
+    $rows = @($Raw.rows)
+    $item = $rows | Where-Object { Test-RowName $_.name $Name } | Select-Object -First 1
+    if (-not $item) { return "$Name is not in the Files tree." }
+    $others = @($rows | Where-Object { $_.name -cne $item.name })
+    if (-not $Raw.focused -or $Raw.focused.name -cne $item.name -or -not $item.has_keyboard_focus) {
+        "the focus is on $(if ($Raw.focused) { $Raw.focused.name } else { 'no element' }), not on $Name."
+    }
+    $selected = @($rows | Where-Object { $_.is_selected } | ForEach-Object { $_.name })
+    if ($selected.Count -ne 1 -or $selected[0] -cne $item.name) { "selected: $($selected -join ', '), expected only $Name." }
+    $plain = @($others | ForEach-Object { $_.fill } | Sort-Object -Unique)
+    if ($plain.Count -ne 1 -or $plain[0] -ceq $item.fill) {
+        "the highlight is not only on ${Name}: $(@($rows | ForEach-Object { "$($_.name) $($_.fill)" }) -join ', ')."
+    }
+    if ($Ring) {
+        $ringed = @($rows | Where-Object { $_.ring_pixels -ge 150 } | ForEach-Object { $_.name })
+        if ($ringed.Count -ne 1 -or $ringed[0] -cne $item.name) { "focus ring on: $($ringed -join ', '), expected only $Name." }
+    }
+}
+
+# The archive that is open in the window has the text "Open in this window",
+# selected or not, and no other item has it (#727). $Name is empty when the
+# tree does not show the open archive. Returns what is wrong.
+function Test-OpenMark($Raw, [string]$Name) {
+    foreach ($row in @($Raw.rows)) {
+        $marked = @($row.full_description, $row.help_text) -ccontains 'Open in this window'
+        $open = $Name -and (Test-RowName $row.name $Name)
+        if ($open -and -not $marked) {
+            "$($row.name) is open in the window, but its texts are '$($row.full_description)' and '$($row.help_text)'."
+        }
+        if ($marked -and -not $open) { "$($row.name) is marked as open in this window." }
+    }
+}
+
+# The buttons below the Files tree that work on the selected pinned folder,
+# found by name.
+function Get-FilesCommands([IntPtr]$Window) {
+    foreach ($name in 'Unpin Folder', 'Rename Pinned Folder', 'Move Location Up', 'Move Location Down') {
+        $buttons = @([ArcForgeUiaSet]::Named($Window, $name, [System.Windows.Automation.ControlType]::Button.Id))
+        if ($buttons.Count -ne 1) {
+            [ordered]@{ name = $name; enabled = $null; full_description = $null; help_text = $null }
+            continue
+        }
+        [ordered]@{ name = $name; enabled = [bool]$buttons[0]['enabled']
+            full_description = [string]$buttons[0]['full_description']; help_text = [string]$buttons[0]['help_text'] }
+    }
+}
+
+function ConvertFrom-UiaElement($Element) {
+    if (-not $Element) { return $null }
+    $type = [System.Windows.Automation.ControlType]::LookupById([int]$Element['control_type_id'])
+    [ordered]@{
+        name = $Element['name']
+        control_type = if ($type) { $type.ProgrammaticName -replace '^ControlType\.', '' } else { $Element['control_type_id'] }
+        bounds = $Element['bounds']
+    }
+}
+
+function ConvertFrom-HitTest($Test) {
+    [ordered]@{ control = ConvertFrom-UiaElement $Test['control']; point = $Test['point']
+        found = ConvertFrom-UiaElement $Test['found']; hit = $Test['hit'] }
+}
+
+# What UI Automation finds at the center of each control, which is what a
+# screen reader asks for when it follows the pointer or a finger (#738).
+# $Controls are pairs of a control type and a name. Bounds are left, top,
+# width and height on the screen.
+function Get-HitTests([IntPtr]$Window, [object[]]$Controls) {
+    foreach ($control in $Controls) {
+        $type = [System.Windows.Automation.ControlType]::($control[0])
+        $tests = @([ArcForgeUiaSet]::HitTests($Window, $control[1], $type.Id))
+        if (-not $tests.Count) {
+            [ordered]@{ control = [ordered]@{ name = $control[1]; control_type = $control[0]; bounds = $null }
+                point = $null; found = $null; hit = $false }
+        }
+        foreach ($test in $tests) { ConvertFrom-HitTest $test }
+    }
+}
+
+# The same for every control that ArcForge draws in the window: how many there
+# are and which of them belong to another element at their center.
+function Get-DrawnHitTests([IntPtr]$Window) {
+    $types = [int[]]@('Button', 'CheckBox', 'ComboBox', 'Edit', 'ListItem', 'TabItem', 'TreeItem', 'DataItem', 'Separator' |
+        ForEach-Object { [System.Windows.Automation.ControlType]::$_.Id })
+    $tests = @([ArcForgeUiaSet]::DrawnHitTests($Window, $types))
+    [ordered]@{ tested = $tests.Count; misses = @($tests | Where-Object { -not $_['hit'] } | ForEach-Object { ConvertFrom-HitTest $_ }) }
+}
+
+# The controls whose center belongs to another element.
+function Test-HitTests($Tests) {
+    foreach ($test in @($Tests)) {
+        if ($test.hit) { continue }
+        $name = "$($test.control.control_type) $($test.control.name)"
+        if (-not $test.control.bounds) { "there is no $name on the screen."; continue }
+        $found = if ($test.found) { "$($test.found.control_type) '$($test.found.name)' [$($test.found.bounds -join ', ')]" } else { 'nothing' }
+        "a hit test at the center of $name ($($test.point -join ', ')) finds $found."
+    }
+}
+
+# Only the buttons in $Enabled are on. With $NeedsPin no pinned folder is
+# selected, and the others say so (#727). Returns what is wrong.
+function Test-FilesCommands($Commands, [string[]]$Enabled = @(), [bool]$NeedsPin = $false) {
+    foreach ($command in @($Commands)) {
+        if ($null -eq $command.enabled) { "there is no button $($command.name)."; continue }
+        $expected = $command.name -cin $Enabled
+        if ($command.enabled -ne $expected) { "$($command.name) is $(if ($expected) { 'off' } else { 'on' })." }
+        $texts = @($command.full_description, $command.help_text)
+        $says = $texts -ccontains 'Select a pinned folder first.'
+        if ($says -ne ($NeedsPin -and -not $expected)) { "the texts of $($command.name) are '$($texts -join "', '")'." }
+    }
 }
 
 # Tab once around the window from the focused element, until that element
