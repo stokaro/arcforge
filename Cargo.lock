@@ -324,6 +324,7 @@ dependencies = [
  "jiff",
  "lzma-rust2",
  "rars",
+ "regex-automata",
  "rustix 1.1.6",
  "rustix-linux-procfs",
  "ruzstd",

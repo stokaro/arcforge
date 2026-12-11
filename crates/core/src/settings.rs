@@ -4,6 +4,9 @@
 //! file when it saves, so an older ArcForge does not drop what a newer one
 //! wrote. A value this version cannot read falls back to its default.
 
+mod filters;
+pub mod saved;
+
 use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
@@ -15,8 +18,9 @@ use serde_json::{Map, Value};
 use crate::activity::ActivityRetention;
 use crate::archive::{AppleDoubleChoice, StreamLimits};
 
-/// Most bytes read from a settings file. Settings are a handful of keys.
-pub const MAX_SETTINGS_BYTES: u64 = 64 * 1024;
+/// Most bytes read from a settings file: a handful of keys, and the filters
+/// the user saved.
+pub const MAX_SETTINGS_BYTES: u64 = 1024 * 1024;
 
 const APPEARANCE: &str = "appearance";
 const SHOW_HIDDEN_FILES: &str = "show_hidden_files";
@@ -926,6 +930,7 @@ impl Settings {
             ACTIVITY_RETENTION,
             NOT_ARCHIVES,
             LIST_EVERY_VOLUME,
+            <crate::archive::FilterRules as saved::SavedValue>::KEY,
         ] {
             self.values.remove(key);
         }

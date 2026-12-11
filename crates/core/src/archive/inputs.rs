@@ -196,6 +196,10 @@ impl StagedInput {
         self.private_folder.as_ref().map_or(0, |_| self.size)
     }
 
+    pub(super) fn modified_time(&self) -> ModifiedTime {
+        staged_time(self.modified)
+    }
+
     pub(super) fn new(
         source: PathBuf,
         metadata: &Metadata,
@@ -1214,7 +1218,7 @@ fn staged_time(time: Option<SystemTime>) -> ModifiedTime {
 /// An archive time in seconds since the Unix epoch: the UTC time if the
 /// archive records one, otherwise the MS-DOS fields read in `zone`, as zip
 /// tools read them.
-fn archive_seconds(time: ModifiedTime, zone: &TimeZone) -> Option<i64> {
+pub(super) fn archive_seconds(time: ModifiedTime, zone: &TimeZone) -> Option<i64> {
     if let Some(seconds) = time.utc_seconds {
         return Some(seconds);
     }

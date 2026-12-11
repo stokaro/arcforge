@@ -1,0 +1,1118 @@
+{
+  "archive": "504b03041400000008000060432a89d50bb7060000007800000009000000524541444d452e6d6473741c180000504b03041400000000000060432a00000000000000000000000005000000646f63732f504b03041400000008000060432a69e2556e070000002c0100000e000000646f63732f67756964652e74787473761e05c40200504b0304140000000800006022eef0d4593f06000000280000000e000000646f63732f64726166742e5458547371210e0000504b03041400000000000060432a5fc9120705000000050000000e000000646f63732f6e6f7465732e6c6f674545454545504b03041400000008000060432a9759c8b416000000a00f00000d0000006275696c642f6f75742f612e6fedc13101000000c2a076eb1fc9183e40010000006f03504b0304140000000800006022eedfd2f35b050000000a0000000d0000006275696c642f6f75742f622e6f7377870100504b03041400000000000060432a2f2605aa0100000001000000120000006275696c642f6f75742f6b6565702e74787448504b03041400000008000060432ab73e978805000000140000000b0000002e6769742f636f6e666967f3f4c40400504b03041400000000000060432a0000000000000000000000000d0000002e6769742f6f626a656374732f504b0304140000000800006022ee69ec9ea405000000150000000d0000007372632f2e6769742f48454144f3f6c60200504b0304140000000000006022ee00000000000000000000000006000000656d7074792f504b0304140000000000006022ee0000000000000000000000000c000000656d7074792f696e6e65722f504b03041400000808000060432ab6dd98a505000000070000000f000000646f63732f63616665cc812e747874f3f3030300504b03041400000008000060432ac4f0422a050000000800000013000000646f63732f6c696e650a627265616b2e747874f3f7870000504b03041400000000000060432a5f1e09900200000002000000070000006475702e7478745050504b0304140000000000006022eee290f32d0300000003000000070000006475702e747874515151504b030414000000080000000000d576a51905000000090000000b0000006e6f2d646174652e7478740b0a820200504b03041400000008000060432a00bcac7b050000000b00000009000000aee2e7a5e22e7478740b0e860300504b03041400000808000060432aa43fffd2050000000c0000000a000000646f63732fff2e7478740b09410000504b03041400000000000060432a2a85b945090000000900000009000000646f63732f6c696e6b67756964652e747874504b03041400000008000060432af73e89385600000070110100070000006269672e62696eedc13101000000c2a096eb1fc5129e4001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000006f03504b03041400000000000060432af6df981e0400000004000000070000005b785d2e74787457575757504b010214031400000008000060432a89d50bb70600000078000000090000000000000000000000a48100000000524541444d452e6d64504b010214031400000000000060432a000000000000000000000000050000000000000000000000ed412d000000646f63732f504b010214031400000008000060432a69e2556e070000002c0100000e0000000000000000000000a48150000000646f63732f67756964652e747874504b01021403140000000800006022eef0d4593f06000000280000000e0000000000000000000000a48183000000646f63732f64726166742e545854504b010214031400000000000060432a5fc9120705000000050000000e0000000000000000000000a481b5000000646f63732f6e6f7465732e6c6f67504b010214031400000008000060432a9759c8b416000000a00f00000d0000000000000000000000a481e60000006275696c642f6f75742f612e6f504b01021403140000000800006022eedfd2f35b050000000a0000000d0000000000000000000000a481270100006275696c642f6f75742f622e6f504b010214031400000000000060432a2f2605aa0100000001000000120000000000000000000000a481570100006275696c642f6f75742f6b6565702e747874504b010214031400000008000060432ab73e978805000000140000000b0000000000000000000000a481880100002e6769742f636f6e666967504b010214031400000000000060432a0000000000000000000000000d0000000000000000000000ed41b60100002e6769742f6f626a656374732f504b01021403140000000800006022ee69ec9ea405000000150000000d0000000000000000000000a481e10100007372632f2e6769742f48454144504b01021403140000000000006022ee000000000000000000000000060000000000000000000000ed4111020000656d7074792f504b01021403140000000000006022ee0000000000000000000000000c0000000000000000000000ed4135020000656d7074792f696e6e65722f504b010214031400000808000060432ab6dd98a505000000070000000f0000000000000000000000a4815f020000646f63732f63616665cc812e747874504b010214031400000008000060432ac4f0422a0500000008000000130000000000000000000000a48191020000646f63732f6c696e650a627265616b2e747874504b010214031400000000000060432a5f1e09900200000002000000070000000000000000000000a481c70200006475702e747874504b01021403140000000000006022eee290f32d0300000003000000070000000000000000000000a481ee0200006475702e747874504b0102140314000000080000000000d576a51905000000090000000b0000000000000000000000a481160300006e6f2d646174652e747874504b010214031400000008000060432a00bcac7b050000000b000000090000000000000000000000a48144030000aee2e7a5e22e747874504b010214031400000808000060432aa43fffd2050000000c0000000a0000000000000000000000a48170030000646f63732fff2e747874504b010214031400000000000060432a2a85b9450900000009000000090000000000000000000000ffa19d030000646f63732f6c696e6b504b010214031400000008000060432af73e89385600000070110100070000000000000000000000a481cd0300006269672e62696e504b010214031400000000000060432af6df981e0400000004000000070000000000000000000000a481480400005b785d2e747874504b0506000000001700170022050000710400000000",
+  "entries": [
+    "0: 'README.md' file 120 2001",
+    "1: 'docs/' folder 0 2001",
+    "2: 'docs/guide.txt' file 300 2001",
+    "3: 'docs/draft.TXT' file 40 2099",
+    "4: 'docs/notes.log' file 5 2001",
+    "5: 'build/out/a.o' file 4000 2001",
+    "6: 'build/out/b.o' file 10 2099",
+    "7: 'build/out/keep.txt' file 1 2001",
+    "8: '.git/config' file 20 2001",
+    "9: '.git/objects/' folder 0 2001",
+    "10: 'src/.git/HEAD' file 21 2099",
+    "11: 'empty/' folder 0 2099",
+    "12: 'empty/inner/' folder 0 2099",
+    "13: 'docs/café.txt' file 7 2001",
+    "14: 'docs/line\\nbreak.txt' file 8 2001",
+    "15: 'dup.txt' file 2 2001",
+    "16: 'dup.txt' file 3 2099",
+    "17: 'no-date.txt' file 9 no date",
+    "18: '\\\\xae\\\\xe2\\\\xe7\\\\xa5\\\\xe2.txt' file 11 2001",
+    "19: 'docs/\\\\xff.txt' file 12 2001",
+    "20: 'docs/link' link 9 2001",
+    "21: 'big.bin' file 70000 2001",
+    "22: '[x].txt' file 4 2001"
+  ],
+  "cases": [
+    {
+      "name": "a glob for names ignores case",
+      "rules": {
+        "version": 1,
+        "include": {
+          "name": {
+            "test": "glob",
+            "value": "*.txt"
+          }
+        }
+      },
+      "entries": [
+        2,
+        3,
+        7,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        22
+      ],
+      "undecided": [
+        19
+      ],
+      "options": [
+        "--include",
+        "*.txt"
+      ]
+    },
+    {
+      "name": "a rule can tell capital from small letters",
+      "rules": {
+        "version": 1,
+        "include": {
+          "name": {
+            "test": "glob",
+            "value": "*.txt",
+            "match_case": true
+          }
+        }
+      },
+      "entries": [
+        2,
+        7,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        22
+      ],
+      "undecided": [
+        19
+      ],
+      "options": [
+        "--include",
+        "*.txt",
+        "--match-case"
+      ]
+    },
+    {
+      "name": "a matched folder brings in what it contains, without a record of its own",
+      "rules": {
+        "version": 1,
+        "include": {
+          "name": {
+            "test": "is",
+            "value": "build"
+          }
+        }
+      },
+      "entries": [
+        5,
+        6,
+        7
+      ],
+      "undecided": [
+        19
+      ],
+      "options": [
+        "--include",
+        "build"
+      ]
+    },
+    {
+      "name": "kind and name are true of one folder",
+      "rules": {
+        "version": 1,
+        "include": {
+          "all": [
+            {
+              "kind": "folder"
+            },
+            {
+              "name": {
+                "test": "is",
+                "value": ".git"
+              }
+            }
+          ]
+        }
+      },
+      "entries": [
+        8,
+        9,
+        10
+      ],
+      "undecided": []
+    },
+    {
+      "name": "a slash at the end of a glob means folders only",
+      "rules": {
+        "version": 1,
+        "include": {
+          "name": {
+            "test": "glob",
+            "value": ".git/"
+          }
+        }
+      },
+      "entries": [
+        8,
+        9,
+        10
+      ],
+      "undecided": [
+        19
+      ],
+      "options": [
+        "--include",
+        ".git/"
+      ]
+    },
+    {
+      "name": "a path glob with an exclusion",
+      "rules": {
+        "version": 1,
+        "include": {
+          "path": {
+            "test": "glob",
+            "value": "docs/**"
+          }
+        },
+        "exclude": {
+          "name": {
+            "test": "glob",
+            "value": "*draft*"
+          }
+        }
+      },
+      "entries": [
+        2,
+        4,
+        13,
+        14,
+        20
+      ],
+      "undecided": [
+        19
+      ],
+      "options": [
+        "--include",
+        "docs/**",
+        "--exclude",
+        "*draft*"
+      ]
+    },
+    {
+      "name": "a folder stays when something in it stays",
+      "rules": {
+        "version": 1,
+        "include": {
+          "path": {
+            "test": "is",
+            "value": "docs"
+          }
+        },
+        "exclude": {
+          "name": {
+            "test": "glob",
+            "value": "*.log"
+          }
+        }
+      },
+      "entries": [
+        2,
+        3,
+        13,
+        14,
+        20
+      ],
+      "undecided": [
+        19
+      ],
+      "partial_folders": 1
+    },
+    {
+      "name": "a folder taken whole has its records in the result",
+      "rules": {
+        "version": 1,
+        "include": {
+          "path": {
+            "test": "is",
+            "value": "empty"
+          }
+        }
+      },
+      "entries": [
+        11,
+        12
+      ],
+      "undecided": [
+        19
+      ]
+    },
+    {
+      "name": "not a text file never takes one through its folder",
+      "rules": {
+        "version": 1,
+        "include": {
+          "none": [
+            {
+              "name": {
+                "test": "glob",
+                "value": "*.txt"
+              }
+            }
+          ]
+        }
+      },
+      "entries": [
+        0,
+        4,
+        5,
+        6,
+        8,
+        9,
+        10,
+        11,
+        12,
+        20,
+        21
+      ],
+      "undecided": [
+        19
+      ],
+      "partial_folders": 1
+    },
+    {
+      "name": "older than, without the entry that has no date",
+      "rules": {
+        "version": 1,
+        "include": {
+          "modified": {
+            "test": "older_than",
+            "value": "30d"
+          }
+        }
+      },
+      "entries": [
+        0,
+        2,
+        4,
+        5,
+        7,
+        8,
+        13,
+        14,
+        15,
+        18,
+        19,
+        20,
+        21,
+        22
+      ],
+      "undecided": [
+        17
+      ],
+      "options": [
+        "--older-than",
+        "30d"
+      ]
+    },
+    {
+      "name": "not older than, without the entry that has no date",
+      "rules": {
+        "version": 1,
+        "include": {
+          "none": [
+            {
+              "modified": {
+                "test": "older_than",
+                "value": "30d"
+              }
+            }
+          ]
+        }
+      },
+      "entries": [
+        3,
+        6,
+        10,
+        16
+      ],
+      "undecided": [
+        17
+      ]
+    },
+    {
+      "name": "before a date",
+      "rules": {
+        "version": 1,
+        "include": {
+          "modified": {
+            "test": "before",
+            "value": "2050-01-01"
+          }
+        }
+      },
+      "entries": [
+        0,
+        2,
+        4,
+        5,
+        7,
+        8,
+        13,
+        14,
+        15,
+        18,
+        19,
+        20,
+        21,
+        22
+      ],
+      "undecided": [
+        17
+      ]
+    },
+    {
+      "name": "since a date and time",
+      "rules": {
+        "version": 1,
+        "include": {
+          "modified": {
+            "test": "since",
+            "value": "2099-01-01 00:00"
+          }
+        }
+      },
+      "entries": [
+        3,
+        6,
+        10,
+        16
+      ],
+      "undecided": [
+        17
+      ]
+    },
+    {
+      "name": "newer than",
+      "rules": {
+        "version": 1,
+        "include": {
+          "modified": {
+            "test": "newer_than",
+            "value": "2w"
+          }
+        }
+      },
+      "entries": [
+        3,
+        6,
+        10,
+        16
+      ],
+      "undecided": [
+        17
+      ],
+      "options": [
+        "--newer-than",
+        "2w"
+      ]
+    },
+    {
+      "name": "larger than",
+      "rules": {
+        "version": 1,
+        "include": {
+          "size": {
+            "test": "larger_than",
+            "value": 1000
+          }
+        }
+      },
+      "entries": [
+        5,
+        21
+      ],
+      "undecided": [],
+      "options": [
+        "--larger-than",
+        "1000"
+      ]
+    },
+    {
+      "name": "smaller than",
+      "rules": {
+        "version": 1,
+        "include": {
+          "size": {
+            "test": "smaller_than",
+            "value": 3
+          }
+        }
+      },
+      "entries": [
+        7,
+        15
+      ],
+      "undecided": [],
+      "options": [
+        "--smaller-than",
+        "3"
+      ]
+    },
+    {
+      "name": "the date is the entry's own, the name may be its folder's",
+      "rules": {
+        "version": 1,
+        "include": {
+          "all": [
+            {
+              "name": {
+                "test": "is",
+                "value": "build"
+              }
+            },
+            {
+              "modified": {
+                "test": "older_than",
+                "value": "30d"
+              }
+            }
+          ]
+        }
+      },
+      "entries": [
+        5,
+        7
+      ],
+      "undecided": [
+        19
+      ],
+      "options": [
+        "--include",
+        "build",
+        "--older-than",
+        "30d"
+      ]
+    },
+    {
+      "name": "folders with what they contain",
+      "rules": {
+        "version": 1,
+        "include": {
+          "kind": "folder"
+        }
+      },
+      "entries": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        20
+      ],
+      "undecided": [
+        19
+      ],
+      "partial_folders": 1
+    },
+    {
+      "name": "empty folders",
+      "rules": {
+        "version": 1,
+        "include": {
+          "kind": "empty_folder"
+        }
+      },
+      "entries": [
+        9,
+        11,
+        12
+      ],
+      "undecided": [],
+      "options": [
+        "--kind",
+        "empty-folder"
+      ]
+    },
+    {
+      "name": "links",
+      "rules": {
+        "version": 1,
+        "include": {
+          "kind": "link"
+        }
+      },
+      "entries": [
+        20
+      ],
+      "undecided": [],
+      "options": [
+        "--kind",
+        "link"
+      ]
+    },
+    {
+      "name": "a regular expression with an escaped bracket",
+      "rules": {
+        "version": 1,
+        "include": {
+          "name": {
+            "test": "regex",
+            "value": "^\\[x\\]"
+          }
+        }
+      },
+      "entries": [
+        22
+      ],
+      "undecided": [
+        19
+      ]
+    },
+    {
+      "name": "a dot matches a newline in a name",
+      "rules": {
+        "version": 1,
+        "include": {
+          "name": {
+            "test": "regex",
+            "value": "^line.break\\.txt$"
+          }
+        }
+      },
+      "entries": [
+        14
+      ],
+      "undecided": [
+        19
+      ]
+    },
+    {
+      "name": "a composed name finds a decomposed one",
+      "rules": {
+        "version": 1,
+        "include": {
+          "name": {
+            "test": "is",
+            "value": "café.txt"
+          }
+        }
+      },
+      "entries": [
+        13
+      ],
+      "undecided": [
+        19
+      ]
+    },
+    {
+      "name": "duplicate names are separate entries",
+      "rules": {
+        "version": 1,
+        "include": {
+          "name": {
+            "test": "is",
+            "value": "dup.txt"
+          }
+        }
+      },
+      "entries": [
+        15,
+        16
+      ],
+      "undecided": [
+        19
+      ]
+    },
+    {
+      "name": "groups inside groups",
+      "rules": {
+        "version": 1,
+        "include": {
+          "any": [
+            {
+              "all": [
+                {
+                  "path": {
+                    "test": "glob",
+                    "value": "build/**"
+                  }
+                },
+                {
+                  "none": [
+                    {
+                      "name": {
+                        "test": "is",
+                        "value": "keep.txt"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "link"
+            }
+          ]
+        }
+      },
+      "entries": [
+        5,
+        6,
+        20
+      ],
+      "undecided": [
+        19
+      ]
+    },
+    {
+      "name": "a size excludes files and leaves folders alone",
+      "rules": {
+        "version": 1,
+        "include": "everything",
+        "exclude": {
+          "size": {
+            "test": "larger_than",
+            "value": 1000
+          }
+        }
+      },
+      "entries": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        22
+      ],
+      "undecided": []
+    },
+    {
+      "name": "an exclusion that cannot be answered keeps the entry out",
+      "rules": {
+        "version": 1,
+        "include": "everything",
+        "exclude": {
+          "modified": {
+            "test": "older_than",
+            "value": "30d"
+          }
+        }
+      },
+      "entries": [
+        3,
+        6,
+        9,
+        10,
+        11,
+        12,
+        16
+      ],
+      "undecided": [
+        17
+      ],
+      "partial_folders": 1
+    },
+    {
+      "name": "a name starts with",
+      "rules": {
+        "version": 1,
+        "include": {
+          "name": {
+            "test": "starts_with",
+            "value": "DR"
+          }
+        }
+      },
+      "entries": [
+        3
+      ],
+      "undecided": [
+        19
+      ]
+    },
+    {
+      "name": "a name ends with",
+      "rules": {
+        "version": 1,
+        "include": {
+          "name": {
+            "test": "ends_with",
+            "value": ".log"
+          }
+        }
+      },
+      "entries": [
+        4
+      ],
+      "undecided": [
+        19
+      ]
+    },
+    {
+      "name": "a path contains",
+      "rules": {
+        "version": 1,
+        "include": {
+          "path": {
+            "test": "contains",
+            "value": "out/"
+          }
+        }
+      },
+      "entries": [
+        5,
+        6,
+        7
+      ],
+      "undecided": [
+        19
+      ]
+    },
+    {
+      "name": "a list in a glob",
+      "rules": {
+        "version": 1,
+        "include": {
+          "name": {
+            "test": "glob",
+            "value": "*.{o,log}"
+          }
+        }
+      },
+      "entries": [
+        4,
+        5,
+        6
+      ],
+      "undecided": [
+        19
+      ],
+      "options": [
+        "--include",
+        "*.{o,log}"
+      ]
+    },
+    {
+      "name": "several names",
+      "rules": {
+        "version": 1,
+        "include": {
+          "any": [
+            {
+              "name": {
+                "test": "glob",
+                "value": "*.o"
+              }
+            },
+            {
+              "name": {
+                "test": "glob",
+                "value": "*.log"
+              }
+            }
+          ]
+        }
+      },
+      "entries": [
+        4,
+        5,
+        6
+      ],
+      "undecided": [
+        19
+      ],
+      "options": [
+        "--include",
+        "*.o",
+        "--include",
+        "*.log"
+      ]
+    },
+    {
+      "name": "not none of",
+      "rules": {
+        "version": 1,
+        "include": {
+          "none": [
+            {
+              "none": [
+                {
+                  "name": {
+                    "test": "glob",
+                    "value": "*.o"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "entries": [
+        5,
+        6
+      ],
+      "undecided": [
+        19
+      ]
+    },
+    {
+      "name": "text files that are not new",
+      "rules": {
+        "version": 1,
+        "include": {
+          "name": {
+            "test": "glob",
+            "value": "*.txt"
+          }
+        },
+        "exclude": {
+          "modified": {
+            "test": "newer_than",
+            "value": "1d"
+          }
+        }
+      },
+      "entries": [
+        2,
+        7,
+        13,
+        14,
+        15,
+        18,
+        22
+      ],
+      "undecided": [
+        17,
+        19
+      ]
+    },
+    {
+      "name": "a legacy name is not found before its encoding is chosen",
+      "rules": {
+        "version": 1,
+        "include": {
+          "name": {
+            "test": "is",
+            "value": "отчет.txt"
+          }
+        }
+      },
+      "entries": [],
+      "undecided": [
+        19
+      ],
+      "options": [
+        "--include",
+        "отчет.txt"
+      ]
+    },
+    {
+      "name": "a legacy name is found after its encoding is chosen",
+      "rules": {
+        "version": 1,
+        "include": {
+          "name": {
+            "test": "is",
+            "value": "отчет.txt"
+          }
+        }
+      },
+      "entries": [
+        18
+      ],
+      "undecided": [
+        19
+      ],
+      "filename_encoding": "cp866",
+      "options": [
+        "--include",
+        "отчет.txt"
+      ]
+    }
+  ],
+  "invalid": [
+    {
+      "name": "a glob that is not closed",
+      "rules": {
+        "version": 1,
+        "include": {
+          "any": [
+            {
+              "name": {
+                "test": "glob",
+                "value": "*.txt"
+              }
+            },
+            {
+              "name": {
+                "test": "glob",
+                "value": "a[b"
+              }
+            }
+          ]
+        }
+      },
+      "error": "include.any[2].name) is not valid: the [ at character 2 is not closed"
+    },
+    {
+      "name": "a wrong regular expression",
+      "rules": {
+        "version": 1,
+        "include": "everything",
+        "exclude": {
+          "path": {
+            "test": "regex",
+            "value": "a(b"
+          }
+        }
+      },
+      "error": "exclude.path) is not valid: unclosed group"
+    },
+    {
+      "name": "a wrong date",
+      "rules": {
+        "version": 1,
+        "include": {
+          "modified": {
+            "test": "before",
+            "value": "yesterday"
+          }
+        }
+      },
+      "error": "include.modified) is not valid: enter a date"
+    },
+    {
+      "name": "a wrong age",
+      "rules": {
+        "version": 1,
+        "include": {
+          "modified": {
+            "test": "older_than",
+            "value": "30"
+          }
+        }
+      },
+      "error": "enter an age in hours, days or weeks"
+    },
+    {
+      "name": "an empty group",
+      "rules": {
+        "version": 1,
+        "include": {
+          "none": []
+        }
+      },
+      "error": "include.none) is not valid: a group needs at least one rule"
+    },
+    {
+      "name": "an empty text",
+      "rules": {
+        "version": 1,
+        "include": {
+          "name": {
+            "test": "contains",
+            "value": ""
+          }
+        }
+      },
+      "error": "enter the text to look for"
+    },
+    {
+      "name": "an unknown rule",
+      "rules": {
+        "version": 1,
+        "include": {
+          "owner": "root"
+        }
+      },
+      "error": "unknown variant `owner`"
+    },
+    {
+      "name": "an unknown test",
+      "rules": {
+        "version": 1,
+        "include": {
+          "name": {
+            "test": "sounds_like",
+            "value": "a"
+          }
+        }
+      },
+      "error": "unknown variant `sounds_like`"
+    },
+    {
+      "name": "an unknown word beside the rules",
+      "rules": {
+        "version": 1,
+        "include": "everything",
+        "colour": "red"
+      },
+      "error": "unknown field `colour`"
+    },
+    {
+      "name": "no include rule",
+      "rules": {
+        "version": 1,
+        "exclude": {
+          "name": {
+            "test": "glob",
+            "value": "a"
+          }
+        }
+      },
+      "error": "missing field `include`"
+    },
+    {
+      "name": "no version",
+      "rules": {
+        "include": "everything"
+      },
+      "error": "missing field `version`"
+    },
+    {
+      "name": "a newer version",
+      "rules": {
+        "version": 2,
+        "include": {
+          "owner": "root"
+        },
+        "sort": 1
+      },
+      "error": "from a newer ArcForge"
+    },
+    {
+      "name": "a pattern that needs too much memory",
+      "rules": {
+        "version": 1,
+        "include": {
+          "name": {
+            "test": "regex",
+            "value": "(\\w{100}){50}"
+          }
+        }
+      },
+      "error": "it needs more than 512 KiB of memory"
+    }
+  ]
+}
