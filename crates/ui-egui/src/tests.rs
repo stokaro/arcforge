@@ -13631,11 +13631,26 @@ fn a_click_in_the_files_tree_gives_it_the_keyboard() {
     click_workspace(&context, &mut workspace, size, desktop, primary, 3);
     let files = super::pane_focus::Pane::Files.id();
     assert_eq!(context.memory(|memory| memory.focused()), Some(files));
+    let ring = |output: &egui::FullOutput, name: &str| {
+        let row = painted_text_rect(output, name).unwrap().0.center();
+        output.shapes.iter().any(|clipped| match &clipped.shape {
+            egui::Shape::Rect(shape) => {
+                shape.stroke.width > 0.0 && shape.rect.contains(row) && shape.rect.height() < 40.0
+            }
+            _ => false,
+        })
+    };
+    let clicked = native_workspace_frame(&context, &mut workspace, size, 9, vec![]);
+    assert!(!ring(&clicked, "Desktop"));
     let down = archive_key(egui::Key::ArrowDown, egui::Modifiers::NONE);
     native_workspace_frame(&context, &mut workspace, size, 10, down);
     let cursor = workspace.files_cursor.clone();
     assert!(cursor == Some(FilesCursor::of(&workspace.favorites_rows[1])));
     assert_eq!(workspace.selection_count(), 0);
+    // The first key after the click brings the focus ring back (#725).
+    let moved = native_workspace_frame(&context, &mut workspace, size, 11, vec![]);
+    let name = workspace.favorites_rows[1].label.clone();
+    assert!(ring(&moved, &name));
 }
 
 #[test]
