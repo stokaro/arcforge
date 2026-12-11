@@ -764,6 +764,7 @@ func highlight(_ title: String, in menu: AXUIElement) throws {
 func addPlace(_ folder: URL, in window: AXUIElement) throws {
     for _ in 0..<12 where focused().flatMap(label) != "Add…" { try press(Key.tab) }
     try require(focused().flatMap(label) == "Add…", "Tab did not reach Add…")
+    let before = node("row.60", in: window).map { elements($0, "AXRows").count } ?? 0
     try press(Key.space)
     let owner = try awaitState("Add… did not show the Open panel") {
         elements(arcforge, "AXWindows").first { !sheets($0).isEmpty }
@@ -779,9 +780,8 @@ func addPlace(_ folder: URL, in window: AXUIElement) throws {
     try press(Key.enter)
     pause(1)
     try press(Key.enter)
-    _ = try awaitState("\(folder.lastPathComponent) is not in Places") {
-        node("row.60", in: window).map { descendants($0).compactMap { text($0, "AXValue") } }?
-            .contains { $0.contains(folder.lastPathComponent) } == true ? true : nil
+    _ = try awaitState("\(folder.path) is not in Places") {
+        node("row.60", in: window).map { elements($0, "AXRows").count } ?? 0 > before ? true : nil
     }
     pause(0.5)
     record("added \(folder.lastPathComponent)", keys: "Command-Shift-G, the path, Return, Return")
@@ -806,7 +806,9 @@ func useMoveMenu() throws {
     let places = output.appendingPathComponent("places", isDirectory: true)
     let kept = places.appendingPathComponent("Client Work", isDirectory: true)
     let removed = places.appendingPathComponent("Old Backups", isDirectory: true)
-    for folder in [kept, removed] { try files.createDirectory(at: folder, withIntermediateDirectories: true) }
+    // Two folders with one name, which the menu tells apart by the path.
+    let same = ["Office", "Studio"].map { places.appendingPathComponent("\($0)/Archive", isDirectory: true) }
+    for folder in [kept, removed] + same { try files.createDirectory(at: folder, withIntermediateDirectories: true) }
     let archive = fixtures.appendingPathComponent("Weekend.zip")
     try files.copyItem(at: photos, to: archive)
     try start(archive)
@@ -814,7 +816,7 @@ func useMoveMenu() throws {
 
     var settings = try openSettings()
     _ = try select("Places", in: settings, table: "pages")
-    for folder in [kept, removed] { try addPlace(folder, in: settings) }
+    for folder in [kept, removed] + same { try addPlace(folder, in: settings) }
     try shoot("22-places-added", window: settings)
     try closeForm("ArcForgeSettings", archive: archive)
     try files.removeItem(at: removed)
@@ -838,7 +840,9 @@ func useMoveMenu() throws {
     }
     let frame = bounds(menu) ?? display
     let window = archiveWindow().flatMap(bounds) ?? display
-    _ = shoot("23-move-menu", area: CGRect(x: frame.minX - 420, y: window.minY - 10, width: 760, height: max(420, frame.maxY - window.minY + 40)))
+    _ = shoot("23-move-menu", area: CGRect(x: max(0, frame.minX - 420), y: window.minY - 10,
+                                           width: max(760, frame.maxX - max(0, frame.minX - 420) + 40),
+                                           height: max(420, frame.maxY - window.minY + 40)))
     try highlight("Client Work", in: menu)
     try press(Key.enter)
     let moved = kept.appendingPathComponent(archive.lastPathComponent)
