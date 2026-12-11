@@ -2762,7 +2762,7 @@ impl ArchiveWorkspace {
                 .unwrap_or_default();
             let title = match purpose {
                 NativePickerPurpose::OpenArchive => "Open archive".to_owned(),
-                NativePickerPurpose::Favorite => "Pin Folder to Sidebar".to_owned(),
+                NativePickerPurpose::Favorite => "Add Folder to Files".to_owned(),
                 NativePickerPurpose::CreateSources { folders: false } => {
                     "Choose Files for New Archive".into()
                 }
