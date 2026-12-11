@@ -854,6 +854,29 @@ function Get-FilesRaw([IntPtr]$Window, [int]$AppId) {
     [ordered]@{ focused = Describe-Element (Get-Focused $AppId); rows = @($rows) }
 }
 
+# The Files tree selects one item at a time, the one the keyboard is on
+# (#727): only $Name has the focus, IsSelected and the highlight, and with
+# $Ring only $Name has the focus ring. Returns what is wrong.
+function Test-FilesRaw($Raw, [string]$Name, [bool]$Ring = $true) {
+    $rows = @($Raw.rows)
+    $item = $rows | Where-Object { Test-RowName $_.name $Name } | Select-Object -First 1
+    if (-not $item) { return "$Name is not in the Files tree." }
+    $others = @($rows | Where-Object { $_.name -cne $item.name })
+    if (-not $Raw.focused -or $Raw.focused.name -cne $item.name -or -not $item.has_keyboard_focus) {
+        "the focus is on $(if ($Raw.focused) { $Raw.focused.name } else { 'no element' }), not on $Name."
+    }
+    $selected = @($rows | Where-Object { $_.is_selected } | ForEach-Object { $_.name })
+    if ($selected.Count -ne 1 -or $selected[0] -cne $item.name) { "selected: $($selected -join ', '), expected only $Name." }
+    $plain = @($others | ForEach-Object { $_.fill } | Sort-Object -Unique)
+    if ($plain.Count -ne 1 -or $plain[0] -ceq $item.fill) {
+        "the highlight is not only on ${Name}: $(@($rows | ForEach-Object { "$($_.name) $($_.fill)" }) -join ', ')."
+    }
+    if ($Ring) {
+        $ringed = @($rows | Where-Object { $_.ring_pixels -ge 150 } | ForEach-Object { $_.name })
+        if ($ringed.Count -ne 1 -or $ringed[0] -cne $item.name) { "focus ring on: $($ringed -join ', '), expected only $Name." }
+    }
+}
+
 # Tab once around the window from the focused element, until that element
 # has focus again or $Maximum keys, and record each stop's name, control
 # type and list. Start from an element whose name and type are unique.

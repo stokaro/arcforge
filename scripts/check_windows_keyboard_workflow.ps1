@@ -92,6 +92,21 @@ function Move-FilesTo([string]$Name) {
     throw "Could not reach $Name in the Files tree with Down. Items: $($passed -join ' > ')"
 }
 
+# The archive list has the focus with nothing selected, as after Tab into it
+# (#728). Records what is wrong as a problem and returns the observation.
+function Get-UnselectedList([string]$When) {
+    Start-Sleep -Milliseconds 400
+    $element = Get-Focused $app.Id
+    $seen = [ordered]@{ focused = Describe-Element $element
+        selected_rows = @(Get-Rows $workspace | Where-Object { (Describe-Element $_).selected } | ForEach-Object { $_.Current.Name }) }
+    if (-not $element -or $seen.focused.name -cne 'Archive contents') {
+        $where = if ($element) { "$($seen.focused.control_type) $($seen.focused.name)" } else { 'no element' }
+        $report.problems.Add("${When}: the focus is on $where, not on the list Archive contents.")
+    }
+    if ($seen.selected_rows.Count) { $report.problems.Add("${When}: selected $($seen.selected_rows -join ', '), expected nothing.") }
+    $seen
+}
+
 # Archive row names from top to bottom.
 function Get-RowOrder {
     @(Get-Rows $workspace | Sort-Object { $_.Current.BoundingRectangle.Y } | ForEach-Object { $_.Current.Name })
@@ -183,9 +198,9 @@ try {
     $null = Wait-For 'the opened archive with both rows' {
         (Title-Is $title) -and (Find-Row $workspace 'Guide.txt') -and (Find-Row $workspace 'Notes.txt')
     }
+    $afterOpen = Get-UnselectedList 'Archive opened'
     Add-Step 'open archive' @('Ctrl+O', 'Tab until File name', 'Ctrl+A', 'type path', 'Enter') ([ordered]@{
-        dialog = 'Open archive'; owner_is_workspace = $true; path = $entered; title = $title
-        focused = Describe-Element (Get-Focused $app.Id) })
+        dialog = 'Open archive'; owner_is_workspace = $true; path = $entered; title = $title; after_open = $afterOpen })
 
     $report.stage = 'browse with arrows'
     Press 'Down'
@@ -248,13 +263,15 @@ try {
     Press 'Backspace'
     $null = Wait-For 'both rows after clearing Search' { (Get-VisibleNames $workspace @('Guide.txt', 'Notes.txt')).Count -eq 2 }
     Press 'Escape'
-    $afterEscape = Wait-For 'focus leaving the Search field' {
+    $null = Wait-For 'focus leaving the Search field' {
         $focused = Get-Focused $app.Id
-        if ($focused -and $focused.Current.ControlType -ne [System.Windows.Automation.ControlType]::Edit) { Describe-Element $focused }
+        $focused -and $focused.Current.ControlType -ne [System.Windows.Automation.ControlType]::Edit
     }
+    # The two searches hid each row once, so nothing is selected (#701).
+    $afterEscape = Get-UnselectedList 'Escape in Search'
     Add-Step 'search' @('Ctrl+F', 'type notes', 'Ctrl+A', 'Ctrl+C', 'Ctrl+X', 'Ctrl+V', 'Ctrl+A', 'Ctrl+V', 'Ctrl+A',
         'Backspace', 'Escape') ([ordered]@{ search_field = $search.Current.Name; filtered_rows = $filtered
-        clipboard = $clipboard; focused_after_escape = $afterEscape })
+        clipboard = $clipboard; after_escape = $afterEscape })
 
     $report.stage = 'rename with F2'
     for ($i = 0; $i -lt 3 -and -not (Test-Selected $workspace 'Notes.txt'); $i++) {
@@ -516,6 +533,7 @@ try {
         throw 'Moving to Documents did not only select it.'
     }
     $tree.raw_folder = Get-FilesRaw $workspace $app.Id
+    foreach ($problem in Test-FilesRaw $tree.raw_folder 'Documents') { $report.problems.Add("Files, on a folder: $problem") }
     Save-Frame $workspace '13-files-folder'
     Press 'Right'
     $tree.opened = Wait-For 'Documents open with its folders' {
@@ -540,6 +558,7 @@ try {
     $tree.archive = Wait-FilesItem 'Files pane.zip'
     if ($tree.archive.control_type -ne 'TreeItem' -or $tree.archive.level -ne 3) { throw 'The archive is not a tree item at level 3.' }
     $tree.raw_archive = Get-FilesRaw $workspace $app.Id
+    foreach ($problem in Test-FilesRaw $tree.raw_archive 'Files pane.zip') { $report.problems.Add("Files, on an archive: $problem") }
     Save-Frame $workspace '13-files-tree'
     Press 'Shift+F10'
     $null = Wait-For 'the menu of the archive item' { [ArcForgeDesktop]::PopupContains($app.Id, 'Open archive') }
@@ -567,10 +586,17 @@ try {
         (Title-Is 'Files pane.zip - ArcForge') -and (Find-Row $workspace 'From Files.txt')
     }
     $tree.raw_opened = Get-FilesRaw $workspace $app.Id
+    foreach ($problem in Test-FilesRaw $tree.raw_opened 'Files pane.zip') { $report.problems.Add("Files, archive opened: $problem") }
     Save-Frame $workspace '13-files-opened'
+    # The open archive may look different, but only the keyboard's item is selected.
+    Press 'Up'
+    $null = Wait-FilesItem 'Inner'
+    $tree.raw_moved_on = Get-FilesRaw $workspace $app.Id
+    foreach ($problem in Test-FilesRaw $tree.raw_moved_on 'Inner') { $report.problems.Add("Files, moved off the open archive: $problem") }
+    Save-Frame $workspace '13-files-moved-on'
     Add-Step 'files tree' @('Tab until the Files tree', 'Home', 'End', 'Home', 'Down', 'Right', 'Right',
         'Down until ArcForge replay', 'Enter', 'Down until Files pane.zip', 'Shift+F10', 'Escape', 'Left', 'Left', 'Left',
-        'Down until ArcForge replay', 'Right', 'Down until Files pane.zip', 'Enter') $tree
+        'Down until ArcForge replay', 'Right', 'Down until Files pane.zip', 'Enter', 'Up') $tree
 
     $report.stage = 'close with Ctrl+W'
     Press 'Ctrl+W'

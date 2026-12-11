@@ -310,6 +310,8 @@ try {
     Start-Sleep -Milliseconds 1500
     $click.focus_after_files_click = Describe-Element (Get-Focused $app.Id)
     $click.files_after_click = Get-FocusedFilesItem $app.Id
+    $click.files_rows_after_click = Get-FilesRaw $workspace $app.Id
+    foreach ($problem in Test-FilesRaw $click.files_rows_after_click $click.files_item $false) { $report.problems.Add("Files, after a click: $problem") }
     $click.ring_pixels_after_click = [ArcForgeDesktop]::BluePixels([int]$rect.X, [int]$rect.Y, [int]$rect.Width, [int]$rect.Height)
     $click.frame_after_click = [ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '02-files-clicked.png'))
     Press 'Home'
