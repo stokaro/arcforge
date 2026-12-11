@@ -23,6 +23,8 @@ use crate::archive::{
     test_archive, write_archive_inventory,
 };
 
+use crate::archive::support::inputs::case_definition;
+
 use super::manifest::{
     EntryPoint, ExpectedEntry, Fixture, Manifest, Negative, Write, sha256, source_bytes,
 };
@@ -116,7 +118,9 @@ fn as_read(entry: &ExpectedEntry) -> ReadEntry {
 
 /// Compare what a reader found with what was expected: files by size and
 /// hash, links by path, folders explicitly or implied by a path inside
-/// them, as readers differ on storing folder records.
+/// them, as readers differ on storing folder records. No path may come
+/// twice: an extraction keeps only one of the two, and which one depends
+/// on the reader.
 pub(super) fn compare_tree(expected: &[ReadEntry], found: &[ReadEntry]) -> Vec<String> {
     fn by_kind<'a>(entries: &'a [ReadEntry], kind: &str) -> BTreeMap<&'a str, &'a ReadEntry> {
         entries
@@ -137,6 +141,15 @@ pub(super) fn compare_tree(expected: &[ReadEntry], found: &[ReadEntry]) -> Vec<S
         folders
     }
     let mut problems = Vec::new();
+    let mut times: BTreeMap<&str, (&str, usize)> = BTreeMap::new();
+    for entry in found {
+        times.entry(&entry.path).or_insert((&entry.kind, 0)).1 += 1;
+    }
+    for (path, (kind, count)) in times {
+        if count > 1 {
+            problems.push(format!("{kind} {path} is there {count} times"));
+        }
+    }
     for kind in ["file", "symlink", "special"] {
         let (want, got) = (by_kind(expected, kind), by_kind(found, kind));
         for (path, entry) in &want {
@@ -182,15 +195,15 @@ pub(super) struct Run<'a> {
     pub cases: Vec<Case>,
 }
 
-/// The SHA-256 of the manifest entry with this ID in `section`.
-fn entry_sha256(raw: &serde_json::Value, section: &str, id: &str) -> String {
+/// The SHA-256 of what defines the case with this ID in `section`.
+fn case_sha256(raw: &serde_json::Value, section: &str, id: &str) -> String {
     let entry = raw[section]
         .as_array()
         .unwrap()
         .iter()
         .find(|entry| entry["id"] == id)
         .unwrap_or_else(|| panic!("{section} has no {id}"));
-    sha256(serde_json::to_string(entry).unwrap().as_bytes())
+    sha256(case_definition(raw, entry).as_bytes())
 }
 
 struct CaseFields<'a> {
@@ -243,7 +256,7 @@ impl Run<'_> {
         let scratch = Scratch::new(&fixture.id);
         let bytes = self.manifest.bytes(fixture);
         let input = sha256(&bytes);
-        let case_sha256 = entry_sha256(&self.raw, "fixtures", &fixture.id);
+        let case_sha256 = case_sha256(&self.raw, "fixtures", &fixture.id);
         let mut results: Vec<(&'static str, Option<&'static str>, Vec<String>)> = Vec::new();
         let mut fail = |operation: &'static str, problems: Vec<String>| {
             results.push((operation, None, problems));
@@ -312,16 +325,16 @@ impl Run<'_> {
         };
         let bytes = apply(&case.id, base, &case.mutation);
         let input = sha256(&bytes);
-        let path = scratch.path(&fixture.name);
+        let name = case.name.as_ref().unwrap_or(&fixture.name);
+        let path = scratch.path(name);
         fs::write(&path, &bytes).unwrap();
         let output = scratch.path("out");
-        let problems = negative_problems(case, fixture, &path, &output);
-        let mut problems = problems;
+        let mut problems = negative_problems(case, fixture, &path, &output);
         if sha256(&fs::read(&path).unwrap()) != input {
             problems.push("the source changed".into());
         }
-        problems.extend(escapes(&scratch, &fixture.name));
-        let case_sha256 = entry_sha256(&self.raw, "negative", &case.id);
+        problems.extend(escapes(&scratch, name));
+        let case_sha256 = case_sha256(&self.raw, "negative", &case.id);
         self.record(CaseFields {
             id: case.id.clone(),
             provider: &fixture.provider,
@@ -335,6 +348,11 @@ impl Run<'_> {
             independent_reader: None,
             problems,
         });
+        // A case with its own reference file names that one.
+        if let (Some(source), Some(case)) = (&case.source, self.cases.last_mut()) {
+            case.fixture = Some(source.clone());
+            case.creator = None;
+        }
     }
 
     /// A write, read back by ArcForge and by an independent reader.
@@ -370,7 +388,7 @@ impl Run<'_> {
             }
             None => None,
         };
-        let case_sha256 = entry_sha256(&self.raw, "writes", &write.id);
+        let case_sha256 = case_sha256(&self.raw, "writes", &write.id);
         self.record(CaseFields {
             id: write.id.clone(),
             provider: &write.provider,
@@ -667,12 +685,6 @@ fn reader_outcome(attempt: Attempt, expected: &[ReadEntry], format: &str) -> Rea
             name: String::new(),
             version: String::new(),
             outcome: "unavailable",
-            reason,
-        },
-        Attempt::Deferred(reason) => ReaderOutcome {
-            name: String::new(),
-            version: String::new(),
-            outcome: "deferred",
             reason,
         },
     }
@@ -1135,47 +1147,58 @@ fn negative_problems(
             return problems;
         }
     };
+    if let Some(listed) = expect.listed
+        && snapshot.entries.len() != listed
+    {
+        problems.push(format!(
+            "{} entries listed, expected {listed}",
+            snapshot.entries.len()
+        ));
+    }
+    let must_fail = |path: &str| expect.fails.iter().any(|fails| fails == path);
+    for name in &expect.fails {
+        if !snapshot
+            .entries
+            .iter()
+            .any(|entry| entry_path(&entry.name.display) == *name)
+        {
+            problems.push(format!("{name}, which must fail, is not listed"));
+        }
+    }
     if opens_at {
         if !expect.contained {
             problems.push("the archive opened".into());
-        }
-        if let Some(listed) = expect.listed
-            && snapshot.entries.len() != listed
-        {
-            problems.push(format!(
-                "{} entries listed, expected {listed}",
-                snapshot.entries.len()
-            ));
         }
         return problems;
     }
     match expect.operation.as_str() {
         "read_stream" => {
-            let mut failures = Vec::new();
+            // The named files fail with the typed error, and every other
+            // one still reads as the fixture's bytes.
             for entry in snapshot
                 .entries
                 .iter()
                 .filter(|entry| entry.kind == EntryKind::File)
             {
-                match preview_entry(&snapshot, entry.id, &ArchiveLimits::user_started(), &cancel) {
-                    Ok(preview) => {
-                        let listed = fixture
-                            .entries
-                            .iter()
-                            .find(|item| item.path == entry_path(&entry.name.display));
-                        if let Some(item) = listed
-                            && item.sha256.as_deref() != Some(sha256(&preview.bytes).as_str())
-                        {
-                            problems.push(format!("{} previewed other bytes", item.path));
+                let path = entry_path(&entry.name.display);
+                let read =
+                    preview_entry(&snapshot, entry.id, &ArchiveLimits::user_started(), &cancel);
+                match (read, must_fail(&path)) {
+                    (Err(error), true) => wanted(&error, &mut problems),
+                    (Err(error), false) => {
+                        problems.push(format!("{path} must still read: {error}"));
+                    }
+                    (Ok(_), true) => problems.push(format!("{path} was read")),
+                    (Ok(preview), false) => {
+                        let digest = sha256(&preview.bytes);
+                        let listed = fixture.entries.iter().find(|item| item.path == path);
+                        match listed {
+                            Some(item) if item.sha256.as_ref() == Some(&digest) => {}
+                            Some(_) => problems.push(format!("{path} previewed other bytes")),
+                            None => problems.push(format!("{path} is not in the fixture")),
                         }
                     }
-                    Err(error) => failures.push(error),
                 }
-            }
-            match failures.first() {
-                Some(error) => wanted(error, &mut problems),
-                None if expect.contained => {}
-                None => problems.push("every preview succeeded".into()),
             }
         }
         "raw_extract" => match extract(
@@ -1185,7 +1208,27 @@ fn negative_problems(
             case.max_entry_bytes,
             &cancel,
         ) {
-            Ok(_) if expect.contained => {}
+            Ok(_) if expect.contained => {
+                let bytes_of = |written: &str, name: &str| {
+                    let item = fixture.entries.iter().find(|entry| entry.path == name);
+                    let mut item = as_read(
+                        item.unwrap_or_else(|| panic!("{}: the fixture has no {name}", case.id)),
+                    );
+                    item.path = written.to_owned();
+                    item
+                };
+                let folders = fixture.entries.iter().filter(|entry| !entry.is_file());
+                let expected: Vec<ReadEntry> = folders
+                    .map(as_read)
+                    .chain(
+                        expect
+                            .written
+                            .iter()
+                            .map(|(path, name)| bytes_of(path, name)),
+                    )
+                    .collect();
+                problems.extend(compare_tree(&expected, &tree(output)));
+            }
             Ok(report) => problems.push(format!("the extraction ended {:?}", report.status)),
             Err(error) if expect.contained => problems.push(format!("extract: {error}")),
             Err(error) => wanted(&error, &mut problems),
@@ -1203,6 +1246,22 @@ fn negative_problems(
                 match &expect.test {
                     Some(test) if outcome == test.as_str() => {}
                     _ => problems.push(format!("the test ended {outcome}")),
+                }
+                // The damage is in the named files; with none named, it is
+                // after the last one.
+                for tested in &report.entries {
+                    let path = entry_path(&tested.name);
+                    match (tested.verdict.damaged(), must_fail(&path)) {
+                        (true, false) => problems.push(format!(
+                            "{path} must still pass: {}",
+                            tested.verdict.reason().unwrap_or_default()
+                        )),
+                        (false, true) => problems.push(format!("{path} passed its test")),
+                        _ => {}
+                    }
+                }
+                if expect.fails.is_empty() && report.archive_damage.is_none() {
+                    problems.push("no damage to the archive itself was reported".into());
                 }
             }
             Err(error) => wanted(&error, &mut problems),

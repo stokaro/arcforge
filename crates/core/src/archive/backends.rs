@@ -4,12 +4,15 @@
 //! A backend is checked by decoding streams that reference tools wrote
 //! (rows of `tests/fixtures/stream-corpus.txt`, compared by the payload's
 //! SHA-256) and, where ArcForge writes with it, by encoding a payload and
-//! decoding it again. A backend that fails makes its codecs unavailable on
-//! this machine: `formats` and `doctor` name it and the reason, a format
-//! whose every codec depends on it is not opened or written, and `doctor`
-//! is not ready for archive operations. A packaged build with a broken
-//! codec library therefore fails its first `doctor` check instead of
-//! failing on a user's archive.
+//! decoding it again. `formats` and `doctor` name a backend that fails and
+//! the reason, and `doctor` is not ready for archive operations, so a
+//! packaged build with a broken codec library fails its first `doctor`
+//! check instead of failing on a user's archive.
+//!
+//! Streams, and TARs inside them, are also refused before any work when
+//! their backend failed ([`require_stream`]). ZIP, 7z and RAR are not:
+//! they open, read and write without asking, and a broken library shows
+//! there as a failed entry or a failed check of the written archive.
 
 use std::sync::OnceLock;
 

@@ -14,7 +14,7 @@
 //! the tests also reject evidence whose inputs changed after CI recorded it
 //! (docs/conformance.md).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::sync::OnceLock;
 
@@ -298,7 +298,7 @@ impl Serialize for Evidence {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct as _;
         let recorded = self.recorded();
-        let mut state = serializer.serialize_struct("Evidence", 7)?;
+        let mut state = serializer.serialize_struct("Evidence", 8)?;
         state.serialize_field("id", self.id)?;
         state.serialize_field("fixtures", self.fixtures)?;
         state.serialize_field("tests", self.tests)?;
@@ -306,6 +306,12 @@ impl Serialize for Evidence {
         state.serialize_field(
             "targets",
             recorded.map_or(&[][..], |set| set.targets.as_slice()),
+        )?;
+        state.serialize_field(
+            "translated",
+            &recorded
+                .map(|set| &set.translated)
+                .unwrap_or(&BTreeMap::new()),
         )?;
         state.serialize_field("revision", &recorded.map(|set| set.revision.as_str()))?;
         state.serialize_field("stale", &self.is_stale())?;
@@ -331,9 +337,30 @@ pub struct RecordedEvidence {
     pub inputs_sha256: String,
     /// The release targets whose reports passed.
     pub targets: Vec<String>,
+    /// The targets among them whose build ran translated and not on its own
+    /// hardware, with the translator: `rosetta-2` for x86_64 macOS, which
+    /// CI runs on Apple silicon.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub translated: BTreeMap<String, String>,
     /// Where the reports came from, such as CI run addresses.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub runs: Vec<String>,
+}
+
+impl RecordedEvidence {
+    /// The targets as the page names them: one that ran translated says so.
+    fn target_names(&self) -> Vec<String> {
+        self.targets
+            .iter()
+            .map(
+                |target| match self.translated.get(target).map(String::as_str) {
+                    Some("rosetta-2") => format!("{target} (under Rosetta 2)"),
+                    Some(other) => format!("{target} (under {other})"),
+                    None => target.clone(),
+                },
+            )
+            .collect()
+    }
 }
 
 #[derive(Deserialize)]
@@ -1268,6 +1295,19 @@ fn check_evidence(
         }
         return;
     };
+    check_recorded(record, name, status, (evidence, recorded), provider, fail);
+}
+
+/// What CI recorded for a set must be well formed, current behind a
+/// verified claim, and about the targets the claim is about.
+fn check_recorded(
+    record: &str,
+    name: &str,
+    status: SupportStatus,
+    (evidence, recorded): (&Evidence, &RecordedEvidence),
+    provider: Option<&ProviderRecord>,
+    fail: &mut impl FnMut(&str, String),
+) {
     if status == SupportStatus::Verified && evidence.is_stale() {
         fail(
             record,
@@ -1292,6 +1332,35 @@ fn check_evidence(
             format!(
                 "{name} evidence {} needs targets, a full lowercase hexadecimal revision and an inputs digest",
                 evidence.id
+            ),
+        );
+    }
+    if let Some(target) = recorded
+        .translated
+        .keys()
+        .find(|target| !recorded.targets.contains(target))
+    {
+        fail(
+            record,
+            format!(
+                "{name} evidence {} ran translated on {target}, which it does not name",
+                evidence.id
+            ),
+        );
+    }
+    let missing: Vec<&str> = provider
+        .map_or(&[][..], |provider| provider.targets)
+        .iter()
+        .filter(|target| !recorded.targets.iter().any(|known| known == *target))
+        .copied()
+        .collect();
+    if status == SupportStatus::Verified && !missing.is_empty() {
+        fail(
+            record,
+            format!(
+                "{name} is verified, but evidence {} was recorded without {}; record it again (docs/conformance.md)",
+                evidence.id,
+                missing.join(", ")
             ),
         );
     }
@@ -1693,7 +1762,7 @@ fn render_record(out: &mut String, record: &FormatRecord, stale: &dyn Fn(&Eviden
             || ("none".to_owned(), "not recorded".to_owned()),
             |recorded| {
                 (
-                    recorded.targets.join(", "),
+                    recorded.target_names().join(", "),
                     if stale(item) {
                         format!("`{}`, stale: its inputs changed since", recorded.revision)
                     } else {

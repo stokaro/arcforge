@@ -145,8 +145,10 @@ The RAR tests in `arcforge-core` check every archive they save with official
 UnRAR when `ARCFORGE_UNRAR` names it; without it they still decode each
 archive with rars. CI's native job downloads UnRAR 7.23 from RARLAB at run
 time, checks its SHA-256, sets `ARCFORGE_UNRAR`, and runs
-`cargo test -p arcforge-core --lib archive::rar` again. Nothing from RARLAB
-is committed or bundled.
+`cargo test -p arcforge-core --lib archive::rar` again. The same UnRAR reads
+the RAR files that the [provider conformance harness](conformance.md) and the
+packaged CLI write, and on Linux x86_64 the RAR fixtures of the conformance
+manifest. Nothing from RARLAB is committed or bundled.
 
 | Target | Download | SHA-256 |
 | --- | --- | --- |
