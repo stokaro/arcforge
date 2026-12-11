@@ -735,6 +735,56 @@ fn a_preset_can_come_from_a_file() {
     assert!(!fixture.settings().exists());
 }
 
+/// The name of the archive decides nothing about its format, so a name that
+/// says something else gets a warning, from a preset and without one.
+#[test]
+fn a_name_with_the_suffix_of_another_format_gets_a_warning() {
+    let fixture = Fixture::new();
+    fixture.save(
+        "Release",
+        Preset::Create(CreatePreset {
+            format: PresetFormat::parse("rar"),
+            ..CreatePreset::default()
+        }),
+    );
+    let warning = "the name ends in .zip, but the format is RAR 5 (.rar)";
+    for (number, chosen) in [["--preset", "Release"], ["--format", "rar"]]
+        .iter()
+        .enumerate()
+    {
+        let create = |output: &str, more: &[&str]| {
+            let mut args = vec!["create", "work", "--output", output];
+            args.extend(chosen);
+            args.extend(more);
+            args.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>()
+        };
+        let run = |output: &str, more: &[&str]| {
+            let args = create(output, more);
+            fixture.ok(&args.iter().map(String::as_str).collect::<Vec<_>>())
+        };
+        for more in [&["--dry-run"][..], &[]] {
+            let said = run(&format!("text-{number}.zip"), more);
+            assert!(said.contains(&format!("Warning: {warning}\n")), "{said}");
+        }
+        for more in [&["--json", "--dry-run"][..], &["--json"]] {
+            let said: Value =
+                serde_json::from_str(&run(&format!("json-{number}.zip"), more)).unwrap();
+            assert_eq!(said["data"]["warnings"], json!([warning]), "{said}");
+        }
+        for fine in ["good.rar", "good", "good.backup"] {
+            let said = run(&format!("{number}-{fine}"), &["--dry-run"]);
+            assert!(!said.contains("Warning"), "{said}");
+        }
+    }
+    let said = fixture.ok(&["create", "work", "--output", "plain.7z"]);
+    assert!(
+        said.contains("Warning: the name ends in .7z, but the format is ZIP (.zip)"),
+        "{said}"
+    );
+    let said = fixture.ok(&["create", "work", "--output", "plain.zip"]);
+    assert!(!said.contains("Warning"), "{said}");
+}
+
 /// What is not a list would be lost with the next import.
 #[test]
 fn damaged_settings_are_named_and_not_written_over() {

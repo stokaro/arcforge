@@ -960,3 +960,50 @@ fn a_file_that_is_no_preset_file_is_refused_whole() {
     );
     assert!(PresetFile::from_json(deep.as_bytes()).is_err());
 }
+
+#[test]
+fn a_suffix_of_another_format_is_noticed_and_one_of_no_format_is_not() {
+    let wrong = |format: &str, name: &str| {
+        PresetFormat::parse(format)
+            .unwrap()
+            .suffix_of_another(Path::new(name))
+    };
+    for (format, name) in [
+        ("rar", "reports.zip"),
+        ("rar4", "reports.7z"),
+        ("zip", "reports.rar"),
+        ("7z", "reports.ZIP"),
+        ("tar", "reports.tar.gz"),
+        ("tar", "reports.tgz"),
+        ("tar.gz", "reports.tar"),
+        ("tar.gz", "reports.tar.xz"),
+        ("gzip", "notes.txt.bz2"),
+    ] {
+        let suffix = name.rsplit_once('.').unwrap().1;
+        assert_eq!(
+            wrong(format, name).as_deref(),
+            Some(suffix),
+            "{format} {name}"
+        );
+    }
+    for (format, name) in [
+        ("zip", "reports"),
+        ("zip", ".rar"),
+        ("zip", "reports.jar"),
+        ("zip", "reports.2026"),
+        ("rar", "reports.cbr"),
+        ("rar", "reports.part1.rar"),
+        ("rar4", "reports.RAR"),
+        ("tar.gz", "reports.tgz"),
+        ("tar.gz", "reports.gz"),
+        ("gzip", "notes.tar.gz"),
+        ("bzip2", "notes.txt.bz"),
+    ] {
+        assert_eq!(wrong(format, name), None, "{format} {name}");
+    }
+    // The suffix each format gives a new file is its own.
+    for format in PresetFormat::all() {
+        let name = format!("reports.{}", format.extension());
+        assert_eq!(format.suffix_of_another(Path::new(&name)), None, "{name}");
+    }
+}

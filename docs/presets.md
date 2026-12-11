@@ -42,10 +42,12 @@ Settings > Presets makes, edits, duplicates, removes, imports and exports them.
 arcforge-cli create ~/Reports --preset Release --dry-run
 arcforge-cli create ~/Reports --preset Release --level 5 --output reports.rar
 arcforge-cli extract archive.zip --preset Inbox
-arcforge-cli create ~/Reports --preset-file release.json --output reports.zip
+arcforge-cli create ~/Reports --preset-file release.json --output reports.rar
 ```
 
 `--preset-file` uses a preset from an exported file without saving it. Add `--preset NAME` when the file has several. Names are compared without regard to case in the settings, and exactly in a file. A name that the file has twice is refused.
+
+The name after `--output` does not choose the format: with a preset for RAR, `reports.zip` would be a RAR archive with the wrong suffix, and its volumes `reports.zip.part01.rar`. `create` prints a warning when the name has the suffix of another format, with `--json` in `data.warnings`, and goes on. A name without a suffix, or with one that no format has, is fine.
 
 The command line uses a preset only when it is named. The default presets are for the desktop's windows; a script must not change when someone chooses another one there. A command without a preset reads no settings at all, and works as it did before presets existed.
 
