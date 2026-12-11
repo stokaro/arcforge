@@ -141,6 +141,7 @@ use std::task::{Context as TaskContext, Poll, Wake, Waker};
 
 use arcforge_core::VERSION;
 use arcforge_core::archive::nesting::{FolderHistory, Levels, NestedEntry};
+use arcforge_core::archive::preset::proposed_extraction_folder;
 use arcforge_core::archive::{
     AppleDoubleChoice, ArchiveCapability, ArchiveEntry, ArchiveError, CancellationToken,
     DownloadMarkOutcome, EntryAccess, EntryId, EntryKind, ExtractionOptions, ExtractionPhase,
@@ -14046,12 +14047,7 @@ fn default_extraction_destination(source: &Path) -> PathBuf {
         .parent()
         .filter(|path| !path.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
-    let mut leaf = source
-        .file_stem()
-        .unwrap_or(OsStr::new("archive"))
-        .to_os_string();
-    leaf.push("-extracted");
-    parent.join(leaf)
+    parent.join(proposed_extraction_folder(source))
 }
 
 const AUTOMATIC_ENCODING: &str = "Automatic (use filename evidence)";

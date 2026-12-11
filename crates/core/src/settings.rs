@@ -5,6 +5,7 @@
 //! wrote. A value this version cannot read falls back to its default.
 
 mod filters;
+mod presets;
 pub mod saved;
 
 use std::collections::BTreeMap;
@@ -15,6 +16,8 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
+
+pub use presets::{ImportedPreset, NameInUse};
 
 use crate::activity::ActivityRetention;
 use crate::archive::{AppleDoubleChoice, StreamLimits};
@@ -320,6 +323,14 @@ impl ZipWriteProfile {
             Self::NoLimits => "no_limits",
             Self::Standard => "standard",
             Self::LargeArchives => "large_archives",
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::NoLimits => "No limits",
+            Self::Standard => "Standard",
+            Self::LargeArchives => "Large archives",
         }
     }
 
@@ -938,6 +949,9 @@ impl Settings {
             NOT_ARCHIVES,
             LIST_EVERY_VOLUME,
             <crate::archive::FilterRules as saved::SavedValue>::KEY,
+            <crate::archive::preset::Preset as saved::SavedValue>::KEY,
+            presets::DEFAULT_PRESETS,
+            presets::APPROVED_PROGRAMS,
         ] {
             self.values.remove(key);
         }
@@ -1054,6 +1068,17 @@ pub fn update(path: &Path, change: impl FnOnce(&mut Settings)) -> Result<Setting
     change(&mut settings);
     settings.save(path)?;
     Ok(settings)
+}
+
+/// [`update`] with a change that can fail. The file is not written then.
+pub fn try_update<T, E: From<SettingsError>>(
+    path: &Path,
+    change: impl FnOnce(&mut Settings) -> Result<T, E>,
+) -> Result<T, E> {
+    let mut settings = Settings::load(path)?;
+    let result = change(&mut settings)?;
+    settings.save(path)?;
+    Ok(result)
 }
 
 /// The settings file: in ArcForge's folder in `config`, the system's folder
@@ -1273,6 +1298,20 @@ mod tests {
             assert!(location(None, Some(OsStr::new(wrong))).is_err(), "{wrong}");
         }
         assert_eq!(location(None, None).unwrap(), None);
+    }
+
+    #[test]
+    fn a_change_that_fails_leaves_the_file_as_it_was() {
+        let folder = Folder::new();
+        let path = folder.0.join("settings.json");
+        update(&path, |settings| settings.set_show_hidden_files(true)).unwrap();
+        let before = fs::read(&path).unwrap();
+        let failed = try_update(&path, |settings| {
+            settings.set_show_hidden_files(false);
+            Err::<(), _>(SettingsError::Invalid("no".into()))
+        });
+        assert!(failed.is_err());
+        assert_eq!(fs::read(&path).unwrap(), before);
     }
 
     #[test]

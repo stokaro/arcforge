@@ -13,7 +13,7 @@
 
 mod describe;
 mod host;
-mod path;
+pub(in crate::archive) mod path;
 mod plan;
 mod report;
 
