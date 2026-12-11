@@ -64,9 +64,36 @@ func staging(_ url: URL) -> URL? {
     }
 }
 
+func can(_ path: String) -> String { "read \(err(access(path, R_OK))), write \(err(access(path, W_OK)))" }
+
+/// The download mark through the system's own interface.
+func mark(_ path: String) -> String {
+    var url = URL(fileURLWithPath: path)
+    var values = URLResourceValues()
+    values.quarantineProperties = [kLSQuarantineAgentNameKey as String: "Safari", kLSQuarantineTypeKey as String: kLSQuarantineTypeWebDownload as String]
+    do { try url.setResourceValues(values) } catch { return "refused: \(error)" }
+    return "\(xattrs(path))"
+}
+func marks(_ path: String) {
+    note("new file", describe(path))
+    note("  setxattr quarantine", err(setxattr(path, "com.apple.quarantine", "0081;6b1c0000;Safari;", 21, 0, 0))); note("  now", xattrs(path))
+    note("  quarantineProperties", mark(path))
+    note("  read back", { () -> String in (try? URL(fileURLWithPath: path).resourceValues(forKeys: [.quarantinePropertiesKey]).quarantineProperties).map { "\($0 ?? [:])" } ?? "none" }())
+    note("  setxattr after it", err(setxattr(path, "com.apple.quarantine", "0081;6b1c0000;Safari;", 21, 0, 0))); note("  now", xattrs(path))
+}
+/// An application that only says that it was started.
+func bundle(_ folder: String, _ name: String) {
+    let root = "\(folder)/\(name).app"
+    try? FileManager.default.createDirectory(atPath: root + "/Contents/MacOS", withIntermediateDirectories: true)
+    write(root + "/Contents/Info.plist", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>com.stokaro.hello.\(name)</string><key>CFBundleExecutable</key><string>hello</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>\n")
+    write(root + "/Contents/MacOS/hello", "#!/bin/sh\ntouch /tmp/arcforge-ran-\(name)\n", mode: 0o755)
+}
+
 /// Everything a save needs, with a grant for `url` only.
 func file(_ url: URL) {
     let path = url.path, parent = url.deletingLastPathComponent().path, leaf = url.lastPathComponent
+    note("access granted", can(path)); note("access folder", can(parent)); note("access not granted", can(parent + "/other.txt")); note("access absent", can(parent + "/absent"))
+    note("access container", can(home)); note("access /Applications", can("/Applications")); note("access /Users/Shared", can("/Users/Shared"))
     note("granted", describe(path)); note("read", read(path))
     for (name, flags) in [("O_RDONLY", O_RDONLY), ("O_SEARCH", O_SEARCH), ("O_EVTONLY", O_EVTONLY), ("O_RDONLY|O_DIRECTORY|O_CLOEXEC", O_RDONLY | O_DIRECTORY | O_CLOEXEC)] {
         let fd = open(parent, flags)
@@ -120,6 +147,13 @@ func file(_ url: URL) {
     note("rename exclusive", err(renamex_np(stage.path + "/six", path, UInt32(RENAME_EXCL)))); note("read", read(path))
     note("link granted from stage", { write(stage.path + "/seven", "seven"); unlink(path); return err(link(stage.path + "/seven", path)) }())
     note("link count", { () -> Int in var i = stat(); lstat(path, &i); return Int(i.st_nlink) }())
+    unlink(path)
+    note("create granted absent", write(path, "eleven", flags: O_CREAT | O_EXCL | O_WRONLY)); note("create granted again", write(path, "x", flags: O_CREAT | O_EXCL | O_WRONLY))
+    write(stage.path + "/marked", "marked"); marks(stage.path + "/marked")
+    note("rename marked over", err(rename(stage.path + "/marked", path))); note("marked is", describe(path))
+    write(stage.path + "/marked", "marked"); note("  quarantineProperties", mark(stage.path + "/marked"))
+    note("rename marked over", err(rename(stage.path + "/marked", path))); note("marked is", describe(path))
+    note("  quarantineProperties in place", mark(path))
     // 6. what NSDocument uses.
     try? FileManager.default.removeItem(atPath: stage.path + "/eight")
     write(stage.path + "/eight", "eight")
@@ -166,6 +200,12 @@ func folder(_ url: URL) {
         let process = Process(); process.executableURL = URL(fileURLWithPath: program)
         do { try process.run(); process.waitUntilExit(); note("run \(program)", "exit \(process.terminationStatus)") } catch { note("run \(program)", "refused: \(error.localizedDescription)") }
     }
+    note("access folder", can(root)); note("access inner", can(root + "/new")); note("access around", can(url.deletingLastPathComponent().path))
+    write(root + "/new/marked.sh", "#!/bin/sh\necho ran\n", mode: 0o755); marks(root + "/new/marked.sh")
+    write(root + "/new/marked-first.sh", "#!/bin/sh\necho ran\n", mode: 0o755); note("marked first", mark(root + "/new/marked-first.sh"))
+    let name = Bundle.main.bundleIdentifier!.split(separator: ".").last!
+    bundle(root + "/new", "\(name)-plain"); bundle(root + "/new", "\(name)-marked")
+    for item in ["", "/Contents/MacOS/hello", "/Contents/Info.plist"] { note("mark app\(item)", mark(root + "/new/\(name)-marked.app" + item)) }
     var trashed: NSURL?
     do { try FileManager.default.trashItem(at: url.appendingPathComponent("linked.zip"), resultingItemURL: &trashed); note("trash", trashed?.path ?? "ok") } catch { note("trash", "refused: \(error)") }
 }
