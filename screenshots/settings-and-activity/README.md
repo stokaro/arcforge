@@ -112,5 +112,10 @@ in it is the same picture as General.
   Move to Recycle Bin puts it in the Recycle Bin, which names the folder it
   came from, and the window is empty then.
 
+A [later run](https://github.com/stokaro/arcforge/actions/runs/48752469533) of
+`c9727ea7`, which has the keyboard and accessibility changes of the P1 branch,
+gave the same pictures of Settings pixel for pixel. Its UI Automation audit of
+Settings has no finding that belongs to ArcForge.
+
 The task dialog stays light, because Windows has no dark one. Other display
 scales and Windows 11 were not captured for this topic.
