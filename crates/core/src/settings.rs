@@ -371,9 +371,9 @@ fn retention_key(retention: ActivityRetention) -> &'static str {
 /// Filename extensions typed as a list, such as ".docx, XLSX pptx", without
 /// dots, case and repetition. A word that is no extension is left out.
 pub fn extension_list(text: &str) -> Vec<String> {
-    extensions(text.split(|character: char| {
-        character.is_whitespace() || matches!(character, ',' | ';')
-    }))
+    extensions(
+        text.split(|character: char| character.is_whitespace() || matches!(character, ',' | ';')),
+    )
 }
 
 fn extensions<'a>(words: impl Iterator<Item = &'a str>) -> Vec<String> {
@@ -385,9 +385,9 @@ fn extensions<'a>(words: impl Iterator<Item = &'a str>) -> Vec<String> {
             .to_lowercase();
         let valid = !word.is_empty()
             && word.len() <= MAX_EXTENSION_BYTES
-            && word
-                .chars()
-                .all(|character| character.is_alphanumeric() || matches!(character, '-' | '_' | '+'));
+            && word.chars().all(|character| {
+                character.is_alphanumeric() || matches!(character, '-' | '_' | '+')
+            });
         if valid && !list.contains(&word) && list.len() < MAX_NOT_ARCHIVES {
             list.push(word);
         }

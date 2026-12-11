@@ -1,0 +1,664 @@
+//! The activity log: what the window's archive operations did (#147).
+//!
+//! A job that writes or checks an archive adds one entry when it ends. The
+//! entry is made from the job's own result, so it has the counts and
+//! warnings of its report. The file beside the settings is written on a
+//! thread of its own; the window never waits for it.
+//!
+//! The log holds no passwords, and no names of entries when the archive
+//! keeps its list of files secret.
+
+use std::path::PathBuf;
+use std::sync::{Arc, mpsc};
+
+use arcforge_core::activity::{
+    self, ActivityEntry, ActivityKind, ActivityOutcome, ActivityRetention,
+};
+use arcforge_core::archive::{
+    ArchiveError, ExtractionReport, ExtractionStatus, SkipReason, TestOutcome, TestReport,
+    escape_display,
+};
+
+use super::jobs::{Completed, PreparedDocument, Reply, SaveDestination, Task, Ticket};
+use super::recovery::{RecoveryCompleted, RecoveryTask};
+use super::{ArchiveWorkspace, extraction_report, native_path, testing};
+
+/// Most paths one report lists, of each kind.
+const MAX_PATHS: usize = 500;
+const SECRET_NAMES: &str = "The archive keeps its file names secret, so none are in this log.";
+
+/// A running job whose end goes into the log.
+pub(super) struct Running {
+    ticket: Ticket,
+    kind: ActivityKind,
+    source: Option<PathBuf>,
+    destination: Option<PathBuf>,
+    started: u64,
+    /// For the names of a test's entries.
+    document: Option<Arc<PreparedDocument>>,
+    /// Whether the archive hides its names, and whether the name of the
+    /// archive itself, an entry of another, is hidden too.
+    secret_names: bool,
+    secret_title: bool,
+}
+
+/// An entry that still lacks its sentence, which is the status line the
+/// window shows once the result is applied.
+pub(super) struct Finished {
+    entry: ActivityEntry,
+    secret_title: bool,
+}
+
+impl Running {
+    /// `None` for a job that only reads for the window.
+    pub(super) fn new(ticket: Ticket, task: &Task) -> Option<Self> {
+        let (kind, document, source, destination) = match task {
+            Task::Extract {
+                document,
+                destination,
+                ..
+            } => (
+                ActivityKind::Extract,
+                Some(document),
+                None,
+                Some(destination.clone()),
+            ),
+            Task::Save {
+                document,
+                destination,
+                ..
+            } => (
+                ActivityKind::Save,
+                Some(document),
+                None,
+                match destination {
+                    SaveDestination::ReplaceSource => Some(document.source.path().to_owned()),
+                    SaveDestination::Chosen(path) | SaveDestination::NewFile(path) => {
+                        Some(path.clone())
+                    }
+                },
+            ),
+            Task::Create { destination, .. } => {
+                (ActivityKind::Create, None, None, Some(destination.clone()))
+            }
+            Task::ExportListing {
+                document,
+                destination,
+                ..
+            } => (
+                ActivityKind::ExportListing,
+                Some(document),
+                None,
+                Some(destination.clone()),
+            ),
+            Task::Integrity {
+                document,
+                hash_entry: None,
+            } => (ActivityKind::Test, Some(document), None, None),
+            Task::Recovery(RecoveryTask::Check { path }) => {
+                (ActivityKind::Test, None, Some(path.clone()), None)
+            }
+            Task::Recovery(RecoveryTask::Rebuild { path, folder }) => (
+                ActivityKind::RebuildVolumes,
+                None,
+                Some(path.clone()),
+                Some(folder.clone()),
+            ),
+            Task::Recovery(RecoveryTask::Repair {
+                source,
+                destination,
+                ..
+            }) => (
+                ActivityKind::Repair,
+                None,
+                Some(source.clone()),
+                Some(destination.clone()),
+            ),
+            _ => return None,
+        };
+        let snapshot = document.map(|document| &document.source);
+        let secret_title = snapshot.is_some_and(|snapshot| snapshot.inside_encrypted_layer());
+        Some(Self {
+            ticket,
+            kind,
+            source: source.or_else(|| snapshot.map(|snapshot| snapshot.path().to_owned())),
+            destination,
+            started: activity::now(),
+            secret_names: secret_title
+                || snapshot.is_some_and(|snapshot| snapshot.names_encrypted()),
+            secret_title,
+            document: document.cloned(),
+        })
+    }
+
+    /// What the job's result says. `None` when the operation is not over:
+    /// the window asks for something and starts it again.
+    fn finish(self, result: &Result<Completed, ArchiveError>) -> Option<Finished> {
+        let mut warnings = Vec::new();
+        let mut destination = self.destination.clone();
+        let (mut outcome, mut report) = match result {
+            Ok(Completed::Extraction(report)) => {
+                warnings.clone_from(&report.warnings);
+                (
+                    match report.status {
+                        ExtractionStatus::Completed => ActivityOutcome::Completed,
+                        ExtractionStatus::Cancelled => ActivityOutcome::Canceled,
+                        ExtractionStatus::Failed => ActivityOutcome::Failed,
+                    },
+                    extraction_lines(report, self.secret_names),
+                )
+            }
+            Ok(Completed::Saved { report, path, .. }) => {
+                warnings.clone_from(&report.post_commit_warnings);
+                destination = Some(path.clone());
+                (ActivityOutcome::Completed, Vec::new())
+            }
+            Ok(Completed::Created { report, path, .. }) => {
+                warnings.clone_from(&report.post_commit_warnings);
+                destination = Some(path.clone());
+                (
+                    ActivityOutcome::Completed,
+                    report
+                        .volumes
+                        .iter()
+                        .chain(&report.recovery_volumes)
+                        .map(|path| format!("Wrote {}", native_path::display(path)))
+                        .collect(),
+                )
+            }
+            Ok(Completed::CreatedBatch(batch)) => {
+                for report in &batch.archives {
+                    warnings.extend_from_slice(&report.post_commit_warnings);
+                }
+                if !batch.destination_verified {
+                    warnings.push("The destination folder could no longer be verified.".into());
+                }
+                let mut lines: Vec<String> = batch
+                    .archives
+                    .iter()
+                    .map(|report| format!("Wrote {}", escape_display(&report.destination)))
+                    .collect();
+                if batch.skipped != 0 {
+                    lines.push(format!(
+                        "Skipped {}.",
+                        super::counted(batch.skipped as u64, "item", "items")
+                    ));
+                }
+                (ActivityOutcome::Completed, lines)
+            }
+            Ok(Completed::ListingExported(_)) => (ActivityOutcome::Completed, Vec::new()),
+            Ok(Completed::Tested(report)) => (
+                match report.outcome {
+                    TestOutcome::Verified => ActivityOutcome::Completed,
+                    _ => ActivityOutcome::Warnings,
+                },
+                self.test_lines(report),
+            ),
+            Ok(Completed::Recovery(completed)) => match completed {
+                RecoveryCompleted::Checked(check) => (
+                    if check.volumes.iter().all(|volume| {
+                        volume.condition == arcforge_core::archive::rar::VolumeCondition::Intact
+                    }) {
+                        ActivityOutcome::Completed
+                    } else {
+                        ActivityOutcome::Warnings
+                    },
+                    vec![check.summary()],
+                ),
+                RecoveryCompleted::Rebuilt(report) => {
+                    warnings.clone_from(&report.post_commit_warnings);
+                    let mut lines = vec![report.check.summary()];
+                    lines.extend(
+                        report
+                            .written
+                            .iter()
+                            .map(|path| format!("Wrote {}", native_path::display(path))),
+                    );
+                    (ActivityOutcome::Completed, lines)
+                }
+                RecoveryCompleted::Repaired(report) => {
+                    warnings.clone_from(&report.post_commit_warnings);
+                    (ActivityOutcome::Completed, vec![report.summary()])
+                }
+            },
+            // Anything else is not the end of a job that is logged.
+            Ok(_) => return None,
+            Err(ArchiveError::Cancelled) => (ActivityOutcome::Canceled, Vec::new()),
+            Err(ArchiveError::OutputConflicts { .. }) => return None,
+            Err(ArchiveError::CreateBatchIncomplete {
+                published, cause, ..
+            }) => {
+                let mut lines: Vec<String> = published
+                    .iter()
+                    .map(|report| format!("Wrote {}", escape_display(&report.destination)))
+                    .collect();
+                lines.push(native_path::archive_error(cause));
+                (ActivityOutcome::Failed, lines)
+            }
+            Err(error) => (
+                ActivityOutcome::Failed,
+                if self.secret_names {
+                    Vec::new()
+                } else {
+                    vec![native_path::archive_error(error)]
+                },
+            ),
+        };
+        if self.secret_names {
+            if !warnings.is_empty() {
+                warnings = vec![format!(
+                    "{}. {SECRET_NAMES}",
+                    super::counted(warnings.len() as u64, "warning", "warnings")
+                )];
+            }
+            if outcome != ActivityOutcome::Completed {
+                report.push(SECRET_NAMES.into());
+            }
+        }
+        if outcome == ActivityOutcome::Completed && !warnings.is_empty() {
+            outcome = ActivityOutcome::Warnings;
+        }
+        Some(Finished {
+            entry: ActivityEntry {
+                kind: self.kind,
+                outcome,
+                source: self.source,
+                destination,
+                started: self.started,
+                finished: activity::now(),
+                summary: String::new(),
+                warnings,
+                report: report.join("\n"),
+            },
+            secret_title: self.secret_title,
+        })
+    }
+
+    fn test_lines(&self, report: &TestReport) -> Vec<String> {
+        let mut lines = vec![format!(
+            "{} intact · {} damaged · {} not checked · {} not tested",
+            report.verified, report.damaged, report.unverified, report.not_tested
+        )];
+        lines.extend(report.stopped.iter().cloned());
+        lines.extend(report.archive_damage.iter().cloned());
+        if self.secret_names {
+            return lines;
+        }
+        let name = |id| {
+            self.document
+                .as_ref()
+                .and_then(|document| document.entry(id))
+                .map_or_else(
+                    || format!("Entry {id}"),
+                    |entry| super::bounded_display(&entry.name.display),
+                )
+        };
+        bounded(&mut lines, report.problems(), |entry| {
+            format!(
+                "{}: {}",
+                name(entry.entry_id),
+                testing::verdict_text(&entry.verdict)
+            )
+        });
+        lines
+    }
+}
+
+fn extraction_lines(report: &ExtractionReport, secret_names: bool) -> Vec<String> {
+    let mut lines = extraction_report::counts_lines(report);
+    lines.push(extraction_report::output_notice(report).into());
+    if secret_names {
+        return lines;
+    }
+    lines.extend(extraction_report::failure_lines(report));
+    bounded(&mut lines, report.replaced.iter(), |output| {
+        format!("Replaced: {}", escape_display(&output.path))
+    });
+    bounded(&mut lines, report.kept_both.iter(), |output| {
+        format!(
+            "Kept both: {} as {}",
+            escape_display(&output.path),
+            escape_display(&output.written)
+        )
+    });
+    bounded(&mut lines, report.skipped.iter(), |output| {
+        format!(
+            "Skipped: {} ({})",
+            escape_display(&output.path),
+            skip_reason(output.reason)
+        )
+    });
+    lines
+}
+
+fn skip_reason(reason: SkipReason) -> &'static str {
+    match reason {
+        SkipReason::Chosen => "chosen",
+        SkipReason::NotNewer => "the existing file is as new",
+        SkipReason::TimeUnknown => "the times cannot be compared",
+        SkipReason::InSkippedFolder => "its folder was skipped",
+        SkipReason::Layout => "left out by the extraction options",
+        SkipReason::Duplicate => "another file has the same name",
+        SkipReason::LinkTargetOutside => "the link points outside the destination",
+        SkipReason::LinkTargetUnsupported => "the link cannot be written safely",
+        SkipReason::LinkNotCreated => "the system did not create the link",
+        SkipReason::SpecialFile => "devices and FIFOs are not created",
+        SkipReason::UnknownType => "the entry type has no file to create",
+        SkipReason::LinkUnresolved => "the hard link names no file in the archive",
+        SkipReason::Superseded => "a later entry has the same path",
+        SkipReason::MacMetadataFolder => "it held only macOS metadata",
+    }
+}
+
+fn bounded<T>(lines: &mut Vec<String>, items: impl Iterator<Item = T>, line: impl Fn(T) -> String) {
+    let mut more = 0_u64;
+    for (index, item) in items.enumerate() {
+        if index < MAX_PATHS {
+            lines.push(line(item));
+        } else {
+            more += 1;
+        }
+    }
+    if more != 0 {
+        lines.push(format!("… and {more} more"));
+    }
+}
+
+/// What the writer thread does with the file.
+enum Change {
+    Append(Box<ActivityEntry>, ActivityRetention),
+    Trim(ActivityRetention),
+    Clear,
+}
+
+enum Written {
+    Loaded(std::io::Result<activity::LoadedActivity>),
+    Saved(std::io::Result<()>),
+}
+
+struct Writer {
+    changes: mpsc::Sender<Change>,
+    results: mpsc::Receiver<Written>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Writer {
+    /// Read the log at `path` once, then write what comes.
+    fn start(path: PathBuf, context: egui::Context) -> std::io::Result<Self> {
+        let (changes, pending) = mpsc::channel::<Change>();
+        let (reply, results) = mpsc::channel();
+        let thread = std::thread::Builder::new()
+            .name("arcforge-activity".into())
+            .spawn(move || {
+                let send = |written| {
+                    let sent = reply.send(written).is_ok();
+                    context.request_repaint();
+                    sent
+                };
+                send(Written::Loaded(activity::load(&path)));
+                while let Ok(change) = pending.recv() {
+                    let result = match change {
+                        Change::Append(entry, retention) => {
+                            activity::append(&path, *entry, retention)
+                        }
+                        Change::Trim(retention) => activity::trim(&path, retention),
+                        Change::Clear => activity::clear(&path),
+                    };
+                    send(Written::Saved(result));
+                }
+            })?;
+        Ok(Self {
+            changes,
+            results,
+            thread: Some(thread),
+        })
+    }
+}
+
+impl Drop for Writer {
+    /// Close the queue and wait for what is in it: an entry of the last
+    /// operation is not lost when the user quits right after it. One entry
+    /// takes milliseconds, and the queue rarely has more.
+    fn drop(&mut self) {
+        drop(std::mem::replace(&mut self.changes, mpsc::channel().0));
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// The finished operations, with the number that names each in the window.
+#[derive(Default)]
+pub(super) struct ActivityLog {
+    /// The oldest first.
+    entries: Vec<(u32, Arc<ActivityEntry>)>,
+    next: u32,
+    retention: ActivityRetention,
+    running: Option<Running>,
+    writer: Option<Writer>,
+    /// The status line of the latest entry. The status bar links to the
+    /// entry while it still shows that line.
+    latest: Option<(u32, String)>,
+    /// Counts the changes of the list, so the window's form is built again
+    /// only after one.
+    revision: u64,
+}
+
+impl ActivityLog {
+    /// A session keeps as many entries as the file at its largest.
+    const SESSION_ENTRIES: usize = 1000;
+
+    pub(super) fn entries(&self) -> &[(u32, Arc<ActivityEntry>)] {
+        &self.entries
+    }
+
+    pub(super) fn entry(&self, key: u32) -> Option<&Arc<ActivityEntry>> {
+        let index = self
+            .entries
+            .binary_search_by_key(&key, |(entry, _)| *entry)
+            .ok()?;
+        Some(&self.entries[index].1)
+    }
+
+    pub(super) fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub(super) fn retention(&self) -> ActivityRetention {
+        self.retention
+    }
+
+    /// A job was submitted. One runs at a time.
+    pub(super) fn running(&mut self, job: Option<Running>) {
+        if job.is_some() {
+            self.running = job;
+        }
+    }
+
+    /// The entry of the job that `reply` ends, if it is logged.
+    pub(super) fn job_finished(&mut self, reply: &Reply) -> Option<Finished> {
+        self.running
+            .take_if(|running| running.ticket == reply.ticket)?
+            .finish(&reply.result)
+    }
+
+    /// The worker stopped, so nobody knows how the running job ended.
+    fn job_lost(&mut self) -> Option<Finished> {
+        let running = self.running.take()?;
+        Some(Finished {
+            secret_title: running.secret_title,
+            entry: ActivityEntry {
+                kind: running.kind,
+                outcome: ActivityOutcome::Failed,
+                source: running.source,
+                destination: running.destination,
+                started: running.started,
+                finished: activity::now(),
+                summary: String::new(),
+                warnings: Vec::new(),
+                report: "The worker stopped. The state of the output is unknown.".into(),
+            },
+        })
+    }
+
+    fn add(&mut self, finished: Finished, status: &str) {
+        let Finished {
+            mut entry,
+            secret_title,
+        } = finished;
+        entry.summary = if secret_title {
+            format!("{} · {}", entry.kind.label(), entry.outcome.label())
+        } else {
+            status.to_owned()
+        };
+        let entry = entry.bounded();
+        if let Some(writer) = &self.writer {
+            // Without its thread, the log still works for the session.
+            let _ = writer
+                .changes
+                .send(Change::Append(Box::new(entry.clone()), self.retention));
+        }
+        let key = self.push(entry);
+        self.latest = Some((key, status.to_owned()));
+        self.trim();
+    }
+
+    fn push(&mut self, entry: ActivityEntry) -> u32 {
+        let key = self.next;
+        self.next = self.next.wrapping_add(1);
+        self.entries.push((key, Arc::new(entry)));
+        self.revision += 1;
+        key
+    }
+
+    fn trim(&mut self) {
+        let kept = match self.retention {
+            ActivityRetention::Session => Self::SESSION_ENTRIES,
+            retention => retention.entries(),
+        };
+        let extra = self.entries.len().saturating_sub(kept);
+        if extra != 0 {
+            self.entries.drain(..extra);
+            self.revision += 1;
+        }
+    }
+
+    pub(super) fn set_retention(&mut self, retention: ActivityRetention) {
+        self.retention = retention;
+        self.trim();
+        if let Some(writer) = &self.writer {
+            let _ = writer.changes.send(Change::Trim(retention));
+        }
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.entries.clear();
+        self.latest = None;
+        self.revision += 1;
+        if let Some(writer) = &self.writer {
+            let _ = writer.changes.send(Change::Clear);
+        }
+    }
+
+    /// The latest entry, while `status` is the line it was added with.
+    pub(super) fn linked(&self, status: &str) -> Option<u32> {
+        let (key, line) = self.latest.as_ref()?;
+        (line == status && self.entry(*key).is_some()).then_some(*key)
+    }
+
+    /// Put what the file held before the entries of this session.
+    fn loaded(&mut self, stored: Vec<ActivityEntry>) {
+        let session = std::mem::take(&mut self.entries);
+        let latest = self.latest.take().map(|(key, line)| {
+            let position = session.iter().position(|(entry, _)| *entry == key);
+            (position, line)
+        });
+        self.next = 0;
+        for entry in stored {
+            self.push(entry);
+        }
+        for (index, (_, entry)) in session.into_iter().enumerate() {
+            let key = self.next;
+            self.next += 1;
+            self.entries.push((key, entry));
+            if let Some((Some(position), line)) = &latest
+                && *position == index
+            {
+                self.latest = Some((key, line.clone()));
+            }
+        }
+        self.trim();
+        self.revision += 1;
+    }
+}
+
+impl ArchiveWorkspace {
+    /// Read the log beside the settings file and keep it there.
+    pub(super) fn load_activity(&mut self, retention: ActivityRetention, context: &egui::Context) {
+        self.activity.retention = retention;
+        let Some(folder) = self
+            .settings_path
+            .as_deref()
+            .and_then(std::path::Path::parent)
+        else {
+            return;
+        };
+        match Writer::start(folder.join(activity::FILE_NAME), context.clone()) {
+            Ok(writer) => self.activity.writer = Some(writer),
+            Err(error) => {
+                self.status = format!("The activity log is kept only until you quit: {error}");
+            }
+        }
+    }
+
+    pub(super) fn poll_activity(&mut self) {
+        let Some(writer) = &self.activity.writer else {
+            return;
+        };
+        let results: Vec<Written> = writer.results.try_iter().collect();
+        for result in results {
+            match result {
+                Written::Loaded(Ok(loaded)) => {
+                    if let Some(aside) = &loaded.set_aside {
+                        self.status = format!(
+                            "The activity log was damaged. The old file is {}.",
+                            native_path::display(aside)
+                        );
+                    }
+                    self.activity.loaded(loaded.entries);
+                }
+                Written::Loaded(Err(error)) => {
+                    self.status = format!("The activity log could not be read: {error}");
+                }
+                Written::Saved(Ok(())) => {}
+                Written::Saved(Err(error)) => {
+                    eprintln!("arcforge: the activity log could not be written: {error}");
+                }
+            }
+        }
+    }
+
+    /// Add `finished` with the sentence the status bar shows about it.
+    pub(super) fn record_activity(&mut self, finished: Finished) {
+        let status = self.status.clone();
+        self.activity.add(finished, &status);
+    }
+
+    pub(super) fn record_lost_activity(&mut self) {
+        if let Some(finished) = self.activity.job_lost() {
+            self.record_activity(finished);
+        }
+    }
+
+    pub(super) fn set_activity_retention(
+        &mut self,
+        retention: ActivityRetention,
+        context: &egui::Context,
+    ) {
+        self.activity.set_retention(retention);
+        self.save_setting(
+            super::preferences::Change::ActivityRetention(retention),
+            context,
+        );
+    }
+}

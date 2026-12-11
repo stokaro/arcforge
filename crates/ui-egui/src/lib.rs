@@ -1,6 +1,7 @@
 //! Desktop presentation over shared archive operations.
 
 mod accessible_bounds;
+mod activity_log;
 mod add_inputs;
 #[cfg(test)]
 mod alert_inventory;
@@ -13,6 +14,7 @@ mod command_catalog;
 mod comment;
 mod credentials;
 mod disk_drop;
+mod display;
 mod edits;
 mod entry_views;
 mod extract_into;
@@ -146,6 +148,7 @@ use arcforge_core::archive::{
     NameState, Placement, UpdateMode, escape_display,
 };
 use arcforge_core::{Availability, COMMANDS, VERSION};
+use display::format_bytes;
 use edits::EditAction;
 use filesystem::FilesystemBrowser;
 use jobs::{
@@ -1005,6 +1008,15 @@ pub struct ArchiveWorkspace {
     /// them.
     open_with: Option<open_with::OpenWith>,
     preferred_editors: std::collections::BTreeMap<String, String>,
+    size_units: arcforge_core::settings::SizeUnits,
+    relative_dates: bool,
+    leave_out_download_mark: bool,
+    /// Extensions of files that hold an archive but open in their own
+    /// application, such as `docx`.
+    not_archives: Arc<Vec<String>>,
+    /// Whether Files lists the second and later volumes of a set too.
+    list_every_volume: bool,
+    activity: activity_log::ActivityLog,
     /// Open With > Other… for this entry, waiting for the window to prepare
     /// the platform's chooser.
     open_with_chooser: Option<open_with::PendingChooser>,
@@ -1366,6 +1378,12 @@ impl ArchiveWorkspace {
             document_token: 0,
             open_with: None,
             preferred_editors: std::collections::BTreeMap::new(),
+            size_units: arcforge_core::settings::SizeUnits::default(),
+            relative_dates: false,
+            leave_out_download_mark: false,
+            not_archives: Arc::new(arcforge_core::settings::Settings::default().not_archives()),
+            list_every_volume: false,
+            activity: activity_log::ActivityLog::default(),
             open_with_chooser: None,
             open_with_context: None,
             help: help::Help::default(),
@@ -1620,6 +1638,7 @@ impl ArchiveWorkspace {
         match FilesystemBrowser::new(context.clone()) {
             Ok(mut browser) => {
                 browser.set_show_hidden(self.show_hidden_files);
+                browser.set_list_every_volume(self.list_every_volume);
                 if let Err(error) = browser.set_custom_places(&self.favorite_places) {
                     self.filesystem_error = Some(error);
                 }
@@ -3658,6 +3677,7 @@ impl ArchiveWorkspace {
                     self.policy = document.snapshot.policy.clone();
                 }
                 self.restore_filter();
+                self.record_lost_activity();
                 return;
             }
             None => return,
@@ -3681,14 +3701,26 @@ impl ArchiveWorkspace {
     }
 
     fn apply(&mut self, reply: Reply) {
+        let finished = self.activity.job_finished(&reply);
+        if self.apply_result(reply)
+            && let Some(finished) = finished
+        {
+            self.record_activity(finished);
+        }
+    }
+
+    /// Whether the operation is over: not when the window asks for a
+    /// password or more memory and then runs it again, and not when the
+    /// user closed the review before anything was written.
+    fn apply_result(&mut self, reply: Reply) -> bool {
         if self.current != Some(reply.ticket) {
-            return;
+            return false;
         }
         if self.end_held_extraction(reply.ticket) {
             // The review was closed, and the sheet says so already.
             self.current = None;
             self.blocks_selection = false;
-            return;
+            return false;
         }
         let extracting = self.extraction_active();
         let canceled_extraction_check = self.extraction.checking
@@ -3733,14 +3765,14 @@ impl ArchiveWorkspace {
         if canceled_extraction_check {
             self.source_changed |= matches!(reply.result, Err(ArchiveError::SourceChanged));
             self.cancel_extraction_review();
-            return;
+            return false;
         }
         let mut result = Some(reply.result);
         if self.apply_password_reply(reply.ticket, &mut result) {
-            return;
+            return false;
         }
         let Some(result) = result else {
-            return;
+            return false;
         };
         let editor_update = self
             .temporary
@@ -3773,6 +3805,7 @@ impl ArchiveWorkspace {
             };
             Some((needed, limit, resume))
         });
+        let runs_again = memory.is_some();
         if let Some((needed, limit, resume)) = memory {
             self.ask_memory(needed, limit, resume);
         }
@@ -3964,7 +3997,7 @@ impl ArchiveWorkspace {
                     self.source_changed = true;
                 }
                 self.status = match &report.status {
-                    ExtractionStatus::Completed if report.download_mark == DownloadMarkOutcome::NotStored => format!(
+                    ExtractionStatus::Completed if matches!(report.download_mark, DownloadMarkOutcome::NotStored | DownloadMarkOutcome::LeftOut) => format!(
                         "Extracted {} · {} · Without the download mark",
                         counted(report.files_written, "file", "files"), format_bytes(report.bytes_written)
                     ),
@@ -4136,6 +4169,7 @@ impl ArchiveWorkspace {
                 }
             }
         }
+        !runs_again
     }
 
     fn install_document(
@@ -4237,6 +4271,7 @@ impl ArchiveWorkspace {
                 }
             }
         }
+        let running = activity_log::Running::new(ticket, &task);
         let request = Request {
             ticket,
             cancel: CancellationToken::new(),
@@ -4250,6 +4285,7 @@ impl ArchiveWorkspace {
         if let Some(worker) = &mut self.worker {
             match worker.submit(request) {
                 Ok(()) => {
+                    self.activity.running(running);
                     self.current = Some(ticket);
                     self.blocks_selection = blocks_selection;
                     self.status = status.into();
@@ -5711,9 +5747,12 @@ impl ArchiveWorkspace {
             return;
         }
         self.error = None;
-        let options = self
-            .extraction_defaults
-            .options(self.extraction.placement, self.apple_double_choice);
+        let options = ExtractionOptions {
+            leave_out_download_mark: self.leave_out_download_mark,
+            ..self
+                .extraction_defaults
+                .options(self.extraction.placement, self.apple_double_choice)
+        };
         let policy = options.metadata_policy(&document.snapshot);
         // A TAR from macOS tar: say what happens to its `._` members and
         // where that is chosen.
@@ -11127,12 +11166,7 @@ impl ArchiveWorkspace {
                     ui.heading(extraction_report::heading(report.status));
                     ui.add_space(8.0);
                     ui.label(native_path::display(&target));
-                    ui.label(extraction_report::result_counts(report));
-                    ui.label(extraction_report::planned_count(report));
-                    if let Some(counts) = extract_into::report_counts(report) {
-                        ui.label(counts);
-                    }
-                    if let Some(line) = extract_into::report_apple_double(report) {
+                    for line in extraction_report::counts_lines(report) {
                         ui.label(line);
                     }
                     let notice = extraction_report::output_notice(report);
@@ -13992,18 +14026,6 @@ fn bytes_progress(done: u64, total: u64) -> String {
         format_bytes(done)
     } else {
         format!("{} of {}", format_bytes(done), format_bytes(total))
-    }
-}
-
-fn format_bytes(bytes: u64) -> String {
-    if bytes < 1024 {
-        format!("{bytes} B")
-    } else if bytes < 1024 * 1024 {
-        format!("{:.1} KiB", bytes as f64 / 1024.0)
-    } else if bytes < 1024 * 1024 * 1024 {
-        format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0))
-    } else {
-        format!("{:.2} GiB", bytes as f64 / (1024.0 * 1024.0 * 1024.0))
     }
 }
 

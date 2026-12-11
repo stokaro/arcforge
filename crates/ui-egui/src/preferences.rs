@@ -12,10 +12,11 @@ use std::sync::{Arc, mpsc};
 use std::task::{Context as TaskContext, Poll, Waker};
 use std::time::{Duration, Instant};
 
+use arcforge_core::activity::ActivityRetention;
 use arcforge_core::archive::{AppleDoubleChoice, ArchiveError, escape_display};
 use arcforge_core::settings::{
     self, ARCHIVE_COLUMN_SLOTS, Appearance, DesktopToolbar, FavoritePlace, PaneSizes, Settings,
-    WindowSize, ZipWriteProfile,
+    SizeUnits, WindowSize, ZipWriteProfile,
 };
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
@@ -66,6 +67,12 @@ pub(super) enum Change {
         extension: String,
         id: Option<String>,
     },
+    SizeUnits(SizeUnits),
+    RelativeDates(bool),
+    LeaveOutDownloadMark(bool),
+    ActivityRetention(ActivityRetention),
+    NotArchives(Arc<Vec<String>>),
+    ListEveryVolume(bool),
     ResetOwned,
 }
 
@@ -102,6 +109,14 @@ impl Change {
             Self::PreferredEditor { extension, id } => {
                 settings.set_preferred_editor(extension, id.as_deref());
             }
+            Self::SizeUnits(units) => settings.set_size_units(*units),
+            Self::RelativeDates(relative) => settings.set_relative_dates(*relative),
+            Self::LeaveOutDownloadMark(leave_out) => {
+                settings.set_leave_out_download_mark(*leave_out);
+            }
+            Self::ActivityRetention(retention) => settings.set_activity_retention(*retention),
+            Self::NotArchives(list) => settings.set_not_archives(list),
+            Self::ListEveryVolume(every) => settings.set_list_every_volume(*every),
             Self::ResetOwned => settings.reset_owned(),
         }
     }
@@ -123,6 +138,12 @@ impl Change {
             Self::DesktopToolbar(_) => "toolbar layout",
             Self::DesktopToolbarVisible(_) => "toolbar visibility",
             Self::PreferredEditor { .. } => "preferred editor",
+            Self::SizeUnits(_) => "size units",
+            Self::RelativeDates(_) => "date format",
+            Self::LeaveOutDownloadMark(_) => "choice for the download mark",
+            Self::ActivityRetention(_) => "size of the activity log",
+            Self::NotArchives(_) => "list of files that are not archives",
+            Self::ListEveryVolume(_) => "choice for volumes in Files",
             Self::ResetOwned => "workspace settings",
         }
     }
@@ -650,6 +671,11 @@ impl ArchiveWorkspace {
         self.zip_write_profile = ZipWriteProfile::default();
         self.apple_double_choice = AppleDoubleChoice::default();
         self.preferred_editors.clear();
+        self.set_display_choices(SizeUnits::default(), false);
+        self.leave_out_download_mark = false;
+        self.not_archives = Arc::new(Settings::default().not_archives());
+        self.set_every_volume_listed(false);
+        self.activity.set_retention(ActivityRetention::default());
         self.set_hidden_files_shown(false);
         self.show_sidebar = true;
         self.show_inspector = true;
@@ -712,10 +738,43 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// Use these units and dates without saving them.
+    fn set_display_choices(&mut self, units: SizeUnits, relative_dates: bool) {
+        self.size_units = units;
+        self.relative_dates = relative_dates;
+        super::display::choose(units, relative_dates);
+    }
+
+    pub(super) fn change_display(
+        &mut self,
+        units: SizeUnits,
+        relative_dates: bool,
+        context: &egui::Context,
+    ) {
+        if units != self.size_units {
+            self.save_setting(Change::SizeUnits(units), context);
+        }
+        if relative_dates != self.relative_dates {
+            self.save_setting(Change::RelativeDates(relative_dates), context);
+        }
+        self.set_display_choices(units, relative_dates);
+        context.request_repaint();
+    }
+
+    /// List or leave out follow-up volumes without saving the choice.
+    pub(super) fn set_every_volume_listed(&mut self, every: bool) {
+        self.list_every_volume = every;
+        if let Some(browser) = &mut self.filesystem {
+            browser.set_list_every_volume(every);
+            self.rebuild_favorites_rows();
+        }
+    }
+
     /// Read the saved settings at `path` once at startup, before the first
     /// frame, and save later choices there. A file that cannot be read
     /// leaves the defaults and is not overwritten.
     pub fn load_settings(&mut self, path: PathBuf, context: &egui::Context) {
+        let mut retention = ActivityRetention::default();
         match Settings::load(&path) {
             Ok(settings) => {
                 self.desktop_toolbar_layout = settings.desktop_toolbar();
@@ -724,6 +783,11 @@ impl ArchiveWorkspace {
                 self.zip_write_profile = settings.zip_write_profile();
                 self.apple_double_choice = settings.apple_double();
                 self.preferred_editors = settings.preferred_editors();
+                self.set_display_choices(settings.size_units(), settings.relative_dates());
+                self.leave_out_download_mark = settings.leave_out_download_mark();
+                self.not_archives = Arc::new(settings.not_archives());
+                self.set_every_volume_listed(settings.list_every_volume());
+                retention = settings.activity_retention();
                 self.set_hidden_files_shown(settings.show_hidden_files());
                 self.show_sidebar = settings.favorites_visible();
                 self.show_inspector = settings.inspector_visible();
@@ -756,6 +820,7 @@ impl ArchiveWorkspace {
             }
         }
         self.settings_path = Some(path);
+        self.load_activity(retention, context);
         if self.style_retina.is_some() {
             super::appearance::apply(context, self.appearance);
         }
@@ -841,6 +906,7 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn poll_settings(&mut self) {
+        self.poll_activity();
         let Some(saver) = &self.settings_saver else {
             return;
         };

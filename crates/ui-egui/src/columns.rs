@@ -192,7 +192,13 @@ impl Value<'_> {
                     utc_seconds: utc.then_some(seconds),
                     dos_seconds: None,
                 };
-                shown_time(time, recorded, &TimeZone::system())
+                let zone = TimeZone::system();
+                // An MS-DOS time is of an unknown zone, so it has no day
+                // that could be called today. The Inspector always shows
+                // the exact time.
+                utc.then(|| super::display::relative_time(seconds, &zone))
+                    .flatten()
+                    .unwrap_or_else(|| shown_time(time, recorded, &zone))
             }
             Self::Bytes(value) => super::format_bytes(value),
             Self::Number(value) => value.to_string(),

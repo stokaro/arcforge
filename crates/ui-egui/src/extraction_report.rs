@@ -4,7 +4,9 @@
 use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll, Waker};
 
-use arcforge_core::archive::{ArchiveError, ExtractionReport, ExtractionStatus, escape_display};
+use arcforge_core::archive::{
+    ArchiveError, DownloadMarkOutcome, ExtractionReport, ExtractionStatus, escape_display,
+};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use super::lifecycle::{
@@ -47,6 +49,34 @@ pub(super) fn planned_count(report: &ExtractionReport) -> String {
         report.completed_entries.len(),
         report.entries_planned
     )
+}
+
+/// The counts of a report. They name no entry.
+pub(super) fn counts_lines(report: &ExtractionReport) -> Vec<String> {
+    let mut lines = vec![result_counts(report), planned_count(report)];
+    lines.extend(extract_into::report_counts(report));
+    lines.extend(extract_into::report_apple_double(report));
+    if report.download_mark == DownloadMarkOutcome::LeftOut {
+        lines.push("Without the archive’s download mark, as chosen in Settings.".into());
+    }
+    lines
+}
+
+/// What stopped an extraction, and the file it stopped in.
+pub(super) fn failure_lines(report: &ExtractionReport) -> Vec<String> {
+    let mut lines = Vec::new();
+    if let Some(incomplete) = &report.incomplete {
+        lines.push(format!(
+            "Incomplete file: {}",
+            escape_display(&incomplete.path)
+        ));
+        lines.push(format!(
+            "{} bytes written to this file",
+            incomplete.bytes_written
+        ));
+    }
+    lines.extend(report.error.as_ref().map(native_path::archive_error));
+    lines
 }
 
 pub(super) fn output_notice(report: &ExtractionReport) -> &'static str {
@@ -120,26 +150,13 @@ impl ArchiveWorkspace {
                     ExtractionStatus::Cancelled => AlertKind::Warning,
                     ExtractionStatus::Failed => AlertKind::Error,
                 };
-                let mut lines = vec![target, result_counts(report), planned_count(report)];
-                lines.extend(extract_into::report_counts(report));
-                lines.extend(extract_into::report_apple_double(report));
+                let mut lines = vec![target];
+                lines.extend(counts_lines(report));
                 lines.push(output_notice(report).into());
                 for warning in &report.warnings {
                     lines.push(sentences(std::slice::from_ref(warning)));
                 }
-                if let Some(incomplete) = &report.incomplete {
-                    lines.push(format!(
-                        "Incomplete file: {}",
-                        escape_display(&incomplete.path)
-                    ));
-                    lines.push(format!(
-                        "{} bytes written to this file",
-                        incomplete.bytes_written
-                    ));
-                }
-                if let Some(error) = &report.error {
-                    lines.push(native_path::archive_error(error));
-                }
+                lines.extend(failure_lines(report));
                 alert.detail = lines.join("\n");
                 alert.actions.push(report_action("Copy Destination", 'C'));
             }

@@ -97,6 +97,15 @@ impl Default for ScanLimits {
     }
 }
 
+/// What a listing has besides folders and archives.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+struct Show {
+    /// Entries the platform hides.
+    hidden: bool,
+    /// The later volumes of a set whose first volume is listed.
+    every_volume: bool,
+}
+
 #[derive(Default)]
 struct Roots {
     places: Vec<Place>,
@@ -108,7 +117,7 @@ struct Request {
     generation: u64,
     cancelled: Arc<AtomicBool>,
     entry_limit: usize,
-    show_hidden: bool,
+    show: Show,
 }
 
 enum Reply {
@@ -165,7 +174,7 @@ pub struct FilesystemBrowser {
     generation: u64,
     watch_generation: u64,
     watched: BTreeSet<PathBuf>,
-    show_hidden: bool,
+    show: Show,
 }
 
 impl FilesystemBrowser {
@@ -232,7 +241,7 @@ impl FilesystemBrowser {
             generation: 0,
             watch_generation: 0,
             watched: BTreeSet::new(),
-            show_hidden: false,
+            show: Show::default(),
         })
     }
 
@@ -240,10 +249,25 @@ impl FilesystemBrowser {
     /// folder is scanned again, so a hidden entry counts toward a folder's
     /// entry limit only while it is shown.
     pub fn set_show_hidden(&mut self, show: bool) {
-        if self.show_hidden == show {
+        self.set_show(Show {
+            hidden: show,
+            ..self.show
+        });
+    }
+
+    /// List every volume of a set, or only the first one.
+    pub fn set_list_every_volume(&mut self, every: bool) {
+        self.set_show(Show {
+            every_volume: every,
+            ..self.show
+        });
+    }
+
+    fn set_show(&mut self, show: Show) {
+        if self.show == show {
             return;
         }
-        self.show_hidden = show;
+        self.show = show;
         if self.worker.is_none() {
             return;
         }
@@ -490,7 +514,7 @@ impl FilesystemBrowser {
             generation,
             cancelled,
             entry_limit,
-            show_hidden: self.show_hidden,
+            show: self.show,
         });
         Ok(())
     }
@@ -673,7 +697,7 @@ fn run_requests(
                 entries: request.entry_limit,
                 ..ScanLimits::default()
             },
-            request.show_hidden,
+            request.show,
             &request.cancelled,
             shutdown,
             || fs::read_dir(&request.path),
@@ -888,7 +912,7 @@ fn scan_directory<Entries: Iterator<Item = std::io::Result<fs::DirEntry>>>(
     path: &Path,
     generation: u64,
     limits: ScanLimits,
-    show_hidden: bool,
+    show: Show,
     cancelled: &AtomicBool,
     shutdown: &AtomicBool,
     open: impl FnOnce() -> std::io::Result<Entries>,
@@ -922,7 +946,7 @@ fn scan_directory<Entries: Iterator<Item = std::io::Result<fs::DirEntry>>>(
         return result;
     }
     let started = Instant::now();
-    let hidden_names = if show_hidden {
+    let hidden_names = if show.hidden {
         BTreeSet::new()
     } else {
         hidden_list(path)
@@ -953,7 +977,7 @@ fn scan_directory<Entries: Iterator<Item = std::io::Result<fs::DirEntry>>>(
         }
         match visibility(&entry, &hidden_names) {
             Visibility::Shown => {}
-            Visibility::Hidden if show_hidden => {}
+            Visibility::Hidden if show.hidden => {}
             Visibility::Hidden | Visibility::Protected => continue,
         }
         let path = entry.path();
@@ -1001,6 +1025,9 @@ fn scan_directory<Entries: Iterator<Item = std::io::Result<fs::DirEntry>>>(
             is_supported_archive,
         });
     }
+    if !show.every_volume {
+        drop_follow_up_volumes(&mut result.entries);
+    }
     result.entries.sort_by(|left, right| {
         right
             .is_directory
@@ -1009,6 +1036,25 @@ fn scan_directory<Entries: Iterator<Item = std::io::Result<fs::DirEntry>>>(
             .then_with(|| left.path.cmp(&right.path))
     });
     result
+}
+
+/// Leave out `name.part2.rar` and later beside `name.part1.rar`: opening any
+/// of them opens the same set. A later volume without its first one stays,
+/// so a set that lacks it is not lost from view.
+fn drop_follow_up_volumes(entries: &mut Vec<FilesystemEntry>) {
+    let names: BTreeSet<OsString> = entries
+        .iter()
+        .filter(|entry| !entry.is_directory)
+        .filter_map(|entry| entry.path.file_name().map(OsStr::to_owned))
+        .collect();
+    entries.retain(|entry| {
+        entry.is_directory
+            || entry.path.file_name().is_none_or(|name| {
+                !arcforge_core::archive::rar::first_volume_of(name)
+                    .iter()
+                    .any(|first| names.contains(first))
+            })
+    });
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
