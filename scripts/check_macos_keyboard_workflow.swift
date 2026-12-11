@@ -820,6 +820,19 @@ func requireNames(_ popUps: [[String: String]], in place: String) throws {
     try require(unnamed.isEmpty, "\(place) has a pop-up button without a name: \(unnamed)")
 }
 
+/// The tables and text areas below an element, as "role: name".
+func tablesAndTexts(_ root: AXUIElement) -> [String] {
+    descendants(root, limit: 1500).filter { ["AXTable", "AXTextArea"].contains(text($0, "AXRole") ?? "") }
+        .map { "\(text($0, "AXRole") ?? ""): \(label($0) ?? "")" }
+}
+
+func requireNamed(_ names: Set<String>, in found: [String], of place: String) throws {
+    let missing = names.subtracting(found).sorted()
+    let unnamed = found.filter { $0.hasSuffix(": ") }
+    try require(missing.isEmpty && unnamed.isEmpty,
+                "\(place) has no \(missing) among its tables and text areas: \(found)")
+}
+
 func capture(_ name: String, frame: CGRect? = nil) {
     let area = (frame ?? mainWindow().flatMap(bounds) ?? display).integral.intersection(display)
     guard !area.isNull, area.width > 0 else { return }
@@ -1659,6 +1672,38 @@ do {
         return ["tab_order": order.visited]
     }
 
+    if reviewFromSettings {
+        try step("Command Availability alert", recover: {
+            reviewFromSettings = false
+            try escapeSheets()
+        }) {
+            // The alert belongs to the Settings window, not to the main one.
+            func alert() -> AXUIElement? {
+                let windows = children(appElement, "AXWindows") + [element(appElement, "AXFocusedWindow")].compactMap { $0 }
+                return windows.flatMap { [$0] + children($0, "AXSheets") + children($0) }
+                    .first { text($0, "AXRole") == "AXSheet" && buttons($0).contains("Done") }
+            }
+            _ = try tabTo(["Command Availability…"], maximum: 12)
+            try key(Key.space, name: "Space (Command Availability…)")
+            let form = try awaitState("Command Availability… did not show its alert") { alert() }
+            pause(0.5)
+            let areas = tablesAndTexts(form)
+            audit("command-availability")
+            capture("28-command-availability", frame: display)
+            let order = try tabOrder(in: form)
+            try key(Key.escape, name: "Escape (Done)")
+            _ = try awaitState("Escape did not close the alert") { alert() == nil ? true : nil }
+            pause(0.4)
+            try require(!focusedWindowIsMain(), "The Settings window did not stay after the alert")
+            try requireNamed(["AXTextArea: Details"], in: areas, of: "The alert")
+            try require(order.missed.isEmpty,
+                        "Tab does not reach \(order.missed) in the alert; it visits \(order.visited)")
+            return ["tables_and_text_areas": areas, "tab_order": order.visited]
+        }
+    } else {
+        failures.append("The Command Availability alert was not checked, because Tab does not reach its button")
+    }
+
     try step("filename review", recover: escapeSheets) {
         if reviewFromSettings {
             _ = try tabTo(["Review…"], maximum: 12)
@@ -1670,6 +1715,7 @@ do {
         let form = try awaitState("The filename review did not open") { sheet(withButton: ["Apply"]) }
         pause(0.5)
         let popUps = popUpButtons(form)
+        let areas = tablesAndTexts(form)
         let formButtons = buttons(form)
         let focus = describe(focused())
         audit("filename-review")
@@ -1681,10 +1727,12 @@ do {
         }
         try require(popUps.count == 2, "The filename review does not have two pop-up buttons: \(popUps)")
         try requireNames(popUps, in: "The filename review")
+        try requireNamed(["AXTable: Paths", "AXTextArea: Selected path"], in: areas, of: "The filename review")
         try require(order.missed.isEmpty,
                     "Tab does not reach \(order.missed) in the filename review; it visits \(order.visited)")
         return ["opened_from": reviewFromSettings ? "Settings > Review…" : "File > Filename Encoding…",
-                "sheet_buttons": formButtons, "pop_up_buttons": popUps, "focus": focus, "tab_order": order.visited]
+                "sheet_buttons": formButtons, "pop_up_buttons": popUps, "tables_and_text_areas": areas,
+                "focus": focus, "tab_order": order.visited]
     }
 
     // The menu bar is not part of this check, and Control-F2 fails on some
@@ -1818,13 +1866,15 @@ do {
         conflictsShown = true
         pause(0.4)
         let popUps = popUpButtons(form)
+        let areas = tablesAndTexts(form)
         audit("extraction-conflicts")
         capture("26-extraction-conflicts")
         let order = try tabOrder(in: form)
         try requireNames(popUps, in: "The conflict sheet")
+        try requireNamed(["AXTable: Existing items", "AXTextArea: Note"], in: areas, of: "The conflict sheet")
         try require(order.missed.isEmpty,
                     "Tab does not reach \(order.missed) in the conflict sheet; it visits \(order.visited)")
-        return ["tab_order": order.visited, "pop_up_buttons": popUps]
+        return ["tab_order": order.visited, "pop_up_buttons": popUps, "tables_and_text_areas": areas]
     }
 
     if conflictsShown, sheet(withButton: ["Keep both"]) != nil {
