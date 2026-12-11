@@ -11,7 +11,7 @@ Every entry of the activity logs comes from a real operation in the run.
 ## Linux
 
 Debian 13 ARM64, Plasma 6.3.6 on Wayland (KWin 6.3.6, Breeze), 1440 × 900 at
-1×, built from `1c044ac7`. The frames show the whole desktop, with KWin's
+1×, built from `309ac681`. The frames show the whole desktop, with KWin's
 window frames. ArcForge's own appearance was Light and Dark; the desktop stayed
 light.
 
