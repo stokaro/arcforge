@@ -28,7 +28,7 @@ mod window;
 
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub use notification::{notifications_unavailable, notify};
-pub use trash::trash;
+pub use trash::{trash, trash_unavailable};
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub use window::export_window_async;
 #[cfg(target_os = "linux")]

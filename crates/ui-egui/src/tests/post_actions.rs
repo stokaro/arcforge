@@ -111,11 +111,11 @@ fn desktop(workspace: &mut ArchiveWorkspace, fixture: &Fixture) -> Arc<FakeDeskt
 /// Answer each alert with the next of `answers`, and Cancel after them.
 fn answering(
     workspace: &mut ArchiveWorkspace,
-    answers: &[NativeAlertAnswer],
+    answers: Vec<NativeAlertAnswer>,
 ) -> Arc<Mutex<Vec<NativeAlert>>> {
     let alerts = Arc::new(Mutex::new(Vec::new()));
     let record = alerts.clone();
-    let mut answers = answers.to_vec().into_iter();
+    let mut answers = answers.into_iter();
     workspace.set_native_alerts(Box::new(move |alert, _| {
         record.lock().unwrap().push(alert);
         Box::pin(std::future::ready(
@@ -278,7 +278,7 @@ fn an_extracted_archive_goes_to_the_trash_and_leaves_the_window() {
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
     let desktop = desktop(&mut workspace, &fixture);
-    let alerts = answering(&mut workspace, &[]);
+    let alerts = answering(&mut workspace, Vec::new());
     let plan = PostActionPlan {
         reveal: true,
         notify: true,
@@ -292,7 +292,7 @@ fn an_extracted_archive_goes_to_the_trash_and_leaves_the_window() {
     assert!(workspace.error.is_none(), "{:?}", workspace.error);
     assert!(alerts.lock().unwrap().is_empty());
     let asked = desktop.asked.lock().unwrap();
-    assert_eq!(asked.trashed, [fixture.path.clone()]);
+    assert_eq!(asked.trashed, std::slice::from_ref(&fixture.path));
     assert_eq!(asked.revealed, [fixture.directory.join("out")]);
     assert_eq!(asked.notices.len(), 1);
     assert!(workspace.document.is_none());
@@ -385,7 +385,7 @@ fn try_again_repeats_only_what_failed() {
     let desktop = desktop(&mut workspace, &fixture);
     let alerts = answering(
         &mut workspace,
-        &[NativeAlertAnswer::Action(0), NativeAlertAnswer::Action(0)],
+        vec![NativeAlertAnswer::Action(0), NativeAlertAnswer::Action(0)],
     );
     desktop.refusals.store(2, Ordering::Relaxed);
     let plan = PostActionPlan {
@@ -437,7 +437,7 @@ fn the_alert_names_the_source_that_changed_and_the_log_has_its_path() {
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
     let desktop = desktop(&mut workspace, &fixture);
-    let alerts = answering(&mut workspace, &[]);
+    let alerts = answering(&mut workspace, Vec::new());
     let actions = created(&workspace, &fixture, &trash(), None);
     let letter = fixture.directory.join("letter.txt");
     fs::write(&letter, b"a later version of the letter").unwrap();
@@ -472,7 +472,7 @@ fn a_partial_extraction_offers_no_second_try() {
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
     let desktop = desktop(&mut workspace, &fixture);
-    let alerts = answering(&mut workspace, &[]);
+    let alerts = answering(&mut workspace, Vec::new());
     let id = workspace.document.as_ref().unwrap().source.entries[0].id;
     let selection = ExtractionSelection::ExactEntries(vec![id]);
     let actions = extracted(&workspace, &fixture, &trash(), &selection);
@@ -499,7 +499,7 @@ fn the_window_works_while_a_program_runs_and_stop_keeps_the_sources() {
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
     let desktop = desktop(&mut workspace, &fixture);
-    let alerts = answering(&mut workspace, &[]);
+    let alerts = answering(&mut workspace, Vec::new());
     let plan = PostActionPlan {
         programs: vec![long_program()],
         ..trash()
@@ -633,7 +633,7 @@ fn the_log_has_no_secret() {
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
     desktop(&mut workspace, &fixture);
-    let alerts = answering(&mut workspace, &[]);
+    let alerts = answering(&mut workspace, Vec::new());
     let (program, arguments) = if cfg!(windows) {
         let root = std::env::var_os("SystemRoot").unwrap();
         (

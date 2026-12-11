@@ -12,7 +12,10 @@ pub(crate) struct SystemHost;
 
 impl PostActionHost for SystemHost {
     fn unavailable(&self, feature: HostFeature) -> Option<String> {
-        unavailable(feature)
+        match feature {
+            HostFeature::Trash => arcforge_platform_fs::trash_unavailable(),
+            feature => unavailable(feature),
+        }
     }
 
     fn reveal(&self, paths: &[PathBuf]) -> Result<(), String> {
@@ -79,7 +82,7 @@ fn notify(notice: &Notice) -> Result<(), String> {
 #[cfg(windows)]
 fn unavailable(feature: HostFeature) -> Option<String> {
     (feature == HostFeature::Notify)
-        .then(|| "Windows shows notifications of installed applications only".into())
+        .then(|| "ArcForge shows notifications on Windows only from its window".into())
 }
 
 #[cfg(windows)]
@@ -104,13 +107,13 @@ fn reveal(paths: &[PathBuf]) -> Result<(), String> {
 
 #[cfg(windows)]
 fn notify(_: &Notice) -> Result<(), String> {
-    Err("Windows shows notifications of installed applications only".into())
+    Err("ArcForge shows notifications on Windows only from its window".into())
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]
 fn unavailable(feature: HostFeature) -> Option<String> {
     let program = match feature {
-        HostFeature::Trash => "gio",
+        HostFeature::Trash => return None,
         HostFeature::Reveal => "gdbus",
         HostFeature::Notify => "notify-send",
     };
@@ -124,8 +127,7 @@ fn unavailable(feature: HostFeature) -> Option<String> {
     let session = std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some()
         || std::env::var_os("XDG_RUNTIME_DIR")
             .is_some_and(|folder| Path::new(&folder).join("bus").exists());
-    (feature != HostFeature::Trash && !session)
-        .then(|| "there is no desktop session here".to_owned())
+    (!session).then(|| "there is no desktop session here".to_owned())
 }
 
 /// The file manager of the desktop, through the interface they share.
