@@ -2,8 +2,8 @@
 # keys are real ones: n i h o n n for a reading, Space to convert, the arrow
 # keys, Escape to cancel and Return to confirm. During a composition each of
 # them must act on the input method only. A standard Windows edit on the same
-# desktop gets the same keys first, so a failure of the input method is not
-# taken for one of ArcForge.
+# desktop goes through the same steps first, so a failure of the input method
+# is not taken for one of ArcForge.
 # The runner user needs Japanese with Microsoft IME in the language list.
 param(
     [Parameter(Mandatory)][string]$Application,
@@ -42,6 +42,8 @@ $report = [ordered]@{
 }
 $app = $null
 $reference = $null
+$referenceWindow = [IntPtr]::Zero
+$referenceEdit = $null
 $workspace = [IntPtr]::Zero
 
 function Wait-Foreground($Process, [string]$Title) {
@@ -82,10 +84,12 @@ function Enable-Hiragana([IntPtr]$Window, [int]$AppId) {
 
 function Press([string]$Chord) { Send-Chord $app.Id $Chord }
 
+# 'text' is the text of the field with the composition. The rest must stay as
+# it is while the input method composes.
 function Get-State {
     $focused = Get-Focused $app.Id
     [ordered]@{
-        value = Get-ElementValue $focused
+        text = Get-ElementValue $focused
         focus = if ($focused) { "$($focused.Current.ControlType.ProgrammaticName -replace '^ControlType\.', '') $($focused.Current.Name)" }
         title = [ArcForgeDesktop]::Title($workspace)
         rows = (Get-VisibleNames $workspace @($guide, $other)) -join ', '
@@ -94,47 +98,66 @@ function Get-State {
     }
 }
 
-# Press a key that belongs to the input method. Only the text of the field may
-# change; $Before is the state the rest is compared with.
-function Press-Composing([string]$Chord, $Before, $Trail) {
-    Press $Chord
-    Start-Sleep -Milliseconds 250
-    $state = Get-State
-    $Trail.Add([ordered]@{ key = $Chord; state = $state })
-    foreach ($part in 'focus', 'title', 'rows', 'selected', 'source_unchanged') {
-        if ("$($state[$part])" -cne "$($Before[$part])") {
-            throw "$Chord during the composition changed the $part from '$($Before[$part])' to '$($state[$part])'."
-        }
+function Get-ReferenceState {
+    $focused = Get-Focused $reference.Id
+    [ordered]@{
+        text = Get-ElementValue (Find-Named $referenceWindow 'Composition')
+        focus = if ($focused) { $focused.Current.Name }
+        confirmed = Get-ElementValue $referenceEdit
     }
-    $state.value
 }
 
-# Type the reading, convert it and go through the keys a user has then.
-# $Cancel ends with Escape until the field has $Restored again; otherwise the
-# word stays selected in the candidate list.
-function Compose([string]$Name, [bool]$Cancel, [string]$Restored) {
-    $result = [ordered]@{ before = Get-State; trail = [Collections.Generic.List[object]]::new() }
+# Press a key that belongs to the input method. With $Changes the key must
+# give another text; the input method can be slow at its first conversion.
+function Press-Composing($Process, [string]$Chord, $Result, [bool]$Changes = $true) {
+    $previous = $Result.text
+    Send-Chord $Process.Id $Chord
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        Start-Sleep -Milliseconds 250
+        $state = if ($app) { Get-State } else { Get-ReferenceState }
+    } while ($Changes -and $state.text -ceq $previous -and $clock.Elapsed.TotalSeconds -lt 4)
+    $Result.trail.Add([ordered]@{ key = $Chord; state = $state })
+    $Result.text = $state.text
+    foreach ($part in @($state.Keys | Where-Object { $_ -ne 'text' })) {
+        if ("$($state[$part])" -cne "$($Result.before[$part])") {
+            throw "$Chord during the composition changed the $part from '$($Result.before[$part])' to '$($state[$part])'."
+        }
+    }
+}
+
+# Type the reading, convert it and go through the keys a user has then. The
+# word ends up selected in the candidate list.
+function Compose($Process, [string]$Name) {
+    $before = if ($app) { Get-State } else { Get-ReferenceState }
+    $result = [ordered]@{ before = $before; text = $before.text; trail = [Collections.Generic.List[object]]::new() }
     $report[$Name] = $result
-    $before = $result.before
-    foreach ($key in 'N', 'I', 'H', 'O', 'N', 'N') { $value = Press-Composing $key $before $result.trail }
-    if ($value -cne $reading) { throw "The reading is '$value', not '$reading'." }
+    foreach ($key in 'N', 'I', 'H', 'O', 'N', 'N') { Press-Composing $Process $key $result }
+    if ($result.text -cne $reading) { throw "The reading is '$($result.text)', not '$reading'." }
     foreach ($key in 'Left', 'Right') {
-        $value = Press-Composing $key $before $result.trail
-        if ($value -cne $reading) { throw "$key changed the reading to '$value'." }
+        Press-Composing $Process $key $result $false
+        if ($result.text -cne $reading) { throw "$key changed the reading to '$($result.text)'." }
     }
-    foreach ($key in 'Space', 'Space') { $value = Press-Composing $key $before $result.trail }
-    $result.converted = $value
-    if ($value -ceq $reading -or -not $value) { throw "Space did not convert the reading: '$value'." }
-    $down = Press-Composing 'Down' $before $result.trail
-    if ($down -ceq $value) { throw 'Down did not select another candidate.' }
-    for ($i = 0; $i -lt 8 -and $value -cne $word -or $i -eq 0; $i++) { $value = Press-Composing 'Up' $before $result.trail }
-    if ($value -cne $word) { throw "The candidate $word was not found; the last one is '$value'." }
-    if (-not $Cancel) { return }
-    for ($i = 1; $i -le 4; $i++) {
-        $value = Press-Composing 'Escape' $before $result.trail
-        if ($value -ceq $Restored) { $result.escapes = $i; return }
+    Press-Composing $Process 'Space' $result
+    if ($result.text -ceq $reading -or -not $result.text) { throw "Space did not convert the reading: '$($result.text)'." }
+    # The second Space opens the list of candidates.
+    Press-Composing $Process 'Space' $result
+    $listed = $result.text
+    Press-Composing $Process 'Down' $result
+    if ($result.text -ceq $listed) { throw 'Down did not select another candidate.' }
+    for ($i = 0; $i -eq 0 -or ($i -lt 8 -and $result.text -cne $word); $i++) { Press-Composing $Process 'Up' $result }
+    if ($result.text -cne $word) { throw "The candidate $word was not found; the last one is '$($result.text)'." }
+}
+
+# Escape closes the list, brings the reading back and cancels the composition.
+# The field then has the text it had before.
+function Cancel-Composition($Process, [string]$Name) {
+    $result = $report[$Name]
+    for ($i = 1; $i -le 5; $i++) {
+        Press-Composing $Process 'Escape' $result
+        if ("$($result.text)" -ceq "$($result.before.text)") { $result.escapes = $i; return }
     }
-    throw "Escape left '$value' in the field, not '$Restored'."
+    throw "Escape left '$($result.text)' in the field, not '$($result.before.text)'."
 }
 
 function Save-Frame([string]$Name) {
@@ -142,37 +165,26 @@ function Save-Frame([string]$Name) {
     $report.frames.Add([ordered]@{ name = "$Name.png"; size = $size; title = [ArcForgeDesktop]::Title($workspace) })
 }
 
-# The word to confirm, after the same keys and Escape. The plain edit draws the
-# composition itself and reports only confirmed text.
+# The same steps in a standard Windows edit.
 function Test-ReferenceEdit {
-    $sample = [ordered]@{ status = 'failed' }
-    $report.reference_edit = $sample
     $contexts = Join-Path $Output 'input-contexts.json'
     $script:reference = Start-Process -FilePath (Get-Command pwsh).Source -PassThru `
         -ArgumentList "-NoProfile -NonInteractive -STA -File `"$PSScriptRoot/windows_ime_reference_edit.ps1`" -Report `"$contexts`"" `
         -RedirectStandardError (Join-Path $Output 'reference-stderr.log')
-    $window = Wait-Foreground $reference 'Windows IME reference edit'
-    $edit = Wait-Edit $reference.Id 'the reference edit'
-    $sample.class = [ArcForgeDesktop]::ClassOf([IntPtr]$edit.Current.NativeWindowHandle)
-    if ($sample.class -notmatch 'EDIT') { throw 'The reference is not a standard Windows edit.' }
-    $sample.input = Enable-Hiragana $window $reference.Id
-    foreach ($key in 'N', 'I', 'H', 'O', 'N', 'N', 'Left', 'Right', 'Space', 'Space', 'Down', 'Up', 'Escape', 'Escape', 'Escape') {
-        Send-Chord $reference.Id $key
-        Start-Sleep -Milliseconds 250
+    $script:referenceWindow = Wait-Foreground $reference 'Windows IME reference edit'
+    $script:referenceEdit = Wait-Edit $reference.Id 'the reference edit'
+    $class = [ArcForgeDesktop]::ClassOf([IntPtr]$referenceEdit.Current.NativeWindowHandle)
+    $report.reference_edit = [ordered]@{ class = $class; input = Enable-Hiragana $referenceWindow $reference.Id }
+    if ($class -notmatch 'EDIT') { throw 'The reference is not a standard Windows edit.' }
+    Compose $reference 'reference_canceled'
+    Cancel-Composition $reference 'reference_canceled'
+    Compose $reference 'reference'
+    Send-Chord $reference.Id 'Enter'
+    $report.reference_edit.confirmed = Wait-For 'the word in the standard edit' {
+        $value = Get-ElementValue $referenceEdit
+        if ($value -ceq $word) { $value }
     }
-    $sample.after_escape = Get-ElementValue $edit
-    foreach ($key in 'N', 'I', 'H', 'O', 'N', 'N', 'Space', 'Space', 'Enter') {
-        Send-Chord $reference.Id $key
-        Start-Sleep -Milliseconds 250
-    }
-    # The two candidates sound the same; either shows that the input method
-    # converts.
-    $sample.confirmed = Get-ElementValue $edit
-    $sample.input_contexts = Get-Content -LiteralPath $contexts -Raw | ConvertFrom-Json
-    if ($sample.after_escape -or $sample.confirmed -cnotin @($word, '二本')) {
-        throw "The input method did not work in a standard Windows edit: '$($sample.after_escape)', then '$($sample.confirmed)'."
-    }
-    $sample.status = 'passed'
+    $report.reference_edit.input_contexts = Get-Content -LiteralPath $contexts -Raw | ConvertFrom-Json
     Stop-Process -Id $reference.Id
     [void]$reference.WaitForExit(5000)
 }
@@ -200,7 +212,8 @@ try {
     $null = Wait-For 'the rows filtered by guide' { ((Get-VisibleNames $workspace @($guide, $other)) -join '|') -ceq $guide }
     Press 'Ctrl+A'
     $report.input = Enable-Hiragana $workspace $app.Id
-    Compose 'search_canceled' $true 'guide'
+    Compose $app 'search_canceled'
+    Cancel-Composition $app 'search_canceled'
 
     $report.stage = 'confirm a composition in Search'
     Press 'Ctrl+A'
@@ -208,12 +221,12 @@ try {
     $null = Wait-For 'both rows after the query is cleared' {
         (Get-VisibleNames $workspace @($guide, $other)).Count -eq 2 -and -not (Get-ElementValue (Get-Focused $app.Id))
     }
-    Compose 'search' $false ''
+    Compose $app 'search'
     Save-Frame '01-conversion-candidates'
     Press 'Enter'
     $report.search.after_return = Wait-For 'the confirmed query and the matching row' {
         $state = Get-State
-        if ($state.value -ceq $word -and $state.rows -ceq $guide) { $state }
+        if ($state.text -ceq $word -and $state.rows -ceq $guide) { $state }
     }
     if ($report.search.after_return.focus -cne $report.search.before.focus) { throw 'The Return that confirmed the word left Search.' }
     Save-Frame '02-confirmed-search'
@@ -241,14 +254,15 @@ try {
     $null = Wait-For 'the Rename editor' { (Get-ElementValue (Get-Focused $app.Id)) -ceq $other }
     Press 'Ctrl+A'
     $report.rename_input = Enable-Hiragana $workspace $app.Id
-    Compose 'rename_canceled' $true $other
+    Compose $app 'rename_canceled'
+    Cancel-Composition $app 'rename_canceled'
 
     $report.stage = 'confirm a composition in Rename'
     Press 'Ctrl+A'
-    Compose 'rename' $false ''
+    Compose $app 'rename'
     Save-Frame '03-rename-conversion-candidates'
-    $value = Press-Composing 'Enter' $report.rename.before $report.rename.trail
-    if ($value -cne $word) { throw "The first Return left '$value' in the Rename editor." }
+    Press-Composing $app 'Enter' $report.rename $false
+    if ($report.rename.text -cne $word) { throw "The first Return left '$($report.rename.text)' in the Rename editor." }
     Save-Frame '04-rename-confirmed-draft'
     Press 'Enter'
     $report.rename.staged_rows = @(Wait-For 'the staged name' {

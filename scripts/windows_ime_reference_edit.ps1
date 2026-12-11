@@ -1,5 +1,7 @@
-# A standard Windows edit for check_windows_ime.ps1, which sends the keys. It
-# also records whether Windows gives an edit with ES_PASSWORD an input context.
+# A standard Windows edit for check_windows_ime.ps1, which sends the keys. UI
+# Automation shows only confirmed text of such an edit, so a second field
+# repeats the composition in progress. The script also records whether Windows
+# gives an edit with ES_PASSWORD an input context.
 param([Parameter(Mandatory)][string]$Report)
 
 $ErrorActionPreference = 'Stop'
@@ -12,9 +14,28 @@ Add-Type -AssemblyName System.Windows.Forms
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
+using System.Text;
 
 public static class ArcForgeInputContext
 {
+    const uint CompositionText = 0x0008;
+    [DllImport("imm32.dll")] static extern int ImmGetCompositionStringW(IntPtr context, uint part, byte[] text, int size);
+
+    public static string Composition(IntPtr hwnd)
+    {
+        IntPtr context = ImmGetContext(hwnd);
+        if (context == IntPtr.Zero) return "";
+        try
+        {
+            int size = ImmGetCompositionStringW(context, CompositionText, null, 0);
+            if (size <= 0) return "";
+            var text = new byte[size];
+            size = ImmGetCompositionStringW(context, CompositionText, text, size);
+            return size <= 0 ? "" : Encoding.Unicode.GetString(text, 0, size);
+        }
+        finally { ImmReleaseContext(hwnd, context); }
+    }
+
     [DllImport("imm32.dll")] static extern IntPtr ImmGetContext(IntPtr hwnd);
     [DllImport("imm32.dll")] static extern bool ImmReleaseContext(IntPtr hwnd, IntPtr context);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -55,6 +76,21 @@ try {
     $edit.Top = 30
     $edit.Width = 460
     $form.Controls.Add($edit)
+    $shown = [System.Windows.Forms.TextBox]::new()
+    $shown.AccessibleName = 'Composition'
+    $shown.ReadOnly = $true
+    $shown.TabStop = $false
+    $shown.Left = 24
+    $shown.Top = 170
+    $shown.Width = 460
+    $form.Controls.Add($shown)
+    $timer = [System.Windows.Forms.Timer]::new()
+    $timer.Interval = 50
+    $timer.add_Tick({
+        $composition = [ArcForgeInputContext]::Composition($edit.Handle)
+        if ($shown.Text -cne $composition) { $shown.Text = $composition }
+    })
+    $timer.Start()
     $form.ActiveControl = $edit
     $form.add_Shown({
         $plain = [ArcForgeInputContext]::Edit($form.Handle, 0, 80)
