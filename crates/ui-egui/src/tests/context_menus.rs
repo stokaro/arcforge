@@ -1738,6 +1738,7 @@ fn every_windows_menu_is_in_sentence_case() {
         "Reveal in Finder",
         // Files is the pane's name.
         "Search in Files",
+        "Refresh Files pane",
     ];
     assert!(titles.contains(&"Search in Files"), "{titles:?}");
     for title in titles {

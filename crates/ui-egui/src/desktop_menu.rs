@@ -1673,7 +1673,7 @@ mod tests {
         }
         assert!(
             rows.iter()
-                .any(|(title, ..)| title.starts_with("Forget All")),
+                .any(|(title, ..)| title.starts_with(&platform_case("Forget All"))),
             "{rows:?}"
         );
         let wrapped: Vec<_> = rows.iter().filter(|(_, lines, _)| *lines > 1).collect();
