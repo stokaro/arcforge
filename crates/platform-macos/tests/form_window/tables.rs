@@ -327,9 +327,14 @@ fn report_grows(older: bool) {
 fn the_report_ends_with_a_whole_line(_: MainThreadMarker) {
     let driven = Driven::new(report(100));
     let detail = driven.view::<NSTextView>(&format!("{ACTIVITY_TABLE}.detail"));
-    let before = detail.frame().size.height;
-    driven.form.update(report(120));
-    let line = (detail.frame().size.height - before) / 20.0;
+    // The first letters of "File 0" and "File 1".
+    let letter = |at| {
+        detail
+            .accessibilityFrameForRange(NSRange::new(at, 1))
+            .origin
+            .y
+    };
+    let line = (letter(0) - letter(7)).abs();
     assert!((10.0..30.0).contains(&line), "{line}");
     let clip = detail.enclosingScrollView().unwrap().contentView();
     let window = driven.window.contentView().unwrap().frame().size;
