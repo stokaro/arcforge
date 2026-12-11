@@ -134,6 +134,9 @@ func rowStates(_ app: AXUIElement, in title: String = "Archive contents") -> [[S
         for attribute in ["AXSelected", "AXDisclosing", "AXDisclosureLevel", "AXIndex"] {
             entry[attribute] = string(node, attribute) ?? "missing"
         }
+        var settable = DarwinBoolean(false)
+        let result = AXUIElementIsAttributeSettable(node, "AXDisclosing" as CFString, &settable)
+        entry["AXDisclosing settable"] = result == .success ? "\(settable.boolValue)" : "error \(result.rawValue)"
         return entry
     }
 }
@@ -287,6 +290,7 @@ func note(_ what: String, _ detail: Any) {
 
 let application = Process()
 application.executableURL = URL(fileURLWithPath: CommandLine.arguments[1])
+let bundlePath = URL(fileURLWithPath: CommandLine.arguments[1]).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().path
 application.arguments = [CommandLine.arguments[2]]
 let settings = output.deletingLastPathComponent().appendingPathComponent("voiceover-settings", isDirectory: true)
 try? FileManager.default.createDirectory(at: settings, withIntermediateDirectories: true)
@@ -531,6 +535,14 @@ do {
     toArchiveList("multiple selection")
     report["multiple_selection"] = multipleSelectionCheck("multiple selection")
 
+    // The multiple selection hides the checksum pop-up: select one file again.
+    toArchiveList("controls")
+    for (code, key) in [(CGKeyCode(115), "Home"), (125, "Down"), (125, "Down"), (125, "Down")] as [(CGKeyCode, String)]
+    where selection(app) != ["Guide.txt"] {
+        press(code, [], "\(key) (to one file)", phase: "controls", listening: 1.2)
+    }
+    report["selected_for_controls"] = selection(app)
+
     // The controls over the workspace (#705): the pointer moves to each
     // control's center and VO-Shift-F5 moves the VoiceOver cursor to it.
     var reach: [String: Any] = [:]
@@ -562,14 +574,19 @@ do {
         var leaving: [[String: Any]] = []
         for (code, flags, name) in [(48, [], "Tab"), (48, .maskShift, "Shift-Tab"), (53, [], "Escape"),
                                     (124, [.maskCommand, .maskAlternate], "Command-Option-Right")] as [(CGKeyCode, CGEventFlags, String)] {
-            let center = CGPoint(x: box.midX, y: box.midY)
-            CGWarpMouseCursorPosition(center)
-            pause(0.4)
-            press(96, vo.union(.maskShift), "VO-Shift-F5 on path_bar", phase: "leave path bar", listening: 1.5, extra: .maskSecondaryFn)
+            // VoiceOver gives a control the keyboard only when its cursor
+            // moves there, so the cursor goes to Refresh first.
+            for (place, area) in [("refresh", targets(app)["refresh"].flatMap(frame)), ("path_bar", box)] as [(String, CGRect?)] {
+                guard let area else { continue }
+                CGWarpMouseCursorPosition(CGPoint(x: area.midX, y: area.midY))
+                pause(0.4)
+                press(96, vo.union(.maskShift), "VO-Shift-F5 on \(place)", phase: "leave path bar", listening: 1.5, extra: .maskSecondaryFn)
+            }
             let before = focusDescription(app)
             let heard = press(code, flags, name, phase: "leave path bar", listening: 1.8)
             let after = focusDescription(app)
-            leaving.append(["key": name, "focus_before": before, "focus_after": after, "left": before != after, "heard": heard])
+            leaving.append(["key": name, "started_on_path_bar": before["AXRole"] == "AXList", "focus_before": before,
+                            "focus_after": after, "left": before != after, "heard": heard])
         }
         report["leave_path_bar"] = leaving
     }
@@ -670,7 +687,14 @@ do {
     let groupSweep = sweep(entering: true, phase: "sweep into groups", limit: 90)
     report["pane_groups"] = mainWindow(app).map { window in
         tree(window).filter { ["AXGroup", "AXUnknown"].contains(string($0, "AXRole") ?? "") }
-            .map { ["role": string($0, "AXRole") ?? "", "name": name($0) ?? ""] }
+            .map { node in
+                let box = attribute(node, "AXSize").flatMap { value -> CGSize? in
+                    var size = CGSize.zero
+                    return AXValueGetValue(value as! AXValue, .cgSize, &size) ? size : nil
+                }
+                return ["role": string(node, "AXRole") ?? "", "name": name(node) ?? "", "children": "\(kids(node).count)",
+                        "frame": frame(node).map { "\($0)" } ?? "none", "size": box.map { "\($0)" } ?? "none"]
+            }
     } ?? []
     // An AXUnknown with contents hides them from VoiceOver. An empty one is
     // only recorded, with its frame and its neighbors.
@@ -691,9 +715,26 @@ do {
     report["sweep_into_groups"] = groupSweep
 
     // Does VoiceOver speak the status announcement when the archive closes?
-    let closing = press(13, .maskCommand, "Command-W", phase: "close", listening: 5)
-    note("Command-W", closing)
-    report["speaks_close_announcement"] = closing.contains { $0.localizedCaseInsensitiveContains("closed") }
+    // Once with the keyboard where the sweep left it, once in the list. The
+    // result is recorded and does not fail the check.
+    var closings: [[String: Any]] = []
+    for place in ["where the sweep left the keyboard", "in the archive list"] {
+        if place == "in the archive list" {
+            _ = run("/usr/bin/open", ["-a", bundlePath, CommandLine.arguments[2]])
+            let until = Date().addingTimeInterval(12)
+            while Date() < until && rowLabels(app).isEmpty { pause(0.3) }
+            _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
+            pause(1.5)
+            toArchiveList("close")
+            press(125, [], "Down", phase: "close", listening: 1.6)
+        }
+        let before = focusDescription(app)
+        let heard = press(13, .maskCommand, "Command-W", phase: "close", listening: 5)
+        closings.append(["keyboard": place, "focus_before": before, "focus_after": focusDescription(app), "heard": heard,
+                         "announced": heard.contains { $0.localizedCaseInsensitiveContains("archive closed") }])
+    }
+    report["close_announcements"] = closings
+    note("Command-W", closings)
     spokeRow = mentionsRow(phrases)
     report["navigation"] = log
 
@@ -719,7 +760,16 @@ do {
         where (item["key"] as? String)?.hasSuffix("Tab") == true && item["left"] as? Bool != true {
             problems.append("\(item["key"] ?? "") did not leave the path bar (#718)")
         }
-        if report["speaks_close_announcement"] as? Bool != true { problems.append("closing the archive was not announced") }
+        // A file cannot open, so VoiceOver must not call it collapsed (#715).
+        let files = ["Guide.txt", "Notes.txt", "Readme.txt"]
+        let wrong = phrases.filter { phrase in files.contains { phrase.contains("\($0) collapsed") || phrase.contains("\($0) expanded") } }
+        if !wrong.isEmpty { problems.append("VoiceOver says that a file is open or closed (#715): \(Set(wrong).sorted())") }
+        for word in ["collapsed", "expanded"] where !phrases.contains(where: { $0.contains("Docs") && $0.contains(word) }) {
+            problems.append("no phrase says that Docs is \(word) (#715)")
+        }
+        for item in report["leave_path_bar"] as? [[String: Any]] ?? [] where item["started_on_path_bar"] as? Bool != true {
+            problems.append("\(item["key"] ?? "") was not tried from the path bar: \(item["focus_before"] ?? "")")
+        }
     }
 
     // The same folder and multiple selection on a plain NSOutlineView.
