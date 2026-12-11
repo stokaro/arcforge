@@ -355,6 +355,9 @@ pub(super) fn beside(x: f64, width: f64, y: f64, height: f64) -> NSRect {
 /// A table cell that centers `field` in its row. A label that is the cell
 /// itself fills the row and draws its text at the top.
 pub(super) fn table_cell(mtm: MainThreadMarker, field: &NSTextField) -> Retained<NSView> {
+    // Constraints place a label by its text, which the frame insets. With the
+    // inset the text starts below the text of the column heading.
+    const INSET: f64 = 2.0;
     let cell = NSTableCellView::new(mtm);
     cell.addSubview(field);
     // SAFETY: The cell does not retain its text field, but the field is its
@@ -364,10 +367,10 @@ pub(super) fn table_cell(mtm: MainThreadMarker, field: &NSTextField) -> Retained
     for constraint in [
         field
             .leadingAnchor()
-            .constraintEqualToAnchor(&cell.leadingAnchor()),
+            .constraintEqualToAnchor_constant(&cell.leadingAnchor(), INSET),
         field
             .trailingAnchor()
-            .constraintEqualToAnchor(&cell.trailingAnchor()),
+            .constraintEqualToAnchor_constant(&cell.trailingAnchor(), -INSET),
         field
             .centerYAnchor()
             .constraintEqualToAnchor(&cell.centerYAnchor()),
