@@ -22,6 +22,17 @@ commands. Never reconstruct a native path from the display path returned by
 caller that checks exit codes, parses the response envelopes, and verifies
 output bytes.
 
+## Work after an archive operation
+
+A script that only waits for an archive to be finished can let the CLI do the
+next step: `--after-run` starts a program with an argument array and gives it a
+JSON document with the native paths of the archives and their sources.
+`--after-trash-sources` and `--after-move-sources` move the sources once the
+result is verified. Exit code 19 says that the archive is finished and something
+after it was not done, so a caller does not repeat the archive work.
+[Post-actions](post-actions.md) describes the options, the plan file and both JSON
+documents.
+
 ## Proposed operation contract
 
 The facade owns request validation, view and job identity, and terminal

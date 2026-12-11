@@ -388,6 +388,38 @@ fn an_update_keeps_what_it_did_not_write() {
 }
 
 #[test]
+fn an_operation_without_a_result_runs_nothing() {
+    let folder = Folder::new();
+    let host = FakeHost::new(&folder);
+    let sources = folder.inputs();
+    let before = census(&folder.at("in"));
+    let archive = folder.at("out/new.zip");
+    let mut actions = PreparedPostActions::for_inputs(
+        &PostActionPlan {
+            notify: true,
+            ..trash_plan()
+        },
+        PostActionOperation::Create,
+        &sources,
+        std::slice::from_ref(&archive),
+        &archive,
+        &host,
+    )
+    .unwrap()
+    .without_result("no archive was written");
+    let report = run(&mut actions, &host);
+    for step in &report.steps {
+        let StepOutcome::NotRun { reason } = &step.outcome else {
+            panic!("{step:?}");
+        };
+        assert_eq!(reason, "no archive was written");
+    }
+    assert_eq!(actions.retryable(), []);
+    assert_eq!(census(&folder.at("in")), before);
+    assert!(host.notices.borrow().is_empty());
+}
+
+#[test]
 fn separate_archives_are_each_compared_with_their_own_input() {
     let folder = Folder::new();
     let host = FakeHost::new(&folder);
@@ -410,10 +442,11 @@ fn separate_archives_are_each_compared_with_their_own_input() {
         .zip(&archives)
         .map(|(source, archive)| {
             let inputs = plan_inputs(std::slice::from_ref(source));
-            let created = write_archive(&inputs, archive, &CreateOptions::default(), None);
-            WrittenArchive::new(
-                created.snapshot,
+            write_archive(&inputs, archive, &CreateOptions::default(), None);
+            WrittenArchive::open(
+                archive,
                 ArchivedInputs::new(inputs.preview()).unwrap(),
+                &CancellationToken::new(),
             )
         })
         .collect();

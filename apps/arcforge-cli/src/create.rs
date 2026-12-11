@@ -2,7 +2,11 @@ use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
+use arcforge_core::archive::post_action::{
+    ArchivedInputs, PostActionOperation, PreparedPostActions, WrittenArchive,
+};
 use arcforge_core::archive::preset::{
     CreateOutputs, CreatePreset, CreateRequest, Destination as Resolved, PasswordPolicy,
     PresetFormat, PresetLevel, ZipCompression,
@@ -17,16 +21,17 @@ use arcforge_core::archive::sevenz::{
 use arcforge_core::archive::stream::{STREAM_CREATE_POLICY, StreamFormat, StreamWriteOptions};
 use arcforge_core::archive::tar::{TarVariant, TarWriteOptions};
 use arcforge_core::archive::{
-    BatchOutput, CreateCompression, CreateFormat, CreateOptions, CreatePhase, CreateProgress,
-    InputFilter, InputLimits, NewArchiveEncryption, StreamLimits, WorkPhase, WorkProgress,
-    WorkProgressSink, ZIP_DEFLATE_LEVELS, ZipSizeMode, check_create_batch, check_creation,
-    create_archive_batch, create_archive_encrypted, escape_display, plan_create_batch,
-    plan_filtered_archive_inputs,
+    ArchiveError, BatchOutput, CreateCompression, CreateFormat, CreateOptions, CreatePhase,
+    CreateProgress, InputFilter, InputLimits, NewArchiveEncryption, StreamLimits, WorkPhase,
+    WorkProgress, WorkProgressSink, ZIP_DEFLATE_LEVELS, ZipSizeMode, check_create_batch,
+    check_creation, create_archive_batch, create_archive_encrypted, escape_display,
+    plan_create_batch, plan_filtered_archive_inputs,
 };
 use arcforge_core::settings::ZipWriteProfile;
 
 use super::filter::FilterArguments;
 use super::password::{self, PasswordSource};
+use super::post_actions;
 use super::preset::{self, PresetArguments};
 use super::{
     Output, STREAM_LIMIT_OPTIONS, ZIP_WRITE_LIMITS, archive_error, json_output, plan_rows,
@@ -49,6 +54,8 @@ struct Request {
     filter: Option<InputFilter>,
     /// The plan the preset of this create gave.
     preset: Option<preset::Plan>,
+    /// What follows a successful creation (`--after-*`).
+    after: Option<Rc<post_actions::Actions>>,
 }
 
 impl Request {
@@ -131,9 +138,13 @@ pub(super) fn run(args: &[OsString]) -> Output {
     {
         plan.show();
     }
-    match &request.output {
+    let output = match &request.output {
         Destination::Combined(path) => combined(&request, path),
         Destination::Separate(directory) => separate(&request, directory),
+    };
+    match &request.after {
+        Some(after) => after.finish(output),
+        None => output,
     }
 }
 
@@ -153,7 +164,31 @@ fn report_creation(sink: &WorkProgressSink, sample: CreateProgress) {
     ));
 }
 
+/// Check the plan for what follows, before anything is read or written.
+fn prepare_post_actions(
+    request: &Request,
+    archives: &[PathBuf],
+    result: &Path,
+) -> Result<(), Output> {
+    match &request.after {
+        Some(after) => after.prepare(|plan, host| {
+            PreparedPostActions::for_inputs(
+                plan,
+                PostActionOperation::Create,
+                &request.sources,
+                archives,
+                result,
+                host,
+            )
+        }),
+        None => Ok(()),
+    }
+}
+
 fn combined(request: &Request, output: &Path) -> Output {
+    if let Err(refused) = prepare_post_actions(request, &[output.to_owned()], output) {
+        return refused;
+    }
     let input_limits = InputLimits::from(&request.limits);
     let cancel = super::interrupt::cancellation();
     let sources = match plan_filtered_archive_inputs(
@@ -248,6 +283,11 @@ fn combined(request: &Request, output: &Path) -> Output {
             Output { code: 0, text }
         };
     }
+    if let Some(after) = &request.after
+        && let Err(error) = after.add_inputs(plan)
+    {
+        return archive_error(error, request.json);
+    }
     let encryption = match request.encryption() {
         Ok(encryption) => encryption,
         Err(output) => return output,
@@ -271,6 +311,9 @@ fn combined(request: &Request, output: &Path) -> Output {
         &mut |sample| report_creation(progress.sink(), sample),
     );
     drop(progress);
+    if let (Ok(created), Some(after)) = (&created, &request.after) {
+        after.wrote(&created.snapshot);
+    }
     match created {
         Ok(created) if request.json => request.json_output(serde_json::json!({
             "kind": "create",
@@ -384,6 +427,23 @@ fn separate(request: &Request, directory: &Path) -> Output {
         Ok(plan) => plan,
         Err(error) => return archive_error(error, request.json),
     };
+    // The archives, and the inputs of each. An input without one is kept.
+    let planned: Result<Vec<_>, ArchiveError> = plan
+        .archives()
+        .iter()
+        .filter_map(|planned| {
+            let path = directory.join(planned.filename.as_ref()?);
+            Some(ArchivedInputs::new(planned.inputs.preview()).map(|inputs| (path, inputs)))
+        })
+        .collect();
+    let planned = match planned {
+        Ok(planned) => planned,
+        Err(error) => return archive_error(error, request.json),
+    };
+    let archives: Vec<PathBuf> = planned.iter().map(|(path, _)| path.clone()).collect();
+    if let Err(refused) = prepare_post_actions(request, &archives, directory) {
+        return refused;
+    }
     // A stream stores no time or permissions, so its plan leaves out what
     // each input's would become in a ZIP record, as for one stream.
     let zip = output == BatchOutput::Zip;
@@ -456,6 +516,14 @@ fn separate(request: &Request, directory: &Path) -> Output {
         &mut |sample| report_creation(progress.sink(), sample.current),
     );
     drop(progress);
+    if let (Ok(_), Some(after)) = (&created, &request.after) {
+        after.wrote_all(
+            planned
+                .into_iter()
+                .map(|(path, inputs)| WrittenArchive::open(&path, inputs, &cancel))
+                .collect(),
+        );
+    }
     match created {
         Ok(batch) if request.json => {
             request.json_output(serde_json::json!({"kind": "create-batch", "data": batch}))
@@ -510,6 +578,7 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
     let mut encrypt_names = false;
     let mut filter = FilterArguments::default();
     let mut preset = PresetArguments::default();
+    let mut after = post_actions::Options::default();
     let mut seen = BTreeSet::new();
     while let Some(argument) = args.next() {
         if argument == "--" {
@@ -523,6 +592,9 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
         let flag = argument
             .to_str()
             .ok_or_else(|| "use -- before an option-like input path".to_owned())?;
+        if after.take(flag, &mut args)? {
+            continue;
+        }
         if !FilterArguments::REPEATABLE.contains(&flag) && !seen.insert(flag) {
             return Err(format!("{flag} may be used once"));
         }
@@ -648,6 +720,7 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
                 filter: filter.chosen_rules()?,
                 gitignore: filter.wants_inputs().then_some(true),
                 encrypt_names: encrypt_names.then_some(true),
+                after: after.into_plan()?,
                 ..CreatePreset::default()
             },
             output,
@@ -867,6 +940,7 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
         encrypt_names,
         filter: filter.finish()?.into_input(),
         preset: None,
+        after: after.into_actions(json, dry_run)?,
     })
 }
 
@@ -927,6 +1001,8 @@ impl Chosen<'_> {
         };
         let mut filter = FilterArguments::default();
         filter.resolve(resolved.filter, resolved.gitignore);
+        let mut after = post_actions::Options::default();
+        after.resolve(resolved.after);
         Ok(Request {
             sources,
             output,
@@ -946,6 +1022,7 @@ impl Chosen<'_> {
             encrypt_names: resolved.encrypt_names,
             filter: filter.finish()?.into_input(),
             preset: Some(plan),
+            after: after.into_actions(self.json, self.dry_run)?,
         })
     }
 }

@@ -25,8 +25,8 @@ use crate::archive::inputs::{InputAction, InputStamp, StagedInput};
 use crate::archive::provider::VerifiedFile;
 use crate::archive::stream::StreamFormat;
 use crate::archive::{
-    ArchiveError, ArchiveSnapshot, EntryKind, EntryVerdict, InputPlan, IntegrityMode, StreamLimits,
-    test_archive,
+    ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, EntryKind, EntryVerdict,
+    FilenamePolicy, InputPlan, IntegrityMode, StreamLimits, open_archive, test_archive,
 };
 
 /// Where each file and folder on disk went in an archive, from the plan it
@@ -97,7 +97,8 @@ impl ArchivedInputs {
 /// An archive that was written and published, opened again for reading.
 #[derive(Debug)]
 pub struct WrittenArchive {
-    snapshot: ArchiveSnapshot,
+    /// Or why it could not be opened.
+    snapshot: Result<ArchiveSnapshot, String>,
     inputs: ArchivedInputs,
     /// What the archive holds, read once, with its files as they were then.
     contents: Option<(Contents, Vec<Source>)>,
@@ -108,18 +109,40 @@ impl WrittenArchive {
     /// it, and `inputs` what it was written from.
     pub fn new(snapshot: ArchiveSnapshot, inputs: ArchivedInputs) -> Self {
         Self {
-            snapshot,
+            snapshot: Ok(snapshot),
             inputs,
             contents: None,
         }
     }
 
+    /// Open the new archive at `path`, for an operation that returns no
+    /// snapshot of it. One that cannot be opened keeps its inputs.
+    pub fn open(path: &Path, inputs: ArchivedInputs, cancel: &CancellationToken) -> Self {
+        Self {
+            snapshot: open_archive(
+                path,
+                &FilenamePolicy::default(),
+                &ArchiveLimits::user_started(),
+                cancel,
+            )
+            .map_err(|error| error.to_string()),
+            inputs,
+            contents: None,
+        }
+    }
+
+    /// The files of the archive, or none when it could not be opened.
     pub(super) fn files(&self) -> Vec<PathBuf> {
-        self.snapshot.source_files()
+        self.snapshot
+            .as_ref()
+            .map(ArchiveSnapshot::source_files)
+            .unwrap_or_default()
     }
 
     pub(super) fn encrypted(&self) -> bool {
-        self.snapshot.entries.iter().any(|entry| entry.encrypted)
+        self.snapshot
+            .as_ref()
+            .is_ok_and(|snapshot| snapshot.entries.iter().any(|entry| entry.encrypted))
     }
 
     pub(super) fn knows(&self, source: &Path) -> bool {
@@ -199,8 +222,11 @@ impl WrittenArchive {
             self.contents = None;
         }
         let not_verified = |detail: String| Kept::new(KeptReason::NotVerified, detail);
-        let files = self
-            .files()
+        let snapshot = self.snapshot.as_ref().map_err(|error| {
+            not_verified(format!("the new archive cannot be read back: {error}"))
+        })?;
+        let files = snapshot
+            .source_files()
             .into_iter()
             .map(Source::archive_file)
             .collect::<Result<Vec<_>, _>>()
@@ -210,7 +236,7 @@ impl WrittenArchive {
                 "the new archive has no file of its own".into(),
             ));
         }
-        let contents = Contents::read(&self.snapshot, self.inputs.only_file(), work)?;
+        let contents = Contents::read(snapshot, self.inputs.only_file(), work)?;
         // The test read the files it opened; these are the same ones.
         for file in &files {
             file.check_unchanged(work)
