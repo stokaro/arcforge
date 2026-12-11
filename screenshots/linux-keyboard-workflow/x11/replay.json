@@ -1,9 +1,9 @@
 {
-  "source_commit": "e70c8db18f2161bbc8f94a43e6e4319aefbf2be9",
+  "source_commit": "e6def0354aa8f7a1f976aefd09173207fef1c800",
   "session": "x11",
   "desktop": "ArcForgeReplay",
   "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39",
-  "input": "XTEST keyboard events; AT-SPI focus requests and one pointer click where a step says so",
+  "input": "XTEST keyboard events; AT-SPI focus requests and pointer clicks where a step says so",
   "status": "passed",
   "steps": [
     {
@@ -157,6 +157,22 @@
       ]
     },
     {
+      "AT-SPI grab_focus": "the Inspector's File tab"
+    },
+    {
+      "pointer click": "Notes.txt",
+      "window_x": 246,
+      "window_y": 183
+    },
+    {
+      "keys": [
+        "Up"
+      ]
+    },
+    {
+      "AT-SPI grab_focus": "the Inspector's File tab"
+    },
+    {
       "pointer click": "Notes.txt",
       "window_x": 246,
       "window_y": 183
@@ -209,6 +225,39 @@
     },
     {
       "keys": [
+        "Right"
+      ]
+    },
+    {
+      "keys": [
+        "Right"
+      ]
+    },
+    {
+      "keys": [
+        "Left"
+      ]
+    },
+    {
+      "keys": [
+        "Left"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Escape"
+      ]
+    },
+    {
+      "AT-SPI grab_focus": "Guide.txt"
+    },
+    {
+      "keys": [
         "alt+v"
       ]
     },
@@ -375,6 +424,202 @@
     {
       "keys": [
         "Right"
+      ]
+    },
+    {
+      "keys": [
+        "Return"
+      ]
+    },
+    {
+      "AT-SPI grab_focus": "the toolbar's Files button"
+    },
+    {
+      "keys": [
+        "alt+v"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Right"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Return"
+      ]
+    },
+    {
+      "AT-SPI grab_focus": "the toolbar's Files button"
+    },
+    {
+      "keys": [
+        "alt+v"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Right"
+      ]
+    },
+    {
+      "keys": [
+        "space"
+      ]
+    },
+    {
+      "keys": [
+        "alt+Return"
+      ]
+    },
+    {
+      "keys": [
+        "Return"
       ]
     },
     {
@@ -395,19 +640,68 @@
     },
     {
       "keys": [
+        "Escape"
+      ]
+    },
+    {
+      "keys": [
+        "ctrl+f"
+      ]
+    },
+    {
+      "keys": [
         "ctrl+a",
         "BackSpace"
       ]
     },
     {
       "keys": [
-        "Escape"
+        "Return"
       ]
     },
     {
       "keys": [
         "Down"
       ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "alt+F2"
+      ]
+    },
+    {
+      "keys": [
+        "alt+Delete"
+      ]
+    },
+    {
+      "keys": [
+        "super+F2"
+      ]
+    },
+    {
+      "keys": [
+        "super+Delete"
+      ]
+    },
+    {
+      "keys": [
+        "super+Delete",
+        "Delete"
+      ]
+    },
+    {
+      "keys": [
+        "ctrl+z"
+      ]
+    },
+    {
+      "AT-SPI grab_focus": "Notes.txt"
     },
     {
       "keys": [
@@ -420,6 +714,11 @@
     {
       "keys": [
         "Return"
+      ]
+    },
+    {
+      "keys": [
+        "ctrl+alt+s"
       ]
     },
     {
@@ -583,8 +882,23 @@
       ]
     },
     {
+      "pointer click": "Empty shelf",
+      "window_x": 69,
+      "window_y": 198
+    },
+    {
       "keys": [
-        "Tab"
+        "Left"
+      ]
+    },
+    {
+      "keys": [
+        "Up"
+      ]
+    },
+    {
+      "keys": [
+        "shift+Tab"
       ]
     },
     {
@@ -594,62 +908,12 @@
     },
     {
       "keys": [
-        "Tab"
+        "ctrl+shift+f"
       ]
     },
     {
       "keys": [
-        "Tab"
-      ]
-    },
-    {
-      "keys": [
-        "Tab"
-      ]
-    },
-    {
-      "keys": [
-        "Tab"
-      ]
-    },
-    {
-      "keys": [
-        "Tab"
-      ]
-    },
-    {
-      "keys": [
-        "Tab"
-      ]
-    },
-    {
-      "keys": [
-        "Tab"
-      ]
-    },
-    {
-      "keys": [
-        "Tab"
-      ]
-    },
-    {
-      "keys": [
-        "Tab"
-      ]
-    },
-    {
-      "keys": [
-        "Tab"
-      ]
-    },
-    {
-      "keys": [
-        "Tab"
-      ]
-    },
-    {
-      "keys": [
-        "Tab"
+        "Escape"
       ]
     },
     {
@@ -739,6 +1003,34 @@
     },
     {
       "keys": [
+        "Up"
+      ]
+    },
+    {
+      "AT-SPI grab_focus": "Papers"
+    },
+    {
+      "keys": [
+        "Return"
+      ]
+    },
+    {
+      "keys": [
+        "alt+Up"
+      ]
+    },
+    {
+      "keys": [
+        "alt+Left"
+      ]
+    },
+    {
+      "keys": [
+        "alt+Right"
+      ]
+    },
+    {
+      "keys": [
         "ctrl+w"
       ]
     },
@@ -758,8 +1050,11 @@
     "01-system-open",
     "02-keyboard-browse",
     "02-f10-file-menu",
+    "02-menu-bar-arrow-keys",
     "02-inspector-tab-menu",
+    "02-menu-item-key",
     "03-search",
+    "03-list-after-search",
     "04-rename-draft",
     "05-staged-rename",
     "06-system-save-as",
@@ -769,10 +1064,12 @@
     "10-extraction-options",
     "11-native-extract-confirmation",
     "12-extraction-complete",
+    "12-files-key-after-click",
     "12-files-empty-folder",
     "12-files-tree",
     "12-files-item-menu",
     "12-files-opened",
+    "12-files-open-archive-mark",
     "13-closed",
     "14-settings"
   ],
@@ -817,6 +1114,11 @@
       "event": "object:state-changed:focused",
       "role": "frame",
       "name": ""
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree table",
+      "name": "Archive contents"
     },
     {
       "event": "object:state-changed:focused",
@@ -940,6 +1242,36 @@
     },
     {
       "event": "object:state-changed:focused",
+      "role": "page tab",
+      "name": "File"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Guide.txt"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Notes.txt"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Guide.txt"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "page tab",
+      "name": "File"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Guide.txt"
+    },
+    {
+      "event": "object:state-changed:focused",
       "role": "table row",
       "name": "Notes.txt"
     },
@@ -997,6 +1329,36 @@
       "event": "object:state-changed:focused",
       "role": "menu item",
       "name": "Go"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Help"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "File"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Help"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Go"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree table",
+      "name": "Archive contents"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Guide.txt"
     },
     {
       "event": "object:state-changed:focused",
@@ -1085,8 +1447,8 @@
     },
     {
       "event": "object:state-changed:focused",
-      "role": "menu item",
-      "name": "Go"
+      "role": "table row",
+      "name": "Guide.txt"
     },
     {
       "event": "object:state-changed:focused",
@@ -1170,8 +1532,188 @@
     },
     {
       "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Guide.txt"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check box",
+      "name": "Files"
+    },
+    {
+      "event": "object:state-changed:focused",
       "role": "menu item",
-      "name": "Go"
+      "name": "View"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Outline Ctrl+2"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Full Paths Ctrl+1"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Flat List Ctrl+5"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Columns Ctrl+3"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Icons Ctrl+4"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Preview Selected"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Open Preview Window Space"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check menu item",
+      "name": "Large List Icons"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check menu item",
+      "name": "Folders First"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Sort By"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Visible Columns"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check menu item",
+      "name": "Files Pane Ctrl+B"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check menu item",
+      "name": "Info and Preview"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Inspector Tab"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "File"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Info"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check box",
+      "name": "Files"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "View"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Outline Ctrl+2"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Full Paths Ctrl+1"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Flat List Ctrl+5"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Columns Ctrl+3"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Icons Ctrl+4"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Preview Selected"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Open Preview Window Space"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check menu item",
+      "name": "Large List Icons"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check menu item",
+      "name": "Folders First"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Sort By"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Visible Columns"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check menu item",
+      "name": "Files Pane Ctrl+B"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check menu item",
+      "name": "Info and Preview"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Inspector Tab"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "File"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check box",
+      "name": "Files"
     },
     {
       "event": "object:state-changed:focused",
@@ -1190,8 +1732,33 @@
     },
     {
       "event": "object:state-changed:focused",
+      "role": "tree table",
+      "name": "Archive contents"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "entry",
+      "name": "Search archive"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree table",
+      "name": "Archive contents"
+    },
+    {
+      "event": "object:state-changed:focused",
       "role": "table row",
       "name": "Guide.txt"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Notes.txt"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree table",
+      "name": "Archive contents"
     },
     {
       "event": "object:state-changed:focused",
@@ -1230,8 +1797,8 @@
     },
     {
       "event": "object:state-changed:focused",
-      "role": "frame",
-      "name": ""
+      "role": "tree table",
+      "name": "Archive contents"
     },
     {
       "event": "object:state-changed:focused",
@@ -1285,8 +1852,8 @@
     },
     {
       "event": "object:state-changed:focused",
-      "role": "frame",
-      "name": ""
+      "role": "tree table",
+      "name": "Archive contents"
     },
     {
       "event": "object:state-changed:focused",
@@ -1340,8 +1907,8 @@
     },
     {
       "event": "object:state-changed:focused",
-      "role": "frame",
-      "name": ""
+      "role": "tree table",
+      "name": "Archive contents"
     },
     {
       "event": "object:state-changed:focused",
@@ -1399,14 +1966,19 @@
       "name": ""
     },
     {
+      "event": "object:state-changed:focused",
+      "role": "tree table",
+      "name": "Archive contents"
+    },
+    {
       "event": "object:active-descendant-changed",
       "role": "application",
       "name": "arcforge"
     },
     {
       "event": "object:state-changed:focused",
-      "role": "frame",
-      "name": ""
+      "role": "tree table",
+      "name": "Archive contents"
     },
     {
       "event": "object:state-changed:focused",
@@ -1420,73 +1992,38 @@
     },
     {
       "event": "object:state-changed:focused",
-      "role": "frame",
-      "name": ""
+      "role": "tree table",
+      "name": "Archive contents"
     },
     {
       "event": "object:state-changed:focused",
-      "role": "check box",
+      "role": "tree",
       "name": "Files"
     },
     {
       "event": "object:state-changed:focused",
-      "role": "push button",
-      "name": "Open"
+      "role": "tree item",
+      "name": "Empty shelf"
     },
     {
       "event": "object:state-changed:focused",
-      "role": "push button",
-      "name": "Add files"
-    },
-    {
-      "event": "object:state-changed:focused",
-      "role": "push button",
-      "name": "Extract"
-    },
-    {
-      "event": "object:state-changed:focused",
-      "role": "push button",
-      "name": "View"
-    },
-    {
-      "event": "object:state-changed:focused",
-      "role": "check box",
-      "name": "Search archive"
-    },
-    {
-      "event": "object:state-changed:focused",
-      "role": "check box",
-      "name": "Inspector"
-    },
-    {
-      "event": "object:state-changed:focused",
-      "role": "push button",
-      "name": "Close search"
-    },
-    {
-      "event": "object:state-changed:focused",
-      "role": "entry",
-      "name": "Search archive"
-    },
-    {
-      "event": "object:state-changed:focused",
-      "role": "push button",
-      "name": "Details…"
-    },
-    {
-      "event": "object:state-changed:focused",
-      "role": "entry",
-      "name": "Search Files"
-    },
-    {
-      "event": "object:state-changed:focused",
-      "role": "push button",
-      "name": "Refresh folder"
+      "role": "tree item",
+      "name": "Home"
     },
     {
       "event": "object:state-changed:focused",
       "role": "push button",
       "name": "Pin Folder to Sidebar"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree item",
+      "name": "Home"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "entry",
+      "name": "Search Files"
     },
     {
       "event": "object:state-changed:focused",
@@ -1564,6 +2101,26 @@
       "name": "Files pane.zip"
     },
     {
+      "event": "object:state-changed:focused",
+      "role": "tree item",
+      "name": "Replay shelf"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree table",
+      "name": "Archive contents"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Papers"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree table",
+      "name": "Archive contents"
+    },
+    {
       "event": "object:active-descendant-changed",
       "role": "application",
       "name": "arcforge"
@@ -1580,10 +2137,39 @@
     },
     {
       "event": "object:state-changed:focused",
-      "role": "tree item",
-      "name": "Files pane.zip"
+      "role": "panel",
+      "name": "Archive contents"
     }
   ],
+  "empty_selection": {
+    "after Open": {
+      "focused": [
+        [
+          "tree table",
+          "Archive contents"
+        ]
+      ],
+      "selected": []
+    },
+    "after Escape in Search": {
+      "focused": [
+        [
+          "tree table",
+          "Archive contents"
+        ]
+      ],
+      "selected": []
+    },
+    "after Return in Search": {
+      "focused": [
+        [
+          "tree table",
+          "Archive contents"
+        ]
+      ],
+      "selected": []
+    }
+  },
   "row_focus": [
     {
       "key": "Down",
@@ -1610,6 +2196,20 @@
           "event": "object:state-changed:focused",
           "role": "table row",
           "name": "Notes.txt"
+        }
+      ]
+    },
+    {
+      "key": "Up",
+      "selected": "Guide.txt",
+      "focused_rows": [
+        "Guide.txt"
+      ],
+      "row_focus_events": [
+        {
+          "event": "object:state-changed:focused",
+          "role": "table row",
+          "name": "Guide.txt"
         }
       ]
     },
@@ -2082,7 +2682,7 @@
       ]
     ]
   },
-  "pointer_clicks": 1,
+  "pointer_clicks": 3,
   "menu_headings": {
     "headings": [
       {
@@ -2205,6 +2805,72 @@
         "menu item",
         "Go"
       ]
+    ],
+    "arrow_keys": [
+      {
+        "key": "Right",
+        "focused": [
+          [
+            "menu item",
+            "Help"
+          ]
+        ],
+        "menu_open": false,
+        "list_unchanged": true
+      },
+      {
+        "key": "Right",
+        "focused": [
+          [
+            "menu item",
+            "File"
+          ]
+        ],
+        "menu_open": false,
+        "list_unchanged": true
+      },
+      {
+        "key": "Left",
+        "focused": [
+          [
+            "menu item",
+            "Help"
+          ]
+        ],
+        "menu_open": false,
+        "list_unchanged": true
+      },
+      {
+        "key": "Left",
+        "focused": [
+          [
+            "menu item",
+            "Go"
+          ]
+        ],
+        "menu_open": false,
+        "list_unchanged": true
+      }
+    ],
+    "after_down": {
+      "focused": [
+        [
+          "menu item",
+          "Go"
+        ]
+      ],
+      "menu": [
+        "Back",
+        "Forward",
+        "Open Enter",
+        "Enclosing Folder"
+      ]
+    },
+    "after_down_and_escape": [
+      [
+        "menu item",
+        "Go"
+      ]
     ]
   },
   "view_menu": [
@@ -2230,6 +2896,138 @@
     "Focus Next Pane",
     "Hide Toolbar"
   ],
+  "menu_item_key": [
+    {
+      "key": "Return",
+      "item": "Info",
+      "focused": [
+        [
+          "check box",
+          "Files"
+        ]
+      ],
+      "files_button": {
+        "role": "check box",
+        "name": "Files",
+        "description": "Files",
+        "actions": [
+          "click"
+        ],
+        "states": [
+          "checked",
+          "enabled",
+          "focusable",
+          "focused",
+          "sensitive",
+          "showing"
+        ]
+      },
+      "files_pane_shown": true,
+      "archive_window_focused": true,
+      "open_dialog": false
+    },
+    {
+      "key": "space",
+      "item": "File",
+      "focused": [
+        [
+          "check box",
+          "Files"
+        ]
+      ],
+      "files_button": {
+        "role": "check box",
+        "name": "Files",
+        "description": "Files",
+        "actions": [
+          "click"
+        ],
+        "states": [
+          "checked",
+          "enabled",
+          "focusable",
+          "focused",
+          "sensitive",
+          "showing"
+        ]
+      },
+      "files_pane_shown": true,
+      "archive_window_focused": true,
+      "open_dialog": false
+    }
+  ],
+  "unused_keys": [
+    {
+      "keys": "alt+Return",
+      "reached_arcforge": true,
+      "files_button_on": true,
+      "files_pane_shown": true,
+      "focused": [
+        [
+          "check box",
+          "Files"
+        ]
+      ]
+    },
+    {
+      "keys": "alt+F2",
+      "reached_arcforge": true,
+      "editor": null,
+      "focused": [
+        [
+          "table row",
+          "Notes.txt"
+        ]
+      ],
+      "archive_unchanged": true
+    },
+    {
+      "keys": "alt+Delete",
+      "reached_arcforge": true,
+      "editor": null,
+      "focused": [
+        [
+          "table row",
+          "Notes.txt"
+        ]
+      ],
+      "archive_unchanged": true
+    },
+    {
+      "keys": "super+F2",
+      "reached_arcforge": true,
+      "editor": null,
+      "focused": [
+        [
+          "table row",
+          "Notes.txt"
+        ]
+      ],
+      "archive_unchanged": true
+    },
+    {
+      "keys": "super+Delete",
+      "reached_arcforge": true,
+      "editor": null,
+      "focused": [
+        [
+          "table row",
+          "Notes.txt"
+        ]
+      ],
+      "archive_unchanged": true
+    },
+    {
+      "keys": "ctrl+alt+s",
+      "reached_arcforge": true,
+      "still_staged": true,
+      "file_unchanged": true
+    }
+  ],
+  "delete_after_super": {
+    "staged": true,
+    "undone": true
+  },
   "staged_row_name": "Renamed notes.txt, Renamed from Notes.txt",
   "scene_evidence": {
     "File menu": "AT-SPI",
@@ -2257,12 +3055,16 @@
             "focusable",
             "focused",
             "selectable",
+            "selected",
             "sensitive",
             "showing"
           ],
           "posinset": "4",
           "setsize": "4"
-        }
+        },
+        "selected": [
+          "Side archive.zip"
+        ]
       },
       {
         "key": "Home",
@@ -2284,7 +3086,10 @@
           ],
           "posinset": "1",
           "setsize": "4"
-        }
+        },
+        "selected": [
+          "Home"
+        ]
       },
       {
         "key": "Down",
@@ -2306,7 +3111,10 @@
           ],
           "posinset": "2",
           "setsize": "4"
-        }
+        },
+        "selected": [
+          "Empty shelf"
+        ]
       },
       {
         "key": "Right",
@@ -2328,7 +3136,10 @@
           ],
           "posinset": "2",
           "setsize": "4"
-        }
+        },
+        "selected": [
+          "Empty shelf"
+        ]
       },
       {
         "key": "Down",
@@ -2350,7 +3161,10 @@
           ],
           "posinset": "3",
           "setsize": "4"
-        }
+        },
+        "selected": [
+          "Replay shelf"
+        ]
       },
       {
         "key": "Up",
@@ -2372,7 +3186,10 @@
           ],
           "posinset": "2",
           "setsize": "4"
-        }
+        },
+        "selected": [
+          "Empty shelf"
+        ]
       },
       {
         "key": "Left",
@@ -2394,7 +3211,10 @@
           ],
           "posinset": "2",
           "setsize": "4"
-        }
+        },
+        "selected": [
+          "Empty shelf"
+        ]
       },
       {
         "key": "Left",
@@ -2416,7 +3236,10 @@
           ],
           "posinset": "1",
           "setsize": "4"
-        }
+        },
+        "selected": [
+          "Home"
+        ]
       },
       {
         "key": "Down",
@@ -2438,7 +3261,10 @@
           ],
           "posinset": "2",
           "setsize": "4"
-        }
+        },
+        "selected": [
+          "Empty shelf"
+        ]
       },
       {
         "key": "Down",
@@ -2460,7 +3286,10 @@
           ],
           "posinset": "3",
           "setsize": "4"
-        }
+        },
+        "selected": [
+          "Replay shelf"
+        ]
       },
       {
         "key": "Return",
@@ -2482,7 +3311,10 @@
           ],
           "posinset": "3",
           "setsize": "5"
-        }
+        },
+        "selected": [
+          "Replay shelf"
+        ]
       },
       {
         "key": "Right",
@@ -2498,12 +3330,16 @@
             "focusable",
             "focused",
             "selectable",
+            "selected",
             "sensitive",
             "showing"
           ],
           "posinset": "4",
           "setsize": "5"
-        }
+        },
+        "selected": [
+          "Files pane.zip"
+        ]
       },
       {
         "key": "Left",
@@ -2525,7 +3361,10 @@
           ],
           "posinset": "3",
           "setsize": "5"
-        }
+        },
+        "selected": [
+          "Replay shelf"
+        ]
       },
       {
         "key": "Right",
@@ -2541,12 +3380,16 @@
             "focusable",
             "focused",
             "selectable",
+            "selected",
             "sensitive",
             "showing"
           ],
           "posinset": "4",
           "setsize": "5"
-        }
+        },
+        "selected": [
+          "Files pane.zip"
+        ]
       }
     ],
     "pane": [
@@ -2634,18 +3477,110 @@
         "setsize": "4"
       }
     ],
+    "after_click": {
+      "role": "tree item",
+      "name": "Empty shelf",
+      "description": "Expanded",
+      "actions": [
+        "click"
+      ],
+      "states": [
+        "enabled",
+        "focusable",
+        "focused",
+        "selectable",
+        "selected",
+        "sensitive",
+        "showing"
+      ],
+      "posinset": "2",
+      "setsize": "4"
+    },
+    "after_escape_in_search_files": {
+      "role": "tree item",
+      "name": "Home",
+      "description": "Expanded",
+      "actions": [
+        "click"
+      ],
+      "states": [
+        "enabled",
+        "focusable",
+        "focused",
+        "selectable",
+        "selected",
+        "sensitive",
+        "showing"
+      ],
+      "posinset": "1",
+      "setsize": "4"
+    },
+    "pinned_folder_buttons": [
+      {
+        "role": "push button",
+        "name": "Unpin Folder",
+        "description": "Select a pinned folder first.",
+        "actions": [
+          "click"
+        ],
+        "states": [
+          "focusable",
+          "showing"
+        ]
+      },
+      {
+        "role": "push button",
+        "name": "Rename Pinned Folder",
+        "description": "Select a pinned folder first.",
+        "actions": [
+          "click"
+        ],
+        "states": [
+          "focusable",
+          "showing"
+        ]
+      },
+      {
+        "role": "push button",
+        "name": "Move Location Up",
+        "description": "Select a pinned folder first.",
+        "actions": [
+          "click"
+        ],
+        "states": [
+          "focusable",
+          "showing"
+        ]
+      },
+      {
+        "role": "push button",
+        "name": "Move Location Down",
+        "description": "Select a pinned folder first.",
+        "actions": [
+          "click"
+        ],
+        "states": [
+          "focusable",
+          "showing"
+        ]
+      }
+    ],
     "notice": [
       {
         "role": "label",
         "name": "No archives",
-        "description": "No archives\nClick to refresh this folder.",
+        "description": "",
         "actions": [],
         "states": [
           "enabled",
           "sensitive",
           "showing"
         ],
-        "setsize": "4"
+        "setsize": "4",
+        "interfaces": [
+          "Accessible",
+          "Component"
+        ]
       }
     ],
     "item_menu": [
@@ -2653,13 +3588,57 @@
       "Open Archive"
     ],
     "opened": true,
+    "selected_after_open": [
+      "Files pane.zip"
+    ],
     "focused_after_open": [
       [
         "tree item",
         "Files pane.zip"
       ]
+    ],
+    "open_archive_after_up": [
+      {
+        "role": "tree item",
+        "name": "Files pane.zip",
+        "description": "Open in this window",
+        "actions": [
+          "click"
+        ],
+        "states": [
+          "enabled",
+          "focusable",
+          "selectable",
+          "sensitive",
+          "showing"
+        ],
+        "posinset": "4",
+        "setsize": "5"
+      }
     ]
   },
+  "folder_history": [
+    {
+      "keys": "Return",
+      "inside_folder": true,
+      "at_root": false
+    },
+    {
+      "keys": "alt+Up",
+      "inside_folder": false,
+      "at_root": true
+    },
+    {
+      "keys": "alt+Left",
+      "inside_folder": true,
+      "at_root": false
+    },
+    {
+      "keys": "alt+Right",
+      "inside_folder": false,
+      "at_root": true
+    }
+  ],
   "source_unchanged": true,
   "saved_copy_verified": true,
   "saved_entries": [

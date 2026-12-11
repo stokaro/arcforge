@@ -78,7 +78,7 @@ Escape.
 
 Earlier product states on X11:
 
-- `ac84fd7c`, run [48600309142](https://github.com/stokaro/arcforge/actions/runs/48600309142), and `ed1f4332`, run [48594795624](https://github.com/stokaro/arcforge/actions/runs/48594795624): the same result as `c1596745`.
+- `2d9f65c1`, run [48687694496](https://github.com/stokaro/arcforge/actions/runs/48687694496), `c1596745`, run [48675516037](https://github.com/stokaro/arcforge/actions/runs/48675516037), `ac84fd7c`, run [48600309142](https://github.com/stokaro/arcforge/actions/runs/48600309142), and `ed1f4332`, run [48594795624](https://github.com/stokaro/arcforge/actions/runs/48594795624): the same result as `0d61e398`.
 - `069f45cc`, run [48583955041](https://github.com/stokaro/arcforge/actions/runs/48583955041): the second Escape left 日本かな because nothing reset the input context.
 - `1103b5ff`, run [48578252308](https://github.com/stokaro/arcforge/actions/runs/48578252308): winit committed the returned Escape as text, and the field read 日本 followed by U+001B.
 
@@ -93,13 +93,13 @@ after it, and the findings.
 
 | Item | GNOME Wayland | Openbox X11 |
 | --- | --- | --- |
-| Product source | `p1/accessibility` `cfad2ae9`, built from probe `c2af2411` | `p1/accessibility` `c1596745`, built from probe `e70c8db1` |
+| Product source | `p1/accessibility` `cfad2ae9`, built from probe `c2af2411` | `p1/accessibility` `0d61e398`, built from probe `e6def035` |
 | Desktop | Ubuntu 24.04.5 x86_64, GNOME Shell 46.0 and Mutter 46.2 nested in Xvfb 21.1.12 | Ubuntu 24.04.5 x86_64, Openbox 3.6.1 on Xvfb 21.1.12 |
 | Input method | IBus 1.5.29, ibus-mozc 2.28.4715.102 through GNOME Shell | IBus 1.5.29 over XIM, ibus-mozc 2.28.4715.102; GTK 3 reference entry from Ubuntu 24.04 |
-| Run | [48565727699](https://github.com/stokaro/arcforge/actions/runs/48565727699), job `gnome-ime` | [48675516037](https://github.com/stokaro/arcforge/actions/runs/48675516037), job `x11-ime` |
+| Run | [48565727699](https://github.com/stokaro/arcforge/actions/runs/48565727699), job `gnome-ime` | [48695649146](https://github.com/stokaro/arcforge/actions/runs/48695649146), job `x11-ime` |
 
 Each probe commit matches its product commit in `crates`, `apps`, `vendor`
-and `Cargo.lock` (and `Cargo.toml` for `c1596745`), and each
+and `Cargo.lock` (and `Cargo.toml` for `0d61e398`), and each
 `BUILD-INFO.json` reports a clean tree. Both use
 `cargo xtask package --target x86_64-unknown-linux-gnu`, a checksum check
 before launch, `scripts/run_linux_desktop_replay.sh` and

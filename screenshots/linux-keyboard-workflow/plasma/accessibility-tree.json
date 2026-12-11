@@ -1,5 +1,5 @@
 {
-  "source_commit": "e70c8db18f2161bbc8f94a43e6e4319aefbf2be9",
+  "source_commit": "e6def0354aa8f7a1f976aefd09173207fef1c800",
   "session": "plasma",
   "findings": 0,
   "scopes": [
@@ -351,7 +351,7 @@
         {
           "role": "button",
           "name": "Unpin Folder",
-          "description": "Unpin Folder",
+          "description": "Select a pinned folder first.",
           "actions": [
             "click"
           ],
@@ -368,7 +368,7 @@
         {
           "role": "button",
           "name": "Rename Pinned Folder",
-          "description": "Rename Pinned Folder",
+          "description": "Select a pinned folder first.",
           "actions": [
             "click"
           ],
@@ -385,7 +385,7 @@
         {
           "role": "button",
           "name": "Move Location Up",
-          "description": "Move Location Up",
+          "description": "Select a pinned folder first.",
           "actions": [
             "click"
           ],
@@ -402,7 +402,7 @@
         {
           "role": "button",
           "name": "Move Location Down",
-          "description": "Move Location Down",
+          "description": "Select a pinned folder first.",
           "actions": [
             "click"
           ],
@@ -1867,7 +1867,7 @@
         {
           "role": "button",
           "name": "Unpin Folder",
-          "description": "Unpin Folder",
+          "description": "Select a pinned folder first.",
           "actions": [
             "click"
           ],
@@ -1884,7 +1884,7 @@
         {
           "role": "button",
           "name": "Rename Pinned Folder",
-          "description": "Rename Pinned Folder",
+          "description": "Select a pinned folder first.",
           "actions": [
             "click"
           ],
@@ -1901,7 +1901,7 @@
         {
           "role": "button",
           "name": "Move Location Up",
-          "description": "Move Location Up",
+          "description": "Select a pinned folder first.",
           "actions": [
             "click"
           ],
@@ -1918,7 +1918,7 @@
         {
           "role": "button",
           "name": "Move Location Down",
-          "description": "Move Location Down",
+          "description": "Select a pinned folder first.",
           "actions": [
             "click"
           ],
@@ -2720,7 +2720,7 @@
         {
           "role": "button",
           "name": "Unpin Folder",
-          "description": "Unpin Folder",
+          "description": "Select a pinned folder first.",
           "actions": [
             "click"
           ],
@@ -2737,7 +2737,7 @@
         {
           "role": "button",
           "name": "Rename Pinned Folder",
-          "description": "Rename Pinned Folder",
+          "description": "Select a pinned folder first.",
           "actions": [
             "click"
           ],
@@ -2754,7 +2754,7 @@
         {
           "role": "button",
           "name": "Move Location Up",
-          "description": "Move Location Up",
+          "description": "Select a pinned folder first.",
           "actions": [
             "click"
           ],
@@ -2771,7 +2771,7 @@
         {
           "role": "button",
           "name": "Move Location Down",
-          "description": "Move Location Down",
+          "description": "Select a pinned folder first.",
           "actions": [
             "click"
           ],
@@ -3912,7 +3912,7 @@
         {
           "role": "button",
           "name": "Unpin Folder",
-          "description": "Unpin Folder",
+          "description": "Select a pinned folder first.",
           "actions": [
             "click"
           ],
@@ -3929,7 +3929,7 @@
         {
           "role": "button",
           "name": "Rename Pinned Folder",
-          "description": "Rename Pinned Folder",
+          "description": "Select a pinned folder first.",
           "actions": [
             "click"
           ],
@@ -3946,7 +3946,7 @@
         {
           "role": "button",
           "name": "Move Location Up",
-          "description": "Move Location Up",
+          "description": "Select a pinned folder first.",
           "actions": [
             "click"
           ],
@@ -3963,7 +3963,7 @@
         {
           "role": "button",
           "name": "Move Location Down",
-          "description": "Move Location Down",
+          "description": "Select a pinned folder first.",
           "actions": [
             "click"
           ],
@@ -4053,7 +4053,6 @@
             "enabled",
             "focusable",
             "selectable",
-            "selected",
             "sensitive",
             "showing"
           ],
@@ -4079,6 +4078,7 @@
             "focusable",
             "focused",
             "selectable",
+            "selected",
             "sensitive",
             "showing"
           ],
