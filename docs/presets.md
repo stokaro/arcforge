@@ -74,7 +74,7 @@ Anything else in `password`, such as the password itself, is refused when the pr
 
 ## Programs and sources
 
-A preset can name actions for after the operation, the same as the `--after-*` options: run a program, move the sources to the Trash or to a folder, show the result, show a notification. They run only after the archive work succeeded, and a `create` or `extract` whose actions were not all done exits with 19.
+A preset can name [actions for after the operation](post-actions.md), the same as the `--after-*` options: run a program, move the sources to the Trash or to a folder, show the result, show a notification. They run only after the archive work succeeded, and a `create` or `extract` whose actions were not all done exits with 19.
 
 A program of a preset runs only when the user approved it on this computer:
 
