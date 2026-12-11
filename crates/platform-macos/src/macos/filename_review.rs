@@ -5,8 +5,9 @@ use objc2::runtime::ProtocolObject;
 use objc2::{MainThreadOnly, runtime::Sel, sel};
 use objc2_app_kit::{
     NSBackingStoreType, NSBorderType, NSButton, NSButtonCell, NSColor, NSControlStateValueOff,
-    NSControlStateValueOn, NSFont, NSPanel, NSPopUpButton, NSScrollView, NSTableColumn,
-    NSTableView, NSTableViewStyle, NSTextField, NSTextView, NSView, NSWindow, NSWindowStyleMask,
+    NSControlStateValueOn, NSFont, NSPanel, NSPopUpButton, NSScrollView, NSTableCellView,
+    NSTableColumn, NSTableView, NSTableViewStyle, NSTextField, NSTextView, NSView, NSWindow,
+    NSWindowStyleMask,
 };
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, NSString};
 
@@ -259,7 +260,7 @@ impl FilenameReviewSheet {
         let label = NSTextField::labelWithString(&text, self.panel.mtm());
         label.setToolTip(Some(&text));
         label.setFont(Some(&NSFont::systemFontOfSize(12.0)));
-        Some(Retained::into_super(Retained::into_super(label)))
+        Some(table_cell(self.panel.mtm(), &label))
     }
 
     pub(super) fn update_details(&self) {
@@ -349,6 +350,31 @@ pub(super) fn label(
 pub(super) fn beside(x: f64, width: f64, y: f64, height: f64) -> NSRect {
     const LINE: f64 = 16.0;
     rect(x, y + (height - LINE) / 2.0, width, LINE)
+}
+
+/// A table cell that centers `field` in its row. A label that is the cell
+/// itself fills the row and draws its text at the top.
+pub(super) fn table_cell(mtm: MainThreadMarker, field: &NSTextField) -> Retained<NSView> {
+    let cell = NSTableCellView::new(mtm);
+    cell.addSubview(field);
+    // SAFETY: The cell does not retain its text field, but the field is its
+    // subview and nothing removes it, so it lives as long as the cell.
+    unsafe { cell.setTextField(Some(field)) };
+    field.setTranslatesAutoresizingMaskIntoConstraints(false);
+    for constraint in [
+        field
+            .leadingAnchor()
+            .constraintEqualToAnchor(&cell.leadingAnchor()),
+        field
+            .trailingAnchor()
+            .constraintEqualToAnchor(&cell.trailingAnchor()),
+        field
+            .centerYAnchor()
+            .constraintEqualToAnchor(&cell.centerYAnchor()),
+    ] {
+        constraint.setActive(true);
+    }
+    Retained::into_super(cell)
 }
 
 pub(super) fn set_label(field: &NSTextField, value: &str) {
