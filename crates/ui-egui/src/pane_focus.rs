@@ -26,6 +26,15 @@ impl Pane {
         }
     }
 
+    /// The name of the group around the pane's contents for VoiceOver.
+    fn group(self) -> &'static str {
+        match self {
+            Self::Files => "Files sidebar",
+            Self::Archive => "Archive",
+            Self::Inspector => "Inspector",
+        }
+    }
+
     fn bounds(self, context: &Context) -> Option<Rect> {
         widget(context, self.id()).map(|widget| widget.interact_rect)
     }
@@ -205,6 +214,14 @@ impl ArchiveWorkspace {
     /// Registers a pane over `rect`. Its place in the Tab order is where
     /// this is called.
     pub(super) fn register_workspace_pane_in(&self, ui: &mut Ui, pane: Pane, rect: Rect) {
+        // VoiceOver goes into the panes one by one, and reaches only those that
+        // have a name (#717). On other systems the list or tree inside has it.
+        if cfg!(target_os = "macos")
+            && let Some(panel) = ui.stack().iter().find(|frame| frame.is_panel_ui())
+        {
+            ui.ctx()
+                .accesskit_node_builder(panel.unique_id, |node| node.set_label(pane.group()));
+        }
         let request = self.pane_focus_requested == Some(pane) && pane != Pane::Files;
         // The archive list and the Files tree are Tab stops of their own, as
         // native list, outline and tree views are; their rows are not (#703,

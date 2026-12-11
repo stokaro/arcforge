@@ -13541,6 +13541,67 @@ fn a_click_on_a_row_takes_the_keyboard_from_another_pane() {
     }
 }
 
+/// The VoiceOver cursor goes into named groups only, so each row and control
+/// has to be in one (#717).
+#[cfg(target_os = "macos")]
+#[test]
+fn the_three_panes_are_named_groups_around_their_contents() {
+    use egui::accesskit::{Node, NodeId, Role};
+
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut workspace = workspace_with_three_panes(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_inspector_in_titlebar(false);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    let size = egui::vec2(1100.0, 700.0);
+    for frame in 0..3 {
+        native_workspace_frame(&context, &mut workspace, size, frame, vec![]);
+    }
+    let output = native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
+    let update = output.platform_output.accesskit_update.unwrap();
+    let nodes: std::collections::HashMap<NodeId, &Node> =
+        update.nodes.iter().map(|(id, node)| (*id, node)).collect();
+    fn walk(
+        id: NodeId,
+        group: &str,
+        nodes: &std::collections::HashMap<NodeId, &Node>,
+        found: &mut Vec<(String, Role, String)>,
+    ) {
+        let node = nodes[&id];
+        let name = node.label().unwrap_or_default().to_owned();
+        let group = if node.role() == Role::Pane && !name.is_empty() {
+            name.clone()
+        } else {
+            group.to_owned()
+        };
+        if !matches!(node.role(), Role::GenericContainer | Role::TextRun) && !node.is_hidden() {
+            found.push((group.clone(), node.role(), name));
+        }
+        for child in node.children() {
+            walk(*child, &group, nodes, found);
+        }
+    }
+    let mut found = Vec::new();
+    walk(
+        egui::accesskit_root_id().accesskit_id(),
+        "",
+        &nodes,
+        &mut found,
+    );
+    let group_of = |name: &str| {
+        let element = found.iter().find(|(_, _, label)| label == name);
+        element.map(|(group, _, _)| group.as_str())
+    };
+    assert_eq!(group_of("Desktop"), Some("Files sidebar"));
+    assert_eq!(group_of("Pin Folder to Sidebar"), Some("Files sidebar"));
+    assert_eq!(group_of("second.txt"), Some("Archive"));
+    assert_eq!(group_of("fixture.zip"), Some("Archive"));
+    assert_eq!(group_of("Filename and archive metadata"), Some("Inspector"));
+}
+
 #[test]
 fn the_arrow_keys_stay_in_the_menu_bar_while_a_heading_has_the_focus() {
     let fixture = Fixture::new(b"unused.txt");

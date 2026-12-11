@@ -5,12 +5,14 @@
 
 mod harness;
 mod outline_rows;
+mod panes;
 mod subclassing_adapter;
 mod util;
 
 fn main() -> std::process::ExitCode {
     harness::run(&[
         ("outline_rows", outline_rows::TESTS),
+        ("panes", panes::TESTS),
         ("subclassing_adapter", subclassing_adapter::TESTS),
     ])
 }

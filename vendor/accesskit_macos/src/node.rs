@@ -70,7 +70,9 @@ fn ns_role(node: &NodeRef) -> &'static NSAccessibilityRole {
                 }
             }
             Role::DefaultButton => NSAccessibilityButtonRole,
-            Role::Pane => NSAccessibilityUnknownRole,
+            // ArcForge change: the VoiceOver cursor passes over an element with
+            // an unknown role, and with it over everything inside.
+            Role::Pane => NSAccessibilityGroupRole,
             Role::RowHeader => NSAccessibilityCellRole,
             Role::ColumnHeader => NSAccessibilityCellRole,
             Role::RowGroup => NSAccessibilityGroupRole,

@@ -124,7 +124,9 @@ for no permission. Notices such as "No archives" are text.
 
 For assistive technology, the element that takes the keyboard is also the one
 that holds the rows, in the archive list and in Files. It is named "Archive
-contents" or "Files", and no second pane or list has that name.
+contents" or "Files", and no second pane or list has that name. On macOS the
+rows and controls are in three groups, "Files sidebar", "Archive" and
+"Inspector", which the VoiceOver cursor enters and leaves (#717).
 
 On Windows and Linux, Tab passes over the headings of the menu bar, as over a
 native menu bar. F10 and Alt with an access key reach them (#710). While a
