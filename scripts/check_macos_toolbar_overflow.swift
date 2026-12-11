@@ -103,6 +103,7 @@ try zip.run()
 zip.waitUntilExit()
 try require(zip.terminationStatus == 0, "zip did not make the archive")
 
+try makeRoom()
 process.executableURL = app.appendingPathComponent("Contents/MacOS/arcforge")
 process.arguments = [archive.path]
 process.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": home.path]) { $1 }
@@ -133,6 +134,21 @@ func overflowButton() -> AXUIElement? {
 /// The overflow menu, when it is open.
 func overflowMenu() -> AXUIElement? {
     (elements(arcforge) + toolbar()).first { role($0) == "AXMenu" && bounds($0) != nil && !elements($0).isEmpty }
+}
+
+/// The hosted display can be 1024 points wide. A larger mode lasts only as long
+/// as this program runs.
+func makeRoom() throws {
+    let display = CGMainDisplayID()
+    if CGDisplayBounds(display).width >= 1280 { return }
+    let modes = CGDisplayCopyAllDisplayModes(display, nil) as? [CGDisplayMode] ?? []
+    let wide = modes.filter { $0.isUsableForDesktopGUI() && $0.width >= 1280 && $0.height >= 800 }
+    guard let mode = wide.min(by: { $0.width < $1.width }) else { throw Failure("the display has no mode 1280 points wide") }
+    var configuration: CGDisplayConfigRef?
+    try require(CGBeginDisplayConfiguration(&configuration) == .success
+        && CGConfigureDisplayWithDisplayMode(configuration, display, mode, nil) == .success
+        && CGCompleteDisplayConfiguration(configuration, .forAppOnly) == .success, "the display keeps its mode")
+    _ = try awaitState("the display is not 1280 points wide") { CGDisplayBounds(display).width >= 1280 ? true : nil }
 }
 
 func resize(_ width: CGFloat) throws {
@@ -182,6 +198,10 @@ func check() throws {
         return descendants(bar as! AXUIElement).first { role($0) == "AXMenuItem" && name($0) == "Toolbar Icons and Text" }
     }
     AXUIElementPerformAction(item, "AXPress" as CFString)
+    var corner = CGPoint(x: 40, y: 60)
+    if let current = window(), let value = AXValueCreate(.cgPoint, &corner) {
+        AXUIElementSetAttributeValue(current, "AXPosition" as CFString, value)
+    }
     try resize(1180)
     let all = try awaitState("the toolbar does not have every button at 1180 points") { () -> [String: Bool]? in
         let now = buttons()
