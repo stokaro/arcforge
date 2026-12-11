@@ -169,6 +169,7 @@ impl FilenameReviewSheet {
         detail.setFont(Some(&NSFont::systemFontOfSize(12.0)));
         details.setDocumentView(Some(&detail));
         content.addSubview(&details);
+        panel.recalculateKeyViewLoop();
 
         Self {
             panel,

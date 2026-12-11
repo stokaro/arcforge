@@ -178,7 +178,9 @@ workspace (#711). With **Keyboard navigation** on in System Settings, Tab also
 stops at **Refresh**, the path bar, the Inspector's page control and **Open
 Preview Window**, each where it is in the window. With the setting off, Tab
 passes over these controls, but VoiceOver can still put the keyboard on one.
-Tab and Shift-Tab then go to the stop after or before it (#718).
+Tab and Shift-Tab then go to the stop after or before it (#718). In Settings
+and in the filename review, **Keyboard navigation** lets Tab reach each control
+(#758).
 
 On macOS, **View > Large List Icons** changes the archive list's icons and row
 height while retaining the text size and the application's zoom commands.
