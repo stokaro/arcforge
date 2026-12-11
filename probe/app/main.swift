@@ -135,6 +135,7 @@ enum Key {
     static let home: CGKeyCode = 115
     static let end: CGKeyCode = 119
     static let comma: CGKeyCode = 43
+    static let a: CGKeyCode = 0
     static let f: CGKeyCode = 3
     static let g: CGKeyCode = 5
     static let o: CGKeyCode = 31
@@ -480,7 +481,18 @@ func attach(timeout: TimeInterval = 40) throws {
     running.activate()
     _ = try? awaitState("front", timeout: 5) { foreground() ? true : nil }
     pause(1)
+    // A save that a kill interrupted is offered at the next start.
+    for sheet in sheets() where buttons(sheet).contains("Recover…") {
+        recoveries.append(texts(sheet))
+        capture(String(format: "%02d-recovery-offer", order))
+        if let discard = button("Discard", in: sheet) {
+            _ = AXUIElementPerformAction(discard, "AXPress" as CFString)
+            pause(2)
+        }
+    }
 }
+
+var recoveries: [[String]] = []
 
 func quit() {
     guard appPid != 0 else { return }
@@ -510,6 +522,7 @@ func scenario(_ name: String, _ body: () throws -> [String: Any]) {
     order += 1
     let start = Date()
     var entry: [String: Any] = ["name": name, "started": stamp.string(from: start)]
+    recoveries = []
     do {
         entry["detail"] = try body()
         entry["result"] = "done"
@@ -518,6 +531,7 @@ func scenario(_ name: String, _ body: () throws -> [String: Any]) {
     }
     entry["state"] = state()
     entry["prompts"] = prompts()
+    if !recoveries.isEmpty { entry["recovery_offers"] = recoveries }
     capture(String(format: "%02d-%@", order, name))
     trace?.stop()
     entry["refused_calls"] = trace?.refused() ?? []
@@ -668,7 +682,24 @@ func windowTexts() -> [String] {
     (mainWindow().map(texts) ?? []).filter { $0.contains("rchive") || $0.contains("failed") || $0.contains("permitted") }
 }
 
+/// Presses Done in Gatekeeper's alerts; ending the agent alone lets macOS 15 show them again.
 func closeAlerts() {
+    for _ in 0..<5 {
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        let pids = Set(list.compactMap { entry -> pid_t? in
+            guard entry[kCGWindowOwnerName as String] as? String == "CoreServicesUIAgent" else { return nil }
+            return entry[kCGWindowOwnerPID as String] as? pid_t
+        })
+        if pids.isEmpty { return }
+        for pid in pids {
+            for window in children(AXUIElementCreateApplication(pid), "AXWindows") {
+                if let done = button("Done", in: window) {
+                    _ = AXUIElementPerformAction(done, "AXPress" as CFString)
+                }
+            }
+        }
+        pause(1)
+    }
     run("/usr/bin/killall", ["CoreServicesUIAgent"])
     pause(1)
 }
@@ -1007,7 +1038,7 @@ func runPrograms(_ folder: URL) -> [String: Any] {
     pause(5)
     let asked = prompts()
     capture(String(format: "%02d-programs", order))
-    run("/usr/bin/killall", ["CoreServicesUIAgent"])
+    closeAlerts()
     return ["script": "\(script)", "open_app": "\(app)", "app_ran": FileManager.default.fileExists(atPath: mark), "prompts": asked,
             "attributes": ["run.sh", "Guide.txt", "Hello.app", "Hello.app/Contents/MacOS/Hello"].map { $0 + ": " + attributes(folder.appendingPathComponent($0)) }]
 }
@@ -1026,7 +1057,7 @@ try write(presets: [
     preset("Trash", ["kind": "extract", "placement": "new_folder", "preserve_metadata": true,
                      "destination": ["place": "folder", "folder": try folder("inbox").path],
                      "after": ["version": 1, "sources": ["action": "trash"]]]),
-    preset("Release", ["kind": "create", "format": "zip", "volume_size": 65536, "destination": ["place": "folder", "folder": try folder("releases").path]]),
+    preset("Release", ["kind": "create", "format": "rar", "volume_size": 65536, "destination": ["place": "folder", "folder": try folder("releases").path]]),
 ])
 
 step("save-in-place") {
@@ -1066,8 +1097,14 @@ step("save-as-replace") {
     var detail = try saveAs(file)
     if button("Replace", in: mainWindow()!) != nil || sheets().contains(where: { buttons($0).contains("Replace") }) { capture(String(format: "%02d-replace", order)) }
     for root in roots() { if let replace = button("Replace", in: root) { detail["replace"] = AXUIElementPerformAction(replace, "AXPress" as CFString).rawValue; break } }
+    pause(3)
+    // ArcForge asks once more before it replaces another file.
+    detail["own_question"] = sheets().map(texts)
+    capture(String(format: "%02d-replace-file", order))
+    for root in roots() { if let replace = button("Replace File", in: root) { detail["replace_file"] = AXUIElementPerformAction(replace, "AXPress" as CFString).rawValue; break } }
     pause(4)
     detail["asked"] = !noQuestion(1)
+    detail["sheets_after"] = sheets().map(texts)
     detail.merge(summary(file)) { _, new in new }
     detail["copy_changed"] = digest(copy) != before
     detail["copy"] = (try? zipEntries(copy))?.keys.sorted() ?? ["none"]
@@ -1175,6 +1212,7 @@ step("cancel-extraction") {
     let place = file.deletingLastPathComponent()
     let (code, log) = run("/bin/sh", ["-ec", "cd \"$1\"; rm large.zip; mkdir in; for n in 1 2 3 4 5 6 7 8 9 10 11 12; do head -c 120000000 /dev/zero | tr '\\0' 'a' > in/Guide$n.txt; done; cd in; zip -q -1 ../large.zip *; cd ..; rm -r in", "sh", place.path], timeout: 180)
     try require(code == 0, log)
+    let before = digest(file)
     try start()
     try choose(file)
     _ = try awaitAny()
@@ -1188,9 +1226,13 @@ step("cancel-extraction") {
     _ = try awaitAny()
     try menuPress(["File", "Extract with Preset", "Beside"])
     pause(1.5)
-    try key(Key.returnKey, name: "Return (Extract)")
+    for name in ["Continue…", "Extract with Metadata"] {
+        let found = try awaitState("no \(name)") { roots().compactMap { button(name, in: $0) }.first }
+        _ = AXUIElementPerformAction(found, "AXPress" as CFString)
+        pause(0.3)
+    }
     var during: [String] = []
-    for _ in 0..<40 {
+    for _ in 0..<100 {
         pause(0.1)
         let now = listing(place)
         if now.count > 1 { during = now; break }
@@ -1202,6 +1244,7 @@ step("cancel-extraction") {
     capture(String(format: "%02d-canceled", order))
     detail["folder"] = listing(place)
     detail["leftovers"] = leftovers()
+    detail["archive_unchanged"] = digest(file) == before
     return detail
 }
 volumesStep("volumes-rar", rarSet)
@@ -1418,29 +1461,54 @@ step("new-archive-volumes") {
     let inputs = try folder("inputs")
     run("/bin/sh", ["-c", "cd \"$1\"; head -c 150000 /dev/urandom > Guide.txt; head -c 90000 /dev/urandom > Notes.txt", "sh", inputs.path])
     try start()
-    try menuPress(["File", "New Archive with Preset", "Release"])
-    _ = try awaitState("No panel for the files", timeout: 15) { roots().contains { buttons($0).contains("Cancel") } ? true : nil }
-    pause(1)
-    capture(String(format: "%02d-inputs", order))
-    _ = try goTo(inputs.path, name: "folder", then: "go to the folder")
-    try key(Key.returnKey, name: "Return (Choose)")
-    pause(2)
-    var detail: [String: Any] = ["review": sheets().map(texts)]
-    capture(String(format: "%02d-review", order))
-    func create() throws {
+    var detail: [String: Any] = [:]
+    func review(_ label: String) throws {
+        try menuPress(["File", "New Archive with Preset", "Release"])
+        _ = try awaitState("No panel for the files", timeout: 15) { roots().contains { buttons($0).contains("Cancel") } ? true : nil }
+        pause(1)
+        capture(String(format: "%02d-inputs-\(label)", order))
+        var went: [String: Any] = [:]
+        for _ in 0..<3 {
+            pause(1.5)
+            went = try goTo(inputs.path, name: "folder", then: "go to the folder")
+            if went["field_appeared"] as? Bool == true { break }
+        }
+        pause(1)
+        // Into the column with the files.
+        try key(Key.right, name: "Right")
+        pause(0.5)
+        try key(Key.a, .maskCommand, name: "Command-A")
+        pause(0.5)
+        let open = try awaitState("no Open button") { roots().compactMap { button("Open", in: $0) }.first }
+        _ = AXUIElementPerformAction(open, "AXPress" as CFString)
+        pause(2)
+        if let contents = roots().compactMap({ button("Review Contents…", in: $0) }).first {
+            _ = AXUIElementPerformAction(contents, "AXPress" as CFString)
+            pause(2)
+        }
+        detail["review_\(label)"] = sheets().map(texts)
+        capture(String(format: "%02d-review-\(label)", order))
         guard let create = roots().compactMap({ button("Create Archive", in: $0) }).first else { throw Failure("no Create Archive: \(roots().map(texts))") }
         _ = AXUIElementPerformAction(create, "AXPress" as CFString)
     }
-    try create()
+    try review("cancel")
     detail["canceled"] = try answer(.cancel)
+    pause(1)
     detail["review_after_cancel"] = sheets().map(texts)
+    capture(String(format: "%02d-after-cancel", order))
     detail["releases_after_cancel"] = listing(try folder("releases"))
-    try create()
+    if let cancel = roots().compactMap({ button("Cancel", in: $0) }).first {
+        _ = AXUIElementPerformAction(cancel, "AXPress" as CFString)
+        pause(1)
+    }
+    try review("allow")
     detail["allowed"] = try answer(.allow)
-    pause(5)
-    detail["releases"] = listing(try folder("releases"))
+    let releases = try folder("releases")
+    _ = try? awaitState("no volumes", timeout: 30) { listing(releases).count >= 4 ? true : nil }
+    pause(2)
+    detail["releases"] = listing(releases)
     detail["sheets"] = sheets().map(texts)
-    detail["rows"] = rows().keys.sorted()
+    capture(String(format: "%02d-created", order))
     return detail
 }
 step("drop-archive") {
@@ -1479,7 +1547,7 @@ step("programs-without-mark") {
     _ = try awaitAny()
     try menuPress(["File", "Extract with Preset", "Beside"])
     var detail: [String: Any] = ["extraction": try extraction([.allow])]
-    detail["run"] = runPrograms(file.deletingLastPathComponent().appendingPathComponent("sample"))
+    detail["run"] = runPrograms(file.deletingLastPathComponent().appendingPathComponent("sample-extracted"))
     detail["folder"] = listing(file.deletingLastPathComponent())
     return detail
 }
@@ -1491,7 +1559,7 @@ step("programs-downloaded") {
     _ = try awaitAny()
     try menuPress(["File", "Extract with Preset", "Beside"])
     var detail: [String: Any] = ["extraction": try extraction([.allow])]
-    detail["run"] = runPrograms(file.deletingLastPathComponent().appendingPathComponent("sample"))
+    detail["run"] = runPrograms(file.deletingLastPathComponent().appendingPathComponent("sample-extracted"))
     detail["archive_before"] = attributes(file)
     // A save keeps the mark of the archive.
     if !sheets().isEmpty { try key(Key.escape, name: "Escape") }
@@ -1531,7 +1599,22 @@ step("settings-no-programs") {
     click(page)
     pause(1.5)
     capture(String(format: "%02d-presets", order))
-    return ["texts": children(appElement, "AXWindows").flatMap(texts)]
+    var detail: [String: Any] = ["texts": children(appElement, "AXWindows").flatMap(texts)]
+    // The Afterward page of a preset that moves its archive.
+    func labeled(_ name: String) throws -> AXUIElement {
+        try awaitState("nothing named \(name)") { children(appElement, "AXWindows").flatMap { descendants($0) }.first { label($0) == name && (bounds($0)?.width ?? 0) > 0 } }
+    }
+    click(try labeled("For extracting"))
+    pause(1)
+    click(try labeled("Done"))
+    pause(0.5)
+    click(try labeled("Edit…"))
+    pause(1.5)
+    click(try labeled("Afterward"))
+    pause(1.5)
+    capture(String(format: "%02d-preset-afterward", order))
+    detail["afterward"] = children(appElement, "AXWindows").flatMap(texts)
+    return detail
 }
 save()
 print("done")
