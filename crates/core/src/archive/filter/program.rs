@@ -296,15 +296,33 @@ fn modified(rule: &DateRule) -> Result<Test, String> {
     Ok(Test::Modified { before, moment })
 }
 
+/// The years of a date rule. Every one of them is a moment in every zone.
+const YEARS: std::ops::RangeInclusive<i16> = 1..=9998;
+
 fn moment(text: &str) -> Result<Moment, String> {
     let text = text.trim();
+    // The clock parser would drop the zone, and the rule another moment.
+    if text.contains('[') {
+        return Err(
+            "a time zone is written as an offset, such as 2026-01-31T18:00-05:00, not as a name in brackets"
+                .into(),
+        );
+    }
     // With an offset first: the clock parser would drop the offset.
     if let Ok(instant) = text.parse::<Timestamp>() {
         return Ok(Moment::Instant(instant.as_second()));
     }
-    text.parse::<DateTime>().map(Moment::Clock).map_err(|_| {
-        "enter a date such as 2026-01-31, or a date and time such as 2026-01-31 18:00".into()
-    })
+    let time = text.parse::<DateTime>().map_err(|_| {
+        "enter a date such as 2026-01-31, or a date and time such as 2026-01-31 18:00".to_owned()
+    })?;
+    if !YEARS.contains(&time.year()) {
+        return Err(format!(
+            "enter a date in the years {} to {}, such as 2026-01-31",
+            YEARS.start(),
+            YEARS.end()
+        ));
+    }
+    Ok(Moment::Clock(time))
 }
 
 /// An age such as `30d`, in seconds.

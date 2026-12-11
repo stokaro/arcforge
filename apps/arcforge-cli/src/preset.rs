@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use arcforge_core::archive::credentials::{
     CredentialId, CredentialKey, RememberedPasswords, StoreError, system_store,
 };
-use arcforge_core::archive::post_action::{ProgramAction, SourceAction};
+use arcforge_core::archive::post_action::{ProgramAction, SourceAction, display_path};
 use arcforge_core::archive::preset::{
     CreatePreset, CreateRequest, ExtractPreset, ExtractRequest, Origin, PasswordPolicy, Preset,
     PresetError, PresetFile, PresetKind, PresetProblem, ResolvedCreate, ResolvedExtract,
@@ -99,14 +99,24 @@ impl PresetArguments {
 
 /// The preset of `file`, or the one with `name` when it has several.
 fn from_file(file: &Path, name: Option<&str>) -> Result<(String, Preset), String> {
-    let shown = escape_display(&file.to_string_lossy());
+    let shown = display_path(file);
     let read = PresetFile::read(file).map_err(|error| format!("{shown}: {error}"))?;
     let mut presets = read.presets;
     let found = match name {
-        Some(name) => presets
-            .iter()
-            .position(|preset| preset.name == name)
-            .ok_or_else(|| format!("{shown} has no preset named “{name}”"))?,
+        Some(name) => {
+            let mut named = (0..)
+                .zip(&presets)
+                .filter(|(_, preset)| preset.name == name);
+            let (found, _) = named
+                .next()
+                .ok_or_else(|| format!("{shown} has no preset named “{name}”"))?;
+            if named.next().is_some() {
+                return Err(format!(
+                    "{shown} has more than one preset named “{name}”; give each a name of its own"
+                ));
+            }
+            found
+        }
         None if presets.len() == 1 => 0,
         None => {
             return Err(format!(
@@ -265,7 +275,7 @@ impl Loaded {
                 text,
                 "  {}: {} ({})",
                 value.setting.label(),
-                escape_display(&value.text),
+                value.text,
                 match value.from {
                     Origin::Option => "option",
                     Origin::Preset => "preset",
@@ -278,7 +288,7 @@ impl Loaded {
             let _ = writeln!(
                 text,
                 "  Not approved on this computer, and not run without --allow-programs: {}",
-                escape_display(&program_names(unapproved))
+                display_path(Path::new(&program_names(unapproved)))
             );
         }
         text
@@ -514,7 +524,7 @@ pub(super) fn run(args: &[OsString]) -> Output {
                     }})
                 )
             } else {
-                format!("arcforge-cli: {}\n", escape_display(&message))
+                format!("arcforge-cli: {}\n", display_path(Path::new(&message)))
             },
         },
     }
@@ -617,12 +627,7 @@ fn show(name: &str, json: bool) -> Result<Output, Failure> {
         }
     );
     for value in preset.summary() {
-        let _ = writeln!(
-            lines,
-            "  {}: {}",
-            value.setting.label(),
-            escape_display(&value.text)
-        );
+        let _ = writeln!(lines, "  {}: {}", value.setting.label(), value.text);
     }
     if !settings.preset_programs_approved(saved) {
         lines.push_str("Its programs are not approved on this computer.\n");
@@ -669,7 +674,7 @@ fn import(file: &Path, keep_names: bool, json: bool) -> Result<Output, Failure> 
             )
         };
         for line in attention(&named.preset) {
-            let _ = writeln!(lines, "  {}", escape_display(&line));
+            let _ = writeln!(lines, "  {}", display_path(Path::new(&line)));
         }
     }
     Ok(text(lines))
@@ -731,7 +736,7 @@ fn export(names: &[String], output: Option<&Path>, json: bool) -> Result<Output,
     let Some(output) = output else {
         return Ok(text(file));
     };
-    let shown = escape_display(&output.to_string_lossy());
+    let shown = display_path(output);
     std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)

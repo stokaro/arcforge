@@ -7,7 +7,7 @@ use crate::archive::credentials::StoreKind;
 use crate::archive::post_action::{ProgramAction, ProgramArgument, SourceAction};
 use crate::archive::rar::RarVersion;
 use crate::archive::stream::StreamFormat;
-use crate::archive::{FilterRule, TextRule, TextTest, escape_display};
+use crate::archive::{FilterRule, TextRule, TextTest};
 use crate::settings::{Settings, ZipWriteProfile};
 
 const SECRET: &str = "correct horse battery staple";
@@ -684,6 +684,17 @@ fn a_folder_that_is_gone_and_a_store_that_is_missing_are_named() {
     std::fs::remove_dir(&folder).unwrap();
     assert_eq!(here, []);
 
+    // Its message has the folder as the system writes it (#794).
+    let missing = full("arcforge-no-such-folder").join("inside");
+    let values = CreatePreset {
+        destination: Some(DestinationPolicy::Folder(missing.clone())),
+        ..CreatePreset::default()
+    };
+    let resolved = resolve_create(&create(&values, &inputs), &Settings::default());
+    let problems = resolved.problems(None);
+    let said = problem_at(&problems, PresetSetting::Destination);
+    assert!(said.contains(&format!("“{}”", missing.display())), "{said}");
+
     // A path of another system, or one that depends on the current folder.
     let values = CreatePreset {
         destination: Some(DestinationPolicy::Folder("../../etc".into())),
@@ -830,9 +841,10 @@ fn a_summary_has_what_the_preset_sets_and_nothing_else() {
     assert_eq!(Preset::Create(CreatePreset::default()).summary(), []);
     assert_eq!(Preset::Extract(ExtractPreset::default()).summary(), []);
     let create = Preset::Create(every_create_setting());
+    // Windows shows its separator once (#794).
     assert_eq!(
         text(&create, PresetSetting::Destination).unwrap(),
-        escape_display(&full("backup").to_string_lossy())
+        full("backup").to_string_lossy()
     );
     assert_eq!(
         text(&create, PresetSetting::Level).as_deref(),
@@ -959,4 +971,51 @@ fn a_file_that_is_no_preset_file_is_refused_whole() {
         "]".repeat(100_000)
     );
     assert!(PresetFile::from_json(deep.as_bytes()).is_err());
+}
+
+#[test]
+fn a_suffix_of_another_format_is_noticed_and_one_of_no_format_is_not() {
+    let wrong = |format: &str, name: &str| {
+        PresetFormat::parse(format)
+            .unwrap()
+            .suffix_of_another(Path::new(name))
+    };
+    for (format, name) in [
+        ("rar", "reports.zip"),
+        ("rar4", "reports.7z"),
+        ("zip", "reports.rar"),
+        ("7z", "reports.ZIP"),
+        ("tar", "reports.tar.gz"),
+        ("tar", "reports.tgz"),
+        ("tar.gz", "reports.tar"),
+        ("tar.gz", "reports.tar.xz"),
+        ("gzip", "notes.txt.bz2"),
+    ] {
+        let suffix = name.rsplit_once('.').unwrap().1;
+        assert_eq!(
+            wrong(format, name).as_deref(),
+            Some(suffix),
+            "{format} {name}"
+        );
+    }
+    for (format, name) in [
+        ("zip", "reports"),
+        ("zip", ".rar"),
+        ("zip", "reports.jar"),
+        ("zip", "reports.2026"),
+        ("rar", "reports.cbr"),
+        ("rar", "reports.part1.rar"),
+        ("rar4", "reports.RAR"),
+        ("tar.gz", "reports.tgz"),
+        ("tar.gz", "reports.gz"),
+        ("gzip", "notes.tar.gz"),
+        ("bzip2", "notes.txt.bz"),
+    ] {
+        assert_eq!(wrong(format, name), None, "{format} {name}");
+    }
+    // The suffix each format gives a new file is its own.
+    for format in PresetFormat::all() {
+        let name = format!("reports.{}", format.extension());
+        assert_eq!(format.suffix_of_another(Path::new(&name)), None, "{name}");
+    }
 }

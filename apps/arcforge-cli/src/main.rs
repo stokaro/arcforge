@@ -174,7 +174,8 @@ Options:
   --list-affected            Print the exact entries the filter chooses, with their IDs,
                              and stop; with --json or --csv for scripts. Create and
                              update show what is left out with --dry-run
-  --gitignore                Leave out .git and what .gitignore files name (create, update)
+  --gitignore                Leave out .git and what .gitignore files name (create, update).
+                             What you select yourself goes in all the same
   --expect SHA256            Verify the expected digest (hash of one entry)
   --check FILE               sha256sum list to check against the archive (hash)
   --folder PATH              Rename, move or copy this folder and all its descendants;

@@ -5467,6 +5467,7 @@ fn unrelated_outline_disclosure_preserves_primary_selection_and_prepared_preview
                     mode,
                     expanded,
                     changed_only,
+                    select: None,
                 } => Completed::Filter {
                     rows: document
                         .view_rows_with(
@@ -5483,6 +5484,7 @@ fn unrelated_outline_disclosure_preserves_primary_selection_and_prepared_preview
                     mode: *mode,
                     expanded: expanded.clone(),
                     changed_only: *changed_only,
+                    marked: None,
                 },
                 _ => panic!("an outline disclosure must only update the prepared view"),
             };
@@ -5606,6 +5608,7 @@ fn status_distinguishes_visible_outline_rows_from_archive_records() {
             mode: ViewMode::Outline,
             expanded,
             changed_only: false,
+            marked: None,
         }),
     });
     assert!(workspace.status.contains("3 visible rows"));

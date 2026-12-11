@@ -15,6 +15,7 @@ use super::{
 use crate::archive::credentials::StoreKind;
 use crate::archive::post_action::{
     self, PlanSubject, PostActionOperation, PostActionPlan, ProgramAction, describe_plan,
+    display_path,
 };
 use crate::archive::rar::{RAR_SMALLEST_LEVEL, RarWriteOptions, volume_size_label};
 use crate::archive::sevenz::SevenZipWriteOptions;
@@ -22,7 +23,7 @@ use crate::archive::stream::StreamWriteOptions;
 use crate::archive::tar::{TarVariant, TarWriteOptions};
 use crate::archive::{
     AppleDoubleChoice, ConflictChoice, CreateCompression, CreateFormat, CreateOptions,
-    ExtractionOptions, FilterRule, FilterRules, Placement, ZipSizeMode, escape_display,
+    ExtractionOptions, FilterRule, FilterRules, Placement, ZipSizeMode,
 };
 use crate::settings::{Settings, ZipWriteProfile};
 
@@ -98,7 +99,7 @@ pub struct ResolvedValue {
     pub setting: PresetSetting,
     /// The value in a preset's terms, `null` for none.
     pub value: Value,
-    /// The value in words.
+    /// The value in words, with no control character of a name in it.
     pub text: String,
     pub from: Origin,
 }
@@ -681,7 +682,7 @@ impl Preset {
             value.text = match policy {
                 DestinationPolicy::Ask => "Ask each time".into(),
                 DestinationPolicy::Beside => beside.into(),
-                DestinationPolicy::Folder(folder) => escape_display(&folder.to_string_lossy()),
+                DestinationPolicy::Folder(folder) => display_path(folder),
             };
         }
         values
@@ -912,7 +913,7 @@ impl Values {
             Destination::Path(path) => (
                 post_action::path::serialize(path, serde_json::value::Serializer)
                     .unwrap_or_default(),
-                escape_display(&path.to_string_lossy()),
+                display_path(path),
             ),
         };
         self.add(PresetSetting::Destination, value, text, from);

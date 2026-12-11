@@ -767,6 +767,61 @@ fn extract_selects_first_and_then_asks_where() {
     }
 }
 
+/// The user saw the list, so the filter of the default preset takes nothing
+/// from it. Its other choices count, as in every extraction.
+#[test]
+fn extract_takes_what_was_listed_whatever_the_default_preset_filters() {
+    use arcforge_core::archive::preset::{DestinationPolicy, ExtractPreset, Preset};
+
+    let fixture = archive();
+    let context = egui::Context::default();
+    let mut settings = Settings::default();
+    let mut presets = settings.presets();
+    let id = presets
+        .add(
+            "Unpack",
+            Preset::Extract(ExtractPreset {
+                destination: Some(DestinationPolicy::Folder(fixture.directory.clone())),
+                skip_empty_folders: Some(true),
+                preserve_metadata: Some(false),
+                filter: Some(rules(
+                    r#"{"version": 1, "include": {"name": {"test": "is", "value": "guide.txt"}}}"#,
+                )),
+                ..ExtractPreset::default()
+            }),
+        )
+        .unwrap();
+    settings.set_presets(&presets);
+    settings.set_default_preset(&id).unwrap();
+    let file = fixture.directory.join("settings.json");
+    settings.save(&file).unwrap();
+
+    let mut workspace = opened_with(&fixture, FormHost::Modeless, &context);
+    workspace.load_settings(file, &context);
+    open_filter(&mut workspace, ALL_TEXT, &context);
+    press_affected(&mut workspace, "Extract…", &context);
+    finish_selection(&mut workspace, &context);
+    assert!(workspace.extraction.open, "the preset says where");
+    assert_eq!(
+        workspace.extraction_preset_note().as_deref(),
+        Some("Preset “Unpack”.")
+    );
+    assert!(workspace.extraction_defaults.skip_empty_folders);
+    workspace.start_extraction(&context);
+    finish_job(&mut workspace);
+    let target = workspace.extraction.target();
+    for name in ["readme.txt", "photos/raw/b.txt", "docs/guide.txt"] {
+        assert!(target.join(name).exists(), "{name}: {}", workspace.status);
+    }
+    assert!(!target.join("photos/a.jpg").exists());
+
+    // The same preset keeps its filter in an extraction from the menu.
+    workspace.close_extraction_sheet();
+    workspace.dispatch_command(WorkspaceCommand::ExtractAll, &context);
+    let note = workspace.extraction_preset_note().unwrap();
+    assert!(note.contains("Filter: "), "{note}");
+}
+
 #[test]
 fn a_frame_of_the_archive_window_carries_the_selection_out() {
     let fixture = archive();

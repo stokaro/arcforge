@@ -17,9 +17,9 @@ use windows_sys::Win32::Graphics::Gdi::MapWindowPoints;
 use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows_sys::Win32::UI::Controls::{
     BST_CHECKED, EM_GETRECT, EM_GETSEL, EM_LINEINDEX, EM_POSFROMCHAR, EM_SETSEL, LVIF_TEXT,
-    LVIR_BOUNDS, LVIS_STATEIMAGEMASK, LVITEMW, LVM_GETBKCOLOR, LVM_GETITEMCOUNT, LVM_GETITEMRECT,
-    LVM_GETITEMSTATE, LVM_GETITEMTEXTW, LVM_GETNEXTITEM, LVM_GETTOPINDEX, LVM_SCROLL,
-    LVM_SETITEMTEXTW, LVNI_SELECTED,
+    LVIR_BOUNDS, LVIS_STATEIMAGEMASK, LVITEMW, LVM_GETBKCOLOR, LVM_GETCOUNTPERPAGE,
+    LVM_GETITEMCOUNT, LVM_GETITEMRECT, LVM_GETITEMSTATE, LVM_GETITEMTEXTW, LVM_GETNEXTITEM,
+    LVM_GETTOPINDEX, LVM_SCROLL, LVM_SETITEMTEXTW, LVNI_SELECTED,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyboardState, IsWindowEnabled, SetKeyboardState, VIRTUAL_KEY, VK_CONTROL, VK_DOWN,
@@ -629,6 +629,7 @@ fn formats() -> Table {
 fn settings() -> Form {
     Form {
         title: "Settings".into(),
+        subtitle: String::new(),
         pages: vec![
             Page {
                 title: "General".into(),
@@ -772,7 +773,13 @@ fn rules_window() -> Form {
                             &["    Name matches pattern “*.txt”"],
                         ]),
                         selected: Some(1),
-                        buttons: buttons(&["Add rule", "Add group", "Remove"]),
+                        buttons: buttons(&[
+                            "Add rule",
+                            "Add group",
+                            "Remove",
+                            "Start over",
+                            "Save changes",
+                        ]),
                         short: true,
                         ..Table::default()
                     }),
@@ -1198,6 +1205,86 @@ fn form_waits_for_an_input_method_before_it_makes_new_controls() {
         (field, String::from("photos"))
     );
     shown.nothing();
+}
+
+/// A list that comes with new controls is scrolled only as far as its
+/// selected row needs.
+#[test]
+fn form_a_new_list_starts_at_its_first_row() {
+    let rules = |form: &mut Form, at: usize| {
+        let Value::Table(table) = &mut control(form, RULES).control else {
+            panic!("the rules are a table")
+        };
+        let more = (5..10).map(|key| TableRow {
+            key,
+            cells: vec![format!("    Name is “{key}”")],
+            enabled: true,
+            ..TableRow::default()
+        });
+        table.rows.truncate(4);
+        table.rows.extend(more);
+        table.selected = Some(at);
+    };
+    let mut form = rules_window();
+    rules(&mut form, 1);
+    let shown = Shown::new(form.clone());
+    let top = || send(shown.list(), LVM_GETTOPINDEX, 0, 0);
+    let selected = || selected_in(shown.list());
+    assert_eq!((top(), selected()), (0, Some(1)));
+
+    let list = shown.list();
+    if let Value::Table(table) = &mut control(&mut form, AFFECTED).control {
+        table.filters.clear();
+    }
+    shown.update(&form);
+    assert!(!alive(list), "the page has new controls");
+    assert_eq!((top(), selected()), (0, Some(1)));
+
+    // The last row of a new list is in view all the same.
+    drop(shown);
+    let mut form = rules_window();
+    rules(&mut form, 8);
+    let shown = Shown::new(form);
+    let list = shown.list();
+    let page = send(list, LVM_GETCOUNTPERPAGE, 0, 0);
+    let first = send(list, LVM_GETTOPINDEX, 0, 0);
+    assert_eq!(selected_in(list), Some(8));
+    assert!(page >= 5, "a short list shows {page} rules");
+    assert!(
+        (first..first + page).contains(&8),
+        "{first} and {page} rows"
+    );
+}
+
+/// Alt with the letter goes to the list, however much the list has.
+#[test]
+fn form_the_access_key_of_a_list_is_not_in_its_count() {
+    let mut form = rules_window();
+    let shown = Shown::new(form.clone());
+    let mut keys = Vec::new();
+    for label in [
+        "Affected entries",
+        "Affected entries: finding them…",
+        "Affected entries: 28 files, 61.3 MB",
+        "Affected entries: none",
+        "Affected entries: R&D",
+    ] {
+        control(&mut form, AFFECTED).label = label.into();
+        shown.update(&form);
+        let labels = children(shown.pane()).into_iter();
+        let marked: Vec<_> = labels
+            .filter(|&one| plain(one) == label)
+            .map(text)
+            .collect();
+        let [marked] = &marked[..] else {
+            panic!("{label}: {marked:?}")
+        };
+        let at = marked.find('&').expect("an access key");
+        assert!(at < "Affected entries".len(), "{marked}");
+        keys.push(at);
+    }
+    keys.dedup();
+    assert_eq!(keys.len(), 1, "the key moved: {keys:?}");
 }
 
 /// The workspace answers every event, also with the form from before it.

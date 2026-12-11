@@ -342,6 +342,8 @@ impl TableControls {
     }
 
     /// Select the row with `key`, or none when the list does not show it.
+    /// A new list has no size until its page is arranged. Scrolled before
+    /// that, it would start at the selected row and hide those above it.
     pub(super) fn select(&self, key: Option<u32>, reveal: bool) {
         let at = key.and_then(|key| self.items.borrow().iter().position(|item| item.key == key));
         if self.selected_at() != at {
@@ -351,7 +353,10 @@ impl TableControls {
         if self.list.item_with(LVNI_FOCUSED).is_none() && !self.items.borrow().is_empty() {
             self.list.set_item_state(0, LVIS_FOCUSED, LVIS_FOCUSED);
         }
-        if reveal && let Some(at) = at {
+        if reveal
+            && self.fitted.get() > 0
+            && let Some(at) = at
+        {
             self.list.send(LVM_ENSUREVISIBLE, at, 0);
         }
     }

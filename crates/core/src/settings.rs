@@ -23,7 +23,8 @@ use crate::activity::{ActivityRetention, Lock};
 use crate::archive::{AppleDoubleChoice, StreamLimits};
 
 /// Most bytes read from a settings file: a handful of keys, and the filters
-/// the user saved.
+/// and presets the user saved. Versions before these read 64 KiB and refuse a
+/// bigger file.
 pub const MAX_SETTINGS_BYTES: u64 = 1024 * 1024;
 
 /// Names a folder that keeps the settings, for a copy of ArcForge that
@@ -1007,6 +1008,15 @@ impl Settings {
         }
         match serde_json::from_slice(&bytes) {
             Ok(Value::Object(values)) => {
+                // A list that is none would be lost with the next change.
+                for key in [
+                    <crate::archive::FilterRules as saved::SavedValue>::KEY,
+                    <crate::archive::preset::Preset as saved::SavedValue>::KEY,
+                ] {
+                    if values.get(key).is_some_and(|list| !list.is_array()) {
+                        return Err(SettingsError::Invalid(format!("“{key}” is not a list")));
+                    }
+                }
                 let mut settings = Self { values };
                 settings.migrate_apple_double();
                 Ok(settings)
@@ -1935,6 +1945,11 @@ mod tests {
         for (bytes, expected) in [
             (b"[1, 2]".to_vec(), "not a JSON object"),
             (b"{\"appearance\": ".to_vec(), "EOF"),
+            (
+                b"{\"presets\": {\"a\": 1}}".to_vec(),
+                "“presets” is not a list",
+            ),
+            (b"{\"filters\": null}".to_vec(), "“filters” is not a list"),
             (vec![b' '; MAX_SETTINGS_BYTES as usize + 1], "larger than"),
         ] {
             fs::write(&path, &bytes).unwrap();

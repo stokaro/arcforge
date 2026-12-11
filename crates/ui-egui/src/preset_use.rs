@@ -329,23 +329,25 @@ fn refused(error: PlanError) -> ArchiveError {
     ArchiveError::PostActions(error.to_string())
 }
 
-/// Why a preset cannot be used at all. What depends on this computer, such
-/// as a folder that is gone, leads to a question instead.
+/// Why a preset cannot be used at all, and whether that is only because
+/// nobody allowed its programs. What depends on this computer, such as a
+/// folder that is gone, leads to a question instead.
 fn unusable(
     problems: &[PresetProblem],
     filter: Option<&FilterRules>,
     unapproved: bool,
-) -> Option<String> {
+) -> Option<(String, bool)> {
     if let Some(problem) = problems.first() {
-        return Some(format!("{problem}."));
+        return Some((format!("{problem}."), false));
     }
     if let Some(Err(error)) = filter.map(FilterProgram::compile) {
         let error = error.to_string();
-        return Some(format!("Filter: {}.", error.trim_end_matches('.')));
+        let reason = format!("Filter: {}.", error.trim_end_matches('.'));
+        return Some((reason, false));
     }
     unapproved.then(|| {
-        "It came from another computer and runs programs. Allow them on the page Afterward first."
-            .to_owned()
+        let reason = "It came from another computer and runs programs. Allow them on the page Afterward first.";
+        (reason.to_owned(), true)
     })
 }
 
@@ -383,7 +385,7 @@ impl ArchiveWorkspace {
         kind: PresetKind,
         choice: Option<PresetChoice>,
         values: impl Fn(&Preset) -> Option<T>,
-        problem: impl Fn(&Self, &Used<T>) -> Option<String>,
+        problem: impl Fn(&Self, &Used<T>) -> Option<(String, bool)>,
     ) -> Result<Option<Used<T>>, ()> {
         let item = match choice {
             Some(PresetChoice::Nothing) => None,
@@ -406,7 +408,7 @@ impl ArchiveWorkspace {
             values,
             approved: self.stored.preset_programs_approved(item),
         };
-        let Some(reason) = problem(self, &used) else {
+        let Some((reason, unapproved)) = problem(self, &used) else {
             return Ok(Some(used));
         };
         let reason = format!(
@@ -417,7 +419,7 @@ impl ArchiveWorkspace {
             self.preset_left_out = Some(reason);
             return Ok(None);
         }
-        self.show_preset_problem(id, reason);
+        self.show_preset_problem(id, reason, unapproved);
         Err(())
     }
 
@@ -521,6 +523,7 @@ impl ArchiveWorkspace {
             resolved: used.resolve(archive, &self.stored),
             nested: self.levels.is_nested(),
             before: self.extraction_defaults.clone(),
+            password_refused: false,
             used,
         };
         let values = &preset.used.values;
@@ -542,11 +545,24 @@ impl ArchiveWorkspace {
     }
 
     /// The name under which the credential store has the password of the
-    /// preset that the extraction uses.
+    /// preset that the extraction uses, until the archive refused it.
     pub(super) fn extraction_preset_password(&self) -> Option<CredentialId> {
-        match &self.extraction.preset.as_ref()?.used.values.password {
-            Some(PasswordPolicy::Stored(id)) if self.extraction.open => Some(id.clone()),
+        let preset = self.extraction.preset.as_ref()?;
+        match &preset.used.values.password {
+            Some(PasswordPolicy::Stored(id))
+                if self.extraction.open && !preset.password_refused =>
+            {
+                Some(id.clone())
+            }
             _ => None,
+        }
+    }
+
+    /// The archive does not open with the password of the preset, so this
+    /// extraction asks for one.
+    pub(super) fn extraction_preset_password_refused(&mut self) {
+        if let Some(preset) = &mut self.extraction.preset {
+            preset.password_refused = true;
         }
     }
 }
@@ -561,6 +577,8 @@ pub(super) struct ExtractionPreset {
     nested: bool,
     /// The choices the form remembered before.
     before: ExtractionDefaults,
+    /// The archive does not open with the password of the preset.
+    password_refused: bool,
 }
 
 impl ExtractionPreset {

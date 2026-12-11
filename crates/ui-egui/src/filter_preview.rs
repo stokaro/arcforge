@@ -16,8 +16,8 @@ use arcforge_core::archive::{
 };
 
 use super::filter_rules::{Editor, Problem};
-use super::jobs::{PreparedDocument, check_cancel};
-use super::{RowKey, native_path};
+use super::jobs::{PreparedDocument, ViewRow, check_cancel};
+use super::{RowKey, native_path, row_key};
 
 /// The answer of one run.
 pub(super) enum Finding {
@@ -143,6 +143,31 @@ pub(super) struct Preview {
     /// The taken entries of the opened archive. Staged files are not in it
     /// before the next save.
     archive_entries: usize,
+}
+
+/// The rows of the list that stand for what a filter takes.
+pub(super) struct Marked {
+    pub entries: BTreeSet<EntryId>,
+    pub folders: BTreeSet<String>,
+    pub staged: BTreeSet<String>,
+    /// The first of these rows.
+    pub first: Option<(usize, RowKey)>,
+    /// Whether everything the filter takes is in them.
+    pub complete: bool,
+}
+
+impl Marked {
+    fn has(&self, key: &RowKey) -> bool {
+        match key {
+            RowKey::Entry(id) => self.entries.contains(id),
+            RowKey::Folder(path) => self.folders.contains(path),
+            RowKey::Staged(path) => self.staged.contains(path),
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len() + self.folders.len() + self.staged.len()
+    }
 }
 
 /// One line of the list of affected entries.
@@ -289,6 +314,58 @@ impl Preview {
         &self.folders
     }
 
+    /// Refuse a document that is not in its state number `generation` any
+    /// more.
+    pub(super) fn check(&self, generation: u64) -> Result<(), ArchiveError> {
+        self.selection
+            .check(&FilterScope::new(&self.document.source, generation))
+    }
+
+    /// The rows among `rows` that stand for what the filter takes, or `None`
+    /// when stopped. A list can have a million rows, so the window does not
+    /// look for them itself.
+    pub(super) fn mark(&self, rows: &[ViewRow], cancel: &CancellationToken) -> Option<Marked> {
+        let entries = self.entries(self.generation()).ok()?;
+        let staged = self.staged();
+        let mut marked = Marked {
+            entries: BTreeSet::new(),
+            folders: BTreeSet::new(),
+            staged: BTreeSet::new(),
+            first: None,
+            complete: false,
+        };
+        let mut own = Vec::new();
+        for (index, row) in rows.iter().enumerate() {
+            if index % 4096 == 0 && cancel.is_cancelled() {
+                return None;
+            }
+            let key = row_key(&self.document, *row);
+            let taken = match &key {
+                RowKey::Entry(id) => entries.contains(id),
+                RowKey::Folder(path) => self.folders.contains(path),
+                RowKey::Staged(path) => staged.contains(path),
+            };
+            if !taken {
+                continue;
+            }
+            if marked.first.is_none() {
+                marked.first = Some((index, key.clone()));
+            }
+            match key {
+                RowKey::Entry(id) => own.push(id),
+                RowKey::Folder(path) => {
+                    marked.folders.insert(path);
+                }
+                RowKey::Staged(path) => {
+                    marked.staged.insert(path);
+                }
+            }
+        }
+        marked.entries = own.into_iter().collect();
+        marked.complete = self.is_shown_by(&marked);
+        Some(marked)
+    }
+
     /// The taken files and folders that the next save adds.
     pub(super) fn staged(&self) -> BTreeSet<String> {
         self.selection
@@ -301,9 +378,9 @@ impl Preview {
             .collect()
     }
 
-    /// Whether the selected rows stand for exactly what the filter takes.
-    /// `takes` says whether a row is selected.
-    pub(super) fn is_shown_by(&self, selected: impl Fn(&RowKey) -> bool) -> bool {
+    /// Whether these rows stand for exactly what the filter takes.
+    fn is_shown_by(&self, marked: &Marked) -> bool {
+        let selected = |key: &RowKey| marked.has(key);
         self.selection.items().iter().all(|item| {
             let (path, is_folder) = item_path(&self.document, &item.item);
             let own = match &item.item {

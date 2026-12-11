@@ -5,6 +5,13 @@
 //! folder before one above it, and what is in an ignored folder is ignored
 //! whatever the lines say about it. Case matters on every system.
 //!
+//! A folder with a `.git` of its own is another repository, such as a
+//! submodule: what is in it has only the files from that folder down.
+//!
+//! A selected file or folder goes in although a line names it, because the
+//! user named it too. What a selected folder holds is looked at. `.git`
+//! stays out also when it is selected.
+//!
 //! Git's index is not read, so a file that Git tracks although a line
 //! matches it is ignored too. Neither are the patterns Git keeps outside the
 //! folders, in `.git/info/exclude` and in the user's configuration.
@@ -269,9 +276,7 @@ impl Base {
             path: folder.to_string_lossy().into_owned(),
             reason: error.to_string(),
         })?;
-        let root = folder
-            .ancestors()
-            .find(|folder| fs::symlink_metadata(folder.join(REPOSITORY)).is_ok());
+        let root = folder.ancestors().find(|folder| is_repository(folder));
         let Some(root) = root else {
             let files = match synchronized {
                 true => read(&folder, 0)?.into_iter().collect(),
@@ -301,6 +306,8 @@ struct Level {
     /// The bytes of its path, with the slash after it.
     end: usize,
     ignored: bool,
+    /// The root of a repository: no file above it counts in here.
+    repository: bool,
     file: Option<IgnoreFile>,
 }
 
@@ -310,6 +317,8 @@ struct Placed {
     /// The folder on disk, when the plan read it.
     folder: Option<PathBuf>,
     directory: bool,
+    /// The user selected this item, not a folder above it.
+    selected: bool,
     index: usize,
 }
 
@@ -330,9 +339,11 @@ pub(super) fn ignored(
         cancel.check()?;
         let base = match (&item.source, synchronized) {
             (_, Some(_)) => selected.first().copied(),
+            // The outermost, when a folder and something in it are selected.
             (Some(source), None) => source
                 .ancestors()
-                .find(|above| selected.contains(above))
+                .filter(|above| selected.contains(above))
+                .last()
                 .and_then(Path::parent),
             (None, None) => None,
         };
@@ -353,6 +364,10 @@ pub(super) fn ignored(
             path,
             folder: item.source.clone().filter(|_| item.directory && was_read),
             directory: item.directory,
+            selected: item
+                .source
+                .as_deref()
+                .is_some_and(|source| selected.contains(source)),
             index,
         });
     }
@@ -393,21 +408,27 @@ pub(super) fn ignored(
                 levels.push(Level {
                     end,
                     ignored,
+                    repository: false,
                     file: None,
                 });
             }
-            let out = decide(&mut base, &mut levels, &item.path, item.directory);
+            let out = match item.selected {
+                true => is_git(&item.path),
+                false => decide(&mut base, &mut levels, &item.path, item.directory),
+            };
             ignored[item.index] = out;
             current.clone_from(&item.path);
             if item.directory {
                 current.push('/');
                 let end = current.len();
+                let folder = item.folder.as_deref().filter(|_| !out);
                 levels.push(Level {
                     end,
                     ignored: out,
-                    file: match &item.folder {
-                        Some(folder) if !out => read(folder, base.path.len() + end)?,
-                        _ => None,
+                    repository: folder.is_some_and(is_repository),
+                    file: match folder {
+                        Some(folder) => read(folder, base.path.len() + end)?,
+                        None => None,
                     },
                 });
             }
@@ -420,16 +441,30 @@ fn decide(base: &mut Base, levels: &mut [Level], path: &str, folder: bool) -> bo
     if levels.last().is_some_and(|level| level.ignored) {
         return true;
     }
-    let name = path.rsplit_once('/').map_or(path, |(_, name)| name);
-    if name == REPOSITORY {
+    if is_git(path) {
         return true;
     }
     let path = format!("{}{path}", base.path);
-    levels
+    let (within, above) = match levels.iter().rposition(|level| level.repository) {
+        Some(root) => (&mut levels[root..], &mut [][..]),
+        None => (levels, &mut base.files[..]),
+    };
+    within
         .iter_mut()
         .rev()
         .filter_map(|level| level.file.as_mut())
-        .chain(base.files.iter_mut().rev())
+        .chain(above.iter_mut().rev())
         .find_map(|file| file.ignores(&path, folder))
         .unwrap_or(false)
+}
+
+/// Whether the last name of `path` is Git's own.
+fn is_git(path: &str) -> bool {
+    path.rsplit_once('/').map_or(path, |(_, name)| name) == REPOSITORY
+}
+
+/// Whether `folder` is the root of a repository. A submodule and a linked
+/// working tree have a file there in place of the folder.
+fn is_repository(folder: &Path) -> bool {
+    fs::symlink_metadata(folder.join(REPOSITORY)).is_ok()
 }
