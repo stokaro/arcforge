@@ -2128,6 +2128,9 @@ mod rar;
 #[path = "archive/tar.rs"]
 mod tar;
 
+#[path = "archive/packages.rs"]
+mod packages;
+
 #[path = "archive/apple_double.rs"]
 mod apple_double;
 

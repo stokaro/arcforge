@@ -1,5 +1,5 @@
 //! Packaged provider conformance (#43). From the unpacked bundle, with an
-//! empty `PATH`, the CLI lists, tests and extracts TAR, stream and RAR
+//! empty `PATH`, the CLI lists, tests and extracts TAR, stream, RAR and AR
 //! archives that other programs wrote, creates every TAR, stream and RAR
 //! format it writes, and reads its own output back. With
 //! `--conformance-evidence`, independent readers read the created archives
@@ -35,6 +35,11 @@ const RAR5_PATH: &str = "tests/fixtures/rar-field-notes.hex";
 const RAR5_HEX: &str = include_str!("../../../tests/fixtures/rar-field-notes.hex");
 const RAR7_PATH: &str = "tests/fixtures/rar-v70-solid.hex";
 const RAR7_HEX: &str = include_str!("../../../tests/fixtures/rar-v70-solid.hex");
+const PACKAGE_CORPUS_PATH: &str = "tests/fixtures/package-corpus.txt";
+const PACKAGE_CORPUS: &str = include_str!("../../../tests/fixtures/package-corpus.txt");
+/// AR archives of the package corpus, which hold files only: the packages
+/// hold links, which these cases do not compare.
+const PACKAGE_READS: [&str; 2] = ["gnu-long.a", "bsd-long.a"];
 
 /// What an archive member must be after extraction.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -484,10 +489,67 @@ fn rar_references() -> Result<Vec<Reference>> {
     ])
 }
 
+/// AR archives that GNU ar and bsdtar wrote, with the files `ar x`
+/// extracted from them (#85). AR records no check of the data.
+fn package_references() -> Result<Vec<Reference>> {
+    let corpus = corpus(PACKAGE_CORPUS);
+    PACKAGE_READS
+        .iter()
+        .map(|&name| {
+            let [_, format, hex] = corpus
+                .rows
+                .iter()
+                .find(|fields| fields.first() == Some(&name))
+                .ok_or_else(|| format!("{PACKAGE_CORPUS_PATH} has no row {name}"))?
+                .as_slice()
+            else {
+                return Err(format!("{PACKAGE_CORPUS_PATH}: malformed row {name}").into());
+            };
+            let mut tree = Tree::new();
+            for comment in &corpus.comments {
+                // expect <fixture> <kind> <mode> <size> <sha256> <json path> <json target>
+                let Some(rest) = comment.strip_prefix(&format!("expect {name} ")) else {
+                    continue;
+                };
+                let fields: Vec<&str> = rest.splitn(5, ' ').collect();
+                let [kind, _, size, digest, paths] = fields.as_slice() else {
+                    return Err(format!("{PACKAGE_CORPUS_PATH}: malformed line {comment:?}").into());
+                };
+                let (path, _) = paths
+                    .rsplit_once(' ')
+                    .ok_or_else(|| format!("{PACKAGE_CORPUS_PATH}: malformed line {comment:?}"))?;
+                if *kind != "file" {
+                    return Err(format!("{name}: {kind} members are not compared here").into());
+                }
+                tree.insert(
+                    serde_json::from_str(path)?,
+                    Member::File {
+                        size: size.parse()?,
+                        sha256: (*digest).to_owned(),
+                    },
+                );
+            }
+            Ok(Reference {
+                name: name.to_owned(),
+                label: name.to_owned(),
+                source: format!("{PACKAGE_CORPUS_PATH}#{name}"),
+                bytes: decode_hex(hex)?,
+                provider: "container-rs",
+                format: (*format).to_owned(),
+                creator: String::new(),
+                tree,
+                check: Check::Unverified,
+                sizes_listed: true,
+            })
+        })
+        .collect()
+}
+
 pub(crate) fn references() -> Result<Vec<Reference>> {
     let mut references = tar_references()?;
     references.extend(stream_references()?);
     references.extend(rar_references()?);
+    references.extend(package_references()?);
     // Every packaged read is a fixture of the provider conformance
     // manifest: same bytes, and the creator as the manifest names it.
     let manifest: Value = serde_json::from_str(MANIFEST)?;

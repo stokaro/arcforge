@@ -274,7 +274,7 @@ requires all nine faults to be detected.
 ### Packaged provider conformance
 
 `verify-package` also runs provider conformance cases for TAR, the
-compressed streams and RAR from the unpacked bundle. Every command
+compressed streams, RAR and AR from the unpacked bundle. Every command
 runs with an empty `PATH`. ZIP and 7z keep the smoke commands above and
 their write evidence.
 
@@ -286,7 +286,13 @@ their write evidence.
   - one file per stream format from the
     [stream corpus](../tests/fixtures/stream-corpus.txt);
   - two RAR archives: field notes from RAR 6.24 and a solid RAR 7.23
-    archive.
+    archive;
+  - two AR archives from the
+    [package corpus](../tests/fixtures/package-corpus.txt), with GNU and
+    BSD long names, from GNU ar 2.44 and bsdtar 3.7.4. The packages there
+    hold symbolic links, which these cases do not compare;
+    [docs/packages.md](packages.md#comparison-with-the-tools) compares them
+    with their tools.
 
   Each listing, test result and extracted tree must match the recorded
   members. Every source fixture must be unchanged afterward.
@@ -294,8 +300,9 @@ their write evidence.
   `tar.bz2`, `tar.xz`, `tar.lz`, `tar.zst`, `tar.br`), every stream format
   it writes, and RAR 5. It then lists, tests and extracts each result.
 - **Tests that cannot check data.** `test` exits 11 with the outcome
-  `unverified` for a raw TAR, a Brotli or `compress` stream and an LZMA
-  alone file. These formats carry no checksum, and the cases expect it.
+  `unverified` for a raw TAR, an AR archive, a Brotli or `compress` stream
+  and an LZMA alone file. These formats carry no checksum, and the cases
+  expect it.
 
 Each case records:
 
