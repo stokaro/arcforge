@@ -958,8 +958,8 @@ jobs:
           CARGO_TARGET_DIR: target/app-store
         run: |
           cargo clippy --locked -p arcforge-core -p arcforge-ui-egui -p arcforge-quicklook-macos --all-targets --all-features -- -D warnings
-          cargo test --locked -p arcforge-core --lib build_variant
-          cargo test --locked -p arcforge-ui-egui --lib help::
+          cargo test --locked -p arcforge-core --lib -- build_variant access:: file_grants a_sandboxed_edition
+          cargo test --locked -p arcforge-ui-egui --lib -- help:: file_access:: a_sandboxed_edition
           cargo test --locked -p arcforge-quicklook-macos --all-features
       - name: Upload the App Store bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

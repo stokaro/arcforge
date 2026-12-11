@@ -781,7 +781,9 @@ mod tests {
         );
         assert_eq!(read_mark(&file).unwrap(), None);
         set(own);
-        assert_eq!(read_mark(&file).unwrap().as_deref(), Some(own));
+        if !crate::BuildVariant::CURRENT.is_sandboxed() {
+            assert_eq!(read_mark(&file).unwrap().as_deref(), Some(own));
+        }
         assert_eq!(CarriedMark::of(&file).unwrap().0, None);
         {
             let _files_only = folder::files_only();

@@ -45,6 +45,12 @@ impl BuildVariant {
         matches!(self, Self::AppStore | Self::UnpackerFree)
     }
 
+    /// Whether a preset may run programs after an archive operation. The App
+    /// Sandbox refuses programs the user installed.
+    pub const fn runs_programs(self) -> bool {
+        !self.is_sandboxed()
+    }
+
     /// The edition as a report names it, `None` for the full one. What an
     /// edition leaves out must not be taken for a bug.
     pub const fn edition(self) -> Option<&'static str> {
