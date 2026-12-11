@@ -725,11 +725,12 @@ return "absent"''', timeout=120)
             elsewhere = strays(Path.home())
             windows = self.screen_windows()
             run("screencapture", "-x", shots[0], check=False)
-            copied["drag"] = self.query("drag", start["x"], start["y"], end["x"], end["y"])
+            copied["drag"] = self.query("drag", finder, VOLUME, start["x"], start["y"], end["x"], end["y"])
             run("screencapture", "-x", shots[1], check=False)
-            if replacing:
+            released = copied["drag"].get("status") == "dragged"
+            if released and replacing:
                 copied["replace"] = self.replace_dialog(finder, prefix)
-            copied["complete"] = bool(self.wait(lambda: self.copy_complete(digest), 180, interval=3))
+            copied["complete"] = released and bool(self.wait(lambda: self.copy_complete(digest), 180, interval=3))
             if copied["complete"]:
                 for shot in shots:
                     shot.unlink(missing_ok=True)
@@ -762,7 +763,8 @@ return "absent"''', timeout=120)
                 copied["copied_by"] = "ditto, after Finder refused"
         osascript('tell application "Finder" to close every window')
         self.require(scene, copied["copied_by"] == "Finder drag",
-                     f"dragging ArcForge onto Applications did not copy it: {copied}")
+                     f"dragging ArcForge onto Applications did not copy it: icons {icons}, "
+                     f"drag {copied.get('drag')}, dropped to {copied.get('missed', {}).get('dropped_to')}")
         copied["quarantine"] = run("xattr", "-p", "com.apple.quarantine", INSTALLED, check=False).stdout.strip()
         copied["quarantined"] = bool(copied["quarantine"])
         self.require(scene, INSTALLED.exists(), "nothing was installed")
