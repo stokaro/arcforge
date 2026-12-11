@@ -7192,6 +7192,56 @@ fn the_key_that_chooses_a_menu_item_does_nothing_else() {
     }
 }
 
+/// Down opens the menu of a focused heading, as in a native menu bar, and the
+/// keyboard does not also move to the control below the bar.
+#[test]
+fn down_on_a_menu_heading_opens_its_menu() {
+    use egui::{Key, Modifiers};
+
+    for caption in [true, false] {
+        let context = egui::Context::default();
+        configure_style(&context);
+        let mut workspace = ArchiveWorkspace::new(None);
+        workspace.set_native_context_menus(caption);
+        let render = |workspace: &mut ArchiveWorkspace, events| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(980.0, 670.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut output = context.run_ui(input, |ui| {
+                if caption {
+                    workspace.show_windows_title_bar(ui, 32.0, 144.0);
+                } else {
+                    workspace.show_desktop_menu_bar(ui);
+                }
+                let _ = ui.button("After the menu bar");
+            });
+            output.textures_delta.clear();
+        };
+        render(&mut workspace, vec![]);
+        let view = workspace.menu_headings[2];
+        context.memory_mut(|memory| memory.request_focus(view));
+        render(&mut workspace, vec![]);
+        render(&mut workspace, archive_key(Key::ArrowDown, Modifiers::NONE));
+        render(&mut workspace, vec![]);
+        render(&mut workspace, vec![]);
+        assert_eq!(
+            context.memory(|memory| memory.focused()),
+            Some(view),
+            "caption: {caption}"
+        );
+        if caption {
+            assert!(workspace.take_context_menu().is_some());
+        } else {
+            assert!(egui::Popup::is_any_open(&context));
+        }
+    }
+}
+
 #[test]
 fn windows_caption_menu_shows_current_commands_after_the_export_picker_closes() {
     use egui::{Event, Key, Modifiers};
