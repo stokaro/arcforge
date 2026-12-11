@@ -149,8 +149,8 @@ fn stop_ends_an_open_at_once_and_keeps_no_document() {
     workspace.cancel_worker();
     assert!(workspace.current.is_none());
     assert!(workspace.document.is_none());
-    // The one worker takes the next open only after the canceled one has
-    // returned, so this open finishing soon shows that Stop ended it.
+    // The next open runs beside the canceled one, whose private files are
+    // checked below.
     workspace.open(small.clone(), &context);
     finish_job_with_timeout(&mut workspace, Duration::from_secs(10));
     assert!(
@@ -170,6 +170,156 @@ fn stop_ends_an_open_at_once_and_keeps_no_document() {
         .collect();
     left.sort();
     assert_eq!(left, ["fixture.zip", "small.zip"]);
+}
+
+/// Open `path` and hold it at its first report, where it stays through Stop
+/// as in a read on a share that stopped answering. Then press Stop.
+fn stop_a_stalled_open(
+    workspace: &mut ArchiveWorkspace,
+    path: &Path,
+    context: &egui::Context,
+) -> std::sync::Arc<jobs::open_hold::Hold> {
+    let hold = jobs::open_hold::arm_first(path);
+    workspace.open(path.to_path_buf(), context);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while hold.held().is_none() {
+        assert!(Instant::now() < deadline, "the open did not start");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    workspace.poll();
+    workspace.cancel();
+    assert!(workspace.current.is_none());
+    hold
+}
+
+fn archives(fixture: &Fixture, names: &[&str]) -> Vec<PathBuf> {
+    names
+        .iter()
+        .map(|name| {
+            let path = fixture.directory.join(format!("{name}.zip"));
+            fs::write(&path, stored_zip(format!("{name}.txt").as_bytes(), b"x")).unwrap();
+            path
+        })
+        .collect()
+}
+
+/// The name of the one entry of the open document.
+fn shown_entry(workspace: &ArchiveWorkspace) -> Option<&str> {
+    let document = workspace.document.as_ref()?;
+    Some(&document.snapshot.entries[0].name.display)
+}
+
+#[test]
+fn an_open_does_not_wait_for_a_canceled_one() {
+    let fixture = Fixture::new(b"unused.txt");
+    let paths = archives(&fixture, &["stalled", "next"]);
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    let hold = stop_a_stalled_open(&mut workspace, &paths[0], &context);
+
+    workspace.open(paths[1].clone(), &context);
+    finish_job(&mut workspace);
+    assert_eq!(shown_entry(&workspace), Some("next.txt"));
+    let status = workspace.status.clone();
+
+    // The canceled open returns: its reports and its result change nothing.
+    hold.release();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while workspace.worker.as_ref().unwrap().opens_running() > 0 {
+        assert!(Instant::now() < deadline, "the canceled open did not end");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    std::thread::sleep(Duration::from_millis(20));
+    workspace.poll();
+    assert_eq!(shown_entry(&workspace), Some("next.txt"));
+    assert_eq!(workspace.status, status);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+}
+
+#[test]
+fn an_open_is_refused_while_a_file_operation_runs() {
+    let fixture = Fixture::new(b"unused.txt");
+    let paths = archives(&fixture, &["first", "next"]);
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(paths[0].clone(), &context);
+    finish_job(&mut workspace);
+    let document = workspace.document.clone().unwrap();
+    let worker = workspace.worker.as_mut().unwrap();
+    let request = |request, task| jobs::Request {
+        ticket: Ticket {
+            generation: 9,
+            request,
+        },
+        order: Default::default(),
+        cancel: Default::default(),
+        task,
+        zip_write_profile: Default::default(),
+    };
+    worker
+        .submit(request(
+            1,
+            jobs::Task::Integrity {
+                document,
+                hash_entry: None,
+            },
+        ))
+        .unwrap();
+    let refused = worker.submit(request(
+        2,
+        jobs::Task::Open {
+            path: paths[1].clone(),
+            policy: Default::default(),
+            preferences: None,
+            how: jobs::OpenAs::Document,
+            mode: jobs::ViewMode::Outline,
+            password: None,
+            open_as: None,
+            sidecars: Vec::new(),
+            memory: None,
+        },
+    ));
+    assert!(
+        matches!(refused, Err(ArchiveError::Unsupported(_))),
+        "{refused:?}"
+    );
+    assert_eq!(worker.opens_running(), 0);
+}
+
+#[test]
+fn an_open_waits_while_three_canceled_ones_are_still_ending() {
+    let fixture = Fixture::new(b"unused.txt");
+    let paths = archives(&fixture, &["one", "two", "three", "next", "other"]);
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    let holds: Vec<_> = paths[..3]
+        .iter()
+        .map(|path| stop_a_stalled_open(&mut workspace, path, &context))
+        .collect();
+
+    // Stop also ends the open that waits.
+    workspace.open(paths[4].clone(), &context);
+    assert_eq!(workspace.status, STOPPING_OPENS);
+    workspace.cancel();
+    workspace.poll();
+    assert!(workspace.current.is_none());
+    assert_ne!(workspace.status, STOPPING_OPENS);
+
+    workspace.open(paths[3].clone(), &context);
+    for _ in 0..5 {
+        workspace.poll();
+        assert_eq!(workspace.status, STOPPING_OPENS);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(workspace.current.is_some());
+    assert!(workspace.document.is_none());
+
+    holds[1].release();
+    let statuses = statuses_until_done(&mut workspace, Duration::from_secs(60));
+    assert_eq!(shown_entry(&workspace), Some("next.txt"));
+    assert_ne!(statuses.last().unwrap(), STOPPING_OPENS, "{statuses:?}");
+    holds[0].release();
+    holds[2].release();
 }
 
 #[test]
@@ -555,8 +705,8 @@ fn measure_desktop_open() {
     );
     drop(workspace);
 
-    // Stop at each stage, then open a small archive: how soon it is open
-    // says how soon the one worker was free again.
+    // Stop at each stage, then open a small archive beside the canceled
+    // open.
     for (stage, prefix) in [
         ("reading", "Reading archive metadata… "),
         ("checking", "Checking entry headers… "),
@@ -591,4 +741,18 @@ fn measure_desktop_open() {
             millis(next),
         );
     }
+
+    // Stop an open whose first read does not return, and open the small
+    // archive while that one is still held.
+    let mut workspace = ArchiveWorkspace::default();
+    let hold = stop_a_stalled_open(&mut workspace, &fixture.path, &context);
+    let stopped = Instant::now();
+    workspace.open(small, &context);
+    finish_job_with_timeout(&mut workspace, Duration::from_secs(600));
+    assert_eq!(shown_entry(&workspace), Some("small.txt"));
+    println!(
+        "DESKTOP-CANCEL | ZIP64, {count} entries, Stop while a read stalls | the next open done {} after Stop |",
+        millis(stopped.elapsed()),
+    );
+    hold.release();
 }

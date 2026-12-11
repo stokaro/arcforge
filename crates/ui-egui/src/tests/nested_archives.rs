@@ -1493,3 +1493,43 @@ fn the_nested_capture_scenes_hold_the_copy_open_the_child_and_return() {
     assert!(copies_named("Field Notes 1.0").is_empty());
     assert_eq!(fs::read(&fixture).unwrap(), bytes);
 }
+
+/// Stop on an archive that is being copied out of its parent leaves the copy
+/// to the canceled open, which removes it when it returns, also when another
+/// archive was opened in the meantime (#562).
+#[test]
+fn a_canceled_open_removes_its_copy_after_the_next_archive_opened() {
+    let inner = stored_zip(b"inside.txt", &vec![b'x'; 8 * 1024 * 1024]);
+    let fixture = outer_fixture(&[(b"abandoned-copy.zip", &inner)]);
+    let next = fixture.directory.join("next.zip");
+    fs::write(&next, stored_zip(b"next.txt", b"next")).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let id = entry_id(&workspace, "abandoned-copy.zip");
+    select(&mut workspace, id, &context);
+    let hold = jobs::open_hold::arm_copy(&fixture.path, "abandoned-copy.zip");
+    workspace.open_file(id, &context);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let pause = || {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    };
+    while hold.held().is_none() {
+        pause();
+    }
+    workspace.poll();
+    assert_eq!(copies_named("abandoned-copy").len(), 1);
+    workspace.cancel();
+
+    workspace.open(next, &context);
+    finish_job(&mut workspace);
+    assert_eq!(names(&workspace), ["next.txt"]);
+    assert_eq!(copies_named("abandoned-copy").len(), 1);
+
+    hold.release();
+    while !copies_named("abandoned-copy").is_empty() {
+        pause();
+    }
+    workspace.poll();
+    assert_eq!(names(&workspace), ["next.txt"]);
+}

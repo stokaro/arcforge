@@ -1056,6 +1056,9 @@ pub struct ArchiveWorkspace {
     generation: u64,
     request: u64,
     current: Option<Ticket>,
+    /// The open that waits for canceled ones to end, and the status it
+    /// shows once it starts.
+    waiting_open: Option<(Ticket, String)>,
     blocks_selection: bool,
     source_changed: bool,
     status: String,
@@ -1394,6 +1397,7 @@ impl ArchiveWorkspace {
             generation: 0,
             request: 0,
             current: None,
+            waiting_open: None,
             blocks_selection: false,
             source_changed: false,
             status: "Open an archive or drop one file into the workspace.".into(),
@@ -3642,6 +3646,13 @@ impl ArchiveWorkspace {
             }
             None => return,
         };
+        if let Some((ticket, status)) = self
+            .waiting_open
+            .take_if(|_| !self.worker.as_ref().is_some_and(Worker::open_waits))
+            && self.current == Some(ticket)
+        {
+            self.status = status;
+        }
         let had_selection = self.selection_count() != 0;
         for reply in replies {
             self.apply(reply);
@@ -4219,6 +4230,10 @@ impl ArchiveWorkspace {
                     self.blocks_selection = blocks_selection;
                     self.status = status.into();
                     self.error = None;
+                    if worker.open_waits() {
+                        let status = std::mem::replace(&mut self.status, STOPPING_OPENS.into());
+                        self.waiting_open = Some((ticket, status));
+                    }
                 }
                 Err(error) => {
                     self.current = None;
@@ -13754,6 +13769,10 @@ fn size_ratio(size: u64, compressed_size: u64) -> String {
     packed_percentage(size, compressed_size)
         .map_or_else(|| "—".into(), |percent| format!("{percent}%"))
 }
+
+/// The status of an open that waits because two canceled ones are still
+/// ending, such as in a read on a share that stopped answering (#562).
+const STOPPING_OPENS: &str = "Stopping the previous open…";
 
 /// The status line of an open: what it is doing, and how far it has come.
 /// Bytes decoded, such as the TAR inside a `.tar.gz` or the files before an
