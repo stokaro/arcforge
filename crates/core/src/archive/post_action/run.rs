@@ -526,7 +526,11 @@ impl PostActions {
             }
             PostActionStep::Notify => {
                 let notice = self.notice();
-                self.report.steps[at].outcome = outcome_of(host.notify(&notice));
+                let shown = host.notify(&notice, cancel);
+                self.report.steps[at].outcome = match shown {
+                    Err(_) if cancel.is_cancelled() => StepOutcome::Cancelled,
+                    shown => outcome_of(shown),
+                };
             }
         }
     }

@@ -294,7 +294,8 @@ of a program, and no file name when the archive hides its names.
 
 macOS asks the user before the first notification of ArcForge, at the time when
 it is to be shown. Without an answer after 30 seconds the action has failed and
-can be tried again.
+can be tried again. Stop and quitting end the wait at once. Until the user allows
+them, in the question or in System Settings, macOS counts them as off.
 
 On Windows the icon is used instead of a toast because a toast needs a shortcut in
 the Start menu or a registry key, which a portable copy does not have. Windows
@@ -311,6 +312,11 @@ text after 255.
 - Access control lists of macOS folders and alternate data streams of Windows
   folders are not carried to another volume. Those of files are. On Windows the
   copy gets the access rights of its new folder, as with File Explorer.
+- The system decides whether a notification is seen. With Do Not Disturb on,
+  Windows 11 and Windows Server 2025 took it and showed nothing, also not in
+  their notification center. On macOS the command line shows it through
+  `osascript`, as Script Editor; on an account where that was never allowed,
+  macOS took it and showed nothing. The action counts as done in both cases.
 - Brotli stores no checksum. Its archive is compared through the SHA-256 of the
   data that was read from it.
 - `--max-read-bytes` and `--time-limit-seconds` limit the archive work, not the

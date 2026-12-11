@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use arcforge_core::archive::CancellationToken;
 use arcforge_core::archive::post_action::{HostFeature, Notice, PostActionHost, Trashed};
 
 pub(crate) struct SystemHost;
@@ -22,7 +23,7 @@ impl PostActionHost for SystemHost {
         reveal(paths)
     }
 
-    fn notify(&self, notice: &Notice) -> Result<(), String> {
+    fn notify(&self, notice: &Notice, _: &CancellationToken) -> Result<(), String> {
         notify(notice)
     }
 

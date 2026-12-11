@@ -420,6 +420,23 @@ fn an_operation_without_a_result_runs_nothing() {
 }
 
 #[test]
+fn a_stop_while_the_permission_is_asked_for_is_no_failure() {
+    let folder = Folder::new();
+    let host = FakeHost::new(&folder);
+    let plan = PostActionPlan {
+        notify: true,
+        ..PostActionPlan::default()
+    };
+    let mut actions = create(&folder, &host, &plan, &folder.inputs());
+    host.unanswered.set(true);
+    let report = run(&mut actions, &host);
+    assert_eq!(report.steps[0].outcome, StepOutcome::Cancelled);
+    // It can be shown later.
+    host.unanswered.set(false);
+    assert!(retry(&mut actions, PostActionStep::Notify, &host).succeeded());
+}
+
+#[test]
 fn separate_archives_are_each_compared_with_their_own_input() {
     let folder = Folder::new();
     let host = FakeHost::new(&folder);

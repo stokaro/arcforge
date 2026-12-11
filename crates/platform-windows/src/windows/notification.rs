@@ -7,8 +7,8 @@
 //! an installed one.
 //!
 //! Windows drops the text together with its icon. So the icon stays until the
-//! user clicks it, comes back to ArcForge or quits: somebody who was away
-//! still finds the text in Notification Center.
+//! user clicks it, comes back to ArcForge or quits, and somebody who was away
+//! still sees that there was something.
 
 use std::cell::Cell;
 use std::os::windows::ffi::OsStrExt;

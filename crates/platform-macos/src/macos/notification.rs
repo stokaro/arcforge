@@ -7,7 +7,7 @@ use std::ptr::NonNull;
 use std::sync::Once;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use block2::{DynBlock, RcBlock};
 use objc2::rc::{Retained, autoreleasepool};
@@ -22,12 +22,17 @@ use objc2_user_notifications::{
 
 /// How long macOS may take for what it does by itself.
 const ANSWER: Duration = Duration::from_secs(10);
+/// How often a wait looks whether it was stopped.
+const LOOK_EVERY: Duration = Duration::from_millis(100);
 /// How long the user has to answer whether ArcForge may show notifications.
 /// The question stays in Notification Center after that.
 const PERMISSION: Duration = Duration::from_secs(30);
 
 const NO_BUNDLE: &str =
     "this ArcForge does not run from its application, which macOS needs for notifications";
+/// `UNErrorCodeNotificationsNotAllowed`, whose own text does not say where to
+/// allow them.
+const NOT_ALLOWED: isize = 1;
 const OFF: &str = "notifications of ArcForge are off in System Settings > Notifications";
 
 define_class!(
@@ -86,7 +91,11 @@ fn answer<T>(answers: &Receiver<T>, limit: Duration) -> Option<T> {
 fn message(error: *mut NSError) -> Option<String> {
     // SAFETY: a completion handler gets null or an error that lives as long
     // as the call.
-    unsafe { error.as_ref() }.map(|error| error.localizedDescription().to_string())
+    let error = unsafe { error.as_ref() }?;
+    if error.code() == NOT_ALLOWED && error.domain().to_string() == "UNErrorDomain" {
+        return Some(OFF.into());
+    }
+    Some(error.localizedDescription().to_string())
 }
 
 fn status(center: &UNUserNotificationCenter) -> Option<UNAuthorizationStatus> {
@@ -100,7 +109,8 @@ fn status(center: &UNUserNotificationCenter) -> Option<UNAuthorizationStatus> {
 }
 
 /// Why ArcForge cannot show a notification, or `None` when it can or when
-/// macOS will ask the user first.
+/// macOS will ask the user first. Once it has asked, macOS counts them as off
+/// until the user allows them.
 pub fn notifications_unavailable() -> Option<String> {
     autoreleasepool(|_| match center() {
         Err(reason) => Some(reason),
@@ -110,12 +120,12 @@ pub fn notifications_unavailable() -> Option<String> {
     })
 }
 
-pub fn notify(title: &str, body: &str) -> Result<(), String> {
+pub fn notify(title: &str, body: &str, stopped: &dyn Fn() -> bool) -> Result<(), String> {
     autoreleasepool(|_| {
         let center = center()?;
         match status(&center) {
             Some(UNAuthorizationStatus::Denied) => return Err(OFF.into()),
-            Some(UNAuthorizationStatus::NotDetermined) => ask(&center)?,
+            Some(UNAuthorizationStatus::NotDetermined) => ask(&center, stopped)?,
             _ => {}
         }
         let content = UNMutableNotificationContent::new();
@@ -148,7 +158,7 @@ pub fn notify(title: &str, body: &str) -> Result<(), String> {
 }
 
 /// Let macOS ask the user, once for each installation of ArcForge.
-fn ask(center: &UNUserNotificationCenter) -> Result<(), String> {
+fn ask(center: &UNUserNotificationCenter, stopped: &dyn Fn() -> bool) -> Result<(), String> {
     type Granted = (bool, Option<String>);
     let (sender, answers): (Sender<Granted>, _) = channel();
     let handler = RcBlock::new(move |granted: Bool, error: *mut NSError| {
@@ -156,12 +166,34 @@ fn ask(center: &UNUserNotificationCenter) -> Result<(), String> {
     });
     center
         .requestAuthorizationWithOptions_completionHandler(UNAuthorizationOptions::Alert, &handler);
-    match answer(&answers, PERMISSION) {
+    let deadline = Instant::now() + PERMISSION;
+    let answer = loop {
+        match answers.recv_timeout(LOOK_EVERY) {
+            Ok(answer) => break Some(answer),
+            Err(_) if stopped() || Instant::now() >= deadline => break None,
+            Err(_) => {}
+        }
+    };
+    match answer {
         Some((true, _)) => Ok(()),
         Some((false, Some(reason))) => Err(reason),
         Some((false, None)) => Err(OFF.into()),
         None => Err(
             "macOS asks whether ArcForge may show notifications, and there is no answer yet".into(),
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `currentNotificationCenter` raises an exception there, which would end
+    /// the process. A test binary is never in a bundle.
+    #[test]
+    fn outside_of_a_bundle_there_is_a_reason_and_no_exception() {
+        assert!(crate::own_bundle().is_none());
+        assert_eq!(notifications_unavailable().as_deref(), Some(NO_BUNDLE));
+        assert_eq!(notify("Title", "Body", &|| false).unwrap_err(), NO_BUNDLE);
     }
 }
