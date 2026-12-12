@@ -3853,7 +3853,7 @@ mod tests {
         let (_, name, directory, formats) = creation.destination_request();
         assert_eq!(name, "notes.txt.xz");
         assert_eq!(directory.as_deref(), Some(folder.path()));
-        assert_eq!(formats.selected, 12);
+        assert_eq!(formats.formats[formats.selected].extension, "xz");
 
         choose_destination(&mut workspace, &context);
         save_as_reviewed(&mut workspace, destination.clone(), &context);
