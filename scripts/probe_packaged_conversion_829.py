@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import stat
 import struct
@@ -24,6 +25,14 @@ FILES = {
     "Folder/Blank.txt": b"",
 }
 FOLDERS = {"Folder/", "Empty/"}
+MODES = {
+    "Guide.txt": 0o600,
+    "Folder/Čtení.txt": 0o640,
+    "Folder/Binary.dat": 0o644,
+    "Folder/Blank.txt": 0o640,
+    "Folder/": 0o711,
+    "Empty/": 0o750,
+}
 MODIFIED = 1_767_268_800
 PACKAGE_MEMBER_LIMIT = 128 * 1024 * 1024
 EXTRACTED_FILE_LIMIT = 4096
@@ -89,7 +98,7 @@ def create_fixture(source):
         for name in sorted(FOLDERS | FILES.keys()):
             entry = zipfile.ZipInfo(name)
             entry.create_system = 3
-            entry.external_attr = ((stat.S_IFDIR | 0o755) << 16 | 0x10) if name in FOLDERS else (stat.S_IFREG | 0o644) << 16
+            entry.external_attr = ((stat.S_IFDIR | MODES[name]) << 16 | 0x10) if name in FOLDERS else (stat.S_IFREG | MODES[name]) << 16
             entry.extra = struct.pack("<HHBI", 0x5455, 5, 1, MODIFIED)
             archive.writestr(entry, FILES.get(name, b""), compress_type=zipfile.ZIP_DEFLATED)
 
@@ -124,16 +133,19 @@ def compare_tree(paths, payloads, reader):
 def verify_zip(path):
     with zipfile.ZipFile(path, "r") as archive:
         require(not archive.comment, "The converted ZIP unexpectedly retained the source comment")
-        compare_tree(archive.namelist(), {entry.filename: archive.read(entry) for entry in archive.infolist() if not entry.is_dir()}, "Python zipfile")
+        entries = archive.infolist()
+        require(all(not stat.S_ISLNK(entry.external_attr >> 16) for entry in entries), "ZIP contains a symbolic link")
+        compare_tree(archive.namelist(), {entry.filename: archive.read(entry) for entry in entries if not entry.is_dir()}, "Python zipfile")
+        require(all((entry.external_attr >> 16) & 0o777 == MODES[entry.filename] for entry in entries), "ZIP did not preserve ordinary permissions")
 
 
 def verify_tar(path):
     with tarfile.open(path, "r:") as archive:
         entries = archive.getmembers()
         require(all(entry.isfile() or entry.isdir() for entry in entries), "TAR has an unexpected entry type")
-        require(all(entry.mtime == MODIFIED and entry.mode & 0o777 == (0o755 if entry.isdir() else 0o644) for entry in entries), "TAR did not preserve UTC modification time and ordinary permissions")
         paths = [entry.name + "/" if entry.isdir() else entry.name for entry in entries]
         compare_tree(paths, {entry.name: archive.extractfile(entry).read(EXTRACTED_FILE_LIMIT) for entry in entries if entry.isfile()}, "Python tarfile")
+        require(all(entry.mtime == MODIFIED and entry.mode & 0o777 == MODES[name] for entry, name in zip(entries, paths)), "TAR did not preserve UTC modification time and ordinary permissions")
 
 
 def verify_7z(path, seven_zip):
@@ -146,6 +158,7 @@ def verify_7z(path, seven_zip):
     paths, payloads = [], {}
     for entry in destination.rglob("*"):
         name = unicodedata.normalize("NFC", entry.relative_to(destination).as_posix())
+        require(not entry.is_symlink(), "7-Zip returned a symbolic link")
         if entry.is_dir():
             paths.append(name + "/")
         else:
@@ -212,16 +225,54 @@ def verify(package, target, expected_source, seven_zip, evidence_directory):
         }
 
 
+def verify_artifact(artifact, target, expected_source, seven_zip, evidence_directory):
+    artifact_sha256 = os.environ["PACKAGE_ARTIFACT_DIGEST"]
+    require(f"sha256:{digest(artifact)}" == artifact_sha256, "The downloaded CI artifact digest disagrees")
+    suffix = "tar.gz" if target.endswith("-linux-gnu") else "zip"
+    with tempfile.TemporaryDirectory(prefix="arcforge-delivery-", dir=evidence_directory) as folder:
+        directory = Path(folder)
+        with zipfile.ZipFile(artifact) as wrapper:
+            candidates = [
+                entry.filename for entry in wrapper.infolist()
+                if re.fullmatch(rf"arcforge-[A-Za-z0-9.-]+-{re.escape(target)}[.]{re.escape(suffix)}", entry.filename)
+            ]
+            require(len(candidates) == 1, "The CI artifact must carry exactly one package for the target")
+            package = candidates[0]
+            for name, limit in ((package, 512 * 1024 * 1024), (package + ".sha256", 1024)):
+                copies = [entry for entry in wrapper.infolist() if entry.filename == name]
+                require(len(copies) == 1, "The package or its recorded checksum is missing or duplicated")
+                member = copies[0]
+                require(
+                    0 < member.file_size <= limit and not member.is_dir() and not stat.S_ISLNK(member.external_attr >> 16),
+                    "Unexpected type or size of the delivered package member",
+                )
+                with wrapper.open(member) as source, (directory / name).open("xb") as output:
+                    shutil.copyfileobj(source, output, length=1024 * 1024)
+        evidence = verify(directory / package, target, expected_source, seven_zip, evidence_directory)
+    evidence["original_artifact"] = {
+        "run_id": int(os.environ["PACKAGE_RUN"]),
+        "run_attempt": int(os.environ["PACKAGE_ATTEMPT"]),
+        "id": int(os.environ["PACKAGE_ARTIFACT_ID"]),
+        "sha256": artifact_sha256.removeprefix("sha256:"),
+    }
+    return evidence
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--package", type=Path, required=True)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--package", type=Path)
+    source.add_argument("--artifact", type=Path)
     parser.add_argument("--target", required=True)
     parser.add_argument("--source", required=True)
     parser.add_argument("--seven-zip", required=True)
     parser.add_argument("--report", type=Path, required=True)
     args = parser.parse_args()
     require(not args.report.exists(), "Evidence must use a fresh path")
-    evidence = verify(args.package, args.target, args.source, args.seven_zip, args.report.parent)
+    if args.artifact:
+        evidence = verify_artifact(args.artifact, args.target, args.source, args.seven_zip, args.report.parent)
+    else:
+        evidence = verify(args.package, args.target, args.source, args.seven_zip, args.report.parent)
     with args.report.open("x", encoding="utf-8") as report:
         json.dump(evidence, report, indent=2)
         report.write("\n")
