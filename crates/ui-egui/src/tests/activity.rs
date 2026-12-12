@@ -156,18 +156,26 @@ fn a_canceled_operation_is_logged_as_canceled() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
-    let (worker, requests, replies) = Worker::test_channels();
-    workspace.worker = Some(worker);
+    // A test runs as a queued operation (#46).
+    let (queue, requests, replies) =
+        crate::queue::JobQueue::for_test(arcforge_core::jobs::JobLimits {
+            running: 1,
+            queued: 4,
+        });
+    workspace.operations.queue = Some(queue);
     workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
     workspace.dispatch_command(WorkspaceCommand::CancelOperation, &context);
-    let request = requests.try_recv().expect("the test was submitted");
+    let (id, request) = requests.try_recv().expect("the test was submitted");
     let report: crate::jobs::ReportProgress = std::sync::Arc::new(|_| {});
     let result = crate::jobs::execute(&request, &report);
     replies
-        .send(crate::jobs::Reply {
-            ticket: request.ticket,
-            result,
-        })
+        .send((
+            id,
+            crate::jobs::Reply {
+                ticket: request.ticket,
+                result,
+            },
+        ))
         .unwrap();
     finish_job(&mut workspace);
     let entries = logged(&workspace);

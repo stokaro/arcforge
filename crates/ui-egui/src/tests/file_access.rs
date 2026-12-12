@@ -261,9 +261,17 @@ fn an_extraction_beside_the_archive_asks_once_for_the_folder() {
     fs::remove_file(folder.join("notes.txt")).unwrap();
     extract_to(&mut workspace, &folder, &context);
     assert_eq!(asked(), []);
+    let (starts_before, stops_before) = balanced(&state);
+    assert_eq!(starts_before, stops_before);
     workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), &context);
     settle(&mut workspace, &context);
     assert!(folder.join("notes.txt").exists());
+    let (starts_after, stops_after) = balanced(&state);
+    assert!(
+        starts_after > starts_before,
+        "the queued extraction starts the bookmark again"
+    );
+    assert_eq!(starts_after, stops_after);
 
     drop(workspace);
     let (starts, stops) = balanced(&state);

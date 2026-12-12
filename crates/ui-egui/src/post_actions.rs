@@ -188,12 +188,17 @@ impl ArchiveWorkspace {
         self.hold_actions(actions, canceled);
     }
 
+    /// The actions of an extraction that ended in the background (#46).
+    pub(super) fn hold_background_actions(&mut self, actions: Option<PostActions>, canceled: bool) {
+        self.hold_actions(actions, canceled);
+    }
+
     fn hold_actions(&mut self, mut actions: Option<PostActions>, canceled: bool) {
         // The cancel came too late for the operation, not for these.
         if let Some(actions) = actions.as_mut().filter(|_| canceled) {
             actions.cancel();
         }
-        self.actions_ready = actions;
+        self.actions_ready.extend(actions);
     }
 
     /// Run the actions of an operation that succeeded. Its own result is

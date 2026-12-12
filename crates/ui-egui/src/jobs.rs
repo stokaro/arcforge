@@ -1930,7 +1930,7 @@ impl Opener {
 /// Where the job of `request` reports its progress: the slot that holds the
 /// latest report. A canceled open may report until it ends, beside the one
 /// that replaced it, so its reports are dropped.
-fn reporter(
+pub(super) fn reporter(
     request: &Request,
     progress: &Arc<Mutex<Option<ProgressReply>>>,
     context: &egui::Context,
@@ -1953,10 +1953,9 @@ fn reporter(
 }
 
 /// Run a job, sort the rows it built and find those of a filter in them.
-/// The job has access to its files
-/// until it and its cleanup end, and a document it made has access to its
-/// archive from then on.
-fn complete(
+/// The job holds access to its files through cleanup. A document it opens
+/// holds its own access to the archive.
+pub(super) fn complete(
     request: &Request,
     report: &ReportProgress,
     access: &Access,

@@ -459,13 +459,14 @@ was as long as a blocked call on a share. Since #562 each open runs on a
 thread of its own (`Opener` in `crates/ui-egui/src/jobs.rs`). At most two
 canceled opens may still be ending when the next one starts; with a third,
 the new open waits and the status line says "Stopping the previous open…"
-until one ends. Side-effecting jobs (extraction, save, create) keep their
-exclusive tickets as they are (#46 owns their scheduling).
+until one ends. Save keeps its exclusive ticket; since #46, testing,
+extraction, conversion and creation run as queued operations of their own
+([queued operations](../architecture.md#queued-operations)).
 
 The bound is two because each ending open can hold a decoder's memory and a
 private copy, and because a user who stops three opens in a row on a share
 that does not answer learns more from the status line than from a fourth
-thread. Reads of one document after it opened (previews, Test, extraction)
+thread. Reads of one document after it opened (previews, filename review)
 stay on the worker.
 
 ### Large-file preview preparation (#545)

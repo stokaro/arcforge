@@ -109,7 +109,7 @@ impl Stage {
         for _ in 0..4 {
             self.workspace
                 .service_creation_alert(&NoNativeParent, &self.context);
-            if self.workspace.current.is_some() {
+            if self.workspace.current.is_some() || self.workspace.operations.busy() {
                 finish_job(&mut self.workspace);
             }
         }
@@ -246,7 +246,7 @@ fn a_preset_writes_a_new_archive_where_and_how_it_says() {
         "{names:?}"
     );
     assert!(
-        stage.workspace.actions_ready.is_some(),
+        !stage.workspace.actions_ready.is_empty(),
         "the sources go to the Trash now"
     );
     assert!(stage.source().exists());
@@ -311,7 +311,7 @@ fn what_follows_a_new_archive_can_be_skipped_and_its_folder_changed() {
     assert!(!stage.archives().join("Field Notes.7z").exists());
     assert!(stage.source().join("notes.txt").exists());
     assert!(stage.workspace.document.is_some());
-    assert!(stage.workspace.actions_ready.is_none());
+    assert!(stage.workspace.actions_ready.is_empty());
 }
 
 #[test]
@@ -342,7 +342,7 @@ fn a_name_that_is_taken_in_the_folder_of_the_preset_is_asked_for() {
     finish_job(&mut stage.workspace);
     assert!(other.exists());
     assert_eq!(fs::read(taken).unwrap(), b"mine");
-    assert!(stage.workspace.actions_ready.is_some());
+    assert!(!stage.workspace.actions_ready.is_empty());
 }
 
 #[test]
@@ -833,7 +833,7 @@ fn a_preset_fills_in_the_extraction_form_and_narrows_what_is_extracted() {
     let written = stage.archives().join("field-extracted");
     assert_eq!(fs::read(written.join("notes.txt")).unwrap(), b"Read me.\n");
     assert!(!written.join("debug.log").exists());
-    assert!(stage.workspace.actions_ready.take().is_some());
+    assert!(!std::mem::take(&mut stage.workspace.actions_ready).is_empty());
 
     // The next extraction has the choices of before, also in another
     // archive.
@@ -887,7 +887,7 @@ fn a_filter_that_takes_nothing_extracts_nothing() {
         Some(ArchiveError::FilterTakesNothing)
     );
     assert_eq!(fs::read_dir(stage.archives()).unwrap().count(), 0);
-    assert!(stage.workspace.actions_ready.is_none());
+    assert!(stage.workspace.actions_ready.is_empty());
 }
 
 #[test]
@@ -1126,6 +1126,7 @@ fn the_password_of_a_preset_comes_after_the_one_of_the_archive_and_before_the_pr
                 .workspace
                 .service_native_picker(&NoNativeParent, &stage.context);
             if stage.workspace.current.is_none()
+                && !stage.workspace.operations.busy()
                 && stage.workspace.password_prompt.is_none()
                 && stage.workspace.resume_after_unlock.is_none()
             {

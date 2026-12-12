@@ -272,6 +272,8 @@ pub(super) struct NewArchive {
     alert: Option<(NativeAlertFuture, Waker, Vec<Choice>)>,
     batch_result: Option<BatchResult>,
     pub cancel_requested: bool,
+    /// The queued job that writes it (#46).
+    job: Option<arcforge_core::jobs::JobId>,
     /// The plan was made without the ZIP write limits, for a different
     /// container or a single-file stream.
     planned_unlimited: bool,
@@ -1081,6 +1083,11 @@ impl NewArchive {
 
     pub(super) fn writing(&self) -> bool {
         self.step == Step::Writing
+    }
+
+    /// The queued job that writes it.
+    pub(super) fn job(&self) -> Option<arcforge_core::jobs::JobId> {
+        self.job.filter(|_| self.writing())
     }
 
     pub(super) fn alert_open(&self) -> bool {
@@ -2827,7 +2834,7 @@ impl ArchiveWorkspace {
         }
         self.with_access(needs, context, move |workspace, allowed, context| {
             if allowed {
-                workspace.create_at(inputs, destination, after, context);
+                workspace.create_at(&sources, inputs, destination, after, context);
             } else if let Some(creation) = &mut workspace.new_archive {
                 creation.asks_destination = true;
                 creation.step = Step::Review;
@@ -2837,6 +2844,7 @@ impl ArchiveWorkspace {
 
     fn create_at(
         &mut self,
+        sources: &[PathBuf],
         inputs: CreationPlan,
         destination: PathBuf,
         after: Option<FollowUp>,
@@ -2863,25 +2871,127 @@ impl ArchiveWorkspace {
             CreateFormat::Zip => "Creating ZIP archive…",
             CreateFormat::Cab => "Creating CAB archive…",
         };
-        let previous = self.current;
-        self.submit(
-            Task::Create {
+        // It reads its inputs and writes the destination: another job
+        // that writes either waits for it, and the window's worker stays
+        // free (#46).
+        let mut claims = arcforge_core::jobs::Claims::default().write(&destination);
+        for source in sources {
+            claims = claims.read(source);
+        }
+        let label = super::archive_label(&destination);
+        let operation = super::operations::Operation::Create {
+            label: label.clone(),
+            task: Some(Box::new(Task::Create {
                 inputs,
                 destination,
                 options,
                 encryption,
                 mode: self.preferred_view,
                 after,
-            },
-            true,
-            message,
-            context,
-        );
-        if self.current.is_none() || self.current == previous {
-            self.cancel_new_archive();
-        } else if let Some(creation) = &mut self.new_archive {
-            creation.step = Step::Writing;
+            })),
+        };
+        match self.submit_operation(operation, &format!("Create “{label}”"), claims, context) {
+            Ok((id, _)) => {
+                self.error = None;
+                self.status =
+                    if self.operations.state(id) == Some(arcforge_core::jobs::JobState::Queued) {
+                        format!("“{label}” waits for the operations before it.")
+                    } else {
+                        message.into()
+                    };
+                if let Some(creation) = &mut self.new_archive {
+                    creation.step = Step::Writing;
+                    creation.job = Some(id);
+                }
+            }
+            Err(reason) => {
+                self.cancel_new_archive();
+                self.error = Some(reason);
+            }
         }
+    }
+
+    /// Whether New Archive shows the progress of job `id`.
+    pub(super) fn presents_creation(&self, id: arcforge_core::jobs::JobId) -> bool {
+        self.new_archive
+            .as_ref()
+            .is_some_and(|creation| creation.writing() && creation.job == Some(id))
+    }
+
+    /// Stop the creation New Archive shows. `false` without one.
+    pub(super) fn cancel_creation_job(&mut self) -> bool {
+        let Some(creation) = &mut self.new_archive else {
+            return false;
+        };
+        let Some(id) = creation.job.filter(|_| creation.writing()) else {
+            return false;
+        };
+        creation.cancel_requested = true;
+        self.status = "Cancellation requested; waiting for the creation result…".into();
+        self.cancel_operation(id);
+        true
+    }
+
+    /// The creation job `id` ended. New Archive shows its result while it
+    /// still presents it; otherwise the status line says how it ended.
+    /// Returns how it ended and whether it is over.
+    pub(super) fn finish_creation_job(
+        &mut self,
+        id: arcforge_core::jobs::JobId,
+        label: &str,
+        canceled: bool,
+        result: Result<super::jobs::Completed, ArchiveError>,
+    ) -> (arcforge_core::jobs::JobOutcome, bool) {
+        use super::jobs::Completed;
+        use arcforge_core::jobs::JobOutcome;
+        let outcome = match &result {
+            Ok(_) => JobOutcome::Completed,
+            Err(ArchiveError::Cancelled) => JobOutcome::Canceled,
+            Err(_) if canceled => JobOutcome::Canceled,
+            Err(_) => JobOutcome::Failed,
+        };
+        if !self.presents_creation(id) {
+            self.status = match outcome {
+                JobOutcome::Completed => format!("Created “{label}”."),
+                JobOutcome::Canceled => format!("The creation of “{label}” was canceled."),
+                JobOutcome::Failed => format!("“{label}” was not created."),
+            };
+            if let Err(error) = &result
+                && outcome == JobOutcome::Failed
+            {
+                self.error = Some(native_path::archive_error(error));
+            }
+            return (outcome, true);
+        }
+        match result {
+            Ok(Completed::CreatedBatch(batch)) => {
+                self.hold_creation_actions();
+                self.creation_batch_finished(batch);
+            }
+            Ok(Completed::Created {
+                report,
+                path,
+                mode,
+                view,
+            }) => {
+                self.hold_creation_actions();
+                self.creation_finished(report, &path, mode, view);
+            }
+            Ok(_) => {}
+            Err(ArchiveError::Cancelled) => self.cancel_new_archive(),
+            Err(ArchiveError::CreateBatchIncomplete {
+                published,
+                destination_verified,
+                cause,
+            }) => self.creation_batch_stopped(published, destination_verified, &cause),
+            Err(error) => {
+                if let Some(creation) = &mut self.new_archive {
+                    creation.job = None;
+                }
+                self.review_creation_problem(&error);
+            }
+        }
+        (outcome, true)
     }
 
     pub(super) fn cancel_new_archive(&mut self) {
@@ -3748,6 +3858,61 @@ mod tests {
         assert_eq!(snapshot.entries.len(), 2);
         assert_eq!(std::fs::read(&source).unwrap(), b"meeting notes");
         assert!(empty.is_dir());
+    }
+
+    /// A queued job writes the new archive (#46): the window's worker
+    /// stays free, Stop reaches the job, and New Archive shows its end.
+    #[test]
+    fn a_queued_job_writes_the_new_archive_and_stop_reaches_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = folder.path().join("notes.txt");
+        std::fs::write(&source, b"meeting notes").unwrap();
+        let destination = folder.path().join("Notes.zip");
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        let held = crate::tests::hold_jobs(&mut workspace);
+
+        plan(&mut workspace, &context, vec![source.clone()]);
+        choose_destination(&mut workspace, &context);
+        save_as_reviewed(&mut workspace, destination.clone(), &context);
+        let request = held.try_recv().expect("the creation started");
+        assert!(matches!(request.task, Task::Create { .. }));
+        assert!(workspace.current.is_none(), "the worker stays free");
+        assert!(workspace.toolbar_state().can_cancel);
+        assert_eq!(workspace.operations.rows().len(), 1);
+        workspace.dispatch_command(WorkspaceCommand::CancelOperation, &context);
+        assert!(request.cancel.is_cancelled());
+        assert_eq!(
+            workspace.status,
+            "Cancellation requested; waiting for the creation result…"
+        );
+        assert!(!workspace.toolbar_state().can_cancel);
+        held.send(crate::jobs::Reply {
+            ticket: request.ticket,
+            result: Err(ArchiveError::Cancelled),
+        });
+        workspace.poll();
+        assert!(workspace.new_archive.is_none());
+        assert_eq!(workspace.status, "New Archive canceled.");
+        assert!(workspace.operations.is_idle());
+        assert!(!destination.exists());
+
+        plan(&mut workspace, &context, vec![source.clone()]);
+        choose_destination(&mut workspace, &context);
+        save_as_reviewed(&mut workspace, destination.clone(), &context);
+        let request = held.try_recv().expect("the second creation started");
+        held.run(&request, &context);
+        workspace.poll();
+        assert!(workspace.new_archive.is_none());
+        assert!(workspace.error.is_none(), "{:?}", workspace.error);
+        assert!(
+            workspace.status.starts_with("Created Notes.zip"),
+            "{}",
+            workspace.status
+        );
+        let snapshot = &workspace.document.as_ref().unwrap().snapshot;
+        assert_eq!(snapshot.path(), destination);
+        assert!(workspace.operations.is_idle());
     }
 
     /// The labels of the step New Archive offers now.
