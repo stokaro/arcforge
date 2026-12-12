@@ -1189,6 +1189,32 @@ fn a_copied_file_keeps_its_download_mark() {
     }
 }
 
+#[cfg(windows)]
+#[test]
+fn a_windows_copy_keeps_its_zone_identifier() {
+    fn zone_stream(path: &Path) -> PathBuf {
+        let mut stream = path.as_os_str().to_os_string();
+        stream.push(":Zone.Identifier");
+        PathBuf::from(stream)
+    }
+
+    let scratch = Scratch::new();
+    let source = scratch.0.join("notes.txt");
+    let mark = b"[ZoneTransfer]\r\nZoneId=3\r\n";
+    let targets = ["placed.txt", "new.txt"].map(|name| scratch.0.join(name));
+    fs::write(&source, b"notes").unwrap();
+    fs::write(zone_stream(&source), mark).unwrap();
+
+    let folder = Dir::open_ambient_dir(&scratch.0, ambient_authority()).unwrap();
+    copy::copy_exclusive(&folder, Path::new("notes.txt"), &source, &targets[1]).unwrap();
+    copy::copy_into_place(&source, &targets[0]).unwrap();
+
+    for target in &targets {
+        assert_eq!(fs::read(zone_stream(target)).unwrap(), mark, "{target:?}");
+        assert_eq!(fs::read(target).unwrap(), b"notes");
+    }
+}
+
 #[test]
 fn keep_in_a_folder_never_replaces_a_file_there() {
     let scratch = Scratch::new();
