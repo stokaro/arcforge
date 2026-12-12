@@ -572,9 +572,13 @@ fn the_other_editions_ask_nothing_and_start_at_once() {
     workspace.start_extraction(&context);
     assert!(workspace.file_access.is_none());
     workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), &context);
-    assert!(
-        workspace.current.is_some(),
-        "the job runs in the same frame"
+    let (job, _) = workspace
+        .extraction
+        .job
+        .expect("the job starts in the same frame");
+    assert_eq!(
+        workspace.operations.state(job),
+        Some(arcforge_core::jobs::JobState::Running)
     );
     finish_job(&mut workspace);
     assert!(fixture.directory.join("notes.txt").exists());
