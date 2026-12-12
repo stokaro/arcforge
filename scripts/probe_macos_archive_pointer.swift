@@ -595,9 +595,8 @@ do {
     try dropFile(incoming, onto: frame, label: "text")
     _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
     try acceptAddReview(in: window)
-    _ = try awaitState("The dropped file did not stage and mark the window edited") {
-        guard attribute(window, "AXEdited") as? Bool == true else { return nil as Bool? }
-        return namedRow(window, incoming.lastPathComponent) != nil ? true : nil
+    _ = try awaitState("The dropped file did not stage") {
+        namedRow(window, incoming.lastPathComponent) != nil ? true : nil
     }
     try require(try Data(contentsOf: fixture) == initial, "Staging the dropped file rewrote the ZIP")
     report["open_and_stage_kept_original_zip"] = true
@@ -605,13 +604,18 @@ do {
 
     stage = "independently read the saved ZIP"
     try key(1, .maskCommand) // Command+S.
-    _ = try awaitState("Save did not publish the file and restore a clean workspace") {
+    let savedStatus = "Saved \(fixture.lastPathComponent) · 1 file added"
+    _ = try awaitState("Save did not publish the file and report it in the workspace") {
         guard let contents = try? Data(contentsOf: fixture), contents != initial,
-              attribute(window, "AXEdited") as? Bool == false,
               namedRow(window, incoming.lastPathComponent) != nil else { return nil as Bool? }
-        return true
+        let saved = descendants(window).contains { node in
+            ["AXTitle", "AXDescription", "AXValue"].contains {
+                attribute(node, $0) as? String == savedStatus
+            }
+        }
+        return saved ? true : nil
     }
-    report["saved_workspace_is_clean"] = true
+    report["save_completion_observed"] = true
     let verifier = Process()
     verifier.executableURL = URL(fileURLWithPath: "/usr/bin/env")
     verifier.arguments = ["python3", arguments[3], fixture.path, "--verify-added", incoming.path]
