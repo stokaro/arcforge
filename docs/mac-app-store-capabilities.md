@@ -19,8 +19,17 @@ retry wrote the renamed entry. Canceling the folder grant left the source and
 destination unchanged. Allow advanced to Review Extraction Metadata, where the
 diagnostic stopped. The [macOS 15 report](https://github.com/stokaro/arcforge/actions/runs/48869208576/artifacts/16566669964)
 and [macOS 26 report](https://github.com/stokaro/arcforge/actions/runs/48869208576/artifacts/16568480745)
-contain the reports and panel captures. "Test tool" refers to a separate program
-with the application's entitlements. "Not tried" is an open question.
+contain the reports and panel captures.
+
+The [installed App Store replay](https://github.com/stokaro/arcforge/actions/runs/49010337046)
+repeated the failed save, recovery offer, and successful retry on the same two
+macOS versions. It completed Extract Beside after Allow and compared both
+extracted files byte for byte. It repeated extraction after restarting without
+another grant panel. Cancel left the archive and folder unchanged. See the
+[native captures and fixture](../screenshots/mac-app-store-access/README.md).
+
+"Test tool" refers to a separate program with the application's entitlements.
+"Not tried" is an open question.
 
 The full variant does everything in the tables without a question, also after
 these changes: it never asks for access, and its paths, discovery of folders and

@@ -111,6 +111,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Native filename review on macOS](macos-filename-review/README.md) | AppKit encoding and UTF-8 conversion sheets, a blocked path conflict, and a focused archive outline |
 | [System file icons on macOS](macos-finder-icons/README.md) | System artwork for files and folders, including the folder icon for a directory with subfolders |
 | [ZIP Save in place](zip-save-transaction/README.md) | Save replacing the opened archive and the source-changed conflict with Reopen on macOS 26, Windows and Linux |
+| [ZIP file access in the Mac App Store variant](mac-app-store-access/README.md) | Native recovery alert after denied publication and successful Extract Beside on macOS 15 and 26 |
 | [ZIP Save review expiration](zip-save-review/README.md) | Native Save review expiry on macOS, Windows, and Linux, plus a successful in-place Save retry on Linux |
 | [Archive comment](zip-archive-comment/README.md) | The comment editor in Archive Info with a typed draft on macOS 26, Windows and Linux |
 | [Move items between folders](zip-move-entries/README.md) | A held drag onto a folder row and the staged result on macOS 26, Windows and Linux |
