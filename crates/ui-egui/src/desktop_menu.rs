@@ -1718,6 +1718,18 @@ mod tests {
                 .to_vec(),
         );
         frame(vec![]);
+        // The longest command can be below the fold. Reach it the same
+        // way a user does, without assuming how many commands precede it.
+        frame(vec![
+            egui::Event::PointerMoved(egui::pos2(100.0, 400.0)),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -1_000.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Trackpad,
+                modifiers: Modifiers::NONE,
+            },
+        ]);
         let shapes = frame(vec![]);
         let mut rows = Vec::new();
         for clipped in &shapes {
