@@ -152,11 +152,21 @@ class FileOffer final : public IDataObject, public IDataObjectAsyncCapability {
             CloseHandle(finished);
             throw;
         }
-        DWORD index = 0;
-        const HRESULT waited = CoWaitForMultipleHandles(COWAIT_DISPATCH_WINDOW_MESSAGES, INFINITE, 1, &finished, &index);
+        DWORD waited = WAIT_FAILED;
+        do {
+            waited = MsgWaitForMultipleObjectsEx(1, &finished, INFINITE, QS_PAINT | QS_SENDMESSAGE, 0);
+            if (waited == WAIT_OBJECT_0 + 1) {
+                // Peek dispatches synchronous window messages. Also allow paints,
+                // without feeding new key and mouse events into the active drop.
+                MSG message{};
+                while (PeekMessageW(&message, nullptr, WM_PAINT, WM_PAINT, PM_REMOVE)) {
+                    DispatchMessageW(&message);
+                }
+            }
+        } while (waited == WAIT_OBJECT_0 + 1);
         render.join();
         CloseHandle(finished);
-        require(SUCCEEDED(waited) && index == 0, "The OLE apartment did not dispatch the worker wait");
+        require(waited == WAIT_OBJECT_0, "The OLE apartment did not dispatch the worker wait");
         return succeeded;
     }
 
@@ -512,10 +522,11 @@ void replay(HWND source, HWND explorer, const fs::path& target, const fs::path& 
                 }
                 return false;
             }
-            for (const int vertical : {3, 2}) {
+            // The upper part of the folder is above the hosted Start menu.
+            for (const int vertical : {2, 3}) {
                 for (const int horizontal : {3, 2}) {
                     destination = {rect.left + (rect.right - rect.left) * horizontal / 4,
-                                   rect.top + (rect.bottom - rect.top) * vertical / 4};
+                                   rect.top + (rect.bottom - rect.top) * vertical / 5};
                     if (owns_point(explorer, destination)) return true;
                 }
             }
