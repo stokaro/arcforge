@@ -692,12 +692,22 @@ public sealed class ArcForgeMarquee
         proof.OwnerBlocked = true;
 
         // The native dialog selects the existing draft when it gives the field focus.
-        TypeText(target);
         string typed = null;
         try
         {
-            Until(() => (typed = EditValue(first.Item2)) == target ? new object() : null,
-                "the exact native Unicode field value");
+            // Wait for each character to reach the edit before sending the next one.
+            // One large SendInput batch can report success before the field receives it all.
+            for (int start = 0; start < target.Length;)
+            {
+                if (GetForegroundWindow() != first.Item1 || ThreadInfo(dialogThread).Focus != first.Item2)
+                    throw new InvalidOperationException("The native path field lost focus while typing.");
+                int next = start + (char.IsSurrogatePair(target, start) ? 2 : 1);
+                TypeText(target.Substring(start, next - start));
+                string prefix = target.Substring(0, next);
+                Until(() => (typed = EditValue(first.Item2)) == prefix ? new object() : null,
+                    $"the native Unicode field to receive the first {next} UTF-16 units");
+                start = next;
+            }
         }
         catch (TimeoutException error)
         {
