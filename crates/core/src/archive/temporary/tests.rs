@@ -29,13 +29,15 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new() -> Self {
-        let path = std::fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "arcforge-temporary-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
+        Self::inside(&std::env::temp_dir())
+    }
+
+    fn inside(parent: &Path) -> Self {
+        let path = std::fs::canonicalize(parent).unwrap().join(format!(
+            "arcforge-temporary-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
         fs::create_dir(&path).unwrap();
         Self(path)
     }
@@ -1192,12 +1194,6 @@ fn a_copied_file_keeps_its_download_mark() {
 #[cfg(windows)]
 #[test]
 fn a_windows_copy_keeps_its_zone_identifier() {
-    fn zone_stream(path: &Path) -> PathBuf {
-        let mut stream = path.as_os_str().to_os_string();
-        stream.push(":Zone.Identifier");
-        PathBuf::from(stream)
-    }
-
     let scratch = Scratch::new();
     let source = scratch.0.join("notes.txt");
     let mark = b"[ZoneTransfer]\r\nZoneId=3\r\n";
@@ -1213,6 +1209,109 @@ fn a_windows_copy_keeps_its_zone_identifier() {
         assert_eq!(fs::read(zone_stream(target)).unwrap(), mark, "{target:?}");
         assert_eq!(fs::read(target).unwrap(), b"notes");
     }
+}
+
+#[cfg(windows)]
+fn zone_stream(path: &Path) -> PathBuf {
+    let mut stream = path.as_os_str().to_os_string();
+    stream.push(":Zone.Identifier");
+    PathBuf::from(stream)
+}
+
+/// Mount a writable second volume and pass a directory on it with
+/// ARCFORGE_DOWNLOAD_MARK_TEST_VOLUME to verify the real copy paths (#809).
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+#[ignore = "requires ARCFORGE_DOWNLOAD_MARK_TEST_VOLUME on a second volume"]
+fn keep_and_recover_preserve_the_download_mark_across_volumes() {
+    #[cfg(target_os = "macos")]
+    const ATTRIBUTE: &str = "com.apple.quarantine";
+    #[cfg(target_os = "macos")]
+    let mark = b"0081;00000000;ArcForge test;".as_slice();
+    #[cfg(windows)]
+    let mark = b"[ZoneTransfer]\r\nZoneId=3\r\n".as_slice();
+    let volume = std::env::var_os("ARCFORGE_DOWNLOAD_MARK_TEST_VOLUME")
+        .expect("a writable directory on a second volume");
+    let source = Scratch::new();
+    let destination = Scratch::inside(Path::new(&volume));
+    let probe = source.0.join("volume-probe.txt");
+    fs::write(&probe, b"volume probe").unwrap();
+    let rename = fs::rename(&probe, destination.0.join("volume-probe.txt"))
+        .expect_err("the session and chosen destination must be on different volumes");
+    assert!(private::cross_device(&rename), "{rename}");
+
+    let mark_at = |path: &Path| -> std::io::Result<Vec<u8>> {
+        #[cfg(target_os = "macos")]
+        {
+            let mut bytes = [0; 64];
+            let length = rustix::fs::getxattr(path, ATTRIBUTE, &mut bytes[..])?;
+            Ok(bytes[..length].to_vec())
+        }
+        #[cfg(windows)]
+        {
+            fs::read(zone_stream(path))
+        }
+    };
+    let archive = source.0.join("report.zip");
+    zip_with(&archive, &[("notes.txt", b"archive draft")]);
+    #[cfg(target_os = "macos")]
+    rustix::fs::setxattr(&archive, ATTRIBUTE, mark, rustix::fs::XattrFlags::empty()).unwrap();
+    #[cfg(windows)]
+    fs::write(zone_stream(&archive), mark).unwrap();
+    let original = fs::read(&archive).unwrap();
+    let snapshot = open(&archive);
+    let session = Session::start(&source.root()).unwrap();
+    let changed = |contents: &[u8]| {
+        let copy = copy_of(&session, &snapshot, 0);
+        fs::write(copy.path(), contents).unwrap();
+        assert_eq!(mark_at(copy.path()).unwrap(), mark);
+        copy
+    };
+
+    let kept = destination.0.join("chosen.txt");
+    fs::write(&kept, b"previous version").unwrap();
+    assert_eq!(changed(b"kept edit").keep_at(&kept).unwrap(), kept);
+
+    let occupied = destination.0.join("notes.txt");
+    fs::write(&occupied, b"the user's file").unwrap();
+    let kept_in_folder = changed(b"numbered edit").keep_in(&destination.0).unwrap();
+    assert_eq!(kept_in_folder, destination.0.join("notes 2.txt"));
+    assert!(copy_folders(session.path()).is_empty());
+
+    changed(b"recovered edit").retain().unwrap();
+    let abandoned_path = session.path().to_owned();
+    drop(session);
+    let next = Session::start(&source.root()).unwrap();
+    let mut scan = next.scan(&ScanLimits::default(), &CancellationToken::new());
+    assert_eq!(scan.sessions.len(), 1);
+    let recovered = scan.sessions.pop().unwrap().recover_into(&destination.0);
+    let recovered_path = destination.0.join("notes (recovered).txt");
+    assert_eq!(
+        recovered.moved.as_slice(),
+        std::slice::from_ref(&recovered_path)
+    );
+    assert!(
+        recovered.removed && recovered.failed.is_empty(),
+        "{recovered:?}"
+    );
+    assert!(!abandoned_path.exists());
+
+    for (path, contents) in [
+        (&kept, b"kept edit".as_slice()),
+        (&kept_in_folder, b"numbered edit".as_slice()),
+        (&recovered_path, b"recovered edit".as_slice()),
+    ] {
+        assert_eq!(fs::read(path).unwrap(), contents);
+    }
+    assert_eq!(fs::read(occupied).unwrap(), b"the user's file");
+    assert_eq!(fs::read(&archive).unwrap(), original);
+    assert_eq!(mark_at(&archive).unwrap(), mark);
+    assert_eq!(
+        [&kept, &kept_in_folder, &recovered_path]
+            .map(|path| mark_at(path).map_err(|error| error.raw_os_error())),
+        [(); 3].map(|()| Ok(mark.to_vec())),
+        "Keep, Keep in Folder, and Recover must carry the download mark"
+    );
 }
 
 #[test]
