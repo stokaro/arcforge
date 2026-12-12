@@ -137,6 +137,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Add and Replace](zip-add-and-replace/README.md) | The macOS 26 workspace with the AppKit review, the Windows TaskDialog and outline, and the Linux libadwaita review, Cancel, and Stage Changes |
 | [Packed totals after staging disk files](pending-compression/README.md) | The affected folder and entries show their packed totals after saving |
 | [New Archive](zip-creation/README.md) | Native review, the type in the save panel (#502), compression and compatibility settings, occupied destination, and verified output after retry |
+| [CAB in New Archive](cab-creation/README.md) | The CAB format in the native save-panel readiness records on macOS, Windows, and Linux, plus packaged output checked by 7-Zip |
 | [Compress one file without a ZIP](stream-creation/README.md) | XZ chosen in the save panel (#502), XZ level and stream review dialogs, and the created XZ document with its check, on macOS 26, Windows and Linux |
 | [Reviewed ZIP input permissions](zip-input-permissions/README.md) | Native Add and New Archive reviews for macOS, Windows, and Linux, plus the Linux Save refusal after a disk permission change |
 | [ZIP write limits](zip-write-limits/README.md) | No Limits as the default in the ZIP Write Limits dialog and the Add review on macOS 26, Windows and Linux, earlier Linux large-file write scenes, and complete UTC modification labels on macOS, Windows, and Linux |

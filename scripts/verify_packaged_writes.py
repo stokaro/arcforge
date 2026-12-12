@@ -35,6 +35,7 @@ import json
 import lzma
 import os
 import platform
+import re
 import shutil
 import struct
 import subprocess
@@ -287,8 +288,13 @@ def main():
         result = {"file": request["file"]}
         try:
             reader, members = read(arguments.directory, request)
-            result.update(outcome="read", reader=reader, version=platform.python_version(),
-                          members=members)
+            version = platform.python_version()
+            if request["container"] == "cab":
+                number = re.match(r"7-Zip(?: \([^)]+\))? (\d+(?:\.\d+)+)\b", reader)
+                if number is None:
+                    raise ValueError(f"unrecognized 7-Zip version banner: {reader!r}")
+                version = number.group(1)
+            result.update(outcome="read", reader=reader, version=version, members=members)
         except Unavailable as error:
             result.update(outcome="unavailable", reason=str(error))
         except Exception as error:  # the reader's own words are the evidence

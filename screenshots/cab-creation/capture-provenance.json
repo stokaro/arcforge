@@ -1,0 +1,65 @@
+{
+  "source_commit": "8829f407faf21cf505d3c90f6578f9c4b71f651f",
+  "run_id": 48963151725,
+  "theme": "light",
+  "fixture": "Agenda.txt",
+  "sources": [
+    {
+      "target": "aarch64-apple-darwin",
+      "artifact_id": 16612855943,
+      "scene": "56-new-archive-format",
+      "frame": "macos-26-aarch64-apple-darwin/01-create-archive.png",
+      "sha256": "982a3921428f27781db24ad65287e86a96bd02e34ab6e18623afb99623411c75",
+      "pixel_dimensions": [
+        1280,
+        800
+      ],
+      "pixels_per_point": 1.0,
+      "theme": "light",
+      "capture_kind": "native-window",
+      "configured_cab_type": {
+        "extension": "cab",
+        "name": "CAB archive"
+      },
+      "appkit_observed_cab_label": "CAB archive (.cab)"
+    },
+    {
+      "target": "aarch64-pc-windows-msvc",
+      "artifact_id": 16613575674,
+      "scene": "56-new-archive-format",
+      "frame": "aarch64-pc-windows-msvc/01-create-archive.png",
+      "sha256": "cf8f86b8f79c36bf3045506ac36bc88cbcbb7fce385c46094f029d150d5e1599",
+      "pixel_dimensions": [
+        611,
+        473
+      ],
+      "pixels_per_point": 1.0,
+      "theme": "light",
+      "capture_kind": "native-window",
+      "configured_cab_type": {
+        "extension": "cab",
+        "name": "CAB archive"
+      },
+      "appkit_observed_cab_label": null
+    },
+    {
+      "target": "x86_64-unknown-linux-gnu",
+      "artifact_id": 16612369047,
+      "scene": "56-new-archive-format",
+      "frame": "x86_64-unknown-linux-gnu/01-create-archive.png",
+      "sha256": "8640d0b6f748c008482fb82a4f02b66fc140f52f83131fa0df3a8f7dcb9ca5d2",
+      "pixel_dimensions": [
+        1098,
+        847
+      ],
+      "pixels_per_point": 1.0,
+      "theme": "light",
+      "capture_kind": "native-window",
+      "configured_cab_type": {
+        "extension": "cab",
+        "name": "CAB archive"
+      },
+      "appkit_observed_cab_label": null
+    }
+  ]
+}
