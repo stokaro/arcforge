@@ -14,7 +14,7 @@ use wayland_client::protocol::{
     wl_surface,
 };
 use wayland_client::{
-    Connection, Dispatch, EventQueue, QueueHandle, delegate_noop, event_created_child,
+    Connection, Dispatch, EventQueue, QueueHandle, WEnum, delegate_noop, event_created_child,
 };
 
 const URI_LIST: &str = "text/uri-list";
@@ -134,7 +134,9 @@ fn run_offer(
         if let Some(result) = offer.finished {
             return Ok(result && payload.is_some());
         }
-        if offer.released && !offer.requests.is_empty() {
+        // A physical release alone does not establish that the receiver
+        // accepted the file format and the Copy operation.
+        if offer.released && offer.accepts_uri && offer.copy_action && !offer.requests.is_empty() {
             if let Some(prepare) = prepare.take() {
                 let files = prepare()?;
                 let mut uris = String::new();
@@ -150,7 +152,11 @@ fn run_offer(
             }
             if let Some(uris) = &payload {
                 for fd in std::mem::take(&mut offer.requests) {
-                    write_payload(fd, uris.as_bytes()).map_err(|err| err.to_string())?;
+                    match write_payload(fd, uris.as_bytes()) {
+                        Ok(()) => {}
+                        Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => {}
+                        Err(error) => return Err(error.to_string()),
+                    }
                 }
             }
         }
@@ -173,6 +179,8 @@ fn write_payload(fd: OwnedFd, bytes: &[u8]) -> std::io::Result<()> {
 struct Offer {
     source: wl_data_source::WlDataSource,
     released: bool,
+    accepts_uri: bool,
+    copy_action: bool,
     requests: Vec<OwnedFd>,
     finished: Option<bool>,
 }
@@ -182,6 +190,8 @@ impl Offer {
         Self {
             source,
             released: false,
+            accepts_uri: false,
+            copy_action: false,
             requests: Vec::new(),
             finished: None,
         }
@@ -239,6 +249,13 @@ impl Dispatch<wl_data_source::WlDataSource, ()> for Offer {
             return;
         }
         match event {
+            wl_data_source::Event::Target { mime_type } => {
+                state.accepts_uri = mime_type.as_deref() == Some(URI_LIST);
+            }
+            wl_data_source::Event::Action { dnd_action } => {
+                state.copy_action =
+                    dnd_action == WEnum::Value(wl_data_device_manager::DndAction::Copy);
+            }
             wl_data_source::Event::DndDropPerformed => state.released = true,
             wl_data_source::Event::Send { mime_type, fd }
                 if mime_type == URI_LIST && state.requests.len() < 4 =>

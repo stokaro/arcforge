@@ -72,6 +72,7 @@ import zipfile
 archive, fixture, name = sys.argv[1:]
 with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as writer:
     writer.writestr(name, Path(fixture).read_bytes())
+    writer.writestr("Keep.txt", b"Leave this member unchanged.\n")
 PY
 cp "$archive" "$output/original-archive.zip"
 receiver_log="$output/receiver-protocol.log"
@@ -155,6 +156,23 @@ sys.exit(1)
 PY
 }
 
+saved_editor_bytes() {
+    /usr/bin/python3 - "$archive" "$filename" "$private_file" <<'PY'
+from pathlib import Path
+import sys
+import zipfile
+
+archive, edited_name, editor_copy = sys.argv[1:]
+try:
+    with zipfile.ZipFile(archive) as reader:
+        assert set(reader.namelist()) == {edited_name, "Keep.txt"}
+        assert reader.read(edited_name) == Path(editor_copy).read_bytes()
+        assert reader.read("Keep.txt") == b"Leave this member unchanged.\n"
+except (AssertionError, KeyError, OSError, zipfile.BadZipFile):
+    sys.exit(1)
+PY
+}
+
 matches=0
 scenes=(accepted canceled accepted-again)
 if [[ "$mode" == editor ]]; then scenes=(editor); fi
@@ -202,6 +220,10 @@ for scene in "${scenes[@]}"; do
         wait_for 'the archive showing a staged replacement' bounds "*$archive_title" >/dev/null
         cmp "$output/original-archive.zip" "$archive"
         printf '%s: Mousepad opened the exact archive bytes and the real save staged a replacement\n' "$scene"
+        swaymsg '[title=".*Archive Drag[.]zip.*"] focus' >/dev/null
+        xdotool key --clearmodifiers ctrl+s
+        wait_for 'Save publishing only the exact edited member' saved_editor_bytes
+        printf '%s: the independent ZIP reader found the saved bytes and the unchanged sibling\n' "$scene"
         break
     elif [[ "$scene" == canceled ]]; then
         wait_for 'the compositor cancelling the transfer' fresh_lines "$output/arcforge-protocol.log" \
