@@ -371,8 +371,6 @@ fn a_save_needs_only_the_files_the_user_chose() {
     let mut expected: Vec<String> = granted
         .iter()
         .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
-        // 7z archives are created and not edited.
-        .filter(|name| name != "copy-report.7z")
         .chain(["beside.txt".into()])
         .collect();
     expected.sort();
