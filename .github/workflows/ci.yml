@@ -171,7 +171,13 @@ jobs:
     # checks add about 1.5 minutes per leg, so Windows gets the same
     # half-again margin as Intel macOS: 90 minutes. The Apple silicon leg took
     # 39 to 56 minutes on 11 December and gets 75 until it is shorter (#816).
-    timeout-minutes: ${{ endsWith(matrix.target, '-apple-darwin') && inputs.sign_macos && 135 || (matrix.target == 'x86_64-apple-darwin' || endsWith(matrix.target, '-pc-windows-msvc')) && 90 || matrix.target == 'aarch64-apple-darwin' && 75 || 60 }}
+    # Windows ARM64 used nearly 90 minutes before reaching cache publication
+    # after the native tests and MSI evidence passed on 12 December.
+    timeout-minutes: >-
+      ${{ endsWith(matrix.target, '-apple-darwin') && inputs.sign_macos && 135
+      || matrix.target == 'aarch64-pc-windows-msvc' && 105
+      || (matrix.target == 'x86_64-apple-darwin' || endsWith(matrix.target, '-pc-windows-msvc')) && 90
+      || matrix.target == 'aarch64-apple-darwin' && 75 || 60 }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.matrix.outputs.matrix) }}
