@@ -69,18 +69,62 @@ private final class Promise: NSObject, NSFilePromiseProviderDelegate, @unchecked
     }
 }
 
+private final class ArchiveOffer: NSFilePromiseProvider {
+    private let promise: Promise
+    private let privateDirectory: URL
+    private let lock = NSLock()
+
+    init(promise: Promise, privateDirectory: URL) {
+        self.promise = promise
+        self.privateDirectory = privateDirectory
+        super.init(fileType: promise.contentType.identifier, delegate: promise)
+    }
+
+    override func writableTypes(for pasteboard: NSPasteboard) -> [NSPasteboard.PasteboardType] {
+        let types = super.writableTypes(for: pasteboard)
+        return promise.body == nil ? types : types + [.fileURL]
+    }
+
+    override func writingOptions(forType type: NSPasteboard.PasteboardType,
+                                 pasteboard: NSPasteboard) -> NSPasteboard.WritingOptions {
+        if type == .fileURL { return .promised }
+        return super.writingOptions(forType: type, pasteboard: pasteboard)
+    }
+
+    override func pasteboardPropertyList(forType type: NSPasteboard.PasteboardType) -> Any? {
+        guard type == .fileURL else { return super.pasteboardPropertyList(forType: type) }
+        guard let body = promise.body else { return nil }
+        return lock.withLock {
+            let url = privateDirectory.appendingPathComponent(promise.name)
+            let journal = privateDirectory.deletingLastPathComponent().appendingPathComponent("file-url-read")
+            if FileManager.default.fileExists(atPath: url.path) { return url.absoluteString }
+            do {
+                try FileManager.default.createDirectory(at: privateDirectory, withIntermediateDirectories: false,
+                                                        attributes: [.posixPermissions: 0o700])
+                try body.write(to: url, options: .withoutOverwriting)
+                try (Thread.isMainThread ? "main" : "background").write(to: journal, atomically: true, encoding: .utf8)
+                return url.absoluteString
+            } catch {
+                try? ("failed " + String(describing: error)).write(to: journal, atomically: true, encoding: .utf8)
+                return nil
+            }
+        }
+    }
+}
+
 private final class Source: NSView, NSDraggingSource {
     let dir: URL
     let promises: [Promise]
     private var starting = false
     private var states: [String] = []
 
-    init(frame: NSRect, dir: URL) {
+    init(frame: NSRect, dir: URL, fileOnly: Bool) {
         self.dir = dir
-        promises = [
+        let selection = [
             Promise(name: "Guide.txt", body: files["Guide.txt"]!, log: dir.appendingPathComponent("file-write")),
             Promise(name: "Notes", body: nil, log: dir.appendingPathComponent("folder-write")),
         ]
+        promises = fileOnly ? Array(selection.prefix(1)) : selection
         super.init(frame: frame)
     }
 
@@ -101,7 +145,7 @@ private final class Source: NSView, NSDraggingSource {
             }
             let point = self.convert(event.locationInWindow, from: nil)
             let items = self.promises.enumerated().map { index, promise in
-                let provider = NSFilePromiseProvider(fileType: promise.contentType.identifier, delegate: promise)
+                let provider = ArchiveOffer(promise: promise, privateDirectory: self.dir.appendingPathComponent("Editor Copy"))
                 let item = NSDraggingItem(pasteboardWriter: provider)
                 item.setDraggingFrame(
                     NSRect(x: point.x - 16 + CGFloat(index * 8), y: point.y - 16, width: 32, height: 32),
@@ -139,7 +183,7 @@ private final class Source: NSView, NSDraggingSource {
     }
 }
 
-@MainActor private func source(_ dir: URL) throws {
+@MainActor private func source(_ dir: URL, fileOnly: Bool) throws {
     guard let screen = NSScreen.main else { throw Failure("No display for the fixture") }
     let area = screen.visibleFrame
     let frame = NSRect(x: area.minX + 28, y: area.midY, width: 206, height: 86)
@@ -149,7 +193,7 @@ private final class Source: NSView, NSDraggingSource {
     window.title = "ArcForge file promise fixture"
     window.level = .floating
     window.hidesOnDeactivate = false
-    let view = Source(frame: NSRect(origin: .zero, size: frame.size), dir: dir)
+    let view = Source(frame: NSRect(origin: .zero, size: frame.size), dir: dir, fileOnly: fileOnly)
     window.contentView = view
     view.addSubview(NSTextField(labelWithString: "Drag the file and folder"), positioned: .below, relativeTo: nil)
     view.subviews.first?.frame = NSRect(x: 18, y: 58, width: 180, height: 20)
@@ -157,6 +201,62 @@ private final class Source: NSView, NSDraggingSource {
         window.orderFrontRegardless()
         view.record("ready")
     }
+    withExtendedLifetime(window) { app.run() }
+}
+
+private let editorName = "ArcForge Editor Receiver"
+private let edited = Data("the editor replaced the file\n".utf8)
+
+private final class EditorReceiver: NSView {
+    let output: URL
+
+    init(frame: NSRect, output: URL) {
+        self.output = output
+        super.init(frame: frame)
+        registerForDraggedTypes([.fileURL])
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        if sender.draggingPasteboard.availableType(from: [.fileURL]) == .fileURL {
+            try? "entered".write(to: output.appendingPathComponent("editor-state"), atomically: true, encoding: .utf8)
+            return .copy
+        }
+        return []
+    }
+
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        do {
+            let pasteboard = sender.draggingPasteboard
+            let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
+            guard let urls, urls.count == 1, let file = urls.first, file.lastPathComponent == "Guide.txt",
+                  try Data(contentsOf: file) == files["Guide.txt"] else {
+                throw Failure("The editor did not receive the selected file and expected bytes")
+            }
+            try edited.write(to: file, options: .atomic)
+            try "replaced".write(to: output.appendingPathComponent("editor-state"), atomically: true, encoding: .utf8)
+            return true
+        } catch {
+            try? ("failed " + String(describing: error)).write(
+                to: output.appendingPathComponent("editor-state"), atomically: true, encoding: .utf8
+            )
+            return false
+        }
+    }
+}
+
+@MainActor private func showEditor(_ dir: URL) throws {
+    guard let screen = NSScreen.main else { throw Failure("No display for the fixture") }
+    let area = screen.visibleFrame
+    let frame = NSRect(x: area.midX, y: area.midY - 100, width: 360, height: 220)
+    let app = NSApplication.shared
+    app.setActivationPolicy(.regular)
+    let window = NSWindow(contentRect: frame, styleMask: [.titled, .closable], backing: .buffered, defer: false)
+    window.title = editorName
+    window.hidesOnDeactivate = false
+    window.contentView = EditorReceiver(frame: NSRect(origin: .zero, size: frame.size), output: dir)
+    DispatchQueue.main.async { window.orderFrontRegardless() }
     withExtendedLifetime(window) { app.run() }
 }
 
@@ -205,29 +305,55 @@ private func capture(_ path: URL) throws {
     try require(command.terminationStatus == 0, "Could not capture the composed desktop")
 }
 
-@MainActor private func replay(_ root: URL) throws {
-    try require(AXIsProcessTrusted() && CGPreflightPostEventAccess() && CGPreflightScreenCaptureAccess(), "Hosted input or capture is unavailable")
-    let target = root.appendingPathComponent("ArcForge Published Fixture", isDirectory: true)
-    try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)
-    try require(NSWorkspace.shared.open(target), "Finder could not open the fixture folder")
-    let finder = try wait("Finder did not open") { NSRunningApplication.runningApplications(withBundleIdentifier: finderBundle).first }
-    let finderFrame = try wait("Finder did not show the fixture folder") {
-        ownedFrame(pid: finder.processIdentifier, title: target.lastPathComponent)
+@MainActor private func replay(_ root: URL, usesEditor: Bool) throws {
+    try require(AXIsProcessTrusted() && CGPreflightPostEventAccess() && CGPreflightScreenCaptureAccess(),
+                "Hosted accessibility, input, or capture is unavailable")
+    let target: URL
+    let receiverPID: pid_t
+    let receiverTitle: String
+    let receiver = Process()
+    defer { if receiver.isRunning { receiver.terminate(); receiver.waitUntilExit() } }
+    if usesEditor {
+        target = root
+        receiver.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
+        receiver.arguments = ["editor-receiver", root.path]
+        try receiver.run()
+        receiverPID = receiver.processIdentifier
+        receiverTitle = editorName
+    } else {
+        target = root.appendingPathComponent("ArcForge Published Fixture", isDirectory: true)
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)
+        try require(NSWorkspace.shared.open(target), "Finder could not open the fixture folder")
+        receiverPID = try wait("Finder did not open") {
+            NSRunningApplication.runningApplications(withBundleIdentifier: finderBundle).first?.processIdentifier
+        }
+        receiverTitle = target.lastPathComponent
     }
-    let destination = CGPoint(x: finderFrame.minX + finderFrame.width * 0.72,
-                              y: finderFrame.minY + finderFrame.height * 0.62)
-    let receiptEntries = { try FileManager.default.contentsOfDirectory(atPath: target.path).filter { $0 != ".DS_Store" } }
+    let receiverFrame = try wait("The receiver did not show its window") {
+        ownedFrame(pid: receiverPID, title: receiverTitle)
+    }
+    let destination = CGPoint(x: receiverFrame.minX + receiverFrame.width * 0.72,
+                              y: receiverFrame.minY + receiverFrame.height * 0.62)
+    func receiptEntries() throws -> [String] {
+        if usesEditor { return [] }
+        return try FileManager.default.contentsOfDirectory(atPath: target.path).filter { $0 != ".DS_Store" }
+    }
+    func editorState() -> String {
+        (try? String(contentsOf: root.appendingPathComponent("editor-state"), encoding: .utf8)) ?? ""
+    }
     for cancel in [true, false] {
         let name = cancel ? "cancel" : "drop"
         let state = root.appendingPathComponent(name, isDirectory: true)
         try FileManager.default.createDirectory(at: state, withIntermediateDirectories: false)
         func sourceState() -> String { (try? String(contentsOf: state.appendingPathComponent("source-state"), encoding: .utf8)) ?? "" }
         func writes() -> [String?] {
-            ["file-write", "folder-write"].map { try? String(contentsOf: state.appendingPathComponent($0), encoding: .utf8) }
+            ["file-write", "folder-write", "file-url-read"].map {
+                try? String(contentsOf: state.appendingPathComponent($0), encoding: .utf8)
+            }
         }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
-        process.arguments = ["source", state.path]
+        process.arguments = [usesEditor ? "editor-source" : "source", state.path]
         try process.run()
         var heldAt: CGPoint?
         defer {
@@ -242,7 +368,7 @@ private func capture(_ path: URL) throws {
         let start = CGPoint(x: frame.midX, y: frame.minY + frame.height * 0.77)
         let outside = CGPoint(x: frame.maxX + 12, y: start.y)
         try require(hit(start, owner: process.processIdentifier), "The pointer source is outside the fixture view")
-        try require(hit(destination, owner: finder.processIdentifier), "The pointer destination is outside Finder")
+        try require(hit(destination, owner: receiverPID), "The pointer destination is outside the receiver")
         try post(.mouseMoved, start)
         try post(.leftMouseDown, start)
         heldAt = start
@@ -257,10 +383,15 @@ private func capture(_ path: URL) throws {
             try post(.leftMouseDragged, point)
             heldAt = point
         }
+        if usesEditor {
+            _ = try wait("The receiver did not accept the URL type during hover") {
+                editorState() == "entered" ? true : nil
+            }
+        }
         let before = try receiptEntries()
         try require(writes().allSatisfy { $0 == nil } && before.isEmpty, "A promise wrote before release")
         if cancel { escape() }
-        else { try capture(root.appendingPathComponent("01-held-over-finder.png")) }
+        else { try capture(root.appendingPathComponent("01-held-over-receiver.png")) }
         try post(.leftMouseUp, destination)
         heldAt = nil
         _ = try wait("The drag ended with an unexpected operation; last state: " + sourceState()) {
@@ -270,17 +401,30 @@ private func capture(_ path: URL) throws {
             let after = try receiptEntries()
             try require(writes().allSatisfy { $0 == nil } && after.isEmpty, "Cancel wrote a promised item")
             print("Canceled without requesting either promise")
+        } else if usesEditor {
+            _ = try wait("The editor did not complete its read and replace") {
+                editorState() == "replaced" ? true : nil
+            }
+            let privateFile = state.appendingPathComponent("Editor Copy/Guide.txt")
+            let actual = try Data(contentsOf: privateFile)
+            let requests = writes()
+            try require(actual == edited && requests[0] == nil && requests[1] == nil,
+                        "The editor did not replace only its private URL copy")
+            guard let thread = requests[2], thread == "main" || thread == "background" else {
+                throw Failure("No successful lazy URL callback")
+            }
+            print("The editor received and replaced the private URL copy. Callback thread: " + thread)
         } else {
             do {
                 _ = try wait("Finder did not receive both promises") {
                     let result = writes()
                     return result.contains(where: { $0?.hasPrefix("failed ") == true })
-                        || result == ["written Guide.txt", "written Notes"] ? true : nil
+                        || result == ["written Guide.txt", "written Notes", nil] ? true : nil
                 }
             } catch {
                 throw Failure("\(error). Delegate results: \(writes())")
             }
-            try require(writes() == ["written Guide.txt", "written Notes"],
+            try require(writes() == ["written Guide.txt", "written Notes", nil],
                         "Finder received a failed promise: " + String(describing: writes()))
             let after = try receiptEntries()
             let folder = try FileManager.default.contentsOfDirectory(atPath: target.appendingPathComponent("Notes").path)
@@ -311,8 +455,11 @@ private func capture(_ path: URL) throws {
         let args = CommandLine.arguments
         try require(args.count == 3, "Pass source or replay and an output directory")
         let dir = URL(fileURLWithPath: args[2], isDirectory: true)
-        if args[1] == "source" { try source(dir) }
-        else if args[1] == "replay" { try replay(dir) }
-        else { throw Failure("Unknown mode " + args[1]) }
+        switch args[1] {
+        case "source", "editor-source": try source(dir, fileOnly: args[1] == "editor-source")
+        case "finder", "editor": try replay(dir, usesEditor: args[1] == "editor")
+        case "editor-receiver": try showEditor(dir)
+        default: throw Failure("Unknown mode " + args[1])
+        }
     }
 }

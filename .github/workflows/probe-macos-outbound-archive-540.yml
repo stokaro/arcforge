@@ -20,15 +20,28 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Verify Finder delivery and canceled drag
+      - name: Compile the native drag probe
+        id: compile
         shell: bash
         run: |
           set -euo pipefail
           output="$RUNNER_TEMP/archive-file-promises"
-          mkdir "$output"
+          mkdir -p "$output/finder" "$output/editor"
           { git rev-parse HEAD; sw_vers; uname -m; xcrun swiftc --version; } > "$output/source-and-platform.txt"
           xcrun swiftc -parse-as-library -warnings-as-errors probe/macos_archive_file_promises.swift -o "$RUNNER_TEMP/file-promise-probe"
-          "$RUNNER_TEMP/file-promise-probe" replay "$output" 2>&1 | tee "$output/run.log"
+      - name: Verify Finder delivery and canceled drag
+        shell: bash
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/archive-file-promises/finder"
+          "$RUNNER_TEMP/file-promise-probe" finder "$output" 2>&1 | tee "$output/run.log"
+      - name: Verify editor URL delivery and canceled drag
+        if: always() && steps.compile.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/archive-file-promises/editor"
+          "$RUNNER_TEMP/file-promise-probe" editor "$output" 2>&1 | tee "$output/run.log"
       - name: Store native file promise evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
