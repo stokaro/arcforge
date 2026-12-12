@@ -39,6 +39,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo build --locked --target $env:TARGET -p arcforge
           exit $LASTEXITCODE
+      - name: Prepare the CI-only native GUI renderer
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
       - name: Copy from ArcForge to the real Explorer, cancel, and copy again
         timeout-minutes: 6
         run: |
@@ -49,6 +51,9 @@ jobs:
               ConvertTo-Json | Set-Content (Join-Path $results 'windows.json')
           ./probe/check-arcforge-explorer.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output (Join-Path $results 'replay') 2>&1 |
               Tee-Object -FilePath (Join-Path $results 'replay.log')
+      - name: Remove the CI-only renderer
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
       - name: Upload the replay evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

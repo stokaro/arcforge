@@ -101,6 +101,7 @@ $process = [Diagnostics.Process]::Start($start)
 $explorer = [IntPtr]::Zero
 try {
     $source = Wait-For 'the ArcForge window' {
+        if ($process.HasExited) { throw "ArcForge exited during launch with $($process.ExitCode)." }
         $found = [DropDesktop]::Find($process.Id, 'Archive drag.zip', '')
         if ($found -ne [IntPtr]::Zero) { $found }
     }
