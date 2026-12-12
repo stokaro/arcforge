@@ -1435,9 +1435,11 @@ impl NativeShell {
                     cancel,
                     complete,
                 } = request;
+                let repaint = context.clone();
                 if drag.queue(
                     move || stage().map(|drop| PreparedDrop::new(drop.paths, drop.staging)),
                     cancel,
+                    move || repaint.has_requested_repaint(),
                     move |result| {
                         complete(match result {
                             DropCompletion::Copied => Ok(true),

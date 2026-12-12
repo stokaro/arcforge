@@ -24,7 +24,7 @@ use windows_api::Win32::System::Ole::{
     CF_HDROP, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_NONE, DoDragDrop, IDropSource,
     IDropSource_Impl, OleInitialize, OleUninitialize, ReleaseStgMedium,
 };
-use windows_api::Win32::System::SystemServices::{MK_LBUTTON, MODIFIERKEYS_FLAGS};
+use windows_api::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
 use windows_api::Win32::UI::Shell::{
     CFSTR_INDRAGLOOP, CFSTR_LOGICALPERFORMEDDROPEFFECT, CFSTR_PASTESUCCEEDED,
     CFSTR_PERFORMEDDROPEFFECT, DROPFILES, SHCreateStdEnumFmtEtc,
@@ -33,15 +33,17 @@ use windows_core::{BOOL, HRESULT, PCWSTR, Ref, implement};
 use windows_sys::Win32::Foundation::{
     HWND, LPARAM, LRESULT, POINT, WAIT_OBJECT_0, WAIT_TIMEOUT, WPARAM,
 };
+use windows_sys::Win32::Graphics::Gdi::{RDW_INTERNALPAINT, RDW_UPDATENOW, RedrawWindow};
 use windows_sys::Win32::System::Threading::{CreateEventW, SetEvent};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, ReleaseCapture, VK_ESCAPE, VK_LBUTTON,
+    GetAsyncKeyState, ReleaseCapture, VK_ESCAPE, VK_LBUTTON, VK_RBUTTON,
 };
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, GA_ROOT, GetAncestor, GetClassNameW, GetCursorPos, IDC_NO, LoadCursorW, MSG,
-    MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, PostMessageW, QS_PAINT, QS_SENDMESSAGE,
-    SetCursor, WM_APP, WM_NCDESTROY, WM_PAINT, WindowFromPoint,
+    DispatchMessageW, GA_ROOT, GetAncestor, GetClassNameW, GetCursorPos, GetSystemMetrics, IDC_NO,
+    IsWindow, LoadCursorW, MSG, MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, PostMessageW,
+    PostQuitMessage, QS_PAINT, QS_SENDMESSAGE, SM_SWAPBUTTON, SetCursor, WM_APP, WM_NCDESTROY,
+    WM_PAINT, WM_QUIT, WindowFromPoint,
 };
 
 use crate::OwnerWindow;
@@ -51,6 +53,7 @@ const PENDING: HRESULT = HRESULT(0x8000000a_u32 as i32);
 
 type Prepare = Box<dyn FnOnce() -> Result<PreparedDrop, String> + Send>;
 type Cancel = Box<dyn Fn()>;
+type WantsFrame = Box<dyn Fn() -> bool>;
 
 /// The private staging lives at least until Explorer returns from Drop.
 pub struct PreparedDrop {
@@ -88,6 +91,7 @@ pub enum DropCompletion {
 struct Job {
     prepare: Prepare,
     cancel: Cancel,
+    wants_frame: WantsFrame,
     done: Box<dyn FnOnce(DropCompletion)>,
 }
 
@@ -128,7 +132,7 @@ impl ArchiveDrag {
         self.state.live.get()
             && !self.state.active.get()
             && self.state.pending.borrow().is_none()
-            && key_down(VK_LBUTTON)
+            && primary_down()
             && window_under_pointer().is_some_and(|window| window != self.window)
     }
 
@@ -136,6 +140,7 @@ impl ArchiveDrag {
         &self,
         prepare: impl FnOnce() -> Result<PreparedDrop, String> + Send + 'static,
         cancel: impl Fn() + 'static,
+        wants_frame: impl Fn() -> bool + 'static,
         done: impl FnOnce(DropCompletion) + 'static,
     ) -> bool {
         if !self.wants_outside_drag() {
@@ -144,6 +149,7 @@ impl ArchiveDrag {
         self.state.pending.replace(Some(Job {
             prepare: Box::new(prepare),
             cancel: Box::new(cancel),
+            wants_frame: Box::new(wants_frame),
             done: Box::new(done),
         }));
         // SAFETY: The subclass is live and no pointer is passed in the message.
@@ -194,16 +200,17 @@ unsafe extern "system" fn window_message(
             if let Some(Job {
                 prepare,
                 cancel,
+                wants_frame,
                 done,
             }) = state.pending.take()
             {
                 state.active.set(true);
-                let result = if key_down(VK_LBUTTON) {
+                let result = if primary_down() {
                     state.took_release.set(true);
                     // SAFETY: Release winit's capture on the window thread
                     // before OLE captures the pointer for the native drag.
                     unsafe { ReleaseCapture() };
-                    perform_drag(prepare, cancel)
+                    perform_drag(window, prepare, cancel, wants_frame)
                 } else {
                     DropCompletion::Canceled
                 };
@@ -221,6 +228,13 @@ unsafe extern "system" fn window_message(
 fn key_down(key: u16) -> bool {
     // SAFETY: The key is a Win32 virtual key and this reads keyboard state only.
     unsafe { GetAsyncKeyState(i32::from(key)) < 0 }
+}
+
+fn primary_down() -> bool {
+    // SAFETY: SM_SWAPBUTTON reads the user's button mapping. GetAsyncKeyState
+    // reports a physical button, even when Windows swaps the logical buttons.
+    let swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) != 0 };
+    key_down(if swapped { VK_RBUTTON } else { VK_LBUTTON })
 }
 
 fn window_under_pointer() -> Option<HWND> {
@@ -248,14 +262,16 @@ fn over_explorer() -> bool {
         .any(|expected| name.iter().copied().eq(expected.encode_utf16()))
 }
 
-#[implement(IDropSource)]
+// These callbacks use Rc and the window thread's message queue. Keep OLE's
+// apartment proxy instead of advertising the free-threaded marshaler.
+#[implement(IDropSource, Agile = false)]
 struct Source(Rc<Cell<bool>>);
 
 impl IDropSource_Impl for Source_Impl {
-    fn QueryContinueDrag(&self, escape: BOOL, keys: MODIFIERKEYS_FLAGS) -> HRESULT {
+    fn QueryContinueDrag(&self, escape: BOOL, _: MODIFIERKEYS_FLAGS) -> HRESULT {
         if escape.as_bool() {
             DRAGDROP_S_CANCEL
-        } else if keys.contains(MK_LBUTTON) {
+        } else if primary_down() {
             S_OK
         } else if over_explorer() {
             self.0.set(true);
@@ -276,7 +292,7 @@ impl IDropSource_Impl for Source_Impl {
     }
 }
 
-#[implement(IDataObject)]
+#[implement(IDataObject, Agile = false)]
 struct Offer {
     released: Rc<Cell<bool>>,
     in_drag: u16,
@@ -284,6 +300,8 @@ struct Offer {
     prepare: RefCell<Option<Prepare>>,
     prepared: Rc<RefCell<Option<Result<PreparedDrop, String>>>>,
     cancel: Cancel,
+    owner: HWND,
+    wants_frame: WantsFrame,
 }
 
 impl IDataObject_Impl for Offer_Impl {
@@ -298,7 +316,7 @@ impl IDataObject_Impl for Offer_Impl {
         }
         if self.prepared.borrow().is_none() {
             let prepare = self.prepare.take().ok_or(PENDING)?;
-            let result = run_worker(prepare, &*self.cancel);
+            let result = run_worker(self.owner, prepare, &*self.cancel, &*self.wants_frame);
             self.prepared.replace(Some(result));
         }
         let prepared = self.prepared.borrow();
@@ -389,19 +407,29 @@ impl IDataObject_Impl for Offer_Impl {
     }
 }
 
-fn perform_drag(prepare: Prepare, cancel: Cancel) -> DropCompletion {
+fn perform_drag(
+    owner: HWND,
+    prepare: Prepare,
+    cancel: Cancel,
+    wants_frame: WantsFrame,
+) -> DropCompletion {
     // SAFETY: This runs on the window thread, and every successful call has
     // a paired OleUninitialize after both interfaces are released.
     if let Err(error) = unsafe { OleInitialize(None) } {
         return DropCompletion::Failed(error.to_string());
     }
-    let result = copy_to_explorer(prepare, cancel);
+    let result = copy_to_explorer(owner, prepare, cancel, wants_frame);
     // SAFETY: OleInitialize above succeeded on this thread.
     unsafe { OleUninitialize() };
     result
 }
 
-fn copy_to_explorer(prepare: Prepare, cancel: Cancel) -> DropCompletion {
+fn copy_to_explorer(
+    owner: HWND,
+    prepare: Prepare,
+    cancel: Cancel,
+    wants_frame: WantsFrame,
+) -> DropCompletion {
     let register = |name: PCWSTR| {
         // SAFETY: The registered names are static null-terminated literals.
         unsafe { RegisterClipboardFormatW(name) as u16 }
@@ -425,6 +453,8 @@ fn copy_to_explorer(prepare: Prepare, cancel: Cancel) -> DropCompletion {
         prepare: RefCell::new(Some(prepare)),
         prepared: prepared.clone(),
         cancel,
+        owner,
+        wants_frame,
     }
     .into();
     let source: IDropSource = Source(released).into();
@@ -442,7 +472,12 @@ fn copy_to_explorer(prepare: Prepare, cancel: Cancel) -> DropCompletion {
     }
 }
 
-fn run_worker(prepare: Prepare, cancel: &dyn Fn()) -> Result<PreparedDrop, String> {
+fn run_worker(
+    owner: HWND,
+    prepare: Prepare,
+    cancel: &dyn Fn(),
+    wants_frame: &dyn Fn() -> bool,
+) -> Result<PreparedDrop, String> {
     // SAFETY: Default security and an unnamed auto-reset event. Transfer its
     // ownership exactly once to OwnedHandle when creation succeeds.
     let event = unsafe { CreateEventW(null_mut(), 0, 0, null_mut()) };
@@ -462,6 +497,7 @@ fn run_worker(prepare: Prepare, cancel: &dyn Fn()) -> Result<PreparedDrop, Strin
         })
         .map_err(|error| error.to_string())?;
     let handle = event.as_raw_handle();
+    let mut quit = None;
     loop {
         // SAFETY: The one wait handle stays open. Process window paints and
         // synchronous messages, leaving gesture input to the OLE loop.
@@ -476,9 +512,13 @@ fn run_worker(prepare: Prepare, cancel: &dyn Fn()) -> Result<PreparedDrop, Strin
             // SAFETY: The queue owns the messages; DispatchMessageW consumes
             // only the paint just removed into our initialized MSG storage.
             unsafe {
-                while PeekMessageW(&raw mut message, null_mut(), WM_PAINT, WM_PAINT, PM_REMOVE) != 0
-                {
-                    DispatchMessageW(&raw const message);
+                if PeekMessageW(&raw mut message, null_mut(), WM_PAINT, WM_PAINT, PM_REMOVE) != 0 {
+                    if message.message == WM_QUIT {
+                        quit = Some(message.wParam as i32);
+                        cancel();
+                    } else {
+                        DispatchMessageW(&raw const message);
+                    }
                 }
             }
         } else if state != WAIT_TIMEOUT {
@@ -488,12 +528,32 @@ fn run_worker(prepare: Prepare, cancel: &dyn Fn()) -> Result<PreparedDrop, Strin
         if key_down(VK_ESCAPE) {
             cancel();
         }
+        if quit.is_none() && wants_frame() {
+            // SAFETY: As with native menu tracking, send a paint on the owner
+            // thread. Winit's posted user event remains queued until OLE ends.
+            unsafe {
+                if IsWindow(owner) != 0 {
+                    RedrawWindow(
+                        owner,
+                        std::ptr::null(),
+                        null_mut(),
+                        RDW_INTERNALPAINT | RDW_UPDATENOW,
+                    );
+                }
+            }
+        }
     }
-    worker
+    let result = worker
         .join()
         .ok()
         .and_then(Result::ok)
-        .ok_or_else(|| "The archive drop worker stopped unexpectedly".to_owned())?
+        .ok_or_else(|| "The archive drop worker stopped unexpectedly".to_owned());
+    if let Some(code) = quit {
+        // SAFETY: PeekMessage can remove WM_QUIT even with a paint filter.
+        // Give the original exit code back to the owning thread's event loop.
+        unsafe { PostQuitMessage(code) };
+    }
+    result?
 }
 
 fn file_list(paths: &[PathBuf]) -> Option<Vec<u8>> {
@@ -545,10 +605,11 @@ fn medium(bytes: &[u8]) -> windows_core::Result<STGMEDIUM> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows_api::Win32::System::Com::{IAgileObject, Marshal::IMarshal};
+    use windows_core::Interface;
 
-    #[test]
-    fn held_offer_declares_paths_without_preparing_them() {
-        let data: IDataObject = Offer {
+    fn held_offer() -> IDataObject {
+        Offer {
             released: Rc::new(Cell::new(false)),
             in_drag: 0xc100,
             feedback: [0; 3],
@@ -557,8 +618,25 @@ mod tests {
             }))),
             prepared: Rc::new(RefCell::new(None)),
             cancel: Box::new(|| {}),
+            owner: null_mut(),
+            wants_frame: Box::new(|| false),
         }
-        .into();
+        .into()
+    }
+
+    #[test]
+    fn drag_interfaces_keep_apartment_thread_affinity() {
+        let offer = held_offer();
+        let source: IDropSource = Source(Rc::new(Cell::new(false))).into();
+        assert!(offer.cast::<IAgileObject>().is_err());
+        assert!(offer.cast::<IMarshal>().is_err());
+        assert!(source.cast::<IAgileObject>().is_err());
+        assert!(source.cast::<IMarshal>().is_err());
+    }
+
+    #[test]
+    fn held_offer_declares_paths_without_preparing_them() {
+        let data = held_offer();
         let format = FORMATETC {
             cfFormat: CF_HDROP.0,
             dwAspect: DVASPECT_CONTENT.0,
