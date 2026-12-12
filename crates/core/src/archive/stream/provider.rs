@@ -522,6 +522,13 @@ impl ArchiveSession for StreamSession {
         Some(self.opened_read)
     }
 
+    fn has_format_header_comment(&self) -> bool {
+        self.facts
+            .stored_comment
+            .as_ref()
+            .is_some_and(|comment| !comment.is_empty())
+    }
+
     fn metadata_properties(&self, entry: Option<EntryId>) -> ProviderMetadataProperties {
         ProviderMetadataProperties {
             // None of these formats can encrypt anything.

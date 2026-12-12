@@ -35,7 +35,7 @@ fn run(command: &str, archive: &Path, flags: &[&str], input: &str, code: i32) ->
     answer(&archive_command(command, archive, &all, input), code)
 }
 
-fn archive(fixture: &Fixture, name: &str) -> PathBuf {
+pub(super) fn archive(fixture: &Fixture, name: &str) -> PathBuf {
     let path = fixture.0.join(name);
     fs::write(&path, corpus(name)).unwrap();
     path

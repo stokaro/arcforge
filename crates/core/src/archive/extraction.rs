@@ -445,6 +445,26 @@ pub fn plan_extraction(
     )
 }
 
+/// Validate paths and the complete entry selection without reading payloads.
+pub(super) fn plan_conversion_paths(
+    snapshot: &ArchiveSnapshot,
+    limits: &ExtractionLimits,
+    cancel: &CancellationToken,
+) -> Result<ExtractionPlan, ArchiveError> {
+    prepare_plan(
+        snapshot,
+        &ExtractionSelection::All,
+        limits,
+        cancel,
+        Instant::now(),
+        Layout {
+            apple_double: AppleDoubleChoice::Keep,
+            defer_password: true,
+            ..Layout::default()
+        },
+    )
+}
+
 /// [`plan_extraction`] with `apple_double` deciding what AppleDouble
 /// members become.
 pub(crate) fn plan_with_apple_double(
@@ -830,6 +850,7 @@ struct Layout {
     duplicates: ConflictChoice,
     /// Keep makes AppleDouble members outputs.
     apple_double: AppleDoubleChoice,
+    defer_password: bool,
 }
 
 impl From<&ExtractionOptions> for Layout {
@@ -839,6 +860,7 @@ impl From<&ExtractionOptions> for Layout {
             skip_empty_folders: options.skip_empty_folders,
             duplicates: options.files,
             apple_double: options.apple_double,
+            defer_password: false,
         }
     }
 }
@@ -951,7 +973,10 @@ fn prepare_plan(
                 "directory entry {id} has file data"
             )));
         }
-        snapshot.check_entry(EntryAccess::Extract, id)?;
+        match snapshot.check_entry(EntryAccess::Extract, id) {
+            Err(ArchiveError::PasswordRequired { .. }) if layout.defer_password => {}
+            result => result?,
+        }
         if entry.size > limits.stream.max_entry_bytes {
             return Err(ArchiveError::LimitExceeded(format!(
                 "entry {id} output bytes"

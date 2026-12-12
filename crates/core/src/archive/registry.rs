@@ -440,6 +440,12 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
     }
 
     /// Retained, format-specific metadata; unknown fields stay absent.
+    /// Whether a container-specific header records a nonempty comment
+    /// outside the shared archive and entry comment fields.
+    fn has_format_header_comment(&self) -> bool {
+        false
+    }
+
     fn metadata_properties(&self, _entry: Option<EntryId>) -> super::ProviderMetadataProperties {
         super::ProviderMetadataProperties::default()
     }

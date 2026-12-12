@@ -1,3 +1,4 @@
+mod conversion;
 mod create;
 mod discovery;
 mod envelope;
@@ -72,7 +73,7 @@ Usage: arcforge-cli <command> [arguments]
   filename-preview ZIP [--entry ID]   Review a filename policy without applying edits
   filename-profile ZIP --output FILE  Export an explicit metadata-bound filename profile
   convert-filenames ZIP (--output ZIP | --in-place) [--entry ID]   Save explicit UTF-8 names
-  convert-filenames ZIP --dry-run [--entry ID]      Review the complete conversion plan
+  convert-filenames ZIP --dry-run [--entry ID]      Review the complete filename plan
   create [PATH...] (--output ZIP | --separate-into DIR) [--compression stored|deflate]
          [--level 1-9] [--ask-password | --password-stdin]
                              Create one ZIP or a ZIP for each selected input, every
@@ -344,6 +345,11 @@ Options:
   --after-plan FILE          Read all of this from a JSON plan instead, which can also run
                              several programs
   --                         End options; use before an option-like archive path
+
+Format conversion review:
+   arcforge-cli convert ARCHIVE --to zip|7z|tar --output FILE --dry-run
+   Review paths and changes without creating the output. The review lists
+   loss that needs --allow-comment-loss or --allow-encryption-loss.
 
 A preset is used only when it is named; no default preset applies here. Without one, no
 settings are read. They are in settings.json in ArcForge's folder of your configuration,
@@ -633,7 +639,12 @@ fn dispatch(args: &[OsString], stdout: &mut dyn Write) -> Output {
         return portable_cleanup::run(&args[1..]);
     }
     if let Command::Archive(operation) = command
-        && operation.capability().is_some()
+        && (operation.capability().is_some()
+            || operation == ArchiveOperation::Convert
+                && args[1..]
+                    .iter()
+                    .take_while(|arg| *arg != "--")
+                    .any(|arg| arg == "--dry-run"))
     {
         let options = match archive_options(operation, &args[1..]) {
             Ok(options) => options,
@@ -876,6 +887,7 @@ struct ArchiveOptions {
     checksums: Option<PathBuf>,
     filename_profile: Option<PathBuf>,
     comment_choice: CommentChoice,
+    conversion: Option<(conversion::Format, conversion::Consent)>,
     dry_run: bool,
     publication: Publication,
     /// The replacement archive comment for `comment`; empty removes it.
@@ -950,7 +962,7 @@ fn archive_options(
     // sets one or --zip-write-limits chooses a profile for the save.
     let user_started = matches!(
         operation,
-        ArchiveOperation::Extract | ArchiveOperation::ExportEntry
+        ArchiveOperation::Extract | ArchiveOperation::ExportEntry | ArchiveOperation::Convert
     );
     let mut stream_limits = StreamLimits::user_started();
     let mut zip_profile = None;
@@ -960,6 +972,7 @@ fn archive_options(
     let mut filename_profile = None;
     let mut policy_supplied = false;
     let mut comment_choice = CommentChoice::default();
+    let mut conversion_consent = conversion::Consent::default();
     let mut dry_run = false;
     let mut archive_comment = None;
     let mut new_password = None;
@@ -1046,6 +1059,17 @@ fn archive_options(
             }
             if option == "--comment-recovery" {
                 comment_choice.recovery = true;
+                continue;
+            }
+            if matches!(option, "--allow-comment-loss" | "--allow-encryption-loss") {
+                if operation != ArchiveOperation::Convert {
+                    return Err(format!("{option} is a convert option"));
+                }
+                if option == "--allow-comment-loss" {
+                    conversion_consent.allow_comment_loss = true;
+                } else {
+                    conversion_consent.allow_encryption_loss = true;
+                }
                 continue;
             }
             if option == "--dry-run" {
@@ -1293,7 +1317,12 @@ fn archive_options(
                     if destination.is_some() {
                         return Err("--to and --parent cannot be combined".into());
                     }
-                    destination = Some(value.trim_start_matches('/').to_owned());
+                    let value = if operation == ArchiveOperation::Convert {
+                        value
+                    } else {
+                        value.trim_start_matches('/')
+                    };
+                    destination = Some(value.to_owned());
                 }
                 "--if-exists" => {
                     extraction.files = conflict_choice(value)?;
@@ -1656,6 +1685,9 @@ fn archive_options(
         ArchiveOperation::FilenameProfile if output.is_none() => {
             return Err("filename-profile requires --output with a new file path".into());
         }
+        ArchiveOperation::Convert if !dry_run || output.is_none() || destination.is_none() => {
+            return Err("convert requires --to zip, 7z or tar, --output with a new archive path, and --dry-run".into());
+        }
         ArchiveOperation::ConvertFilenames if !save_target_given && !dry_run => {
             return Err(
                 "convert-filenames requires --output with a new ZIP path, --in-place, or --dry-run"
@@ -1681,6 +1713,7 @@ fn archive_options(
         | ArchiveOperation::Password
         | ArchiveOperation::NewFolder
         | ArchiveOperation::Update
+        | ArchiveOperation::Convert
             if !entries.is_empty() =>
         {
             return Err(
@@ -1748,10 +1781,11 @@ fn archive_options(
                 | ArchiveOperation::ExportListing
                 | ArchiveOperation::FilenameProfile
                 | ArchiveOperation::ConvertFilenames
+                | ArchiveOperation::Convert
                 | ArchiveOperation::Update
         )
     {
-        return Err("--output is an extract, export-entry, delete, rename, move, copy, new-folder, comment, password, export-listing, filename-profile, convert-filenames or update option".into());
+        return Err("--output is an extract, export-entry, delete, rename, move, copy, new-folder, comment, password, export-listing, filename-profile, convert, convert-filenames or update option".into());
     }
     if name.is_some()
         && !matches!(
@@ -1772,10 +1806,13 @@ fn archive_options(
     if seen.contains("--to")
         && !matches!(
             operation,
-            ArchiveOperation::Move | ArchiveOperation::Copy | ArchiveOperation::Update
+            ArchiveOperation::Move
+                | ArchiveOperation::Copy
+                | ArchiveOperation::Update
+                | ArchiveOperation::Convert
         )
     {
-        return Err("--to is a move, copy and update option".into());
+        return Err("--to is a move, copy, update and convert option".into());
     }
     if (seen.contains("--mode") || skip_problems) && operation != ArchiveOperation::Update {
         return Err("--mode and --skip-problems are update options".into());
@@ -1807,9 +1844,24 @@ fn archive_options(
     if filename_profile.is_some() && policy_supplied {
         return Err("--filename-profile cannot be combined with filename policy flags".into());
     }
-    if dry_run && !saves && operation != ArchiveOperation::Extract {
-        return Err("--dry-run is an extraction or ZIP editing option".into());
+    if dry_run
+        && !saves
+        && !matches!(
+            operation,
+            ArchiveOperation::Extract | ArchiveOperation::Convert
+        )
+    {
+        return Err("--dry-run is an extraction, conversion or ZIP editing option".into());
     }
+    let conversion = if operation == ArchiveOperation::Convert {
+        let format = destination.as_deref().and_then(conversion::Format::parse);
+        Some((
+            format.ok_or("--to must be zip, 7z or tar")?,
+            conversion_consent,
+        ))
+    } else {
+        None
+    };
     if (seen.contains("--comment-encoding") || comment_choice.recovery)
         && operation != ArchiveOperation::ConvertFilenames
     {
@@ -1908,6 +1960,7 @@ fn archive_options(
         checksums,
         filename_profile,
         comment_choice,
+        conversion,
         dry_run,
         publication,
         archive_comment,
@@ -2394,6 +2447,7 @@ fn archive_operation(
         ArchiveOperation::ConvertFilenames => {
             filename_commands::convert(&snapshot, &options, &cancel)
         }
+        ArchiveOperation::Convert => conversion::review(&snapshot, &options, &cancel, stdout),
         ArchiveOperation::Inventory => {
             match write_archive_inventory(&snapshot, &options.limits, &cancel, stdout) {
                 Ok(()) => Output {

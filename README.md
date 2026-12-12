@@ -36,6 +36,7 @@ cargo run --locked -p arcforge-cli -- hash example.zip --entry 0 --json
 cargo run --locked -p arcforge-cli -- preview example.zip --entry 0 --json
 cargo run --locked -p arcforge-cli -- extract example.zip --output new-output --json
 cargo run --locked -p arcforge-cli -- create --output new.zip -- notes.txt
+cargo run --locked -p arcforge-cli -- convert example.zip --to 7z --output converted.7z --dry-run --json
 cargo run --locked -p arcforge-cli -- delete example.zip --entry 0 --output edited.zip --json
 cargo run --locked -p arcforge-cli -- rename example.zip --entry 0 --name new.txt --output renamed.zip --json
 cargo run --locked -p arcforge-cli -- export-listing example.zip --format csv --output listing.csv --json

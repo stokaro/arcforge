@@ -2002,7 +2002,8 @@ fn move_rejects_incomplete_or_impossible_requests_before_writing() {
     );
     assert_eq!(result.status.code(), Some(2));
     assert!(
-        String::from_utf8_lossy(&result.stderr).contains("--to is a move, copy and update option")
+        String::from_utf8_lossy(&result.stderr)
+            .contains("--to is a move, copy, update and convert option")
     );
     assert_eq!(fs::read(&source).unwrap(), original);
 }
@@ -2055,7 +2056,7 @@ fn new_folder_adds_an_empty_folder_record_or_explains_the_refusal() {
         (vec!["--name", "x"], "--in-place"),
         (
             vec!["--name", "x", "--to", "docs", "--output", never_path],
-            "--to is a move, copy and update option",
+            "--to is a move, copy, update and convert option",
         ),
         (
             vec!["--name", "x", "--entry", "0", "--output", never_path],
@@ -2113,6 +2114,8 @@ mod open_failures;
 
 #[path = "archive/contract.rs"]
 mod contract;
+#[path = "archive/conversion.rs"]
+mod conversion;
 
 #[path = "archive/large_open.rs"]
 mod large_open;

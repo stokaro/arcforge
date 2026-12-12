@@ -10,6 +10,7 @@ mod checksums;
 #[cfg(test)]
 mod conformance;
 mod container;
+mod conversion;
 mod creation;
 pub mod credentials;
 mod destination;
@@ -89,6 +90,7 @@ pub use checksums::{
     check_checksums, checksum_list, list_line, parse_checksum_list, verify_checksums,
 };
 pub use container::*;
+pub use conversion::*;
 pub use creation::*;
 pub use diagnosis::{OpenDiagnosis, OpenFailure, diagnose_open, diagnose_source};
 pub use editing::{
