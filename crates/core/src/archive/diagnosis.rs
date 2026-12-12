@@ -16,7 +16,7 @@ const HEAD: usize = 0x8006;
 const TAIL: u64 = 22 + u16::MAX as u64;
 /// What ArcForge opens, for a file it does not: a family for every format
 /// record that offers to list.
-const OPENED: &str = "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO and XAR archives, DEB, RPM and macOS installer packages, and single compressed files.";
+const OPENED: &str = "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, XAR and CAB archives, DEB, RPM and macOS installer packages, and single compressed files.";
 
 /// What kept a file from opening.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -129,7 +129,13 @@ impl OpenFailure {
             Self::NotArchive { content: None } => format!("“{name}” is not an archive."),
             Self::Incomplete => format!("“{name}” is incomplete."),
             Self::UnsupportedFormat { format } => {
-                format!("“{name}” is a {format} archive, which ArcForge cannot open yet.")
+                // "an InstallShield archive", "an ISO disk image archive".
+                let article = if format.starts_with(['A', 'E', 'I', 'O', 'a', 'e', 'i', 'o']) {
+                    "an"
+                } else {
+                    "a"
+                };
+                format!("“{name}” is {article} {format} archive, which ArcForge cannot open yet.")
             }
             Self::UnsupportedLayout {
                 layout: UnsupportedLayout::SplitZip,
@@ -501,6 +507,7 @@ fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> 
         "xz" => "xz",
         "Zstandard" => "zstd",
         "Microsoft Cabinet" => "cab",
+        "InstallShield" => "installshield",
         "XAR" => "xar",
         "ar" => "ar",
         "CPIO" => "cpio",
@@ -704,6 +711,9 @@ fn recognize(head: &[u8]) -> Content {
         (b"\xfd7zXZ\x00", "xz"),
         (b"\x28\xb5\x2f\xfd", "Zstandard"),
         (b"MSCF", "Microsoft Cabinet"),
+        // InstallShield's own cabinets and their headers (#105), which are
+        // no Microsoft cabinets.
+        (b"ISc(", "InstallShield"),
         (b"xar!", "XAR"),
         (b"!<arch>\n", "ar"),
         (b"!<thin>\n", "ar"),
@@ -860,9 +870,34 @@ mod tests {
             }
         );
         assert_eq!(
-            failure(b"MSCF\0\0\0\0rest", unrecognized()),
+            failure(b"\x60\xea\x26\0rest", unrecognized()),
+            OpenFailure::UnsupportedFormat { format: "ARJ" }
+        );
+        // An InstallShield cabinet is named, and is no Microsoft cabinet.
+        assert_eq!(
+            failure(b"ISc(\x04\x02\0\x01rest", unrecognized()),
             OpenFailure::UnsupportedFormat {
-                format: "Microsoft Cabinet"
+                format: "InstallShield"
+            }
+        );
+        let installshield = OpenFailure::UnsupportedFormat {
+            format: "InstallShield",
+        };
+        assert!(installshield.explanation().contains("#105"));
+        assert_eq!(
+            installshield.summary("data1.cab"),
+            "“data1.cab” is an InstallShield archive, which ArcForge cannot open yet."
+        );
+        // ArcForge reads Microsoft cabinets (#86): one that fails to open
+        // is damaged.
+        assert_eq!(
+            failure(
+                b"MSCF\0\0\0\0rest",
+                ArchiveError::InvalidArchive("the file is shorter than a cabinet header".into())
+            ),
+            OpenFailure::BrokenArchive {
+                format: "Microsoft Cabinet",
+                problem: "the file is shorter than a cabinet header".into()
             }
         );
         // A format ArcForge opens that fails to open is a damaged file,
@@ -962,9 +997,7 @@ mod tests {
     fn an_unsupported_format_is_told_every_family_arcforge_opens() {
         use crate::archive::stream::StreamFormat;
         use crate::archive::support::{RECORDS, SupportOperation};
-        let planned = OpenFailure::UnsupportedFormat {
-            format: "Microsoft Cabinet",
-        };
+        let planned = OpenFailure::UnsupportedFormat { format: "ARJ" };
         let other = OpenFailure::UnsupportedFormat { format: "unknown" };
         assert_ne!(planned.explanation(), other.explanation());
         for record in RECORDS
@@ -982,6 +1015,7 @@ mod tests {
                 "deb" => "DEB",
                 "rpm" => "RPM",
                 "pkg" => "macOS installer packages",
+                "cab" => "CAB",
                 id if StreamFormat::ALL.iter().any(|stream| stream.id() == id) => {
                     "single compressed files"
                 }

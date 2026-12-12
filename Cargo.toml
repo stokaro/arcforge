@@ -47,6 +47,8 @@ lzma-rust2 = { version = "=0.26.0", default-features = false, features = ["std",
 ruzstd = { version = "=0.9.1", default-features = false, features = ["std", "hash"] }
 brotli = { version = "=9.1.3", default-features = false, features = ["std"] }
 sha2 = "0.10"
+# LZX folders of Microsoft cabinets (#86); no dependencies of its own.
+lzxd = { version = "=0.2.7", default-features = false }
 # The digests and the table of contents of packages (#85).
 sha1 = { version = "=0.11.0", default-features = false }
 md-5 = { version = "=0.11.0", default-features = false }

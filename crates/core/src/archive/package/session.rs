@@ -553,7 +553,8 @@ impl ArchiveSession for PackageSession {
         progress: &OpenProgressSink,
     ) -> Result<Vec<ArchiveEntry>, ArchiveError> {
         policy.validate().map_err(ArchiveError::Unsupported)?;
-        Ok(build(&self.contents, policy, (cancel, progress))?.entries)
+        let replaces = self.format.later_replaces();
+        Ok(build(&self.contents, replaces, policy, (cancel, progress))?.entries)
     }
 
     fn bytes_read_opening(&self) -> Option<u64> {
@@ -602,10 +603,7 @@ impl ArchiveSession for PackageSession {
     }
 
     fn later_entries_replace(&self) -> bool {
-        // CPIO and the archives in packages are appended to like a TAR.
-        // Members of one name in an `ar` or XAR archive are files of their
-        // own, such as the objects of a library, and none is dropped.
-        !matches!(self.format, PackageFormat::Ar | PackageFormat::Xar)
+        self.format.later_replaces()
     }
 
     fn damage(&self) -> Option<String> {

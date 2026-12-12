@@ -427,7 +427,7 @@ When a file does not open, ArcForge reads its first and last bytes to say why, w
 | Empty file | “notes.zip” is empty. | Show in Finder |
 | Not an archive, with the kind found when known (PDF, PNG, JPEG, SQLite, a program, text and others) | “report.zip” is a PDF document, not an archive. | Open in Default App, Show in Finder |
 | A ZIP whose end record is missing: an unfinished download or copy | “Download.zip” is incomplete. | Scan for Entries, Show in Finder |
-| A known archive format that this build does not read (7-Zip, RAR, gzip, bzip2, xz, Zstandard, tar, ISO, CAB and others) | “photos.zip” is a RAR archive, which ArcForge cannot open yet. | Open in Default App, Show in Finder |
+| A known archive format that this build does not read (ISO, ARJ, LHA, InstallShield and others) | “photos.zip” is a RAR archive, which ArcForge cannot open yet. | Open in Default App, Show in Finder |
 | A ZIP whose directory cannot be used | “backup.zip” is damaged. | Scan for Entries, Show in Finder |
 | A file that cannot be read, such as one without permission | “secret.zip” could not be read. | Show in Finder |
 | A file that changed while ArcForge read it, such as one another application is still writing | “Download.zip” changed while ArcForge was reading it. | Show in Finder |
