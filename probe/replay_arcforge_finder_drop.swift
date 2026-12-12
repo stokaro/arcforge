@@ -149,7 +149,10 @@ func capture(_ output: URL, _ name: String) throws {
         let application = Process()
         application.executableURL = URL(fileURLWithPath: args[1])
         application.arguments = ["--", archive.path]
-        application.environment = env.merging(["ARCFORGE_PORTABLE_HOME": settings.path]) { _, new in new }
+        application.environment = env.merging([
+            "ARCFORGE_PORTABLE_HOME": settings.path,
+            "ARCFORGE_TRACE_FINDER_DROP": "1",
+        ]) { _, new in new }
         try application.run()
         var heldAt: CGPoint?
         defer {
@@ -196,6 +199,11 @@ func capture(_ output: URL, _ name: String) throws {
             try FileManager.default.contentsOfDirectory(atPath: target.path).filter { $0 != ".DS_Store" }
         }
         for cancel in [true, false] {
+            _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
+            _ = try wait("ArcForge did not regain focus before the drag") {
+                NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier ? true : nil
+            }
+            print("Starting \(cancel ? "canceled" : "accepted") drag at \(guide) toward \(goal)")
             try require(hit(guide, owner: application.processIdentifier), "The next drag does not start on the ArcForge row")
             try post(.mouseMoved, guide)
             try post(.leftMouseDown, guide)
@@ -236,6 +244,8 @@ func capture(_ output: URL, _ name: String) throws {
         try require(folder.sorted() == ["Empty", "Note.txt"], "The promised archive folder lost its hierarchy")
         let unchanged = try Data(contentsOf: archive)
         try require(unchanged == source, "The original archive changed")
+        _ = finder.activate()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.7))
         try capture(output, "02-finder-received-archive-selection")
         print("Finder received the exact two selected archive items. The ZIP is unchanged.")
     }

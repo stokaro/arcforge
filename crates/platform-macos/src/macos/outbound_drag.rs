@@ -24,6 +24,12 @@ use objc2_foundation::{
 use objc2_uniform_type_identifiers::UTType;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
+fn trace(message: std::fmt::Arguments<'_>) {
+    if cfg!(debug_assertions) && std::env::var_os("ARCFORGE_TRACE_FINDER_DROP").is_some() {
+        eprintln!("finder-drop: {message}");
+    }
+}
+
 pub type PromiseWriter = Arc<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
 
 pub struct FilePromise {
@@ -65,6 +71,7 @@ define_class!(
             url: &NSURL,
             done: &DynBlock<dyn Fn(*mut NSError)>,
         ) {
+            trace(format_args!("writer invoked"));
             let result = if url.isFileURL() {
                 // SAFETY: Foundation supplies the live URL's NUL-terminated
                 // native spelling throughout this callback.
@@ -75,6 +82,7 @@ define_class!(
             } else {
                 Err("The drop destination did not provide a file URL.".into())
             };
+            trace(format_args!("writer completed: {result:?}"));
             let error = result.err().map(|message| {
                 let description = NSString::from_str(&message);
                 // SAFETY: The NSError user-info dictionary contains the
@@ -122,7 +130,8 @@ define_class!(
         }
 
         #[unsafe(method(draggingSession:endedAtPoint:operation:))]
-        fn ended(&self, _: &NSDraggingSession, _: NSPoint, _: NSDragOperation) {
+        fn ended(&self, _: &NSDraggingSession, _: NSPoint, operation: NSDragOperation) {
+            trace(format_args!("session ended: {operation:?}"));
             self.ivars().ended.set(true);
         }
     }
@@ -167,6 +176,12 @@ impl ArchiveDrag {
                 .zip(event.window(mtm))
                 .is_some_and(|(owner, window)| owner == window)
             {
+                trace(format_args!(
+                    "dragged event {:?}, current mouse {:?}, held {}",
+                    event.locationInWindow(),
+                    NSEvent::mouseLocation(),
+                    NSEvent::pressedMouseButtons()
+                ));
                 current.replace(Some(event.retain()));
                 wake();
             }
@@ -203,8 +218,8 @@ impl ArchiveDrag {
         self.window
             .load()
             .zip(event.as_ref())
-            .is_some_and(|(window, event)| {
-                let point = window.convertPointToScreen(event.locationInWindow());
+            .is_some_and(|(window, _)| {
+                let point = NSEvent::mouseLocation();
                 let frame = window.frame();
                 point.x < frame.origin.x
                     || point.x >= frame.origin.x + frame.size.width
@@ -224,9 +239,14 @@ impl ArchiveDrag {
         let (Some(view), Some(event)) = (self.view.load(), self.event.borrow_mut().take()) else {
             return false;
         };
+        trace(format_args!("starting {} promises", promises.len()));
         let queue = NSOperationQueue::new();
         queue.setMaxConcurrentOperationCount(1);
-        let point = view.convertPoint_fromView(event.locationInWindow(), None);
+        let mouse = NSEvent::mouseLocation();
+        let Some(window) = self.window.load() else {
+            return false;
+        };
+        let point = view.convertPoint_fromView(window.convertPointFromScreen(mouse), None);
         let mut items = Vec::with_capacity(promises.len());
         for (index, item) in promises.into_iter().enumerate() {
             let identifier = if item.directory {

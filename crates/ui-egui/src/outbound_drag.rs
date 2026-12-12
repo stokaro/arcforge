@@ -30,6 +30,7 @@ pub struct ArchiveDragWork {
 struct Progress {
     writing: bool,
     current: Option<ExtractionProgress>,
+    failed: bool,
     results: Vec<PromiseOutcome>,
 }
 
@@ -67,10 +68,18 @@ impl ArchiveWorkspace {
         &self,
         context: &egui::Context,
     ) -> Option<(Vec<ArchiveDragRequest>, ArchiveDragWork)> {
-        if !self.can_begin_archive_drag() {
+        let payload = egui::DragAndDrop::payload::<MovePayload>(context);
+        let allowed = self.can_begin_archive_drag();
+        if cfg!(debug_assertions) && std::env::var_os("ARCFORGE_TRACE_FINDER_DROP").is_some() {
+            eprintln!(
+                "finder-drop: outside handoff allowed={allowed} payload={}",
+                payload.is_some()
+            );
+        }
+        if !allowed {
             return None;
         }
-        let payload = egui::DragAndDrop::payload::<MovePayload>(context)?;
+        let payload = payload?;
         if payload.generation != self.generation {
             return None;
         }
@@ -191,20 +200,20 @@ impl ArchiveWorkspace {
             let Ok(mut progress) = work.state.lock() else {
                 continue;
             };
-            for outcome in progress.results.drain(..) {
-                match outcome.delivery {
-                    Ok(()) => self.status = "Extracted to the drop destination".into(),
-                    Err(message) => {
-                        self.status = "One or more dropped items could not be extracted".into();
-                        self.error = Some(message);
-                    }
-                }
-                if let Some(warning) = outcome.warning {
+            for outcome in std::mem::take(&mut progress.results) {
+                let error = outcome.delivery.err();
+                progress.failed |= error.is_some();
+                self.status = if progress.failed {
+                    "One or more dropped items could not be extracted".into()
+                } else {
+                    "Extracted to the drop destination".into()
+                };
+                for notice in [error, outcome.warning].into_iter().flatten() {
                     if let Some(message) = &mut self.error {
                         message.push('\n');
-                        message.push_str(&warning);
+                        message.push_str(&notice);
                     } else {
-                        self.error = Some(warning);
+                        self.error = Some(notice);
                     }
                 }
             }
@@ -278,7 +287,7 @@ fn write_promise(
         cancel,
         progress,
     )
-    .map_err(|error| native_path::archive_error(&error))?;
+    .map_err(|error| drop_error(&error))?;
     let delivery = if report.status == ExtractionStatus::Completed {
         if report
             .skipped
@@ -291,7 +300,7 @@ fn write_promise(
         }
     } else {
         let error = report.error.unwrap_or(ArchiveError::Cancelled);
-        Err(native_path::archive_error(&error))
+        Err(drop_error(&error))
     };
     let mut warnings = report.warnings;
     if delivery.is_err()
@@ -305,4 +314,13 @@ fn write_promise(
         delivery,
         warning: (!warnings.is_empty()).then(|| warnings.join("\n")),
     })
+}
+
+fn drop_error(error: &ArchiveError) -> String {
+    match error {
+        ArchiveError::PasswordRequired { .. } | ArchiveError::WrongPassword { .. } => {
+            "Use Extract to enter the archive password.".into()
+        }
+        _ => native_path::archive_error(error),
+    }
 }

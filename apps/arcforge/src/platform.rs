@@ -708,7 +708,7 @@ pub(crate) struct NativeShell {
     /// An AppKit menu opened on a button press; its tracking takes the
     /// button's release, so winit never reports it.
     #[cfg(target_os = "macos")]
-    menu_took_release: bool,
+    native_tracking_took_release: bool,
     /// The last title sent to the Windows or Linux window.
     #[cfg(not(target_os = "macos"))]
     title: String,
@@ -800,11 +800,9 @@ impl NativeShell {
         None
     }
 
-    /// Release, in the frame after an AppKit menu opens, any pointer button
-    /// egui still holds: the menu's tracking takes the real release. The
-    /// release happens away from the window, so it is no click, and the
-    /// pointer then returns to where it was. Without it egui would go on
-    /// treating the press as held, and a held press turns into a drag.
+    /// Release pointer buttons still held by egui after an AppKit menu or
+    /// drag session takes ownership of the gesture. Release outside the
+    /// window to avoid a click and restore the last pointer position.
     pub(crate) fn feed_input(
         &mut self,
         context: &eframe::egui::Context,
@@ -813,7 +811,7 @@ impl NativeShell {
         #[cfg(target_os = "macos")]
         {
             use eframe::egui::{Event, Modifiers, PointerButton, pos2};
-            if !std::mem::take(&mut self.menu_took_release) {
+            if !std::mem::take(&mut self.native_tracking_took_release) {
                 return;
             }
             let (held, back) = context.input(|state| {
@@ -1302,7 +1300,7 @@ impl NativeShell {
                 let repaint = context.clone();
                 if drag.start(items, move || repaint.request_repaint()) {
                     workspace.native_archive_drag_started(work, context);
-                    self.menu_took_release = true;
+                    self.native_tracking_took_release = true;
                 }
             }
             if let Some(shell) = &self.inner {
@@ -1386,7 +1384,7 @@ impl NativeShell {
                         ),
                         self.menu_dismiss(),
                     );
-                    self.menu_took_release = true;
+                    self.native_tracking_took_release = true;
                     context.request_repaint();
                 }
             }
