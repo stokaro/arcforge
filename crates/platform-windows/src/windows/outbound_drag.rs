@@ -1,0 +1,601 @@
+//! A synchronous Explorer copy with deferred file paths. OLE owns the held
+//! gesture on the window thread. Only a released offer can start the worker.
+
+use std::cell::{Cell, RefCell};
+use std::mem::{ManuallyDrop, size_of};
+use std::os::windows::ffi::OsStrExt;
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::path::PathBuf;
+use std::ptr::{copy_nonoverlapping, null_mut};
+use std::rc::Rc;
+use std::sync::Arc;
+
+use windows_api::Win32::Foundation::{
+    DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, DV_E_FORMATETC, E_FAIL,
+    E_NOTIMPL, E_POINTER, GlobalFree, OLE_E_ADVISENOTSUPPORTED, S_OK,
+};
+use windows_api::Win32::System::Com::{
+    DATADIR_GET, DVASPECT_CONTENT, FORMATETC, IAdviseSink, IDataObject, IDataObject_Impl,
+    IEnumFORMATETC, IEnumSTATDATA, STGMEDIUM, STGMEDIUM_0, TYMED_HGLOBAL,
+};
+use windows_api::Win32::System::DataExchange::RegisterClipboardFormatW;
+use windows_api::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+use windows_api::Win32::System::Ole::{
+    CF_HDROP, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_NONE, DoDragDrop, IDropSource,
+    IDropSource_Impl, OleInitialize, OleUninitialize, ReleaseStgMedium,
+};
+use windows_api::Win32::System::SystemServices::{MK_LBUTTON, MODIFIERKEYS_FLAGS};
+use windows_api::Win32::UI::Shell::{
+    CFSTR_INDRAGLOOP, CFSTR_LOGICALPERFORMEDDROPEFFECT, CFSTR_PASTESUCCEEDED,
+    CFSTR_PERFORMEDDROPEFFECT, DROPFILES, SHCreateStdEnumFmtEtc,
+};
+use windows_core::{BOOL, HRESULT, PCWSTR, Ref, implement};
+use windows_sys::Win32::Foundation::{
+    HWND, LPARAM, LRESULT, POINT, WAIT_OBJECT_0, WAIT_TIMEOUT, WPARAM,
+};
+use windows_sys::Win32::System::Threading::{CreateEventW, SetEvent};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, ReleaseCapture, VK_ESCAPE, VK_LBUTTON,
+};
+use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    DispatchMessageW, GA_ROOT, GetAncestor, GetClassNameW, GetCursorPos, IDC_NO, LoadCursorW, MSG,
+    MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, PostMessageW, QS_PAINT, QS_SENDMESSAGE,
+    SetCursor, WM_APP, WM_NCDESTROY, WM_PAINT, WindowFromPoint,
+};
+
+use crate::OwnerWindow;
+
+const START_DRAG: u32 = WM_APP + 29;
+const PENDING: HRESULT = HRESULT(0x8000000a_u32 as i32);
+
+type Prepare = Box<dyn FnOnce() -> Result<PreparedDrop, String> + Send>;
+type Cancel = Box<dyn Fn()>;
+
+/// The private staging lives at least until Explorer returns from Drop.
+pub struct PreparedDrop {
+    paths: Vec<PathBuf>,
+    staging: Option<Box<dyn Send>>,
+}
+
+impl PreparedDrop {
+    pub fn new(paths: Vec<PathBuf>, staging: impl Send + 'static) -> Self {
+        Self {
+            paths,
+            staging: Some(Box::new(staging)),
+        }
+    }
+}
+
+impl Drop for PreparedDrop {
+    fn drop(&mut self) {
+        if let Some(staging) = self.staging.take() {
+            // File handles can be released on the window thread. Remove the
+            // private folder on a worker even when it contains many entries.
+            let _ = std::thread::Builder::new()
+                .name("archive-drop-cleanup".into())
+                .spawn(move || drop(staging));
+        }
+    }
+}
+
+pub enum DropCompletion {
+    Copied,
+    Canceled,
+    Failed(String),
+}
+
+struct Job {
+    prepare: Prepare,
+    cancel: Cancel,
+    done: Box<dyn FnOnce(DropCompletion)>,
+}
+
+struct WindowState {
+    live: Cell<bool>,
+    active: Cell<bool>,
+    took_release: Cell<bool>,
+    pending: RefCell<Option<Job>>,
+}
+
+/// Hands a row drag to OLE after the application has returned from its frame.
+pub struct ArchiveDrag {
+    window: HWND,
+    state: Rc<WindowState>,
+}
+
+impl ArchiveDrag {
+    pub fn attach(owner: OwnerWindow) -> Option<Self> {
+        let window = owner as HWND;
+        let state = Rc::new(WindowState {
+            live: Cell::new(true),
+            active: Cell::new(false),
+            took_release: Cell::new(false),
+            pending: RefCell::new(None),
+        });
+        // SAFETY: Attachment and teardown run on the owning window thread.
+        // The adapter retains the state until it removes this subclass.
+        if unsafe {
+            SetWindowSubclass(window, Some(window_message), 0, Rc::as_ptr(&state) as usize)
+        } == 0
+        {
+            return None;
+        }
+        Some(Self { window, state })
+    }
+
+    pub fn wants_outside_drag(&self) -> bool {
+        self.state.live.get()
+            && !self.state.active.get()
+            && self.state.pending.borrow().is_none()
+            && key_down(VK_LBUTTON)
+            && window_under_pointer().is_some_and(|window| window != self.window)
+    }
+
+    pub fn queue(
+        &self,
+        prepare: impl FnOnce() -> Result<PreparedDrop, String> + Send + 'static,
+        cancel: impl Fn() + 'static,
+        done: impl FnOnce(DropCompletion) + 'static,
+    ) -> bool {
+        if !self.wants_outside_drag() {
+            return false;
+        }
+        self.state.pending.replace(Some(Job {
+            prepare: Box::new(prepare),
+            cancel: Box::new(cancel),
+            done: Box::new(done),
+        }));
+        // SAFETY: The subclass is live and no pointer is passed in the message.
+        if unsafe { PostMessageW(self.window, START_DRAG, 0, 0) } == 0 {
+            self.state.pending.take();
+            return false;
+        }
+        true
+    }
+
+    pub fn take_pointer_release(&self) -> bool {
+        self.state.took_release.replace(false)
+    }
+}
+
+impl Drop for ArchiveDrag {
+    fn drop(&mut self) {
+        if self.state.live.replace(false) {
+            // SAFETY: This adapter installed the subclass on this window thread.
+            unsafe { RemoveWindowSubclass(self.window, Some(window_message), 0) };
+        }
+    }
+}
+
+unsafe extern "system" fn window_message(
+    window: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _: usize,
+    reference: usize,
+) -> LRESULT {
+    let pointer = reference as *const WindowState;
+    // SAFETY: The adapter owns this Rc during registration. Keep it alive
+    // throughout the nested OLE loop, including a reentrant window close.
+    let state = unsafe {
+        Rc::increment_strong_count(pointer);
+        Rc::from_raw(pointer)
+    };
+    match message {
+        WM_NCDESTROY => {
+            state.live.set(false);
+            state.pending.take();
+            // SAFETY: This is the subclass registered for this live owner.
+            unsafe { RemoveWindowSubclass(window, Some(window_message), 0) };
+        }
+        START_DRAG => {
+            if let Some(Job {
+                prepare,
+                cancel,
+                done,
+            }) = state.pending.take()
+            {
+                state.active.set(true);
+                let result = if key_down(VK_LBUTTON) {
+                    state.took_release.set(true);
+                    // SAFETY: Release winit's capture on the window thread
+                    // before OLE captures the pointer for the native drag.
+                    unsafe { ReleaseCapture() };
+                    perform_drag(prepare, cancel)
+                } else {
+                    DropCompletion::Canceled
+                };
+                state.active.set(false);
+                done(result);
+            }
+            return 0;
+        }
+        _ => {}
+    }
+    // SAFETY: Original message and arguments for this window procedure.
+    unsafe { DefSubclassProc(window, message, wparam, lparam) }
+}
+
+fn key_down(key: u16) -> bool {
+    // SAFETY: The key is a Win32 virtual key and this reads keyboard state only.
+    unsafe { GetAsyncKeyState(i32::from(key)) < 0 }
+}
+
+fn window_under_pointer() -> Option<HWND> {
+    let mut point = POINT::default();
+    // SAFETY: GetCursorPos writes a POINT, which is then passed by value.
+    let window = unsafe {
+        if GetCursorPos(&raw mut point) == 0 {
+            return None;
+        }
+        GetAncestor(WindowFromPoint(point), GA_ROOT)
+    };
+    (!window.is_null()).then_some(window)
+}
+
+fn over_explorer() -> bool {
+    let Some(window) = window_under_pointer() else {
+        return false;
+    };
+    let mut class = [0; 32];
+    // SAFETY: GetClassNameW writes at most the length of the local buffer.
+    let count = unsafe { GetClassNameW(window, class.as_mut_ptr(), class.len() as i32) };
+    let name = &class[..count.max(0) as usize];
+    ["CabinetWClass", "ExploreWClass"]
+        .into_iter()
+        .any(|expected| name.iter().copied().eq(expected.encode_utf16()))
+}
+
+#[implement(IDropSource)]
+struct Source(Rc<Cell<bool>>);
+
+impl IDropSource_Impl for Source_Impl {
+    fn QueryContinueDrag(&self, escape: BOOL, keys: MODIFIERKEYS_FLAGS) -> HRESULT {
+        if escape.as_bool() {
+            DRAGDROP_S_CANCEL
+        } else if keys.contains(MK_LBUTTON) {
+            S_OK
+        } else if over_explorer() {
+            self.0.set(true);
+            DRAGDROP_S_DROP
+        } else {
+            DRAGDROP_S_CANCEL
+        }
+    }
+
+    fn GiveFeedback(&self, _: DROPEFFECT) -> HRESULT {
+        if over_explorer() {
+            DRAGDROP_S_USEDEFAULTCURSORS
+        } else {
+            // SAFETY: IDC_NO is the shared system cursor, which needs no release.
+            unsafe { SetCursor(LoadCursorW(null_mut(), IDC_NO)) };
+            S_OK
+        }
+    }
+}
+
+#[implement(IDataObject)]
+struct Offer {
+    released: Rc<Cell<bool>>,
+    in_drag: u16,
+    feedback: [u16; 3],
+    prepare: RefCell<Option<Prepare>>,
+    prepared: Rc<RefCell<Option<Result<PreparedDrop, String>>>>,
+    cancel: Cancel,
+}
+
+impl IDataObject_Impl for Offer_Impl {
+    fn GetData(&self, format: *const FORMATETC) -> windows_core::Result<STGMEDIUM> {
+        self.QueryGetData(format).ok()?;
+        // SAFETY: QueryGetData checked this caller-owned input pointer.
+        if unsafe { (*format).cfFormat } == self.in_drag {
+            return medium(&u32::from(!self.released.get()).to_le_bytes());
+        }
+        if !self.released.get() {
+            return Err(PENDING.into());
+        }
+        if self.prepared.borrow().is_none() {
+            let prepare = self.prepare.take().ok_or(PENDING)?;
+            let result = run_worker(prepare, &*self.cancel);
+            self.prepared.replace(Some(result));
+        }
+        let prepared = self.prepared.borrow();
+        let Some(Ok(prepared)) = prepared.as_ref() else {
+            return Err(E_FAIL.into());
+        };
+        medium(&file_list(&prepared.paths).ok_or(DV_E_FORMATETC)?)
+    }
+
+    fn QueryGetData(&self, format: *const FORMATETC) -> HRESULT {
+        // SAFETY: COM supplies a live FORMATETC for this call, or null.
+        let Some(format) = (unsafe { format.as_ref() }) else {
+            return E_POINTER;
+        };
+        if (format.cfFormat == CF_HDROP.0 || format.cfFormat == self.in_drag)
+            && format.dwAspect == DVASPECT_CONTENT.0
+            && format.lindex == -1
+            && format.tymed & TYMED_HGLOBAL.0 as u32 != 0
+        {
+            S_OK
+        } else {
+            DV_E_FORMATETC
+        }
+    }
+
+    fn EnumFormatEtc(&self, direction: u32) -> windows_core::Result<IEnumFORMATETC> {
+        if direction != DATADIR_GET.0 as u32 {
+            return Err(E_NOTIMPL.into());
+        }
+        let formats = [CF_HDROP.0, self.in_drag].map(|format| FORMATETC {
+            cfFormat: format,
+            dwAspect: DVASPECT_CONTENT.0,
+            lindex: -1,
+            tymed: TYMED_HGLOBAL.0 as u32,
+            ..FORMATETC::default()
+        });
+        // SAFETY: The shell copies these input records into its enumerator.
+        unsafe { SHCreateStdEnumFmtEtc(&formats) }
+    }
+
+    fn SetData(
+        &self,
+        format: *const FORMATETC,
+        data: *const STGMEDIUM,
+        release: BOOL,
+    ) -> windows_core::Result<()> {
+        // SAFETY: A non-null format points to the caller's record for this call.
+        let Some(format) = (unsafe { format.as_ref() }) else {
+            return Err(E_POINTER.into());
+        };
+        if data.is_null() || !self.feedback.contains(&format.cfFormat) {
+            return Err(DV_E_FORMATETC.into());
+        }
+        if release.as_bool() {
+            // SAFETY: With release set, the caller transfers the medium to us.
+            unsafe { ReleaseStgMedium(data.cast_mut()) };
+        }
+        Ok(())
+    }
+
+    fn GetCanonicalFormatEtc(&self, _: *const FORMATETC, output: *mut FORMATETC) -> HRESULT {
+        // SAFETY: COM supplies one writable output record or null.
+        if let Some(output) = unsafe { output.as_mut() } {
+            output.ptd = null_mut();
+        }
+        E_NOTIMPL
+    }
+
+    fn GetDataHere(&self, _: *const FORMATETC, _: *mut STGMEDIUM) -> windows_core::Result<()> {
+        Err(E_NOTIMPL.into())
+    }
+
+    fn DAdvise(
+        &self,
+        _: *const FORMATETC,
+        _: u32,
+        _: Ref<IAdviseSink>,
+    ) -> windows_core::Result<u32> {
+        Err(OLE_E_ADVISENOTSUPPORTED.into())
+    }
+
+    fn DUnadvise(&self, _: u32) -> windows_core::Result<()> {
+        Err(OLE_E_ADVISENOTSUPPORTED.into())
+    }
+
+    fn EnumDAdvise(&self) -> windows_core::Result<IEnumSTATDATA> {
+        Err(OLE_E_ADVISENOTSUPPORTED.into())
+    }
+}
+
+fn perform_drag(prepare: Prepare, cancel: Cancel) -> DropCompletion {
+    // SAFETY: This runs on the window thread, and every successful call has
+    // a paired OleUninitialize after both interfaces are released.
+    if let Err(error) = unsafe { OleInitialize(None) } {
+        return DropCompletion::Failed(error.to_string());
+    }
+    let result = copy_to_explorer(prepare, cancel);
+    // SAFETY: OleInitialize above succeeded on this thread.
+    unsafe { OleUninitialize() };
+    result
+}
+
+fn copy_to_explorer(prepare: Prepare, cancel: Cancel) -> DropCompletion {
+    let register = |name: PCWSTR| {
+        // SAFETY: The registered names are static null-terminated literals.
+        unsafe { RegisterClipboardFormatW(name) as u16 }
+    };
+    let in_drag = register(CFSTR_INDRAGLOOP);
+    let feedback = [
+        CFSTR_PERFORMEDDROPEFFECT,
+        CFSTR_LOGICALPERFORMEDDROPEFFECT,
+        CFSTR_PASTESUCCEEDED,
+    ]
+    .map(register);
+    if in_drag == 0 || feedback.contains(&0) {
+        return DropCompletion::Failed("Windows could not register the file drop formats".into());
+    }
+    let released = Rc::new(Cell::new(false));
+    let prepared = Rc::new(RefCell::new(None));
+    let data: IDataObject = Offer {
+        released: released.clone(),
+        in_drag,
+        feedback,
+        prepare: RefCell::new(Some(prepare)),
+        prepared: prepared.clone(),
+        cancel,
+    }
+    .into();
+    let source: IDropSource = Source(released).into();
+    let mut effect = DROPEFFECT_NONE;
+    // SAFETY: The interfaces live through the modal loop, and effect is writable.
+    let outcome = unsafe { DoDragDrop(&data, &source, DROPEFFECT_COPY, &raw mut effect) };
+    let prepared = prepared.borrow();
+    match prepared.as_ref() {
+        Some(Ok(_)) if outcome == DRAGDROP_S_DROP && effect == DROPEFFECT_COPY => {
+            DropCompletion::Copied
+        }
+        Some(Err(error)) => DropCompletion::Failed(error.clone()),
+        _ if outcome.is_err() => DropCompletion::Failed(outcome.message()),
+        _ => DropCompletion::Canceled,
+    }
+}
+
+fn run_worker(prepare: Prepare, cancel: &dyn Fn()) -> Result<PreparedDrop, String> {
+    // SAFETY: Default security and an unnamed auto-reset event. Transfer its
+    // ownership exactly once to OwnedHandle when creation succeeds.
+    let event = unsafe { CreateEventW(null_mut(), 0, 0, null_mut()) };
+    if event.is_null() {
+        return Err(std::io::Error::last_os_error().to_string());
+    }
+    // SAFETY: event is valid and uniquely owned here.
+    let event = Arc::new(unsafe { OwnedHandle::from_raw_handle(event) });
+    let completed = event.clone();
+    let worker = std::thread::Builder::new()
+        .name("archive-drop".into())
+        .spawn(move || {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(prepare));
+            // SAFETY: The owned handle remains live through this worker callback.
+            unsafe { SetEvent(completed.as_raw_handle()) };
+            result
+        })
+        .map_err(|error| error.to_string())?;
+    let handle = event.as_raw_handle();
+    loop {
+        // SAFETY: The one wait handle stays open. Process window paints and
+        // synchronous messages, leaving gesture input to the OLE loop.
+        let state = unsafe {
+            MsgWaitForMultipleObjectsEx(1, &raw const handle, 35, QS_PAINT | QS_SENDMESSAGE, 0)
+        };
+        if state == WAIT_OBJECT_0 {
+            break;
+        }
+        if state == WAIT_OBJECT_0 + 1 {
+            let mut message = MSG::default();
+            // SAFETY: The queue owns the messages; DispatchMessageW consumes
+            // only the paint just removed into our initialized MSG storage.
+            unsafe {
+                while PeekMessageW(&raw mut message, null_mut(), WM_PAINT, WM_PAINT, PM_REMOVE) != 0
+                {
+                    DispatchMessageW(&raw const message);
+                }
+            }
+        } else if state != WAIT_TIMEOUT {
+            cancel();
+            break;
+        }
+        if key_down(VK_ESCAPE) {
+            cancel();
+        }
+    }
+    worker
+        .join()
+        .ok()
+        .and_then(Result::ok)
+        .ok_or_else(|| "The archive drop worker stopped unexpectedly".to_owned())?
+}
+
+fn file_list(paths: &[PathBuf]) -> Option<Vec<u8>> {
+    if paths.is_empty() {
+        return None;
+    }
+    let header = size_of::<DROPFILES>() as u32;
+    let mut bytes = header.to_le_bytes().to_vec();
+    bytes.extend([0; 12]); // Point and fNC are zero.
+    bytes.extend(1u32.to_le_bytes()); // fWide is true.
+    for path in paths {
+        if !path.is_absolute() {
+            return None;
+        }
+        for unit in path.as_os_str().encode_wide() {
+            if unit == 0 {
+                return None;
+            }
+            bytes.extend(unit.to_le_bytes());
+        }
+        bytes.extend(0u16.to_le_bytes());
+    }
+    bytes.extend(0u16.to_le_bytes());
+    Some(bytes)
+}
+
+fn medium(bytes: &[u8]) -> windows_core::Result<STGMEDIUM> {
+    // SAFETY: Allocate exactly enough movable global storage for the medium.
+    let memory = unsafe { GlobalAlloc(GMEM_MOVEABLE, bytes.len()) }?;
+    // SAFETY: The memory is live and uniquely owned until returned to OLE.
+    let data = unsafe { GlobalLock(memory) }.cast::<u8>();
+    if data.is_null() {
+        // SAFETY: The failed lock left this allocation owned by us.
+        let _ = unsafe { GlobalFree(Some(memory)) };
+        return Err(E_FAIL.into());
+    }
+    // SAFETY: The new locked allocation fits bytes and cannot overlap it.
+    unsafe {
+        copy_nonoverlapping(bytes.as_ptr(), data, bytes.len());
+        let _ = GlobalUnlock(memory);
+    }
+    Ok(STGMEDIUM {
+        tymed: TYMED_HGLOBAL.0 as u32,
+        u: STGMEDIUM_0 { hGlobal: memory },
+        pUnkForRelease: ManuallyDrop::new(None),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn held_offer_declares_paths_without_preparing_them() {
+        let data: IDataObject = Offer {
+            released: Rc::new(Cell::new(false)),
+            in_drag: 0xc100,
+            feedback: [0; 3],
+            prepare: RefCell::new(Some(Box::new(|| {
+                panic!("a held offer must not stage files")
+            }))),
+            prepared: Rc::new(RefCell::new(None)),
+            cancel: Box::new(|| {}),
+        }
+        .into();
+        let format = FORMATETC {
+            cfFormat: CF_HDROP.0,
+            dwAspect: DVASPECT_CONTENT.0,
+            lindex: -1,
+            tymed: TYMED_HGLOBAL.0 as u32,
+            ..FORMATETC::default()
+        };
+        // SAFETY: Both calls use this interface on its creating thread with
+        // a fully populated format. A held path request returns no medium.
+        unsafe {
+            assert_eq!(data.QueryGetData(&raw const format), S_OK);
+            let Err(error) = data.GetData(&raw const format) else {
+                panic!("Explorer must only get the path list after release");
+            };
+            assert_eq!(error.code(), PENDING);
+        }
+    }
+
+    #[test]
+    fn file_list_keeps_unicode_paths_and_terminates_the_native_list() {
+        let paths = [
+            PathBuf::from(r"C:\stage\Résumé 🗂.txt"),
+            PathBuf::from(r"C:\stage\Nested folder"),
+        ];
+        let bytes = file_list(&paths).unwrap();
+        assert_eq!(u32::from_le_bytes(bytes[..4].try_into().unwrap()), 20);
+        assert_eq!(u32::from_le_bytes(bytes[16..20].try_into().unwrap()), 1);
+        let (units, remainder) = bytes[20..].as_chunks::<2>();
+        assert!(remainder.is_empty());
+        let actual: Vec<u16> = units.iter().copied().map(u16::from_le_bytes).collect();
+        let mut expected = Vec::new();
+        for path in &paths {
+            expected.extend(path.as_os_str().encode_wide());
+            expected.push(0);
+        }
+        expected.push(0);
+        assert_eq!(actual, expected);
+        assert!(file_list(&[PathBuf::from("relative.txt")]).is_none());
+    }
+}

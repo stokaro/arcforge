@@ -13,12 +13,27 @@ use arcforge_core::archive::{
 use super::{MovePayload, folder_key, inside_any, parent_folder};
 use crate::{ArchiveWorkspace, RowKey, jobs::PreparedDocument, native_path};
 
+#[cfg(target_os = "macos")]
 type PromiseWriter = Arc<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
 
+#[cfg(target_os = "macos")]
 pub struct ArchiveDragRequest {
     pub name: String,
     pub directory: bool,
     pub write: PromiseWriter,
+}
+
+#[cfg(windows)]
+pub struct WindowsArchiveDrop {
+    pub paths: Vec<std::path::PathBuf>,
+    pub staging: arcforge_core::archive::temporary::PrivateFolder,
+}
+
+#[cfg(windows)]
+pub struct WindowsArchiveDragRequest {
+    pub stage: Box<dyn FnOnce() -> Result<WindowsArchiveDrop, String> + Send>,
+    pub cancel: Box<dyn Fn()>,
+    pub complete: Box<dyn FnOnce(Result<bool, String>)>,
 }
 
 pub struct ArchiveDragWork {
@@ -37,6 +52,8 @@ struct Progress {
 struct PromiseOutcome {
     delivery: Result<(), String>,
     warning: Option<String>,
+    #[cfg(windows)]
+    mark: arcforge_core::archive::DownloadMarkOutcome,
 }
 
 struct Selection {
@@ -64,10 +81,13 @@ impl ArchiveWorkspace {
             })
     }
 
-    pub fn prepare_native_archive_drag(
-        &self,
-        context: &egui::Context,
-    ) -> Option<(Vec<ArchiveDragRequest>, ArchiveDragWork)> {
+    #[cfg(windows)]
+    pub fn has_native_archive_drag_payload(&self, context: &egui::Context) -> bool {
+        self.can_begin_archive_drag()
+            && egui::DragAndDrop::has_payload_of_type::<MovePayload>(context)
+    }
+
+    fn drag_selection(&self, context: &egui::Context) -> Option<Vec<(String, Selection)>> {
         if !self.can_begin_archive_drag() {
             return None;
         }
@@ -76,11 +96,7 @@ impl ArchiveWorkspace {
             return None;
         }
         let document = self.document.as_ref()?;
-        let work = ArchiveDragWork {
-            cancel: CancellationToken::new(),
-            state: Arc::new(Mutex::new(Progress::default())),
-        };
-        let mut promises = Vec::new();
+        let mut selections = Vec::new();
         let mut folders = BTreeSet::new();
         for key in &payload.keys {
             let (path, directory, entry) = match key {
@@ -112,12 +128,28 @@ impl ArchiveWorkspace {
                 directory,
                 entry,
             };
+            selections.push((name.to_owned(), selection));
+        }
+        (!selections.is_empty()).then_some(selections)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn prepare_native_archive_drag(
+        &self,
+        context: &egui::Context,
+    ) -> Option<(Vec<ArchiveDragRequest>, ArchiveDragWork)> {
+        let selections = self.drag_selection(context)?;
+        let document = self.document.as_ref()?;
+        let work = ArchiveDragWork::new();
+        let mut promises = Vec::with_capacity(selections.len());
+        for (name, selection) in selections {
+            let directory = selection.directory;
             let document = Arc::clone(document);
             let repaint = context.clone();
             let cancel = work.cancel.clone();
             let state = work.state.clone();
             promises.push(ArchiveDragRequest {
-                name: name.to_owned(),
+                name,
                 directory,
                 write: Arc::new(move |destination| {
                     let update = |change: &mut dyn FnMut(&mut Progress)| {
@@ -160,7 +192,70 @@ impl ArchiveWorkspace {
                 }),
             });
         }
-        (!promises.is_empty()).then_some((promises, work))
+        Some((promises, work))
+    }
+
+    #[cfg(windows)]
+    pub fn prepare_windows_archive_drag(
+        &self,
+        context: &egui::Context,
+    ) -> Option<(WindowsArchiveDragRequest, ArchiveDragWork)> {
+        let selections = self.drag_selection(context)?;
+        let document = Arc::clone(self.document.as_ref()?);
+        let work = ArchiveDragWork::new();
+        let stop = work.cancel.clone();
+        let cancel = work.cancel.clone();
+        let progress = work.state.clone();
+        let finish = work.state.clone();
+        let repaint = context.clone();
+        let finished = context.clone();
+        let notices = Arc::new(Mutex::new(Vec::new()));
+        let warnings = notices.clone();
+        let stage = move || {
+            if let Ok(mut state) = progress.lock() {
+                state.writing = true;
+            }
+            repaint.request_repaint();
+            stage_for_explorer(
+                &document,
+                &selections,
+                &cancel,
+                &mut |current| {
+                    if let Ok(mut state) = progress.lock() {
+                        state.current = Some(current);
+                    }
+                    repaint.request_repaint();
+                },
+                &warnings,
+            )
+        };
+        let complete = move |result: Result<bool, String>| {
+            if let Ok(mut state) = finish.lock() {
+                state.writing = false;
+                state.current = None;
+                if !matches!(result, Ok(false)) {
+                    let warning = notices
+                        .lock()
+                        .ok()
+                        .filter(|items| !items.is_empty())
+                        .map(|items| items.join("\n"));
+                    state.results.push(PromiseOutcome {
+                        delivery: result.map(|_| ()),
+                        warning,
+                        mark: arcforge_core::archive::DownloadMarkOutcome::Absent,
+                    });
+                }
+            }
+            finished.request_repaint();
+        };
+        Some((
+            WindowsArchiveDragRequest {
+                stage: Box::new(stage),
+                cancel: Box::new(move || stop.cancel()),
+                complete: Box::new(complete),
+            },
+            work,
+        ))
     }
 
     pub fn native_archive_drag_started(&mut self, work: ArchiveDragWork, context: &egui::Context) {
@@ -199,7 +294,12 @@ impl ArchiveWorkspace {
                 self.status = if progress.failed {
                     "One or more dropped items could not be extracted".into()
                 } else {
-                    "Extracted to the drop destination".into()
+                    if cfg!(windows) {
+                        "Copied to File Explorer"
+                    } else {
+                        "Extracted to the drop destination"
+                    }
+                    .into()
                 };
                 for notice in [error, outcome.warning].into_iter().flatten() {
                     if let Some(message) = &mut self.error {
@@ -244,9 +344,61 @@ impl ArchiveWorkspace {
 }
 
 impl ArchiveDragWork {
+    fn new() -> Self {
+        Self {
+            cancel: CancellationToken::new(),
+            state: Arc::new(Mutex::new(Progress::default())),
+        }
+    }
+
     fn writing(&self) -> bool {
         self.state.lock().is_ok_and(|state| state.writing)
     }
+}
+
+#[cfg(windows)]
+fn stage_for_explorer(
+    document: &PreparedDocument,
+    selections: &[(String, Selection)],
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(ExtractionProgress),
+    warnings: &Mutex<Vec<String>>,
+) -> Result<WindowsArchiveDrop, String> {
+    use arcforge_core::archive::DownloadMarkOutcome;
+    use arcforge_core::archive::temporary::{Sensitivity, process_session};
+
+    if cancel.is_cancelled() {
+        return Err(native_path::archive_error(&ArchiveError::Cancelled));
+    }
+    let session = process_session().map_err(|error| error.to_string())?;
+    let staging = session
+        .private_folder("archive-drop", Sensitivity::Sensitive)
+        .map_err(|error| error.to_string())?;
+    let mut paths = Vec::with_capacity(selections.len());
+    for (name, selection) in selections {
+        // A colon can turn a leaf into a drive prefix or an alternate stream.
+        // Keep the destination under the opened private root before handing
+        // the name to the extraction engine's remaining portable checks.
+        if name.contains(':') {
+            return Err("The selected name cannot be copied to File Explorer".into());
+        }
+        let path = staging.path().join(name);
+        let outcome = write_promise(document, selection, &path, cancel, progress)?;
+        outcome.delivery?;
+        if outcome.mark == DownloadMarkOutcome::NotStored {
+            return Err("The temporary volume could not keep the archive's download mark".into());
+        }
+        if let Some(notice) = outcome.warning
+            && let Ok(mut warnings) = warnings.lock()
+        {
+            warnings.push(notice);
+        }
+        paths.push(path);
+    }
+    if cancel.is_cancelled() {
+        return Err(native_path::archive_error(&ArchiveError::Cancelled));
+    }
+    Ok(WindowsArchiveDrop { paths, staging })
 }
 
 fn write_promise(
@@ -296,7 +448,8 @@ fn write_promise(
         Err(drop_error(&error))
     };
     let mut warnings = report.warnings;
-    if delivery.is_err()
+    if cfg!(target_os = "macos")
+        && delivery.is_err()
         && (report.directories_created > 0
             || !report.outputs.is_empty()
             || report.incomplete.is_some())
@@ -306,6 +459,8 @@ fn write_promise(
     Ok(PromiseOutcome {
         delivery,
         warning: (!warnings.is_empty()).then(|| warnings.join("\n")),
+        #[cfg(windows)]
+        mark: report.download_mark,
     })
 }
 
@@ -343,6 +498,8 @@ mod tests {
             progress.results.push(PromiseOutcome {
                 delivery: Err("Folder could not be copied".into()),
                 warning: Some("Some output remains in the drop destination.".into()),
+                #[cfg(windows)]
+                mark: arcforge_core::archive::DownloadMarkOutcome::Absent,
             });
         }
         workspace.update_archive_drag();
