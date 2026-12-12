@@ -1,0 +1,87 @@
+name: Prove Windows download marks across NTFS volumes
+
+on:
+  push:
+    branches: [probe/windows-cross-volume-download-mark]
+
+permissions:
+  contents: read
+
+jobs:
+  cross-volume-mark:
+    name: Keep and Recover across NTFS volumes (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      TEST_TARGET: ${{ matrix.target }}
+      RUSTUP_TOOLCHAIN: 1.100.1-${{ matrix.target }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 7bff953e1444197ab4c9fa4a95d7e55330b11a88
+          persist-credentials: false
+      - name: Install the pinned native toolchain
+        run: rustup toolchain install "$env:RUSTUP_TOOLCHAIN" --profile minimal --target "$env:TEST_TARGET"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.target }}
+          save-if: false
+      - name: Verify the alternate data stream on Keep and Recover
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Use an isolated hosted Windows runner.' }
+          $evidence = Join-Path $env:RUNNER_TEMP 'download-mark-cross-volume'
+          New-Item -ItemType Directory -Path $evidence | Out-Null
+          git rev-parse HEAD | Set-Content (Join-Path $evidence 'source.txt')
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber, OSArchitecture |
+              ConvertTo-Json | Set-Content (Join-Path $evidence 'windows.json')
+          rustc -vV | Set-Content (Join-Path $evidence 'rustc.txt')
+
+          $primary = Get-Volume -DriveLetter $env:SystemDrive.TrimEnd(':')
+          $targetLetter = [IO.Path]::GetPathRoot($env:RUNNER_TEMP).Substring(0, 1)
+          $secondary = Get-Volume -DriveLetter $targetLetter
+          @($primary, $secondary) | Select-Object DriveLetter, FileSystem, DriveType |
+              ConvertTo-Json | Set-Content (Join-Path $evidence 'volumes.json')
+          if ($primary.FileSystem -ne 'NTFS' -or $secondary.FileSystem -ne 'NTFS' -or
+              !$primary.UniqueId -or !$secondary.UniqueId -or $primary.UniqueId -eq $secondary.UniqueId) {
+              throw 'The downloaded copy and destination need distinct NTFS volumes.'
+          }
+
+          $name = 'arcforge-download-mark-' + [Guid]::NewGuid().ToString('N')
+          $source = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) $name
+          $destination = Join-Path $env:RUNNER_TEMP $name
+          New-Item -ItemType Directory -Path @($source, $destination) | Out-Null
+          try {
+              $env:TEMP = $source
+              $env:TMP = $source
+              $env:ARCFORGE_DOWNLOAD_MARK_TEST_VOLUME = $destination
+              $test = 'archive::temporary::tests::keep_and_recover_preserve_the_download_mark_across_volumes'
+              cargo test --locked --target $env:TEST_TARGET -p arcforge-core --all-features --lib $test -- --exact --ignored --nocapture 2>&1 |
+                  Tee-Object -FilePath (Join-Path $evidence 'replay.log')
+              $testExit = $LASTEXITCODE
+              if ($testExit -ne 0) { exit $testExit }
+              if (-not (Select-String -Quiet -SimpleMatch 'test result: ok. 1 passed' (Join-Path $evidence 'replay.log'))) {
+                  throw 'The cross-volume download mark test did not run.'
+              }
+          } finally {
+              Remove-Item -LiteralPath @($source, $destination) -Recurse -Force -ErrorAction Continue
+          }
+      - name: Upload the cross-volume download mark evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: download-mark-cross-volume-${{ matrix.target }}
+          path: ${{ runner.temp }}/download-mark-cross-volume/
+          if-no-files-found: warn
+          retention-days: 7
