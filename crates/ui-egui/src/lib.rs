@@ -48,7 +48,11 @@ mod marquee;
 mod memory_prompt;
 mod moving;
 #[cfg(target_os = "macos")]
-pub use moving::outbound::{ArchiveDragRequest, ArchiveDragWork};
+pub use moving::outbound::ArchiveDragRequest;
+#[cfg(any(target_os = "macos", windows))]
+pub use moving::outbound::ArchiveDragWork;
+#[cfg(windows)]
+pub use moving::outbound::{WindowsArchiveDragRequest, WindowsArchiveDrop};
 mod native_path;
 mod native_stops;
 mod nested;
@@ -1200,9 +1204,9 @@ pub struct ArchiveWorkspace {
     show_inspector: bool,
     generation: u64,
     request: u64,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     native_archive_drag_attached: bool,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     archive_drags: Vec<ArchiveDragWork>,
     current: Option<Ticket>,
     /// The open that waits for canceled ones to end, and the status it
@@ -1580,9 +1584,9 @@ impl ArchiveWorkspace {
             show_inspector: true,
             generation: 0,
             request: 0,
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             native_archive_drag_attached: false,
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             archive_drags: Vec::new(),
             current: None,
             waiting_open: None,
@@ -3448,7 +3452,7 @@ impl ArchiveWorkspace {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui) {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         self.update_archive_drag();
         self.native_archive_path_bounds = None;
         self.native_files_controls = None;
@@ -4870,7 +4874,7 @@ impl ArchiveWorkspace {
     }
 
     fn cancel(&mut self) {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         if self.stop_archive_drag() {
             return;
         }
@@ -7742,7 +7746,7 @@ impl ArchiveWorkspace {
     }
 
     fn status_message_row(&mut self, ui: &mut egui::Ui) {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         self.archive_drag_progress(ui);
         if self.current.is_some() {
             ui.spinner();
@@ -7885,12 +7889,12 @@ impl ArchiveWorkspace {
                 .is_none_or(|deadline| std::time::Instant::now() < deadline)
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", windows)))]
     fn can_begin_archive_drag(&self) -> bool {
         false
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", windows)))]
     fn archive_drag_writing(&self) -> bool {
         false
     }

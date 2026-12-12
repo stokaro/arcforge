@@ -718,6 +718,8 @@ pub(crate) struct NativeShell {
     inner: Option<arcforge_platform_macos::NativeShell>,
     #[cfg(target_os = "macos")]
     archive_drag: Option<arcforge_platform_macos::ArchiveDrag>,
+    #[cfg(windows)]
+    archive_drag: Option<arcforge_platform_windows::ArchiveDrag>,
     // The native panel closes before its URL is released during teardown.
     #[cfg(target_os = "macos")]
     quick_look_image: Option<std::sync::Arc<arcforge_ui_egui::QuickLookImage>>,
@@ -816,7 +818,7 @@ impl NativeShell {
         None
     }
 
-    /// Release pointer buttons still held by egui after an AppKit menu or
+    /// Release pointer buttons still held by egui after a native menu or
     /// drag session takes ownership of the gesture. Release outside the
     /// window to avoid a click and restore the last pointer position.
     pub(crate) fn feed_input(
@@ -824,10 +826,17 @@ impl NativeShell {
         context: &eframe::egui::Context,
         input: &mut eframe::egui::RawInput,
     ) {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         {
             use eframe::egui::{Event, Modifiers, PointerButton, pos2};
-            if !std::mem::take(&mut self.native_tracking_took_release) {
+            #[cfg(target_os = "macos")]
+            let took_release = std::mem::take(&mut self.native_tracking_took_release);
+            #[cfg(windows)]
+            let took_release = self
+                .archive_drag
+                .as_ref()
+                .is_some_and(|drag| drag.take_pointer_release());
+            if !took_release {
                 return;
             }
             let (held, back) = context.input(|state| {
@@ -837,6 +846,7 @@ impl NativeShell {
                     PointerButton::Middle,
                 ]
                 .into_iter()
+                .filter(|button| !cfg!(windows) || *button == PointerButton::Primary)
                 .filter(|button| state.pointer.button_down(*button))
                 .collect();
                 (held, state.pointer.latest_pos())
@@ -863,7 +873,7 @@ impl NativeShell {
             2 => input.system_theme = Some(eframe::egui::Theme::Dark),
             _ => {}
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", windows)))]
         let _ = (context, input);
     }
 
@@ -1151,6 +1161,8 @@ impl NativeShell {
             && let Some(owner) = owner_window()
         {
             self.session_end = arcforge_platform_windows::SessionEnd::attach(owner);
+            self.archive_drag = arcforge_platform_windows::ArchiveDrag::attach(owner);
+            workspace.set_native_archive_drag_attached(self.archive_drag.is_some());
             let repaint = context.clone();
             self.title_bar = TitleBar::attach(owner, move || repaint.request_repaint());
             attach_standard_menu = self.title_bar.is_none();
@@ -1408,6 +1420,37 @@ impl NativeShell {
                     self.native_tracking_took_release = true;
                     context.request_repaint();
                 }
+            }
+        }
+        #[cfg(windows)]
+        if let Some(drag) = &self.archive_drag
+            && workspace.has_native_archive_drag_payload(context)
+        {
+            use arcforge_platform_windows::{DropCompletion, PreparedDrop};
+            if drag.wants_outside_drag()
+                && let Some((request, work)) = workspace.prepare_windows_archive_drag(context)
+            {
+                let arcforge_ui_egui::WindowsArchiveDragRequest {
+                    stage,
+                    cancel,
+                    complete,
+                } = request;
+                if drag.queue(
+                    move || stage().map(|drop| PreparedDrop::new(drop.paths, drop.staging)),
+                    cancel,
+                    move |result| {
+                        complete(match result {
+                            DropCompletion::Copied => Ok(true),
+                            DropCompletion::Canceled => Ok(false),
+                            DropCompletion::Failed(error) => Err(error),
+                        })
+                    },
+                ) {
+                    workspace.native_archive_drag_started(work, context);
+                }
+            } else {
+                // A captured pointer can leave the window between winit events.
+                context.request_repaint_after(std::time::Duration::from_millis(16));
             }
         }
         #[cfg(windows)]
