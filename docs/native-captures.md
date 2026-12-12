@@ -67,11 +67,12 @@ files. Undo restored `Documents/Old.txt`, the edited `Documents/Guide.txt`
 and renamed `Index.txt` matched their expected payloads, and both ZIP hashes
 stayed fixed during extraction. The completion dialogs report four files,
 one directory, and five restored modification times. The POSIX runs
-also restored five permission settings. The Linux x64 artifact includes
-the native inbound drag and ZIP association checks. These captures cover
-the integrated workflow on those three desktops. The assertion that read
-image thumbnails failed earlier in the Linux ARM64 job before it could
-record those scenes.
+also restored five permission settings. The [Windows ARM64 capture](https://github.com/stokaro/arcforge/actions/runs/48985710056/artifacts/16623980037)
+verified the same payloads, timestamps, and ZIP hashes at `4f871424`.
+The [Linux ARM64 capture](https://github.com/stokaro/arcforge/actions/runs/48989638459/artifacts/16624238241)
+passed at `de5a4708` after the Icons view test kept its frame clock
+across an archive change. Both Linux artifacts include the native inbound
+drag and ZIP association checks.
 
 The X11 runtime also needs `libxkbcommon-x11-0` on Ubuntu. The general
 `libxkbcommon-dev` build dependency does not supply that dynamically loaded X11
