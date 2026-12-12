@@ -1,0 +1,57 @@
+name: Probe the installed Windows ZIP association
+
+on:
+  push:
+    branches: [probe/windows-zip-association]
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    name: Open a ZIP through the installed handler (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      TARGET: ${{ matrix.target }}
+      RUSTUP_TOOLCHAIN: 1.100.1-${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --target $env:TARGET
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.target }}
+          save-if: false
+      - name: Package unsigned development bundle
+        run: cargo xtask package --target $env:TARGET
+      - name: Prepare pinned Windows software OpenGL for native capture
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Verify the installed handler during the MSI lifecycle
+        run: cargo xtask verify-msi --target $env:TARGET --msi-evidence "$env:RUNNER_TEMP/msi-lifecycle" --opengl $env:ARCFORGE_CAPTURE_GL_LIBRARY_PATH
+      - name: Upload Windows MSI lifecycle evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: msi-lifecycle-${{ matrix.target }}
+          path: ${{ runner.temp }}/msi-lifecycle/
+          if-no-files-found: warn
+          compression-level: 0
+          retention-days: 14
+      - name: Remove CI-only Windows OpenGL library
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
