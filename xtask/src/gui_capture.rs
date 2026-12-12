@@ -72,6 +72,9 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("36-extract-conflicts", None),
     ("112-extract-progress", None),
     ("113-extract-progress-canceled", None),
+    // Scene 120 holds an extraction in the background and a test of the
+    // archive; scene 37 stops them first.
+    ("120-two-operations", None),
     ("37-staged-copies", None),
     ("38-staged-changes", None),
     ("39-background-context-menu", None),
@@ -2197,6 +2200,37 @@ fn validate_extraction_progress_state(value: &Value, canceled: bool) -> Result<(
     Ok(())
 }
 
+/// Scene 120: two operations run beside the window, and its worker is
+/// free (#46).
+fn validate_operations_state(value: &Value) -> Result<()> {
+    let lines: Vec<&str> = value["operations"]
+        .as_array()
+        .map(|lines| lines.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    let has = |prefix: &str| {
+        lines
+            .iter()
+            .any(|line| line.starts_with(prefix) && line.ends_with(" · Running…"))
+    };
+    if value["archive_open"] != true
+        || value["archive_name"] != "workspace-demo.zip"
+        || value["snapshot_id"].as_str().is_none_or(str::is_empty)
+        || value["operations_button"] != "2 Operations…"
+        || lines.len() != 2
+        || !has("Extract “workspace-demo.zip”")
+        || !has("Test “workspace-demo.zip”")
+        || value["worker_idle"] != true
+        || value["workspace_status"] != "Testing “workspace-demo.zip”…"
+    {
+        return Err(format!(
+            "the operations capture does not show the extraction and the test running: {:?} {:?}",
+            value["operations"], value["workspace_status"]
+        )
+        .into());
+    }
+    Ok(())
+}
+
 fn validate_extraction_progress_transition(before: &Value, after: &Value) -> Result<()> {
     validate_extraction_progress_state(before, false)?;
     validate_extraction_progress_state(after, true)?;
@@ -2611,6 +2645,8 @@ fn validate_scene(
         "112-extract-progress" | "113-extract-progress-canceled"
     ) {
         validate_extraction_progress_state(value, scene == "113-extract-progress-canceled")?;
+    } else if scene == "120-two-operations" {
+        validate_operations_state(value)?;
     } else if scene == "37-staged-copies" {
         validate_copies_state(value)?;
     } else if scene == "65-scanned-archive-info" {

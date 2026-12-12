@@ -326,8 +326,8 @@ fn canceling_an_extraction_preview_discards_a_queued_success() {
     let parent = folder(&fixture);
     let context = egui::Context::default();
     let mut workspace = open(&fixture);
-    let (worker, tasks, _replies) = Worker::test_channels();
-    workspace.worker = Some(worker);
+    // Extractions run as queued operations (#46).
+    let tasks = hold_jobs(&mut workspace);
     workspace.review_extraction_parent(ExtractionScope::All, parent.clone(), false);
     workspace.start_extraction(&context);
     workspace.answer_extraction_metadata(NativeAlertAnswer::Action(1), &context);
@@ -352,11 +352,12 @@ fn canceling_an_extraction_preview_discards_a_queued_success() {
     )
     .unwrap();
 
-    workspace.cancel();
-    workspace.apply(Reply {
+    workspace.cancel_extraction_job();
+    tasks.send(Reply {
         ticket: task.ticket,
         result: Ok(Completed::ExtractionPreview(Box::new(preview))),
     });
+    workspace.poll();
     assert!(workspace.extraction.metadata_review.is_none());
     assert!(workspace.extraction.request.is_none());
     assert!(matches!(
@@ -1693,7 +1694,9 @@ fn native_report(workspace: &mut ArchiveWorkspace, context: &egui::Context) -> V
 /// Run the job until it ends or waits on a review.
 fn until_held(workspace: &mut ArchiveWorkspace) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    while workspace.current.is_some() && workspace.extraction.held.is_none() {
+    while workspace.extraction.held.is_none()
+        && (workspace.current.is_some() || workspace.operations.busy())
+    {
         workspace.poll();
         assert!(std::time::Instant::now() < deadline, "{}", workspace.status);
         std::thread::sleep(std::time::Duration::from_millis(2));
@@ -1708,7 +1711,7 @@ fn a_solid_archive_goes_on_from_the_conflict_list_in_the_same_job() {
     let mut workspace = open(&fixture);
     review_into(&mut workspace, &out, &context);
     // The job holds what it decoded while the list waits for choices.
-    let job = workspace.current.expect("the job waits on the list");
+    let job = workspace.extraction.job.expect("the job waits on the list");
     assert!(workspace.extraction.held.is_some());
     assert!(!workspace.workspace_idle());
     assert!(workspace.can_run_extraction());
@@ -1737,7 +1740,11 @@ fn a_solid_archive_goes_on_from_the_conflict_list_in_the_same_job() {
 
     conflicts(&mut workspace).apply_to_all(ConflictChoice::KeepBoth);
     workspace.apply_conflict_step(ConflictStep::Extract, &context);
-    assert_eq!(workspace.current, Some(job), "no second job decodes again");
+    assert_eq!(
+        workspace.extraction.job,
+        Some(job),
+        "no second job decodes again"
+    );
     finish_job(&mut workspace);
     let report = report(&workspace);
     assert_eq!(report.status, ExtractionStatus::Completed);
@@ -1816,7 +1823,7 @@ fn quitting_at_a_held_conflict_list_waits_for_the_job_to_end() {
         workspace.hold_window_close(),
         "the job still holds its stage"
     );
-    assert!(workspace.current.is_some());
+    assert!(!workspace.operations.is_idle());
     assert!(workspace.hold_window_close(), "the job is still ending");
     finish_job(&mut workspace);
     assert!(workspace.extraction.held.is_none());
@@ -1840,11 +1847,11 @@ fn the_metadata_review_after_the_conflict_list_is_answered_by_the_same_job() {
     workspace.start_extraction(&context);
     workspace.answer_extraction_metadata(NativeAlertAnswer::Action(1), &context);
     until_held(&mut workspace);
-    let job = workspace.current.expect("the job waits on the list");
+    let job = workspace.extraction.job.expect("the job waits on the list");
     conflicts(&mut workspace).set(0, ConflictChoice::KeepBoth);
     workspace.extract_with_choices(&context);
     until_held(&mut workspace);
-    assert_eq!(workspace.current, Some(job));
+    assert_eq!(workspace.extraction.job, Some(job));
 
     let copied_name = keep_both_name("a", ".txt");
     let alert = workspace
@@ -1857,7 +1864,11 @@ fn the_metadata_review_after_the_conflict_list_is_answered_by_the_same_job() {
     let copied = out.join("Notes").join(copied_name);
     assert!(!copied.exists());
     workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), &context);
-    assert_eq!(workspace.current, Some(job), "no second job decodes again");
+    assert_eq!(
+        workspace.extraction.job,
+        Some(job),
+        "no second job decodes again"
+    );
     finish_job(&mut workspace);
     assert_eq!(report(&workspace).status, ExtractionStatus::Completed);
     assert_eq!(fs::read(copied).unwrap(), big);
@@ -1879,8 +1890,8 @@ fn an_extraction_stopped_for_memory_shows_no_report_beside_the_memory_alert() {
     let parent = folder(&fixture);
     let context = egui::Context::default();
     let mut workspace = open(&fixture);
-    let (worker, tasks, _replies) = Worker::test_channels();
-    workspace.worker = Some(worker);
+    // Extractions run as queued operations (#46).
+    let tasks = hold_jobs(&mut workspace);
     let alerts = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let recorded = alerts.clone();
     workspace.set_native_alerts(Box::new(move |alert, _| {
@@ -1891,13 +1902,14 @@ fn an_extraction_stopped_for_memory_shows_no_report_beside_the_memory_alert() {
     start_default_extraction(&mut workspace, &context);
     let task = tasks.try_recv().unwrap();
     assert!(matches!(task.task, Task::Extract { .. }));
-    workspace.apply(Reply {
+    tasks.send(Reply {
         ticket: task.ticket,
         result: Err(ArchiveError::MemoryNeeded {
             needed: 2 * GIB,
             limit: MemoryLimit::Available { bytes: GIB },
         }),
     });
+    workspace.poll();
     assert!(workspace.memory_prompt_on_screen());
     let text = frame(&mut workspace);
     assert!(!text.contains("Could not extract"), "{text}");
@@ -1929,8 +1941,8 @@ fn an_extraction_that_wrote_before_stopping_for_memory_reports_the_amount() {
     let parent = folder(&fixture);
     let context = egui::Context::default();
     let mut workspace = open(&fixture);
-    let (worker, tasks, _replies) = Worker::test_channels();
-    workspace.worker = Some(worker);
+    // Extractions run as queued operations (#46).
+    let tasks = hold_jobs(&mut workspace);
     let alerts = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let recorded = alerts.clone();
     workspace.set_native_alerts(Box::new(move |alert, _| {
@@ -1946,10 +1958,11 @@ fn an_extraction_that_wrote_before_stopping_for_memory_reports_the_amount() {
         needed: 2 * GIB,
         limit: MemoryLimit::Available { bytes: GIB },
     });
-    workspace.apply(Reply {
+    tasks.send(Reply {
         ticket: task.ticket,
         result: Ok(Completed::Extraction(partial)),
     });
+    workspace.poll();
     assert!(!workspace.memory_prompt_on_screen());
 
     workspace.service_native_picker(&NoNativeParent, &context);
@@ -2058,7 +2071,9 @@ fn captured_destination_check_waits_for_the_workspaces_cancel() {
         std::thread::sleep(std::time::Duration::from_millis(2));
     };
     assert!(!running.canceled);
-    assert!(workspace.current.is_some());
+    // The check is a queued operation beside the worker (#46).
+    assert!(workspace.extraction.job.is_some());
+    assert!(workspace.current.is_none());
     workspace.cancel_native_extraction_progress(running.serial, &context);
     finish_job(&mut workspace);
     let Some(ReadyScene::ExtractionProgress(canceled)) = workspace
@@ -2245,4 +2260,103 @@ fn the_forms_name_only_limits_that_exist() {
     let limits = workspace.native_extraction_form().unwrap().limits;
     assert!(limits.contains("No limit"), "{limits}");
     assert!(!limits.contains(&usize::MAX.to_string()), "{limits}");
+}
+
+/// Scene 120 shows an extraction in the background and a test running at
+/// once, both held before they read; the next scene stops them (#46).
+#[cfg(feature = "native-capture")]
+#[test]
+fn captured_operations_run_together_and_stop_before_the_next_scene() {
+    use crate::native_capture::{ReadyScene, Scene};
+
+    let fixture = archive(&[(b"Documents/README.txt", b"new readme")]);
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let ready = loop {
+        workspace.poll();
+        if let Some(ReadyScene::Operations(ready)) =
+            workspace.prepare_operations_capture(&context).unwrap()
+        {
+            break ready;
+        }
+        assert!(std::time::Instant::now() < deadline, "{}", workspace.status);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    };
+    let name = fixture.path.file_name().unwrap().to_string_lossy();
+    assert_eq!(ready.button, "2 Operations…");
+    assert_eq!(
+        ready.lines,
+        [
+            format!("Extract “{name}” · Running…"),
+            format!("Test “{name}” · Running…"),
+        ]
+    );
+    assert_eq!(ready.status, format!("Testing “{name}”…"));
+    assert!(ready.worker_idle);
+    let text = frame(&mut workspace);
+    assert!(text.contains("2 Operations…"), "{text}");
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !workspace.capture_operations_stopped(Scene::StagedCopies) {
+        workspace.poll();
+        assert!(std::time::Instant::now() < deadline, "{}", workspace.status);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert!(workspace.operations.is_idle());
+    let output = fixture.path.parent().unwrap().join("operations");
+    let written: Vec<_> = walk(&output);
+    assert!(
+        written.iter().all(|path| path.is_dir()),
+        "a held extraction wrote {written:?}"
+    );
+}
+
+#[cfg(feature = "native-capture")]
+fn walk(folder: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            found.extend(walk(&path));
+        }
+        found.push(path);
+    }
+    found
+}
+
+#[test]
+fn stop_in_activity_at_a_held_list_ends_the_review_and_the_window_closes() {
+    let mut fixture = Fixture::new(b"unused.txt");
+    let (_, out) = solid_rar_with_member(&mut fixture);
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    review_into(&mut workspace, &out, &context);
+    let (id, _) = workspace.extraction.job.expect("the review holds its job");
+    assert_eq!(
+        workspace.operations.state(id),
+        Some(arcforge_core::jobs::JobState::WaitingForInput)
+    );
+    let before = names(&out.join("Notes"));
+    // What Stop in Activity and in the status bar does.
+    workspace.stop_operation(id);
+    assert!(
+        !matches!(workspace.extraction.state, ExtractionState::Conflicts(_)),
+        "the list closed"
+    );
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while workspace.extraction.held.is_some() || !workspace.operations.is_idle() {
+        workspace.poll();
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the held job never ended"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(!workspace.hold_window_close(), "the window can close");
+    assert!(!matches!(
+        workspace.extraction.state,
+        ExtractionState::Running { .. }
+    ));
+    assert_eq!(names(&out.join("Notes")), before, "nothing was written");
 }

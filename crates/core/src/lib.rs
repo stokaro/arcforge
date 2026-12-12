@@ -3,6 +3,7 @@
 pub mod activity;
 pub mod archive;
 mod durable;
+pub mod jobs;
 pub mod quicklook;
 pub mod settings;
 

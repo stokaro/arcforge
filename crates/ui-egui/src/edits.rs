@@ -922,6 +922,23 @@ impl ArchiveWorkspace {
         let Some(document) = self.document.clone() else {
             return;
         };
+        // An operation that reads the file a save would replace keeps it
+        // (#46): the save waits for the user to let it end or stop it.
+        let written = match &destination {
+            SaveDestination::ReplaceSource => document.source.path().to_owned(),
+            SaveDestination::Chosen(path) | SaveDestination::NewFile(path) => path.clone(),
+        };
+        if !self
+            .operations
+            .conflicting(&arcforge_core::jobs::Claims::default().write(&written))
+            .is_empty()
+        {
+            self.error = Some(format!(
+                "An operation still reads “{}”. Save again after it ends, or stop it.",
+                archive_label(&written)
+            ));
+            return;
+        }
         // A save writes encrypted files and comments again with the
         // session's password, so it asks for one first, as extracting does,
         // and saves once the session has it (#507).
@@ -1029,7 +1046,9 @@ impl ArchiveWorkspace {
             self.extraction.open |= self.extraction_active();
             return true;
         }
-        if self.hold_for_post_actions() {
+        // Both stop now, and the window waits for both.
+        let post_actions = self.hold_for_post_actions();
+        if self.hold_for_operations() || post_actions {
             return true;
         }
         if self.native_picker_pending() {

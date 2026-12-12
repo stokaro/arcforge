@@ -70,6 +70,7 @@ fn settle(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
         finish_job(workspace);
         workspace.service_native_picker(&NoNativeParent, context);
         if workspace.current.is_none()
+            && !workspace.operations.busy()
             && workspace.password_prompt.is_none()
             && workspace.resume_after_unlock.is_none()
             && workspace.archive_password.is_none()

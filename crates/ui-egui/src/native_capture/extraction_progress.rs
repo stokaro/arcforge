@@ -137,7 +137,9 @@ impl ArchiveWorkspace {
     /// The portable Linux replay uses the same workspace action as its Cancel button.
     #[cfg(not(any(windows, target_os = "macos")))]
     pub fn capture_cancel_destination_check(&mut self, context: &egui::Context) {
-        self.cancel();
+        if !self.cancel_extraction_job() {
+            self.cancel();
+        }
         context.request_repaint();
     }
 }

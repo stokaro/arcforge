@@ -496,6 +496,8 @@ pub(super) struct ActivityLog {
     next: u32,
     retention: ActivityRetention,
     running: Option<Running>,
+    /// Queued operations (#46) that run beside the window's worker.
+    queued: Vec<Running>,
     writer: Option<Writer>,
     /// The status line of the latest entry. The status bar links to the
     /// entry while it still shows that line.
@@ -534,6 +536,20 @@ impl ActivityLog {
         if job.is_some() {
             self.running = job;
         }
+    }
+
+    /// A queued operation was submitted; several may run.
+    pub(super) fn queued(&mut self, job: Running) {
+        self.queued.push(job);
+    }
+
+    /// The entry of the queued operation that `reply` ends.
+    pub(super) fn queued_finished(&mut self, reply: &Reply) -> Option<Finished> {
+        let index = self
+            .queued
+            .iter()
+            .position(|running| running.ticket == reply.ticket)?;
+        self.queued.remove(index).finish(&reply.result)
     }
 
     /// The entry of the job that `reply` ends, if it is logged.

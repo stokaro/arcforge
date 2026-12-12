@@ -390,6 +390,8 @@ pub(super) enum Resume {
     },
     /// Open an encrypted entry as an archive in the window (#54).
     OpenNested(arcforge_core::archive::nesting::NestedEntry),
+    /// Run a queued operation again (#46); it keeps its own document.
+    Job(arcforge_core::jobs::JobId),
 }
 
 /// The password prompt, from the request to the worker taking the answer.
@@ -1193,7 +1195,26 @@ impl ArchiveWorkspace {
             Resume::OpenNested(entry) => {
                 self.submit_nested_open(document, entry, None, None, context);
             }
+            Resume::Job(id) => self.resume_operation(id),
         }
+    }
+
+    /// As [`Self::apply_password_reply`], for the reply of a queued
+    /// operation (#46). It replaces no request of the worker, so an unlock
+    /// the worker still runs stays.
+    pub(super) fn apply_job_password_reply(
+        &mut self,
+        ticket: super::jobs::Ticket,
+        result: &mut Option<Result<super::jobs::Completed, ArchiveError>>,
+    ) -> bool {
+        let unlocking = self
+            .unlocking
+            .take_if(|unlocking| unlocking.ticket != ticket);
+        let applied = self.apply_password_reply(ticket, result);
+        if self.unlocking.is_none() {
+            self.unlocking = unlocking;
+        }
+        applied
     }
 
     /// Handle a reply that a password decides: the unlock's own, or a read

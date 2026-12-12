@@ -332,18 +332,87 @@ impl ArchiveWorkspace {
             self.ask_conversion_password(request, None, None);
             return;
         }
-        let previous = self.current;
-        self.submit(
-            Task::ConvertArchive(request.clone()),
-            true,
-            "Converting archive…",
-            context,
-        );
-        if self.current.is_some() && self.current != previous {
-            self.conversion.running = Some(Running {
-                writing: Some(request),
-                cancel_requested: false,
-            });
+        // It reads the archive and writes the new one: another job that
+        // writes either waits for it (#46). The window goes on meanwhile.
+        let label = archive_label(request.document.snapshot.path());
+        let claims = arcforge_core::jobs::Claims::default()
+            .read(request.document.source.path())
+            .write(&request.destination);
+        let operation = super::operations::Operation::Convert {
+            label: label.clone(),
+            request: Box::new(request),
+        };
+        match self.submit_operation(operation, &format!("Convert “{label}”"), claims, context) {
+            Ok((id, _)) => {
+                self.error = None;
+                self.status =
+                    if self.operations.state(id) == Some(arcforge_core::jobs::JobState::Queued) {
+                        format!("The conversion of “{label}” waits for the operations before it.")
+                    } else {
+                        format!("Converting “{label}”…")
+                    };
+            }
+            Err(reason) => self.error = Some(reason),
+        }
+    }
+
+    /// The conversion job ended. Its result goes to the status line; a
+    /// question about the password is asked only while its archive is
+    /// still the open one. Returns how it ended and whether it is over.
+    pub(super) fn finish_conversion_job(
+        &mut self,
+        request: Request,
+        canceled: bool,
+        result: Result<super::jobs::Completed, ArchiveError>,
+    ) -> (arcforge_core::jobs::JobOutcome, bool) {
+        use arcforge_core::jobs::JobOutcome;
+        let open = self
+            .document
+            .as_ref()
+            .is_some_and(|document| Arc::ptr_eq(document, &request.document));
+        match result {
+            Ok(super::jobs::Completed::Conversion(completed)) => {
+                self.finish_conversion(
+                    *completed,
+                    Some(Running {
+                        writing: None,
+                        cancel_requested: canceled,
+                    }),
+                );
+                (JobOutcome::Completed, true)
+            }
+            Ok(_) => (JobOutcome::Failed, true),
+            Err(error) if open => {
+                let outcome = if error == ArchiveError::Cancelled || canceled {
+                    JobOutcome::Canceled
+                } else {
+                    JobOutcome::Failed
+                };
+                let over = self.conversion_failed(
+                    error,
+                    Running {
+                        writing: Some(request),
+                        cancel_requested: canceled,
+                    },
+                );
+                (outcome, over)
+            }
+            Err(error) => {
+                let canceled = canceled || error == ArchiveError::Cancelled;
+                self.status = if canceled {
+                    "Conversion canceled."
+                } else {
+                    "Conversion did not publish an archive."
+                }
+                .into();
+                self.error = (!canceled).then(|| native_path::archive_error(&error));
+                let outcome = if canceled {
+                    JobOutcome::Canceled
+                } else {
+                    JobOutcome::Failed
+                };
+                (outcome, true)
+            }
         }
     }
 

@@ -341,7 +341,7 @@ destination folder untouched.
 
 Scenes 112 and 113 run between the conflict list and scene 37. Scene 112
 dismisses the list and submits a real destination check of the same fixture.
-In the capture build, its worker waits at the first Checking progress event
+In the capture build, its job waits at the first Checking progress event
 until the workspace's cancellation token is set. macOS captures the owned
 AppKit progress sheet and invokes its Cancel button after the snapshot.
 Windows checks the owned HWND, progress-bar class, and disabled archive owner,
@@ -351,6 +351,17 @@ Scene 113 requires the same archive and extraction stage, confirmation from
 the worker that it received cancellation, and an untouched destination and
 ZIP. The workspace closes the returned options before taking the second
 image.
+
+Scene 120 runs after scene 113 (#46). It extracts the whole demo archive
+into a new folder under `operations` beside the fixture, moves that
+extraction to the background as extracting again does, and starts Test
+Archive. A gate of the capture build holds each job before it reads, until
+its cancellation token is set, so both stay running with no measured
+progress. The validator requires **2 Operations…** in the status bar, the
+lines `Extract “workspace-demo.zip” · Running…` and `Test
+“workspace-demo.zip” · Running…`, the status line of the test and a free
+window worker. Scene 37 stops both jobs and waits until they have ended
+before it starts.
 
 Scene 37 selects the moved `Documents/README.txt`, chooses Copy, selects
 `Documents` and chooses Paste. `Documents` already holds

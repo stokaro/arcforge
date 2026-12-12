@@ -197,12 +197,14 @@ fn settings_wait_for_a_picker_or_a_running_operation() {
     assert!(!opens(&mut workspace), "a chooser is open");
     result.send(None).expect("cancel native chooser");
     workspace.poll_native_picker(&context);
+    // An extraction runs beside the window and does not hold Settings
+    // (#46).
     for cancel_requested in [false, true] {
         workspace.extraction.state = ExtractionState::Running {
             progress: None,
             cancel_requested,
         };
-        assert!(!opens(&mut workspace), "an extraction runs");
+        assert!(opens(&mut workspace), "an extraction runs");
     }
     workspace.extraction.state = ExtractionState::Finished(Err(ArchiveError::Cancelled));
     assert!(opens(&mut workspace));
