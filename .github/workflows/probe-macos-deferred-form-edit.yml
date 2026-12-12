@@ -1,0 +1,39 @@
+name: Probe deferred AppKit form edit
+
+on:
+  push:
+    branches: [probe/830-deferred-form-edit]
+
+permissions:
+  contents: read
+
+jobs:
+  appkit-forms:
+    runs-on: macos-15
+    timeout-minutes: 12
+    env:
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: bdb1c4095de89dd82f022900d1a51d40f581ee36
+          persist-credentials: false
+      - name: Set up the Rosetta test target
+        run: |
+          if ! /usr/bin/arch -x86_64 /usr/bin/true 2>/dev/null; then
+            sudo softwareupdate --install-rosetta --agree-to-license
+          fi
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target x86_64-apple-darwin
+          git rev-parse HEAD
+          sw_vers
+          /usr/bin/arch -x86_64 /usr/bin/uname -m
+      - name: Verify the full form suite and repeat the deferred edit
+        run: |
+          cargo test --locked --target x86_64-apple-darwin -p arcforge-platform-macos --all-features --test form_window
+          find target/x86_64-apple-darwin/debug/build -path '*/out/form_window-*' -type f -perm -111 -print > "$RUNNER_TEMP/form-binaries"
+          test "$(wc -l < "$RUNNER_TEMP/form-binaries" | tr -d ' ')" = 1
+          binary="$(cat "$RUNNER_TEMP/form-binaries")"
+          for replay in {1..25}; do
+            printf 'Replay %s\n' "$replay"
+            "$binary" a_rebuilt_page_keeps_an_unfinished_edit
+          done
