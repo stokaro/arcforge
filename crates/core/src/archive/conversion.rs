@@ -4,7 +4,10 @@ mod execute;
 
 pub use execute::*;
 
-use std::{io, path::Path};
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
 
 use serde::Serialize;
 
@@ -77,12 +80,12 @@ pub struct ConversionEffect {
 }
 
 #[derive(Debug, Serialize)]
-pub struct ConversionSource<'a> {
-    pub snapshot_id: &'a str,
-    pub metadata_revision: &'a str,
-    pub path: &'a str,
-    pub format: &'a str,
-    pub provider: &'a str,
+pub struct ConversionSource {
+    pub snapshot_id: String,
+    pub metadata_revision: String,
+    pub path: String,
+    pub format: String,
+    pub provider: String,
     pub volume_count: Option<u32>,
     pub nested_depth: usize,
     pub encrypted_contents: bool,
@@ -95,6 +98,10 @@ pub struct ConversionSource<'a> {
 #[derive(Debug, Serialize)]
 pub struct ConversionDestination {
     pub path: String,
+    /// For jobs that open or reveal the new archive, including native filenames
+    /// that cannot be represented in the review's display path.
+    #[serde(skip)]
+    pub native_path: PathBuf,
     pub format: &'static str,
     pub provider: &'static str,
 }
@@ -108,8 +115,8 @@ pub struct ConversionEntry {
 }
 
 #[derive(Debug, Serialize)]
-pub struct ConversionReview<'a> {
-    pub source: ConversionSource<'a>,
+pub struct ConversionReview {
+    pub source: ConversionSource,
     pub destination: ConversionDestination,
     /// Source IDs remain scoped to the snapshot in this review.
     pub entries: Vec<ConversionEntry>,
@@ -122,14 +129,14 @@ pub struct ConversionReview<'a> {
 /// Validate and describe a new standalone archive. Input paths must have a
 /// resolved, portable spelling. A link, special file or superseded entry
 /// would need a separate transformation, so this review refuses it.
-pub fn review_conversion<'a>(
-    snapshot: &'a ArchiveSnapshot,
+pub fn review_conversion(
+    snapshot: &ArchiveSnapshot,
     output: &Path,
     format: ConversionFormat,
     consent: ConversionConsent,
     limits: &ExtractionLimits,
     cancel: &CancellationToken,
-) -> Result<ConversionReview<'a>, ArchiveError> {
+) -> Result<ConversionReview, ArchiveError> {
     cancel.check()?;
     let target = conversion_target(output)?;
     review_for_target(snapshot, &target, format, consent, limits, cancel)
@@ -145,14 +152,14 @@ fn conversion_target(output: &Path) -> Result<DestinationParent, ArchiveError> {
     }
 }
 
-fn review_for_target<'a>(
-    snapshot: &'a ArchiveSnapshot,
+fn review_for_target(
+    snapshot: &ArchiveSnapshot,
     target: &DestinationParent,
     format: ConversionFormat,
     consent: ConversionConsent,
     limits: &ExtractionLimits,
     cancel: &CancellationToken,
-) -> Result<ConversionReview<'a>, ArchiveError> {
+) -> Result<ConversionReview, ArchiveError> {
     snapshot.check_backing()?;
     if let Some(reason) = snapshot.session.damage() {
         return Err(ArchiveError::InvalidArchive(reason));
@@ -235,11 +242,11 @@ fn review_for_target<'a>(
         });
     }
     let source = ConversionSource {
-        snapshot_id: &snapshot.id,
-        metadata_revision: &snapshot.metadata_revision,
-        path: &snapshot.source,
-        format: &capabilities.format.id,
-        provider: &capabilities.provider,
+        snapshot_id: snapshot.id.clone(),
+        metadata_revision: snapshot.metadata_revision.clone(),
+        path: snapshot.source.clone(),
+        format: capabilities.format.id.clone(),
+        provider: capabilities.provider.clone(),
         volume_count: properties.volume_count.max(
             u32::try_from(snapshot.source_files().len())
                 .ok()
@@ -275,6 +282,7 @@ fn review_for_target<'a>(
         source,
         destination: ConversionDestination {
             path: target.path.to_string_lossy().into_owned(),
+            native_path: target.path.clone(),
             format: format.id(),
             provider: &provider.id,
         },
@@ -286,7 +294,7 @@ fn review_for_target<'a>(
 }
 
 fn conversion_effects(
-    source: &ConversionSource<'_>,
+    source: &ConversionSource,
     format: ConversionFormat,
     consent: ConversionConsent,
     has_comments: bool,

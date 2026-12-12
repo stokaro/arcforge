@@ -40,9 +40,9 @@ pub enum ConversionProgress {
 }
 
 #[derive(Debug, Serialize)]
-pub struct ConversionReport<'a> {
+pub struct ConversionReport {
     #[serde(flatten)]
-    pub review: ConversionReview<'a>,
+    pub review: ConversionReview,
     pub read: StreamTotals,
     pub written: CreateReport,
 }
@@ -50,14 +50,14 @@ pub struct ConversionReport<'a> {
 /// Decode each file once in the source provider's stream order, then write
 /// and read back a new archive. Spool names never come from archive entries.
 /// The source is revalidated before the new file is published exclusively.
-pub fn convert_archive<'a>(
-    snapshot: &'a ArchiveSnapshot,
+pub fn convert_archive(
+    snapshot: &ArchiveSnapshot,
     output: &Path,
     options: ConversionOptions,
     limits: &ExtractionLimits,
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(ConversionProgress),
-) -> Result<ConversionReport<'a>, ArchiveError> {
+) -> Result<ConversionReport, ArchiveError> {
     let started = Instant::now();
     cancel.check()?;
     let target = conversion_target(output)?;
