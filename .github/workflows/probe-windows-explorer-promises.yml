@@ -19,9 +19,6 @@ jobs:
             apartment: worker
           - runner: windows-11-arm
             arch: arm64
-            apartment: worker
-          - runner: windows-11-arm
-            arch: arm64
             apartment: ui
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 18
@@ -54,6 +51,7 @@ jobs:
           & $build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Copy, cancel, and copy again with Explorer
+        timeout-minutes: 3
         run: |
           if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or -not [Environment]::UserInteractive) {
               throw 'This replay requires an isolated, interactive hosted desktop.'

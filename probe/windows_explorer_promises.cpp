@@ -316,6 +316,7 @@ public:
     }
     IFACEMETHODIMP QueryContinueDrag(BOOL escape, DWORD keys) override {
         if (escape) {
+            std::cout << "OLE delivered Escape" << std::endl;
             observed.phase = Phase::Canceled;
             return DRAGDROP_S_CANCEL;
         }
@@ -406,12 +407,14 @@ void button(DWORD flags) {
 }
 
 void escape_key() {
-    INPUT events[2]{};
-    events[0].type = events[1].type = INPUT_KEYBOARD;
-    events[0].ki.wVk = events[1].ki.wVk = VK_ESCAPE;
-    events[1].ki.dwFlags = KEYEVENTF_KEYUP;
-    require(SendInput(ARRAYSIZE(events), events, sizeof(INPUT)) == ARRAYSIZE(events),
-            "SendInput did not deliver Escape");
+    // A real keypress stays down long enough for a separate event turn.
+    INPUT event{};
+    event.type = INPUT_KEYBOARD;
+    event.ki.wVk = VK_ESCAPE;
+    require(SendInput(1, &event, sizeof(INPUT)) == 1, "SendInput did not press Escape");
+    std::this_thread::sleep_for(180ms);
+    event.ki.dwFlags = KEYEVENTF_KEYUP;
+    require(SendInput(1, &event, sizeof(INPUT)) == 1, "SendInput did not release Escape");
 }
 
 bool owns_point(HWND window, POINT point) {
@@ -523,6 +526,8 @@ void replay(HWND source, const fs::path& output, unsigned index) {
         require(fs::is_empty(target), "Explorer created output before release");
         require(!fs::exists(staged_selection(index)), "The source materialized files before release");
         if (cancel) {
+            std::cout << "sending Escape with source in foreground="
+                      << (GetForegroundWindow() == source) << std::endl;
             escape_key();
             wait_for([&] { return observed.ended.load(); }, "Escape did not end the drag");
         }
@@ -615,6 +620,11 @@ int wmain(int argc, wchar_t** argv) {
                 for (unsigned index = 0; index < observations.size(); ++index) replay(source, output, index);
             } catch (const std::exception& failure) {
                 std::cerr << failure.what() << std::endl;
+                if (worker_apartment) {
+                    // A broken handoff may leave OLE waiting for mouse input
+                    // forever. Preserve the runner log instead of joining it.
+                    TerminateProcess(GetCurrentProcess(), 1);
+                }
                 result = 1;
             }
             PostMessageW(source, WM_CLOSE, 0, 0);
