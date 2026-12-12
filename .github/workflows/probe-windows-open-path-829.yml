@@ -1,0 +1,87 @@
+name: Replay Windows native Open by Path for the merged #829 tree
+
+on:
+  push:
+    branches: [probe/windows-open-path-829]
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  REPLAY_SOURCE: 776ccc78635b377146a2de1d4b90a6988caf19b5
+  REPLAY_RUN: '49002061987'
+
+jobs:
+  replay:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch and verify the published native package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $dist = Join-Path $env:RUNNER_TEMP 'package'
+          $bundle = "arcforge-0.1.0-dev-$env:TARGET"
+          gh run download $env:REPLAY_RUN -R $env:GITHUB_REPOSITORY -n "arcforge-$env:TARGET" -D $dist
+          if ($LASTEXITCODE -ne 0) { throw 'Could not download the build.' }
+          $zip = Join-Path $dist "$bundle.zip"
+          $evidencePath = Join-Path $dist "$bundle.evidence.json"
+          $evidence = Get-Content -LiteralPath $evidencePath -Raw | ConvertFrom-Json
+          if ((Get-FileHash -LiteralPath $zip).Hash -ne $evidence.archive_sha256 -or
+              $evidence.build.source_commit -ne $env:REPLAY_SOURCE -or $evidence.build.source_dirty -or
+              $evidence.build.target -ne $env:TARGET) {
+            throw 'The downloaded package does not match the clean pinned build.'
+          }
+          $diagnostics = Join-Path $env:RUNNER_TEMP 'open-path'
+          $null = New-Item -ItemType Directory -Force -Path $diagnostics
+          Copy-Item -LiteralPath $evidencePath -Destination (Join-Path $diagnostics 'package-evidence.json')
+          Expand-Archive -LiteralPath $zip -DestinationPath $dist
+          $target = Join-Path $env:GITHUB_WORKSPACE "target/$env:TARGET"
+          New-Item -ItemType Directory -Force -Path $target | Out-Null
+          Move-Item -LiteralPath (Join-Path $dist $bundle) -Destination (Join-Path $target 'debug')
+      - name: Prepare the pinned software OpenGL driver
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Replay three complete native path sessions
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'open-path'
+          $failed = 0
+          $powershell = (Get-Process -Id $PID).Path
+          for ($iteration = 1; $iteration -le 3; $iteration++) {
+            $attempt = Join-Path $root "attempt-$iteration"
+            & $powershell -NoProfile -NonInteractive -File ./scripts/run_windows_native_desktop.ps1 -Check Marquee -Output $attempt
+            $result = $LASTEXITCODE
+            if ($result -ne 0) {
+              $failed++
+              continue
+            }
+            $report = Get-Content -LiteralPath (Join-Path $attempt 'marquee.json') -Raw | ConvertFrom-Json
+            if ($report.open_by_path_status -ne 'verified') { $failed++ }
+          }
+          if ($failed) { throw "$failed of 3 native replays failed." }
+      - name: Upload the native observations
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-open-path-${{ matrix.target }}
+          path: ${{ runner.temp }}/open-path/
+          retention-days: 14
+      - name: Remove the capture driver
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
