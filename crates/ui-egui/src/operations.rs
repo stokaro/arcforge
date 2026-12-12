@@ -34,13 +34,24 @@ pub(super) enum Operation {
         #[cfg(feature = "native-capture")]
         capture_checkpoint: Option<Arc<super::native_capture::DestinationCheck>>,
     },
+    /// A reviewed conversion of an archive to a new one.
+    Convert {
+        label: String,
+        request: Box<super::conversion::Request>,
+    },
+    /// A new archive. Its inputs are taken once: a creation that stopped
+    /// is started again from New Archive, not run again.
+    Create {
+        label: String,
+        task: Option<Box<Task>>,
+    },
 }
 
 impl Operation {
     /// The request's task. The same inputs run it again after the user
-    /// answered its question.
-    fn task(&self) -> Task {
-        match self {
+    /// answered its question; a creation has none left.
+    fn task(&mut self) -> Option<Task> {
+        Some(match self {
             Self::Test { document, .. } => Task::Integrity {
                 document: Arc::clone(document),
                 hash_entry: None,
@@ -77,27 +88,36 @@ impl Operation {
                     after: request.after,
                 }
             }
-        }
+            Self::Convert { request, .. } => Task::ConvertArchive(request.as_ref().clone()),
+            Self::Create { task, .. } => *task.take()?,
+        })
     }
 
     fn kind(&self) -> JobKind {
         match self {
             Self::Test { .. } => JobKind::Test,
             Self::Extract { .. } => JobKind::Extract,
+            Self::Convert { .. } => JobKind::Convert,
+            Self::Create { .. } => JobKind::Create,
         }
     }
 
     fn label(&self) -> &str {
         match self {
-            Self::Test { label, .. } | Self::Extract { label, .. } => label,
+            Self::Test { label, .. }
+            | Self::Extract { label, .. }
+            | Self::Convert { label, .. }
+            | Self::Create { label, .. } => label,
         }
     }
 
     /// The document it reads, which a memory question is about.
-    fn document(&self) -> &Arc<PreparedDocument> {
+    fn document(&self) -> Option<&Arc<PreparedDocument>> {
         match self {
-            Self::Test { document, .. } => document,
-            Self::Extract { request, .. } => &request.document,
+            Self::Test { document, .. } => Some(document),
+            Self::Extract { request, .. } => Some(&request.document),
+            Self::Convert { request, .. } => Some(&request.document),
+            Self::Create { .. } => None,
         }
     }
 }
@@ -143,7 +163,19 @@ impl Operations {
                 Operation::Test {
                     document: tested, ..
                 } => Arc::ptr_eq(tested, document).then_some(*id),
-                Operation::Extract { .. } => None,
+                _ => None,
+            })
+    }
+
+    /// The conversion of `document` that has not ended.
+    pub fn conversion_of(&self, document: &Arc<PreparedDocument>) -> Option<JobId> {
+        self.started
+            .iter()
+            .find_map(|(id, (_, operation))| match operation {
+                Operation::Convert { request, .. } => {
+                    Arc::ptr_eq(&request.document, document).then_some(*id)
+                }
+                _ => None,
             })
     }
 
@@ -195,7 +227,7 @@ impl ArchiveWorkspace {
     /// Queue `operation`. Returns the job, or why it was refused.
     pub(super) fn submit_operation(
         &mut self,
-        operation: Operation,
+        mut operation: Operation,
         title: &str,
         claims: Claims,
         context: &egui::Context,
@@ -208,7 +240,9 @@ impl ArchiveWorkspace {
             generation: self.generation,
             request,
         };
-        let task = operation.task();
+        let task = operation
+            .task()
+            .ok_or("The operation has nothing left to run.")?;
         let running = super::activity_log::Running::new(ticket, &task);
         let request = Request {
             ticket,
@@ -234,15 +268,20 @@ impl ArchiveWorkspace {
 
     /// Run job `id` again after its question was answered.
     pub(super) fn resume_operation(&mut self, id: JobId) {
-        let Some((ticket, operation)) = self.operations.started.get(&id) else {
+        let Some((ticket, operation)) = self.operations.started.get_mut(&id) else {
+            return;
+        };
+        let ticket = *ticket;
+        let Some(task) = operation.task() else {
+            self.drop_operation(id);
             return;
         };
         let request = Request {
-            ticket: *ticket,
+            ticket,
             cancel: CancellationToken::new(),
             order: self.list_order,
             zip_write_profile: self.zip_write_profile,
-            task: operation.task(),
+            task,
         };
         if let Some(queue) = &mut self.operations.queue {
             queue.rerun(id, request);
@@ -271,6 +310,47 @@ impl ArchiveWorkspace {
         if let Some(queue) = &mut self.operations.queue {
             queue.cancel(id);
         }
+    }
+
+    /// Stop, from the menu or the keyboard, applies to the operation the
+    /// window presents: the extraction on the sheet, the archive New
+    /// Archive writes, or the test or conversion of the open archive.
+    pub(super) fn can_stop_presented_operation(&self) -> bool {
+        let running = |id: Option<JobId>| {
+            id.and_then(|id| self.operations.state(id))
+                .is_some_and(|state| state != JobState::Cancelling)
+        };
+        matches!(
+            self.extraction.state,
+            super::ExtractionState::Running {
+                cancel_requested: false,
+                ..
+            }
+        ) && running(self.extraction.job.map(|(id, _)| id))
+            || self
+                .new_archive
+                .as_ref()
+                .is_some_and(|creation| !creation.cancel_requested && running(creation.job()))
+            || self.can_stop_test()
+            || running(
+                self.document
+                    .as_ref()
+                    .and_then(|document| self.operations.conversion_of(document)),
+            )
+    }
+
+    /// Stop the conversion of the open archive. `false` without one.
+    pub(super) fn cancel_conversion_job(&mut self) -> bool {
+        let Some(id) = self
+            .document
+            .as_ref()
+            .and_then(|document| self.operations.conversion_of(document))
+        else {
+            return false;
+        };
+        self.cancel_operation(id);
+        self.status = "Cancellation requested; waiting for the conversion result…".into();
+        true
     }
 
     /// Stop every job and say whether the window must wait for them. A job
@@ -314,6 +394,21 @@ impl ArchiveWorkspace {
             else {
                 continue;
             };
+            if self.presents_creation(id) {
+                match report {
+                    super::jobs::JobProgress::Creation(sample) => {
+                        self.show_creation_progress(sample, None);
+                    }
+                    super::jobs::JobProgress::CreationBatch(sample) => {
+                        self.show_creation_progress(
+                            sample.current,
+                            Some((sample.archive, sample.total)),
+                        );
+                    }
+                    _ => {}
+                }
+                continue;
+            }
             let Some(ticket) = self
                 .extraction_ticket()
                 .filter(|_| self.presents_extraction(id))
@@ -362,8 +457,15 @@ impl ArchiveWorkspace {
         if !presented
             && let Some((needed, limit)) = super::memory_prompt::needed(&reply.result)
             && !self.memory_prompt_on_screen()
+            && let Some(document) = operation.document().cloned()
         {
-            let document = Arc::clone(operation.document());
+            // The window shows why it stopped while it asks.
+            let reason = match &reply.result {
+                Err(error) => Some(error),
+                Ok(Completed::Extraction(report)) => report.error.as_ref(),
+                Ok(_) => None,
+            };
+            self.error = reason.map(super::native_path::archive_error);
             self.operations.started.insert(id, (ticket, operation));
             if let Some(queue) = &mut self.operations.queue {
                 queue.waits(id);
@@ -391,6 +493,12 @@ impl ArchiveWorkspace {
                 let outcome =
                     self.finish_background_extraction(Some(&request), stopping, &reply.result);
                 (outcome, true)
+            }
+            Operation::Convert { request, .. } => {
+                self.finish_conversion_job(*request, stopping, reply.result)
+            }
+            Operation::Create { label, .. } => {
+                self.finish_creation_job(id, &label, stopping, reply.result)
             }
         };
         if over && let Some(finished) = finished {

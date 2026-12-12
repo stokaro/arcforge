@@ -109,7 +109,7 @@ impl Stage {
         for _ in 0..4 {
             self.workspace
                 .service_creation_alert(&NoNativeParent, &self.context);
-            if self.workspace.current.is_some() {
+            if self.workspace.current.is_some() || self.workspace.operations.busy() {
                 finish_job(&mut self.workspace);
             }
         }

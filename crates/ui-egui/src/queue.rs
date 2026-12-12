@@ -20,7 +20,10 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime};
 
-use arcforge_core::archive::{ArchiveError, CancellationToken, EntryId, ExtractionPhase};
+use arcforge_core::archive::{
+    ArchiveError, CancellationToken, ConversionProgress, CreatePhase, CreateProgress, EntryId,
+    ExtractionPhase,
+};
 use arcforge_core::jobs::{
     Claims, JobEvent, JobId, JobKind, JobLimits, JobOutcome, JobState, ProgressMeter,
     ProgressSample, ProgressView, QueueFull, ScheduledJob, Scheduler,
@@ -80,6 +83,9 @@ pub(super) struct JobQueue {
     jobs: HashMap<JobId, Job>,
     finished: (Sender<Ended>, Receiver<Ended>),
     runner: Runner,
+    /// The native capture holds each job here before it reads.
+    #[cfg(feature = "native-capture")]
+    pub(crate) capture_gate: Option<Arc<super::native_capture::CaptureGate>>,
 }
 
 impl JobQueue {
@@ -103,6 +109,8 @@ impl JobQueue {
             jobs: HashMap::new(),
             finished: mpsc::channel(),
             runner,
+            #[cfg(feature = "native-capture")]
+            capture_gate: None,
         }
     }
 
@@ -165,9 +173,15 @@ impl JobQueue {
                 let (finished, context) = (self.finished.0.clone(), context.clone());
                 let (progress, solid) = (Arc::clone(&job.progress), Arc::clone(&job.solid));
                 let ticket = request.ticket;
+                #[cfg(feature = "native-capture")]
+                let gate = self.capture_gate.clone();
                 let started = std::thread::Builder::new()
                     .name(format!("arcforge-job-{id}"))
                     .spawn(move || {
+                        #[cfg(feature = "native-capture")]
+                        if let Some(gate) = gate {
+                            gate.hold(&request.cancel);
+                        }
                         solid.store(reads_solid_stream(&request.task), Ordering::Relaxed);
                         let report = jobs::reporter(&request, &progress, &context);
                         // A job that panics still ends, so the window does
@@ -362,6 +376,7 @@ impl JobQueue {
 fn reads_solid_stream(task: &Task) -> bool {
     let (document, selection): (&PreparedDocument, Option<Vec<EntryId>>) = match task {
         Task::Extract { document, .. } => (document, None),
+        Task::ConvertArchive(request) => (&request.document, None),
         Task::Integrity {
             document,
             hash_entry,
@@ -411,6 +426,50 @@ fn sample(progress: &JobProgress, job: &Job) -> Option<ProgressSample> {
             entry: None,
             solid,
         }),
+        JobProgress::Creation(sample) => Some(created(sample, None)),
+        JobProgress::CreationBatch(sample) => Some(created(
+            &sample.current,
+            Some((sample.archive, sample.total)),
+        )),
+        JobProgress::Conversion(ConversionProgress::Decoding { sample, .. }) => {
+            Some(ProgressSample {
+                phase: "Reading the source".into(),
+                done: sample.total_bytes_written,
+                total: None,
+                entry: None,
+                solid,
+            })
+        }
+        JobProgress::Conversion(ConversionProgress::Creating(sample)) => {
+            Some(created(sample, None))
+        }
+        JobProgress::Conversion(ConversionProgress::Publishing) => Some(ProgressSample {
+            phase: "Publishing".into(),
+            ..ProgressSample::default()
+        }),
         _ => None,
+    }
+}
+
+/// A report of an archive being written: the bytes of its inputs, out of
+/// their total once it is known. `number` is the archive's place among
+/// Separate Outputs.
+fn created(sample: &CreateProgress, number: Option<(usize, usize)>) -> ProgressSample {
+    let mut phase = match sample.phase {
+        CreatePhase::Writing => "Writing",
+        CreatePhase::Verifying => "Verifying",
+        CreatePhase::RecoveryVolumes => "Writing recovery volumes",
+        CreatePhase::Publishing => "Publishing",
+    }
+    .to_owned();
+    if let Some((archive, total)) = number {
+        phase.push_str(&format!(" archive {archive} of {total}"));
+    }
+    ProgressSample {
+        phase,
+        done: sample.bytes_done,
+        total: (sample.bytes_total > 0).then_some(sample.bytes_total),
+        entry: None,
+        solid: false,
     }
 }

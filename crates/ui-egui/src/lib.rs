@@ -895,6 +895,8 @@ pub struct ArchiveWorkspace {
     #[cfg(feature = "native-capture")]
     capture_extraction_progress: Option<native_capture::ProgressCapture>,
     #[cfg(feature = "native-capture")]
+    capture_operations: Option<native_capture::OperationsCapture>,
+    #[cfg(feature = "native-capture")]
     capture_earlier_forms: native_capture::EarlierForms,
     extraction_conflict_serial: u64,
     extraction_form_serial: u64,
@@ -1363,6 +1365,8 @@ impl ArchiveWorkspace {
             #[cfg(feature = "native-capture")]
             capture_extraction_progress: None,
             #[cfg(feature = "native-capture")]
+            capture_operations: None,
+            #[cfg(feature = "native-capture")]
             capture_earlier_forms: Default::default(),
             extraction_conflict_serial: 0,
             extraction_form_serial: 0,
@@ -1670,7 +1674,7 @@ impl ArchiveWorkspace {
             can_select_all: has_archive && !self.blocks_selection && idle,
             can_clear_selection: self.selection_count() != 0 && !self.blocks_selection && idle,
             can_select_by_filter: has_archive && self.can_open_settings(),
-            can_cancel: self.can_stop_test()
+            can_cancel: self.can_stop_presented_operation()
                 || (self.add_review.is_some() && !self.add_confirmation_open())
                 || self
                     .cleanup_review
@@ -2835,10 +2839,12 @@ impl ArchiveWorkspace {
             WorkspaceCommand::CancelOperation if self.extraction_active() => {
                 self.cancel_extraction_job();
             }
+            WorkspaceCommand::CancelOperation if self.cancel_creation_job() => {}
             WorkspaceCommand::CancelOperation if self.current.is_some() => self.cancel(),
             WorkspaceCommand::CancelOperation if self.can_stop_test() => {
                 self.request_test_cancel();
             }
+            WorkspaceCommand::CancelOperation if self.cancel_conversion_job() => {}
             WorkspaceCommand::CancelOperation if self.relocating.is_some() => {
                 self.cancel_relocation()
             }
@@ -4026,10 +4032,6 @@ impl ArchiveWorkspace {
         if self.current != Some(reply.ticket) {
             return false;
         }
-        let creating = self
-            .new_archive
-            .as_ref()
-            .is_some_and(new_archive::NewArchive::writing);
         let conversion = self.conversion.running.take();
         let saving = self.saving.take().is_some();
         if saving {
@@ -4105,19 +4107,8 @@ impl ArchiveWorkspace {
                 self.creation_plan_ready(inputs, summary, preset)
             }
             Ok(Completed::CreationChecked) => self.creation_checked(),
-            Ok(Completed::CreatedBatch(batch)) => {
-                self.hold_creation_actions();
-                self.creation_batch_finished(batch);
-            }
-            Ok(Completed::Created {
-                report,
-                path,
-                mode,
-                view,
-            }) => {
-                self.hold_creation_actions();
-                self.creation_finished(report, &path, mode, view);
-            }
+            // Creations run as queued operations (#46).
+            Ok(Completed::CreatedBatch(_) | Completed::Created { .. }) => {}
             Ok(Completed::Conversion(completed)) => self.finish_conversion(*completed, conversion),
             Ok(Completed::Filenames(completed)) => self.apply_filename_completion(completed),
             Ok(Completed::CleanupPlanned(plan)) => self.cleanup_ready(plan),
@@ -4379,20 +4370,11 @@ impl ArchiveWorkspace {
                     self.error = Some(native_path::archive_error(&error));
                 }
             }
-            Err(ArchiveError::Cancelled) if creating => self.cancel_new_archive(),
-            Err(ArchiveError::CreateBatchIncomplete {
-                published,
-                destination_verified,
-                cause,
-            }) if creating => {
-                self.creation_batch_stopped(published, destination_verified, &cause);
-            }
             Err(error)
-                if creating
-                    || self
-                        .new_archive
-                        .as_ref()
-                        .is_some_and(new_archive::NewArchive::checking) =>
+                if self
+                    .new_archive
+                    .as_ref()
+                    .is_some_and(new_archive::NewArchive::checking) =>
             {
                 self.review_creation_problem(&error)
             }
@@ -4831,14 +4813,7 @@ impl ArchiveWorkspace {
             self.status = "Cancellation requested; waiting for the save result…".into();
             return;
         }
-        if let Some(creation) = &mut self.new_archive
-            && creation.writing()
-        {
-            if let Some(worker) = &mut self.worker {
-                worker.cancel();
-            }
-            creation.cancel_requested = true;
-            self.status = "Cancellation requested; waiting for the creation result…".into();
+        if self.cancel_creation_job() {
             return;
         }
         if self.cancel_nested_open() {

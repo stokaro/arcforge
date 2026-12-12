@@ -762,3 +762,66 @@ mod extractions {
         assert_eq!(logged_extractions(&workspace), [ActivityOutcome::Canceled]);
     }
 }
+
+/// A reviewed conversion runs as a queued operation beside the window
+/// (#46): the archive can be tested meanwhile, Stop reaches it, and its end
+/// goes to the status line and the activity log.
+#[test]
+fn a_conversion_runs_beside_the_window_and_stop_reaches_it() {
+    let fixture = three_entries();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_alerts(Box::new(|_, _| {
+        Box::pin(std::future::ready(NativeAlertAnswer::Action(0)))
+    }));
+    let held = crate::tests::hold_jobs(&mut workspace);
+    let convert = |workspace: &mut ArchiveWorkspace, output: &std::path::Path| {
+        workspace.conversion_destination_picked(Some(output.to_path_buf()), None, &context);
+        finish_worker(workspace);
+        assert!(workspace.conversion.reviewing());
+        workspace.service_conversion_review(&NoNativeParent, &context);
+    };
+
+    let output = fixture.directory.join("converted.tar");
+    convert(&mut workspace, &output);
+    let request = held.try_recv().expect("the conversion started");
+    assert!(matches!(request.task, Task::ConvertArchive(_)));
+    assert!(workspace.current.is_none(), "the worker stays free");
+    assert_eq!(workspace.status, "Converting “fixture.zip”…");
+    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+    let test = held.try_recv().expect("the test runs beside it");
+    held.run(&test, &context);
+    held.run(&request, &context);
+    workspace.poll();
+    assert!(
+        workspace.status.starts_with("Converted to “converted.tar”"),
+        "{}",
+        workspace.status
+    );
+    assert!(output.exists());
+
+    let second = fixture.directory.join("again.tar");
+    convert(&mut workspace, &second);
+    let request = held.try_recv().expect("the second conversion started");
+    assert!(workspace.toolbar_state().can_cancel);
+    workspace.dispatch_command(WorkspaceCommand::CancelOperation, &context);
+    assert!(request.cancel.is_cancelled());
+    held.send(Reply {
+        ticket: request.ticket,
+        result: Err(ArchiveError::Cancelled),
+    });
+    workspace.poll();
+    assert_eq!(workspace.status, "Conversion canceled.");
+    assert!(workspace.operations.is_idle());
+    let outcomes: Vec<ActivityOutcome> = workspace
+        .activity
+        .entries()
+        .iter()
+        .filter(|(_, entry)| entry.kind == ActivityKind::Convert)
+        .map(|(_, entry)| entry.outcome)
+        .collect();
+    assert_eq!(
+        outcomes,
+        [ActivityOutcome::Completed, ActivityOutcome::Canceled]
+    );
+}

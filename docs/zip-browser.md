@@ -822,11 +822,17 @@ A DOCX, XLSX, ODT, EPUB or Pages file is a ZIP inside, but you normally want the
 
 File > Open does not ask, because you chose the file there. Separate the extensions with commas or spaces. An empty list turns the question off.
 
+### Operations that run at once
+
+Testing an archive, extracting, converting and writing a new archive run beside the window: browsing, previews and a test of another archive go on meanwhile. The status bar shows a running operation with its progress and **Stop**, or **N Operations…** when there are several, which opens Activity. Progress shows the bytes done and the current file, the percentage only when the total is known, and the speed once a second has been measured. It shows the time left only when the total is known, the archive is not read as one solid stream, and the speed has held steady for 5 seconds.
+
+Half as many operations as the computer has processor threads run at once, from one to four; more wait in turn, up to 64. An operation that asks about memory, the items already in the folder or macOS metadata waits for the answer alone and lets the next one start; the others go on meanwhile. A password is asked before an operation starts, or, when the archive turns out to need one, before it starts again. Operations that write the same folder, or the archive that another one reads, run one after the other. Save waits for no operation: it refuses while one still reads the archive. Extracting again while an extraction writes moves the first one to the background, and its result appears in the status bar and Activity. Closing the window stops the operations and waits until they have ended. Operations are not kept across a restart; Activity keeps the result of each one that ended.
+
 ### Activity
 
 The Activity window lists what ArcForge did with your archives: extract, test, create, save, export a listing, repair and rebuild volumes. Open it with **Window > Activity** (Option-Command-0) on macOS and **View > Activity** (Ctrl+J) on Windows and Linux, or choose **Details…** beside the result in the status bar, which selects that operation.
 
-A row has the start time, the operation, the archive and the result. A canceled or failed operation has a row too. The text under the list is the full report: source and destination, duration, the counts, the warnings and, up to 500 of each kind, the files that were skipped, replaced or kept twice. Search and the filters narrow the list. **Copy** copies the report of the selected row and **Copy All** the whole log, for a bug report for example. Read it first: a report has paths. **Show in Finder** (**Open file location**, **Show in Folder**) shows the output, or the archive when there is none.
+Operations that still run or wait come first, with their progress; **Stop** ends the selected one, and an operation that has not started yet never starts. A row has the start time, the operation, the archive and the result. A canceled or failed operation has a row too. The text under the list is the full report: source and destination, duration, the counts, the warnings and, up to 500 of each kind, the files that were skipped, replaced or kept twice. Search and the filters narrow the list. **Copy** copies the report of the selected row and **Copy All** the whole log, for a bug report for example. Read it first: a report has paths. **Show in Finder** (**Open file location**, **Show in Folder**) shows the output, or the archive when there is none.
 
 The log never has a password. For an archive that keeps its file names secret it has the counts only, without the names of its files or the texts of its warnings.
 

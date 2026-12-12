@@ -1682,6 +1682,15 @@ fn scene_metadata(
             value["workspace_status"] = json!(extraction.status);
             value["workspace_error"] = json!(extraction.error);
         }
+        ReadyScene::Operations(operations) => {
+            value["archive_open"] = json!(true);
+            value["snapshot_id"] = json!(operations.snapshot_id);
+            value["archive_name"] = json!(operations.archive_name);
+            value["operations_button"] = json!(operations.button);
+            value["operations"] = json!(operations.lines);
+            value["worker_idle"] = json!(operations.worker_idle);
+            value["workspace_status"] = json!(operations.status);
+        }
         ReadyScene::ExtractionProgress(progress) => {
             value["archive_open"] = json!(true);
             value["snapshot_id"] = json!(progress.snapshot_id);

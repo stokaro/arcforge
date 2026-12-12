@@ -2071,7 +2071,9 @@ fn captured_destination_check_waits_for_the_workspaces_cancel() {
         std::thread::sleep(std::time::Duration::from_millis(2));
     };
     assert!(!running.canceled);
-    assert!(workspace.current.is_some());
+    // The check is a queued operation beside the worker (#46).
+    assert!(workspace.extraction.job.is_some());
+    assert!(workspace.current.is_none());
     workspace.cancel_native_extraction_progress(running.serial, &context);
     finish_job(&mut workspace);
     let Some(ReadyScene::ExtractionProgress(canceled)) = workspace
@@ -2258,4 +2260,67 @@ fn the_forms_name_only_limits_that_exist() {
     let limits = workspace.native_extraction_form().unwrap().limits;
     assert!(limits.contains("No limit"), "{limits}");
     assert!(!limits.contains(&usize::MAX.to_string()), "{limits}");
+}
+
+/// Scene 120 shows an extraction in the background and a test running at
+/// once, both held before they read; the next scene stops them (#46).
+#[cfg(feature = "native-capture")]
+#[test]
+fn captured_operations_run_together_and_stop_before_the_next_scene() {
+    use crate::native_capture::{ReadyScene, Scene};
+
+    let fixture = archive(&[(b"Documents/README.txt", b"new readme")]);
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let ready = loop {
+        workspace.poll();
+        if let Some(ReadyScene::Operations(ready)) =
+            workspace.prepare_operations_capture(&context).unwrap()
+        {
+            break ready;
+        }
+        assert!(std::time::Instant::now() < deadline, "{}", workspace.status);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    };
+    let name = fixture.path.file_name().unwrap().to_string_lossy();
+    assert_eq!(ready.button, "2 Operations…");
+    assert_eq!(
+        ready.lines,
+        [
+            format!("Extract “{name}” · Running…"),
+            format!("Test “{name}” · Running…"),
+        ]
+    );
+    assert_eq!(ready.status, format!("Testing “{name}”…"));
+    assert!(ready.worker_idle);
+    let text = frame(&mut workspace);
+    assert!(text.contains("2 Operations…"), "{text}");
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !workspace.capture_operations_stopped(Scene::StagedCopies) {
+        workspace.poll();
+        assert!(std::time::Instant::now() < deadline, "{}", workspace.status);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert!(workspace.operations.is_idle());
+    let output = fixture.path.parent().unwrap().join("operations");
+    let written: Vec<_> = walk(&output);
+    assert!(
+        written.iter().all(|path| path.is_dir()),
+        "a held extraction wrote {written:?}"
+    );
+}
+
+#[cfg(feature = "native-capture")]
+fn walk(folder: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            found.extend(walk(&path));
+        }
+        found.push(path);
+    }
+    found
 }

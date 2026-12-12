@@ -14,6 +14,7 @@ mod files_sidebar;
 mod memory;
 mod nested;
 mod new_archive;
+mod operations;
 mod passwords;
 mod preparation;
 mod rar;
@@ -27,6 +28,8 @@ pub(super) use extraction_progress::{DestinationCheck, ProgressCapture};
 pub(crate) use memory::MemoryCapture;
 pub use memory::ReadyMemoryAlert;
 pub use nested::ReadyNested;
+pub use operations::ReadyOperations;
+pub(crate) use operations::{CaptureGate, OperationsCapture};
 pub use passwords::ReadyPassword;
 pub use preparation::ReadyPreparation;
 #[cfg(test)]
@@ -123,6 +126,9 @@ pub enum Scene {
     ExtractConflicts,
     ExtractProgress,
     ExtractProgressCanceled,
+    /// An extraction in the background and a test of the same archive,
+    /// both running beside the window (#46).
+    Operations,
     StagedCopies,
     StagedChanges,
     BackgroundMenu,
@@ -368,6 +374,7 @@ impl Scene {
         Self::ExtractConflicts,
         Self::ExtractProgress,
         Self::ExtractProgressCanceled,
+        Self::Operations,
         Self::StagedCopies,
         Self::StagedChanges,
         Self::BackgroundMenu,
@@ -500,6 +507,7 @@ impl Scene {
             Self::ExtractConflicts => "36-extract-conflicts",
             Self::ExtractProgress => "112-extract-progress",
             Self::ExtractProgressCanceled => "113-extract-progress-canceled",
+            Self::Operations => "120-two-operations",
             Self::StagedCopies => "37-staged-copies",
             Self::StagedChanges => "38-staged-changes",
             Self::BackgroundMenu => "39-background-context-menu",
@@ -697,6 +705,7 @@ pub enum ReadyScene {
     NewFolder(ReadyNewFolder),
     Extraction(ReadyExtraction),
     ExtractionProgress(ReadyExtractionProgress),
+    Operations(ReadyOperations),
     Copies(ReadyCopies),
     StagedChanges(ReadyStagedChanges),
     BackgroundMenu(ReadyContextMenu),
@@ -1889,6 +1898,7 @@ impl ArchiveWorkspace {
         if !self.capture_unlock_prompt_closed(scene)?
             || !self.capture_temporary_closed(Some(scene))?
             || !self.capture_memory_closed(scene)?
+            || !self.capture_operations_stopped(scene)
         {
             return Ok(None);
         }
@@ -1991,6 +2001,7 @@ impl ArchiveWorkspace {
             Scene::ExtractProgress | Scene::ExtractProgressCanceled => {
                 return self.prepare_progress_capture(scene, context);
             }
+            Scene::Operations => return self.prepare_operations_capture(context),
             Scene::ExtractOptions | Scene::ExtractConflicts => {
                 return self.prepare_extraction_capture(scene, context);
             }
