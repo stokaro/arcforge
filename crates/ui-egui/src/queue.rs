@@ -47,8 +47,11 @@ enum Runner {
 /// A job that has not ended.
 pub(super) struct Job {
     kind: JobKind,
-    #[cfg(test)]
     ticket: super::jobs::Ticket,
+    /// Whether a thread runs it, or did and has not replied yet. A job
+    /// that waits for its place has none, nor has one whose run ended with
+    /// a question: canceling either replies for it.
+    thread: bool,
     /// What it reads, to name the entry it works on.
     document: Option<Arc<PreparedDocument>>,
     /// The request, until the job starts.
@@ -133,8 +136,8 @@ impl JobQueue {
             id,
             Job {
                 kind,
-                #[cfg(test)]
                 ticket: request.ticket,
+                thread: false,
                 document,
                 cancel: request.cancel.clone(),
                 request: Some(request),
@@ -165,6 +168,7 @@ impl JobQueue {
         let Some(request) = job.request.take() else {
             return;
         };
+        job.thread = true;
         job.meter = ProgressMeter::new(Instant::now());
         job.measured = false;
         job.view = None;
@@ -288,30 +292,33 @@ impl JobQueue {
     /// Job `id`'s run ended with a question for the user; it waits for the
     /// answer without holding a place.
     pub fn waits(&mut self, id: JobId) {
+        if let Some(job) = self.jobs.get_mut(&id) {
+            job.thread = false;
+        }
         if self.state(id) == Some(JobState::Running) {
             let _ = self.scheduler.apply(id, JobEvent::AskInput);
             self.start_ready();
         }
     }
 
-    /// Ask job `id` to stop. A queued job ends at once: its reply, a cancel,
-    /// comes with the next poll.
+    /// Ask job `id` to stop. A job with no thread, one that waits for its
+    /// place or for the answer to the question its last run ended with,
+    /// ends at once: its reply, a cancel, comes with the next poll. A job
+    /// with a thread replies when the thread stops.
     pub fn cancel(&mut self, id: JobId) {
-        let Some(applied) = self.scheduler.cancel(id) else {
+        if self.scheduler.cancel(id).is_none() {
             return;
-        };
-        let Some(job) = self.jobs.get(&id) else {
+        }
+        let Some(job) = self.jobs.get_mut(&id) else {
             return;
         };
         job.cancel.cancel();
-        if let Some(request) = applied
-            .finished
-            .and_then(|_| self.jobs.get_mut(&id).and_then(|job| job.request.take()))
-        {
+        if !job.thread {
+            job.request = None;
             let _ = self.finished.0.send((
                 id,
                 Reply {
-                    ticket: request.ticket,
+                    ticket: job.ticket,
                     result: Err(ArchiveError::Cancelled),
                 },
             ));

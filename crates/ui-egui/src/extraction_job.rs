@@ -180,7 +180,7 @@ impl ArchiveWorkspace {
             return false;
         }
         let mut result = Some(result);
-        if self.apply_password_reply(ticket, &mut result) {
+        if self.apply_job_password_reply(ticket, &mut result) {
             return false;
         }
         let Some(result) = result else {

@@ -2324,3 +2324,39 @@ fn walk(folder: &std::path::Path) -> Vec<std::path::PathBuf> {
     }
     found
 }
+
+#[test]
+fn stop_in_activity_at_a_held_list_ends_the_review_and_the_window_closes() {
+    let mut fixture = Fixture::new(b"unused.txt");
+    let (_, out) = solid_rar_with_member(&mut fixture);
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    review_into(&mut workspace, &out, &context);
+    let (id, _) = workspace.extraction.job.expect("the review holds its job");
+    assert_eq!(
+        workspace.operations.state(id),
+        Some(arcforge_core::jobs::JobState::WaitingForInput)
+    );
+    let before = names(&out.join("Notes"));
+    // What Stop in Activity and in the status bar does.
+    workspace.stop_operation(id);
+    assert!(
+        !matches!(workspace.extraction.state, ExtractionState::Conflicts(_)),
+        "the list closed"
+    );
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while workspace.extraction.held.is_some() || !workspace.operations.is_idle() {
+        workspace.poll();
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the held job never ended"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(!workspace.hold_window_close(), "the window can close");
+    assert!(!matches!(
+        workspace.extraction.state,
+        ExtractionState::Running { .. }
+    ));
+    assert_eq!(names(&out.join("Notes")), before, "nothing was written");
+}

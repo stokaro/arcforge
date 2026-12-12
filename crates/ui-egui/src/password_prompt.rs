@@ -1204,6 +1204,24 @@ impl ArchiveWorkspace {
     /// forgotten, so the next read asks again instead of trying it; a
     /// preview, which writes nothing, asks again at once. Returns whether
     /// the reply was handled.
+    /// As [`Self::apply_password_reply`], for the reply of a queued
+    /// operation (#46). It replaces no request of the worker, so an unlock
+    /// the worker still runs stays.
+    pub(super) fn apply_job_password_reply(
+        &mut self,
+        ticket: super::jobs::Ticket,
+        result: &mut Option<Result<super::jobs::Completed, ArchiveError>>,
+    ) -> bool {
+        let unlocking = self
+            .unlocking
+            .take_if(|unlocking| unlocking.ticket != ticket);
+        let applied = self.apply_password_reply(ticket, result);
+        if self.unlocking.is_none() {
+            self.unlocking = unlocking;
+        }
+        applied
+    }
+
     pub(super) fn apply_password_reply(
         &mut self,
         ticket: super::jobs::Ticket,

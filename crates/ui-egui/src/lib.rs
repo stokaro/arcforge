@@ -923,6 +923,8 @@ pub struct ArchiveWorkspace {
     native_shell_failure: Option<shell_failure::ShellFailure>,
     /// Work that stopped for memory, asking whether it may take it.
     memory_prompt: Option<memory_prompt::MemoryPrompt>,
+    /// Memory questions that wait for the one asked (#46).
+    memory_questions: std::collections::VecDeque<memory_prompt::MemoryPrompt>,
     /// Tests and other operations that run beside the worker (#46).
     operations: operations::Operations,
     deferred_disk_drop: Option<(u64, Vec<PathBuf>)>,
@@ -1088,7 +1090,9 @@ pub struct ArchiveWorkspace {
     /// Why the default preset was left out of the operation that starts.
     preset_left_out: Option<String>,
     /// The actions after an operation whose result was just applied.
-    actions_ready: Option<arcforge_core::archive::post_action::PostActions>,
+    /// The actions of operations that ended, to start with the next frame.
+    /// Several operations can end in one poll (#46).
+    actions_ready: Vec<arcforge_core::archive::post_action::PostActions>,
     /// The window had the keyboard in the last frame. When it comes back
     /// the command line may have changed the presets.
     had_focus: bool,
@@ -1388,6 +1392,7 @@ impl ArchiveWorkspace {
             document_choice: None,
             native_shell_failure: None,
             memory_prompt: None,
+            memory_questions: Default::default(),
             operations: Default::default(),
             deferred_disk_drop: None,
             add_review: None,
@@ -1491,7 +1496,7 @@ impl ArchiveWorkspace {
             next_preset: None,
             next_extraction_preset: None,
             preset_left_out: None,
-            actions_ready: None,
+            actions_ready: Vec::new(),
             had_focus: true,
             show_hidden_files: false,
             opening_file: None,
@@ -2841,9 +2846,7 @@ impl ArchiveWorkspace {
             }
             WorkspaceCommand::CancelOperation if self.cancel_creation_job() => {}
             WorkspaceCommand::CancelOperation if self.current.is_some() => self.cancel(),
-            WorkspaceCommand::CancelOperation if self.can_stop_test() => {
-                self.request_test_cancel();
-            }
+            WorkspaceCommand::CancelOperation if self.cancel_test_job() => {}
             WorkspaceCommand::CancelOperation if self.cancel_conversion_job() => {}
             WorkspaceCommand::CancelOperation if self.relocating.is_some() => {
                 self.cancel_relocation()
@@ -2930,7 +2933,7 @@ impl ArchiveWorkspace {
         self.service_reset_settings(parent, context);
         self.service_clear_log(parent, context);
         self.service_extraction_metadata(parent, context);
-        if let Some(actions) = self.actions_ready.take() {
+        for actions in std::mem::take(&mut self.actions_ready) {
             self.run_post_actions(actions, context);
         }
         self.service_extraction_report(parent, context);
@@ -3748,6 +3751,7 @@ impl ArchiveWorkspace {
                 self.cancel_extraction_job();
             } else if self.file_job_active() {
                 self.cancel();
+            } else if self.cancel_test_job() || self.cancel_conversion_job() {
             } else if self.extraction.open {
                 self.close_extraction_sheet();
             } else if self.show_open_path {
@@ -6135,14 +6139,27 @@ impl ArchiveWorkspace {
         };
         // It reads the archive and writes its outputs: another job that
         // writes either, or reads an output, waits for it (#46). A single
-        // item that goes directly into an existing folder claims only its
-        // own name and the folder of macOS metadata beside it, so that two
-        // extractions into one folder run at once.
+        // item that goes directly into an existing folder under its own
+        // name claims only that name and the folder of macOS metadata
+        // beside it, so that two extractions into one folder run at once.
+        // Flattened files and new names chosen for conflicts land beside
+        // it, so those claim the folder.
+        let renames = request.options.files == arcforge_core::archive::ConflictChoice::KeepBoth
+            || request.options.folders == arcforge_core::archive::ConflictChoice::KeepBoth
+            || request
+                .options
+                .choices
+                .values()
+                .any(|choice| *choice == arcforge_core::archive::ConflictChoice::KeepBoth);
         let mut claims = arcforge_core::jobs::Claims::default().read(document.source.path());
         claims = match (&self.extraction.placement, &self.extraction.top_level) {
-            (Placement::ExistingDirectory, extract_into::TopLevel::One { name, .. }) => claims
-                .write(&request.destination.join(name))
-                .write(&request.destination.join("__MACOSX")),
+            (Placement::ExistingDirectory, extract_into::TopLevel::One { name, .. })
+                if !request.options.flatten && !renames =>
+            {
+                claims
+                    .write(&request.destination.join(name))
+                    .write(&request.destination.join("__MACOSX"))
+            }
             _ => claims.write(&request.destination),
         };
         let label = nested::chain_label(&document.snapshot);

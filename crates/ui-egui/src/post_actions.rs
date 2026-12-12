@@ -198,7 +198,7 @@ impl ArchiveWorkspace {
         if let Some(actions) = actions.as_mut().filter(|_| canceled) {
             actions.cancel();
         }
-        self.actions_ready = actions;
+        self.actions_ready.extend(actions);
     }
 
     /// Run the actions of an operation that succeeded. Its own result is

@@ -536,21 +536,25 @@ impl ArchiveWorkspace {
         );
     }
 
-    pub(super) fn request_test_cancel(&mut self) -> bool {
-        if self.can_stop_test()
-            && let Some(id) = self
-                .document
-                .as_ref()
-                .and_then(|document| self.operations.test_of(document))
-        {
-            if self.operations.state(id) == Some(JobState::WaitingForInput) {
-                self.drop_operation(id);
-            } else {
-                self.cancel_operation(id);
-                self.status = "Cancellation requested; waiting for the test to stop…".into();
-            }
-            return true;
+    /// Stop the test of the open archive, a queued operation (#46).
+    /// `false` without one.
+    pub(super) fn cancel_test_job(&mut self) -> bool {
+        if !self.can_stop_test() {
+            return false;
         }
+        let Some(id) = self
+            .document
+            .as_ref()
+            .and_then(|document| self.operations.test_of(document))
+        else {
+            return false;
+        };
+        self.stop_operation(id);
+        true
+    }
+
+    /// Stop the SHA-256 of an entry, which the window's worker computes.
+    pub(super) fn request_test_cancel(&mut self) -> bool {
         let Some(requested) = &mut self.testing.running else {
             return false;
         };

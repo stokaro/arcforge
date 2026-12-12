@@ -22,6 +22,10 @@
 //! refusal with the amount in the extraction report and keeps what it
 //! wrote, as any failed extraction does, rather than asking: the alert's
 //! promise that nothing was written would not hold.
+//!
+//! One alert asks at a time. Operations run beside the window (#46), so a
+//! second question can come while one is on screen: it waits for its turn
+//! rather than replacing it, and its work waits with it.
 
 use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll, Waker};
@@ -125,7 +129,8 @@ impl ArchiveWorkspace {
     }
 
     /// Ask for `document`, which a queued operation reads (#46). The
-    /// question is dropped with the document, as the open one's is.
+    /// question is dropped with the document, as the open one's is. It
+    /// waits for the question before it, if one is asked.
     pub(super) fn ask_memory_for(
         &mut self,
         document: Arc<PreparedDocument>,
@@ -133,19 +138,33 @@ impl ArchiveWorkspace {
         limit: MemoryLimit,
         resume: Resume,
     ) {
-        self.status = format!("Decoding needs {} of memory.", memory_label(needed));
-        self.memory_prompt = Some(MemoryPrompt {
+        let prompt = MemoryPrompt {
             needed,
             limit,
             document,
             resume,
             alert: None,
-        });
+        };
+        if self.memory_prompt.is_some() {
+            self.memory_questions.push_back(prompt);
+            return;
+        }
+        self.status = format!("Decoding needs {} of memory.", memory_label(needed));
+        self.memory_prompt = Some(prompt);
     }
 
-    /// Whether the memory alert is waiting or on screen.
+    /// Whether a memory alert is waiting or on screen.
     pub(super) fn memory_prompt_on_screen(&self) -> bool {
-        self.memory_prompt.is_some()
+        self.memory_prompt.is_some() || !self.memory_questions.is_empty()
+    }
+
+    /// Job `id` ended or stopped: its question, asked or waiting, goes.
+    pub(super) fn forget_memory_question(&mut self, id: arcforge_core::jobs::JobId) {
+        let of_job = |prompt: &MemoryPrompt| matches!(prompt.resume, Resume::Job(job) if job == id);
+        if self.memory_prompt.as_ref().is_some_and(of_job) {
+            self.memory_prompt = None;
+        }
+        self.memory_questions.retain(|prompt| !of_job(prompt));
     }
 
     /// The memory alert once it is on screen, for the capture's observers.
@@ -163,19 +182,40 @@ impl ArchiveWorkspace {
         parent: &W,
         context: &egui::Context,
     ) {
+        // The next question takes its turn once the one before it ended.
+        if self.memory_prompt.is_none()
+            && let Some(next) = self.memory_questions.pop_front()
+        {
+            self.status = format!("Decoding needs {} of memory.", memory_label(next.needed));
+            self.memory_prompt = Some(next);
+        }
         let Some(prompt) = &mut self.memory_prompt else {
             return;
         };
         // The work belongs to the document that was open; closing it or
-        // opening another drops the question.
+        // opening another drops the question. An operation that waited on
+        // it ends with the reason: the user did not cancel it.
         if !self
             .document
             .as_ref()
             .is_some_and(|document| Arc::ptr_eq(document, &prompt.document))
         {
-            if let Some(Resume::Job(id)) = self.memory_prompt.take().map(|prompt| prompt.resume) {
-                self.drop_operation(id);
+            if let Some(prompt) = self.memory_prompt.take()
+                && let Resume::Job(id) = prompt.resume
+            {
+                self.end_waiting_operation(
+                    id,
+                    ArchiveError::MemoryNeeded {
+                        needed: prompt.needed,
+                        limit: prompt.limit,
+                    },
+                );
+                self.status = format!(
+                    "Nothing was written: decoding needs {} of memory.",
+                    memory_label(prompt.needed)
+                );
             }
+            context.request_repaint();
             return;
         }
         if prompt.alert.is_none() {

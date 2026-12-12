@@ -288,28 +288,77 @@ impl ArchiveWorkspace {
         }
     }
 
-    /// The question of job `id` was declined or dropped. Its last run has
-    /// ended, so the job ends too, as canceled.
+    /// The question of job `id` was declined. Its last run has ended, so
+    /// the job ends too, as canceled.
     pub(super) fn drop_operation(&mut self, id: JobId) {
+        self.end_waiting_operation(id, ArchiveError::Cancelled);
+    }
+
+    /// Job `id`, whose last run ended with a question, ends with `error`
+    /// without asking it: canceled, or failed for its reason.
+    pub(super) fn end_waiting_operation(&mut self, id: JobId, error: ArchiveError) {
         let Some((ticket, _)) = self.operations.started.remove(&id) else {
             return;
         };
+        self.forget_memory_question(id);
+        let outcome = if error == ArchiveError::Cancelled {
+            JobOutcome::Canceled
+        } else {
+            JobOutcome::Failed
+        };
         let reply = Reply {
             ticket,
-            result: Err(ArchiveError::Cancelled),
+            result: Err(error),
         };
         if let Some(finished) = self.activity.queued_finished(&reply) {
             self.record_activity(finished);
         }
         if let Some(queue) = &mut self.operations.queue {
-            queue.end(id, JobOutcome::Canceled);
+            queue.end(id, outcome);
         }
     }
 
+    /// Ask job `id` to stop. Its question, if it asks one, goes: the job
+    /// ends canceled when its reply comes.
     pub(super) fn cancel_operation(&mut self, id: JobId) {
+        self.forget_memory_question(id);
         if let Some(queue) = &mut self.operations.queue {
             queue.cancel(id);
         }
+    }
+
+    /// Stop job `id` from the status bar or the Activity window as the
+    /// window's own Stop would: the extraction on the sheet or the archive
+    /// New Archive writes through them, so that their review, actions and
+    /// stage end as there, and any other job through the queue.
+    pub(super) fn stop_operation(&mut self, id: JobId) {
+        if self.presents_extraction(id) {
+            // A review the job holds its decoder for ends as its Cancel
+            // ends it; the job then stops and removes its stage.
+            if self
+                .extraction
+                .held
+                .as_ref()
+                .is_some_and(super::held_extraction::Held::waiting)
+            {
+                self.cancel_extraction_review();
+            } else if !self.cancel_extraction_job() {
+                self.cancel_operation(id);
+            }
+            return;
+        }
+        if self.presents_creation(id) && self.cancel_creation_job() {
+            return;
+        }
+        if self
+            .document
+            .as_ref()
+            .and_then(|document| self.operations.test_of(document))
+            == Some(id)
+        {
+            self.status = "Cancellation requested; waiting for the test to stop…".into();
+        }
+        self.cancel_operation(id);
     }
 
     /// Stop, from the menu or the keyboard, applies to the operation the
@@ -354,20 +403,14 @@ impl ArchiveWorkspace {
     }
 
     /// Stop every job and say whether the window must wait for them. A job
-    /// that waits for the user ends at once.
+    /// that waits for the user's answer ends with the next poll.
     pub(super) fn hold_for_operations(&mut self) -> bool {
         if self.cancel_extraction_job() {
             self.extraction.open = true;
         }
-        let waiting: Vec<JobId> = self
-            .operations
-            .started
-            .keys()
-            .copied()
-            .filter(|id| self.operations.state(*id) == Some(JobState::WaitingForInput))
-            .collect();
-        for id in waiting {
-            self.drop_operation(id);
+        let started: Vec<JobId> = self.operations.started.keys().copied().collect();
+        for id in started {
+            self.stop_operation(id);
         }
         if let Some(queue) = &mut self.operations.queue {
             queue.cancel_all();
@@ -437,10 +480,12 @@ impl ArchiveWorkspace {
         }
     }
 
-    fn apply_operation(&mut self, id: JobId, reply: Reply) {
+    fn apply_operation(&mut self, id: JobId, mut reply: Reply) {
         let Some((ticket, operation)) = self.operations.started.remove(&id) else {
             return;
         };
+        // A job ends with its reply; a question it asked goes with it.
+        self.forget_memory_question(id);
         let presented = matches!(
             operation,
             Operation::Extract {
@@ -449,15 +494,27 @@ impl ArchiveWorkspace {
             }
         ) && self.presents_extraction(id);
         let stopping = self.operation_stopping(id);
+        let memory = super::memory_prompt::needed(&reply.result);
+        // A job asked to stop that stopped for memory before writing
+        // anything was canceled: it asks nothing.
+        if stopping && memory.is_some() {
+            reply.result = Err(ArchiveError::Cancelled);
+        }
         // Work that stopped before decoding for memory asks whether it may
         // take it, and runs again with the same inputs if the user agrees.
-        // The job keeps its place meanwhile. One question at a time: a
-        // second job that needs memory meanwhile ends with the reason. The
-        // presented extraction asks as the sheet always did.
+        // The job waits meanwhile without its place, and its question waits
+        // for any alert before it. It asks only while its archive is open,
+        // as the alert speaks of the archive in the window; otherwise it
+        // ends with the reason. The presented extraction asks as the sheet
+        // always did.
         if !presented
-            && let Some((needed, limit)) = super::memory_prompt::needed(&reply.result)
-            && !self.memory_prompt_on_screen()
-            && let Some(document) = operation.document().cloned()
+            && !stopping
+            && let Some((needed, limit)) = memory
+            && let Some(document) = operation.document().cloned().filter(|document| {
+                self.document
+                    .as_ref()
+                    .is_some_and(|open| Arc::ptr_eq(open, document))
+            })
         {
             // The window shows why it stopped while it asks.
             let reason = match &reply.result {
@@ -527,7 +584,7 @@ impl ArchiveWorkspace {
             Ok(Completed::Tested(report)) if open => {
                 let mut result = Some(Ok(Completed::Tested(report)));
                 // A password the test showed to be wrong is forgotten.
-                self.apply_password_reply(ticket, &mut result);
+                self.apply_job_password_reply(ticket, &mut result);
                 if let Some(Ok(Completed::Tested(report))) = result {
                     self.finish_test(*report);
                 }
@@ -582,11 +639,7 @@ impl ArchiveWorkspace {
                 .on_hover_text("Stop this operation")
                 .clicked()
             {
-                if state == JobState::WaitingForInput {
-                    self.drop_operation(first);
-                } else {
-                    self.cancel_operation(first);
-                }
+                self.stop_operation(first);
             }
             ui.small(&line).on_hover_text(&line);
         } else {

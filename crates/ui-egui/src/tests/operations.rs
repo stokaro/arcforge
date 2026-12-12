@@ -381,6 +381,112 @@ fn a_declined_memory_question_ends_the_job() {
     assert!(workspace.toolbar_state().can_test);
 }
 
+#[test]
+fn stopping_a_test_that_waits_for_memory_ends_it_and_its_question() {
+    let fixture = three_entries();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    // The alert stays on screen: nobody answers it.
+    let answers = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let presenter = answers.clone();
+    workspace.set_native_alerts(Box::new(move |_, _| {
+        crate::answer_from_callback(|callback| {
+            *presenter.borrow_mut() = Some(callback);
+            Ok(())
+        })
+    }));
+    let held = hold_operations(&mut workspace, 1);
+    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+    let (id, request) = held.next();
+    held.reply(
+        id,
+        &request,
+        Err(ArchiveError::MemoryNeeded {
+            needed: 2 << 30,
+            limit: MemoryLimit::Available { bytes: 1 << 30 },
+        }),
+    );
+    workspace.poll();
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert!(answers.borrow().is_some(), "the question is on screen");
+    assert_eq!(
+        workspace.operations.state(id),
+        Some(JobState::WaitingForInput)
+    );
+
+    // Stop in the status bar or in Activity. No thread runs the job, so
+    // the queue answers for it.
+    workspace.stop_operation(id);
+    assert!(!workspace.memory_prompt_on_screen(), "its question goes");
+    workspace.poll();
+    assert_eq!(workspace.operations.state(id), None, "the job ended");
+    assert!(held.nothing_started());
+    assert!(!workspace.hold_window_close());
+    assert_eq!(logged_tests(&workspace), [ActivityOutcome::Canceled]);
+    assert!(workspace.toolbar_state().can_test);
+}
+
+#[test]
+fn a_test_asked_to_stop_asks_no_memory_question() {
+    let fixture = three_entries();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let asked = std::rc::Rc::new(std::cell::Cell::new(0));
+    let count = asked.clone();
+    workspace.set_native_alerts(Box::new(move |_, _| {
+        count.set(count.get() + 1);
+        Box::pin(std::future::ready(NativeAlertAnswer::Action(0)))
+    }));
+    let held = hold_operations(&mut workspace, 1);
+    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+    let (id, request) = held.next();
+    workspace.dispatch_command(WorkspaceCommand::CancelOperation, &context);
+    assert_eq!(workspace.operations.state(id), Some(JobState::Cancelling));
+    // The run stopped for memory before it saw the stop.
+    held.reply(
+        id,
+        &request,
+        Err(ArchiveError::MemoryNeeded {
+            needed: 2 << 30,
+            limit: MemoryLimit::Available { bytes: 1 << 30 },
+        }),
+    );
+    workspace.poll();
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert_eq!(asked.get(), 0, "nothing is asked");
+    assert_eq!(workspace.operations.state(id), None);
+    assert!(held.nothing_started(), "the test does not run again");
+    assert!(!workspace.hold_window_close());
+    assert_eq!(logged_tests(&workspace), [ActivityOutcome::Canceled]);
+}
+
+#[test]
+fn stop_of_the_workers_job_leaves_the_test_running() {
+    let fixture = three_entries();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let held = hold_operations(&mut workspace, 1);
+    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+    let (id, request) = held.next();
+    // The worker runs something of its own, such as a listing export.
+    workspace.current = Some(crate::jobs::Ticket {
+        generation: workspace.generation,
+        request: u64::MAX,
+    });
+    workspace.dispatch_command(WorkspaceCommand::CancelOperation, &context);
+    assert!(
+        !request.cancel.is_cancelled(),
+        "Stop reached the worker's job, not the test"
+    );
+    assert_eq!(workspace.operations.state(id), Some(JobState::Running));
+    workspace.current = None;
+    workspace.dispatch_command(WorkspaceCommand::CancelOperation, &context);
+    assert!(
+        request.cancel.is_cancelled(),
+        "with the worker free, Stop reaches the test"
+    );
+}
+
 /// The queue alone: what starts, in which order, and what a question,
 /// a stop and an end do to the others.
 mod queue {
@@ -631,6 +737,90 @@ mod extractions {
             .filter(|(_, entry)| entry.kind == ActivityKind::Extract)
             .map(|(_, entry)| entry.outcome)
             .collect()
+    }
+
+    #[test]
+    fn memory_questions_of_two_operations_are_asked_in_turn() {
+        let fixture = three_entries();
+        let context = egui::Context::default();
+        let mut workspace = opened_workspace(&fixture, &context);
+        let asked = std::rc::Rc::new(std::cell::Cell::new(0));
+        let count = asked.clone();
+        workspace.set_native_alerts(Box::new(move |_, _| {
+            count.set(count.get() + 1);
+            Box::pin(std::future::ready(NativeAlertAnswer::Cancel))
+        }));
+        let held = hold_jobs(&mut workspace);
+        workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+        let test = held.try_recv().expect("the test started");
+        let test_id = held.job(test.ticket);
+        let folder = fixture.directory.join("out");
+        extract_into(&mut workspace, &folder, true, &context);
+        let extraction = held.try_recv().expect("the extraction started");
+        let memory = || {
+            Err(ArchiveError::MemoryNeeded {
+                needed: 2 << 30,
+                limit: MemoryLimit::Available { bytes: 1 << 30 },
+            })
+        };
+        held.send(Reply {
+            ticket: test.ticket,
+            result: memory(),
+        });
+        workspace.poll();
+        held.send(Reply {
+            ticket: extraction.ticket,
+            result: memory(),
+        });
+        workspace.poll();
+        assert_eq!(
+            workspace.operations.state(test_id),
+            Some(JobState::WaitingForInput),
+            "the second question did not replace the first"
+        );
+
+        workspace.service_native_picker(&NoNativeParent, &context);
+        assert_eq!(asked.get(), 1);
+        assert_eq!(
+            workspace.operations.state(test_id),
+            None,
+            "the declined test ended"
+        );
+        assert!(
+            workspace.memory_prompt_on_screen(),
+            "the extraction's question waits for its turn"
+        );
+        workspace.service_native_picker(&NoNativeParent, &context);
+        assert_eq!(asked.get(), 2, "then the extraction asks");
+        assert!(!workspace.memory_prompt_on_screen());
+        assert!(workspace.operations.is_idle());
+        assert!(workspace.toolbar_state().can_test);
+        assert!(!folder.exists(), "nothing was written");
+    }
+
+    #[test]
+    fn a_flattened_single_folder_claims_the_whole_folder() {
+        let fixture = Fixture::new(b"unused.txt");
+        fs::write(
+            &fixture.path,
+            stored_zip_entries(&[(b"docs/a.txt", b"first\n"), (b"docs/b.txt", b"second\n")]),
+        )
+        .unwrap();
+        let out = fixture.directory.join("out");
+        fs::create_dir(&out).unwrap();
+        let context = egui::Context::default();
+        let mut workspace = opened_workspace(&fixture, &context);
+        workspace.extraction_defaults.flatten = true;
+        let held = hold_jobs(&mut workspace);
+        extract_into(&mut workspace, &out, false, &context);
+        let _extraction = held.try_recv().expect("the extraction started");
+        let queue = workspace.operations.queue.as_ref().unwrap();
+        assert!(
+            !queue
+                .conflicting(&Claims::default().write(&out.join("a.txt")))
+                .is_empty(),
+            "a.txt lands directly in the folder"
+        );
     }
 
     #[test]

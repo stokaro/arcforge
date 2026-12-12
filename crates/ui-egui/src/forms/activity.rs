@@ -354,11 +354,7 @@ impl ArchiveWorkspace {
                 match button {
                     button::STOP => {
                         if let Some(job) = job {
-                            if job.state == JobState::WaitingForInput {
-                                self.drop_operation(job.id);
-                            } else {
-                                self.cancel_operation(job.id);
-                            }
+                            self.stop_operation(job.id);
                         }
                     }
                     button::COPY if job.is_some() => {
