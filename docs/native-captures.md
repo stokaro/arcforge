@@ -1191,5 +1191,12 @@ staging nor output. On accepted drops Sway sent `dnd_finished` and then
 `cancelled` in the same dispatch batch. The source retained the completed
 result. [Client and compositor traces](https://github.com/stokaro/arcforge/actions/runs/49031612301/artifacts/16641221967)
 
-The source and receiver were standalone probes. ArcForge workspace delivery,
-desktop file managers, and editor recovery remain to be verified for #540.
+The same source then delivered to an actual Nautilus 46.4 window on Sway 1.9.
+Nautilus requested the URI list while the button was held in all three trials.
+The source deferred every early request. Two accepted drops copied the exact
+bytes into the same folder after release. Leaving Nautilus and releasing
+canceled the middle trial without staging a file or writing any output.
+[Native Nautilus replay](https://github.com/stokaro/arcforge/actions/runs/49032359921/artifacts/16641512011)
+
+The source was a Winit probe. ArcForge workspace delivery, other file
+managers, and editor recovery remain to be verified for #540.
