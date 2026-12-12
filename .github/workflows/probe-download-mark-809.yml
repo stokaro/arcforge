@@ -1,0 +1,39 @@
+name: Temporary copy download mark probe
+
+on:
+  push:
+    branches: [probe/download-mark-809]
+
+permissions:
+  contents: read
+
+jobs:
+  download-mark:
+    name: Keep download mark on ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+            test: a_windows_copy_keeps_its_zone_identifier
+          - runner: macos-26
+            target: aarch64-apple-darwin
+            test: a_copied_file_keeps_its_download_mark
+    env:
+      RUSTUP_TOOLCHAIN: 1.100.1
+      TARGET: ${{ matrix.target }}
+      MARK_TEST: ${{ matrix.test }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+        shell: bash
+      - run: |
+          set -o pipefail
+          cargo test --locked --target "$TARGET" -p arcforge-core --lib "$MARK_TEST" 2>&1 | tee "$RUNNER_TEMP/download-mark.log"
+          grep -F '1 passed; 0 failed' "$RUNNER_TEMP/download-mark.log"
+        shell: bash
