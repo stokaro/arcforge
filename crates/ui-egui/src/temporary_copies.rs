@@ -164,6 +164,7 @@ fn run(job: Job) -> Reply {
             for copy in copies {
                 match copy.release(started) {
                     Released::Removed => handled.removed += 1,
+                    Released::Retained => {}
                     Released::Changed(copy) => handled.ask.push((copy, Concern::Changed)),
                     Released::SourceMissing(copy) => handled.ask.push((copy, Concern::OnlyCopy)),
                     Released::Unremoved(unremoved) => {

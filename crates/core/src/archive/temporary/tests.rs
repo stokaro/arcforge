@@ -645,6 +645,78 @@ fn a_handed_off_copy_is_checked_by_recovery_if_dropped_without_release() {
     assert!(!path.exists());
 }
 
+#[test]
+fn dragged_out_copies_survive_release_and_a_new_process_during_the_grace_period() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    zip_with(&archive, &[("notes.txt", b"original")]);
+    let session = Session::start(&scratch.root()).unwrap();
+    let mut copy = copy_of(&session, &open(&archive), 0);
+    let path = copy.path().to_owned();
+
+    copy.mark_dragged_out().unwrap();
+    assert!(matches!(
+        copy.release(std::time::Instant::now()),
+        Released::Retained
+    ));
+    drop(session);
+
+    let next = Session::start(&scratch.root()).unwrap();
+    let scan = next.scan(&ScanLimits::default(), &CancellationToken::new());
+    assert!(scan.sessions.is_empty());
+    assert_eq!(scan.cleared, 0);
+    assert_eq!(next.clear_abandoned_work(), 0);
+    assert_eq!(fs::read(&path).unwrap(), b"original");
+
+    let record_path = path.parent().unwrap().parent().unwrap().join(RECORD_FILE);
+    let mut record: CopyRecord = serde_json::from_slice(&fs::read(&record_path).unwrap()).unwrap();
+    record.dragged_out_at = Some(now_ms().saturating_sub(25 * 60 * 60 * 1_000));
+    fs::write(&record_path, serde_json::to_vec(&record).unwrap()).unwrap();
+
+    let scan = next.scan(&ScanLimits::default(), &CancellationToken::new());
+    assert!(scan.sessions.is_empty());
+    assert_eq!(scan.cleared, 1);
+    assert!(!path.exists());
+}
+
+#[test]
+fn discarding_a_changed_drag_copy_leaves_its_unchanged_sibling_in_use() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    zip_with(
+        &archive,
+        &[("keep.txt", b"unchanged"), ("edit.txt", b"original")],
+    );
+    let snapshot = open(&archive);
+    let session = Session::start(&scratch.root()).unwrap();
+    let mut keep = copy_of(&session, &snapshot, 0);
+    let mut edit = copy_of(&session, &snapshot, 1);
+    let keep_path = keep.path().to_owned();
+    let edit_path = edit.path().to_owned();
+    keep.mark_dragged_out().unwrap();
+    edit.mark_dragged_out().unwrap();
+    fs::write(&edit_path, b"saved by the editor").unwrap();
+
+    assert!(matches!(
+        keep.release(std::time::Instant::now()),
+        Released::Retained
+    ));
+    let Released::Changed(edit) = edit.release(std::time::Instant::now()) else {
+        panic!("a changed file must still be offered for a decision");
+    };
+    drop(edit);
+    drop(session);
+
+    let next = Session::start(&scratch.root()).unwrap();
+    let mut scan = next.scan(&ScanLimits::default(), &CancellationToken::new());
+    let found = scan.sessions.pop().unwrap();
+    assert_eq!(found.copies.len(), 1);
+    assert_eq!(found.copies[0].file_name(), edit_path.file_name());
+    found.discard().unwrap();
+    assert!(!edit_path.exists());
+    assert_eq!(fs::read(keep_path).unwrap(), b"unchanged");
+}
+
 #[cfg(unix)]
 #[test]
 fn the_copy_record_uses_change_time_before_removing_a_file_without_a_hash() {
@@ -789,6 +861,7 @@ fn fake_copy(session: &Path, number: u32, source: &Path, bytes: &[u8], edit: Opt
         created: 1_700_000_000_000,
         written,
         completion_binding: None,
+        dragged_out_at: None,
         retained: false,
     };
     fs::write(

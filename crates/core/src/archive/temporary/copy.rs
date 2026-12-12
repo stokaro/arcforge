@@ -26,6 +26,7 @@ pub use editor::{EditorCopy, EditorVersion, record_editor_save};
 pub(super) const RECORD_FILE: &str = "copy.json";
 pub(super) const PAYLOAD_DIR: &str = "entry";
 const RELEASE_CHECK_TIME: Duration = Duration::from_secs(10);
+pub(super) const DRAG_COPY_GRACE_MS: u64 = 24 * 60 * 60 * 1_000;
 
 /// The document a copy was made from, as the host numbers it. A host
 /// releases a document's sensitive copies when that document closes.
@@ -97,7 +98,10 @@ pub(super) struct CopyRecord {
     /// Binds an editor save notice to this exact private payload path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub completion_binding: Option<String>,
-    /// Left on disk when its session ended, because it had changed.
+    /// Time at which another application was given a dragged-out file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dragged_out_at: Option<u64>,
+    /// Left on disk for recovery or while another application may use it.
     #[serde(default)]
     pub retained: bool,
 }
@@ -139,6 +143,8 @@ pub struct Unkept {
 pub enum Released {
     /// Unmodified, or already gone; the folder is removed.
     Removed,
+    /// A dragged-out file that another application may still be using.
+    Retained,
     /// Changed since it was written: ask before deleting it.
     Changed(TemporaryCopy),
     /// Unmodified, but its archive is no longer on disk, so this is the
@@ -334,6 +340,7 @@ impl Session {
             created: now_ms(),
             written,
             completion_binding: Some(completion_binding),
+            dragged_out_at: None,
             retained: false,
         };
         let bytes = serde_json::to_vec_pretty(&record).map_err(io::Error::other)?;
@@ -481,6 +488,18 @@ impl TemporaryCopy {
         self.handed_off = true;
     }
 
+    /// Persist the drag handoff before publishing the local path.
+    /// The recovery scan leaves an unchanged copy in place during the grace period.
+    pub fn mark_dragged_out(&mut self) -> io::Result<()> {
+        let previous = self.details.record.dragged_out_at.replace(now_ms());
+        if let Err(error) = self.write_record() {
+            self.details.record.dragged_out_at = previous;
+            return Err(error);
+        }
+        self.mark_handed_off();
+        Ok(())
+    }
+
     /// The file to hand to the other application.
     pub fn path(&self) -> &Path {
         &self.details.path
@@ -554,13 +573,22 @@ impl TemporaryCopy {
         )
     }
 
-    /// Remove an unmodified copy; hand back one that changed, or whose
-    /// archive is gone, for a decision. Copies released together share a
+    /// Retain an unchanged dragged-out copy or remove an ordinary one.
+    /// Hand back a changed copy, or one whose archive is gone, for a decision. Copies released together share a
     /// start time so checking them cannot delay exit for ten seconds each.
-    pub fn release(self, started: Instant) -> Released {
+    pub fn release(mut self, started: Instant) -> Released {
         match self.state_until(&|| started.elapsed() >= RELEASE_CHECK_TIME) {
             Ok(CopyState::Modified) => Released::Changed(self),
             Ok(CopyState::Unmodified) if !self.source_present() => Released::SourceMissing(self),
+            Ok(CopyState::Unmodified) if self.details.record.dragged_out_at.is_some() => {
+                match self.retain_files() {
+                    Ok(()) => Released::Retained,
+                    Err(error) => Released::Unremoved(Unremoved {
+                        copy: self,
+                        reason: RemoveFailure::of(&error),
+                    }),
+                }
+            }
             Ok(_) => match self.remove() {
                 Ok(()) => Released::Removed,
                 Err(unremoved) => Released::Unremoved(unremoved),
@@ -681,6 +709,10 @@ impl TemporaryCopy {
     fn retain_files(&mut self) -> io::Result<()> {
         self.details.record.retained = true;
         self.finish();
+        self.write_record()
+    }
+
+    fn write_record(&self) -> io::Result<()> {
         let folder = self.session.dir()?.open_dir_nofollow(&self.directory)?;
         let bytes = serde_json::to_vec_pretty(&self.details.record).map_err(io::Error::other)?;
         write_atomic(&folder, RECORD_FILE, &bytes)

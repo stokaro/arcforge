@@ -8,13 +8,15 @@ use std::time::{Duration, Instant};
 use cap_fs_ext::{DirExt as _, FollowSymlinks, OpenOptionsFollowExt as _};
 use cap_std::fs::{Dir, OpenOptions};
 
-use super::copy::{CopyRecord, CopyState, Naming, PAYLOAD_DIR, RECORD_FILE, compare, place_new};
+use super::copy::{
+    CopyRecord, CopyState, DRAG_COPY_GRACE_MS, Naming, PAYLOAD_DIR, RECORD_FILE, compare, place_new,
+};
 use super::folder::FOLDER_PREFIX;
 use super::save::{self, Finding, FoundSave, Settled};
 use super::session::{
     APPLICATION, COPY_PREFIX, LOCK_FILE, MARKER_FILE, Marker, SESSION_PREFIX, Session,
 };
-use super::{RECORD_FORMAT, private};
+use super::{RECORD_FORMAT, now_ms, private};
 use crate::archive::{CancellationToken, EntryId};
 
 /// Bounds of one scan. A session the scan cannot examine completely within
@@ -138,6 +140,8 @@ pub struct AbandonedSession {
     /// Records kept when everything else goes, because their stage could
     /// not be removed.
     kept_records: Vec<String>,
+    /// Unchanged copies that another application may still be using.
+    grace_copies: Vec<String>,
     /// The most entries read from one folder.
     entries: usize,
 }
@@ -235,8 +239,9 @@ impl Session {
             }
             match examine(self, name, id, &user, limits, &mut hash_budget, &expired) {
                 Examined::Abandoned(session) if session.holds_nothing() => {
-                    match session.discard() {
-                        Ok(()) => scan.cleared += 1,
+                    match session.discard_session() {
+                        Ok(true) => scan.cleared += 1,
+                        Ok(false) => {}
                         Err(problem) => scan.problems.push(problem),
                     }
                 }
@@ -272,7 +277,10 @@ impl Session {
         let mut cleared = scan.cleared;
         for session in scan.sessions {
             // Dropping the others unlocks them and changes nothing.
-            if session.copies.is_empty() && session.saves.is_empty() && session.discard().is_ok() {
+            if session.copies.is_empty()
+                && session.saves.is_empty()
+                && matches!(session.discard_session(), Ok(true))
+            {
                 cleared += 1;
             }
         }
@@ -365,8 +373,12 @@ fn examine(
     let mut settled = Vec::new();
     let mut absent = Vec::new();
     let mut work_folders = 0;
+    let mut grace_copies = Vec::new();
     for (index, entry) in entries.enumerate() {
-        if index >= limits.entries || copies.len() + saves.len() >= limits.copies || expired() {
+        if index >= limits.entries
+            || copies.len() + saves.len() + grace_copies.len() >= limits.copies
+            || expired()
+        {
             return Examined::Unexamined;
         }
         let Ok(entry) = entry else {
@@ -416,8 +428,9 @@ fn examine(
             Err(_) => return Examined::Unexamined,
         }
         match found_copy(&dir, directory, limits, hash_budget, expired) {
-            Ok(Some(found)) => copies.push(found),
-            Ok(None) => {}
+            Ok(CopyFinding::Recover(found)) => copies.push(found),
+            Ok(CopyFinding::Grace) => grace_copies.push(directory.to_owned()),
+            Ok(CopyFinding::Remove) => {}
             Err(()) => return Examined::Unexamined,
         }
     }
@@ -437,8 +450,15 @@ fn examine(
         work_folders,
         settled,
         kept_records: absent,
+        grace_copies,
         entries: limits.entries,
     }))
+}
+
+enum CopyFinding {
+    Recover(FoundCopy),
+    Grace,
+    Remove,
 }
 
 /// The copy in `directory` of a session folder, if it is worth keeping.
@@ -449,16 +469,16 @@ fn found_copy(
     limits: &ScanLimits,
     hash_budget: &mut u64,
     expired: &dyn Fn() -> bool,
-) -> Result<Option<FoundCopy>, ()> {
+) -> Result<CopyFinding, ()> {
     let folder = dir.open_dir_nofollow(directory).map_err(|_| ())?;
     let Some(payload) = find_payload(&folder, limits)? else {
         // Nothing was written, or the other application removed it.
-        return Ok(None);
+        return Ok(CopyFinding::Remove);
     };
     let record = match read_bounded(&folder, Path::new(RECORD_FILE), limits.record_bytes) {
         // A copy gets its record before it is handed to any application,
         // so a copy without one was never opened: it is partial output.
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(CopyFinding::Remove),
         Err(_) => None,
         Ok(bytes) => serde_json::from_slice::<CopyRecord>(&bytes)
             .ok()
@@ -470,7 +490,7 @@ fn found_copy(
         let size = folder
             .symlink_metadata(&payload)
             .map_or(0, |metadata| metadata.len());
-        return Ok(Some(FoundCopy {
+        return Ok(CopyFinding::Recover(FoundCopy {
             sensitive: true,
             source: None,
             source_missing: false,
@@ -492,19 +512,25 @@ fn found_copy(
     let source_missing = source.as_ref().is_some_and(|source| {
         matches!(std::fs::symlink_metadata(source), Err(error) if error.kind() == io::ErrorKind::NotFound)
     });
+    let within_drag_grace = source.is_some()
+        && !source_missing
+        && record
+            .dragged_out_at
+            .is_some_and(|time| now_ms().saturating_sub(time) < DRAG_COPY_GRACE_MS);
     let state = match compare(&folder, &payload, written, hash.then_some(expired)) {
-        Ok(CopyState::Missing) => return Ok(None),
+        Ok(CopyState::Missing) => return Ok(CopyFinding::Remove),
         Ok(CopyState::Modified) => FoundState::Changed,
+        Ok(CopyState::Unmodified) if within_drag_grace => return Ok(CopyFinding::Grace),
         Ok(CopyState::Unmodified) if !hash => FoundState::Unverified,
         Ok(CopyState::Unmodified) if source_missing || source.is_none() => FoundState::Unchanged,
-        // The archive still has it.
-        Ok(CopyState::Unmodified) => return Ok(None),
+        // The archive still has it, and there is no grace period to honor.
+        Ok(CopyState::Unmodified) => return Ok(CopyFinding::Remove),
         Err(_) => FoundState::Unverified,
     };
     let size = folder
         .symlink_metadata(&payload)
         .map_or(written.size, |metadata| metadata.len());
-    Ok(Some(FoundCopy {
+    Ok(CopyFinding::Recover(FoundCopy {
         sensitive: record.sensitive,
         source,
         source_missing,
@@ -612,7 +638,8 @@ impl AbandonedSession {
         self.copies.is_empty() && self.saves.is_empty() && self.work_folders == 0
     }
 
-    /// Delete everything the session left. The recursive removal works
+    /// Delete the session's recoverable work and unused files, preserving
+    /// unchanged dragged-out copies during their grace period. Removal works
     /// through handles opened inside the recovery root and never follows a
     /// link, so it cannot reach anything outside the session's folder. The
     /// stage a save left beside its archive goes first, through a handle to
@@ -621,13 +648,18 @@ impl AbandonedSession {
     /// each only while its published name still names it. A save's record
     /// goes only once its stage is gone. The marker goes last, so a failed
     /// removal is found again next time.
-    pub fn discard(mut self) -> Result<(), String> {
+    pub fn discard(self) -> Result<(), String> {
+        self.discard_session().map(|_| ())
+    }
+
+    fn discard_session(mut self) -> Result<bool, String> {
         let Some(dir) = self.dir.take() else {
-            return Ok(());
+            return Ok(false);
         };
         let mut failed = 0_usize;
         let mut reason = None;
         let mut kept = std::mem::take(&mut self.kept_records);
+        kept.append(&mut self.grace_copies);
         let cleaned = self
             .settled
             .iter()
@@ -685,15 +717,15 @@ impl AbandonedSession {
             ));
         }
         if !kept.is_empty() {
-            // The marker stays with the records, so the next scan finds
-            // what is left of their stages.
-            return Ok(());
+            // The marker stays with the files kept for a later scan.
+            return Ok(false);
         }
         let _ = dir.remove_file(MARKER_FILE);
         drop(dir);
         drop(self.lock.take());
         self.root
             .remove_dir_all(&self.name)
+            .map(|()| true)
             .map_err(|error| format!("an abandoned session folder could not be removed: {error}"))
     }
 
@@ -740,8 +772,8 @@ impl AbandonedSession {
         self.saves = unmoved;
         if recovered.failed.is_empty() {
             self.copies.clear();
-            match self.discard() {
-                Ok(()) => recovered.removed = true,
+            match self.discard_session() {
+                Ok(removed) => recovered.removed = removed,
                 Err(problem) => recovered.failed.push(problem),
             }
         }
