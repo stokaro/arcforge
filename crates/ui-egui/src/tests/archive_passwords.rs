@@ -261,6 +261,41 @@ fn an_encrypted_zip_loses_its_password_after_the_current_one_is_given() {
     assert_no_sentinel(&workspace, &shown.lock().unwrap().join("\n"));
 }
 
+#[test]
+fn conversion_asks_for_the_password_only_after_consent_to_plaintext() {
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    let asked = prompt(
+        &mut workspace,
+        &[Some((SENTINEL, "")), Some((CORPUS_PASSWORD, ""))],
+    );
+    let shown = alerts(&mut workspace, &[NativeAlertAnswer::Action(0)]);
+    let fixture = Fixture::new(b"unused.txt");
+    let original = corpus::corpus("7zip-aes256.zip");
+    fs::write(&fixture.path, &original).unwrap();
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+
+    let output = fixture.directory.join("converted.tar");
+    workspace.conversion_destination_picked(Some(output.clone()), None, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.conversion.reviewing());
+    assert!(asked.lock().unwrap().is_empty());
+    assert!(!output.exists());
+
+    workspace.service_conversion_review(&NoNativeParent, &context);
+    settle(&mut workspace, &context);
+    assert_eq!(asked.lock().unwrap().len(), 2);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert!(output.exists());
+    assert_eq!(
+        reopen(&output, None).password_status(),
+        PasswordStatus::NotNeeded
+    );
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    assert_no_sentinel(&workspace, &shown.lock().unwrap().join("\n"));
+}
+
 /// Change Password… in the alert asks for the new one; the save asks for
 /// the current one, writes every file under the new one, and Undo before
 /// it would have taken the change back.

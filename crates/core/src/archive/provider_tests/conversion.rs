@@ -163,3 +163,38 @@ fn conversion_reports_the_recovery_path_if_the_public_link_is_taken() {
     }));
     assert_eq!(fs::read(output).unwrap(), b"created by another writer");
 }
+
+#[test]
+fn conversions_reject_a_second_writer_to_the_same_directory_and_name() {
+    let cancel = CancellationToken::new();
+    let (source, snapshot) = source(&cancel);
+    let output = source.directory.join("same.tar");
+    let other_path = source.directory.join(".").join("Same.tar");
+    let mut conflicting = None;
+    let result = convert_archive(
+        &snapshot,
+        &output,
+        options(),
+        &ExtractionLimits::default(),
+        &cancel,
+        &mut |at| {
+            if matches!(at, ConversionProgress::Publishing) {
+                conflicting = Some(convert_archive(
+                    &snapshot,
+                    &other_path,
+                    options(),
+                    &ExtractionLimits::default(),
+                    &cancel,
+                    &mut |_| {},
+                ));
+            }
+        },
+    )
+    .unwrap();
+    assert!(
+        matches!(conflicting, Some(Err(ArchiveError::Unsupported(reason)))
+        if reason.contains("another conversion"))
+    );
+    assert_eq!(result.written.files, 1);
+    assert!(output.exists());
+}

@@ -1125,6 +1125,11 @@ impl ArchiveWorkspace {
             MenuEntry::Separator,
             action("Save", state.can_save || state.can_save_as, Command::Save),
             action("Save As…", state.can_save_as, Command::SaveAs),
+            action(
+                "Convert Archive…",
+                state.can_convert_archive,
+                Command::ConvertArchive,
+            ),
             submenu(
                 "Extract",
                 state.can_extract_all || state.can_extract_selected,

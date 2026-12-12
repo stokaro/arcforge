@@ -137,17 +137,39 @@ pub fn review_conversion(
     limits: &ExtractionLimits,
     cancel: &CancellationToken,
 ) -> Result<ConversionReview, ArchiveError> {
+    prepare_conversion(snapshot, output, format, consent, limits, cancel).map(|(review, _)| review)
+}
+
+/// The opened destination directory and filename examined during review.
+/// Keep this handle while asking for approval so the writer cannot silently
+/// resolve the reviewed pathname to a different directory.
+pub struct ReviewedConversionTarget(DestinationParent);
+
+pub fn prepare_conversion(
+    snapshot: &ArchiveSnapshot,
+    output: &Path,
+    format: ConversionFormat,
+    consent: ConversionConsent,
+    limits: &ExtractionLimits,
+    cancel: &CancellationToken,
+) -> Result<(ConversionReview, ReviewedConversionTarget), ArchiveError> {
     cancel.check()?;
     let target = conversion_target(output)?;
-    review_for_target(snapshot, &target, format, consent, limits, cancel)
+    let review = review_for_target(snapshot, &target, format, consent, limits, cancel)?;
+    Ok((review, ReviewedConversionTarget(target)))
 }
 
 fn conversion_target(output: &Path) -> Result<DestinationParent, ArchiveError> {
     let target = DestinationParent::open_file(output, "choose a new archive filename")?;
     target.refuse_stage_name(&target.leaf)?;
+    verify_unoccupied(&target)?;
+    Ok(target)
+}
+
+fn verify_unoccupied(target: &DestinationParent) -> Result<(), ArchiveError> {
     match target.parent.symlink_metadata(&target.leaf) {
         Ok(_) => Err(target.exists_error()),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(target),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error.into()),
     }
 }

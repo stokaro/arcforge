@@ -454,6 +454,7 @@ enum Action {
     ExtractPreset,
     EditPresets,
     ArchivePassword,
+    ConvertArchive,
 }
 
 /// The tags of the View > Sort By and View > Columns items for each
@@ -644,6 +645,7 @@ impl Action {
             98 => Self::SelectByFilter,
             102 => Self::EditPresets,
             103 => Self::ArchivePassword,
+            104 => Self::ConvertArchive,
             tag if preset(tag, CREATE_PRESET_TAG).is_some() => Self::CreatePreset,
             tag if preset(tag, EXTRACT_PRESET_TAG).is_some() => Self::ExtractPreset,
             tag if move_place(tag).is_some() => Self::MovePlace,
@@ -685,6 +687,7 @@ impl Action {
             // A copy-only provider answers Save with the Save panel.
             Self::Save => state.can_save || state.can_save_as,
             Self::SaveAs => state.can_save_as,
+            Self::ConvertArchive => state.can_convert_archive,
             Self::Reopen => state.can_reopen,
             Self::OpenAs => state.can_open_as,
             Self::ArchivePassword => state.can_change_password,
@@ -788,6 +791,7 @@ impl Action {
             Self::Redo => Command::Redo,
             Self::Save => Command::Save,
             Self::SaveAs => Command::SaveAs,
+            Self::ConvertArchive => Command::ConvertArchive,
             Self::Reopen => Command::ReopenArchive,
             Self::OpenAs => Command::OpenAs,
             Self::ArchivePassword => Command::ArchivePassword,
@@ -2487,6 +2491,7 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     let save_as = target.add_menu_item(&file, "Save As…", "s", Action::SaveAs);
     save_as
         .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
+    target.add_menu_item(&file, "Convert Archive…", "", Action::ConvertArchive);
     target.add_menu_item(&file, "ZIP Write Limits…", "", Action::ZipWriteLimits);
     // What extracting a TAR from macOS tar does with its `._` members.
     target.add_menu_item(

@@ -783,6 +783,7 @@ pub enum Command {
     NewArchive,
     OpenArchive,
     OpenByPath,
+    ConvertArchive,
     /// File > Open As…: open the archive file another way (#53).
     OpenAs,
     /// File > Set Password…: a new password for the open archive's files,
@@ -1028,6 +1029,7 @@ pub struct State {
     /// Save over the opened archive without a panel.
     pub can_save: bool,
     pub can_save_as: bool,
+    pub can_convert_archive: bool,
     /// Reopen the current archive from disk (asks before discarding edits).
     pub can_reopen: bool,
     /// The archive file can be read another way, and nothing is staged.
@@ -1143,6 +1145,7 @@ impl Default for State {
             can_redo: false,
             can_save: false,
             can_save_as: false,
+            can_convert_archive: false,
             can_reopen: false,
             can_open_as: false,
             can_change_password: false,

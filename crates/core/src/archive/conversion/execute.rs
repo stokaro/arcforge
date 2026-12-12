@@ -1,16 +1,22 @@
+use std::ffi::OsString;
 use std::io;
 use std::path::Path;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cap_std::fs::OpenOptions;
+use same_file::Handle;
 use serde::Serialize;
 
 use super::{
-    ConversionConsent, ConversionFeature, ConversionFormat, ConversionReview, conversion_target,
-    review_for_target,
+    ConversionConsent, ConversionFeature, ConversionFormat, ConversionReview,
+    ReviewedConversionTarget, conversion_target, review_for_target, verify_unoccupied,
 };
 use crate::archive::creation::CreationGuard;
-use crate::archive::destination::{DestinationParent, private_directory_builder};
+use crate::archive::destination::{
+    DestinationParent, directory_identity, private_directory_builder,
+};
+use crate::archive::extraction::portable_collision_key;
 use crate::archive::free_space::{SpaceGuard, check_needed, volume_space};
 use crate::archive::inputs::{InputStamp, StagedInput};
 use crate::archive::sevenz::SevenZipWriteOptions;
@@ -58,12 +64,41 @@ pub fn convert_archive(
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(ConversionProgress),
 ) -> Result<ConversionReport, ArchiveError> {
+    cancel.check()?;
+    let target = ReviewedConversionTarget(conversion_target(output)?);
+    target.convert(snapshot, options, limits, cancel, progress)
+}
+
+impl ReviewedConversionTarget {
+    /// Write to the destination examined before confirmation.
+    pub fn convert(
+        &self,
+        snapshot: &ArchiveSnapshot,
+        options: ConversionOptions,
+        limits: &ExtractionLimits,
+        cancel: &CancellationToken,
+        progress: &mut dyn FnMut(ConversionProgress),
+    ) -> Result<ConversionReport, ArchiveError> {
+        convert_to_target(snapshot, &self.0, options, limits, cancel, progress)
+    }
+}
+
+fn convert_to_target(
+    snapshot: &ArchiveSnapshot,
+    target: &DestinationParent,
+    options: ConversionOptions,
+    limits: &ExtractionLimits,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(ConversionProgress),
+) -> Result<ConversionReport, ArchiveError> {
     let started = Instant::now();
     cancel.check()?;
-    let target = conversion_target(output)?;
+    target.verify_parent()?;
+    let _reservation = DestinationReservation::claim(target)?;
+    verify_unoccupied(target)?;
     let review = review_for_target(
         snapshot,
-        &target,
+        target,
         options.format,
         options.consent,
         limits,
@@ -197,7 +232,7 @@ pub fn convert_archive(
     let created = create_converted(
         options.format,
         &inputs,
-        &target,
+        target,
         &writing,
         cancel,
         &mut |at| {
@@ -306,5 +341,48 @@ fn time_from_seconds(seconds: i64) -> Option<SystemTime> {
         UNIX_EPOCH.checked_sub(distance)
     } else {
         UNIX_EPOCH.checked_add(distance)
+    }
+}
+
+/// Conversions in two windows may proceed independently. Only the writer
+/// holding a destination slot may decode and write for that name. Holding
+/// the directory identity also catches two paths to the same directory.
+struct DestinationReservation(Arc<DestinationKey>);
+
+#[derive(PartialEq, Eq)]
+struct DestinationKey {
+    parent: Handle,
+    leaf: OsString,
+}
+
+static DESTINATIONS: Mutex<Vec<Arc<DestinationKey>>> = Mutex::new(Vec::new());
+
+impl DestinationReservation {
+    fn claim(target: &DestinationParent) -> Result<Self, ArchiveError> {
+        let leaf = target.leaf.to_str().map_or_else(
+            || target.leaf.clone(),
+            |name| OsString::from(portable_collision_key(name.trim_end_matches(['.', ' ']))),
+        );
+        let claim = Arc::new(DestinationKey {
+            parent: directory_identity(&target.parent)?,
+            leaf,
+        });
+        let mut active = DESTINATIONS.lock().unwrap_or_else(PoisonError::into_inner);
+        if active.contains(&claim) {
+            return Err(ArchiveError::Unsupported(
+                "another conversion is already writing to the chosen destination".into(),
+            ));
+        }
+        active.push(Arc::clone(&claim));
+        Ok(Self(claim))
+    }
+}
+
+impl Drop for DestinationReservation {
+    fn drop(&mut self) {
+        DESTINATIONS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|claim| !Arc::ptr_eq(claim, &self.0));
     }
 }

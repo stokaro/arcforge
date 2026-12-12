@@ -116,6 +116,39 @@ fn title_chain(names: &[&str]) -> String {
 }
 
 #[test]
+fn conversion_names_the_nested_archive_and_reviews_its_own_entries() {
+    let context = egui::Context::default();
+    let inner = stored_zip_entries(&[(b"child.txt", b"alpha")]);
+    let fixture = outer_fixture(&[(b"docs/inside.zip", &inner), (b"outer.txt", b"beta")]);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.open_file(entry_id(&workspace, "docs/inside.zip"), &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.levels.depth(), 1);
+    let (suggestion, _) = workspace.conversion_picker_request().unwrap();
+    assert_eq!(suggestion, "inside converted.7z");
+
+    let shown = Arc::new(std::sync::Mutex::new(Vec::<lifecycle::NativeAlert>::new()));
+    let record = Arc::clone(&shown);
+    workspace.set_native_alerts(Box::new(move |alert, _| {
+        record.lock().unwrap().push(alert);
+        Box::pin(std::future::pending())
+    }));
+    let output = fixture.directory.join("nested.tar");
+    workspace.conversion_destination_picked(Some(output.clone()), None, &context);
+    finish_job(&mut workspace);
+    workspace.service_conversion_review(&NoNativeParent, &context);
+    {
+        let detail = &shown.lock().unwrap()[0].detail;
+        assert!(detail.contains("fixture.zip › docs/inside.zip"), "{detail}");
+        assert!(detail.contains("1 entry"));
+    }
+    workspace.answer_conversion_review(lifecycle::NativeAlertAnswer::Action(0), &context);
+    finish_job(&mut workspace);
+    assert!(output.exists(), "{:?}", workspace.error);
+    assert_eq!(names(&workspace), ["child.txt"]);
+}
+
+#[test]
 fn an_archive_opens_in_the_window_and_back_returns_to_its_folder_with_it_selected() {
     let context = egui::Context::default();
     let inner = stored_zip_entries(&[(b"a.txt", b"alpha"), (b"sub/b.txt", b"beta")]);

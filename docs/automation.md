@@ -177,6 +177,21 @@ new archive's creation report. The conversion does not delete or relocate
 the source, and it does not take `--in-place`, `--overwrite`, or `--after`
 options.
 
+In the desktop app, **File > Convert Archive…** offers the same three
+formats when the open archive has no staged changes. Choose a new
+filename in the system save panel, review the effects and resolved entry
+paths, then confirm. Cancel is the default when comments or encryption
+would be removed. The conversion runs as a cancellable background job
+and leaves the source open. ZIP output follows the selected ZIP write
+profile.
+
+The desktop worker retains the identity of the chosen directory
+through confirmation, password retries, and memory approval. If that
+pathname points to another directory before decoding starts, the
+operation stops. A process reserves a single writer per conversion
+destination. Exclusive publication also protects the destination from a
+writer in another process.
+
 ## Work after an archive operation
 
 A script that only waits for an archive to be finished can let the CLI do the

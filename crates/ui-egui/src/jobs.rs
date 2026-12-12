@@ -1167,6 +1167,8 @@ pub(super) enum SaveDestination {
 }
 
 pub(super) enum Task {
+    ReviewConversion(super::conversion::Request),
+    ConvertArchive(super::conversion::Request),
     PlanCleanup {
         document: Arc<PreparedDocument>,
     },
@@ -1376,6 +1378,7 @@ pub(super) enum OpenAs {
 }
 
 pub(super) enum Completed {
+    Conversion(Box<super::conversion::Completed>),
     CleanupPlanned(arcforge_core::archive::PortableCleanupPlan),
     CreationPlanned(
         CreationPlan,
@@ -1512,6 +1515,7 @@ pub(super) struct ProgressReply {
 }
 
 pub(super) enum JobProgress {
+    Conversion(arcforge_core::archive::ConversionProgress),
     Extraction(ExtractionProgress),
     Creation(CreateProgress),
     CreationBatch(CreateBatchProgress),
@@ -1951,6 +1955,8 @@ impl Worker {
                 | Task::PreviewExtraction { .. }
                 | Task::Save { .. }
                 | Task::Create { .. }
+                | Task::ReviewConversion(_)
+                | Task::ConvertArchive(_)
                 | Task::OpenFile { .. }
                 | Task::Integrity { .. }
                 | Task::Recovery(_)
@@ -2159,6 +2165,14 @@ pub(super) fn execute(
     check_cancel(&request.cancel)?;
     let write_limits = request.zip_write_profile.limits();
     let result = match &request.task {
+        Task::ReviewConversion(conversion) => {
+            return super::conversion::review(conversion, &write_limits, &request.cancel)
+                .map(|report| Completed::Conversion(Box::new(report)));
+        }
+        Task::ConvertArchive(conversion) => {
+            return super::conversion::write(conversion, &write_limits, &request.cancel, progress)
+                .map(|report| Completed::Conversion(Box::new(report)));
+        }
         // The user asked for the review and can stop it: it has no entry,
         // read or time limit.
         Task::PlanCleanup { document } => plan_portable_cleanup_with_progress(

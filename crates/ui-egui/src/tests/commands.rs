@@ -61,6 +61,7 @@ commands! {
     C::Redo => C::Redo, IN_A_MENU;
     C::Save => C::Save, IN_A_MENU;
     C::SaveAs => C::SaveAs, IN_A_MENU;
+    C::ConvertArchive => C::ConvertArchive, IN_A_MENU;
     C::ReopenArchive => C::ReopenArchive, IN_A_MENU;
     C::FilenameEncoding => C::FilenameEncoding, IN_A_MENU;
     C::ConvertFilenamesToUtf8 => C::ConvertFilenamesToUtf8, IN_A_MENU;

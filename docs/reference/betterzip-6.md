@@ -1381,6 +1381,17 @@ the machine; the switch was checked by cross-compiling and unit tests, not
 in a Windows session. Scenes 55 to 59, 66 to 68, 72, 73, 89, 90 and the new
 93 (RAR Options) need a CI recapture.
 
+### Convert an open archive — 2026-12-12
+
+**ArcForge decision (#63):** Put Convert Archive… in File, beside the
+archive's save operations. ArcForge uses the system save panel for the
+destination and format, and a native review for the effects. The effects
+that need consent are visible before writing. A separate entry view
+shows source IDs and resolved paths. One background operation writes
+the new archive and records its result in Activity. The source stays
+open with its selection. The review names a nested source by its full
+archive chain so it agrees with the workspace.
+
 ### Separate Outputs as compressed files — 2026-12-05
 
 **ArcForge decision (#379):** One ZIP per Input… can make each selected file
