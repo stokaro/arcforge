@@ -435,7 +435,7 @@ def tree_bytes(root):
 
 
 def read_7z(data, scratch, suffix, password):
-    seven = program(["7zz", "7z"])
+    seven = program(["7zz", "7z"], "ARCFORGE_7ZIP")
     archive = scratch / f"fixture.{suffix}"
     archive.write_bytes(data)
     banner = subprocess.run([seven], capture_output=True, text=True).stdout
