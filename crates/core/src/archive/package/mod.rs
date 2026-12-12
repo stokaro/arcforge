@@ -64,6 +64,14 @@ pub enum PackageFormat {
 }
 
 impl PackageFormat {
+    /// Whether a later member of a name replaces an earlier one. CPIO and
+    /// the archives in packages are appended to like a TAR. Members of one
+    /// name in an `ar` or XAR archive are files of their own, such as the
+    /// objects of a library, and none is dropped.
+    pub(super) fn later_replaces(self) -> bool {
+        !matches!(self, Self::Ar | Self::Xar)
+    }
+
     pub const ALL: [Self; 6] = [
         Self::Ar,
         Self::Cpio,
@@ -388,7 +396,7 @@ fn open(
         skips,
         apple_double,
         warnings: built_warnings,
-    } = model::build(&contents, policy, (cancel, progress))?;
+    } = model::build(&contents, format.later_replaces(), policy, (cancel, progress))?;
     let mut revision = Sha256::new();
     revision.update(format.id());
     revision.update(stamp.length.to_le_bytes());

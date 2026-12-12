@@ -884,7 +884,10 @@ impl ProviderRegistry {
             .expect("the built-in AR, CPIO and XAR descriptor is valid");
         registry
             .register(super::package::PackageProvider::PACKAGES)
-            .expect("valid built-in TAR descriptor");
+            .expect("the built-in package descriptor is valid");
+        registry
+            .register(super::cab::CabProvider)
+            .expect("the built-in cabinet descriptor is valid");
         registry
     }
 

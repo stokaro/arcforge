@@ -364,9 +364,11 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// The entries of `contents`, with names read by `policy`.
+/// The entries of `contents`, with names read by `policy`. `replaces` says
+/// whether a later member of a name replaces an earlier one on extraction.
 pub(super) fn build(
     contents: &Contents,
+    replaces: bool,
     policy: &FilenamePolicy,
     (cancel, progress): (&CancellationToken, &OpenProgressSink),
 ) -> Result<Built, ArchiveError> {
@@ -449,8 +451,11 @@ pub(super) fn build(
                         built.skips.insert(id, SkipReason::UnknownType);
                     }
                     match seen.get(&entry.name.display) {
-                        Some(earlier) => entry.warnings.push(format!(
+                        Some(earlier) if replaces => entry.warnings.push(format!(
                             "The name also occurs at entry {earlier}; extracting both writes the later one."
+                        )),
+                        Some(earlier) => entry.warnings.push(format!(
+                            "The name also occurs at entry {earlier}. Neither replaces the other: extracting both to one folder is refused, so extract them one at a time."
                         )),
                         None => {
                             seen.insert(entry.name.display.clone(), id);

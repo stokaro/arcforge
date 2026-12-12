@@ -29,6 +29,7 @@ deflate64.workspace = true
 ppmd-rust.workspace = true
 brotli.workspace = true
 sha2.workspace = true
+lzxd.workspace = true
 sha1.workspace = true
 md-5.workspace = true
 quick-xml.workspace = true

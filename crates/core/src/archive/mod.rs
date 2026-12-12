@@ -4,6 +4,7 @@ mod apple_double;
 mod apple_double_index;
 mod apple_double_inspect;
 pub mod backends;
+pub mod cab;
 mod capabilities;
 mod checksums;
 #[cfg(test)]

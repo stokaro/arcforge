@@ -377,7 +377,11 @@ fn two_members_with_one_name_stay_two_entries() {
     assert_eq!(both.len(), 2);
     assert_ne!(both[0].local_header_offset, both[1].local_header_offset);
     assert!(both[0].warnings.is_empty());
-    assert!(both[1].warnings[0].contains("also occurs"), "{both:?}");
+    assert!(
+        both[1].warnings[0].contains("also occurs at entry")
+            && both[1].warnings[0].contains("Neither replaces the other"),
+        "{both:?}"
+    );
     let contents: Vec<Vec<u8>> = both
         .iter()
         .map(|entry| {

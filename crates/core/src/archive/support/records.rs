@@ -8,6 +8,7 @@ use super::{
     PreviewHostRecord, PreviewHostSource, ProviderRecord, ProviderRoute, SupportFeature as F,
     SupportOperation as O, SupportStatus as S,
 };
+use crate::archive::cab::CAB_PROVIDER;
 use crate::archive::package::{CONTAINER_PROVIDER, PACKAGE_PROVIDER, PackageFormat};
 use crate::archive::rar::{RAR_PROVIDER, RARS_VERSION};
 use crate::archive::sevenz::{PROVIDER as SEVENZ_PROVIDER, VERSION as SEVENZ_VERSION};
@@ -226,6 +227,15 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         entry_point: "registered: opening a file that starts with the RPM signature or an old DEB's version line, an ar archive whose first member is debian-binary, or a XAR whose table of contents names PackageInfo or Distribution",
     },
     ProviderRecord {
+        id: CAB_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: CAB_DEPENDENCIES,
+        targets: SIX_TARGETS,
+        entry_point: "registered: opening a file that starts with MSCF and four zero bytes",
+    },
+    ProviderRecord {
         id: RAR_PROVIDER,
         version: RARS_VERSION,
         route: ProviderRoute::NativeRust,
@@ -339,6 +349,26 @@ const RAR_DEPENDENCIES: &[Dependency] = &[
     Dependency {
         name: "rayon",
         version: "1.12.0",
+        features: &[],
+    },
+];
+
+/// The crates behind cabinets, as `Cargo.lock` pins them: MSZIP through
+/// flate2's pure-Rust backend, LZX through lzxd.
+const CAB_DEPENDENCIES: &[Dependency] = &[
+    Dependency {
+        name: "flate2",
+        version: "1.1.11",
+        features: &["rust_backend"],
+    },
+    Dependency {
+        name: "miniz_oxide",
+        version: "0.9.1",
+        features: &[],
+    },
+    Dependency {
+        name: "lzxd",
+        version: "0.2.7",
         features: &[],
     },
 ];
@@ -775,6 +805,23 @@ macro_rules! stream {
             boundary: "One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate Outputs writes one stream per selected file (#379).",
         }
     };
+}
+
+const fn cab_codec(
+    id: &'static str,
+    decode: S,
+    encode: S,
+    pending: &'static [u32],
+    note: &'static str,
+) -> CodecRecord {
+    CodecRecord {
+        id,
+        decode,
+        encode,
+        evidence: None,
+        pending,
+        note,
+    }
 }
 
 const fn sevenz_codec(id: &'static str, encode: S) -> CodecRecord {
@@ -1689,14 +1736,115 @@ pub const RECORDS: &[FormatRecord] = &[
         ],
         boundary: "Flat component and product packages. The files are shown where they would be installed and the package's own files in Package Data. An Apple Archive payload stays one entry (#810). The older package that is a folder is not a file to open. Nothing installs, and no script runs.",
     ),
-    pending(
-        "cab",
-        "Microsoft Cabinet",
-        9,
-        &[],
-        &[86],
-        "Distinct from InstallShield CAB; codec and encoder claims cover a subset.",
-    ),
+    FormatRecord {
+        id: "cab",
+        label: "Microsoft Cabinet",
+        matrix_row: MATRIX_ROWS[9],
+        aliases: &[],
+        extensions: &["cab"],
+        provider: Some(CAB_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                CAB_PROVIDER,
+                "The MSCF signature followed by four zero bytes. An InstallShield cabinet, which starts with ISc(, is another format: it is named and refused (#105).",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                CAB_PROVIDER,
+                "Every file of a cabinet or of its set, with no entry, metadata, read or time limit: opening shows its progress and stops when canceled. Counts, offsets and sizes are checked against the cabinet's length before they are used; the files of a cabinet damaged after its records are listed, and those past the damage fail when read.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                CAB_PROVIDER,
+                "Names, UTF-8 where a file's attributes say so, sizes, MS-DOS times, attributes, each file's folder and method, the cabinets of a set and their reserved space. An Authenticode signature is reported as present and never checked, so neither opening nor testing says who signed the cabinet.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                CAB_PROVIDER,
+                "Stored, MSZIP and LZX folders, LZX with windows of 32 KiB to 2 MiB. A file in a stored folder reads its own blocks; one in a compressed folder is decoded from the folder's start, within the preview's read, memory and time limits. Each block checksum the cabinet records is compared as the block is read.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                CAB_PROVIDER,
+                "Files through the shared placement and collision policy: a path outside the destination is refused, and two files of one name stay two entries, which an extraction to one folder refuses. Each folder is decoded once, in archive order. Attributes are shown and not applied.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                CAB_PROVIDER,
+                "Decodes every file and compares the checksum of every data block that records one; a file in blocks without a checksum is reported unverified. A cabinet records no checksum of decoded data.",
+            ),
+            not_offered(
+                O::Create,
+                S::Unsupported,
+                &[],
+                "Read only.",
+            ),
+            not_offered(
+                O::Rewrite,
+                S::Unsupported,
+                &[],
+                "Read only: a changed cabinet would lose its Authenticode signature, and an installer would no longer find it in its set.",
+            ),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: &[
+            feature(F::ContentEncryption, S::Unsupported, &[], "The format has no encryption."),
+            feature(F::HeaderEncryption, S::Unsupported, &[], "The format has no encryption."),
+            feature(
+                F::SolidStreams,
+                S::Partial,
+                &[],
+                "A compressed folder is one stream for its files: a test or an extraction decodes it once from its start, a preview up to the file.",
+            ),
+            feature(
+                F::Volumes,
+                S::Partial,
+                &[],
+                "A cabinet set opens from any of its cabinets: the others are found through the names each cabinet records, in the same folder, or chosen with Choose File… or `--sidecar`, and a missing cabinet or one of another set, place or method is named. A file that continues across cabinets reads as one.",
+            ),
+            feature(F::Comments, S::Unsupported, &[], "The format has no comments."),
+            feature(
+                F::MetadataPreservation,
+                S::Partial,
+                &[],
+                "A file's time is an MS-DOS local time without a time zone: it is shown and not restored. Attributes are shown and not applied.",
+            ),
+        ],
+        codecs: &[
+            cab_codec("stored", S::Partial, S::Unsupported, &[], "Blocks stored as they are."),
+            cab_codec(
+                "mszip",
+                S::Partial,
+                S::Unsupported,
+                &[],
+                "Deflate blocks of at most 32 KiB, each with the 32 KiB of data before it as its history.",
+            ),
+            cab_codec(
+                "lzx",
+                S::Partial,
+                S::Unsupported,
+                &[],
+                "Windows of 2^15 to 2^21 bytes, decoded by the lzxd crate; damaged data is reported, never a crash.",
+            ),
+            cab_codec(
+                "quantum",
+                S::Unsupported,
+                S::Unsupported,
+                &[828],
+                "Listed, and its files refused by name: no permissively licensed decoder or public description exists (#828).",
+            ),
+        ],
+        pending: &[828],
+        boundary: "Microsoft cabinets and cabinet sets; see [CAB support](cab.md). InstallShield cabinets are another format (#105), and the cabinets inside an MSI package are read through the MSI record (#90).",
+    },
     pending(
         "wim",
         "WIM, split WIM and ESD",
@@ -1723,11 +1871,11 @@ pub const RECORDS: &[FormatRecord] = &[
     ),
     pending(
         "split-volumes",
-        "Split WIM and cabinet sets",
+        "Split WIM",
         12,
         &[],
-        &[87, 86],
-        "Native layouts of several files that ArcForge does not read yet: a split WIM (name.swm, name2.swm, …, #87) and a cabinet set (#86). The other layouts of this row ship: a split ZIP (name.z01, name.z02, … name.zip, #491) is part of the ZIP record, RAR volume sets are part of the RAR record (#84), and 7z volumes are numbered byte splits. Numbered byte splits (name.zip.001, name.7z.001, name.001; three digits or more, with .1000 after .999 as 7-Zip writes them) open from any part as the file their parts make (#84): part 1 and the parts after it are found by name beside the opened part, or chosen with Choose File… or `--sidecar`; the split ends at the first missing number, a missing part is named when any later part is in the folder, and every part but the last must be as long as the first. A split of more than one part is copied into a private temporary file before its archive is opened, with progress and Cancel, outside an open's default read and time limits but within those a script sets; the archive saves only as a new file. `split` and `join` in the CLI write parts or a joined file through a stage, checking every length and the SHA-256, and never replace a file. Joining is not repair: swapped or repeated parts of the right length are found only by the archive they make, whose directory, signature or checksums refuse it; extraction stops at the first entry whose data fails its check.",
+        &[87],
+        "A native layout of several files that ArcForge does not read yet: a split WIM (name.swm, name2.swm, …, #87). The other layouts of this row ship: a cabinet set is part of the CAB record (#86), a split ZIP (name.z01, name.z02, … name.zip, #491) is part of the ZIP record, RAR volume sets are part of the RAR record (#84), and 7z volumes are numbered byte splits. Numbered byte splits (name.zip.001, name.7z.001, name.001; three digits or more, with .1000 after .999 as 7-Zip writes them) open from any part as the file their parts make (#84): part 1 and the parts after it are found by name beside the opened part, or chosen with Choose File… or `--sidecar`; the split ends at the first missing number, a missing part is named when any later part is in the folder, and every part but the last must be as long as the first. A split of more than one part is copied into a private temporary file before its archive is opened, with progress and Cancel, outside an open's default read and time limits but within those a script sets; the archive saves only as a new file. `split` and `join` in the CLI write parts or a joined file through a stage, checking every length and the SHA-256, and never replace a file. Joining is not repair: swapped or repeated parts of the right length are found only by the archive they make, whose directory, signature or checksums refuse it; extraction stops at the first entry whose data fails its check.",
     ),
     pending(
         "pe",

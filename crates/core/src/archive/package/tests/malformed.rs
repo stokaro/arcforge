@@ -615,3 +615,19 @@ fn work_in_the_background_keeps_to_its_limits() {
         Err(ArchiveError::Cancelled)
     ));
 }
+
+/// Damage in a compressed payload fails the files from there on; the test
+/// reports them, and the files before it, instead of failing as a whole.
+#[test]
+fn damaged_compressed_payloads_fail_their_files_in_the_report() {
+    let folder = Folder::new();
+    for name in ["newc.cpio.gz", "gzip.deb", "v4-gzip.rpm", "gzip-sha256.xar"] {
+        let mut bytes = fixture(name);
+        for at in [bytes.len() - 6, bytes.len() - 60, bytes.len() - 200] {
+            bytes[at] ^= 0x55;
+        }
+        let snapshot = open_bytes(&folder, name, &bytes).unwrap();
+        let report = test(&snapshot).unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(report.outcome, TestOutcome::Damaged, "{name}: {report:?}");
+    }
+}
