@@ -173,6 +173,22 @@ except (AssertionError, KeyError, OSError, zipfile.BadZipFile):
 PY
 }
 
+saved_recovery_recorded() {
+    /usr/bin/python3 - "$private_file" <<'PYCODE'
+from hashlib import sha256
+from pathlib import Path
+import json
+import sys
+
+path = Path(sys.argv[1])
+try:
+    record = json.loads((path.parents[1] / "copy.json").read_bytes())
+    assert record["saved_recovery"]["written"]["sha256"] == sha256(path.read_bytes()).hexdigest()
+except (AssertionError, KeyError, OSError, ValueError):
+    sys.exit(1)
+PYCODE
+}
+
 quit_arcforge() {
     swaymsg '[title=".*Archive Drag[.]zip.*"] focus' >/dev/null
     xdotool key --clearmodifiers ctrl+q
@@ -254,6 +270,24 @@ for scene in "${scenes[@]}"; do
             xdotool key --clearmodifiers ctrl+s
             wait_for 'Save publishing only the recovered member' saved_editor_bytes
             printf 'restart: the original ZIP reopened, staged the offline edit, and Save preserved the sibling\n'
+            wait_for 'the verified Save acknowledging the recovered version' saved_recovery_recorded
+            quit_arcforge
+            start_again after-save "$archive"
+            wait_for 'the subsequent scan finding no recovery copies to offer' grep -Fqs \
+                'wayland archive drag: startup scan found 0 recoverable copies' "$output/after-save.log"
+            ! accessibility_node "" name 'Recover…'
+            grep -Fxq 'Changed after ArcForge quit.' "$private_file"
+            quit_arcforge
+            swaymsg '[app_id="(?i).*mousepad"] focus' >/dev/null
+            xdotool mousemove --sync "$drop_x" "$drop_y" click 1
+            xdotool key --clearmodifiers ctrl+a
+            xdotool type --clearmodifiers 'Newer save after recovery.'
+            xdotool key --clearmodifiers ctrl+s
+            wait_for 'Mousepad saving a newer change' grep -Fxqs 'Newer save after recovery.' "$private_file"
+            start_again newer
+            wait_for 'a new file recovery offer for the newer edit' accessibility_node "" name 'Recover…'
+            grim "$output/newer-editor-recovery.png"
+            printf 'restart: Save acknowledged only the published version; a newer real edit still appeared in recovery\n'
             break
         fi
         swaymsg '[app_id="(?i).*mousepad"] focus' >/dev/null

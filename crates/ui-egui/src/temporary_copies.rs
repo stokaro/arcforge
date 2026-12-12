@@ -1054,6 +1054,17 @@ impl ArchiveWorkspace {
                 self.temporary_handled(why, operation, handled)
             }
             Reply::Scanned(session, scan) => {
+                #[cfg(all(target_os = "linux", feature = "native-capture"))]
+                if std::env::var_os("ARCFORGE_PROBE_WAYLAND_DRAG").is_some() {
+                    let copies = scan
+                        .sessions
+                        .iter()
+                        .map(|session| session.copies.len())
+                        .sum::<usize>();
+                    eprintln!(
+                        "wayland archive drag: startup scan found {copies} recoverable copies"
+                    );
+                }
                 if scan.incomplete {
                     eprintln!(
                         "arcforge: the temporary folder scan stopped at its limits; the rest is checked next time"
