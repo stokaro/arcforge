@@ -61,6 +61,15 @@ public static class DropDesktop {
         return RootAt(x, y) == window;
     }
 
+    public static bool IsHostedAccountPrompt(IntPtr window) {
+        var name = new StringBuilder(240);
+        var kind = new StringBuilder(60);
+        GetWindowText(window, name, name.Capacity);
+        GetClassName(window, kind, kind.Capacity);
+        return kind.ToString() == "Windows.UI.Core.CoreWindow" &&
+            name.ToString().Trim().Equals("Microsoft account", StringComparison.OrdinalIgnoreCase);
+    }
+
     public static string Describe(IntPtr window) {
         var name = new StringBuilder(240);
         var kind = new StringBuilder(60);
@@ -139,7 +148,6 @@ $start.UseShellExecute = $false
 $start.RedirectStandardOutput = $true
 $start.RedirectStandardError = $true
 $start.Environment['ARCFORGE_TRACE_EXPLORER_COPY'] = '1'
-$start.Environment['ARCFORGE_PROBE_KEEP_EXPLORER_STAGE'] = '1'
 $start.Environment['ARCFORGE_PORTABLE_HOME'] = $profile.FullName
 $start.Environment['TMP'] = $private.FullName
 $start.Environment['TEMP'] = $private.FullName
@@ -180,10 +188,10 @@ try {
         $y = [int]($bounds.Top + $bounds.Height / 2)
         $dropPoint = Find-DropPoint $explorer
         if (-not [DropDesktop]::Hits($source, $x, $y) -or $null -eq $dropPoint) {
-            $account = [DropDesktop]::Find(0, 'Microsoft account', 'Windows.UI.Core.CoreWindow')
-            if ($account -ne [IntPtr]::Zero -and $account -eq [DropDesktop]::RootAt($x, $y)) {
+            $covering = [DropDesktop]::RootAt($x, $y)
+            if ([DropDesktop]::IsHostedAccountPrompt($covering)) {
                 Write-Output 'Closing the hosted Explorer first-run account prompt over the source row.'
-                $null = [DropDesktop]::PostMessage($account, 16, [IntPtr]::Zero, [IntPtr]::Zero)
+                $null = [DropDesktop]::PostMessage($covering, 16, [IntPtr]::Zero, [IntPtr]::Zero)
                 $null = Wait-For 'an unobscured source row' { [DropDesktop]::Hits($source, $x, $y) }
             }
             $dropPoint = Find-DropPoint $explorer
