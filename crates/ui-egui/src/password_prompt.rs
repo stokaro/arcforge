@@ -378,6 +378,7 @@ pub(super) enum Resume {
     },
     Extract,
     Test,
+    ConvertArchive(Box<super::conversion::Request>),
     HashEntry(EntryId),
     /// The inspector reads an encrypted AppleDouble file's metadata (#554).
     AppleDouble(EntryId),
@@ -698,6 +699,10 @@ impl ArchiveWorkspace {
                 .new_archive
                 .as_ref()
                 .is_some_and(super::new_archive::NewArchive::password_prompt_open)
+            || self
+                .archive_password
+                .as_ref()
+                .is_some_and(super::archive_password::Dialog::on_screen)
             || self.preset_work.asking()
     }
 
@@ -1178,6 +1183,7 @@ impl ArchiveWorkspace {
             } => self.submit_open_file(document, entry, handoff, &status, context),
             Resume::Extract => self.start_extraction(context),
             Resume::Test => self.start_test(context),
+            Resume::ConvertArchive(request) => self.start_conversion(*request, context),
             Resume::HashEntry(entry) => self.start_entry_hash(entry, context),
             Resume::AppleDouble(entry) => self.resume_apple_double(entry, context),
             Resume::Save {

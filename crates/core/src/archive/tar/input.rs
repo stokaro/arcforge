@@ -28,7 +28,7 @@ use super::super::stream::{DecodeBudget, Decoded, StreamFailure, StreamFormat, d
 use super::super::{ArchiveError, CancellationToken, DecoderMemory};
 
 /// A forward reader of TAR bytes with the position it has reached.
-pub(super) trait TarInput {
+pub(in crate::archive) trait TarInput {
     /// Read up to `buffer.len()` bytes; 0 at the end of the TAR bytes.
     fn read(&mut self, buffer: &mut [u8]) -> Result<usize, ArchiveError>;
 
@@ -69,7 +69,7 @@ pub(super) trait TarInput {
 
 /// The limits a read of the source runs under.
 #[derive(Clone, Debug)]
-pub(super) struct ReadBudget {
+pub(in crate::archive) struct ReadBudget {
     /// Bytes read from the file, compressed bytes for a compressed TAR.
     pub max_read: u64,
     pub read_limit: String,
@@ -97,7 +97,7 @@ impl ReadBudget {
 
 /// A raw TAR file. Seeks pass data without reading it, so listing reads
 /// only headers.
-pub(super) struct FileInput {
+pub(in crate::archive) struct FileInput {
     file: File,
     length: u64,
     position: u64,
@@ -109,7 +109,7 @@ pub(super) struct FileInput {
 }
 
 impl FileInput {
-    pub(super) fn new(
+    pub(in crate::archive) fn new(
         mut file: File,
         length: u64,
         budget: ReadBudget,
@@ -126,23 +126,23 @@ impl FileInput {
     }
 
     /// Add each read to `meter` as well.
-    pub(super) fn metered(mut self, meter: &ReadMeter) -> Self {
+    pub(in crate::archive) fn metered(mut self, meter: &ReadMeter) -> Self {
         self.meter = Some(meter.clone());
         self
     }
 
     /// Bytes read from the file so far.
-    pub(super) fn bytes_read(&self) -> u64 {
+    pub(in crate::archive) fn bytes_read(&self) -> u64 {
         self.read
     }
 
     /// Where the next read starts.
-    pub(super) fn position_in_file(&self) -> u64 {
+    pub(in crate::archive) fn position_in_file(&self) -> u64 {
         self.position
     }
 
     /// Read `buffer.len()` bytes at `offset`, under the budget.
-    pub(super) fn read_exact_at(
+    pub(in crate::archive) fn read_exact_at(
         &mut self,
         offset: u64,
         buffer: &mut [u8],
@@ -155,7 +155,7 @@ impl FileInput {
     }
 
     /// Go to `offset`, before or after the current position.
-    pub(super) fn seek_to(&mut self, offset: u64) -> Result<(), ArchiveError> {
+    pub(in crate::archive) fn seek_to(&mut self, offset: u64) -> Result<(), ArchiveError> {
         if offset > self.length {
             return Err(ArchiveError::InvalidArchive(
                 "the TAR file ends before an entry it lists".into(),
@@ -250,7 +250,7 @@ impl PipeWriter {
         let chunk = std::mem::replace(&mut self.buffer, Vec::with_capacity(PIPE_CHUNK));
         self.sender
             .send(Message::Data(chunk))
-            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "the TAR reader stopped"))
+            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "the archive reader stopped"))
     }
 }
 
@@ -289,7 +289,7 @@ impl<R: Read> Read for Counted<R> {
 }
 
 /// The decoded bytes of a compressed TAR, read forward once.
-pub(super) struct PipeInput {
+pub(in crate::archive) struct PipeInput {
     receiver: Option<Receiver<Message>>,
     thread: Option<JoinHandle<()>>,
     chunk: Vec<u8>,
@@ -305,7 +305,7 @@ pub(super) struct PipeInput {
 
 impl PipeInput {
     /// Start decoding an open file from its start.
-    pub(super) fn spawn(
+    pub(in crate::archive) fn spawn(
         file: File,
         format: StreamFormat,
         budget: &ReadBudget,
@@ -314,7 +314,7 @@ impl PipeInput {
     }
 
     /// As [`Self::spawn`], adding each compressed read to `meter` as well.
-    pub(super) fn spawn_metered(
+    pub(in crate::archive) fn spawn_metered(
         mut file: File,
         format: StreamFormat,
         budget: &ReadBudget,
@@ -325,11 +325,30 @@ impl PipeInput {
     }
 
     /// Start decoding the compressed bytes `file` reads from where it is.
-    pub(super) fn spawn_reader(
+    pub(in crate::archive) fn spawn_reader(
         file: impl Read + Send + 'static,
         format: StreamFormat,
         budget: &ReadBudget,
         meter: Option<&ReadMeter>,
+    ) -> Result<Self, ArchiveError> {
+        Self::spawn_decoder(file, budget, meter, move |input, sink, budget| {
+            decode(format, input, sink, budget, &mut |_| {})
+        })
+    }
+
+    /// Start `decoder` on its own thread: it reads the bytes of `file`,
+    /// writes what they decode to and keeps to the budget it is given.
+    pub(in crate::archive) fn spawn_decoder(
+        file: impl Read + Send + 'static,
+        budget: &ReadBudget,
+        meter: Option<&ReadMeter>,
+        decoder: impl FnOnce(
+            &mut dyn Read,
+            &mut dyn Write,
+            &DecodeBudget<'_>,
+        ) -> Result<Decoded, StreamFailure>
+        + Send
+        + 'static,
     ) -> Result<Self, ArchiveError> {
         let meter = meter.cloned();
         let (sender, receiver) = mpsc::sync_channel(PIPE_DEPTH);
@@ -344,7 +363,7 @@ impl PipeInput {
         let time_limit = budget.time_limit.clone();
         let (memory, recorded_size) = (budget.memory, budget.recorded_size);
         let thread = thread::Builder::new()
-            .name("tar-decode".into())
+            .name("archive-decode".into())
             .spawn(move || {
                 let mut writer = PipeWriter {
                     buffer: Vec::with_capacity(PIPE_CHUNK),
@@ -355,13 +374,12 @@ impl PipeInput {
                     read: counter,
                     meter,
                 };
-                let result = decode(
-                    format,
+                let result = decoder(
                     &mut input,
                     &mut writer,
                     &DecodeBudget {
                         max_output: u64::MAX,
-                        output_limit: "decoded TAR bytes",
+                        output_limit: "decoded archive bytes",
                         max_input,
                         input_limit: &input_limit,
                         deadline,
@@ -370,13 +388,10 @@ impl PipeInput {
                         memory,
                         recorded_size,
                     },
-                    &mut |_| {},
                 );
                 // Bytes decoded before a failure still reach the reader, so
                 // the members before the damage read and check normally.
-                if result.is_err() {
-                    let _ = writer.send();
-                }
+                let _ = writer.send();
                 // The reader may be gone already; then nobody needs it.
                 let _ = sender.send(Message::End(result));
             })
@@ -394,14 +409,16 @@ impl PipeInput {
     }
 
     /// Compressed bytes the decoder has read.
-    pub(super) fn bytes_read(&self) -> u64 {
+    pub(in crate::archive) fn bytes_read(&self) -> u64 {
         self.read.load(Ordering::Relaxed)
     }
 
     /// Read to the end and return the outer stream's result: whether every
     /// byte decoded and its check passed. The bytes not read yet are
     /// passed over.
-    pub(super) fn finish(&mut self) -> Result<Result<Decoded, StreamFailure>, ArchiveError> {
+    pub(in crate::archive) fn finish(
+        &mut self,
+    ) -> Result<Result<Decoded, StreamFailure>, ArchiveError> {
         loop {
             if self.at < self.chunk.len() {
                 self.position += (self.chunk.len() - self.at) as u64;
@@ -452,7 +469,7 @@ impl PipeInput {
             }
             Err(_) => {
                 self.ended = Some(Err(StreamFailure::Io {
-                    detail: "the TAR decoder stopped".into(),
+                    detail: "the decoder stopped".into(),
                 }));
                 self.receiver = None;
             }

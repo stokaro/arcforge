@@ -43,6 +43,14 @@ pub(crate) struct Association {
     pub extensions: Vec<String>,
 }
 
+/// The type names of formats that are packages of software rather than
+/// archives.
+const PACKAGES: &[(&str, &str)] = &[
+    ("deb", "Debian package"),
+    ("rpm", "RPM package"),
+    ("pkg", "macOS installer package"),
+];
+
 /// Statuses of an operation ArcForge ships (docs/format-matrix.md).
 const SHIPPED: &[&str] = &["verified", "partial", "experimental"];
 
@@ -93,9 +101,11 @@ pub(crate) fn associations(formats: &Value) -> Result<Vec<Association>> {
         {
             return Err(format!("format label {label:?} is not a plain type name").into());
         }
-        let type_name = match label.strip_suffix(" stream") {
-            Some(compressor) => format!("{compressor} compressed file"),
-            None => format!("{label} archive"),
+        let package = PACKAGES.iter().find(|(package, _)| *package == id);
+        let type_name = match (label.strip_suffix(" stream"), package) {
+            (Some(compressor), _) => format!("{compressor} compressed file"),
+            (None, Some((_, name))) => (*name).to_owned(),
+            (None, None) => format!("{label} archive"),
         };
         for extension in &extensions {
             if extension.is_empty()
@@ -591,6 +601,7 @@ mod tests {
             ),
             format("iso", "ISO 9660", &["iso"], "planned"),
             format("arj", "ARJ", &["arj"], "unsupported"),
+            format("pkg", "PKG", &["pkg"], "partial"),
             json!({"id": "zip64", "label": "ZIP64", "operations": []}),
         ]);
         let associations = associations(&formats)?;
@@ -620,6 +631,7 @@ mod tests {
                     "Unix compress (.Z) compressed file",
                     "Z".to_owned()
                 ),
+                ("ArcForge.pkg", "macOS installer package", "pkg".to_owned()),
             ]
         );
         Ok(())

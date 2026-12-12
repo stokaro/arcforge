@@ -445,6 +445,26 @@ pub fn plan_extraction(
     )
 }
 
+/// Validate paths and the complete entry selection without reading payloads.
+pub(super) fn plan_conversion_paths(
+    snapshot: &ArchiveSnapshot,
+    limits: &ExtractionLimits,
+    cancel: &CancellationToken,
+) -> Result<ExtractionPlan, ArchiveError> {
+    prepare_plan(
+        snapshot,
+        &ExtractionSelection::All,
+        limits,
+        cancel,
+        Instant::now(),
+        Layout {
+            apple_double: AppleDoubleChoice::Keep,
+            defer_password: true,
+            ..Layout::default()
+        },
+    )
+}
+
 /// [`plan_extraction`] with `apple_double` deciding what AppleDouble
 /// members become.
 pub(crate) fn plan_with_apple_double(
@@ -531,6 +551,15 @@ fn export_entry_to(
         ));
     }
 
+    // A hard link records no size: the data and its size are its file's.
+    let recorded_size = match &member.link {
+        Some(EntryLink::HardLink { source } | EntryLink::Copy { source }) => snapshot
+            .entry(*source)
+            .ok_or(ArchiveError::EntryNotFound(*source))?
+            .recorded_size(),
+        _ => member.recorded_size(),
+    };
+
     let new_target;
     let target = match &destination {
         EntryExportTarget::New(path) => {
@@ -564,7 +593,7 @@ fn export_entry_to(
         if let Some(mark) = &mark {
             mark.set_on_export_stage(&file, directory, leaf)?;
         }
-        if let Some(size) = member.recorded_size() {
+        if let Some(size) = recorded_size {
             // The MC copy-out writes the stage and then MC's own file, both
             // in MC's temporary folder.
             #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -587,9 +616,7 @@ fn export_entry_to(
             ));
         }
         if copied.entry_id != entry
-            || member
-                .recorded_size()
-                .is_some_and(|size| size != copied.bytes_written)
+            || recorded_size.is_some_and(|size| size != copied.bytes_written)
         {
             return Err(ArchiveError::InvalidArchive(
                 "the exported record did not match the inventory".into(),
@@ -823,6 +850,7 @@ struct Layout {
     duplicates: ConflictChoice,
     /// Keep makes AppleDouble members outputs.
     apple_double: AppleDoubleChoice,
+    defer_password: bool,
 }
 
 impl From<&ExtractionOptions> for Layout {
@@ -832,6 +860,7 @@ impl From<&ExtractionOptions> for Layout {
             skip_empty_folders: options.skip_empty_folders,
             duplicates: options.files,
             apple_double: options.apple_double,
+            defer_password: false,
         }
     }
 }
@@ -944,7 +973,10 @@ fn prepare_plan(
                 "directory entry {id} has file data"
             )));
         }
-        snapshot.check_entry(EntryAccess::Extract, id)?;
+        match snapshot.check_entry(EntryAccess::Extract, id) {
+            Err(ArchiveError::PasswordRequired { .. }) if layout.defer_password => {}
+            result => result?,
+        }
         if entry.size > limits.stream.max_entry_bytes {
             return Err(ArchiveError::LimitExceeded(format!(
                 "entry {id} output bytes"
@@ -1493,6 +1525,11 @@ fn is_device_or_fifo(entry: &ArchiveEntry) -> bool {
 }
 
 pub(super) fn portable_collision_key(path: &str) -> String {
+    // Decomposition leaves ASCII unchanged, and default folding only
+    // lowercases its uppercase letters.
+    if path.is_ascii() {
+        return path.to_ascii_lowercase();
+    }
     path.nfd().default_case_fold().nfd().collect()
 }
 
@@ -2996,7 +3033,14 @@ impl<'p> Output<'_, 'p> {
     /// copies a member or writes the source used by a hard link. TAR has no
     /// member CRC. Keep this decision separate from the checksum report.
     fn can_restore_streamed_metadata(&self, crc32_verified: bool) -> bool {
-        crc32_verified || self.snapshot.capabilities().provider == super::tar::TAR_PROVIDER
+        let provider = &self.snapshot.capabilities().provider;
+        crc32_verified
+            || [
+                super::tar::TAR_PROVIDER,
+                super::package::CONTAINER_PROVIDER,
+                super::package::PACKAGE_PROVIDER,
+            ]
+            .contains(&provider.as_str())
     }
 
     /// Place a folder entry and read its record. Returns the folder this

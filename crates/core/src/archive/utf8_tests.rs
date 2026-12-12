@@ -239,7 +239,7 @@ fn an_unchanged_conversion_can_be_inspected_without_a_supported_rewrite() {
 #[test]
 fn conversion_uses_the_staged_disk_payload_instead_of_the_original_codec() {
     let mut selected = EntryFixture::stored(b"selected.txt", b"original");
-    selected.method = 12;
+    selected.method = 96;
     let fixture = zip_fixture(&[selected], b"keep comment");
     let file = TempArchive::new(&fixture.bytes);
     let snapshot = file.open();
@@ -259,7 +259,7 @@ fn conversion_uses_the_staged_disk_payload_instead_of_the_original_codec() {
         &cancel,
     )
     .unwrap_err();
-    assert!(matches!(error, ArchiveError::Unsupported(detail) if detail.contains("method 12")));
+    assert!(matches!(error, ArchiveError::Unsupported(detail) if detail.contains("method 96")));
     let plan = plan_inputs(
         &snapshot,
         edits(&removed, &empty),
@@ -1062,9 +1062,9 @@ fn invalid_efs_comment_requires_recovery_and_strict_decoding_never_replaces_byte
 #[test]
 fn unsupported_method_or_encryption_stops_conversion_without_creating_output() {
     let mut unsupported = EntryFixture::stored(b"unsupported", b"data");
-    unsupported.method = 99;
+    unsupported.method = 96;
     let mut encrypted = EntryFixture::stored(b"encrypted", b"data");
-    encrypted.flags = 1;
+    encrypted.flags = 0x41;
     for entry in [unsupported, encrypted] {
         let fixture = zip_fixture(&[entry], b"");
         let file = TempArchive::new(&fixture.bytes);

@@ -4,11 +4,13 @@ mod apple_double;
 mod apple_double_index;
 mod apple_double_inspect;
 pub mod backends;
+pub mod cab;
 mod capabilities;
 mod checksums;
 #[cfg(test)]
 mod conformance;
 mod container;
+mod conversion;
 mod creation;
 pub mod credentials;
 mod destination;
@@ -35,6 +37,7 @@ mod network_flush;
 mod open_progress;
 #[cfg(test)]
 mod open_progress_measure;
+pub mod package;
 pub mod passphrase;
 mod password;
 mod placement;
@@ -63,6 +66,9 @@ mod zip_metadata;
 
 #[cfg(test)]
 mod provider_tests;
+#[cfg(test)]
+#[path = "../../../../tests/support/zip_method_corpus.rs"]
+mod zip_method_corpus;
 
 pub use apple_double::{
     AppleDoubleAction, AppleDoubleChoice, AppleDoubleItem, AppleDoubleOf, AppleDoubleOutcome,
@@ -84,6 +90,7 @@ pub use checksums::{
     check_checksums, checksum_list, list_line, parse_checksum_list, verify_checksums,
 };
 pub use container::*;
+pub use conversion::*;
 pub use creation::*;
 pub use diagnosis::{OpenDiagnosis, OpenFailure, diagnose_open, diagnose_source};
 pub use editing::{
@@ -118,7 +125,9 @@ pub use memory::{DecoderMemory, MemoryLimit};
 pub use metadata_policy::*;
 pub use names::*;
 pub use open_progress::{OpenEstimate, OpenPhase, OpenProgress, OpenProgressSink, TimeLeft};
-pub use password::{ArchivePassword, PasswordEvidence, PasswordInputError, PasswordStatus};
+pub use password::{
+    ArchivePassword, PasswordChange, PasswordEvidence, PasswordInputError, PasswordStatus,
+};
 pub use placement::{BlockReason, ConflictChoice, ExistingKind, SkipReason};
 pub use portable_cleanup::*;
 pub use preview_host::*;
@@ -561,6 +570,9 @@ pub struct EditReport {
     /// Copies of entries written under new paths.
     pub entries_copied: usize,
     pub entries_retained: usize,
+    /// What the save encrypted or decrypted, in a ZIP.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub encryption: Option<RewriteEncryption>,
     pub bytes_written: u64,
     pub retained_crc32_verified: bool,
     /// Retained files whose packed data the save copied as it was, without

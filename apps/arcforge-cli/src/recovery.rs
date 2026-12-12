@@ -95,7 +95,7 @@ pub(super) fn run(command: &str, args: &[OsString], stdout: &mut dyn Write) -> O
             let progress =
                 super::work_progress::WorkLine::counting("Rebuilding the volumes", "MiB");
             match rebuild_rar_volume_set(&input, &folder, &cancel, progress.sink()) {
-                Ok(report) if json => json_output(&serde_json::json!({
+                Ok(report) if json => json_output(serde_json::json!({
                     "kind": command,
                     "data": { "report": report },
                 })),
@@ -153,7 +153,7 @@ fn repair(
         drop(progress);
         match result {
             Ok(report) if json => {
-                return json_output(&serde_json::json!({
+                return json_output(serde_json::json!({
                     "kind": "repair",
                     "data": { "report": report },
                 }));
@@ -196,7 +196,7 @@ fn check_output(check: &VolumeSetCheck, json: bool, stdout: &mut dyn Write) -> O
             "kind": "check-volumes",
             "data": { "check": check },
         });
-        let serialized = json_output(&value);
+        let serialized = json_output(value);
         if serialized.code != 0 {
             return serialized;
         }

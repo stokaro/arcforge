@@ -537,6 +537,8 @@ impl Archive {
         let mut nid = header.read_u8()?;
         if nid == K_ARCHIVE_PROPERTIES {
             Self::read_archive_properties(header, limit)?;
+            // ArcForge: archive properties are skipped; say so.
+            archive.skipped_properties.push(K_ARCHIVE_PROPERTIES);
             nid = header.read_u8()?;
         }
 
@@ -995,6 +997,8 @@ impl Archive {
                         "files-info property size exceeds the available input",
                     )?;
                     header.seek(SeekFrom::Current(skip as i64))?;
+                    // ArcForge: a property this reader does not interpret.
+                    archive.skipped_properties.push(prop_type);
                 }
             };
         }

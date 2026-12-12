@@ -103,8 +103,13 @@ header whose declared decoded size and decoders together are over the
 memory limit before decoding it, with `Error::MaxMemLimited` naming that
 sum through the added `memory_usage_kb` in `src/decoder.rs`, and to reserve
 the decoded header's buffer once at its declared size.
-ArcForge builds this dependency with the `compress` feature and leaves the
-AES feature disabled. The
+ArcForge enables the `compress` and `aes256` features. The reader records
+uninterpreted archive and file properties so a rewrite can reject records
+it cannot preserve. ArcForge uses the vendored AES decoder in its bounded
+streaming chain. The vendored adaptation exposes the decoder, redacts password
+debug output, and clears cached keys and password bytes when their last handle
+is dropped. The writer uses the reference tool's 2^19 work factor and uses
+64-bit lengths for encrypted streams and headers. The
 [upstream Apache-2.0 license](vendor/sevenz-rust2/LICENSE) is unchanged and
 the [dependency source notices](licenses/dependency-source-notices.md)
 include its full text for binary distribution.

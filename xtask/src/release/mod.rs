@@ -1220,6 +1220,54 @@ fn validate_smoke_source(directory: &Path, original: &[u8]) -> Result<()> {
     }
 }
 
+/// The commands an unpacked CLI lists as implemented on this system: the
+/// shared catalog's and the program's own.
+fn smoke_implemented_commands() -> Vec<&'static str> {
+    let mut commands = vec![
+        "version",
+        "commands",
+        "doctor",
+        "formats",
+        "list",
+        "inventory",
+        "info",
+        "preview",
+        "extract",
+        "export-entry",
+        "delete",
+        "rename",
+        "move",
+        "copy",
+        "update",
+        "new-folder",
+        "comment",
+        "password",
+        "test",
+        "hash",
+        "export-listing",
+        "filename-preview",
+        "filename-profile",
+        "convert-filenames",
+        "convert",
+        "create",
+        "portable-cleanup",
+        "check-volumes",
+        "rebuild-volumes",
+        "repair",
+        "split",
+        "join",
+        "preset",
+        "editor-saved",
+    ];
+    if cfg!(any(target_os = "linux", target_os = "macos")) {
+        commands.push("mc");
+    }
+    if cfg!(target_os = "macos") {
+        commands.push("quicklook");
+    }
+    commands
+}
+
 fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
     if index == 14 {
         return validate_smoke_csv(stdout);
@@ -1230,6 +1278,10 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
         }
     } else {
         let value: Value = serde_json::from_slice(stdout)?;
+        // The command-line contract's version (docs/automation.md).
+        if value["schema_version"] != 1 {
+            return Err("unpacked CLI wrote a JSON document without schema_version 1".into());
+        }
         if matches!(
             index,
             SMOKE_REFERENCE_SEVENZ_LIST..=SMOKE_REFERENCE_SEVENZ_EXTRACT
@@ -1240,56 +1292,17 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
             let commands = value["data"]
                 .as_array()
                 .ok_or("commands response has no array")?;
-            let implemented = [
-                "version",
-                "commands",
-                "doctor",
-                "formats",
-                "list",
-                "inventory",
-                "info",
-                "preview",
-                "extract",
-                "export-entry",
-                "delete",
-                "rename",
-                "move",
-                "copy",
-                "update",
-                "new-folder",
-                "comment",
-                "test",
-                "hash",
-                "export-listing",
-                "filename-preview",
-                "filename-profile",
-                "convert-filenames",
-                "create",
-                "portable-cleanup",
-            ];
-            let planned = ["convert"];
+            let implemented = smoke_implemented_commands();
             let mut names = BTreeSet::new();
             if value["kind"] != "commands"
-                || commands.len() != implemented.len() + planned.len()
+                || commands.len() != implemented.len()
                 || commands.iter().any(|command| {
                     let Some(name) = command["name"].as_str() else {
                         return true;
                     };
                     !names.insert(name)
-                        || !matches!(
-                            command["availability"].as_str(),
-                            Some("implemented" | "planned")
-                        )
-                })
-                || implemented.iter().any(|name| {
-                    !commands
-                        .iter()
-                        .any(|row| row["name"] == *name && row["availability"] == "implemented")
-                })
-                || planned.iter().any(|name| {
-                    !commands
-                        .iter()
-                        .any(|row| row["name"] == *name && row["availability"] == "planned")
+                        || !implemented.contains(&name)
+                        || command["availability"] != "implemented"
                 })
             {
                 return Err("unpacked CLI violated command discovery contract".into());
@@ -1300,7 +1313,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["application"]["version"] != VERSION
                 || value["data"]["application"]["stage"] != SMOKE_STAGE
                 || value["data"]["ready_for_archive_operations"] != true
-                || value["data"]["archive_provider_count"] != 5
+                || value["data"]["archive_provider_count"] != 8
                 || value["data"]["supported_archive_formats"]
                     != json!([
                         "zip",
@@ -1318,7 +1331,14 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                         "7z",
                         "tar-ustar",
                         "tar-pax",
-                        "tar-gnu"
+                        "tar-gnu",
+                        "ar",
+                        "cpio",
+                        "xar",
+                        "deb",
+                        "rpm",
+                        "pkg",
+                        "cab"
                     ])
                 || value["data"]["providers"][0]["operations"]
                     != json!([
@@ -1334,14 +1354,26 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                         "copy_entries",
                         "new_folder",
                         "edit_comment",
+                        "change_password",
                         "test",
                         "add_files",
                         "hash"
                     ])
+                // The ZIP provider reads the methods of #77 and decrypts
+                // WinZip AES and ZipCrypto.
                 || value["data"]["providers"][0]["extraction_compression"]
-                    != json!(["stored", "deflate"])
+                    != json!([
+                        "stored",
+                        "deflate",
+                        "deflate64",
+                        "bzip2",
+                        "lzma",
+                        "zstd",
+                        "xz",
+                        "ppmd"
+                    ])
                 || value["data"]["providers"][0]["write"] != true
-                || value["data"]["providers"][0]["encrypted_content"] != false
+                || value["data"]["providers"][0]["encrypted_content"] != true
                 // The single-file stream provider reads and writes one file
                 // and takes no edits.
                 || value["data"]["providers"][1]["name"] != "stream-rs"
@@ -1370,10 +1402,14 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["providers"][2]["encrypted_content"] != true
                 || value["data"]["providers"][3]["name"] != "sevenz-rust2"
                 || value["data"]["providers"][3]["operations"]
-                    != json!(["list", "info", "preview", "create", "extract", "test", "hash"])
+                    != json!([
+                        "list", "info", "preview", "create", "extract", "delete", "rename",
+                        "new_folder", "change_password", "test", "add_files", "hash"
+                    ])
                 || value["data"]["providers"][3]["extraction_compression"]
-                    != json!(["stored", "lzma", "lzma2"])
+                    != json!(["stored", "lzma", "lzma2", "bzip2", "deflate"])
                 || value["data"]["providers"][3]["write"] != true
+                || value["data"]["providers"][3]["encrypted_content"] != true
                 // The TAR provider reads USTAR, PAX and GNU TAR, raw or inside
                 // a compressed stream, creates them and saves deletions and
                 // renames by copying the members it keeps (#79).
@@ -1392,7 +1428,31 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                         "hash"
                     ])
                 || value["data"]["providers"][4]["write"] != true
-                || value["data"]["providers"][4]["encrypted_content"] != false)
+                || value["data"]["providers"][4]["encrypted_content"] != false
+                // AR, CPIO and XAR archives, and the packages made of them,
+                // are read only (#85).
+                || ["container-rs", "package-rs"].iter().enumerate().any(|(index, name)| {
+                    let provider = &value["data"]["providers"][5 + index];
+                    provider["name"] != *name
+                        || provider["operations"]
+                            != json!([
+                                "list",
+                                "info",
+                                "preview",
+                                "reinterpret_names",
+                                "extract",
+                                "test",
+                                "hash"
+                            ])
+                        || provider["write"] != false
+                        || provider["encrypted_content"] != false
+                })
+                || value["data"]["providers"][7]["name"] != "cab-rs"
+                || value["data"]["providers"][7]["operations"]
+                    != json!(["list", "info", "preview", "reinterpret_names", "create", "extract", "test", "hash"])
+                || value["data"]["providers"][7]["write"] != true
+                || value["data"]["providers"][7]["variants"][0]["write_compression"] != json!(["stored"])
+                || value["data"]["providers"][7]["encrypted_content"] != false)
         {
             return Err("unpacked CLI violated the archive capability contract".into());
         } else if matches!(index, 4 | 10) {

@@ -5,13 +5,17 @@
 mod added;
 pub(in crate::archive) use added::{VerifiedFile, copy_verified, verify_directory};
 mod create;
+mod crypt;
 
 pub(super) use create::{
-    check_zip_creation, check_zip_destination, create_zip, create_zip_at, new_zip_destination,
+    check_zip_creation, check_zip_destination, create_guarded as create_zip_guarded, create_zip,
+    create_zip_at, new_zip_destination,
 };
 mod file_metadata;
 mod headers;
 mod io;
+mod package;
+mod payload;
 mod representation;
 mod rewrite;
 pub(in crate::archive) use file_metadata::RewriteFileStamp;
@@ -43,7 +47,7 @@ use std::collections::hash_map::Entry;
 use std::fmt::Write as _;
 use std::fs::{self, File, Metadata};
 use std::hash::BuildHasher as _;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{Read as _, Seek as _, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Instant, SystemTime};
@@ -53,19 +57,21 @@ use same_file::Handle;
 pub use file_metadata::DownloadMark;
 pub(super) use file_metadata::EXTRACTED_MARK_NOT_KEPT;
 use sha2::{Digest, Sha256};
+use zip::HasZipMetadata as _;
 use zip::read::{ArchiveOffset, Config, OwnedZipFileEntry};
 use zip::unstable::read::ZipIterable;
-use zip::{HasZipMetadata, ZipReadOptions};
 
 use super::source::{ReadMeter, ReadSource};
 use super::{
     ArchiveCapabilities, ArchiveCapability, ArchiveContents, ArchiveEdits, ArchiveEntry,
-    ArchiveError, ArchiveLimits, ArchiveSession, ArchiveStream, CancellationToken, CommentChoice,
-    EntryAccess, EntryChecksum, EntryFacts, EntryId, EntryKind, EntryLink, FilenameChoice,
-    FilenamePolicy, FormatCapabilities, HeaderNameEvidence, ModifiedTime, NameState, OpenPhase,
-    OpenProgress, OpenProgressSink, OpenedArchive, ProviderDescriptor, ProviderSource, Publication,
-    StreamLimits, Utf8EntryMetadata, WrittenArchive, resolve_names,
+    ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSession, ArchiveStream, CancellationToken,
+    CommentChoice, DecoderMemory, EntryAccess, EntryChecksum, EntryFacts, EntryId, EntryKind,
+    EntryLink, FilenameChoice, FilenamePolicy, FormatCapabilities, HeaderNameEvidence,
+    ModifiedTime, NameState, OpenPhase, OpenProgress, OpenProgressSink, OpenedArchive,
+    PasswordStatus, ProviderDescriptor, ProviderSource, Publication, StreamLimits,
+    Utf8EntryMetadata, WrittenArchive, resolve_names,
 };
+use crypt::Encryption;
 use headers::{
     CentralRecord, Footer, LocalRecord, checked_end, invalid, preflight, read_central, read_local,
     u16_at, u32_at, u64_at, zip64_extra, zip64_value,
@@ -73,22 +79,29 @@ use headers::{
 pub(super) use io::BudgetReader;
 #[cfg(test)]
 pub(super) use io::spill_at_for_tests;
+use payload::{Access, Plain, SessionPassword};
 
-const CODECS: &[(u16, &str)] = &[(0, "stored"), (8, "deflate")];
+/// The methods ArcForge reads.
+const CODECS: &[(u16, &str)] = &[
+    (0, "stored"),
+    (8, "deflate"),
+    (9, "deflate64"),
+    (12, "bzip2"),
+    (14, "lzma"),
+    (93, "zstd"),
+    (95, "xz"),
+    (98, "ppmd"),
+];
+/// The methods ArcForge compresses with: the two that every program reads,
+/// Windows Explorer and macOS Archive Utility among them.
+const WRITE_CODECS: &[&str] = &["stored", "deflate"];
+
 /// The codec identity of a ZIP method, as in the support records.
 pub(super) fn codec_name(method: u16) -> String {
-    let known = match method {
-        0 => "stored",
-        8 => "deflate",
-        9 => "deflate64",
-        12 => "bzip2",
-        14 => "lzma",
-        93 => "zstd",
-        95 => "xz",
-        98 => "ppmd",
-        other => return format!("zip-method-{other}"),
-    };
-    known.to_owned()
+    CODECS.iter().find(|&&(id, _)| id == method).map_or_else(
+        || format!("zip-method-{method}"),
+        |&(_, name)| name.to_owned(),
+    )
 }
 
 const EDITING: &[ArchiveCapability] = &[
@@ -98,10 +111,13 @@ const EDITING: &[ArchiveCapability] = &[
     ArchiveCapability::NewFolder,
     ArchiveCapability::AddFiles,
     ArchiveCapability::CopyEntries,
+    ArchiveCapability::ChangePassword,
     ArchiveCapability::ConvertFilenames,
     ArchiveCapability::SaveCopy,
     ArchiveCapability::ReplaceArchive,
 ];
+
+const APK_SIGNED: &str = "this Android package is signed as a whole, so any change would make its signature invalid. Sign a new package after changing its files with the Android tools";
 
 pub(super) struct ZipProvider;
 
@@ -132,13 +148,12 @@ impl super::ArchiveProvider for ZipProvider {
             extension: "zip".into(),
             operations: read.iter().chain(EDITING).copied().collect(),
             preview_compression: codecs.clone(),
-            extraction_compression: codecs.clone(),
-            // Creation offers both, and a rewrite copies retained entries
-            // only when they use one of them.
-            write_compression: codecs,
-            encrypted_content: false,
+            extraction_compression: codecs,
+            write_compression: WRITE_CODECS.iter().map(|&name| name.to_owned()).collect(),
+            encrypted_content: true,
             // A split ZIP's files are read as one archive (#491).
             multi_disk: true,
+            write_encryption: vec![crypt::WRITTEN_CIPHER.into()],
             encrypted_headers: false,
             solid_streams: false,
             metadata_policies: super::zip_metadata::policy::ZIP_METADATA_POLICIES.to_vec(),
@@ -192,7 +207,7 @@ impl super::ArchiveProvider for ZipProvider {
         policy: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
-        _password: Option<&super::ArchivePassword>,
+        password: Option<&super::ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<OpenedArchive, ArchiveError> {
         let opened = read_zip_window(
@@ -205,7 +220,7 @@ impl super::ArchiveProvider for ZipProvider {
             #[cfg(test)]
             None,
         )?;
-        Ok(opened_archive(opened))
+        opened_archive(opened, password, cancel)
     }
 
     fn open_set(
@@ -216,7 +231,7 @@ impl super::ArchiveProvider for ZipProvider {
         policy: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
-        _password: Option<&super::ArchivePassword>,
+        password: Option<&super::ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<OpenedArchive, ArchiveError> {
         cancel.check()?;
@@ -243,7 +258,7 @@ impl super::ArchiveProvider for ZipProvider {
             #[cfg(test)]
             None,
         )?;
-        Ok(opened_archive(opened))
+        opened_archive(opened, password, cancel)
     }
 
     fn open_lent(
@@ -253,7 +268,7 @@ impl super::ArchiveProvider for ZipProvider {
         policy: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
-        _password: Option<&super::ArchivePassword>,
+        password: Option<&super::ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<OpenedArchive, ArchiveError> {
         cancel.check()?;
@@ -290,7 +305,7 @@ impl super::ArchiveProvider for ZipProvider {
             #[cfg(test)]
             None,
         )?;
-        Ok(opened_archive(opened))
+        opened_archive(opened, password, cancel)
     }
 
     fn open(
@@ -317,9 +332,7 @@ impl super::ArchiveProvider for ZipProvider {
         policy: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
-        // ZIP encryption is not read yet (#77): an encrypted entry stays
-        // listed and refused whatever password is given.
-        _password: Option<&super::ArchivePassword>,
+        password: Option<&super::ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<OpenedArchive, ArchiveError> {
         let opened = read_zip(
@@ -331,21 +344,30 @@ impl super::ArchiveProvider for ZipProvider {
             #[cfg(test)]
             None,
         )?;
-        Ok(opened_archive(opened))
+        opened_archive(opened, password, cancel)
     }
 }
 
-fn opened_archive(opened: OpenedZip) -> OpenedArchive {
+/// The opened archive, with the password the user gave for it. One that the
+/// first entry with a password check refuses is wrong, and the open says so.
+fn opened_archive(
+    opened: OpenedZip,
+    password: Option<&ArchivePassword>,
+    cancel: &CancellationToken,
+) -> Result<OpenedArchive, ArchiveError> {
+    if let Some(password) = password {
+        opened.source.unlock(password, None, cancel)?;
+    }
     let zip64 = opened.source.uses_zip64();
     let variant = if zip64 { "zip64" } else { "zip" };
     let disabled = opened.source.disabled_edits().to_vec();
-    OpenedArchive {
+    Ok(OpenedArchive {
         format: variant.into(),
         metadata_revision: hex(&opened.source.metadata_revision),
         contents: opened.contents,
         disabled,
         session: Arc::new(opened.source),
-    }
+    })
 }
 
 #[derive(Debug)]
@@ -373,6 +395,10 @@ struct SourceState {
     records: Vec<ProviderRecord>,
     /// Bytes of the file the open read.
     opened_read: u64,
+    /// The password the user gave for this document.
+    password: Mutex<Option<SessionPassword>>,
+    /// The file has an Android signing block before its directory.
+    apk_signed: bool,
 }
 
 impl SourceState {
@@ -399,6 +425,133 @@ impl SourceState {
             .ok_or(ArchiveError::EntryNotFound(id))
     }
 
+    /// Another handle to the session's password, for one operation.
+    fn session_password(&self) -> Option<SessionPassword> {
+        self.password_lock().as_ref().map(SessionPassword::share)
+    }
+
+    fn set_password(&self, password: Option<SessionPassword>) {
+        *self.password_lock() = password;
+    }
+
+    fn password_lock(&self) -> MutexGuard<'_, Option<SessionPassword>> {
+        self.password.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// `used` opened an entry. A password the session no longer holds says
+    /// nothing about the one it holds now.
+    fn password_proven(&self, used: &ArchivePassword) {
+        if let Some(kept) = self.password_lock().as_mut()
+            && kept.password.same(used)
+        {
+            kept.checked = true;
+        }
+    }
+
+    /// Whether the entry needs a password the session does not have.
+    fn check_password_given(
+        &self,
+        record: &ProviderRecord,
+        id: EntryId,
+    ) -> Result<(), ArchiveError> {
+        if encrypted(record) && self.password_lock().is_none() {
+            return Err(ArchiveError::PasswordRequired { entry_id: Some(id) });
+        }
+        Ok(())
+    }
+
+    /// Read the whole data of an entry whose local header was checked.
+    fn read_entry(
+        &self,
+        reader: &mut BudgetReader,
+        record: &ProviderRecord,
+        id: EntryId,
+        memory: DecoderMemory,
+        cancel: &CancellationToken,
+        take: &mut dyn FnMut(&[u8]) -> Result<(), ArchiveError>,
+    ) -> Result<Plain, ArchiveError> {
+        let access = self.access(record, id, memory, cancel);
+        let plain = access.read(reader, take)?;
+        // An empty file has no data to prove a password with, unless the
+        // authentication code covers that.
+        if let Some(used) = &access.password
+            && (plain.size != 0 || matches!(record.encryption, Encryption::Aes(_)))
+        {
+            self.password_proven(&used.password);
+        }
+        Ok(plain)
+    }
+
+    fn access<'a>(
+        &self,
+        record: &'a ProviderRecord,
+        id: EntryId,
+        memory: DecoderMemory,
+        cancel: &'a CancellationToken,
+    ) -> Access<'a> {
+        Access {
+            record,
+            id,
+            password: encrypted(record).then(|| self.session_password()).flatten(),
+            memory,
+            cancel,
+        }
+    }
+
+    /// What Info shows besides the facts every format has.
+    fn format_details(&self) -> Vec<super::FormatDetail> {
+        let mut details = match self.set.as_ref().and_then(|set| set.in_place_set()) {
+            Some(set) => set.details.clone(),
+            None => Vec::new(),
+        };
+        let mut push = |label, value| details.push(super::FormatDetail::new(label, value));
+        let mut kinds = Vec::new();
+        let mut sealed = 0;
+        for kind in self
+            .records
+            .iter()
+            .filter_map(|record| record.encryption.label())
+        {
+            sealed += 1;
+            if !kinds.contains(&kind) {
+                kinds.push(kind);
+            }
+        }
+        if sealed != 0 {
+            push(
+                "Content encryption",
+                format!(
+                    "{sealed} of {} entries, {}",
+                    self.records.len(),
+                    kinds.join(", ")
+                ),
+            );
+            if let Some(summary) = self.password_status().summary(false) {
+                push("Password", summary.to_owned());
+            }
+        }
+        let mut signatures: Vec<_> = self
+            .apk_signed
+            .then_some("Android package signature")
+            .into_iter()
+            .collect();
+        for (_, kind) in package::signature_files(&self.records) {
+            if !signatures.contains(&kind.label()) {
+                signatures.push(kind.label());
+            }
+        }
+        if !signatures.is_empty() {
+            push(
+                "Signed",
+                format!(
+                    "Yes, {}; a change would make it invalid",
+                    signatures.join(", ")
+                ),
+            );
+        }
+        details
+    }
+
     fn uses_zip64(&self) -> bool {
         self.footer.has_zip64
             || self.records.iter().any(|record| {
@@ -418,7 +571,9 @@ impl SourceState {
         // tied to the original directory. Its semantics aren't verified.
         // A ZIP in part of a file would be saved without the rest of it.
         // A split ZIP is read only: its directory is rewritten in memory.
+        // An Android package's signing block covers every byte of it.
         if self.footer.has_zip64_extension
+            || self.apk_signed
             || self.set.is_some()
             || self.window.start() != 0
             || self.window.len() != self.stamp.get().len
@@ -435,15 +590,33 @@ struct ProviderRecord {
     raw: CentralRecord,
     local: LocalRecord,
     metadata: OwnedZipFileEntry,
+    encryption: Encryption,
 }
 
 impl ProviderRecord {
+    /// The method the entry's data was compressed with, under any
+    /// encryption.
+    fn method(&self) -> u16 {
+        match self.encryption {
+            Encryption::Aes(field) => field.method,
+            _ => self.raw.method(),
+        }
+    }
+
+    /// Whether the CRC-32 field is the plain data's. AE-2 records zero, and
+    /// its authentication code covers the data instead.
+    fn records_crc32(&self) -> bool {
+        !matches!(self.encryption, Encryption::Aes(field) if !field.records_crc32())
+    }
+
     fn check_rewrite_payload(&self, id: EntryId, replacing: bool) -> Result<(), ArchiveError> {
         if !replacing {
             return stream::check_streamable(self, false)
                 .map_err(|error| entry_edit_error(id, error));
         }
-        if entry_kind(self) != EntryKind::File || encrypted(self) {
+        if entry_kind(self) != EntryKind::File
+            || matches!(self.encryption, Encryption::Unsupported(_))
+        {
             return Err(ArchiveError::Unsupported(format!(
                 "entry {id} cannot be replaced by a file",
             )));
@@ -453,7 +626,7 @@ impl ProviderRecord {
 
     fn check_writable_flags(&self, id: EntryId) -> Result<(), ArchiveError> {
         self.check_local_declarations()?;
-        if self.raw.flags() & !(0x0800 | 0x000e) != 0 {
+        if self.raw.flags() & !(0x0800 | 0x000e | crypt::ENCRYPTED_FLAG) != 0 {
             return Err(ArchiveError::Unsupported(format!(
                 "entry {id} uses ZIP flags that cannot be saved",
             )));
@@ -474,6 +647,13 @@ impl ProviderRecord {
             return invalid(
                 "selected local flags, method, or timestamp disagree with central metadata",
             );
+        }
+        let aes = |extra| crypt::extra_fields(extra).find(|&(_, tag, _)| tag == crypt::AES_EXTRA);
+        if matches!(self.encryption, Encryption::Aes(_))
+            && aes(&local.extra).map(|(.., data)| data)
+                != aes(&central.extra).map(|(.., data)| data)
+        {
+            return invalid("the local AES field disagrees with the central directory's");
         }
         Ok(())
     }
@@ -913,6 +1093,22 @@ struct ZipOrigin {
 }
 
 /// Read the ZIP that `reader` reads, from `origin`.
+/// Whether the space between the last entry and the directory ends as the
+/// signing block of an Android package does.
+fn has_apk_signing_block(
+    reader: &mut BudgetReader,
+    footer: &Footer,
+    records: &[ProviderRecord],
+) -> Result<bool, ArchiveError> {
+    let end = records.iter().map(|record| record.local.data_end).max();
+    if footer.directory_offset - end.unwrap_or(0) < package::APK_SIGNING_BLOCK_MIN {
+        return Ok(false);
+    }
+    let mut magic = [0; package::APK_SIGNING_MAGIC.len()];
+    reader.read_at(footer.directory_offset - magic.len() as u64, &mut magic)?;
+    Ok(magic == *package::APK_SIGNING_MAGIC)
+}
+
 fn read_zip_from(
     origin: ZipOrigin,
     mut reader: BudgetReader,
@@ -999,6 +1195,16 @@ fn read_zip_from(
             ..OpenProgress::entries(OpenPhase::Reading, index as u64, total_entries)
         });
         let raw = read_central(files.reader_mut(), next_offset, directory_end)?;
+        // The crate refuses a whole archive for one AES field it cannot
+        // read. ArcForge reads that field itself, so the crate sees an
+        // unknown one and lists the entry.
+        let extra = next_offset + 46 + raw.name.len() as u64;
+        files.reader_mut().hide_tags(
+            crypt::extra_fields(&raw.extra)
+                .filter(|&(_, tag, _)| tag == crypt::AES_EXTRA)
+                .map(|(at, _, _)| extra + at as u64)
+                .collect(),
+        );
         let metadata: OwnedZipFileEntry = files
             .next()
             .ok_or_else(|| ArchiveError::InvalidArchive("central directory ended early".into()))??
@@ -1049,6 +1255,7 @@ fn read_zip_from(
         )?;
         metadata_bytes += local.metadata_len(); // bounded by the remaining allowance
         records.push(ProviderRecord {
+            encryption: Encryption::of(&raw),
             raw,
             local,
             metadata,
@@ -1078,6 +1285,7 @@ fn read_zip_from(
         ));
         verify_local_evidence(files.reader_mut(), record)?;
     }
+    let apk_signed = has_apk_signing_block(files.reader_mut(), &footer, &records)?;
     check_source_identity(files.reader_mut(), &path, identity.as_ref(), &stamp)?;
     let metadata_revision = evidence_revision(&fingerprint, &records, window, stamp.len);
     let name_timeout = files.reader_mut().remaining_time();
@@ -1104,6 +1312,8 @@ fn read_zip_from(
             footer,
             records,
             opened_read,
+            password: Mutex::new(None),
+            apk_signed,
         },
     })
 }
@@ -1178,11 +1388,16 @@ impl ArchiveSession for SourceState {
             }),
             comment_encoding: decoded_comment.as_ref().and(encoding),
             decoded_comment,
-            format_details: match (entry, self.set.as_ref().and_then(|set| set.in_place_set())) {
-                (None, Some(set)) => set.details.clone(),
-                _ => Vec::new(),
+            format_details: if entry.is_none() {
+                self.format_details()
+            } else {
+                Vec::new()
             },
         }
+    }
+
+    fn disabled_reason(&self, capability: ArchiveCapability) -> Option<String> {
+        (self.apk_signed && EDITING.contains(&capability)).then(|| APK_SIGNED.to_owned())
     }
 
     fn source_length(&self) -> Option<u64> {
@@ -1204,10 +1419,90 @@ impl ArchiveSession for SourceState {
     fn check_entry(&self, access: EntryAccess, id: EntryId) -> Result<(), ArchiveError> {
         let record = self.record(id)?;
         match access {
-            EntryAccess::Preview => check_previewable(record),
+            EntryAccess::Preview => check_previewable(record)?,
             // A link is extracted as a link: its target is read with
             // `verify_entry`, never written out as a file.
-            EntryAccess::Extract => stream::check_streamable(record, true),
+            EntryAccess::Extract => stream::check_streamable(record, true)?,
+        }
+        self.check_password_given(record, id)
+    }
+
+    fn unlock(
+        &self,
+        password: &ArchivePassword,
+        entry: Option<EntryId>,
+        cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        // The entry the user asked for, else the first with AES's 2-byte
+        // verifier, else the first with ZipCrypto's one byte.
+        let readable = |id: &usize| {
+            let record = &self.records[*id];
+            encrypted(record) && check_readable(record).is_ok()
+        };
+        let aes = |id: &usize| matches!(self.records[*id].encryption, Encryption::Aes(_));
+        let wanted = entry
+            .and_then(|id| usize::try_from(id).ok())
+            .filter(|&id| id < self.records.len())
+            .filter(readable)
+            .or_else(|| (0..self.records.len()).find(|id| aes(id) && readable(id)))
+            .or_else(|| (0..self.records.len()).find(readable));
+        let Some(index) = wanted else {
+            // Nothing is encrypted, or only in ways ArcForge does not read,
+            // which each entry says when it is asked for.
+            return Ok(());
+        };
+        let record = &self.records[index];
+        let limits = ArchiveLimits::user_started();
+        let mut reader = open_source_reader(self, &limits, cancel)?;
+        check_session_source(&mut reader, self)?;
+        verify_local_evidence(&mut reader, record)?;
+        let given = SessionPassword {
+            password: password.share(),
+            checked: false,
+        };
+        Access {
+            record,
+            id: index as EntryId,
+            password: Some(given),
+            memory: limits.decoder_memory,
+            cancel,
+        }
+        .check_password(&mut reader)
+        .map_err(|error| match error {
+            // Without an entry the user asked for, the password is wrong for
+            // the archive.
+            ArchiveError::WrongPassword { evidence, .. } => ArchiveError::WrongPassword {
+                entry_id: entry,
+                evidence,
+            },
+            error => error,
+        })?;
+        check_session_source(&mut reader, self)?;
+        cancel.check()?;
+        *self.password_lock() = Some(SessionPassword {
+            password: password.share(),
+            checked: aes(&index),
+        });
+        Ok(())
+    }
+
+    fn forget_password(&self) {
+        self.password_lock().take();
+    }
+
+    fn password_for_reopen(&self) -> Option<ArchivePassword> {
+        self.session_password().map(|kept| kept.password)
+    }
+
+    fn password_status(&self) -> PasswordStatus {
+        let readable = |record| encrypted(record) && check_readable(record).is_ok();
+        if !self.records.iter().any(readable) {
+            return PasswordStatus::NotNeeded;
+        }
+        match &*self.password_lock() {
+            None => PasswordStatus::Missing,
+            Some(kept) if kept.checked => PasswordStatus::Checked,
+            Some(_) => PasswordStatus::Unchecked,
         }
     }
 
@@ -1396,22 +1691,39 @@ fn check_previewable(record: &ProviderRecord) -> Result<(), ArchiveError> {
             "directories have no file preview".into(),
         ));
     }
-    if encrypted(record) {
-        return Err(ArchiveError::Unsupported(
-            "encrypted entry previews are not implemented".into(),
-        ));
-    }
-    if !supports_codec(record.raw.method()) {
+    check_readable(record)
+}
+
+/// Whether ArcForge reads the entry's method and encryption. A missing or
+/// wrong password is not this function's to say.
+fn check_readable(record: &ProviderRecord) -> Result<(), ArchiveError> {
+    if let Encryption::Unsupported(kind) = record.encryption {
         return Err(ArchiveError::Unsupported(format!(
-            "preview supports Stored (0) and Deflate (8), entry uses method {}",
-            record.raw.method(),
+            "the entry is encrypted with {kind}, which ArcForge does not read"
         )));
+    }
+    if !supports_codec(record.method()) {
+        return Err(unsupported_method(record.method()));
     }
     Ok(())
 }
 
-/// Read one complete small Stored/Deflate payload. Success requires matching
-/// local metadata, output size, CRC at EOF, and unchanged source observations.
+fn unsupported_method(method: u16) -> ArchiveError {
+    let mut known = String::new();
+    for (index, (_, name)) in CODECS.iter().enumerate() {
+        if index > 0 {
+            known.push_str(", ");
+        }
+        known.push_str(name);
+    }
+    ArchiveError::Unsupported(format!(
+        "the entry uses ZIP method {method}; ArcForge reads {known}"
+    ))
+}
+
+/// Read one complete small payload. Success requires matching local
+/// metadata, output size and the entry's check, and unchanged source
+/// observations.
 fn preview_zip_entry(
     source: &SourceState,
     record: &ProviderRecord,
@@ -1421,6 +1733,8 @@ fn preview_zip_entry(
     cancel: &CancellationToken,
 ) -> Result<Vec<u8>, ArchiveError> {
     let raw = &record.raw;
+    check_previewable(record)?;
+    source.check_password_given(record, entry_id)?;
     if raw.size > limits.max_preview_bytes {
         return Err(ArchiveError::LimitExceeded(format!(
             "entry needs {} bytes; whole-entry preview limit is {} bytes",
@@ -1456,34 +1770,20 @@ fn preview_zip_entry(
     bytes.try_reserve_exact(capacity).map_err(|_| {
         ArchiveError::LimitExceeded("could not reserve bounded preview bytes".into())
     })?;
-    {
-        // Borrowing is deliberate: an owned ZipFile drains its remaining input
-        // on Drop. A cancelled or failed bounded read must stop immediately.
-        let mut file = record
-            .metadata
-            .as_ref()
-            .with_reader(&mut reader, ZipReadOptions::new())?;
-        let mut chunk = [0; 16 * 1024];
-        loop {
+    source.read_entry(
+        &mut reader,
+        record,
+        entry_id,
+        limits.decoder_memory,
+        cancel,
+        &mut |chunk| {
             cancel.check()?;
-            let count = file.read(&mut chunk).map_err(payload_read_error)?;
-            if count == 0 {
-                break; // zip's CRC reader checks the complete payload at EOF.
-            }
-            let new_length = (bytes.len() as u64)
-                .checked_add(count as u64)
-                .ok_or_else(|| ArchiveError::LimitExceeded("preview output overflow".into()))?;
-            if new_length > limits.max_preview_bytes || new_length > raw.size {
-                return Err(ArchiveError::LimitExceeded(
-                    "actual decompressed preview bytes".into(),
-                ));
-            }
-            bytes.extend_from_slice(&chunk[..count]);
-        }
-    }
-    if bytes.len() as u64 != raw.size {
-        return invalid("preview output is shorter than the declared entry size");
-    }
+            // The payload reader never passes on more than the declared
+            // size, which fits the limit.
+            bytes.extend_from_slice(chunk);
+            Ok(())
+        },
+    )?;
     if raw.flags() & 8 != 0 {
         validate_descriptor(
             &mut reader,
@@ -1561,6 +1861,17 @@ fn build_entries(
                 "Unsupported or conflicting entry type metadata; extraction is unavailable.".into(),
             );
         }
+        match (record.encryption, record.encryption.label()) {
+            (Encryption::Unsupported(_), Some(kind)) => {
+                warnings.push(format!(
+                    "Encrypted with {kind}, which ArcForge does not read."
+                ));
+            }
+            (_, Some(kind)) => warnings.push(format!(
+                "Encrypted with {kind}; reading it needs the archive's password."
+            )),
+            (_, None) => {}
+        }
         let modified_time = modified_time(record);
         let modified = record
             .metadata
@@ -1606,8 +1917,12 @@ fn build_entries(
             container: EntryFacts {
                 size: Some(raw.size),
                 packed_size: Some(raw.compressed_size),
-                checksums: vec![EntryChecksum::crc32(raw.crc32())],
-                codec: Some(codec_name(raw.method())),
+                checksums: record
+                    .records_crc32()
+                    .then(|| EntryChecksum::crc32(raw.crc32()))
+                    .into_iter()
+                    .collect(),
+                codec: Some(codec_name(record.method())),
             },
             // A ZIP link made on Unix stores its target as its data.
             link: (kind == EntryKind::Symlink).then_some(EntryLink::Symbolic {
@@ -1828,7 +2143,7 @@ fn entry_kind(record: &ProviderRecord) -> EntryKind {
 }
 
 fn encrypted(record: &ProviderRecord) -> bool {
-    record.raw.flags() & 0x41 != 0 || record.metadata.encrypted()
+    record.encryption != Encryption::None
 }
 
 fn snapshot_warnings() -> Vec<String> {

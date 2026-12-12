@@ -157,11 +157,12 @@ describes the job.
 
 ## File types and default apps
 
-The app declares one `CFBundleDocumentTypes` entry with the 18 content types
+The app declares one `CFBundleDocumentTypes` entry with the 24 content types
 the core opens and the Quick Look extension previews, role `Editor`, rank
-`Alternate`. It keeps importing the seven types macOS does not declare
-(RAR, Zstandard, Zstandard TAR, Brotli, lzip, LZMA, zlib), so those files
-get a type.
+`Alternate`. It keeps importing the nine types macOS does not declare
+(RAR, Zstandard, Zstandard TAR, Brotli, lzip, LZMA, zlib, RPM and Debian
+packages), so those files get a type. Installer keeps `.pkg`, which it
+claims above `Alternate` (#85).
 
 Launch Services picks a default app by the user's choice first, then by
 rank: `Owner`, then `Default`, then `Alternate`. An `Alternate` app is

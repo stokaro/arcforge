@@ -427,7 +427,7 @@ When a file does not open, ArcForge reads its first and last bytes to say why, w
 | Empty file | “notes.zip” is empty. | Show in Finder |
 | Not an archive, with the kind found when known (PDF, PNG, JPEG, SQLite, a program, text and others) | “report.zip” is a PDF document, not an archive. | Open in Default App, Show in Finder |
 | A ZIP whose end record is missing: an unfinished download or copy | “Download.zip” is incomplete. | Scan for Entries, Show in Finder |
-| A known archive format that this build does not read (7-Zip, RAR, gzip, bzip2, xz, Zstandard, tar, ISO, CAB and others) | “photos.zip” is a RAR archive, which ArcForge cannot open yet. | Open in Default App, Show in Finder |
+| A known archive format that this build does not read (ISO, ARJ, LHA, InstallShield and others) | “photos.zip” is a RAR archive, which ArcForge cannot open yet. | Open in Default App, Show in Finder |
 | A ZIP whose directory cannot be used | “backup.zip” is damaged. | Scan for Entries, Show in Finder |
 | A file that cannot be read, such as one without permission | “secret.zip” could not be read. | Show in Finder |
 | A file that changed while ArcForge read it, such as one another application is still writing | “Download.zip” changed while ArcForge was reading it. | Show in Finder |
@@ -538,7 +538,7 @@ items can also be seen and deleted in Keychain Access, Credential Manager or
 Seahorse: each is named “ArcForge archive password” and names no file (see
 the [store schema](architecture.md#remembered-passwords)).
 
-New Archive's password prompt for a RAR archive has **Suggest Password**
+New Archive's password prompt for a ZIP or RAR archive has **Suggest Password**
 (**Suggest** on Windows and in the GTK dialog), which fills both fields with
 six random words from the EFF large word list joined by hyphens, about 77
 bits ([passphrase suggestions](reference/passphrase-words.md)); a way to
@@ -575,12 +575,12 @@ New Archive asks, for a RAR archive, whether to set a password after the
 level and solid choices: **No Password**, **Encrypt Files…** or **Encrypt
 Files and Names…**. The last one also encrypts the headers. The password is
 typed twice in the platform's prompt, and the read-back that verifies every
-new RAR archive decrypts it with that password. ZIP encryption is not
-written ([#77](https://github.com/stokaro/arcforge/issues/77)). A type
-other than RAR keeps the password that was typed but writes nothing: the
-review says that the type has none, and waits for RAR again or for **No
-Password** in **Options…**. Editing and saving an encrypted archive stay off,
-with the reason in Info.
+new RAR archive decrypts it with that password. For a ZIP archive it asks
+the same with **No Password** and **Encrypt Files…** only (see [encrypted
+ZIP archives](#encrypted-zip-archives)). A type that ArcForge writes
+without a password keeps the password that was typed but writes nothing:
+the review says that the type has none, and waits for ZIP or RAR again or
+for **No Password** in **Options…**.
 
 The CLI reads a password only when asked to: `--ask-password` prompts on
 the terminal without echo, up to three times after a wrong password, and
@@ -593,9 +593,9 @@ password exit code 14.
 
 Ctrl+C typed at the prompt cancels it. A signal sent from elsewhere, such
 as SIGTERM, or Ctrl+Break and closing the window on Windows, ends the
-command after the two-second grace (see [work over an opened
-archive](#work-over-an-opened-archive)); the prompt's terminal settings are
-put back first, so the shell gets its echo back.
+command at once, as no work has started that could stop by itself (see
+[stopping a command](automation.md#stopping-a-command)); the prompt's
+terminal settings are put back first, so the shell gets its echo back.
 
 With `--inner`, each archive is first tried with the password the archive
 around it took. `--password-stdin` reads one password, which is then used
@@ -610,6 +610,131 @@ arcforge-cli list locked.rar --ask-password
 printf '%s\n' "$PASSWORD" | arcforge-cli extract locked.rar --output out --password-stdin
 arcforge-cli create --output private.rar --format rar --ask-password --encrypt-names -- project
 ```
+
+### Encrypted ZIP archives
+
+ZIP encrypts the data of each file, never its name, size or date. ArcForge
+reads WinZip AES, in its AE-1 and AE-2 forms with 128, 192 and 256-bit keys,
+and the traditional PKWARE cipher, ZipCrypto
+([#77](https://github.com/stokaro/arcforge/issues/77)). Info shows
+**Content encryption** with the cipher, such as AES-256 or ZipCrypto (weak).
+An archive in PKWARE's strong encryption, or with an AES header that is not
+WinZip's, is listed, and its encrypted files are reported as unsupported,
+not as needing a password.
+
+A ZIP opens and lists without its password. Preview, Open, Test, Hash and
+Extract ask with the same native prompt as for RAR when they reach an
+encrypted file, and the password is used for every encrypted file of the
+archive and remembered as described above. The password is the UTF-8 bytes
+of what was typed, as 7-Zip, libarchive and pyzipper take it; 7-Zip writes
+no ZIP under a password that is not ASCII, and other programs may read such
+a password in another encoding.
+
+The four outcomes stay apart, in the window and in the CLI:
+
+- **Missing password**: the prompt, or exit code 15 and `password_required`.
+- **Wrong password**: AES stores a two-byte check of the password and
+  ZipCrypto one byte, so most wrong passwords are refused before any data
+  is read: the prompt asks again, or exit code 14 and `wrong_password`
+  with `check_value`. One wrong ZipCrypto password in 256 passes its check
+  byte; its CRC-32 then fails, and the result says that the password may be
+  wrong or the file damaged (`checksum`).
+- **Unsupported encryption**: exit code 4 and `unsupported`.
+- **Damage**: an AES file whose authentication code does not match, with a
+  password its check accepted, is damaged, as is an AE-1 file whose CRC-32
+  then fails. Test reports it as damaged (exit 10), and extraction stops
+  with the partial-output report it gives for any damaged file.
+
+No preview, test or hash reports a file as verified before its
+authentication code (AES) or its CRC-32 (ZipCrypto, AE-1) was checked at
+the end of its data. AE-2 records no CRC-32, so its authentication code is
+the check.
+
+#### Methods
+
+Besides Stored (method 0) and Deflate (8), ArcForge reads Deflate64 (9),
+BZIP2 (12), LZMA (14), Zstandard (93), XZ (95) and PPMd version I revision 1
+(98), with or without encryption. Each uses a pure-Rust decoder (see the
+[format page](formats.md#zip-zip)) under the stream decoders' memory rules:
+a dictionary, window or model larger than 256 MiB is refused. ArcForge
+compresses new files with Stored or Deflate only, the two methods every ZIP
+reader takes, including the ones built into Windows and macOS; the others are
+not offered when creating. A file that stays in a saved archive keeps its
+method, also when its password changes, so a reader that lacks the method,
+such as CPython for Deflate64 or PPMd, still cannot read it.
+
+#### Creating and saving with a password
+
+New Archive's ZIP password is typed twice in the same prompt as RAR's, with
+Suggest Password. Every file is encrypted with AES-256 in WinZip's AE-2
+form; 7-Zip 26.06, libarchive 3.8.11 and pyzipper 0.4.0 decrypt what
+ArcForge writes. The names stay readable, and the question in New Archive
+says so. The salt of every
+file is new, from the system's random generator, and the zip crate does the
+encryption. The read-back that verifies every new ZIP decrypts each file with
+the password and checks its authentication code before the archive is
+published. **Encrypt Files and Names…** is not offered for ZIP: a preset or
+a review that asks for hidden names is refused with the reason, and asks for
+RAR or for files only.
+
+ArcForge never writes ZipCrypto. It is broken by known-plaintext attacks,
+so a file encrypted with it is not protected, and every reader that takes
+ZipCrypto also takes AES. The CLI has no option for it.
+
+Save and Save As keep the encryption of the archive:
+
+- Files that stay are copied byte for byte, still encrypted, after their
+  password was checked; the save asks for the archive's password first
+  when it does not have it.
+- Added and replaced files are encrypted with AES-256 under the archive's
+  password when the archive has encrypted files, and written without
+  encryption otherwise.
+- **File > Set Password…** stages a new password for every file, typed twice.
+  On an archive with encrypted files it first asks, in a native alert,
+  whether to change the password or remove it. Undo and Redo take the change
+  back and forth like any other. The save decrypts each file with the old
+  password, encrypts it with the new one, or writes it plain, and verifies
+  the result with the new password before it replaces anything.
+- An archive whose files have different passwords is not saved: one
+  password must open every encrypted file the saved archive keeps.
+
+The save's review and its status line say what happens, such as "New
+password; 3 files encrypted with AES-256". A wrong current password, a
+confirmation that differs, a full disk, Stop, a source that changed or an
+authentication code that fails leaves the original as it was, and the
+password does not appear in a report, a log, JSON or an error.
+
+The CLI does the same with `create --format zip --ask-password` or
+`--password-stdin`, and `password` changes or removes it:
+
+```sh
+arcforge-cli create --output private.zip --ask-password -- project
+arcforge-cli password private.zip --ask-password --ask-new-password --output rekeyed.zip
+arcforge-cli password private.zip --ask-password --remove-password --in-place
+```
+
+With `--password-stdin` and `--new-password-stdin` together, the first line
+of standard input is the current password and the second the new one.
+
+#### Packages: JAR, APK, Office files, EPUB and comics
+
+JAR, WAR and EAR files, Android packages (APK), Office Open XML documents
+(DOCX, XLSX, PPTX), EPUB books and CBZ comics are ZIP files, and ArcForge
+opens, tests and extracts them as such. It does not check that a package is
+valid or its signature genuine. Before it writes anything, a save refuses a
+change that would make a signature invalid:
+
+- A JAR, WAR, EAR or v1-signed APK with signature files in `META-INF`, an
+  Office file with a package signature in `_xmlsignatures`, and an EPUB or
+  OpenDocument file with `META-INF/signatures.xml` are saved only when the
+  same save deletes the signature files, which leaves the package unsigned
+  by choice.
+- An APK with a signing block (scheme v2 and later) is read only, because
+  the block covers every byte of the file.
+- The `mimetype` entry of an EPUB or OpenDocument file stays first, stored
+  and unencrypted: renaming, deleting or encrypting it is refused.
+
+CBR, CB7 and CBT comics are RAR, 7z and TAR archives and open as those.
 
 ### Copy a file's SHA-256
 
@@ -737,6 +862,8 @@ arcforge-cli hash archive.zip > SHA256SUMS
 arcforge-cli hash archive.zip --check SHA256SUMS
 arcforge-cli hash archive.zip --entry 0 --expect SHA256 --json
 arcforge-cli preview archive.zip --entry 0 --json
+arcforge-cli convert archive.zip --to 7z --output converted.7z --dry-run
+arcforge-cli convert archive.zip --to 7z --output converted.7z --allow-comment-loss
 arcforge-cli extract archive.zip --output new-output --json
 arcforge-cli extract archive.zip --output selected-output --entry 0 --entry 3 --json
 arcforge-cli extract archive.zip --output photos --include '*.jpg' --exclude 'raw/' --list-affected
@@ -923,7 +1050,7 @@ arcforge-cli info outer.zip --inner 1
 arcforge-cli extract outer.zip --inner 1 --inner 0=zip --output out
 ```
 
-JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|move|new_folder|comment|test|hash|hash_check|export_listing", "data": ... }`. Extraction success data contains `snapshot_id`, `metadata_revision`, and `report`. A failed or cancelled extraction after destination creation includes the complete report in `data.extraction` on stderr, with exit code 4, or 130 or 143 when a signal stopped it; preflight errors have no extraction report. Archive failures produce `{ "kind": "error", "data": { "exit_code": 4, "error": ... } }` on stderr with empty stdout. Planned operations also return the error envelope when `--json` occurs before `--`, with exit code 3 and a `not_implemented` error containing the command name and message. The CLI rejects the operation before interpreting any input path. Usage errors are text on stderr. `extract --dry-run` returns `extract_preview` with exit code 0, also when outputs are blocked.
+JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|move|new_folder|comment|test|hash|hash_check|export_listing", "data": ..., "schema_version": 1 }`; the [command-line contract](automation.md#command-line-contract) gives the envelope, its versioning and what each stream holds. Extraction success data contains `snapshot_id`, `metadata_revision`, and `report`. A failed or cancelled extraction after destination creation includes the complete report in `data.extraction` on stderr, with exit code 4, or 130 or 143 when a signal stopped it; preflight errors have no extraction report. Archive failures produce `{ "kind": "error", "data": { "exit_code": 4, "error": ... }, "schema_version": 1 }` on one line of stderr with empty stdout. Planned operations also return the error envelope when `--json` occurs before `--`, with exit code 3 and a `not_implemented` error containing the command name and message. The CLI rejects the operation before interpreting any input path. Usage errors are text on stderr, and with `--json` before `--` an error of `kind` `usage` with the `message`. `extract --dry-run` returns `extract_preview` with exit code 0, also when outputs are blocked.
 
 | Exit code | Meaning |
 | --- | --- |
@@ -937,6 +1064,9 @@ JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|mo
 | 7 | A known archive format that this build does not read, or a layout it recognizes and does not read from where it is: a file of a split ZIP that cannot be read with its set, a RAR recovery volume, or one volume of a RAR set inside another file (`unsupported_layout`) |
 | 8 | A ZIP whose end record is missing (incomplete) |
 | 9 | A ZIP whose directory cannot be used (damaged), or an archive in another format this build reads whose headers cannot be (`broken_archive`) |
+| 10 | `test`, `hash` or `check-volumes` found an entry or volume damaged, or a digest that differs; the report is on stdout |
+| 11 | `test` or `hash` found nothing damaged but could not check every entry, or `hash` left a path out of its list; the report is on stdout |
+| 12 | A limit stopped `test` or `hash` first; the report is on stdout |
 | 13 | Reserved: the format's provider is not available on this computer, such as an optional helper that is not installed. No shipped provider reports it yet. |
 | 14 | The password is wrong: the archive's check value refused it, or the data it decrypted failed its checksum, which damage would also cause (`data.open_failure.evidence` is `check_value` or `checksum`). |
 | 15 | A password is needed and none was given: the archive's headers are encrypted, or the operation reads an encrypted entry. |
@@ -1510,7 +1640,7 @@ platforms, actual offsets, and source-preservation evidence.
 | `skipped` | Larger than the limit for one entry. |
 | `not_tested` | Not reached, because a limit for the whole test stopped it. |
 
-A symbolic link's target is its data, so a test reads it like a file's, with the same CRC check; extraction reads the target to check it and never writes a link as a file. A hard link or RAR file copy is tested by reading the file it names; when the same test reads that file, the link takes its result. The report's `outcome` is `verified` only when every selected entry was verified; `damaged` when one is damaged or unreadable; `incomplete` when a limit stopped the test; and `unverified` otherwise, which includes a listing from `--scan-entries`: no directory confirms that archive, however its entries read. The exit code follows the outcome: 0, 10 damaged, 11 unverified, 12 incomplete. The report goes to stdout for every outcome, as JSON with `--json` and otherwise as one line per entry that did not pass and a closing line. A cancellation or a changed source fails the whole test with exit 4.
+A symbolic link's target is its data, so a test reads it like a file's, with the same CRC check; extraction reads the target to check it and never writes a link as a file. A hard link or RAR file copy is tested by reading the file it names; when the same test reads that file, the link takes its result. The report's `outcome` is `verified` only when every selected entry was verified; `damaged` when one is damaged or unreadable; `incomplete` when a limit stopped the test; and `unverified` otherwise, which includes a listing from `--scan-entries`: no directory confirms that archive, however its entries read. The exit code follows the outcome: 0, 10 damaged, 11 unverified, 12 incomplete. The report goes to stdout for every outcome, as JSON with `--json` and otherwise as one line per entry that did not pass and a closing line. A changed source fails the whole test with exit 4, and Ctrl+C with 130 (143 for SIGTERM).
 
 A read or time limit never discards what was found: the entries not reached are `not_tested`, the outcome is `incomplete` (or `damaged`, if damage was found first), and the file is still checked against the opened archive before the report, with no read or time limit, as for opening the archive. `bytes_verified` counts only entries that verified.
 
@@ -1573,7 +1703,7 @@ Listing and reinterpretation use the same retained central/local evidence as pre
 
 ## Preview and source consistency
 
-Preview supports unencrypted Stored (0) and Deflate (8) entries. It reads a complete small entry, verifies declared/actual output length and CRC at EOF, and returns text only if all bytes are valid UTF-8; hex is always available. CRC is an integrity check, not cryptographic authentication. Large entries, directories, encrypted content, and unsupported methods return explicit errors. Partial prefixes are not presented as verified content.
+Preview supports the [methods ArcForge reads](#methods), and encrypted entries once the password is given. It reads a complete small entry, verifies declared/actual output length, the CRC where one is recorded and an AES entry's authentication code at EOF, and returns text only if all bytes are valid UTF-8; hex is always available. CRC is an integrity check, not cryptographic authentication. Large entries, directories, encrypted content without its password, and unsupported methods return explicit errors. Partial prefixes are not presented as verified content.
 
 The desktop automatically reads up to **25 MiB of uncompressed entry data**.
 Choose **Load Full Preview** for an entry up to **64 MiB**. ArcForge reads
@@ -1633,7 +1763,7 @@ Work the user starts over an opened archive has no entry, size, read or time lim
 | New 7z archive | 100,000 entries and a 2 MiB header | Any number of entries; a header up to the 128 MiB an open the user starts accepts |
 | Progress of a ZIP or RAR save | The status line and Stop, without a count | The entries checked, written and read back, with the bytes written |
 
-Memory for this work grows with the listing that opening already holds, which the bytes read bound, never with a count the archive claims. The folder view keeps, for each folder, which name holds its path and how long the path is. A name 30,000 folders deep then costs 30,000 small records instead of about 900 MB of copied paths. The review, the UTF-8 check, the export, the cleanup review and a save check for cancellation between entries. A save shows its steps as "Saving the archive… checking 1200 of 100001 entries", "… writing 1200 of 100001 entries, 12.3 MiB" and "… verifying 1200 of 100001 written entries". rars reports the entries of a RAR save as it packs them; it reports the bytes as it writes a RAR 1.5 to 4 archive, and a RAR 5 save shows them once the stage is written. Stop in the desktop, and the first Ctrl+C, SIGTERM or SIGHUP (the terminal closed) in `arcforge-cli` (on Windows also Ctrl+Break and closing the console window), leave the source and the destination as they were and remove the private stage. The command then removes its private copies and its session folder and ends the way the signal would have: on Unix by the signal, which a shell reports as 130 for Ctrl+C, 143 for SIGTERM and 129 for SIGHUP, and on Windows with exit code 130. A second signal, or an operation that has not stopped within two seconds, for example one waiting in a blocked system call, makes the handler end the programs the command runs after its work, remove the private copies and the session folder and end the command at once. On Unix the handler also removes the export's private listing file and its original staging directory, if the directory still matches and is empty. A listing stage can remain on Windows after forced termination. A save's `.arcforge-save-*` stage can remain on any platform after forced termination. A signal that was ignored when the command started stays ignored, such as SIGINT for a command that a shell without job control runs in the background with `&`, and SIGHUP for one that `nohup` started. A limit flag that a command accepts still bounds it, so `convert-filenames --max-entries 100000` refuses a larger archive, and a script's `--max-read-bytes` or `--time-limit-seconds` is one budget for the open and the work after it.
+Memory for this work grows with the listing that opening already holds, which the bytes read bound, never with a count the archive claims. The folder view keeps, for each folder, which name holds its path and how long the path is. A name 30,000 folders deep then costs 30,000 small records instead of about 900 MB of copied paths. The review, the UTF-8 check, the export, the cleanup review and a save check for cancellation between entries. A save shows its steps as "Saving the archive… checking 1200 of 100001 entries", "… writing 1200 of 100001 entries, 12.3 MiB" and "… verifying 1200 of 100001 written entries". rars reports the entries of a RAR save as it packs them; it reports the bytes as it writes a RAR 1.5 to 4 archive, and a RAR 5 save shows them once the stage is written. Stop in the desktop, and the first Ctrl+C, SIGTERM or SIGHUP (the terminal closed) in `arcforge-cli` (on Windows also Ctrl+Break and closing the console window), leave the source and the destination as they were and remove the private stage. The command waits for the operation to stop, however long that takes, reports what it kept, then removes its private copies and its session folder and ends the way the signal would have: on Unix by the signal, which a shell reports as 130 for Ctrl+C, 143 for SIGTERM and 129 for SIGHUP, and on Windows with exit code 130. A second signal makes the handler end the programs the command runs after its work, remove the private copies and the session folder and end the command at once; a person at the terminal is told so when the stop takes more than a second, as one waiting in a blocked system call can. After SIGHUP, or when the console window closes, nobody can send a second signal, so an operation that has not stopped within two seconds is ended the same way. On Unix the handler also removes the export's private listing file and its original staging directory, if the directory still matches and is empty. A listing stage can remain on Windows after forced termination. A save's `.arcforge-save-*` stage can remain on any platform after forced termination. A signal that was ignored when the command started stays ignored, such as SIGINT for a command that a shell without job control runs in the background with `&`, and SIGHUP for one that `nohup` started. A limit flag that a command accepts still bounds it, so `convert-filenames --max-entries 100000` refuses a larger archive, and a script's `--max-read-bytes` or `--time-limit-seconds` is one budget for the open and the work after it.
 
 These limits remain:
 
@@ -2018,7 +2148,7 @@ When the contents really changed, Save refuses to overwrite them. The status bar
 
 The CLI never replaces a file unless asked. `--output NEW.zip` requires a new name, `--output PATH --overwrite` replaces that file or creates it when it does not exist, and `--in-place` replaces the opened archive. Prefix a destination whose filename looks like a command-line option with `./`. Text output prints each post-commit warning on its own `Warning:` line. The JSON report includes `publication` (`new_file`, `replace_existing` or `replace_source`), the destination, changed and retained counts, byte length, retained CRC status and `post_commit_warnings`. Every save error carries `outcome`: `unchanged` when nothing was published, or `recoverable` when the verified output was kept beside the target after the final rename failed.
 
-The writer accepts single-disk ZIP and ZIP64 with contiguous local records. It preserves existing local ZIP64 sizes and descriptors, and recomputes the central ZIP64 extra fields, offsets, and end records from the written layout. A copy can become ZIP64 as entries are added or return to classic ZIP once it fits. Retained records must be regular unencrypted Stored/Deflate files or empty directory records and use supported, position-independent extra fields. Compressed payloads, descriptors, unchanged local records, central metadata and archive comments retain their original bytes outside the fields required by the edit; a staged archive comment replaces only the end record's comment and its length. A renamed record has a UTF-8 name and EFS flag in both headers, with obsolete Unicode Path extras removed. The rename requires entry comments that already have a compatible representation. Legacy comment bytes requiring conversion or a different valid Unicode Comment interpretation cause an explicit error. Central offsets and the archive footer are rebuilt.
+The writer accepts single-disk ZIP and ZIP64 with contiguous local records. It preserves existing local ZIP64 sizes and descriptors, and recomputes the central ZIP64 extra fields, offsets, and end records from the written layout. A copy can become ZIP64 as entries are added or return to classic ZIP once it fits. Retained records must be regular files in a method ArcForge reads, or empty directory records, and use supported, position-independent extra fields; an encrypted file is retained once the archive's password opens it (see [encrypted ZIP archives](#encrypted-zip-archives)). Compressed payloads, descriptors, unchanged local records, central metadata and archive comments retain their original bytes outside the fields required by the edit; a staged archive comment replaces only the end record's comment and its length. A renamed record has a UTF-8 name and EFS flag in both headers, with obsolete Unicode Path extras removed. The rename requires entry comments that already have a compatible representation. Legacy comment bytes requiring conversion or a different valid Unicode Comment interpretation cause an explicit error. Central offsets and the archive footer are rebuilt.
 
 ZIP64 extensible data sectors, unfamiliar retained fields, ambiguous record extents, and totals above the streaming budgets report explicit errors. The CLI edit commands, like the desktop, save with No Limits unless `--zip-write-limits standard` (100,000 entries, 1 GiB per output entry, 4 GiB total uncompressed data, 8 GiB of physical archive reads across the source and validation copy, and a five-minute cooperative deadline) or `--zip-write-limits large-archives` chooses another profile. Edit commands accept `--max-entries`, `--max-entry-bytes`, `--max-total-bytes`, `--max-read-bytes`, and `--time-limit-seconds`; each changes one value of the profile. A RAR or TAR edit honors the same options, with no profile under them. It accepts `--zip-write-limits no-limits`, which asks for no limits, so a script that always passes the default still runs, and refuses `standard` and `large-archives`, whose limits it would not apply; so does a create of another format than ZIP. The desktop's ZIP Write Limits do not cover these writes either. Disk-input scans independently count each visited input against the entry limit. The desktop starts with No Limits and offers Standard and Large Archives as described above.
 
@@ -2141,7 +2271,7 @@ Classic-ZIP, encryption, method, extra-field and size limits are the same as Sav
 
 ## Extraction
 
-`extract_archive` and `extract_archive_with` are shared by the GUI and CLI. It supports unencrypted Stored and Deflate files, empty directory records and symbolic links in the currently supported single-disk ZIP/ZIP64 layout. The source remains read-only. All entries are selected by default; repeated CLI `--entry ID` values select explicit ordinals, and a selected directory includes its interpreted descendants. The core deduplicates overlapping selections by ID; duplicate explicit CLI `--entry` options are rejected as usage errors. Archive-relative paths are preserved. The desktop expands synthetic outline folders on the worker, including their real descendant IDs.
+`extract_archive` and `extract_archive_with` are shared by the GUI and CLI. It supports files in the [methods ArcForge reads](#methods), encrypted ones with their password, empty directory records and symbolic links in the currently supported single-disk ZIP/ZIP64 layout. The source remains read-only. All entries are selected by default; repeated CLI `--entry ID` values select explicit ordinals, and a selected directory includes its interpreted descendants. The core deduplicates overlapping selections by ID; duplicate explicit CLI `--entry` options are rejected as usage errors. Archive-relative paths are preserved. The desktop expands synthetic outline folders on the worker, including their real descendant IDs.
 
 ### Preflight and destination
 
@@ -2255,7 +2385,7 @@ An error returned **before destination creation** means this invocation created 
 
 Completed and partial output remains in the destination after cancellation, CRC/I/O error, or a detected source/destination change. Files replaced before the failure stay replaced; the file being replaced keeps its old content. No automatic recursive cleanup or whole-tree rollback is performed. A retry with `--output` needs another new directory; with `--into`, the outputs written so far are existing paths for the next run. The report is an observation of the job's work, not a guarantee that another process cannot subsequently alter the files. Abrupt process termination or power failure may prevent a report and requires inspection of the destination; whole-tree crash durability is not promised. On a local disk new files are left to the operating system to write back, as other archivers do; only a file that replaces an existing one is flushed before the rename, so a crash cannot leave an empty file in place of the original. On a network volume every file is flushed before it counts, so a write error the server reports late fails that entry.
 
-The desktop offers cooperative Cancel, shows actual progress, and retains the exclusive extraction ticket until the final result. A late cancel preserves the completed outcome. The core checks cancellation during reads and writes and between entries. In `arcforge-cli` the first Ctrl+C, SIGTERM or SIGHUP (on Windows also Ctrl+Break and closing the console window) stops a standalone archive command the same way: nothing is published, the stage is removed, and the command reports `cancelled`. It then ends the way the signal would have: on Unix by the signal, which a shell reports as 130 for Ctrl+C, 143 for SIGTERM and 129 for SIGHUP, and on Windows with exit code 130. A second signal, or a command that has not stopped within two seconds, makes the handler remove the private copies and the session folder and end the process at once; the stage the operation was writing can then stay beside the destination, and no terminal JSON report is written ([work over an opened archive](#work-over-an-opened-archive)). The [Midnight Commander F2 action](reference/midnight-commander-f2.md) supports cooperative Ctrl+C and saves its own batch report. OS-blocked filesystem calls can delay cooperative cancellation.
+The desktop offers cooperative Cancel, shows actual progress, and retains the exclusive extraction ticket until the final result. A late cancel preserves the completed outcome. The core checks cancellation during reads and writes and between entries. In `arcforge-cli` the first Ctrl+C, SIGTERM or SIGHUP (on Windows also Ctrl+Break and closing the console window) stops a standalone archive command the same way: nothing is published, the stage is removed, and the command reports `cancelled`. It then ends the way the signal would have: on Unix by the signal, which a shell reports as 130 for Ctrl+C, 143 for SIGTERM and 129 for SIGHUP, and on Windows with exit code 130. The command waits for that report however long the operation takes to stop. A second signal, or after SIGHUP or the console closing a command that has not stopped within two seconds, makes the handler remove the private copies and the session folder and end the process at once; the stage the operation was writing can then stay beside the destination, and no terminal JSON report is written ([work over an opened archive](#work-over-an-opened-archive), [command-line contract](automation.md#stopping-a-command)). The [Midnight Commander F2 action](reference/midnight-commander-f2.md) supports cooperative Ctrl+C and saves its own batch report. OS-blocked filesystem calls can delay cooperative cancellation.
 
 ### What follows an extraction or a save
 

@@ -521,6 +521,7 @@ fn separate_creation_counts_physical_verification_reads_across_outputs() {
         &plan.archives()[0].inputs,
         &probe,
         &options,
+        None,
         &limits,
         std::time::Instant::now(),
         &cancel,

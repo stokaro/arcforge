@@ -20,8 +20,8 @@ use crate::settings::{decode_native_path, encode_native_path};
 
 /// The log's name in the folder of the settings file.
 pub const FILE_NAME: &str = "activity.jsonl";
-/// The version of the entries this ArcForge writes.
-const VERSION: u64 = 1;
+/// Highest activity version this ArcForge understands.
+const VERSION: u64 = 2;
 /// Most bytes of the log file. The oldest entries go first.
 const MAX_LOG_BYTES: usize = 16 * 1024 * 1024;
 /// Most bytes that are read: one entry more, which `append` may have left.
@@ -38,6 +38,7 @@ const MAX_WARNINGS: usize = 100;
 pub enum ActivityKind {
     Extract,
     Create,
+    Convert,
     Save,
     Test,
     ExportListing,
@@ -48,9 +49,10 @@ pub enum ActivityKind {
 }
 
 impl ActivityKind {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::Extract,
         Self::Create,
+        Self::Convert,
         Self::Save,
         Self::Test,
         Self::ExportListing,
@@ -63,6 +65,7 @@ impl ActivityKind {
         match self {
             Self::Extract => "extract",
             Self::Create => "create",
+            Self::Convert => "convert",
             Self::Save => "save",
             Self::Test => "test",
             Self::ExportListing => "export_listing",
@@ -79,6 +82,8 @@ impl ActivityKind {
             Self::Extract => "Extract",
             Self::Create if cfg!(windows) => "New archive",
             Self::Create => "New Archive",
+            Self::Convert if cfg!(windows) => "Convert archive",
+            Self::Convert => "Convert Archive",
             Self::Save => "Save",
             Self::Test => "Test",
             Self::ExportListing if cfg!(windows) => "Export listing",
@@ -211,7 +216,14 @@ impl ActivityEntry {
 
     fn to_line(&self) -> String {
         let mut values = Map::new();
-        values.insert("version".into(), VERSION.into());
+        // Older readers keep an unknown kind only if it announces a newer
+        // version. Existing kinds retain their original version.
+        let version = if self.kind == ActivityKind::Convert {
+            2_u64
+        } else {
+            1
+        };
+        values.insert("version".into(), version.into());
         values.insert("kind".into(), self.kind.key().into());
         values.insert("outcome".into(), self.outcome.key().into());
         for (key, path) in [("source", &self.source), ("destination", &self.destination)] {
@@ -795,7 +807,7 @@ mod tests {
     #[test]
     fn an_entry_of_a_newer_version_stays_in_the_file() {
         let folder = Folder::new();
-        fs::write(folder.log(), "{\"version\":2,\"kind\":\"teleport\"}\n").unwrap();
+        fs::write(folder.log(), "{\"version\":3,\"kind\":\"teleport\"}\n").unwrap();
         append(&folder.log(), entry(1), ActivityRetention::Last100).unwrap();
         let loaded = load(&folder.log()).unwrap();
         assert_eq!(loaded.entries, [entry(1)]);
@@ -805,6 +817,23 @@ mod tests {
                 .unwrap()
                 .contains("teleport")
         );
+    }
+
+    #[test]
+    fn conversion_entries_use_a_version_an_older_reader_can_preserve() {
+        let folder = Folder::new();
+        let mut conversion = entry(1);
+        conversion.kind = ActivityKind::Convert;
+        append(
+            &folder.log(),
+            conversion.clone(),
+            ActivityRetention::Last100,
+        )
+        .unwrap();
+        let line = fs::read_to_string(folder.log()).unwrap();
+        let json: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(json["version"], 2);
+        assert_eq!(load(&folder.log()).unwrap().entries, [conversion]);
     }
 
     #[test]

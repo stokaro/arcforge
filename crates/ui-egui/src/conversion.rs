@@ -1,0 +1,716 @@
+//! Converting the open archive to a verified new archive from a native review.
+
+use std::{
+    fmt::Write as _,
+    path::{Path, PathBuf},
+    sync::Arc,
+    task::{Context as TaskContext, Poll, Waker},
+};
+
+use arcforge_core::archive::{
+    ArchiveCapability, ArchiveError, ConversionConsent, ConversionFeature, ConversionFormat,
+    ConversionOptions, ConversionProgress, ConversionReport, ConversionReview, CreatePhase,
+    ExtractionLimits, MetadataAction, PasswordStatus, ReviewedConversionTarget, StreamLimits,
+    escape_display,
+};
+use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+
+use super::{
+    Appearance, ArchiveWorkspace, NativePickerPurpose, PickerRepaint, archive_label, format_bytes,
+    jobs::{PreparedDocument, Task},
+    native_path,
+    password_prompt::{Purpose, Resume, Retry},
+};
+use super::{
+    file_picker::{SaveFormat, SaveFormats},
+    lifecycle::{
+        AlertAction, AlertKind, Dismiss, NativeAlert, NativeAlertAnswer, NativeAlertFuture,
+        present_alert,
+    },
+};
+
+const FORMATS: [(ConversionFormat, &str, &str); 3] = [
+    (ConversionFormat::Zip, "ZIP Archive", "zip"),
+    (ConversionFormat::SevenZip, "7z Archive", "7z"),
+    (ConversionFormat::Tar, "TAR Archive (PAX)", "tar"),
+];
+const ENTRIES_PER_PAGE: usize = 6;
+
+#[derive(Default)]
+pub(super) struct Conversion {
+    pub running: Option<Running>,
+    review: Option<Review>,
+}
+
+impl Conversion {
+    pub(super) fn reviewing(&self) -> bool {
+        self.review.is_some()
+    }
+
+    pub(super) fn cancel_requested(&self) -> bool {
+        self.running
+            .as_ref()
+            .is_some_and(|job| job.cancel_requested)
+    }
+}
+
+pub(super) struct Running {
+    /// An approved request to resume when decoding asks for the password.
+    writing: Option<Request>,
+    pub cancel_requested: bool,
+}
+
+impl Running {
+    pub(super) fn resume(&self) -> Option<Resume> {
+        if self.cancel_requested {
+            return None;
+        }
+        let request = self.writing.clone()?;
+        Some(Resume::ConvertArchive(Box::new(request)))
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct Request {
+    pub document: Arc<PreparedDocument>,
+    pub destination: PathBuf,
+    pub options: ConversionOptions,
+    target: Option<Arc<ReviewedConversionTarget>>,
+}
+
+pub(super) enum Completed {
+    Reviewed {
+        request: Request,
+        review: ConversionReview,
+    },
+    Written(ConversionReport),
+}
+
+struct Review {
+    request: Request,
+    review: ConversionReview,
+    /// None shows the effects and the confirmation. An entry page has no
+    /// action that starts writing.
+    page: Option<usize>,
+    alert: Option<(NativeAlertFuture, Waker)>,
+}
+
+impl ArchiveWorkspace {
+    pub(super) fn can_convert_archive(&self) -> bool {
+        self.workspace_idle()
+            && !self.blocks_selection
+            && !self.source_changed
+            && !self.has_unsaved_changes()
+            && self.document.as_ref().is_some_and(|document| {
+                document
+                    .snapshot
+                    .capabilities()
+                    .format
+                    .supports(ArchiveCapability::Extract)
+            })
+    }
+
+    pub(super) fn choose_conversion_destination(&mut self, context: &egui::Context) {
+        if self.can_convert_archive() {
+            self.native_picker_request = Some(NativePickerPurpose::ConvertArchive);
+            context.request_repaint();
+        }
+    }
+
+    pub(super) fn conversion_picker_request(&self) -> Option<(String, SaveFormats)> {
+        let snapshot = &self.document.as_ref()?.snapshot;
+        let format = &snapshot.capabilities().format.id;
+        let selected = usize::from(matches!(format.as_str(), "zip" | "zip64"));
+        let filename = snapshot
+            .location
+            .as_ref()
+            .filter(|location| location.is_nested())
+            .and_then(|location| location.current())
+            .and_then(|layer| layer.entry.as_ref())
+            .map_or_else(
+                || {
+                    snapshot
+                        .path()
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                },
+                |entry| std::borrow::Cow::Borrowed(super::nested::file_name(&entry.name)),
+            );
+        let stem = if format.starts_with("tar-") {
+            arcforge_core::archive::tar::split_name(&filename).0
+        } else {
+            Path::new(filename.as_ref())
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .unwrap_or("Archive")
+        };
+        let name = format!("{stem} converted.{}", FORMATS[selected].2);
+        let formats = SaveFormats {
+            label: "Format:".into(),
+            formats: FORMATS
+                .iter()
+                .map(|(_, label, extension)| SaveFormat {
+                    name: super::new_archive::platform_case(label),
+                    extension: (*extension).into(),
+                    separated: false,
+                })
+                .collect(),
+            selected,
+            input: None,
+        };
+        Some((name, formats))
+    }
+
+    pub(super) fn conversion_destination_picked(
+        &mut self,
+        destination: Option<PathBuf>,
+        format: Option<usize>,
+        context: &egui::Context,
+    ) {
+        let Some(mut destination) = destination else {
+            return;
+        };
+        if !self.can_convert_archive() {
+            return;
+        }
+        let (Some((suggested, formats)), Some(document)) =
+            (self.conversion_picker_request(), self.document.clone())
+        else {
+            return;
+        };
+        let fallback = format
+            .filter(|index| *index < FORMATS.len())
+            .unwrap_or(formats.selected);
+        let Some(name) = destination.file_name() else {
+            return;
+        };
+        let chosen = if let Some(name) = name.to_str() {
+            let (name, chosen) = formats.answer(name, &suggested, fallback);
+            destination.set_file_name(name);
+            chosen
+        } else if let Some(chosen) = destination
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .and_then(|extension| {
+                FORMATS
+                    .iter()
+                    .position(|(_, _, suffix)| extension.eq_ignore_ascii_case(suffix))
+            })
+        {
+            chosen
+        } else {
+            // Keep the units typed into the system panel.
+            let mut name = name.to_owned();
+            name.push(".");
+            name.push(FORMATS[fallback].2);
+            destination.set_file_name(name);
+            fallback
+        };
+        let request = Request {
+            document,
+            destination,
+            options: ConversionOptions {
+                format: FORMATS[chosen].0,
+                consent: ConversionConsent::default(),
+            },
+            target: None,
+        };
+        let previous = self.current;
+        self.submit(
+            Task::ReviewConversion(request),
+            true,
+            "Reviewing archive conversion…",
+            context,
+        );
+        if self.current.is_some() && self.current != previous {
+            self.conversion.running = Some(Running {
+                writing: None,
+                cancel_requested: false,
+            });
+        }
+    }
+
+    pub(super) fn service_conversion_review<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
+        &mut self,
+        parent: &W,
+        context: &egui::Context,
+    ) {
+        let Some(review) = &mut self.conversion.review else {
+            return;
+        };
+        if review.alert.is_none() {
+            let scroll = review.page.is_some() && self.native_input_review.is_some();
+            let alert = review.native_alert(self.appearance, scroll);
+            let presenter = if scroll {
+                &mut self.native_input_review
+            } else {
+                &mut self.native_alerts
+            };
+            let Some(future) = present_alert(presenter, alert, parent) else {
+                self.answer_conversion_review(
+                    NativeAlertAnswer::Unavailable(
+                        "The native conversion review is unavailable.".into(),
+                    ),
+                    context,
+                );
+                return;
+            };
+            review.alert = Some((
+                future,
+                Waker::from(Arc::new(PickerRepaint(context.clone()))),
+            ));
+        }
+        let (future, waker) = review
+            .alert
+            .as_mut()
+            .expect("conversion review was presented");
+        if let Poll::Ready(answer) = future.as_mut().poll(&mut TaskContext::from_waker(waker)) {
+            self.answer_conversion_review(answer, context);
+            context.request_repaint();
+        }
+    }
+
+    #[cfg(feature = "native-capture")]
+    pub(super) fn capture_conversion_alert(&self) -> Option<NativeAlert> {
+        self.conversion
+            .review
+            .as_ref()
+            .filter(|review| review.alert.is_some() && review.page.is_none())
+            .map(|review| review.native_alert(self.appearance, false))
+    }
+
+    pub(super) fn answer_conversion_review(
+        &mut self,
+        answer: NativeAlertAnswer,
+        context: &egui::Context,
+    ) {
+        let Some(mut review) = self.conversion.review.take() else {
+            return;
+        };
+        match answer {
+            NativeAlertAnswer::Action(0) if review.page.is_none() => {
+                let losses = &review.review.blocked_by;
+                review.request.options.consent = ConversionConsent {
+                    allow_comment_loss: losses.contains(&ConversionFeature::Comments),
+                    allow_encryption_loss: losses.contains(&ConversionFeature::Encryption),
+                };
+                self.start_conversion(review.request, context);
+            }
+            NativeAlertAnswer::Action(0) => {
+                review.page = None;
+                review.alert = None;
+                self.conversion.review = Some(review);
+            }
+            NativeAlertAnswer::Action(1) if !review.review.entries.is_empty() => {
+                let page = review.page.map_or(0, |page| (page + 1) % review.pages());
+                review.page = Some(page);
+                review.alert = None;
+                self.conversion.review = Some(review);
+            }
+            NativeAlertAnswer::Unavailable(reason) => {
+                self.status = "Conversion review could not be opened.".into();
+                self.error = Some(escape_display(&reason));
+            }
+            _ => self.status = "Conversion canceled.".into(),
+        }
+    }
+
+    pub(super) fn start_conversion(&mut self, request: Request, context: &egui::Context) {
+        if !self.can_convert_archive()
+            || !self
+                .document
+                .as_ref()
+                .is_some_and(|document| Arc::ptr_eq(document, &request.document))
+        {
+            self.status =
+                "The archive changed or another operation started. Review the conversion again."
+                    .into();
+            return;
+        }
+        if request.document.snapshot.password_status() == PasswordStatus::Missing {
+            self.ask_conversion_password(request, None, None);
+            return;
+        }
+        let previous = self.current;
+        self.submit(
+            Task::ConvertArchive(request.clone()),
+            true,
+            "Converting archive…",
+            context,
+        );
+        if self.current.is_some() && self.current != previous {
+            self.conversion.running = Some(Running {
+                writing: Some(request),
+                cancel_requested: false,
+            });
+        }
+    }
+
+    fn ask_conversion_password(
+        &mut self,
+        request: Request,
+        entry: Option<arcforge_core::archive::EntryId>,
+        retry: Option<Retry>,
+    ) {
+        self.ask_password(
+            Purpose::Unlock {
+                document: request.document.clone(),
+                entry,
+                resume: Resume::ConvertArchive(Box::new(request)),
+            },
+            retry,
+        );
+    }
+
+    pub(super) fn finish_conversion(&mut self, result: Completed, running: Option<Running>) {
+        match result {
+            Completed::Reviewed { request, review } => {
+                if running.is_none_or(|running| running.cancel_requested) {
+                    self.status = "Conversion canceled.".into();
+                    return;
+                }
+                self.status = "Review the new archive.".into();
+                self.conversion.review = Some(Review {
+                    request,
+                    review,
+                    page: None,
+                    alert: None,
+                });
+            }
+            Completed::Written(report) => {
+                let output = archive_label(&report.review.destination.native_path);
+                let files = super::counted(report.written.files as u64, "file", "files");
+                let folders = super::counted(report.written.folders as u64, "folder", "folders");
+                self.status = format!(
+                    "Converted to “{output}” · {files}, {folders} · {} · Source archive unchanged",
+                    format_bytes(report.written.bytes_written),
+                );
+                if !report.written.post_commit_warnings.is_empty() {
+                    self.status =
+                        "Conversion finished with warnings. Check the recovery details below."
+                            .into();
+                    self.error = Some(escape_display(
+                        &report.written.post_commit_warnings.join("\n"),
+                    ));
+                }
+            }
+        }
+    }
+
+    pub(super) fn conversion_worker_stopped(&mut self) {
+        if let Some(job) = self.conversion.running.take() {
+            self.status = if job.writing.is_some() {
+                "Conversion worker stopped. Check the chosen filename."
+            } else {
+                "Conversion review stopped."
+            }
+            .into();
+        }
+    }
+
+    pub(super) fn conversion_failed(&mut self, error: ArchiveError, job: Running) -> bool {
+        if let Some(request) = job.writing
+            && !job.cancel_requested
+        {
+            match error {
+                ArchiveError::PasswordRequired { entry_id } => {
+                    self.ask_conversion_password(request, entry_id, None);
+                    return false;
+                }
+                ArchiveError::WrongPassword { entry_id, evidence } => {
+                    self.ask_conversion_password(request, entry_id, Some(Retry::Wrong(evidence)));
+                    return false;
+                }
+                _ => {}
+            }
+        }
+        self.source_changed |= error == ArchiveError::SourceChanged;
+        self.status = if job.cancel_requested || error == ArchiveError::Cancelled {
+            "Conversion canceled."
+        } else if matches!(error, ArchiveError::DestinationExists(_)) {
+            "Choose a new filename to convert this archive."
+        } else {
+            "Conversion did not publish an archive."
+        }
+        .into();
+        self.error = (error != ArchiveError::Cancelled).then(|| native_path::archive_error(&error));
+        true
+    }
+
+    pub(super) fn show_conversion_progress(&mut self, sample: ConversionProgress) {
+        if self.conversion.cancel_requested() {
+            return;
+        }
+        self.status = match sample {
+            ConversionProgress::Decoding {
+                done,
+                total,
+                sample,
+            } => {
+                let bytes = format_bytes(sample.total_bytes_written);
+                if sample.bytes_discarded > 0 {
+                    format!(
+                        "Reading source · {done} of {total} entries · {bytes} copied · {} decoded to reach them",
+                        format_bytes(sample.bytes_discarded)
+                    )
+                } else {
+                    format!("Reading source · {done} of {total} entries · {bytes} copied")
+                }
+            }
+            ConversionProgress::Creating(sample) => {
+                let phase = if sample.phase == CreatePhase::Verifying {
+                    "Verifying"
+                } else {
+                    "Writing"
+                };
+                format!(
+                    "{phase} new archive · {} of {} entries · {}",
+                    sample.entries_done,
+                    sample.entries_total,
+                    format_bytes(sample.bytes_done)
+                )
+            }
+            ConversionProgress::Publishing => {
+                "Checking the source and publishing the verified archive…".into()
+            }
+        }
+    }
+
+    pub(super) fn stop_conversion(&mut self) -> bool {
+        let Some(running) = &mut self.conversion.running else {
+            return false;
+        };
+        if let Some(worker) = &mut self.worker {
+            worker.cancel();
+        }
+        running.cancel_requested = true;
+        self.status = "Cancellation requested; waiting for the conversion result…".into();
+        true
+    }
+}
+
+impl Review {
+    fn pages(&self) -> usize {
+        self.review.entries.len().div_ceil(ENTRIES_PER_PAGE)
+    }
+
+    fn native_alert(&self, appearance: Appearance, scroll: bool) -> NativeAlert {
+        let (question, detail, details, actions, loses_data) = match self.page {
+            Some(page) => self.entry_page(page, scroll),
+            None => self.summary(),
+        };
+        NativeAlert {
+            question,
+            detail,
+            actions,
+            loses_data,
+            details,
+            destructive: None,
+            document_close: false,
+            kind: if loses_data {
+                AlertKind::Warning
+            } else {
+                AlertKind::Question
+            },
+            dismiss: Dismiss::Cancel,
+            appearance,
+            close_requested: None,
+        }
+    }
+
+    fn summary(&self) -> (String, String, Option<String>, Vec<AlertAction>, bool) {
+        let review = &self.review;
+        let source = super::nested::chain_label(&self.request.document.snapshot);
+        let target = native_path::display(&review.destination.native_path);
+        let long_path = target.chars().nth(250).is_some();
+        let name = if long_path {
+            format!(
+                "“{}” (see Details for the full path)",
+                archive_label(&review.destination.native_path)
+            )
+        } else {
+            target.clone()
+        };
+        let to = FORMATS
+            .iter()
+            .find_map(|(format, label, _)| {
+                (*format == self.request.options.format).then_some(*label)
+            })
+            .expect("conversion format is offered in the picker");
+        let entries = review.entries.len();
+        let size = review
+            .total_bytes
+            .map_or_else(|| "Decoded size unknown".into(), format_bytes);
+        let count = super::counted(entries as u64, "entry", "entries");
+        let mut detail = format!(
+            "From “{source}” · {} ({})\nTo {name} · {to} ({})\n{count} · {size}\n\n",
+            review.source.format, review.source.provider, review.destination.provider,
+        );
+        let _ = writeln!(
+            detail,
+            "ArcForge keeps the source archive and writes a new file."
+        );
+        if review.source.has_solid_entries {
+            let _ = writeln!(
+                detail,
+                "The source contains solid blocks; entries in them are decoded in order."
+            );
+        }
+        if review.source.nested_depth > 0 {
+            let _ = writeln!(
+                detail,
+                "The source is an archive inside another archive (depth {}).",
+                review.source.nested_depth
+            );
+        }
+        detail.push('\n');
+        for effect in &review.effects {
+            let action = match effect.action {
+                MetadataAction::Preserve => "Keep",
+                MetadataAction::Transform => "Change",
+                MetadataAction::Drop => "Omit",
+                MetadataAction::Unsupported => "Unsupported",
+            };
+            let _ = writeln!(detail, "{action} · {}", effect.description);
+        }
+        let mut actions = vec![AlertAction {
+            label: "Convert".into(),
+            access_key: 'v',
+        }];
+        if entries > 0 {
+            actions.push(AlertAction {
+                label: super::new_archive::platform_case("Review Entries…").into(),
+                access_key: 'R',
+            });
+        }
+        (
+            "Convert this archive?".into(),
+            detail.trim_end().to_owned(),
+            long_path.then_some(target),
+            actions,
+            !review.blocked_by.is_empty(),
+        )
+    }
+
+    fn entry_page(
+        &self,
+        page: usize,
+        scroll: bool,
+    ) -> (String, String, Option<String>, Vec<AlertAction>, bool) {
+        let mut paths = String::new();
+        let title = format!("Page {} of {}", page + 1, self.pages());
+        for entry in self
+            .review
+            .entries
+            .iter()
+            .skip(page * ENTRIES_PER_PAGE)
+            .take(ENTRIES_PER_PAGE)
+        {
+            let _ = writeln!(
+                paths,
+                "[{}]  {}",
+                entry.entry_id,
+                escape_display(&entry.path)
+            );
+        }
+        let mut actions = vec![AlertAction {
+            label: super::new_archive::platform_case("Back to Review").into(),
+            access_key: 'B',
+        }];
+        if self.pages() > 1 {
+            actions.push(AlertAction {
+                label: super::new_archive::platform_case("Next Entries").into(),
+                access_key: 'N',
+            });
+        }
+        let paths = paths.trim_end_matches('\n');
+        let (detail, details) = if scroll {
+            (title, Some(paths.to_owned()))
+        } else if paths.lines().any(|line| line.chars().nth(150).is_some()) {
+            (
+                format!("{title} · See Details for the full paths."),
+                Some(paths.to_owned()),
+            )
+        } else {
+            (format!("{title}\n\n{paths}"), None)
+        };
+        (
+            "Entries in the new archive".into(),
+            detail,
+            details,
+            actions,
+            false,
+        )
+    }
+}
+
+fn limits(request: &Request, zip_limits: &StreamLimits) -> ExtractionLimits {
+    let mut limits = ExtractionLimits::default();
+    if request.options.format == ConversionFormat::Zip {
+        limits.stream = zip_limits.clone();
+    }
+    limits.stream.decoder_memory = request.document.decoder_memory();
+    limits
+}
+
+pub(super) fn review(
+    request: &Request,
+    zip_limits: &StreamLimits,
+    cancel: &arcforge_core::archive::CancellationToken,
+) -> Result<Completed, ArchiveError> {
+    let (review, target) = arcforge_core::archive::prepare_conversion(
+        &request.document.snapshot,
+        &request.destination,
+        request.options.format,
+        request.options.consent,
+        &limits(request, zip_limits),
+        cancel,
+    )?;
+    let mut request = request.clone();
+    request.target = Some(Arc::new(target));
+    Ok(Completed::Reviewed { request, review })
+}
+
+pub(super) fn write(
+    request: &Request,
+    zip_limits: &StreamLimits,
+    cancel: &arcforge_core::archive::CancellationToken,
+    progress: &super::jobs::ReportProgress,
+) -> Result<Completed, ArchiveError> {
+    let mut last = std::time::Instant::now();
+    let mut previous_phase = None;
+    let target = request
+        .target
+        .as_deref()
+        .expect("conversion destination reviewed");
+    target
+        .convert(
+            &request.document.snapshot,
+            request.options,
+            &limits(request, zip_limits),
+            cancel,
+            &mut |sample| {
+                let phase = match sample {
+                    ConversionProgress::Decoding { .. } => ConversionPhase::Decoding,
+                    ConversionProgress::Creating(sample) => ConversionPhase::Creating(sample.phase),
+                    ConversionProgress::Publishing => ConversionPhase::Publishing,
+                };
+                if previous_phase != Some(phase)
+                    || last.elapsed() >= std::time::Duration::from_millis(100)
+                {
+                    progress(super::jobs::JobProgress::Conversion(sample));
+                    previous_phase = Some(phase);
+                    last = std::time::Instant::now();
+                }
+            },
+        )
+        .map(Completed::Written)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ConversionPhase {
+    Decoding,
+    Creating(CreatePhase),
+    Publishing,
+}

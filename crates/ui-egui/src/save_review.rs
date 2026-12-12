@@ -175,6 +175,9 @@ impl Review {
                 comment.original_bytes, comment.output_bytes
             );
         }
+        if let Some(encryption) = &report.encryption {
+            let _ = write!(detail, "\nEncryption · {}", encryption.summary());
+        }
         if file.attributes.is_none() {
             detail.push_str("\nArchive file attributes could not be fully inventoried.");
         }
