@@ -817,7 +817,7 @@ impl PackageSession {
 
     /// The most memory the decoders of `data` take: every block or frame of
     /// the streams, from their headers.
-    fn memory(&self, pass: &Pass<'_>, data: &Data<'_>) -> Result<Option<u64>, ArchiveError> {
+    fn memory(&self, pass: &mut Pass<'_>, data: &Data<'_>) -> Result<Option<u64>, ArchiveError> {
         let (window, format, part) = match data {
             Data::Range(range) => {
                 let part = &self.contents.parts[range.part];
@@ -845,7 +845,7 @@ impl PackageSession {
         let budget = DecodeBudget {
             max_output: u64::MAX,
             output_limit: "decoded payload bytes",
-            max_input: pass.budget.max_read,
+            max_input: pass.budget.max_read.saturating_sub(pass.bytes_read()),
             input_limit: "entry input bytes",
             deadline: pass.budget.deadline,
             time_limit: "extraction time",
@@ -854,7 +854,10 @@ impl PackageSession {
             recorded_size: None,
         };
         let mut reader = WindowReader::new(&pass.file, window, None);
-        let declared = declared_memory(format, &mut reader, &budget)
+        let mut read = 0;
+        let declared = declared_memory(format, &mut reader, &budget, &mut read);
+        pass.retired += read;
+        let declared = declared
             .map_err(ArchiveError::from)?
             .map(|declared| budget.memory_for(format, declared))
             .or(part.and_then(|part| self.first_memory[part]));
@@ -1017,8 +1020,12 @@ impl EntryStream for PackageEntries<'_> {
                 // What each decoder needs is checked before the caller
                 // creates anything, as the decoder checks it again when it
                 // starts.
-                if !known && let Some(needed) = self.session.memory(&self.pass, &data)? {
-                    memory = memory.max(needed);
+                if !known {
+                    let needed = self.session.memory(&mut self.pass, &data);
+                    self.totals.bytes_read = self.pass.bytes_read();
+                    if let Some(needed) = needed? {
+                        memory = memory.max(needed);
+                    }
                 }
             }
             if count > self.limits.max_entries {

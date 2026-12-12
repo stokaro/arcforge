@@ -2110,6 +2110,25 @@ fn xz_block_header_memory(
         .map(xz_block_memory))
 }
 
+struct MemoryProbe<'a, R> {
+    file: &'a mut R,
+    bytes_read: &'a mut u64,
+}
+
+impl<R: Read> Read for MemoryProbe<'_, R> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let read = self.file.read(buffer)?;
+        *self.bytes_read = self.bytes_read.saturating_add(read as u64);
+        Ok(read)
+    }
+}
+
+impl<R: Seek> Seek for MemoryProbe<'_, R> {
+    fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+        self.file.seek(position)
+    }
+}
+
 /// The most memory decoding the whole input takes, from what its headers,
 /// trailers and indexes declare, without decoding it: the largest of what
 /// each lzip member's dictionary, XZ block's dictionary
@@ -2125,19 +2144,20 @@ pub(in crate::archive) fn declared_memory(
     format: StreamFormat,
     file: &mut (impl Read + Seek),
     budget: &DecodeBudget<'_>,
+    bytes_read: &mut u64,
 ) -> Result<Option<u64>, StreamFailure> {
     let io = |error: io::Error| StreamFailure::Io {
         detail: error.to_string(),
     };
+    let mut file = MemoryProbe { file, bytes_read };
     let length = file.seek(SeekFrom::End(0)).map_err(io)?;
     let declared = match format {
-        StreamFormat::Lzip => {
-            lzip_members(file, length, budget, u64::MAX)?.map(|walk| u64::from(walk.dictionary))
-        }
+        StreamFormat::Lzip => lzip_members(&mut file, length, budget, u64::MAX)?
+            .map(|walk| u64::from(walk.dictionary)),
         StreamFormat::Xz => {
-            xz_walk(file, length, budget, u64::MAX, true)?.and_then(|walk| walk.block_memory)
+            xz_walk(&mut file, length, budget, u64::MAX, true)?.and_then(|walk| walk.block_memory)
         }
-        StreamFormat::Zstd => zstd_frames(file, length, budget)?,
+        StreamFormat::Zstd => zstd_frames(&mut file, length, budget)?,
         _ => None,
     };
     file.seek(SeekFrom::Start(0)).map_err(io)?;

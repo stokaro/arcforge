@@ -170,9 +170,8 @@ ArcForge decodes the files in the source provider's stream order into
 private temporary storage bounded by the disk's free-space reserve and
 the requested stream limits. It checks the source again after reading
 back the completed destination archive and then publishes the new file
-exclusively. The source stream, writer readback, and final source check
-share the requested archive read budget. For formats that inspect compressed
-headers for decoder memory before reading, the header probe has its own cap.
+exclusively. Decoder memory probes, source streaming, writer readback, and
+the final source check share the requested archive read budget.
 In JSON, `conversion` includes the review, source streaming totals, and the
 new archive's creation report. The conversion does not delete or relocate
 the source, and it does not take `--in-place`, `--overwrite`, or `--after`

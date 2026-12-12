@@ -390,7 +390,11 @@ impl StreamSession {
     /// Zstandard frame when it starts: from the walk over every one's
     /// headers, done once, or, where the walk cannot follow the stream,
     /// the first member's from the facts.
-    fn memory_needed(&self, budget: &DecodeBudget<'_>) -> Result<Option<u64>, ArchiveError> {
+    fn memory_needed(
+        &self,
+        budget: &DecodeBudget<'_>,
+        bytes_read: &mut u64,
+    ) -> Result<Option<u64>, ArchiveError> {
         let mut cached = self
             .declared_memory
             .lock()
@@ -400,8 +404,12 @@ impl StreamSession {
             None => {
                 let mut file = self.file.lock().unwrap_or_else(PoisonError::into_inner);
                 self.check_unchanged(&file)?;
-                let declared =
-                    super::decode::declared_memory(self.facts.format, &mut *file, budget);
+                let declared = super::decode::declared_memory(
+                    self.facts.format,
+                    &mut *file,
+                    budget,
+                    bytes_read,
+                );
                 self.check_unchanged(&file)?;
                 let declared = declared?;
                 *cached = Some(declared);
@@ -800,7 +808,11 @@ impl EntryStream for StreamEntries<'_> {
                     memory: self.limits.decoder_memory,
                     recorded_size: self.session.facts.size,
                 };
-                if let Some(needed) = self.session.memory_needed(&budget)? {
+                let mut read = 0;
+                let needed = self.session.memory_needed(&budget, &mut read);
+                self.budget = self.budget.saturating_sub(read);
+                self.totals.bytes_read = self.limits.max_read_bytes - self.budget;
+                if let Some(needed) = needed? {
                     self.limits.decoder_memory.check(needed)?;
                 }
             }

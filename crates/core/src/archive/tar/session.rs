@@ -151,6 +151,7 @@ impl TarSession {
         limits: &StreamLimits,
         cancel: &CancellationToken,
         started: Instant,
+        bytes_read: &mut u64,
     ) -> Result<Option<u64>, ArchiveError> {
         let Some(outer) = &self.outer else {
             return Ok(None);
@@ -174,7 +175,7 @@ impl TarSession {
             Some(declared) => declared,
             None => {
                 let mut file = self.reopen()?;
-                let declared = declared_memory(outer.format, &mut file, &budget);
+                let declared = declared_memory(outer.format, &mut file, &budget, bytes_read);
                 self.check_unchanged(&file)?;
                 let declared = declared?;
                 *cached = Some(declared);
@@ -872,11 +873,21 @@ impl EntryStream for TarEntries<'_> {
             // before the caller creates anything, as the decoder checks
             // each part when it starts.
             if count > 0
-                && let Some(needed) =
-                    self.session
-                        .outer_memory(&self.limits, &self.cancel, self.started)?
+                && let Reader::Pipe { retired, .. } = &mut self.reader
             {
-                self.limits.decoder_memory.check(needed)?;
+                let mut remaining = self.limits.clone();
+                remaining.max_read_bytes = remaining
+                    .max_read_bytes
+                    .saturating_sub(self.totals.bytes_read);
+                let mut read = 0;
+                let needed =
+                    self.session
+                        .outer_memory(&remaining, &self.cancel, self.started, &mut read);
+                *retired += read;
+                self.totals.bytes_read += read;
+                if let Some(needed) = needed? {
+                    self.limits.decoder_memory.check(needed)?;
+                }
             }
             Ok(())
         })();
