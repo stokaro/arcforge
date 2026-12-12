@@ -9,22 +9,25 @@ permissions:
 
 jobs:
   explorer-promises:
-    name: Explorer drops (${{ matrix.arch }}, ${{ matrix.apartment }} apartment)
+    name: Explorer drops (${{ matrix.arch }}, ${{ matrix.rendering }} renderer)
     strategy:
       fail-fast: false
       matrix:
         include:
           - runner: windows-2025
             arch: x64
-            apartment: worker
+            rendering: worker
           - runner: windows-11-arm
             arch: arm64
-            apartment: ui
+            rendering: worker
+          - runner: windows-11-arm
+            arch: arm64
+            rendering: inline
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 18
     env:
       PROBE_ARCH: ${{ matrix.arch }}
-      PROBE_APARTMENT: ${{ matrix.apartment }}
+      PROBE_RENDERING: ${{ matrix.rendering }}
     defaults:
       run:
         shell: pwsh
@@ -63,7 +66,7 @@ jobs:
           Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber, OSArchitecture |
               ConvertTo-Json | Set-Content (Join-Path $evidence 'windows.json')
           $binary = Join-Path $env:RUNNER_TEMP 'explorer-promise-probe.exe'
-          & $binary $files paths $env:PROBE_APARTMENT 2>&1 | Tee-Object -FilePath (Join-Path $evidence 'replay.log')
+          & $binary $files paths $env:PROBE_RENDERING 2>&1 | Tee-Object -FilePath (Join-Path $evidence 'replay.log')
           $replay = $LASTEXITCODE
           tar.exe -cf (Join-Path $evidence 'output-tree.tar') -C $files .
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -72,7 +75,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: explorer-promises-${{ matrix.arch }}-paths-${{ matrix.apartment }}
+          name: explorer-promises-${{ matrix.arch }}-paths-${{ matrix.rendering }}
           path: |
             ${{ runner.temp }}/explorer-promises/source.txt
             ${{ runner.temp }}/explorer-promises/windows.json

@@ -58,6 +58,7 @@ struct Observation {
     std::atomic<bool> ended{false};
     std::atomic<bool> copy_feedback{false};
     std::atomic<bool> in_operation{false};
+    std::atomic<bool> rendering{false};
     std::atomic<unsigned> early_requests{0};
     std::atomic<unsigned> late_requests{0};
     std::atomic<unsigned> files_served{0};
@@ -67,8 +68,7 @@ struct Observation {
 std::array<Observation, 3> observations;
 std::atomic<unsigned> trial_index{0};
 bool physical_files = false;
-bool worker_apartment = false;
-std::thread drag_worker;
+bool worker_rendering = false;
 fs::path scratch;
 constexpr std::string_view zone = "[ZoneTransfer]\r\nZoneId=3\r\n";
 
@@ -106,26 +106,69 @@ class FileOffer final : public IDataObject, public IDataObjectAsyncCapability {
     bool prepared = false;
     BOOL async = FALSE;
 
+    void write_paths() {
+        require(fs::create_directory(staged), "The source fixture already exists");
+        for (const Entry& entry : entries) {
+            const auto path = staged / entry.name;
+            if (entry.directory) {
+                require(fs::create_directory(path), "Could not make a private fixture folder");
+                continue;
+            }
+            std::ofstream payload(path, std::ios::binary);
+            payload << entry.contents;
+            payload.close();
+            require(payload.good(), "Could not write a private fixture file");
+            std::ofstream marker(zone_stream(path), std::ios::binary);
+            marker << zone;
+            marker.close();
+            require(marker.good(), "Could not write the fixture Zone.Identifier");
+        }
+    }
+
+    bool render_paths() {
+        if (!worker_rendering) {
+            write_paths();
+            return true;
+        }
+        HANDLE finished = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        require(finished != nullptr, "Could not make a render completion event");
+        bool succeeded = false;
+        std::thread render;
+        try {
+            render = std::thread([&] {
+                observed.rendering = true;
+                try {
+                    // Keep the worker active long enough to check window dispatch.
+                    std::this_thread::sleep_for(850ms);
+                    write_paths();
+                    succeeded = true;
+                } catch (const std::exception& failure) {
+                    std::cerr << failure.what() << std::endl;
+                }
+                observed.rendering = false;
+                SetEvent(finished);
+            });
+        } catch (...) {
+            CloseHandle(finished);
+            throw;
+        }
+        DWORD index = 0;
+        const HRESULT waited = CoWaitForMultipleHandles(COWAIT_DISPATCH_WINDOW_MESSAGES, INFINITE, 1, &finished, &index);
+        render.join();
+        CloseHandle(finished);
+        require(SUCCEEDED(waited) && index == 0, "The OLE apartment did not dispatch the worker wait");
+        return succeeded;
+    }
+
+    bool preparing = false;
     HRESULT physical_paths(STGMEDIUM* medium) {
         try {
+            if (preparing) return E_PENDING;
             if (!prepared) {
-                require(fs::create_directory(staged), "The source fixture already exists");
-                for (const Entry& entry : entries) {
-                    const auto path = staged / entry.name;
-                    if (entry.directory) {
-                        require(fs::create_directory(path), "Could not make a private fixture folder");
-                        continue;
-                    }
-                    std::ofstream payload(path, std::ios::binary);
-                    payload << entry.contents;
-                    payload.close();
-                    require(payload.good(), "Could not write a private fixture file");
-                    std::ofstream marker(zone_stream(path), std::ios::binary);
-                    marker << zone;
-                    marker.close();
-                    require(marker.good(), "Could not write the fixture Zone.Identifier");
-                }
-                prepared = true;
+                preparing = true;
+                prepared = render_paths();
+                preparing = false;
+                if (!prepared) return E_FAIL;
             }
             std::vector<wchar_t> paths;
             for (const size_t index : {size_t{0}, size_t{1}}) {
@@ -349,23 +392,7 @@ void perform_drop(unsigned index) {
 LRESULT CALLBACK source_window(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
     if (message == WM_LBUTTONDOWN) {
         const unsigned index = trial_index.load();
-        if (worker_apartment) {
-            if (drag_worker.joinable()) drag_worker.join();
-            ReleaseCapture();
-            drag_worker = std::thread([index] {
-                SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-                const HRESULT initialized = OleInitialize(nullptr);
-                if (FAILED(initialized)) {
-                    observations.at(index).result = initialized;
-                    observations.at(index).ended = true;
-                    return;
-                }
-                perform_drop(index);
-                OleUninitialize();
-            });
-        } else {
-            perform_drop(index);
-        }
+        perform_drop(index);
         return 0;
     }
     if (message == WM_APP + 1) return 713;
@@ -427,9 +454,7 @@ void verify_file(const fs::path& path, std::string_view expected) {
     require(input.is_open() && actual == expected, "Explorer wrote incorrect fixture bytes");
 }
 
-void replay(HWND source, const fs::path& output, unsigned index) {
-    const bool cancel = index == 1;
-    const auto target = output / (L"Promised Entries " + std::to_wstring(index + 1));
+HWND open_explorer(const fs::path& target) {
     require(fs::create_directory(target), "The drop directory already exists");
     const std::wstring arguments = L"/n,\"" + target.wstring() + L"\"";
     require(reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", L"explorer.exe", arguments.c_str(), nullptr, SW_SHOWNORMAL)) > 32,
@@ -437,14 +462,19 @@ void replay(HWND source, const fs::path& output, unsigned index) {
     SearchWindow search{target.filename().wstring()};
     wait_for([&] { EnumWindows(find_explorer_window, reinterpret_cast<LPARAM>(&search)); return search.match != nullptr; },
              "The Explorer destination window did not appear");
+    return search.match;
+}
+
+void replay(HWND source, HWND explorer, const fs::path& target, const fs::path& output, unsigned index) {
+    const bool cancel = index == 1;
+    const auto result_path = output / (L"Promised Entries " + std::to_wstring(index + 1));
+    require(fs::create_directory(result_path), "The output directory already exists");
     const int width = GetSystemMetrics(SM_CXSCREEN);
     const int height = GetSystemMetrics(SM_CYSCREEN);
     require(width >= 760 && height >= 550, "The hosted display is too small for a real drag");
-    ShowWindow(search.match, SW_RESTORE);
-    // Place the disposable target above runner bootstrap windows. The source
-    // is also topmost and its bounds do not overlap this target.
-    require(SetWindowPos(search.match, HWND_TOPMOST, width / 3, 64, width * 2 / 3 - 25, height - 155,
-                         SWP_SHOWWINDOW | SWP_NOACTIVATE) != FALSE,
+    ShowWindow(explorer, SW_RESTORE);
+    require(SetWindowPos(explorer, HWND_TOP, width / 3, 64, width * 2 / 3 - 25, height - 155,
+                         SWP_SHOWWINDOW) != FALSE,
             "Explorer could not be positioned on the desktop");
     RECT rect{};
     RECT source_rect{};
@@ -464,7 +494,7 @@ void replay(HWND source, const fs::path& output, unsigned index) {
     HWND dismissed_intro = nullptr;
     try {
         wait_for([&] {
-            if (!GetWindowRect(search.match, &rect) || !GetClientRect(source, &source_rect)) return false;
+            if (!GetWindowRect(explorer, &rect) || !GetClientRect(source, &source_rect)) return false;
             start = {source_rect.right / 2, source_rect.bottom / 2};
             if (!ClientToScreen(source, &start)) return false;
             if (!owns_point(source, start)) {
@@ -486,16 +516,16 @@ void replay(HWND source, const fs::path& output, unsigned index) {
                 for (const int horizontal : {3, 2}) {
                     destination = {rect.left + (rect.right - rect.left) * horizontal / 4,
                                    rect.top + (rect.bottom - rect.top) * vertical / 4};
-                    if (owns_point(search.match, destination)) return true;
+                    if (owns_point(explorer, destination)) return true;
                 }
             }
             return false;
         }, "The source and Explorer destination were not both visible");
     } catch (...) {
         GetWindowRect(source, &source_rect);
-        GetWindowRect(search.match, &rect);
+        GetWindowRect(explorer, &rect);
         describe_hit("source", source, start, source_rect);
-        describe_hit("destination", search.match, destination, rect);
+        describe_hit("destination", explorer, destination, rect);
         throw;
     }
     trial_index = index;
@@ -509,19 +539,13 @@ void replay(HWND source, const fs::path& output, unsigned index) {
                          start.y + (destination.y - start.y) * step / 14);
             std::this_thread::sleep_for(60ms);
         }
-        require(owns_point(search.match, destination), "The final drag point is outside Explorer");
+        require(owns_point(explorer, destination), "The final drag point is outside Explorer");
         wait_for([&] { return observed.copy_feedback.load(); }, "Explorer did not advertise Copy");
         // Keep the offer visible for an extra dwell to observe eager requests.
         std::this_thread::sleep_for(750ms);
-        if (!owns_point(search.match, destination)) {
-            describe_hit("drop point after dwell", search.match, destination, rect);
+        if (!owns_point(explorer, destination)) {
+            describe_hit("drop point after dwell", explorer, destination, rect);
             throw std::runtime_error("Explorer lost the drop point while the button was held");
-        }
-        if (worker_apartment) {
-            DWORD_PTR response = 0;
-            require(SendMessageTimeoutW(source, WM_APP + 1, 0, 0, SMTO_ABORTIFHUNG, 300, &response) != 0 &&
-                        response == 713, "The source UI did not respond during the held native drag");
-            std::cout << "verified source UI responsive during trial " << index + 1 << std::endl;
         }
         require(fs::is_empty(target), "Explorer created output before release");
         require(!fs::exists(staged_selection(index)), "The source materialized files before release");
@@ -536,6 +560,14 @@ void replay(HWND source, const fs::path& output, unsigned index) {
         throw;
     }
     button(MOUSEEVENTF_LEFTUP);
+    if (worker_rendering && !cancel) {
+        wait_for([&] { return observed.rendering.load(); }, "Explorer did not start deferred rendering");
+        DWORD_PTR response = 0;
+        require(SendMessageTimeoutW(source, WM_APP + 1, 0, 0, SMTO_ABORTIFHUNG, 300, &response) != 0 &&
+                    response == 713 && observed.rendering.load(),
+                "The source window did not respond while the worker staged the files");
+        std::cout << "verified source window responsive while rendering trial " << index + 1 << std::endl;
+    }
     wait_for([&] { return observed.ended.load(); }, "OLE did not return from DoDragDrop");
     std::cout << "returned trial=" << index + 1 << " result=" << std::hex << observed.result.load() << std::dec
               << " effect=" << observed.effect.load() << " phase=" << static_cast<int>(observed.phase.load()) << std::endl;
@@ -563,22 +595,23 @@ void replay(HWND source, const fs::path& output, unsigned index) {
         require(observed.files_served == ((1u << 0) | (1u << 2)), "Explorer did not read both payloads");
         if (!physical_files)
             wait_for([&] { return !observed.in_operation.load(); }, "Explorer did not finish the asynchronous virtual copy");
+        fs::rename(target / L"Guide.txt", result_path / L"Guide.txt");
+        fs::rename(target / L"Bundle Notes", result_path / L"Bundle Notes");
     }
     std::cout << "verified trial=" << index + 1 << " outcome=" << (cancel ? "canceled" : "copied")
               << " pre-release-or-canceled-requests=" << observed.early_requests
               << " released-requests=" << observed.late_requests << std::endl;
-    PostMessageW(search.match, WM_CLOSE, 0, 0);
 }
 
 int wmain(int argc, wchar_t** argv) {
     try {
-        require(argc == 4, "Pass an empty evidence directory, transport, and apartment mode");
+        require(argc == 4, "Pass an empty evidence directory, transport, and render mode");
         const std::wstring_view transport = argv[2];
         require(transport == L"virtual" || transport == L"paths", "Choose virtual or paths");
         physical_files = transport == L"paths";
-        const std::wstring_view apartment = argv[3];
-        require(apartment == L"ui" || apartment == L"worker", "Choose ui or worker");
-        worker_apartment = apartment == L"worker";
+        const std::wstring_view rendering = argv[3];
+        require(rendering == L"inline" || rendering == L"worker", "Choose inline or worker");
+        worker_rendering = rendering == L"worker";
         wchar_t hosted[40]{};
         wchar_t actions[16]{};
         require(GetEnvironmentVariableW(L"RUNNER_ENVIRONMENT", hosted, ARRAYSIZE(hosted)) > 0 &&
@@ -617,14 +650,16 @@ int wmain(int argc, wchar_t** argv) {
         std::thread driver([&] {
             try {
                 SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-                for (unsigned index = 0; index < observations.size(); ++index) replay(source, output, index);
+                const auto target = output / L"Explorer Drop Target";
+                const HWND explorer = open_explorer(target);
+                for (unsigned index = 0; index < observations.size(); ++index) {
+                    replay(source, explorer, target, output, index);
+                }
+                PostMessageW(explorer, WM_CLOSE, 0, 0);
             } catch (const std::exception& failure) {
                 std::cerr << failure.what() << std::endl;
-                if (worker_apartment) {
-                    // A broken handoff may leave OLE waiting for mouse input
-                    // forever. Preserve the runner log instead of joining it.
-                    TerminateProcess(GetCurrentProcess(), 1);
-                }
+                // A failed assertion may leave OLE in its modal loop.
+                TerminateProcess(GetCurrentProcess(), 1);
                 result = 1;
             }
             PostMessageW(source, WM_CLOSE, 0, 0);
@@ -635,7 +670,6 @@ int wmain(int argc, wchar_t** argv) {
             DispatchMessageW(&message);
         }
         driver.join();
-        if (drag_worker.joinable()) drag_worker.join();
         OleUninitialize();
         return result.load();
     } catch (const std::exception& failure) {
