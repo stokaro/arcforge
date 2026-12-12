@@ -56,9 +56,11 @@ use super::super::provider::{
 use super::super::registry::WrittenArchive;
 use super::super::write_budget::{WriteBudget, bounds_entries, check_entries};
 use super::super::{
-    ArchiveCapabilities, ArchiveCapability, ArchiveEdits, ArchiveSession, CancellationToken,
-    EditReport, EntryId, EntryKind, FilenameChoice, OpenProgressSink, PasswordStatus, Publication,
-    ReviewRewrite, RewriteMetadataPreview, StagedInput, StreamLimits, WorkPhase, WorkProgressSink,
+    ArchiveCapabilities, ArchiveCapability, ArchiveEdits, ArchivePassword, ArchiveSession,
+    CancellationToken, EditReport, EntryId, EntryKind, FilenameChoice, OpenProgressSink,
+    PasswordChange, PasswordStatus, Publication, ReviewRewrite, RewriteEncryption,
+    RewriteMetadataPreview, RewritePassword, StagedInput, StreamLimits, WorkPhase,
+    WorkProgressSink,
 };
 use super::create::{BlockEncryption, SevenZipWriteOptions};
 use super::stream::{BlockFiles, SharedInput};
@@ -147,9 +149,10 @@ pub const SEVENZ_UPDATE_POLICY: MetadataPolicy = MetadataPolicy::new(
 
 /// The capabilities a save of this archive needs, which a reason to keep
 /// it from saving turns off.
-pub(super) const EDITING: [ArchiveCapability; 6] = [
+pub(super) const EDITING: [ArchiveCapability; 7] = [
     ArchiveCapability::Delete,
     ArchiveCapability::Rename,
+    ArchiveCapability::ChangePassword,
     ArchiveCapability::NewFolder,
     ArchiveCapability::AddFiles,
     ArchiveCapability::SaveCopy,
@@ -257,13 +260,11 @@ struct Plan {
     /// New stored names by archive index.
     names: BTreeMap<usize, String>,
     replaced: BTreeMap<usize, StagedInput>,
-    /// New data is encrypted: anything in the archive is.
-    encrypt: bool,
-    /// The save decodes an encrypted block, or encrypts new data or the
-    /// header, with the session's password.
-    needs_password: bool,
-    /// The save encrypts data the source does not have.
-    encrypts_new: bool,
+    password_change: Option<PasswordChange>,
+    encrypt_new: bool,
+    encrypt_header: bool,
+    /// New data uses the old password, which must decode the source first.
+    verify_session_password: bool,
     removed_entries: usize,
 }
 
@@ -322,7 +323,18 @@ impl Plan {
                 names.insert(index, stored);
             }
         }
-        let encrypt = session.encrypted_blocks || session.metadata.encrypted;
+        let source_protected = session.encrypted_blocks || session.metadata.encrypted;
+        let password_change = files.password.as_ref();
+        if matches!(password_change, Some(PasswordChange::Remove)) && !source_protected {
+            return Err(ArchiveError::Unsupported(
+                "the 7z archive has no password to remove".into(),
+            ));
+        }
+        let encrypt_new =
+            password_change.map_or(source_protected, |change| change.new_password().is_some());
+        let encrypt_header = password_change
+            .and_then(PasswordChange::name_encryption)
+            .unwrap_or(session.metadata.encrypted);
         let mut replaced = BTreeMap::new();
         for (&id, input) in &files.replaced {
             let index = index_of(id)?;
@@ -340,7 +352,7 @@ impl Plan {
             // Repacking a plaintext stream preserves its encryption mode.
             // New content in an encrypted archive must use a separate
             // encrypted stream before this replacement can be offered.
-            if encrypt && record.has_stream && input.size > 0 {
+            if password_change.is_none() && encrypt_new && record.has_stream && input.size > 0 {
                 return Err(ArchiveError::Unsupported(format!(
                     "replacing the unencrypted member {} in an encrypted 7z is unsupported",
                     record.name
@@ -386,7 +398,8 @@ impl Plan {
             let changed = kept.len() != members.len()
                 || kept.iter().any(|member| replaced.contains_key(member));
             let checked = members.iter().all(|&member| records[member].has_crc);
-            if !changed && checked {
+            let rekey = password_change.is_some() && (encrypt_new || layout.encrypted);
+            if !rekey && !changed && checked {
                 units.push(Unit::Raw(block));
                 continue;
             }
@@ -402,12 +415,27 @@ impl Plan {
                     records[members[0]].name,
                     members.len() - 1,
                     if members.len() == 2 { "" } else { "s" },
-                    if checked {
+                    if rekey {
+                        "change the password of those files"
+                    } else if checked {
                         "lose or replace one of them alone"
                     } else {
                         "be copied without the CRCs of its files"
                     },
                 )));
+            }
+            if rekey && layout.crc.is_none() {
+                // A CRC recorded for the new copy cannot verify what the
+                // source decoder returned.
+                for &member in &kept {
+                    let record = &records[member];
+                    if record.size > 0 && !record.has_crc && !replaced.contains_key(&member) {
+                        return Err(ArchiveError::Unsupported(format!(
+                            "the password cannot be changed because {} has no recorded file or block CRC-32",
+                            record.name
+                        )));
+                    }
+                }
             }
             decodes_encrypted |= layout.encrypted;
             codes_new |= kept
@@ -443,9 +471,10 @@ impl Plan {
             codes_new |= !input.directory && input.size > 0;
             units.push(Unit::Added(name.to_owned(), input.clone()));
         }
-        let encrypts_new = encrypt && codes_new;
-        let needs_password = decodes_encrypted || encrypts_new || session.metadata.encrypted;
-        if needs_password && session.password().is_none() {
+        let verify_session_password = password_change.is_none() && encrypt_new && codes_new;
+        if (decodes_encrypted || verify_session_password || session.metadata.encrypted)
+            && session.password().is_none()
+        {
             return Err(ArchiveError::PasswordRequired { entry_id: None });
         }
 
@@ -464,7 +493,7 @@ impl Plan {
         } else {
             Some(ExistingTarget::inspect(&target, &source, publication)?)
         };
-        Ok(Self {
+        let plan = Self {
             target,
             existing,
             source,
@@ -472,10 +501,68 @@ impl Plan {
             units,
             names,
             replaced,
-            encrypt,
-            needs_password,
-            encrypts_new,
+            password_change: password_change.cloned(),
+            encrypt_new,
+            encrypt_header,
+            verify_session_password,
             removed_entries: removed.len(),
+        };
+        if password_change.is_some()
+            && encrypt_new
+            && !encrypt_header
+            && plan.sizes(session).iter().all(|&size| size == 0)
+        {
+            return Err(ArchiveError::Unsupported(
+                "this 7z has no file data to encrypt. Choose to encrypt file names to protect its header".into(),
+            ));
+        }
+        Ok(plan)
+    }
+
+    fn output_password<'a>(
+        &'a self,
+        old: Option<&'a ArchivePassword>,
+    ) -> Option<&'a ArchivePassword> {
+        match &self.password_change {
+            Some(change) => change.new_password(),
+            None => old,
+        }
+    }
+
+    fn encryption_report(&self, session: &Session) -> Option<RewriteEncryption> {
+        let change = self.password_change.as_ref()?;
+        let source_protected = session.encrypted_blocks || session.metadata.encrypted;
+        let password = match change {
+            PasswordChange::Remove => RewritePassword::Removed,
+            _ if source_protected => RewritePassword::Changed,
+            _ => RewritePassword::Set,
+        };
+        let files_encrypted = if self.encrypt_new {
+            self.sizes(session)
+                .into_iter()
+                .filter(|&size| size != 0)
+                .count() as u64
+        } else {
+            0
+        };
+        let files_decrypted = if self.encrypt_new {
+            0
+        } else {
+            self.units
+                .iter()
+                .filter_map(|unit| match unit {
+                    Unit::Repack { block, members } if session.blocks[*block].encrypted => {
+                        Some(members.len() as u64)
+                    }
+                    _ => None,
+                })
+                .sum()
+        };
+        Some(RewriteEncryption {
+            password,
+            files_encrypted,
+            files_decrypted,
+            names_encrypted: Some(self.encrypt_header),
         })
     }
 
@@ -542,7 +629,7 @@ impl Plan {
             native_destination: self.target.path.clone(),
             publication: self.publication(publication),
             archive_comment: None,
-            encryption: None,
+            encryption: self.encryption_report(session),
             entries: Vec::new(),
             stream: None,
             file_metadata: file.metadata(),
@@ -653,7 +740,7 @@ fn save_planned(
     let reported_publication = plan.publication(publication);
     // New data is encrypted with the session's password only once an
     // encrypted file has decoded with it, so a save never mixes passwords.
-    if plan.encrypts_new && session.password_status() != PasswordStatus::Checked {
+    if plan.verify_session_password && session.password_status() != PasswordStatus::Checked {
         progress.step(WorkPhase::Checking, 0, 1, 0);
         prove_password(session, budget, cancel)?;
     }
@@ -710,7 +797,8 @@ fn save_planned(
     staged.rewind()?;
     // Open the stage under its new name, so nothing after publication can
     // fail or be canceled, and read it back through that session.
-    let password = session.password();
+    let old_password = session.password();
+    let password = plan.output_password(old_password.as_ref());
     let (contents, mut opened, _) = open_source(
         ProviderSource {
             meter: budget.meter().clone(),
@@ -722,14 +810,16 @@ fn save_planned(
             ..ArchiveLimits::user_started()
         },
         cancel,
-        password.as_ref(),
+        password,
         &OpenProgressSink::default(),
     )
     .map_err(|error| match error {
         ArchiveError::SourceChanged => ArchiveError::DestinationChanged,
         error => error,
     })?;
-    verify(session, &opened, &written, &staging, budget, cancel, &count)?;
+    verify(
+        &plan, session, &opened, &written, &staging, budget, cancel, &count,
+    )?;
 
     // Entry IDs follow the new archive's order, so each keeps its name
     // choice.
@@ -812,7 +902,7 @@ fn save_planned(
             entries_converted: 0,
             folders_created: written.folders_created,
             archive_comment_changed: false,
-            encryption: None,
+            encryption: plan.encryption_report(session),
             files_added: written.files_added,
             files_replaced: plan.replaced.len(),
             folders_added: written.folders_added,
@@ -1035,14 +1125,13 @@ fn write(
     cancel: &CancellationToken,
     count: &Count<'_>,
 ) -> Result<Written, ArchiveError> {
-    let password = session.password();
-    let encryption = match (&password, plan.needs_password) {
-        (Some(password), true) => Some(BlockEncryption::new(password)?),
-        (None, true) => return Err(ArchiveError::PasswordRequired { entry_id: None }),
-        (_, false) => None,
-    };
-    let key = password.as_ref().map(header_password).transpose()?;
-    let new_data = encryption.as_ref().filter(|_| plan.encrypt);
+    let old_password = session.password();
+    let key = old_password.as_ref().map(header_password).transpose()?;
+    let encryption = plan
+        .output_password(old_password.as_ref())
+        .map(BlockEncryption::new)
+        .transpose()?;
+    let new_data = encryption.as_ref().filter(|_| plan.encrypt_new);
     let input = SharedInput::open(
         session,
         Binding::Archive(&session.path),
@@ -1174,7 +1263,11 @@ fn write(
                         _ => SevenZipWriteOptions::default().encoder(size),
                     };
                     writer.set_content_methods(BlockEncryption::methods(
-                        encryption.as_ref().filter(|_| layout.encrypted),
+                        if plan.password_change.is_some() {
+                            new_data
+                        } else {
+                            encryption.as_ref().filter(|_| layout.encrypted)
+                        },
                         method,
                         spec.filter.map(filter_coder),
                     )?);
@@ -1262,7 +1355,7 @@ fn write(
         }
     }
     cancel.check()?;
-    BlockEncryption::header(encryption.as_ref(), session.metadata.encrypted, &mut writer)?;
+    BlockEncryption::header(encryption.as_ref(), plan.encrypt_header, &mut writer)?;
     writer.finish()?.finish()?;
     // The source was the same file, with the same header, throughout.
     input.finish(session, Binding::Archive(&session.path))?;
@@ -1449,7 +1542,12 @@ impl Seek for RawSource<'_> {
 /// Read the stage back through `staged`, its session: every entry's
 /// record, each copied block's coders and packed bytes, and the data of
 /// every file in a block the save coded.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "verify the save plan with its source, stage and budget"
+)]
 fn verify(
+    plan: &Plan,
     source: &Session,
     staged: &Session,
     written: &Written,
@@ -1460,13 +1558,27 @@ fn verify(
 ) -> Result<(), ArchiveError> {
     count.start(WorkPhase::CheckingWritten);
     if staged.archive.files.len() != written.expected.len()
-        || staged.metadata.encrypted != source.metadata.encrypted
+        || staged.metadata.encrypted != plan.encrypt_header
         || staged.edit_blocker().is_some()
     {
         return Err(mismatch("entry count or header"));
     }
-    for (record, expected) in staged.archive.files.iter().zip(&written.expected) {
+    for (index, (record, expected)) in staged
+        .archive
+        .files
+        .iter()
+        .zip(&written.expected)
+        .enumerate()
+    {
         cancel.check()?;
+        if plan.password_change.is_some()
+            && staged.archive.is_file_encrypted(index) != (plan.encrypt_new && record.has_stream)
+        {
+            return Err(mismatch(&format!(
+                "the encryption of {}",
+                expected.record.name
+            )));
+        }
         if !same_record(record, &expected.record)
             || (record.has_stream
                 && (!record.has_crc || expected.crc.is_some_and(|crc| crc != record.crc as u32)))

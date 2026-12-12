@@ -1416,7 +1416,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["providers"][3]["operations"]
                     != json!([
                         "list", "info", "preview", "create", "extract", "delete", "rename",
-                        "new_folder", "test", "add_files", "hash"
+                        "new_folder", "change_password", "test", "add_files", "hash"
                     ])
                 || value["data"]["providers"][3]["extraction_compression"]
                     != json!(["stored", "lzma", "lzma2", "bzip2", "deflate"])

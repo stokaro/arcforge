@@ -120,6 +120,7 @@ fn edits_keep_encrypted_files_as_they_are_and_encrypt_new_ones() {
                 password: RewritePassword::Kept,
                 files_encrypted: 2 + replaced,
                 files_decrypted: 0,
+                names_encrypted: None,
             })
         );
         // The saved document needs no password again.
@@ -232,6 +233,7 @@ fn a_new_password_encrypts_every_file() {
                 },
                 files_encrypted: contents.len() as u64,
                 files_decrypted: 0,
+                names_encrypted: None,
             })
         );
         assert_verified(&saved.snapshot);

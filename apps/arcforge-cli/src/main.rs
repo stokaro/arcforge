@@ -35,12 +35,12 @@ use arcforge_core::archive::{
     InputRequest, IntegrityMode, InventoryError, ListingFormat, ListingLimits, ListingRequest,
     ListingScope, MAX_ARCHIVE_COMMENT_BYTES, MemoryLimit, MetadataAction, MetadataPolicy,
     MetadataScope, NameCandidateId, NameState, NewFolders, OpenRequest, OutputAction,
-    PasswordStatus, Placement, PlanSummary, Publication, RenameTarget, RewriteMetadataPreview,
-    SaveTarget, SidecarPolicy, SidecarReference, StagedFiles, StreamLimits, TraversalBudget,
-    TraversalLimits, UpdateMode, archive_properties, builtin_registry, check_apple_double,
-    container_listing, diagnose_open, entry_properties, escape_display, export_entry,
-    export_listing_with_progress, extract_archive_with, plan_copy, plan_inputs, plan_move,
-    plan_new_folder, plan_rename, preview_archive_rewrite, preview_entry,
+    PasswordChange, PasswordStatus, Placement, PlanSummary, Publication, RenameTarget,
+    RewriteMetadataPreview, SaveTarget, SidecarPolicy, SidecarReference, StagedFiles, StreamLimits,
+    TraversalBudget, TraversalLimits, UpdateMode, archive_properties, builtin_registry,
+    check_apple_double, container_listing, diagnose_open, entry_properties, escape_display,
+    export_entry, export_listing_with_progress, extract_archive_with, plan_copy, plan_inputs,
+    plan_move, plan_new_folder, plan_rename, preview_archive_rewrite, preview_entry,
     preview_extraction_with_progress, scan_entries_with_progress, supports_zip_removal,
     write_archive_inventory,
 };
@@ -129,7 +129,8 @@ Usage: arcforge-cli <command> [arguments]
   edits with --dry-run       Preview archive fields and filesystem metadata for the chosen destination
   new-folder ARCHIVE --name NAME [--parent FOLDER] (--output PATH | --in-place)
   comment ARCHIVE (--text TEXT | --text-file FILE | --clear) (--output PATH | --in-place)
-  password ZIP (--ask-new-password | --new-password-stdin | --remove-password)
+  password ARCHIVE (--ask-new-password | --new-password-stdin | --remove-password)
+         [--encrypt-names | --no-encrypt-names]
          [--ask-password | --password-stdin] (--output PATH | --in-place)
                              Encrypt every file with AES-256 under a new password, or
                              remove the password
@@ -306,7 +307,8 @@ Options:
                              or the second one when --password-stdin takes the first
                              for the password the archive has now (password)
   --remove-password          Write every file without encryption (password)
-  --encrypt-names            create: encrypt the list of entries too (RAR, 7z)
+  --encrypt-names            Encrypt the entry names (create RAR or 7z, password 7z)
+  --no-encrypt-names         Keep 7z entry names readable when setting a password
   --open-as INTERPRETATION   Read the file as this interpretation: an ID such as zip@4096
                              from info or an error, a format such as gzip, or a format
                              family such as tar for tar-pax@0. For a file named as a
@@ -880,6 +882,7 @@ struct ArchiveOptions {
     archive_comment: Option<String>,
     /// What `password` does to the archive's password.
     new_password: Option<NewPassword>,
+    encrypt_names: Option<bool>,
     /// Placement, layout and conflict choices of `extract`.
     extraction: ExtractionOptions,
     /// Files and folders on disk for `update`.
@@ -960,6 +963,7 @@ fn archive_options(
     let mut dry_run = false;
     let mut archive_comment = None;
     let mut new_password = None;
+    let mut encrypt_names = None;
     let mut comment_file = None;
     let mut checksum_file = None;
     let mut in_place = false;
@@ -1070,6 +1074,12 @@ fn archive_options(
             }
             if let Some(source) = PasswordSource::from_flag(option) {
                 password.choose(source)?;
+                continue;
+            }
+            if matches!(option, "--encrypt-names" | "--no-encrypt-names") {
+                if encrypt_names.replace(option == "--encrypt-names").is_some() {
+                    return Err("choose either --encrypt-names or --no-encrypt-names".into());
+                }
                 continue;
             }
             if let Some(change) = NewPassword::from_flag(option) {
@@ -1539,6 +1549,17 @@ fn archive_options(
                 .into(),
         );
     }
+    if encrypt_names.is_some()
+        && (operation != ArchiveOperation::Password
+            || !matches!(
+                new_password,
+                Some(NewPassword::Terminal | NewPassword::Stdin)
+            ))
+    {
+        return Err(
+            "--encrypt-names and --no-encrypt-names require setting a new password with the password command".into()
+        );
+    }
     if in_place && (output.is_some() || overwrite) {
         return Err("--in-place replaces the source archive and cannot be combined with --output or --overwrite".into());
     }
@@ -1649,7 +1670,7 @@ fn archive_options(
         }
         ArchiveOperation::Password if new_password.is_none() || !save_target_given => {
             return Err(
-                "password requires one of --ask-new-password, --new-password-stdin or --remove-password, and --output with a new ZIP path or --in-place"
+                "password requires one of --ask-new-password, --new-password-stdin or --remove-password, and --output with a new archive path or --in-place"
                     .into(),
             );
         }
@@ -1891,6 +1912,7 @@ fn archive_options(
         publication,
         archive_comment,
         new_password,
+        encrypt_names,
         extraction,
         sources,
         mode,
@@ -3038,6 +3060,11 @@ fn change_password(
     cancel: &CancellationToken,
 ) -> Output {
     let new_password = options.new_password.expect("validated new password");
+    if options.encrypt_names.is_some() && snapshot.capabilities().format.id != "7z" {
+        return usage_error(
+            "the password command changes filename encryption only for 7z archives",
+        );
+    }
     let change = match new_password.read() {
         Ok(Some(change)) => change,
         Ok(None) => {
@@ -3047,6 +3074,13 @@ fn change_password(
             };
         }
         Err(error) => return usage_error(&error),
+    };
+    let change = match (change, options.encrypt_names) {
+        (PasswordChange::Set(password), Some(encrypt_names)) => PasswordChange::SetWithNames {
+            password,
+            encrypt_names,
+        },
+        (change, _) => change,
     };
     let files = StagedFiles {
         password: Some(change),

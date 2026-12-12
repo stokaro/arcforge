@@ -444,6 +444,80 @@ fn a_7z_with_a_header_over_the_background_allowance_is_created_and_reopened() {
     );
 }
 
+#[test]
+fn the_password_command_controls_7z_names_and_keeps_source_archives_intact() {
+    use super::passwords::archive_command;
+
+    let fixture = Fixture::new();
+    let source = fixture.0.join("source.7z");
+    let original = fixture_bytes(include_str!(
+        "../../../../tests/fixtures/7zip-26.06-stored.hex"
+    ));
+    fs::write(&source, &original).unwrap();
+    let sealed = fixture.0.join("sealed.7z");
+    let key = "sevenz-sentinel-first";
+    let key_next = "sevenz-sentinel-second";
+    let output = success(archive_command(
+        "password",
+        &source,
+        &[
+            "--json",
+            "--new-password-stdin",
+            "--encrypt-names",
+            "--output",
+            sealed.to_str().unwrap(),
+        ],
+        &format!("{key}\n"),
+    ));
+    assert_eq!(output["data"]["encryption"]["names_encrypted"], true);
+    assert!(!output.to_string().contains(key));
+    let before = fs::read(&sealed).unwrap();
+    assert_eq!(cli("list", &sealed, &[]).status.code(), Some(15));
+
+    let rotated = fixture.0.join("rotated.7z");
+    let output = success(archive_command(
+        "password",
+        &sealed,
+        &[
+            "--json",
+            "--password-stdin",
+            "--new-password-stdin",
+            "--no-encrypt-names",
+            "--output",
+            rotated.to_str().unwrap(),
+        ],
+        &format!("{key}\n{key_next}\n"),
+    ));
+    assert_eq!(output["data"]["encryption"]["password"], "changed");
+    assert_eq!(output["data"]["encryption"]["names_encrypted"], false);
+    assert!(!output.to_string().contains(key));
+    assert!(!output.to_string().contains(key_next));
+    success(cli("list", &rotated, &["--json"]));
+
+    let clear = fixture.0.join("clear.7z");
+    let output = success(archive_command(
+        "password",
+        &rotated,
+        &[
+            "--json",
+            "--password-stdin",
+            "--remove-password",
+            "--output",
+            clear.to_str().unwrap(),
+        ],
+        &format!("{key_next}\n"),
+    ));
+    assert_eq!(output["data"]["encryption"]["password"], "removed");
+    let extracted = fixture.0.join("extracted");
+    success(extract(&clear, &extracted, &[]));
+    assert_eq!(
+        fs::read(extracted.join("Docs/Guide.txt")).unwrap(),
+        b"ArcForge 7z reference fixture\n"
+    );
+    assert_eq!(fs::read(sealed).unwrap(), before);
+    assert_eq!(fs::read(source).unwrap(), original);
+}
+
 /// A 7z is saved by the same provider as on the desktop: a delete copies
 /// an encrypted block without its password, a new file takes the
 /// archive's password, and a missing or wrong password has its own exit

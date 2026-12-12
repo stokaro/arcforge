@@ -147,7 +147,10 @@ pub(super) fn check_edits(
             Some("renamed")
         } else if matches!(
             edits.files.password,
-            Some(super::super::PasswordChange::Set(_))
+            Some(
+                super::super::PasswordChange::Set(_)
+                    | super::super::PasswordChange::SetWithNames { .. }
+            )
         ) {
             Some("encrypted")
         } else {

@@ -2765,11 +2765,12 @@ pub(super) fn execute(
                     document
                         .snapshot
                         .require(ArchiveCapability::ChangePassword)?;
-                    let encrypted = document
-                        .snapshot
-                        .entries
-                        .iter()
-                        .any(|entry| entry.encrypted && !entry.is_directory);
+                    let encrypted = document.snapshot.names_encrypted()
+                        || document
+                            .snapshot
+                            .entries
+                            .iter()
+                            .any(|entry| entry.encrypted && !entry.is_directory);
                     // Removing a password the archive does not have takes
                     // back a staged one.
                     edits.set_password(match change {

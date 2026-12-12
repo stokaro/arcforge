@@ -94,6 +94,7 @@ impl ArchiveProvider for SevenZipProvider {
                     ArchiveCapability::Create,
                     ArchiveCapability::Delete,
                     ArchiveCapability::Rename,
+                    ArchiveCapability::ChangePassword,
                     ArchiveCapability::NewFolder,
                     ArchiveCapability::AddFiles,
                     ArchiveCapability::SaveCopy,

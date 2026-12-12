@@ -20,11 +20,11 @@ Decoding a method does not mean ArcForge writes it. Every row was checked agains
 | LZMA2 | yes | levels 1 to 9 | for every other block it codes again, and new files |
 | LZMA | yes | no | no: copied as it is, or coded again as LZMA2 |
 | BZip2, Deflate | yes | no | no: copied as it is, or coded again as LZMA2 |
-| PPMd, Deflate64, BCJ2, ARM64 BCJ2, Zstandard and the rest | named and refused | no | copied as it is; a block that would have to be split is refused |
+| PPMd, Deflate64, BCJ2, ARM64 BCJ2, Zstandard and the rest | named and refused | no | copied when kept unchanged; refused if it needs recoding |
 | BCJ x86, ARM, ARM Thumb, ARM64, PowerPC, SPARC, IA-64, RISC-V | yes, one per block | no | kept on a block it codes again |
 | Delta, distances 1 to 256 | yes, one per block | no | kept on a block it codes again |
-| 7zAES (AES-256, SHA-256 key) | yes, with the password | with a password | kept, and used for new files of an encrypted archive |
-| Encrypted header | yes, with the password | with encrypted names | kept |
+| 7zAES (AES-256, SHA-256 key) | yes, with the password | with a password | kept on ordinary saves, or set, changed or removed explicitly |
+| Encrypted header | yes, with the password | with encrypted names | kept on ordinary saves, or changed explicitly |
 
 A block reads with the AES layer first, then the method, then the filter, as 7-Zip writes it. An IA-64 block holds back 16 bytes of lookahead and a RISC-V one 8, which a preview counts against its limit.
 
@@ -36,7 +36,7 @@ An archive whose header is encrypted needs the password to list; without one the
 
 Delete, Rename, Move, New Folder, and Add or Replace from disk save a 7z through the same staged and verified transaction as the other formats, as a new file or over the source, with progress and Stop and no size or time limit unless a script sets one.
 
-The save walks the source's blocks in their order. A block that keeps all its files, none of them replaced, is copied as it is coded: its packed bytes, coders, sizes and CRCs, with its files under their new names. That needs no password, keeps a block in a method ArcForge does not decode, and takes no memory for a dictionary. A block that loses a file, or holds one being replaced, is decoded and every file in it checked against its CRC, then coded again with the files it keeps as one block: Copy stays Copy, every other method becomes LZMA2 at level 5, the BCJ or Delta filter is kept, and an encrypted block is encrypted again with the session's password, with a new salt and IV. Entries without data keep their records. Folders and files from disk follow, coded as Create codes them, one block each; when anything in the archive is encrypted, they are encrypted with the session's password, which must first have decoded an encrypted file of the archive, so a save never mixes two passwords. The header keeps every entry's name, times, attributes (with the Unix mode 7-Zip stores in them) and the empty-file and anti-item flags, and is encrypted again when it was.
+An ordinary save walks the source's blocks in their order. A block that keeps all its files and has a CRC for each is copied as it is coded: its packed bytes, coders, sizes and CRCs, with its files under their new names. That needs no password, keeps a block in a method ArcForge does not decode, and takes no memory for a dictionary. A block that loses a file, or holds one being replaced, is decoded and every file in it checked against its CRC, then coded again with the files it keeps as one block: Copy stays Copy, every other method becomes LZMA2 at level 5, the BCJ or Delta filter is kept, and an encrypted block is encrypted again with the session's password, with a new salt and IV. Entries without data keep their records. Folders and files from disk follow, coded as Create codes them, one block each; when anything in the archive is encrypted, they are encrypted with the session's password, which must first have decoded an encrypted file of the archive, so a save never mixes two passwords. The header keeps every entry's name, times, attributes (with the Unix mode 7-Zip stores in them) and the empty-file and anti-item flags, and is encrypted again when it was.
 
 Refused before anything is written:
 
@@ -45,9 +45,33 @@ Refused before anything is written:
 - a new file in an encrypted archive without the password, or with a password that does not decrypt it;
 - a comment (7z has none), filename conversions and copies.
 
-Before publishing, the save opens the stage with its own reader: every entry must have its planned name and fields, a copied block its coders and the same packed bytes, and every file of a block the save coded must decode to its CRC. Files in copied blocks are not decoded; the report counts them as copied without a check, and Test decodes them. A failure or Stop at any point leaves the source as it was and removes the stage. Changing or removing the password is [#823](https://github.com/stokaro/arcforge/issues/823).
+Before publishing, the save opens the stage with its own reader: every entry must have its planned name and fields, a copied block its coders and the same packed bytes, and every file of a block the save coded must decode to its CRC. Files in copied blocks are not decoded; the report counts them as copied without a check, and Test decodes them. A failure or Stop at any point leaves the source as it was and removes the stage.
 
 [`sevenz-rust2` 0.27.0](../THIRD_PARTY_NOTICES.md#7z-parser-source) parses metadata and writes new archives, with its `aes256` feature for 7zAES. The vendored copy has a few changes, listed in the notice: an accessor for each coder's input count, a record of the header properties the reader skips, a public AES decoder and a key cache scoped to a password's lifetime, password bytes that are cleared on drop and never printed, block copy for a save, and fixes for blocks past 4 GiB. The upstream parser already requires one output per coder. The upstream dependency enables `optimization` in the pinned `lzma-rust2` 0.26.0, which also supplies the streaming filters. ArcForge's own source keeps the workspace's unsafe-code prohibition. The installed binaries link the codecs and filters in process.
+
+## Change a 7z password
+
+Choose **File > Set Password…**, then choose whether to encrypt the files,
+encrypt the files and their names, or remove the password. Save or Save As
+applies the staged change. The save review shows whether names will be
+readable and how many files are encrypted or decrypted.
+
+The CLI uses the same operation as the desktop.
+
+    arcforge-cli password private.7z --ask-password --ask-new-password --encrypt-names --output rekeyed.7z
+    arcforge-cli password private.7z --ask-password --remove-password --output readable.7z
+
+Use --no-encrypt-names with a new password to leave the names readable.
+Without either name option, a new password preserves the source's header
+setting. When both passwords come from standard input, pass the old
+password on the first line and the new password on the second.
+
+Setting a password encodes every retained block again. Removing a password
+decodes the encrypted blocks and can copy retained plaintext blocks. An
+unsupported block that would need recoding stops the operation before a
+stage is created. The same applies if a retained payload in a recoded
+block has neither a file nor a block CRC-32. The save reads back the new archive and verifies the
+planned encryption, entries and checksums before publishing.
 
 ## Create a standalone 7z archive
 

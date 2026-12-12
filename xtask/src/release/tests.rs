@@ -1045,7 +1045,7 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
             "encrypted_content":true,
         }, {
             "name":"sevenz-rust2",
-            "operations":["list","info","preview","create","extract","delete","rename","new_folder","test","add_files","hash"],
+            "operations":["list","info","preview","create","extract","delete","rename","new_folder","change_password","test","add_files","hash"],
             "extraction_compression":["stored","lzma","lzma2","bzip2","deflate"],
             "write":true,
             "encrypted_content":true,

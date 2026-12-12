@@ -1374,7 +1374,7 @@ pub const RECORDS: &[FormatRecord] = &[
                     O::Rewrite,
                     S::Partial,
                     SEVENZ_PROVIDER,
-                    "Delete, rename, new folders, and files added or replaced from disk, saved as a new file or in place. A block whose files all stay is copied as it is coded, also when it is encrypted or in a method ArcForge does not decode; a block that loses or replaces a file is decoded, checked and coded again, Copy as Copy and every other method as LZMA2, keeping its filter and encryption. New files are encrypted with the archive's password when anything in it is, and the header stays encrypted when it was. Splitting a block ArcForge does not decode, and an archive with header records it does not keep, are refused before anything is written. Changing the password is #823.",
+                    "Delete, rename, new folders, and files added or replaced from disk, saved as a new file or in place. An ordinary save copies unchanged blocks with file CRCs, including encrypted blocks and methods ArcForge does not decode. A block that loses or replaces a file is decoded, checked and coded again, Copy as Copy and every other method as LZMA2, keeping its filter and encryption. New files are encrypted with the archive's password when anything in it is, and the header stays encrypted when it was. Splitting a block ArcForge does not decode, and an archive with header records it does not keep, are refused before anything is written. Set Password rewrites content with a new AES-256 key or removes encryption. A password change refuses blocks that need recoding if ArcForge cannot decode them or cannot check the retained data against file or block CRCs.",
                 ),
                 &SEVENZ_EVIDENCE,
             ),
@@ -1386,8 +1386,8 @@ pub const RECORDS: &[FormatRecord] = &[
                 ..feature(
                     F::ContentEncryption,
                     S::Partial,
-                    &[823],
-                    "AES-256 with the archive's one password: read, written on create and kept by a save. 7z has no password check value, so a wrong password shows as a CRC mismatch, reported as Wrong password. Changing the password is #823.",
+                    &[],
+                    "AES-256 with the archive's one password: read, written on create and kept by a save. 7z has no password check value, so a wrong password shows as a CRC mismatch, reported as Wrong password. Set Password rewrites content with a new AES-256 key or removes encryption. A password change refuses blocks that need recoding if ArcForge cannot decode them or cannot check the retained data against file or block CRCs.",
                 )
             },
             FeatureRecord {
@@ -1395,8 +1395,8 @@ pub const RECORDS: &[FormatRecord] = &[
                 ..feature(
                     F::HeaderEncryption,
                     S::Partial,
-                    &[823],
-                    "An encrypted header is read with the password, written on create when the names are to be encrypted, and kept by a save.",
+                    &[],
+                    "An encrypted header is read with the password, written on create when the names are to be encrypted, and changed explicitly with Set Password.",
                 )
             },
             FeatureRecord {
@@ -1405,7 +1405,7 @@ pub const RECORDS: &[FormatRecord] = &[
                     F::SolidStreams,
                     S::Partial,
                     &[],
-                    "Reads solid blocks of one packed stream, keeping decoder and filter state across members; creates solid blocks of up to 256 MiB; a save codes a block again only when it loses or replaces a file.",
+                    "Reads solid blocks of one packed stream, keeping decoder and filter state across members; creates solid blocks of up to 256 MiB; a save codes a block again when it loses or replaces a file, or when changing its encryption.",
                 )
             },
             feature(
@@ -1434,7 +1434,7 @@ pub const RECORDS: &[FormatRecord] = &[
             sevenz_codec("bzip2", S::Unsupported, SEVENZ_READ_ONLY),
             sevenz_codec("deflate", S::Unsupported, SEVENZ_READ_ONLY),
         ],
-        pending: &[823],
+        pending: &[],
         boundary: "Built into the shared Rust engine. See [7z support](sevenz.md) for the method and filter matrix, reproduction and limits.",
     },
     pending(

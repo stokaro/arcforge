@@ -36,7 +36,9 @@ impl Protection {
     /// plain file would be a silent gap, so it is encrypted as they are.
     pub fn added(&self) -> Option<&ArchivePassword> {
         match &self.change {
-            Some(PasswordChange::Set(password)) => Some(password),
+            Some(PasswordChange::Set(password) | PasswordChange::SetWithNames { password, .. }) => {
+                Some(password)
+            }
             Some(PasswordChange::Remove) => None,
             None if self.sealed => self.session.as_ref().map(|kept| &kept.password),
             None => None,
@@ -54,7 +56,7 @@ impl Protection {
     /// How the entry's own data changes. `None` copies it as it is.
     fn recoding(&self, record: &ProviderRecord) -> Option<Recoding<'_>> {
         match &self.change {
-            Some(PasswordChange::Set(password))
+            Some(PasswordChange::Set(password) | PasswordChange::SetWithNames { password, .. })
                 if encrypted(record) || !super::super::is_directory(record) =>
             {
                 Some(Recoding::Encrypt(password))
@@ -67,10 +69,12 @@ impl Protection {
     /// The password the written archive opens with.
     pub fn written(&self) -> Option<SessionPassword> {
         match &self.change {
-            Some(PasswordChange::Set(password)) => Some(SessionPassword {
-                password: password.share(),
-                checked: true,
-            }),
+            Some(PasswordChange::Set(password) | PasswordChange::SetWithNames { password, .. }) => {
+                Some(SessionPassword {
+                    password: password.share(),
+                    checked: true,
+                })
+            }
             Some(PasswordChange::Remove) => None,
             None => self.session.as_ref().map(SessionPassword::share),
         }
@@ -89,6 +93,17 @@ impl Protection {
         memory: DecoderMemory,
         cancel: &CancellationToken,
     ) -> Result<(), ArchiveError> {
+        if matches!(
+            self.change,
+            Some(PasswordChange::SetWithNames {
+                encrypt_names: true,
+                ..
+            })
+        ) {
+            return Err(ArchiveError::Unsupported(
+                "ZIP cannot encrypt the names of its entries".into(),
+            ));
+        }
         if matches!(self.change, Some(PasswordChange::Remove)) && !self.sealed {
             return Err(ArchiveError::Unsupported(
                 "the archive has no encrypted files, so there is no password to remove".into(),
@@ -168,13 +183,20 @@ impl Protection {
     ) -> Option<RewriteEncryption> {
         let mut report = RewriteEncryption {
             password: match &self.change {
-                Some(PasswordChange::Set(_)) if self.sealed => RewritePassword::Changed,
-                Some(PasswordChange::Set(_)) => RewritePassword::Set,
+                Some(PasswordChange::Set(_) | PasswordChange::SetWithNames { .. })
+                    if self.sealed =>
+                {
+                    RewritePassword::Changed
+                }
+                Some(PasswordChange::Set(_) | PasswordChange::SetWithNames { .. }) => {
+                    RewritePassword::Set
+                }
                 Some(PasswordChange::Remove) => RewritePassword::Removed,
                 None => RewritePassword::Kept,
             },
             files_encrypted: 0,
             files_decrypted: 0,
+            names_encrypted: None,
         };
         for record in read {
             match self.recoding(record) {

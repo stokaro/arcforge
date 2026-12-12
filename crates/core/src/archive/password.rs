@@ -107,7 +107,28 @@ impl fmt::Debug for ArchivePassword {
 /// one.
 pub enum PasswordChange {
     Set(ArchivePassword),
+    SetWithNames {
+        password: ArchivePassword,
+        encrypt_names: bool,
+    },
     Remove,
+}
+
+impl PasswordChange {
+    pub(super) fn new_password(&self) -> Option<&ArchivePassword> {
+        match self {
+            Self::Set(password) | Self::SetWithNames { password, .. } => Some(password),
+            Self::Remove => None,
+        }
+    }
+
+    pub(super) fn name_encryption(&self) -> Option<bool> {
+        match self {
+            Self::Set(_) => None,
+            Self::SetWithNames { encrypt_names, .. } => Some(*encrypt_names),
+            Self::Remove => Some(false),
+        }
+    }
 }
 
 impl Clone for PasswordChange {
@@ -115,6 +136,13 @@ impl Clone for PasswordChange {
     fn clone(&self) -> Self {
         match self {
             Self::Set(password) => Self::Set(password.share()),
+            Self::SetWithNames {
+                password,
+                encrypt_names,
+            } => Self::SetWithNames {
+                password: password.share(),
+                encrypt_names: *encrypt_names,
+            },
             Self::Remove => Self::Remove,
         }
     }
@@ -122,11 +150,12 @@ impl Clone for PasswordChange {
 
 impl PartialEq for PasswordChange {
     fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Set(one), Self::Set(other)) => one.matches(other.expose()),
-            (Self::Remove, Self::Remove) => true,
-            _ => false,
-        }
+        self.name_encryption() == other.name_encryption()
+            && match (self.new_password(), other.new_password()) {
+                (Some(one), Some(other)) => one.matches(other.expose()),
+                (None, None) => true,
+                _ => false,
+            }
     }
 }
 
@@ -136,6 +165,14 @@ impl fmt::Debug for PasswordChange {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Set(_) => "Set(<redacted>)",
+            Self::SetWithNames {
+                encrypt_names: true,
+                ..
+            } => "Set(<redacted>, encrypt names)",
+            Self::SetWithNames {
+                encrypt_names: false,
+                ..
+            } => "Set(<redacted>, keep names readable)",
             Self::Remove => "Remove",
         })
     }

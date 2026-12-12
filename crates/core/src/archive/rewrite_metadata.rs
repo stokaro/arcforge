@@ -112,7 +112,7 @@ pub struct RewriteStreamChange {
     pub detail: String,
 }
 
-/// What a save does to the encryption of a ZIP's files. Files that only
+/// What a save does to the encryption of an archive. Files that only
 /// keep theirs are not counted.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub struct RewriteEncryption {
@@ -120,6 +120,9 @@ pub struct RewriteEncryption {
     /// Files encrypted with AES-256.
     pub files_encrypted: u64,
     pub files_decrypted: u64,
+    /// Whether the written header hides file names, when the format supports it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub names_encrypted: Option<bool>,
 }
 
 impl RewriteEncryption {
@@ -131,14 +134,20 @@ impl RewriteEncryption {
             count => format!("{count} files"),
         };
         let encrypted = format!("{} encrypted with AES-256", files(self.files_encrypted));
-        match self.password {
+        let mut summary = match self.password {
             RewritePassword::Kept => format!("The archive's password; {encrypted}"),
             RewritePassword::Set => format!("A password; {encrypted}"),
             RewritePassword::Changed => format!("New password; {encrypted}"),
             RewritePassword::Removed => {
                 format!("No password; {} decrypted", files(self.files_decrypted))
             }
+        };
+        match self.names_encrypted {
+            Some(true) => summary.push_str(". File names are encrypted"),
+            Some(false) => summary.push_str(". File names are readable"),
+            None => {}
         }
+        summary
     }
 }
 

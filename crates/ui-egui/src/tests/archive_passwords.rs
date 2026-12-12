@@ -339,6 +339,59 @@ fn removing_a_staged_password_from_a_plain_zip_unstages_it() {
     ));
 }
 
+#[test]
+fn a_plain_7z_stages_encrypted_names_through_the_native_password_dialog() {
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    const NEXT_PASSWORD: &str = "replacement";
+    prompt(
+        &mut workspace,
+        &[
+            Some((SENTINEL, SENTINEL)),
+            Some((NEXT_PASSWORD, NEXT_PASSWORD)),
+        ],
+    );
+    let shown = alerts(
+        &mut workspace,
+        &[NativeAlertAnswer::Action(1), NativeAlertAnswer::Action(0)],
+    );
+    let fixture = Fixture::new(b"unused.txt");
+    let sevenz = fixture.directory.join("notes.7z");
+    let hex: String = include_str!("../../../../tests/fixtures/7zip-26.06-stored.hex")
+        .split_whitespace()
+        .collect();
+    let bytes: Vec<_> = (0..hex.len())
+        .step_by(2)
+        .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
+        .collect();
+    fs::write(&sevenz, &bytes).unwrap();
+    workspace.open(sevenz.clone(), &context);
+    settle(&mut workspace, &context);
+
+    workspace.dispatch_command(WorkspaceCommand::ArchivePassword, &context);
+    settle(&mut workspace, &context);
+
+    assert_eq!(
+        staged_password(&workspace),
+        Some(PasswordChange::SetWithNames {
+            password: ArchivePassword::new(SENTINEL.into()).unwrap(),
+            encrypt_names: true,
+        })
+    );
+    workspace.dispatch_command(WorkspaceCommand::ArchivePassword, &context);
+    settle(&mut workspace, &context);
+    assert_eq!(
+        staged_password(&workspace),
+        Some(PasswordChange::SetWithNames {
+            password: ArchivePassword::new(NEXT_PASSWORD.into()).unwrap(),
+            encrypt_names: true,
+        })
+    );
+
+    assert_eq!(fs::read(sevenz).unwrap(), bytes);
+    assert_no_sentinel(&workspace, &shown.lock().unwrap().join("\n"));
+}
+
 /// Formats whose provider cannot change a password keep the item off.
 #[test]
 fn set_password_is_off_for_a_format_that_cannot_change_one() {

@@ -156,22 +156,93 @@ fn bytes_of(source: &str) -> Vec<u8> {
 }
 
 #[test]
-fn a_7z_password_change_requires_provider_support() {
+fn a_saved_7z_accepts_only_the_new_password() {
     use crate::archive::PasswordChange;
+
+    let archive = sevenz_fixture(include_str!(
+        "../../../../../tests/fixtures/7zip-26.04-aes-headers.hex"
+    ));
+    let before = fs::read(&archive.path).unwrap();
+    let source = reopen(&archive.path, Some(FIXTURE_PASSWORD)).unwrap();
+    let wanted = contents(&source);
+    let destination = archive.directory.join("changed.7z");
+    let mut change = Change::default();
+    let new_password = "a new archive password";
+    change.files.password = Some(PasswordChange::Set(password(new_password)));
+
+    let saved = change.save_to(&source, &destination).unwrap();
+
+    assert_eq!(contents(&saved.snapshot), wanted);
+    assert_eq!(
+        contents(&reopen(&destination, Some(new_password)).unwrap()),
+        wanted
+    );
+    assert!(matches!(
+        reopen(&destination, Some(FIXTURE_PASSWORD)),
+        Err(ArchiveError::WrongPassword { .. })
+    ));
+    assert!(matches!(
+        reopen(&destination, None),
+        Err(ArchiveError::PasswordRequired { .. })
+    ));
+    assert_eq!(fs::read(&archive.path).unwrap(), before);
+}
+
+#[test]
+fn a_password_can_hide_7z_names_and_then_be_removed() {
+    use crate::archive::{PasswordChange, RewritePassword};
 
     let archive = sevenz_fixture(include_str!(
         "../../../../../tests/fixtures/7zip-26.06-stored.hex"
     ));
-    let before = fs::read(&archive.path).unwrap();
     let source = archive.open();
-    let destination = archive.directory.join("changed.7z");
-    let mut change = Change::default();
-    change.files.password = Some(PasswordChange::Set(password("a new password")));
-
+    let wanted = contents(&source);
+    let sealed_path = archive.directory.join("sealed.7z");
+    let mut add = Change::default();
+    add.files.password = Some(PasswordChange::SetWithNames {
+        password: password(FIXTURE_PASSWORD),
+        encrypt_names: true,
+    });
+    let sealed = add.save_to(&source, &sealed_path).unwrap();
+    assert_eq!(
+        sealed.report.encryption.unwrap().names_encrypted,
+        Some(true)
+    );
     assert!(matches!(
-        change.save_to(&source, &destination),
-        Err(ArchiveError::Unsupported(_))
+        reopen(&sealed_path, None),
+        Err(ArchiveError::PasswordRequired { .. })
     ));
+
+    let before = fs::read(&sealed_path).unwrap();
+    let plain_path = archive.directory.join("readable.7z");
+    let mut remove = Change::default();
+    remove.files.password = Some(PasswordChange::Remove);
+    let plain = remove.save_to(&sealed.snapshot, &plain_path).unwrap();
+    let report = plain.report.encryption.unwrap();
+    assert_eq!(report.password, RewritePassword::Removed);
+    assert_eq!(report.names_encrypted, Some(false));
+    let plain = reopen(&plain_path, None).unwrap();
+    assert!(plain.entries.iter().all(|entry| !entry.encrypted));
+    assert_eq!(contents(&plain), wanted);
+    assert_eq!(fs::read(&sealed_path).unwrap(), before);
+}
+
+#[test]
+fn a_password_change_cannot_carry_an_undecodable_block_into_a_7z() {
+    use crate::archive::PasswordChange;
+
+    let archive = sevenz_fixture(include_str!(
+        "../../../../../tests/fixtures/7zip-26.06-bcj2.hex"
+    ));
+    let source = archive.open();
+    let before = fs::read(&archive.path).unwrap();
+    let destination = archive.directory.join("sealed.7z");
+    let mut change = Change::default();
+    change.files.password = Some(PasswordChange::Set(password(FIXTURE_PASSWORD)));
+
+    let error = change.save_to(&source, &destination).unwrap_err();
+    assert!(matches!(error, ArchiveError::Unsupported(_)), "{error:?}");
+    assert!(error.to_string().contains("change the password"), "{error}");
     assert!(!destination.exists());
     assert_eq!(fs::read(&archive.path).unwrap(), before);
 }

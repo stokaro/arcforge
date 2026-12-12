@@ -1,4 +1,4 @@
-//! File > Set Password… of an open ZIP (#77): a new password for every
+//! File > Set Password… of an open ZIP or 7z: a new password for every
 //! file, or none, staged like the other changes, so Undo takes it back and
 //! the next save writes it. The new password is typed twice in the
 //! platform's prompt; whether to change or remove one the archive has is a
@@ -28,6 +28,7 @@ pub(super) enum Dialog {
     Choice(Option<(NativeAlertFuture, Waker)>),
     /// The new password, twice.
     Prompt {
+        encrypt_names: Option<bool>,
         retry: Option<Retry>,
         asking: Option<(PasswordFuture, Waker)>,
     },
@@ -42,8 +43,25 @@ impl Dialog {
     }
 }
 
-const CHANGE: &str = "Change Password…";
-const REMOVE: &str = "Remove Password";
+enum PasswordChoice {
+    Set(Option<bool>),
+    Remove,
+}
+
+impl PasswordChoice {
+    fn action(&self) -> AlertAction {
+        let (label, access_key) = match self {
+            Self::Set(None) => ("Change Password…", 'C'),
+            Self::Set(Some(false)) => ("Encrypt Files Only…", 'F'),
+            Self::Set(Some(true)) => ("Encrypt Files and Names…", 'N'),
+            Self::Remove => ("Remove Password", 'R'),
+        };
+        AlertAction {
+            label: super::new_archive::platform_case(label).into(),
+            access_key,
+        }
+    }
+}
 
 impl ArchiveWorkspace {
     /// The open archive's provider can change the password of its files.
@@ -63,24 +81,55 @@ impl ArchiveWorkspace {
         self.document
             .as_ref()
             .is_some_and(|document| match &document.edits.files().password {
-                Some(PasswordChange::Set(_)) => true,
+                Some(PasswordChange::Set(_) | PasswordChange::SetWithNames { .. }) => true,
                 Some(PasswordChange::Remove) => false,
-                None => document
-                    .snapshot
-                    .entries
-                    .iter()
-                    .any(|entry| entry.encrypted && !entry.is_directory),
+                None => {
+                    document.snapshot.names_encrypted()
+                        || document
+                            .snapshot
+                            .entries
+                            .iter()
+                            .any(|entry| entry.encrypted && !entry.is_directory)
+                }
             })
+    }
+
+    fn can_encrypt_names(&self) -> bool {
+        self.document
+            .as_ref()
+            .is_some_and(|document| document.snapshot.capabilities().format.encrypted_headers)
+    }
+
+    fn password_choices(&self) -> Vec<PasswordChoice> {
+        let mut choices =
+            if let Some(document) = self.document.as_ref().filter(|_| self.can_encrypt_names()) {
+                let names_encrypted = match document.edits.files().password.as_ref() {
+                    Some(PasswordChange::Remove) => false,
+                    Some(PasswordChange::SetWithNames { encrypt_names, .. }) => *encrypt_names,
+                    Some(PasswordChange::Set(_)) | None => document.snapshot.names_encrypted(),
+                };
+                vec![
+                    PasswordChoice::Set(Some(names_encrypted)),
+                    PasswordChoice::Set(Some(!names_encrypted)),
+                ]
+            } else {
+                vec![PasswordChoice::Set(None)]
+            };
+        if self.files_have_password() {
+            choices.push(PasswordChoice::Remove);
+        }
+        choices
     }
 
     pub(super) fn request_archive_password(&mut self) {
         if !self.toolbar_state().can_change_password {
             return;
         }
-        self.archive_password = Some(if self.files_have_password() {
+        self.archive_password = Some(if self.files_have_password() || self.can_encrypt_names() {
             Dialog::Choice(None)
         } else {
             Dialog::Prompt {
+                encrypt_names: None,
                 retry: None,
                 asking: None,
             }
@@ -94,19 +143,18 @@ impl ArchiveWorkspace {
             .map(|document| super::nested::level_label(&document.snapshot))
             .unwrap_or_default();
         NativeAlert {
-            question: format!("Change the password of “{name}”, or remove it?"),
-            detail: "A new password encrypts every file again with AES-256 when you save. Without one, every file is saved decrypted. Names, sizes and dates stay readable either way, because a ZIP archive cannot hide them.".into(),
+            question: if self.can_encrypt_names() {
+                format!("How should “{name}” be protected?")
+            } else {
+                format!("Change the password of “{name}”, or remove it?")
+            },
+            detail: if self.can_encrypt_names() {
+                "These settings take effect when you save. Encrypting names also hides the list of files until you enter the password."
+            } else {
+                "A new password encrypts every file again with AES-256 when you save. Without one, every file is saved decrypted. Names, sizes and dates stay readable either way, because a ZIP archive cannot hide them."
+            }.into(),
             details: None,
-            actions: vec![
-                AlertAction {
-                    label: super::new_archive::platform_case(CHANGE).into(),
-                    access_key: 'C',
-                },
-                AlertAction {
-                    label: super::new_archive::platform_case(REMOVE).into(),
-                    access_key: 'R',
-                },
-            ],
+            actions: self.password_choices().iter().map(PasswordChoice::action).collect(),
             loses_data: false,
             destructive: None,
             document_close: false,
@@ -117,7 +165,11 @@ impl ArchiveWorkspace {
         }
     }
 
-    fn password_request(&self, retry: Option<Retry>) -> PasswordRequest {
+    fn password_request(
+        &self,
+        encrypt_names: Option<bool>,
+        retry: Option<Retry>,
+    ) -> PasswordRequest {
         let name = self
             .document
             .as_ref()
@@ -126,7 +178,11 @@ impl ArchiveWorkspace {
         PasswordRequest {
             heading: format!("Enter a new password for “{name}”."),
             detail: retry.map_or(
-                "When you save, every file is encrypted with it using AES-256. Names, sizes and dates stay readable. A forgotten password cannot be recovered.",
+                if encrypt_names == Some(true) {
+                    "When you save, the files and their names are encrypted with AES-256. A forgotten password cannot be recovered."
+                } else {
+                    "When you save, every file is encrypted with it using AES-256. Names, sizes and dates stay readable. A forgotten password cannot be recovered."
+                },
                 Retry::text,
             )
             .into(),
@@ -161,11 +217,13 @@ impl ArchiveWorkspace {
                 self.archive_password = Some(Dialog::Choice(Some((future, waker()))));
             }
             Some(Dialog::Prompt {
+                encrypt_names,
                 retry,
                 asking: None,
             }) => {
+                let encrypt_names = *encrypt_names;
                 let retry = *retry;
-                let request = self.password_request(retry);
+                let request = self.password_request(encrypt_names, retry);
                 let Some(present) = &mut self.native_passwords else {
                     self.archive_password = None;
                     self.error = Some(
@@ -176,6 +234,7 @@ impl ArchiveWorkspace {
                 };
                 let future = present(request, AlertParent::of(parent));
                 self.archive_password = Some(Dialog::Prompt {
+                    encrypt_names,
                     retry,
                     asking: Some((future, waker())),
                 });
@@ -190,15 +249,19 @@ impl ArchiveWorkspace {
                 };
                 self.archive_password = None;
                 match answer {
-                    NativeAlertAnswer::Action(0) => {
-                        self.archive_password = Some(Dialog::Prompt {
-                            retry: None,
-                            asking: None,
-                        });
-                    }
-                    NativeAlertAnswer::Action(1) => {
-                        self.edit(EditAction::Password(PasswordChange::Remove), context);
-                    }
+                    NativeAlertAnswer::Action(index) => match self.password_choices().get(index) {
+                        Some(PasswordChoice::Set(encrypt_names)) => {
+                            self.archive_password = Some(Dialog::Prompt {
+                                encrypt_names: *encrypt_names,
+                                retry: None,
+                                asking: None,
+                            });
+                        }
+                        Some(PasswordChoice::Remove) => {
+                            self.edit(EditAction::Password(PasswordChange::Remove), context);
+                        }
+                        None => {}
+                    },
                     NativeAlertAnswer::Unavailable(reason) => {
                         eprintln!("arcforge: the password question could not be shown: {reason}");
                         self.error = Some("ArcForge could not show the password question.".into());
@@ -208,6 +271,7 @@ impl ArchiveWorkspace {
                 context.request_repaint();
             }
             Some(Dialog::Prompt {
+                encrypt_names,
                 asking: Some((future, waker)),
                 ..
             }) => {
@@ -215,15 +279,21 @@ impl ArchiveWorkspace {
                 else {
                     return;
                 };
+                let encrypt_names = *encrypt_names;
                 self.archive_password = None;
-                self.new_password_answered(answer, context);
+                self.new_password_answered(answer, encrypt_names, context);
                 context.request_repaint();
             }
             _ => {}
         }
     }
 
-    fn new_password_answered(&mut self, answer: PasswordAnswer, context: &egui::Context) {
+    fn new_password_answered(
+        &mut self,
+        answer: PasswordAnswer,
+        encrypt_names: Option<bool>,
+        context: &egui::Context,
+    ) {
         if let PasswordAnswer::Unavailable(reason) = &answer {
             eprintln!("arcforge: the password prompt could not be shown: {reason}");
             self.error = Some(
@@ -234,7 +304,14 @@ impl ArchiveWorkspace {
         }
         let retry = match answer.entered(true) {
             Some(Entered::Password(password)) => {
-                self.edit(EditAction::Password(PasswordChange::Set(password)), context);
+                let change = match encrypt_names {
+                    Some(encrypt_names) => PasswordChange::SetWithNames {
+                        password,
+                        encrypt_names,
+                    },
+                    None => PasswordChange::Set(password),
+                };
+                self.edit(EditAction::Password(change), context);
                 return;
             }
             Some(Entered::Empty) => Retry::Empty,
@@ -245,6 +322,7 @@ impl ArchiveWorkspace {
             }
         };
         self.archive_password = Some(Dialog::Prompt {
+            encrypt_names,
             retry: Some(retry),
             asking: None,
         });
