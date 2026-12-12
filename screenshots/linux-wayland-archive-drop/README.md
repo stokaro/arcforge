@@ -59,5 +59,27 @@ Choosing Update in Archive opened the original ZIP and staged the recovered
 file. Before Save, the ZIP still matched the original bytes. After Save,
 Python’s ZIP reader found the recovered bytes and the unchanged sibling.
 
-Folder delivery, other Wayland desktops, and X11 remain in
-[#540](https://github.com/stokaro/arcforge/issues/540).
+[A newer editor save remains recoverable](06-newer-editor-recovery.png) ·
+[native artifact](https://github.com/stokaro/arcforge/actions/runs/49041805883/artifacts/16645602053)
+
+The `59402fb6` replay checked two restarts after publishing the recovered
+edit. The first restart offered no duplicate recovery. After another real
+Mousepad save, the next restart offered to recover the newer bytes. The
+published ZIP still contained the first edit and the untouched sibling.
+
+## Copy a folder to Nautilus
+
+[Nautilus shows the copied folder](07-nautilus-folder-copy.png) ·
+[native artifact](https://github.com/stokaro/arcforge/actions/runs/49042487712/artifacts/16645354955)
+
+The `a56810ff` replay used the opt-in debug build on Ubuntu 24.04 with
+Nautilus 46.4 and a light 1× nested Sway 1.9 session at 1024 × 768. The
+synthetic ZIP contained `Project café`, with a text file, a nested binary
+file, and an empty directory, plus a separate unselected folder. The
+observer checked the exact contents in Nautilus after two Copy gestures
+and found no new staging or destination output after the intervening
+canceled drag. The source ZIP stayed byte for byte unchanged. Both private
+staging trees survived a normal quit and the next startup.
+
+Expiration of private staging trees, other Wayland desktops, and X11
+remain in [#540](https://github.com/stokaro/arcforge/issues/540).

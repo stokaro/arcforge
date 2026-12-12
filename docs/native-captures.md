@@ -1232,6 +1232,18 @@ started ArcForge with no archive open. Update in Archive opened the ZIP,
 staged the recovered member, and left publication to Save. The independent
 ZIP check verified the recovered member and the unchanged sibling.
 
-These are opt-in workspace experiments with one regular file on Wayland.
-Folder delivery, other Wayland desktops, and X11 remain in
+The [repeat startup replay](https://github.com/stokaro/arcforge/actions/runs/49041805883/artifacts/16645602053)
+at `59402fb6` confirmed that Save cleared the recovery question for the
+published version. A subsequent Mousepad save produced a new recovery
+question while the published archive kept the earlier edit.
+
+On `a56810ff`, the [Nautilus folder replay](https://github.com/stokaro/arcforge/actions/runs/49042487712/artifacts/16645354955)
+copied the selected directory twice. The observer checked nested bytes,
+the empty directory, an untouched sibling folder in the source ZIP, and
+no new staging or output for the intervening canceled drag. Both handed-off
+staging trees survived normal quit and startup. The [folder capture](../screenshots/linux-wayland-archive-drop/README.md#copy-a-folder-to-nautilus)
+shows Nautilus alongside the selected archive row in ArcForge.
+
+These are opt-in workspace experiments. Expiration of private staging
+trees, other Wayland desktops, and X11 remain in
 [#540](https://github.com/stokaro/arcforge/issues/540).
