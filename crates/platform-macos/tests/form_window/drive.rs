@@ -2,6 +2,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
+use std::time::{Duration, Instant};
 
 use arcforge_form::{Form, FormEvent};
 use arcforge_platform_macos::FormWindow;
@@ -78,6 +79,15 @@ impl Driven {
     /// The events since the last call.
     pub(crate) fn events(&self) -> Vec<FormEvent> {
         self.events.take()
+    }
+
+    /// Pump the main run loop until the form reports a deferred event.
+    pub(crate) fn deferred_events(&self) -> Vec<FormEvent> {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while self.events.borrow().is_empty() && Instant::now() < deadline {
+            run_loop_turn();
+        }
+        self.events()
     }
 
     /// The view with the accessibility identifier `name`.
@@ -237,8 +247,12 @@ pub(crate) fn send(control: &NSControl) {
 /// Let timers and delayed messages run.
 pub(crate) fn wait() {
     for _ in 0..5 {
-        NSRunLoop::currentRunLoop().runUntilDate(&NSDate::dateWithTimeIntervalSinceNow(0.01));
+        run_loop_turn();
     }
+}
+
+fn run_loop_turn() {
+    NSRunLoop::currentRunLoop().runUntilDate(&NSDate::dateWithTimeIntervalSinceNow(0.01));
 }
 
 fn key(
