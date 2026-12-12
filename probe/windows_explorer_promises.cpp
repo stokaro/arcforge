@@ -432,11 +432,27 @@ void replay(HWND source, const fs::path& output, unsigned index) {
                    << L" bounds=" << bounds.left << L"," << bounds.top << L"-" << bounds.right << L"," << bounds.bottom
                    << L" hit=" << hit << L" root=" << owner << L" class=" << kind << L" title=" << title << std::endl;
     };
+    HWND dismissed_intro = nullptr;
     try {
         wait_for([&] {
             if (!GetWindowRect(search.match, &rect) || !GetClientRect(source, &source_rect)) return false;
             start = {source_rect.right / 2, source_rect.bottom / 2};
-            if (!ClientToScreen(source, &start) || !owns_point(source, start)) return false;
+            if (!ClientToScreen(source, &start)) return false;
+            if (!owns_point(source, start)) {
+                const HWND covering = GetAncestor(WindowFromPoint(start), GA_ROOT);
+                wchar_t kind[80]{};
+                wchar_t title[128]{};
+                if (covering && covering != dismissed_intro &&
+                    GetClassNameW(covering, kind, ARRAYSIZE(kind)) &&
+                    GetWindowTextW(covering, title, ARRAYSIZE(title)) &&
+                    std::wstring_view(kind) == L"Windows.UI.Core.CoreWindow" &&
+                    std::wstring_view(title) == L"Microsoft account") {
+                    std::cout << "Closing the hosted Explorer first-run account prompt" << std::endl;
+                    PostMessageW(covering, WM_CLOSE, 0, 0);
+                    dismissed_intro = covering;
+                }
+                return false;
+            }
             for (const int vertical : {3, 2}) {
                 for (const int horizontal : {3, 2}) {
                     destination = {rect.left + (rect.right - rect.left) * horizontal / 4,
