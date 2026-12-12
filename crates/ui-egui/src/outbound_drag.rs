@@ -205,6 +205,7 @@ impl ArchiveWorkspace {
         let work = ArchiveDragWork::new();
         let stop = work.cancel.clone();
         let cancel = work.cancel.clone();
+        let stopped = work.cancel.clone();
         let progress = work.state.clone();
         let finish = work.state.clone();
         let repaint = context.clone();
@@ -233,7 +234,7 @@ impl ArchiveWorkspace {
             if let Ok(mut state) = finish.lock() {
                 state.writing = false;
                 state.current = None;
-                if !matches!(result, Ok(false)) {
+                if !matches!(result, Ok(false)) && !stopped.is_cancelled() {
                     let warning = notices
                         .lock()
                         .ok()
@@ -325,6 +326,9 @@ impl ArchiveWorkspace {
             .ok()
             .and_then(|state| state.current.clone());
         ui.spinner();
+        #[cfg(windows)]
+        ui.small("Esc to stop");
+        #[cfg(target_os = "macos")]
         if ui
             .add_enabled(
                 !work.cancel.is_cancelled(),
@@ -375,14 +379,21 @@ fn stage_for_explorer(
         .private_folder("archive-drop", Sensitivity::Sensitive)
         .map_err(|error| error.to_string())?;
     let mut paths = Vec::with_capacity(selections.len());
-    for (name, selection) in selections {
+    for (index, (name, selection)) in selections.iter().enumerate() {
         // A colon can turn a leaf into a drive prefix or an alternate stream.
         // Keep the destination under the opened private root before handing
         // the name to the extraction engine's remaining portable checks.
         if name.contains(':') {
             return Err("The selected name cannot be copied to File Explorer".into());
         }
-        let path = staging.path().join(name);
+        // Independent source folders may contain the same basename. Keep
+        // that name for Explorer and let it decide destination conflicts.
+        let slot = index.to_string();
+        staging
+            .dir()
+            .create_dir(&slot)
+            .map_err(|error| error.to_string())?;
+        let path = staging.path().join(slot).join(name);
         let outcome = write_promise(document, selection, &path, cancel, progress)?;
         outcome.delivery?;
         if outcome.mark == DownloadMarkOutcome::NotStored {
