@@ -1160,6 +1160,7 @@ fn fake_copy(session: &Path, number: u32, source: &Path, bytes: &[u8], edit: Opt
         completion_binding: None,
         dragged_out_at: None,
         dragged_source: None,
+        saved_recovery: None,
         retained: false,
     };
     fs::write(

@@ -11,13 +11,13 @@ use cap_std::fs::{Dir, OpenOptions};
 
 use super::copy::{
     CopyRecord, CopyState, DRAG_COPY_GRACE_MS, DraggedSourceFile, Naming, PAYLOAD_DIR, RECORD_FILE,
-    RecoveredEditorVersion, Sensitivity, compare, completion_binding, dragged_source_unchanged,
-    place_new,
+    RecoveredEditorVersion, SavedRecovery, Sensitivity, Written, compare, completion_binding,
+    dragged_source_files, dragged_source_unchanged, open_regular_at, place_new,
 };
 use super::folder::FOLDER_PREFIX;
 use super::save::{self, Finding, FoundSave, Settled};
 use super::session::{
-    APPLICATION, COPY_PREFIX, LOCK_FILE, MARKER_FILE, Marker, SESSION_PREFIX, Session,
+    APPLICATION, COPY_PREFIX, LOCK_FILE, MARKER_FILE, Marker, SESSION_PREFIX, Session, write_atomic,
 };
 use super::{RECORD_FORMAT, now_ms, private};
 use crate::archive::{
@@ -133,6 +133,90 @@ struct EditorUpdate {
     version: Option<RecoveredEditorVersion>,
 }
 
+/// A private recovery record the verified archive writer can acknowledge.
+#[derive(Clone)]
+pub(in crate::archive) struct RecoverySaveMarker(Arc<RecoverySave>);
+
+struct RecoverySave {
+    directory: Dir,
+    // Keep ownership of the abandoned session until Save or Undo releases it.
+    _lock: Arc<std::fs::File>,
+    source: PathBuf,
+    revision: String,
+    entry: EntryId,
+    binding: String,
+    written: Written,
+}
+
+impl std::fmt::Debug for RecoverySaveMarker {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("RecoverySaveMarker")
+            .finish_non_exhaustive()
+    }
+}
+
+impl PartialEq for RecoverySaveMarker {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for RecoverySaveMarker {}
+
+impl RecoverySaveMarker {
+    pub(in crate::archive) fn acknowledge_all<'a>(
+        markers: impl Iterator<Item = &'a Self>,
+        saved: &ArchiveSnapshot,
+    ) -> bool {
+        let mut selected = markers
+            .filter(|marker| saved.path() == marker.0.source)
+            .peekable();
+        if selected.peek().is_none() {
+            return true;
+        }
+        let Some(source_files) = dragged_source_files(saved) else {
+            return false;
+        };
+        let mut all_saved = true;
+        for marker in selected {
+            if marker.acknowledge(&source_files).is_err() {
+                all_saved = false;
+            }
+        }
+        all_saved
+    }
+
+    fn acknowledge(&self, source_files: &[DraggedSourceFile]) -> Result<(), ArchiveError> {
+        let pending = &self.0;
+        let bound = ScanLimits::default().record_bytes;
+        let file = open_regular_at(&pending.directory, Path::new(RECORD_FILE))?;
+        let bytes = read_bounded_file(file, bound)?;
+        let mut record: CopyRecord = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
+        if record.format != RECORD_FORMAT
+            || record.entry != pending.entry
+            || record.revision != pending.revision
+            || record.dragged_out_at.is_none()
+            || record.completion_binding.as_ref() != Some(&pending.binding)
+            || crate::settings::decode_native_path(&record.source).as_deref()
+                != Some(pending.source.as_path())
+        {
+            return Err(ArchiveError::SourceChanged);
+        }
+        record.saved_recovery = Some(SavedRecovery {
+            written: pending.written.clone(),
+            source_files: source_files.to_vec(),
+        });
+        record.dragged_out_at = Some(now_ms());
+        let bytes = serde_json::to_vec_pretty(&record).map_err(io::Error::other)?;
+        if bytes.len() as u64 > bound {
+            return Err(io::Error::other("the recovery record is too large").into());
+        }
+        write_atomic(&pending.directory, RECORD_FILE, &bytes)?;
+        Ok(())
+    }
+}
+
 /// A recovered editor input and the original archive it may replace in.
 #[derive(Clone, Debug)]
 pub struct RecoveredEditorEdit {
@@ -165,7 +249,7 @@ pub struct AbandonedSession {
     root_path: PathBuf,
     name: String,
     dir: Option<Dir>,
-    lock: Option<std::fs::File>,
+    lock: Option<Arc<std::fs::File>>,
     pub pid: u32,
     /// When it started, in milliseconds since the Unix epoch.
     pub started: u64,
@@ -353,10 +437,12 @@ pub(super) fn read_bounded(dir: &Dir, name: &Path, limit: u64) -> io::Result<Vec
         name,
         OpenOptions::new().read(true).follow(FollowSymlinks::No),
     )?;
+    read_bounded_file(file.into_std(), limit)
+}
+
+fn read_bounded_file(file: std::fs::File, limit: u64) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    file.into_std()
-        .take(limit.saturating_add(1))
-        .read_to_end(&mut bytes)?;
+    file.take(limit.saturating_add(1)).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > limit {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -499,7 +585,7 @@ fn examine(
         root_path: session.root().to_path_buf(),
         name: name.to_owned(),
         dir: Some(dir),
-        lock: Some(lock),
+        lock: Some(Arc::new(lock)),
         pid: marker.pid,
         started: marker.started,
         copies,
@@ -579,7 +665,13 @@ fn found_copy(
             editor_update: None,
         }));
     };
-    let written = &record.written;
+    let (written, source_files) = match &record.saved_recovery {
+        Some(saved) => (&saved.written, saved.source_files.as_slice()),
+        None => (
+            &record.written,
+            record.dragged_source.as_deref().unwrap_or_default(),
+        ),
+    };
     let hash = written.sha256.is_some() && written.size <= *hash_budget;
     if hash {
         *hash_budget -= written.size;
@@ -615,9 +707,7 @@ fn found_copy(
             Ok(CopyState::Unmodified) if record.dragged_out_at.is_some() => {
                 if let Some(file) = other.next() {
                     payload = file;
-                } else if dragged_source_unchanged(
-                    record.dragged_source.as_deref().unwrap_or_default(),
-                ) {
+                } else if dragged_source_unchanged(source_files) {
                     return Ok(CopyFinding::ExpiredDrag);
                 }
                 FoundState::Unverified
@@ -655,6 +745,9 @@ fn found_copy(
 
 impl EditorUpdate {
     fn candidate(source: &Path, record: &CopyRecord) -> Option<Self> {
+        if record.saved_recovery.is_some() {
+            return None;
+        }
         let source_files = record.dragged_source.as_ref()?;
         if !source_files
             .iter()
@@ -853,8 +946,8 @@ impl AbandonedSession {
         let Some(copy) = self.copies.get(index) else {
             return Ok(None);
         };
-        let (Some(update), Some(entry), Some(directory)) =
-            (&copy.editor_update, copy.entry, &self.dir)
+        let (Some(update), Some(entry), Some(directory), Some(lock)) =
+            (&copy.editor_update, copy.entry, &self.dir, &self.lock)
         else {
             return Ok(None);
         };
@@ -879,12 +972,28 @@ impl AbandonedSession {
         if !dragged_source_unchanged(&update.source_files) {
             return Err(ArchiveError::SourceChanged);
         }
-        Ok(staged.map(|input| RecoveredEditorEdit {
-            entry,
-            input,
-            source: snapshot.path().to_owned(),
-            revision: update.revision.clone(),
-            source_files: update.source_files.clone(),
+        Ok(staged.map(|input| {
+            let source = snapshot.path().to_owned();
+            let marker = RecoverySaveMarker(Arc::new(RecoverySave {
+                directory,
+                _lock: Arc::clone(lock),
+                source: source.clone(),
+                revision: update.revision.clone(),
+                entry,
+                binding: completion_binding(
+                    &Path::new(&self.name)
+                        .join(&copy.directory)
+                        .join(&copy.payload),
+                ),
+                written: version.written.clone(),
+            }));
+            RecoveredEditorEdit {
+                entry,
+                input: input.with_recovery_save_marker(marker),
+                source,
+                revision: update.revision.clone(),
+                source_files: update.source_files.clone(),
+            }
         }))
     }
 

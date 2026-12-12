@@ -22,7 +22,7 @@ use crate::archive::{
 
 mod editor;
 pub use editor::{EditorCopy, EditorVersion, record_editor_save};
-pub(super) use editor::{RecoveredEditorVersion, completion_binding};
+pub(super) use editor::{RecoveredEditorVersion, completion_binding, open_regular_at};
 
 pub(super) const RECORD_FILE: &str = "copy.json";
 pub(super) const PAYLOAD_DIR: &str = "entry";
@@ -105,6 +105,9 @@ pub(super) struct CopyRecord {
     /// The original physical archive files, for safe cleanup after the drag.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dragged_source: Option<Vec<DraggedSourceFile>>,
+    /// The version that a completed recovery Save wrote to the archive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved_recovery: Option<SavedRecovery>,
     /// Left on disk for recovery or while another application may use it.
     #[serde(default)]
     pub retained: bool,
@@ -114,6 +117,12 @@ pub(super) struct CopyRecord {
 pub(super) struct DraggedSourceFile {
     pub path: serde_json::Value,
     pub stamp: Written,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub(super) struct SavedRecovery {
+    pub written: Written,
+    pub source_files: Vec<DraggedSourceFile>,
 }
 
 /// Why a copy was not removed or moved.
@@ -352,6 +361,7 @@ impl Session {
             completion_binding: Some(completion_binding),
             dragged_out_at: None,
             dragged_source: None,
+            saved_recovery: None,
             retained: false,
         };
         let bytes = serde_json::to_vec_pretty(&record).map_err(io::Error::other)?;
@@ -372,7 +382,7 @@ pub(super) fn observe(dir: &Dir, relative: &Path) -> io::Result<Written> {
     observed_file(&file)
 }
 
-fn dragged_source_files(snapshot: &ArchiveSnapshot) -> Option<Vec<DraggedSourceFile>> {
+pub(super) fn dragged_source_files(snapshot: &ArchiveSnapshot) -> Option<Vec<DraggedSourceFile>> {
     // Implicit cleanup needs stamps for every original file. An archive
     // inside another one cannot supply that list from its leaf snapshot.
     if snapshot
@@ -382,10 +392,12 @@ fn dragged_source_files(snapshot: &ArchiveSnapshot) -> Option<Vec<DraggedSourceF
     {
         return None;
     }
-    let origin = &snapshot.origin.as_ref()?.source;
+    let origin = snapshot.origin.as_ref().map(|origin| &origin.source);
     let volumes = snapshot.session.volume_files();
     let mut paths = std::collections::BTreeSet::from([snapshot.path().to_owned()]);
-    paths.extend(origin.set_files());
+    if let Some(origin) = origin {
+        paths.extend(origin.set_files());
+    }
     paths.extend(volumes.iter().cloned());
     let stamps = paths
         .into_iter()
@@ -399,17 +411,21 @@ fn dragged_source_files(snapshot: &ArchiveSnapshot) -> Option<Vec<DraggedSourceF
             })
         })
         .collect::<Option<Vec<_>>>()?;
-    origin.check_unchanged().ok()?;
-    if !volumes.is_empty() {
+    if let Some(origin) = origin {
+        origin.check_unchanged().ok()?;
+    }
+    if origin.is_none() || !volumes.is_empty() {
+        // A provider returned by Save is already bound to the published
+        // archive. Check that binding even though it has no open origin.
         snapshot
             .session
             .verify_metadata(
-                &crate::archive::ArchiveLimits::default(),
+                &crate::archive::ArchiveLimits::user_started(),
                 &CancellationToken::new(),
             )
             .ok()?;
     }
-    Some(stamps)
+    dragged_source_unchanged(&stamps).then_some(stamps)
 }
 
 fn archive_stamp(path: &Path) -> io::Result<Written> {

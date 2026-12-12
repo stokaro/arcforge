@@ -1000,7 +1000,7 @@ fn a_startup_recovery_update_opens_the_zip_and_stages_only_the_edit() {
     let path = left_dragged_edit(&fixture, &root);
     let context = egui::Context::default();
     let mut workspace = ArchiveWorkspace::default();
-    workspace.temporary.set_root(root);
+    workspace.temporary.set_root(root.clone());
     let asked = script_alerts(&mut workspace, &[NativeAlertAnswer::Action(2)]);
     workspace.begin_temporary_session(&context);
     settle(&mut workspace, &context);
@@ -1054,9 +1054,31 @@ fn a_startup_recovery_update_opens_the_zip_and_stages_only_the_edit() {
         .unwrap()
         .bytes
     };
-    assert_eq!(read("notes.txt"), b"editor saved after quit");
-    assert_eq!(read("keep.txt"), b"untouched");
-    assert_eq!(fs::read(path).unwrap(), b"editor saved after quit");
+    assert_eq!(read("notes.txt").as_slice(), b"editor saved after quit");
+    assert_eq!(read("keep.txt").as_slice(), b"untouched");
+    assert_eq!(fs::read(&path).unwrap(), b"editor saved after quit");
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    drop(workspace);
+
+    let next = Session::start(&root).unwrap();
+    let cancel = CancellationToken::new();
+    let limits = arcforge_core::archive::temporary::ScanLimits::default();
+    assert!(next.scan(&limits, &cancel).sessions.is_empty());
+    assert!(path.is_file());
+    fs::write(&path, b"a newer edit after the recovered save").unwrap();
+    let scan = next.scan(&limits, &cancel);
+    let [session] = scan.sessions.as_slice() else {
+        panic!("{scan:?}")
+    };
+    assert_eq!(session.copies.len(), 1);
+    assert_eq!(
+        session.copies[0].state,
+        arcforge_core::archive::temporary::FoundState::Changed
+    );
+    assert_eq!(
+        fs::read(path).unwrap(),
+        b"a newer edit after the recovered save"
+    );
 }
 
 #[test]

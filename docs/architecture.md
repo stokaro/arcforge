@@ -236,7 +236,12 @@ archive, its metadata revision, and the original entry ID. Staging copies
 the checked version into private working storage and compares its digest
 again. If the editor or the archive changed during recovery, ordinary file
 recovery remains available. Staging leaves both the archive and the file
-held by the editor in place.
+held by the editor in place. After Save publishes the update at the
+original path, ArcForge records the version written and the new archive's
+file identities. A later scan keeps that version in the grace period
+without offering it again. A new editor save remains recoverable as a
+file. Save As to a different path leaves the original recovery decision
+available.
 
 The entries a [filter](filters.md) takes belong to one state of one document. `filter_archive` in the core runs the compiled rules over the archive's records and the staged changes, and its `FilterSelection` gives the entry IDs only for the `FilterScope` it was made for: the snapshot, the metadata revision and the caller's own count. Select by Filter raises that count whenever the workspace has another prepared document, which covers a staged change, an Undo, another reading of the filenames and a reload. It stops the run it had started, turns its buttons off and starts another one. Each run has a thread of its own and not the worker's, because the worker takes no such work during an operation, and the window must answer while one runs. A button uses the selection that was on screen: if the document changed since, `StaleSelection` refuses it, so nothing happens to entries the user has not seen. Select and Extract mark the rows once the list of the same request has arrived, and then compare the rows with the selection. If the list cannot show all of it, nothing is selected.
 

@@ -12,7 +12,8 @@ use sha2::{Digest as _, Sha256};
 
 mod completion;
 use super::{
-    Sensitivity, Session, TemporaryCopy, Written, hex, identity, modified_nanos, private, sha256,
+    Sensitivity, Session, TemporaryCopy, Written, hex, identity, modified_nanos, observed_file,
+    private, sha256,
 };
 use crate::archive::destination::DestinationParent;
 use crate::archive::free_space::{SpaceChecked, check_needed, volume_space};
@@ -368,7 +369,7 @@ impl EditorCopy {
 #[derive(Clone)]
 pub(in crate::archive::temporary) struct RecoveredEditorVersion {
     stamp: InputStamp,
-    digest: String,
+    pub written: Written,
     sensitivity: Sensitivity,
 }
 
@@ -383,6 +384,7 @@ impl RecoveredEditorVersion {
     ) -> Option<Self> {
         let file = open_regular_at(directory, payload).ok()?;
         let stamp = read_stamp(&file).ok()?;
+        let mut written = observed_file(&file).ok()?;
         *hash_budget = hash_budget.checked_sub(stamp.size())?;
         let digest = sha256(&file, stamp.size(), expired).ok()??;
         let named = open_regular_at(directory, payload).ok()?;
@@ -392,9 +394,10 @@ impl RecoveredEditorVersion {
         {
             return None;
         }
+        written.sha256 = Some(digest);
         Some(Self {
             stamp,
-            digest,
+            written,
             sensitivity,
         })
     }
@@ -420,9 +423,11 @@ impl RecoveredEditorVersion {
                 return Ok(false);
             };
             let named = open_regular_at(directory, payload)?;
-            Ok(hex(&digest) == self.digest
-                && same_stamp(self.stamp, read_stamp(&file)?)
-                && same_stamp(self.stamp, read_stamp(&named)?))
+            Ok(
+                self.written.sha256.as_deref() == Some(hex(&digest).as_str())
+                    && same_stamp(self.stamp, read_stamp(&file)?)
+                    && same_stamp(self.stamp, read_stamp(&named)?),
+            )
         })
     }
 }
@@ -458,7 +463,10 @@ fn stage_checked_input(
     Ok(Some(input.with_private_folder(folder)))
 }
 
-pub(super) fn open_regular_at(root: &cap_std::fs::Dir, relative: &Path) -> io::Result<File> {
+pub(in crate::archive::temporary) fn open_regular_at(
+    root: &cap_std::fs::Dir,
+    relative: &Path,
+) -> io::Result<File> {
     let mut directory = root.try_clone()?;
     let (Some(parent), Some(name)) = (relative.parent(), relative.file_name()) else {
         return Err(io::Error::other("the temporary copy has no file name"));
