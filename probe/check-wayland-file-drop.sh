@@ -4,11 +4,14 @@ set -euo pipefail
 application=$1
 receiver=$2
 output=$3
+mode=${4:-gtk}
+[[ "$mode" == gtk || "$mode" == nautilus ]]
 mkdir -p "$output"
 output=$(realpath "$output")
 export XDG_RUNTIME_DIR="$output/runtime"
 mkdir -m 700 "$XDG_RUNTIME_DIR"
 export WLR_BACKENDS=x11 WLR_RENDERER=pixman GDK_BACKEND=wayland GSK_RENDERER=cairo
+export GSETTINGS_BACKEND=memory
 unset WAYLAND_DISPLAY SWAYSOCK
 source_pid=
 receiver_pid=
@@ -64,26 +67,47 @@ for case_name in accepted canceled accepted-again; do
     source_log="$output/$case_name-source.log"
     receiver_log="$output/$case_name-receiver.log"
     uri=$(/usr/bin/python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).as_uri())' "$staged")
-    WAYLAND_DEBUG=client /usr/bin/python3 "$receiver" "$staged" "$received" \
-        > "$receiver_log" 2> "$output/$case_name-receiver-protocol.log" &
+    receiver_protocol="$output/$case_name-receiver-protocol.log"
+    if [[ "$mode" == gtk ]]; then
+        target_title='ArcForge drag receiver'
+        WAYLAND_DEBUG=client /usr/bin/python3 "$receiver" "$staged" "$received" \
+            > "$receiver_log" 2> "$receiver_protocol" &
+    else
+        target_title="Archive Drop $case_name"
+        destination="$output/$target_title"
+        mkdir "$destination"
+        received="$destination/${staged##*/}"
+        WAYLAND_DEBUG=client nautilus --new-window "$destination" \
+            > "$receiver_log" 2> "$receiver_protocol" &
+    fi
     receiver_pid=$!
-    wait_for 'the GTK receiver window' window_center 'ArcForge drag receiver' >/dev/null
+    wait_for 'the Wayland receiver window' window_center "$target_title" >/dev/null
     WAYLAND_DEBUG=client "$application" "$output/fixture.txt" "$staged" "$uri" \
         > "$source_log" 2> "$output/$case_name-source-protocol.log" &
     source_pid=$!
     wait_for 'the first committed Winit frame' grep -qs '^ready$' "$source_log"
     read -r source_x source_y < <(window_center 'ArcForge drag source')
-    read -r target_x target_y < <(window_center 'ArcForge drag receiver')
+    read -r target_x target_y < <(window_center "$target_title")
     [[ "$source_x $source_y" != "$target_x $target_y" ]]
     xdotool mousemove --sync "$source_x" "$source_y" mousedown 1
     wait_for 'the real press starting the drag' grep -qs '^started-serial=' "$source_log"
     xdotool mousemove --sync "$target_x" "$target_y"
-    wait_for 'entry into the independent receiver' grep -qs '^target-enter$' "$receiver_log"
+    if [[ "$mode" == gtk ]]; then
+        wait_for 'entry into the independent receiver' grep -qs '^target-enter$' "$receiver_log"
+    else
+        wait_for 'Nautilus accepting the offered URI format' \
+            grep -Eqs 'wl_data_offer[@#][0-9]+\.accept\([^)]*"text/uri-list"\)' "$receiver_protocol"
+    fi
     [[ ! -e "$staged" && ! -e "$received" ]]
     printf '%s: receiver hovered, no staged file\n' "$case_name"
     if [[ "$case_name" == canceled ]]; then
         xdotool mousemove --sync "$source_x" "$source_y"
-        wait_for 'leaving the receiver before release' grep -qs '^target-leave$' "$receiver_log"
+        if [[ "$mode" == gtk ]]; then
+            wait_for 'leaving the receiver before release' grep -qs '^target-leave$' "$receiver_log"
+        else
+            wait_for 'leaving Nautilus before release' \
+                grep -Eqs 'wl_data_device[@#][0-9]+\.leave\(' "$receiver_protocol"
+        fi
     fi
     xdotool mouseup 1
     if [[ "$case_name" == canceled ]]; then
@@ -91,7 +115,12 @@ for case_name in accepted canceled accepted-again; do
         [[ ! -e "$staged" && ! -e "$received" ]]
         printf '%s: no file was staged or received\n' "$case_name"
     else
-        wait_for 'the GTK receiver reading the actual file' grep -qs '^target-read-file$' "$receiver_log"
+        if [[ "$mode" == gtk ]]; then
+            wait_for 'the GTK receiver reading the actual file' grep -qs '^target-read-file$' "$receiver_log"
+        else
+            wait_for 'Nautilus copying the actual file into the shown folder' \
+                cmp -s "$output/fixture.txt" "$received"
+        fi
         wait_for 'the source observing finish' grep -qs '^finished-by-receiver$' "$source_log"
         cmp "$output/fixture.txt" "$received"
         awk '/^released-by-compositor$/ { released = 1 }
@@ -101,7 +130,7 @@ for case_name in accepted canceled accepted-again; do
     fi
     wait "$source_pid"
     source_pid=
-    kill "$receiver_pid"
+    if [[ "$mode" == nautilus ]]; then nautilus --quit; else kill "$receiver_pid"; fi
     wait "$receiver_pid" || true
     receiver_pid=
 done
