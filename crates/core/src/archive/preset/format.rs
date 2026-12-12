@@ -209,9 +209,9 @@ impl PresetFormat {
             S::Compression | S::Zip64 | S::ZipWriteLimits => self == Self::Zip,
             S::Level => self.levels().is_some(),
             S::TarFormat => matches!(self, Self::Tar(_)),
-            S::Solid | S::VolumeSize | S::RecoveryRecord => rar,
+            S::VolumeSize | S::RecoveryRecord => rar,
             S::RecoveryVolumes => self == Self::Rar(RarVersion::Rar5),
-            S::Password | S::EncryptNames => rar,
+            S::Solid | S::Password | S::EncryptNames => rar || self == Self::SevenZip,
             _ => true,
         }
     }

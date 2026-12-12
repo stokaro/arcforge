@@ -112,6 +112,195 @@
       "test": "verified"
     },
     {
+      "id": "7z/7zip-26.04-bcj-arm",
+      "provider": "sevenz-rust2",
+      "format": "7z",
+      "source": "tests/fixtures/7zip-26.04-bcj-arm.hex",
+      "name": "bcj-arm.7z",
+      "creator": {"name": "7-Zip", "version": "26.04"},
+      "input_sha256": "f4157b2785ebe01d0b24cbe75226d4f4adea731e8b62db4863a49b13da9390bb",
+      "expected_by": {"name": "7-Zip", "version": "26.04"},
+      "entries": [
+        {"id": 0, "path": "01.dat", "kind": "file", "size": 4093, "sha256": "91f9098b793eb1dcc3d3931fbd698372a9b14d920a1187875d4aaddd8ec4a529"},
+        {"id": 1, "path": "02.dat", "kind": "file", "size": 5009, "sha256": "f60bd9757525f28caf038ec026f249a39420edaf75776a92bd034fe119b8df24"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "7z/7zip-26.04-bcj-armt",
+      "provider": "sevenz-rust2",
+      "format": "7z",
+      "source": "tests/fixtures/7zip-26.04-bcj-armt.hex",
+      "name": "bcj-armt.7z",
+      "creator": {"name": "7-Zip", "version": "26.04"},
+      "input_sha256": "6a9bb4f3b57f79f9f8721027c93890b2a9021cc4a647ccdfc98e6ecc302b7999",
+      "expected_by": {"name": "7-Zip", "version": "26.04"},
+      "entries": [
+        {"id": 0, "path": "01.dat", "kind": "file", "size": 4093, "sha256": "7fd5a1988a01c6c68b3788a7ceb7cb43557677091b62b708949a3b7036b43b71"},
+        {"id": 1, "path": "02.dat", "kind": "file", "size": 5009, "sha256": "5097311b5a577304e545426e963c32204bbddf7fd5f8a1f8c060106215cf288a"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "7z/7zip-26.04-bcj-ppc",
+      "provider": "sevenz-rust2",
+      "format": "7z",
+      "source": "tests/fixtures/7zip-26.04-bcj-ppc.hex",
+      "name": "bcj-ppc.7z",
+      "creator": {"name": "7-Zip", "version": "26.04"},
+      "input_sha256": "252acef598ccd09bd421a1dbf1a56c6df41697566da7677e0dc3f9e9a4131c0f",
+      "expected_by": {"name": "7-Zip", "version": "26.04"},
+      "entries": [
+        {"id": 0, "path": "01.dat", "kind": "file", "size": 4093, "sha256": "41c29bd7ebfae22f32364f30813f1aad5be09a087cd9b3765bd46136634f969c"},
+        {"id": 1, "path": "02.dat", "kind": "file", "size": 5009, "sha256": "6480b54e2f3fb098a56c066ec54143a6532d8c48e255782566e4ad688faaba18"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "7z/7zip-26.04-bcj-sparc",
+      "provider": "sevenz-rust2",
+      "format": "7z",
+      "source": "tests/fixtures/7zip-26.04-bcj-sparc.hex",
+      "name": "bcj-sparc.7z",
+      "creator": {"name": "7-Zip", "version": "26.04"},
+      "input_sha256": "395c4b4d9f55e9ba29515cb626b81473efe7d2e0de641c439024a5a0461dfa5e",
+      "expected_by": {"name": "7-Zip", "version": "26.04"},
+      "entries": [
+        {"id": 0, "path": "01.dat", "kind": "file", "size": 4093, "sha256": "5a1be938a360821f8217f3c8072ce42aa18bbaeb4aa3788d4963b820f8cdbda8"},
+        {"id": 1, "path": "02.dat", "kind": "file", "size": 5009, "sha256": "55e6067e397fd60d44160af773dd6cd47dc7e9f3d6822ef6dd6502eb021e3765"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "7z/7zip-26.04-bcj-ia64",
+      "provider": "sevenz-rust2",
+      "format": "7z",
+      "source": "tests/fixtures/7zip-26.04-bcj-ia64.hex",
+      "name": "bcj-ia64.7z",
+      "creator": {"name": "7-Zip", "version": "26.04"},
+      "input_sha256": "393f7263aa45e695350e3b20c5ce0682eb337d26b6f8ce62a0e9a436e3ffd3b8",
+      "expected_by": {"name": "7-Zip", "version": "26.04"},
+      "entries": [
+        {"id": 0, "path": "01.dat", "kind": "file", "size": 4093, "sha256": "5739bd071ccebeaabe06d7a226abbdda6944eab01bdf7a7371ab2c613a036a7a"},
+        {"id": 1, "path": "02.dat", "kind": "file", "size": 5009, "sha256": "0bc61d559475b6da83673a7a2c46cb10a07364d8f57ab13702b47a079ac40247"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "7z/7zip-26.04-bcj-riscv",
+      "provider": "sevenz-rust2",
+      "format": "7z",
+      "source": "tests/fixtures/7zip-26.04-bcj-riscv.hex",
+      "name": "bcj-riscv.7z",
+      "creator": {"name": "7-Zip", "version": "26.04"},
+      "input_sha256": "7eb88dfe63103214aab4537600c6d9c5a9524aba74e0387363b6510da07281d7",
+      "expected_by": {"name": "7-Zip", "version": "26.04"},
+      "entries": [
+        {"id": 0, "path": "01.dat", "kind": "file", "size": 4093, "sha256": "5169da6cc4f822482a8b27c3a4581cb56041d548c3da1c96ecdbd43379830c27"},
+        {"id": 1, "path": "02.dat", "kind": "file", "size": 5009, "sha256": "7719001b92359fabf0710f6f7782f231620d9ec1bf771a2dd77161fc12439b4d"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "7z/7zip-26.04-bzip2",
+      "provider": "sevenz-rust2",
+      "format": "7z",
+      "source": "tests/fixtures/7zip-26.04-bzip2.hex",
+      "name": "bzip2.7z",
+      "creator": {"name": "7-Zip", "version": "26.04"},
+      "input_sha256": "6e2e146c94d01fb813faf37af30379948ef8cf3bb0bf644183629c44aae1e1aa",
+      "expected_by": {"name": "7-Zip", "version": "26.04"},
+      "entries": [
+        {"id": 0, "path": "01.dat", "kind": "file", "size": 4720, "sha256": "133ea43d606aea962bd6d6728f944c0a3116d4c74ab12ffc06f6f36c913238a6"},
+        {"id": 1, "path": "02.dat", "kind": "file", "size": 3001, "sha256": "47ef817633a9029e6eacfd99a7ea289f1e0179ee533ef4b699a03107239b06c7"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "7z/7zip-26.04-deflate",
+      "provider": "sevenz-rust2",
+      "format": "7z",
+      "source": "tests/fixtures/7zip-26.04-deflate.hex",
+      "name": "deflate.7z",
+      "creator": {"name": "7-Zip", "version": "26.04"},
+      "input_sha256": "b420bf70008fe2046a68308184944a5c17d82c17f4fd41da12885ccebf32874c",
+      "expected_by": {"name": "7-Zip", "version": "26.04"},
+      "entries": [
+        {"id": 0, "path": "01.dat", "kind": "file", "size": 4720, "sha256": "133ea43d606aea962bd6d6728f944c0a3116d4c74ab12ffc06f6f36c913238a6"},
+        {"id": 1, "path": "02.dat", "kind": "file", "size": 3001, "sha256": "47ef817633a9029e6eacfd99a7ea289f1e0179ee533ef4b699a03107239b06c7"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "7z/7zip-26.04-lzma-solid",
+      "provider": "sevenz-rust2",
+      "format": "7z",
+      "source": "tests/fixtures/7zip-26.04-lzma-solid.hex",
+      "name": "lzma-solid.7z",
+      "creator": {"name": "7-Zip", "version": "26.04"},
+      "input_sha256": "e52856e9ed4ae1ad5ee292f7499e49c5cac8b03c4f06def7c555daa8ebb4c49f",
+      "expected_by": {"name": "7-Zip", "version": "26.04"},
+      "entries": [
+        {"id": 0, "path": "01.dat", "kind": "file", "size": 4720, "sha256": "133ea43d606aea962bd6d6728f944c0a3116d4c74ab12ffc06f6f36c913238a6"},
+        {"id": 1, "path": "02.dat", "kind": "file", "size": 3001, "sha256": "47ef817633a9029e6eacfd99a7ea289f1e0179ee533ef4b699a03107239b06c7"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "7z/7zip-26.04-aes-content",
+      "provider": "sevenz-rust2",
+      "format": "7z",
+      "source": "tests/fixtures/7zip-26.04-aes-content.hex",
+      "name": "aes-content.7z",
+      "creator": {"name": "7-Zip", "version": "26.04"},
+      "input_sha256": "653983889d0018625bd7f5352a3cb65736e30dd1c6c42ec12826945e2848ecd3",
+      "password": "ArcForge-78-пароль",
+      "expected_by": {"name": "7-Zip", "version": "26.04"},
+      "entries": [
+        {"id": 0, "path": "Docs", "kind": "directory"},
+        {"id": 1, "path": "Empty", "kind": "directory"},
+        {"id": 2, "path": "Blank.txt", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 3, "path": "Docs/Guide.txt", "kind": "file", "size": 30, "sha256": "318477710948919817deead903b09eae1a7c20bcb99f2b8d9cd920dbb67c02e7"},
+        {"id": 4, "path": "README.txt", "kind": "file", "size": 30, "sha256": "79a0c76ba078e5e48f36975acc512a07f4eca9160b0291829e06f4cf9237bc0e"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "7z/7zip-26.04-aes-headers",
+      "provider": "sevenz-rust2",
+      "format": "7z",
+      "source": "tests/fixtures/7zip-26.04-aes-headers.hex",
+      "name": "aes-headers.7z",
+      "creator": {"name": "7-Zip", "version": "26.04"},
+      "input_sha256": "ea0a0f220daaed7f1d4cc993f6b372cca331ef2869b578da12af358291216f5e",
+      "password": "ArcForge-78-пароль",
+      "expected_by": {"name": "7-Zip", "version": "26.04"},
+      "entries": [
+        {"id": 0, "path": "Docs", "kind": "directory"},
+        {"id": 1, "path": "Empty", "kind": "directory"},
+        {"id": 2, "path": "Blank.txt", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 3, "path": "Docs/Guide.txt", "kind": "file", "size": 30, "sha256": "318477710948919817deead903b09eae1a7c20bcb99f2b8d9cd920dbb67c02e7"},
+        {"id": 4, "path": "README.txt", "kind": "file", "size": 30, "sha256": "79a0c76ba078e5e48f36975acc512a07f4eca9160b0291829e06f4cf9237bc0e"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "7z/7zip-26.04-aes-bcj",
+      "provider": "sevenz-rust2",
+      "format": "7z",
+      "source": "tests/fixtures/7zip-26.04-aes-bcj.hex",
+      "name": "aes-bcj.7z",
+      "creator": {"name": "7-Zip", "version": "26.04"},
+      "input_sha256": "7afbf28fa12aeb391ce5aa9c297d39d600d0d470ef0da2cab49e4484b698a83e",
+      "password": "ArcForge-78-пароль",
+      "expected_by": {"name": "7-Zip", "version": "26.04"},
+      "entries": [
+        {"id": 0, "path": "01.dat", "kind": "file", "size": 4093, "sha256": "3e94687dd8614680d08013ad35630d8f37cc493c805a99d1904cb1f53cf4c916"},
+        {"id": 1, "path": "02.dat", "kind": "file", "size": 5009, "sha256": "b49a33938bdc81f12169f8e19200601b45f5e748f71c880bcc4e66fa05d47178"}
+      ],
+      "test": "verified"
+    },
+    {
       "id": "tar-gnu/gnu.tar",
       "provider": "tar-rs",
       "format": "tar-gnu",
@@ -706,6 +895,40 @@
       "note": "The end of the archive, named as volume 2 of a set that 7-Zip numbers from .001, without volume 1 beside it."
     },
     {
+      "id": "7z/7zip-26.04-aes-headers/wrong_password",
+      "category": "wrong_password",
+      "from": "7z/7zip-26.04-aes-headers",
+      "password": "wrong",
+      "expect": {"operation": "detect", "error": "wrong_password", "diagnosis": "wrong_password"},
+      "note": "The session's password is not the archive's, whose header it does not decrypt."
+    },
+    {
+      "id": "7z/7zip-26.04-aes-content/wrong_password",
+      "category": "wrong_password",
+      "from": "7z/7zip-26.04-aes-content",
+      "password": "wrong",
+      "expect": {"operation": "read_stream", "error": "wrong_password", "fails": ["Docs/Guide.txt", "README.txt"]},
+      "note": "The header is not encrypted, so the archive opens; the files the password does not decrypt fail their CRC."
+    },
+    {
+      "id": "7z/7zip-26.04-bzip2/unsupported_method",
+      "category": "unsupported_method",
+      "from": "7z/7zip-26.04-bzip2",
+      "source": "tests/fixtures/7zip-26.04-ppmd.hex",
+      "source_sha256": "2f57b05db5351602d27ac38c8ddc1d7284f5e83a198d62eb7c01cf984c0db774",
+      "expect": {"operation": "read_stream", "error": "unsupported", "fails": ["01.dat", "02.dat"]},
+      "note": "The same files in 7-Zip 26.04's PPMd, which ArcForge does not decode."
+    },
+    {
+      "id": "7z/7zip-26.04-deflate/unsupported_method",
+      "category": "unsupported_method",
+      "from": "7z/7zip-26.04-deflate",
+      "source": "tests/fixtures/7zip-26.04-deflate64.hex",
+      "source_sha256": "70a77992a2310a3fad677fb58d1b379461472594d9a985d708aaf49e9fa27f59",
+      "expect": {"operation": "read_stream", "error": "unsupported", "fails": ["01.dat", "02.dat"]},
+      "note": "The same files in 7-Zip 26.04's Deflate64, which ArcForge does not decode."
+    },
+    {
       "id": "rar/rar-6.24-field-notes/truncated",
       "category": "truncated",
       "from": "rar/rar-6.24-field-notes",
@@ -798,7 +1021,6 @@
       "category": "unsupported_method",
       "reason": "TAR has no compression method; a compressed TAR is decoded by the stream codecs, whose unsupported cases the stream-rs cases cover."
     },
-    {"provider": "sevenz-rust2", "category": "wrong_password", "reason": "7z decryption is planned (#78): an encrypted payload or header is refused with or without a password."},
     {
       "provider": "zip-scan",
       "category": "missing_volume",
@@ -811,6 +1033,7 @@
     {"id": "zip/cpython-zipfile/rewrite", "provider": "zip-rs", "format": "zip", "operation": "rewrite", "fixture": "zip/cpython-zipfile", "readers": ["python:zipfile"]},
     {"id": "zip64/cpython-zip64/rewrite", "provider": "zip-rs", "format": "zip64", "operation": "rewrite", "fixture": "zip64/cpython-zip64", "readers": ["python:zipfile"]},
     {"id": "7z/manifest-inputs/create", "provider": "sevenz-rust2", "format": "7z", "operation": "create", "create": {"writer": "7z"}, "readers": ["tool:7zz"]},
+    {"id": "7z/7zip-26.06-solid/rewrite", "provider": "sevenz-rust2", "format": "7z", "operation": "rewrite", "fixture": "7z/7zip-26.06-solid", "readers": ["tool:7zz"]},
     {"id": "rar/manifest-inputs/create", "provider": "rars", "format": "rar", "operation": "create", "create": {"writer": "rar"}, "readers": ["tool:unrar"]},
     {"id": "rar/rar-6.24-field-notes/rewrite", "provider": "rars", "format": "rar", "operation": "rewrite", "fixture": "rar/rar-6.24-field-notes", "readers": ["tool:unrar"]},
     {

@@ -20,7 +20,9 @@ type Aes256CbcDec = cbc::Decryptor<Aes256>;
 #[cfg(feature = "compress")]
 type Aes256CbcEnc = cbc::Encryptor<Aes256>;
 
-pub(crate) struct Aes256Sha256Decoder<R> {
+/// Decrypts the input of a 7z AES-256 + SHA-256 coder. The key is derived
+/// from the coder's properties and the password when it is made.
+pub struct Aes256Sha256Decoder<R> {
     cipher: Cipher,
     input: R,
     done: bool,
@@ -31,7 +33,10 @@ pub(crate) struct Aes256Sha256Decoder<R> {
 }
 
 impl<R: Read> Aes256Sha256Decoder<R> {
-    pub(crate) fn new(
+    /// A decoder of `input` with the key that `properties`, the coder's
+    /// properties, and `password` give. `Error::PasswordRequired` when the
+    /// password is empty.
+    pub fn new(
         input: R,
         properties: &[u8],
         password: &Password,
@@ -203,10 +208,23 @@ fn derive_key(num_cycles_power: u8, salt: &[u8], password: &[u8]) -> [u8; 32] {
     sha.finalize().into()
 }
 
+/// The last derived key, by a digest of what it was derived from.
+static KEY_CACHE: std::sync::Mutex<Option<([u8; 32], [u8; 32])>> = std::sync::Mutex::new(None);
+
+/// ArcForge: drop the cached key and overwrite it, so a password the user
+/// takes back leaves no key behind. The next derivation computes it again.
+pub fn forget_cached_key() {
+    let mut cache = KEY_CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((fingerprint, key)) = cache.as_mut() {
+        fingerprint.fill(0);
+        key.fill(0);
+        std::hint::black_box((fingerprint, key));
+    }
+    *cache = None;
+}
+
 /// Cache last derived key.
 fn derive_key_cached(num_cycles_power: u8, salt: &[u8], password: &[u8]) -> [u8; 32] {
-    static KEY_CACHE: std::sync::Mutex<Option<([u8; 32], [u8; 32])>> = std::sync::Mutex::new(None);
-
     let fingerprint: [u8; 32] = {
         let mut sha = sha2::Sha256::default();
         sha.update([num_cycles_power, salt.len() as u8]);
@@ -216,7 +234,7 @@ fn derive_key_cached(num_cycles_power: u8, salt: &[u8], password: &[u8]) -> [u8;
     };
     if let Some(key) = KEY_CACHE
         .lock()
-        .unwrap()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .as_ref()
         .and_then(|(cached_fp, key)| (*cached_fp == fingerprint).then_some(*key))
     {
@@ -224,7 +242,11 @@ fn derive_key_cached(num_cycles_power: u8, salt: &[u8], password: &[u8]) -> [u8;
     }
 
     let key = derive_key(num_cycles_power, salt, password);
-    *KEY_CACHE.lock().unwrap() = Some((fingerprint, key));
+    // ArcForge: the key it replaces is overwritten first.
+    forget_cached_key();
+    *KEY_CACHE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((fingerprint, key));
     key
 }
 
@@ -295,7 +317,8 @@ pub(crate) struct Aes256Sha256Encoder<W> {
     enc: Aes256CbcEnc,
     buffer: Vec<u8>,
     finished: bool,
-    write_size: u32,
+    // ArcForge: u64, so more than 4 GiB of encrypted data does not overflow.
+    write_size: u64,
 }
 
 #[cfg(feature = "compress")]
@@ -323,7 +346,7 @@ impl<W> Aes256Sha256Encoder<W> {
         let block2: &mut Array<u8, _> = (&mut *block).try_into().unwrap();
         self.enc.encrypt_block(block2);
         self.output.write_all(block)?;
-        self.write_size += block.len() as u32;
+        self.write_size += block.len() as u64;
         Ok(())
     }
 }

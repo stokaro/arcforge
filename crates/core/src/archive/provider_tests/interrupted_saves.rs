@@ -106,7 +106,7 @@ fn rar(volume_size: Option<u64>) -> CreateFormat {
 }
 
 fn sevenz() -> CreateFormat {
-    CreateFormat::SevenZip(SevenZipWriteOptions { level: 1 })
+    CreateFormat::SevenZip(SevenZipWriteOptions::level(1))
 }
 
 fn create(

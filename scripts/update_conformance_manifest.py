@@ -168,17 +168,29 @@ def tree_bytes(root):
     return found
 
 
-def read_7z(data, scratch):
+def read_7z(data, scratch, password):
     seven = program(["7zz", "7z"])
     archive = scratch / "fixture.7z"
     archive.write_bytes(data)
     banner = subprocess.run([seven], capture_output=True, text=True).stdout
     version = re.search(r"7-Zip[^:]*?(\d+\.\d+)", banner).group(1)
+    # 7-Zip asks for a password it needs, and reads the answer from standard
+    # input, so the password stays out of the arguments.
+    answer = f"{password}\n" if password else ""
     listing = subprocess.run(
-        [seven, "l", "-slt", "-ba", str(archive)], capture_output=True, text=True, check=True
+        [seven, "l", "-slt", "-ba", str(archive)],
+        input=answer,
+        capture_output=True,
+        text=True,
+        check=True,
     ).stdout
     out = scratch / "7z"
-    subprocess.run([seven, "x", "-y", "-bd", "-bso0", f"-o{out}", str(archive)], check=True)
+    subprocess.run(
+        [seven, "x", "-y", "-bd", "-bso0", f"-o{out}", str(archive)],
+        input=answer,
+        text=True,
+        check=True,
+    )
     files = tree_bytes(out)
     entries = []
     for block in listing.strip().split("\n\n"):
@@ -261,7 +273,7 @@ def expectations(fixture, manifest, scratch):
     elif format_id.startswith("tar-"):
         reader, entries = read_tar(data)
     elif format_id == "7z":
-        reader, entries = read_7z(data, scratch)
+        reader, entries = read_7z(data, scratch, fixture.get("password"))
     elif format_id == "rar":
         reader, entries = read_rar(data, scratch, fixture.get("password"))
     elif format_id in STREAMS:

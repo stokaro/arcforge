@@ -594,7 +594,7 @@ fn a_7z_create_keeps_the_free_space_reserve() {
     let limits = StreamLimits::user_started();
     let plan = plan_new_archive_inputs(&[inputs], &InputLimits::from(&limits), &cancel).unwrap();
     let options = CreateOptions {
-        format: CreateFormat::SevenZip(crate::archive::sevenz::SevenZipWriteOptions { level: 5 }),
+        format: CreateFormat::SevenZip(crate::archive::sevenz::SevenZipWriteOptions::level(5)),
         ..CreateOptions::default()
     };
 

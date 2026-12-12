@@ -12,8 +12,15 @@ use crate::ByteWriter;
 ///
 /// let password: Password = "a password string".into();
 /// ```
-#[derive(Debug, Default, Clone, PartialEq)]
+#[derive(Default, Clone, PartialEq)]
 pub struct Password(Vec<u8>);
+
+/// ArcForge: never print the password.
+impl std::fmt::Debug for Password {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Password(<redacted>)")
+    }
+}
 
 impl Password {
     /// Creates a new [`Password`] from the given password string.
@@ -41,6 +48,15 @@ impl Password {
     /// Returns `true` if the password is empty.
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+}
+
+/// ArcForge: overwrite the password's bytes when it is dropped, so the
+/// encoded password does not stay in freed memory.
+impl Drop for Password {
+    fn drop(&mut self) {
+        self.0.fill(0);
+        std::hint::black_box(&mut self.0);
     }
 }
 

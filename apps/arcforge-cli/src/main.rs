@@ -79,7 +79,11 @@ Usage: arcforge-cli <command> [arguments]
                              Brotli or lzip stream
   create FILE... --separate-into DIR --format FORMAT [--level N]
                              Compress each selected file into a stream of its own
-  create [PATH...] --output 7Z --format 7z [--level N]
+  create [PATH...] --output 7Z --format 7z [--level N] [--solid]
+         [--ask-password | --password-stdin] [--encrypt-names]
+                             Create a 7z archive, LZMA2 or stored, with solid blocks of
+                             up to 256 MiB when asked, and encrypted with AES-256 when a
+                             password is given
   create [PATH...] --output TAR --format tar|tar.gz|tar.xz|... [--tar-format ustar|pax|gnu]
          [--level N]         Create a TAR (PAX by default), raw or compressed
   create [PATH...] --output RAR --format rar|rar4 [--level N|smallest] [--solid]
@@ -114,15 +118,15 @@ Usage: arcforge-cli <command> [arguments]
   extract ZIP --into DIR [--if-exists ACTION] [--folders ACTION] [--choice PATH=ACTION]...
                              Extract into an existing directory
   delete ARCHIVE --entry ID (--output PATH | --in-place)
-                             Save a ZIP or RAR without the selected records
+                             Save a ZIP, RAR or 7z without the selected records
   rename ARCHIVE (--entry ID | --folder PATH) --name BASENAME (--output PATH | --in-place)
   move ARCHIVE (--entry ID | --folder PATH)... --to FOLDER (--output PATH | --in-place)
   copy ZIP (--entry ID | --folder PATH)... --to FOLDER (--output ZIP | --in-place)
                              Copy files and folders inside the archive
   edits with --dry-run       Preview archive fields and filesystem metadata for the chosen destination
-  new-folder ZIP --name NAME [--parent FOLDER] (--output ZIP | --in-place)
+  new-folder ARCHIVE --name NAME [--parent FOLDER] (--output PATH | --in-place)
   comment ARCHIVE (--text TEXT | --text-file FILE | --clear) (--output PATH | --in-place)
-  update ZIP PATH... [--to FOLDER] [--mode MODE] (--output ZIP | --in-place | --dry-run)
+  update ARCHIVE PATH... [--to FOLDER] [--mode MODE] (--output PATH | --in-place | --dry-run)
                              Add or replace files and folders from disk, or synchronize
   test ZIP [--entry ID]...   Read all or selected entries and report each one
   hash ZIP [--entry ID]...   Print a sha256sum list of all or selected files' contents
@@ -245,7 +249,8 @@ Options:
                              1-9; xz, lzip 0-6; zstd 1; brotli 0-11; RAR 0 (store)
                              to 5 (default 3); RAR 5 also smallest, smaller than 5
                              and several times slower
-  --solid                    create: compress RAR files as one stream
+  --solid                    create: compress RAR files as one stream, or 7z files in
+                             solid blocks
   --volume-size SIZE         create: write a RAR volume set whose volumes hold at
                              most SIZE bytes (k, m, g as rar -v; KiB, MiB, GiB)
   --comment-encoding NAME    Explicit entry-comment codec for UTF-8 conversion
@@ -288,7 +293,7 @@ Options:
   --password-stdin           Read the password from the first line of standard input,
                              which must be a pipe or a file; every --inner archive is
                              tried with it too
-  --encrypt-names            create: encrypt the list of entries too (RAR)
+  --encrypt-names            create: encrypt the list of entries too (RAR, 7z)
   --open-as INTERPRETATION   Read the file as this interpretation: an ID such as zip@4096
                              from info or an error, a format such as gzip, or a format
                              family such as tar for tar-pax@0. For a file named as a
@@ -363,7 +368,12 @@ move and comment also save RAR 1.5 to 5 archives that are not locked or split in
 volumes: the whole archive is written again, and the result is read back and compared
 with the source before it is published. An encrypted one is saved with the password
 from --ask-password or --password-stdin, which must open every file it keeps, and
-stays encrypted. The other edit commands are for ZIP only.
+stays encrypted. delete, rename, move, new-folder and update also save 7z archives: a
+block whose files all stay is copied as it is coded, without its password; one that
+loses or replaces a file is decoded, checked and coded again. An encrypted 7z stays
+encrypted, and its new files take the password from --ask-password or
+--password-stdin, which must decrypt a file of the archive first. The other edit
+commands are for ZIP only.
 Test reads every selected entry to its end and checks its size and CRC32; it goes on
 past damaged entries. hash digests uncompressed file contents, not the ZIP file; use
 sha256sum on the ZIP itself for that. A digest identifies bytes, not who made them.

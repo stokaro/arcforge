@@ -405,9 +405,9 @@ impl PanelFormat {
     fn default_format(self) -> CreateFormat {
         match self {
             Self::Zip => CreateFormat::Zip,
-            Self::SevenZip => CreateFormat::SevenZip(SevenZipWriteOptions {
-                level: SEVENZ_DEFAULT_LEVEL,
-            }),
+            Self::SevenZip => {
+                CreateFormat::SevenZip(SevenZipWriteOptions::level(SEVENZ_DEFAULT_LEVEL))
+            }
             Self::Rar => CreateFormat::Rar(RarWriteOptions::default()),
             Self::Tar(compression) => CreateFormat::Tar(TarWriteOptions {
                 variant: TarVariant::Pax,
@@ -660,9 +660,14 @@ impl NewArchive {
         }
     }
 
+    /// Whether the chosen type is written with a password: RAR and 7z.
+    fn encrypts(&self) -> bool {
+        self.options.format.encrypts()
+    }
+
     /// The preset wants a password, and the archive has none yet.
     fn lacks_password(&self) -> bool {
-        self.rar().is_some()
+        self.encrypts()
             && self.encryption.is_none()
             && self.wanted_password != PasswordPolicy::None
     }
@@ -671,18 +676,18 @@ impl NewArchive {
     /// and its type has none. Without this the files would be readable for
     /// everyone who gets the archive, and the user thinks they are not.
     fn password_problem(&self) -> Option<String> {
-        if self.rar().is_some() || self.wanted_password == PasswordPolicy::None {
+        if self.encrypts() || self.wanted_password == PasswordPolicy::None {
             return None;
         }
         let no_password = platform_case("No Password");
-        // One archive per item is never a RAR archive.
+        // One archive per item is never a RAR or 7z archive.
         Some(if self.separate {
             format!(
-                "ArcForge writes a password in RAR archives only. Choose {no_password} in Options… to create these files without one."
+                "ArcForge writes a password in RAR and 7z archives only. Choose {no_password} in Options… to create these files without one."
             )
         } else {
             format!(
-                "ArcForge writes a password in RAR archives only. Choose RAR as the type in {}, or {no_password} in Options….",
+                "ArcForge writes a password in RAR and 7z archives only. Choose RAR or 7z as the type in {}, or {no_password} in Options….",
                 platform_case("Choose Destination…")
             )
         })
@@ -788,13 +793,13 @@ impl NewArchive {
 
     /// Whether the archive is written with a password, as the review says.
     fn encryption_line(&self) -> &'static str {
-        match (self.rar(), &self.encryption) {
-            (None, _) => "Encryption is unavailable.",
-            (Some(_), None) => "No password.",
-            (Some(_), Some(encryption)) if encryption.encrypt_names => {
+        match (self.encrypts(), &self.encryption) {
+            (false, _) => "Encryption is unavailable.",
+            (true, None) => "No password.",
+            (true, Some(encryption)) if encryption.encrypt_names => {
                 "Password protected; file names are encrypted too."
             }
-            (Some(_), Some(_)) => "Password protected; file names stay visible.",
+            (true, Some(_)) => "Password protected; file names stay visible.",
         }
     }
 
@@ -840,9 +845,11 @@ impl NewArchive {
         if (can_choose_destination || !rar) && self.options_step().is_some() {
             items.push(("Compression…", 'C', Choice::Compression));
         }
-        // Only a RAR archive is written with a password.
-        if can_choose_destination && rar {
+        // A RAR or 7z archive is written with a password.
+        if can_choose_destination && self.encrypts() {
             items.push(("Password…", 'P', Choice::RarPasswords));
+        }
+        if can_choose_destination && rar {
             items.push(("Volumes…", 'V', Choice::RarVolumeSizes(0)));
             items.push(("Recovery…", 'R', Choice::RarRecovery));
         }
@@ -2279,7 +2286,10 @@ impl ArchiveWorkspace {
                 creation.step = Step::Review;
             }
             Choice::SevenZipLevel(level) => {
-                creation.options.format = CreateFormat::SevenZip(SevenZipWriteOptions { level });
+                // A preset's solid blocks stay.
+                let solid = creation.sevenz().is_some_and(|sevenz| sevenz.solid);
+                creation.options.format =
+                    CreateFormat::SevenZip(SevenZipWriteOptions { level, solid });
                 creation.problem = None;
                 creation.step = Step::Review;
             }

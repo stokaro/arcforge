@@ -2103,7 +2103,7 @@ fn separate_streams_have_no_write_limits_and_match_their_plan() {
         stream_options(StreamFormat::Xz, false),
         CreateOptions::default(),
         CreateOptions {
-            format: CreateFormat::SevenZip(SevenZipWriteOptions { level: 5 }),
+            format: CreateFormat::SevenZip(SevenZipWriteOptions::level(5)),
             ..CreateOptions::default()
         },
     ] {

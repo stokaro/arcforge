@@ -58,7 +58,7 @@ pub(super) fn format(chosen: &CreatePreset) -> Vec<PresetProblem> {
         (S::Compression, chosen.compression.is_some(), "ZIP"),
         (S::Zip64, chosen.zip64.is_some(), "ZIP"),
         (S::TarFormat, chosen.tar_format.is_some(), "TAR"),
-        (S::Solid, chosen.solid == Some(true), "RAR"),
+        (S::Solid, chosen.solid == Some(true), "RAR or 7z"),
         (S::VolumeSize, chosen.volume_size.is_some(), "RAR"),
         (S::RecoveryRecord, chosen.recovery_record.is_some(), "RAR"),
         (
@@ -151,7 +151,7 @@ pub(super) fn creation(
         problems.push(PresetProblem::new(
             S::Password,
             format!(
-                "ArcForge writes passwords only into RAR archives, and the format is {}. Choose RAR or no password",
+                "ArcForge writes passwords only into RAR and 7z archives, and the format is {}. Choose RAR, 7z or no password",
                 format.label()
             ),
         ));

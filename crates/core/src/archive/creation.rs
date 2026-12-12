@@ -66,7 +66,7 @@ impl CreateFormat {
 
     /// Whether a new archive in this format can have a password.
     pub const fn encrypts(self) -> bool {
-        matches!(self, Self::Rar(_))
+        matches!(self, Self::Rar(_) | Self::SevenZip(_))
     }
 
     /// The suffix a new file in this format gets, without the dot.
@@ -245,7 +245,7 @@ pub fn create_archive(
 }
 
 /// [`create_archive`], encrypting the new archive with `encryption` when it
-/// is given. Only RAR is written encrypted; ZIP encryption is #77. The new
+/// is given. RAR and 7z are written encrypted; ZIP encryption is #77. The new
 /// archive's snapshot keeps the password for the session, so it opens
 /// without asking again.
 pub fn create_archive_encrypted(
@@ -259,7 +259,7 @@ pub fn create_archive_encrypted(
 ) -> Result<CreatedArchive, ArchiveError> {
     if encryption.is_some() && !options.format.encrypts() {
         return Err(ArchiveError::Unsupported(format!(
-            "ArcForge writes passwords only into RAR archives, not into .{} (#77)",
+            "ArcForge writes passwords only into RAR and 7z archives, not into .{} (#77)",
             options.format.extension()
         )));
     }
@@ -279,6 +279,7 @@ pub fn create_archive_encrypted(
             inputs,
             destination,
             sevenz,
+            encryption,
             options.skip_problems,
             limits,
             cancel,

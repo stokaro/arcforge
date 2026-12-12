@@ -504,7 +504,7 @@ fn the_password_of_a_preset_comes_from_the_store_or_is_asked_for() {
     assert!(!format!("{:?}", stage.detail()).contains("sentinel"));
 }
 
-const ONLY_RAR: &str = "ArcForge writes a password in RAR archives only.";
+const ONLY_RAR: &str = "ArcForge writes a password in RAR and 7z archives only.";
 
 /// Answer the save panel with a name in Archives and a type of its list.
 fn pick(stage: &mut Stage, name: &str, wanted: PanelFormat) {
@@ -574,8 +574,8 @@ fn a_type_without_passwords_never_drops_a_typed_password() {
 }
 
 /// The preset is for a RAR archive with a password, and the user chooses
-/// another type: the archive is not written without the password until No
-/// Password is chosen, and RAR brings the password back.
+/// a type without passwords: the archive is not written without the
+/// password until No Password is chosen, and RAR brings the password back.
 #[test]
 fn a_type_without_passwords_never_drops_the_password_of_a_preset() {
     let id = CredentialId::new().unwrap();
@@ -605,8 +605,8 @@ fn a_type_without_passwords_never_drops_the_password_of_a_preset() {
     let mut stage = start(false);
     assert!(!stage.detail().contains(ONLY_RAR));
     stage.answer("Choose Destination…");
-    pick(&mut stage, "Notes.7z", PanelFormat::SevenZip);
-    stage.answer("LZMA2");
+    pick(&mut stage, "Notes.tar", PanelFormat::Tar(None));
+    stage.answer("PAX");
     let detail = stage.detail();
     assert!(
         detail.contains(ONLY_RAR)
@@ -616,7 +616,7 @@ fn a_type_without_passwords_never_drops_the_password_of_a_preset() {
     );
     stage.answer("Choose Destination…");
     assert!(stage.workspace.native_picker_request.is_some());
-    pick(&mut stage, "Notes.7z", PanelFormat::SevenZip);
+    pick(&mut stage, "Notes.tar", PanelFormat::Tar(None));
     assert!(stage.workspace.document.is_none());
     assert_eq!(written(&stage), 0);
     assert!(stage.workspace.error.as_ref().unwrap().contains(ONLY_RAR));
