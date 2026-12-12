@@ -173,6 +173,7 @@ impl ArchiveWorkspace {
 
     pub fn native_archive_drag_started(&mut self, work: ArchiveDragWork, context: &egui::Context) {
         egui::DragAndDrop::clear_payload(context);
+        context.stop_dragging();
         self.archive_drags.push(work);
     }
 
@@ -322,5 +323,52 @@ fn drop_error(error: &ArchiveError) -> String {
             "Use Extract to enter the archive password.".into()
         }
         _ => native_path::archive_error(error),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn multi_item_archive_drag_retains_failures_and_waits_for_a_writer_on_close() {
+        let mut workspace = ArchiveWorkspace::default();
+        let cancel = CancellationToken::new();
+        let state = Arc::new(Mutex::new(Progress {
+            writing: true,
+            ..Progress::default()
+        }));
+        workspace.archive_drags.push(ArchiveDragWork {
+            cancel: cancel.clone(),
+            state: Arc::clone(&state),
+        });
+        assert!(workspace.hold_window_close());
+        assert!(cancel.is_cancelled());
+
+        {
+            let mut progress = state.lock().unwrap();
+            progress.writing = false;
+            progress.results.push(PromiseOutcome {
+                delivery: Err("Folder could not be copied".into()),
+                warning: Some("Some output remains in the drop destination.".into()),
+            });
+        }
+        workspace.update_archive_drag();
+        assert_eq!(workspace.archive_drags.len(), 1);
+        state.lock().unwrap().results.push(PromiseOutcome {
+            delivery: Ok(()),
+            warning: None,
+        });
+        drop(state);
+        workspace.update_archive_drag();
+        assert!(workspace.archive_drags.is_empty());
+        assert_eq!(
+            workspace.status,
+            "One or more dropped items could not be extracted"
+        );
+        assert_eq!(
+            workspace.error.as_deref(),
+            Some("Folder could not be copied\nSome output remains in the drop destination.")
+        );
     }
 }

@@ -3058,6 +3058,7 @@ fn extract_selected<'s>(
                     &entry.path,
                     &verify_root,
                 )?;
+                output.placer.keep_promised_ancestors(&entry.path);
                 #[cfg(test)]
                 if let Some(hook) = hook {
                     hook(TestStage::BeforeEntry(entry.entry_id))?;
@@ -3878,7 +3879,7 @@ struct Placer<'a> {
     created: HashSet<String>,
     /// The handle obtained when the current explicit folder was created.
     new_explicit_directory: Option<(EntryId, Dir)>,
-    /// A native promise retains the identities of all directories it created.
+    /// Live handles for a native promise's current directory and its parents.
     promised_directories: Option<HashMap<String, Handle>>,
     /// Where stages go when a destination folder cannot hold them.
     homes: std::rc::Rc<StageHomes>,
@@ -3949,6 +3950,19 @@ impl<'a> Placer<'a> {
             created: HashSet::new(),
             new_explicit_directory: None,
             promised_directories: pin_promised_directories.then(HashMap::new),
+        }
+    }
+
+    fn keep_promised_ancestors(&mut self, next_path: &str) {
+        if let Some(promised) = &mut self.promised_directories {
+            // Promises preserve metadata and therefore use subtree order. A
+            // completed sibling subtree will not be reopened for later writes.
+            promised.retain(|path, _| {
+                next_path == path
+                    || next_path
+                        .strip_prefix(path)
+                        .is_some_and(|suffix| suffix.starts_with('/'))
+            });
         }
     }
 

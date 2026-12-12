@@ -198,7 +198,7 @@ func capture(_ output: URL, _ name: String) throws {
         func results() throws -> [String] {
             try FileManager.default.contentsOfDirectory(atPath: target.path).filter { $0 != ".DS_Store" }
         }
-        for cancel in [true, false] {
+        func drag(cancel: Bool) throws {
             _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
             _ = try wait("ArcForge did not regain focus before the drag") {
                 NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier ? true : nil
@@ -208,10 +208,12 @@ func capture(_ output: URL, _ name: String) throws {
             try post(.mouseMoved, guide)
             try post(.leftMouseDown, guide)
             heldAt = guide
+            let start = CGPoint(x: guide.x + 12, y: guide.y)
+            try post(.leftMouseDragged, start)
             for step in 1...14 {
                 let fraction = CGFloat(step) / 14
-                let location = CGPoint(x: guide.x + (goal.x - guide.x) * fraction,
-                                       y: guide.y + (goal.y - guide.y) * fraction)
+                let location = CGPoint(x: start.x + (goal.x - start.x) * fraction,
+                                       y: start.y + (goal.y - start.y) * fraction)
                 try post(.leftMouseDragged, location)
                 heldAt = location
             }
@@ -225,12 +227,8 @@ func capture(_ output: URL, _ name: String) throws {
                 try post(.leftMouseUp, goal)
             }
             heldAt = nil
-            if cancel {
-                let after = try results()
-                try require(after.isEmpty, "Cancel wrote files")
-                print("Canceled the selected ArcForge items without writing a destination")
-            }
         }
+        try drag(cancel: false)
         let data = try wait("Finder did not receive the selected file and folder") {
             guard let entries = try? results(), entries.sorted() == ["Bundle Notes", "Guide.txt"],
                   let guide = try? Data(contentsOf: target.appendingPathComponent("Guide.txt")),
@@ -248,5 +246,16 @@ func capture(_ output: URL, _ name: String) throws {
         RunLoop.main.run(until: Date().addingTimeInterval(0.7))
         try capture(output, "02-finder-received-archive-selection")
         print("Finder received the exact two selected archive items. The ZIP is unchanged.")
+        let evidence = output.appendingPathComponent("Delivered Files", isDirectory: true)
+        try FileManager.default.createDirectory(at: evidence, withIntermediateDirectories: false)
+        for name in try results().sorted() {
+            try FileManager.default.moveItem(at: target.appendingPathComponent(name),
+                                             to: evidence.appendingPathComponent(name))
+        }
+        try drag(cancel: true)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+        let afterCancel = try results()
+        try require(afterCancel.isEmpty, "Cancel wrote files")
+        print("Canceled the next drag without writing a destination")
     }
 }
