@@ -58,6 +58,21 @@ review and stages the file without writing the ZIP. Ctrl+S writes the staged
 change, then Python's ZIP reader checks the exact two member names and payloads.
 The review image and replay report are under `linux-native-file-drop/`.
 
+The integrated ZIP workflow in [run 48985710056](https://github.com/stokaro/arcforge/actions/runs/48985710056)
+completed on the clean checkout `4f871424` in the [macOS 26 ARM64](https://github.com/stokaro/arcforge/actions/runs/48985710056/artifacts/16621408599),
+[Windows x64](https://github.com/stokaro/arcforge/actions/runs/48985710056/artifacts/16623750288),
+and [Linux x64 X11](https://github.com/stokaro/arcforge/actions/runs/48985710056/artifacts/16623475253)
+captures. Each saved ZIP was read independently and matched its extracted
+files. Undo restored `Documents/Old.txt`, the edited `Documents/Guide.txt`
+and renamed `Index.txt` matched their expected payloads, and both ZIP hashes
+stayed fixed during extraction. The completion dialogs report four files,
+one directory, and five restored modification times. The POSIX runs
+also restored five permission settings. The Linux x64 artifact includes
+the native inbound drag and ZIP association checks. These captures cover
+the integrated workflow on those three desktops. The assertion that read
+image thumbnails failed earlier in the Linux ARM64 job before it could
+record those scenes.
+
 The X11 runtime also needs `libxkbcommon-x11-0` on Ubuntu. The general
 `libxkbcommon-dev` build dependency does not supply that dynamically loaded X11
 library; a successful headless build or `--version` check cannot detect its absence.
