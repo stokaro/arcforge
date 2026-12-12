@@ -46,8 +46,14 @@ mod memory_prompt;
 mod moving;
 #[cfg(target_os = "macos")]
 pub use moving::outbound::ArchiveDragRequest;
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(
+    target_os = "macos",
+    windows,
+    all(target_os = "linux", feature = "native-capture")
+))]
 pub use moving::outbound::ArchiveDragWork;
+#[cfg(all(target_os = "linux", feature = "native-capture"))]
+pub use moving::outbound::{WaylandArchiveDragRequest, WaylandArchiveFiles};
 #[cfg(windows)]
 pub use moving::outbound::{WindowsArchiveDragRequest, WindowsArchiveDrop};
 mod native_path;
@@ -1175,9 +1181,17 @@ pub struct ArchiveWorkspace {
     show_inspector: bool,
     generation: u64,
     request: u64,
-    #[cfg(any(target_os = "macos", windows))]
+    #[cfg(any(
+        target_os = "macos",
+        windows,
+        all(target_os = "linux", feature = "native-capture")
+    ))]
     native_archive_drag_attached: bool,
-    #[cfg(any(target_os = "macos", windows))]
+    #[cfg(any(
+        target_os = "macos",
+        windows,
+        all(target_os = "linux", feature = "native-capture")
+    ))]
     archive_drags: Vec<ArchiveDragWork>,
     current: Option<Ticket>,
     /// The open that waits for canceled ones to end, and the status it
@@ -1544,9 +1558,17 @@ impl ArchiveWorkspace {
             show_inspector: true,
             generation: 0,
             request: 0,
-            #[cfg(any(target_os = "macos", windows))]
+            #[cfg(any(
+                target_os = "macos",
+                windows,
+                all(target_os = "linux", feature = "native-capture")
+            ))]
             native_archive_drag_attached: false,
-            #[cfg(any(target_os = "macos", windows))]
+            #[cfg(any(
+                target_os = "macos",
+                windows,
+                all(target_os = "linux", feature = "native-capture")
+            ))]
             archive_drags: Vec::new(),
             current: None,
             waiting_open: None,
@@ -3356,7 +3378,11 @@ impl ArchiveWorkspace {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui) {
-        #[cfg(any(target_os = "macos", windows))]
+        #[cfg(any(
+            target_os = "macos",
+            windows,
+            all(target_os = "linux", feature = "native-capture")
+        ))]
         self.update_archive_drag();
         self.native_archive_path_bounds = None;
         self.native_files_controls = None;
@@ -4880,7 +4906,11 @@ impl ArchiveWorkspace {
     }
 
     fn cancel(&mut self) {
-        #[cfg(any(target_os = "macos", windows))]
+        #[cfg(any(
+            target_os = "macos",
+            windows,
+            all(target_os = "linux", feature = "native-capture")
+        ))]
         if self.stop_archive_drag() {
             return;
         }
@@ -7727,7 +7757,11 @@ impl ArchiveWorkspace {
     }
 
     fn status_message_row(&mut self, ui: &mut egui::Ui) {
-        #[cfg(any(target_os = "macos", windows))]
+        #[cfg(any(
+            target_os = "macos",
+            windows,
+            all(target_os = "linux", feature = "native-capture")
+        ))]
         self.archive_drag_progress(ui);
         if self.current.is_some() {
             ui.spinner();
@@ -7860,12 +7894,20 @@ impl ArchiveWorkspace {
             )
     }
 
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(not(any(
+        target_os = "macos",
+        windows,
+        all(target_os = "linux", feature = "native-capture")
+    )))]
     fn can_begin_archive_drag(&self) -> bool {
         false
     }
 
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(not(any(
+        target_os = "macos",
+        windows,
+        all(target_os = "linux", feature = "native-capture")
+    )))]
     fn archive_drag_writing(&self) -> bool {
         false
     }
@@ -9932,6 +9974,18 @@ impl ArchiveWorkspace {
                                         && let Some(payload) = self.drag_payload(&key, index)
                                     {
                                         response.dnd_set_drag_payload(payload);
+                                    }
+                                    #[cfg(all(target_os = "linux", feature = "native-capture"))]
+                                    if name == "Guide café.txt"
+                                        && std::env::var_os("ARCFORGE_PROBE_WAYLAND_DRAG").is_some()
+                                    {
+                                        let point = icon_rect.center();
+                                        let scale = ui.ctx().pixels_per_point();
+                                        eprintln!(
+                                            "wayland archive drag: fixture row {} {}",
+                                            point.x * scale,
+                                            point.y * scale
+                                        );
                                     }
                                     // In the outline a file row hands a drop to its
                                     // folder; the flat list has no visible folders.

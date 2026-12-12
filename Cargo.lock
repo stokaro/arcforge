@@ -375,6 +375,7 @@ dependencies = [
  "futures-lite",
  "percent-encoding",
  "raw-window-handle",
+ "wayland-client",
  "x11rb",
  "zbus",
 ]

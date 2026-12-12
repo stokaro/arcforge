@@ -1,0 +1,155 @@
+#!/usr/bin/env bash
+# Drive the actual ArcForge workspace and the same Nautilus folder three times.
+set -euo pipefail
+
+application=$1
+output=$2
+mkdir -p "$output"
+output=$(realpath "$output")
+export XDG_RUNTIME_DIR="$output/runtime" TMPDIR="$output/private"
+export ARCFORGE_PORTABLE_HOME="$output/profile" ARCFORGE_PROBE_WAYLAND_DRAG=1
+export WLR_BACKENDS=x11 WLR_RENDERER=pixman GDK_BACKEND=wayland GSK_RENDERER=cairo
+export GSETTINGS_BACKEND=memory LIBGL_ALWAYS_SOFTWARE=1
+mkdir -m 700 "$XDG_RUNTIME_DIR" "$TMPDIR" "$ARCFORGE_PORTABLE_HOME"
+unset WAYLAND_DISPLAY SWAYSOCK
+source_pid=
+receiver_pid=
+compositor_pid=
+cleanup() {
+    xdotool mouseup 1 || true
+    if [[ -n ${WAYLAND_DISPLAY:-} ]]; then
+        grim "$output/final.png" 2>/dev/null || true
+    fi
+    for pid in "$source_pid" "$receiver_pid" "$compositor_pid"; do
+        if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; fi
+    done
+}
+trap cleanup EXIT
+
+wait_for() {
+    local label=$1
+    shift
+    for _ in {1..160}; do
+        if "$@"; then return; fi
+        sleep 0.1
+    done
+    printf 'Timed out waiting for %s\n' "$label" >&2
+    return 1
+}
+
+cat > "$output/sway.conf" <<'CONF'
+xwayland disable
+default_border none
+focus_follows_mouse no
+gaps inner 20
+CONF
+sway --config "$output/sway.conf" > "$output/sway.log" 2>&1 &
+compositor_pid=$!
+sway_ready() {
+    compgen -G "$XDG_RUNTIME_DIR/wayland-*[0-9]" >/dev/null &&
+        compgen -G "$XDG_RUNTIME_DIR/sway-ipc.*.sock" >/dev/null
+}
+wait_for 'the nested Sway session' sway_ready
+wayland_socket=( "$XDG_RUNTIME_DIR"/wayland-*[0-9] )
+sway_socket=( "$XDG_RUNTIME_DIR"/sway-ipc.*.sock )
+export WAYLAND_DISPLAY=${wayland_socket[0]##*/}
+export SWAYSOCK=${sway_socket[0]}
+
+archive_title='Archive Drag.zip'
+target_title='ArcForge Drop Target'
+filename='Guide café.txt'
+destination="$output/$target_title"
+archive="$output/$archive_title"
+mkdir "$destination"
+printf 'ArcForge synthetic fixture.\n' > "$output/fixture.txt"
+python3 - "$archive" "$output/fixture.txt" "$filename" <<'PY'
+from pathlib import Path
+import sys
+import zipfile
+
+archive, fixture, name = sys.argv[1:]
+with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as writer:
+    writer.writestr(name, Path(fixture).read_bytes())
+PY
+cp "$archive" "$output/original-archive.zip"
+WAYLAND_DEBUG=client nautilus --new-window "$destination" \
+    > "$output/nautilus.log" 2> "$output/nautilus-protocol.log" &
+receiver_pid=$!
+
+bounds() {
+    swaymsg -t get_tree -r | jq -er --arg name "$1" '
+        recurse(.nodes[]?, .floating_nodes[]?) | select(.app_id != null and (.name | startswith($name))) |
+        .rect | select(.width > 0 and .height > 0) | [.x, .y, .width, .height] | @tsv'
+}
+wait_for 'the Nautilus folder' bounds "$target_title" >/dev/null
+WAYLAND_DEBUG=client "$application" "$archive" > "$output/arcforge.log" 2> "$output/arcforge-protocol.log" &
+source_pid=$!
+wait_for 'the ArcForge window' bounds "$archive_title" >/dev/null
+wait_for 'the selectable archive file row' grep -qs 'wayland archive drag: fixture row ' "$output/arcforge-protocol.log"
+swaymsg -t get_tree -r > "$output/layout.json"
+
+private_copies() {
+    find "$TMPDIR" -type f -name copy.json -print | wc -l
+}
+read -r arc_x arc_y arc_width arc_height < <(bounds "$archive_title")
+read -r target_x target_y target_width target_height < <(bounds "$target_title")
+read -r local_x local_y < <(awk '/wayland archive drag: fixture row/ {
+    print int($(NF-1)), int($NF); exit
+}' "$output/arcforge-protocol.log")
+start_x=$((arc_x + local_x))
+start_y=$((arc_y + local_y))
+drop_x=$((target_x + target_width * 3 / 4))
+drop_y=$((target_y + target_height / 2))
+if (( arc_x < target_x )); then
+    gap_x=$(((arc_x + arc_width + target_x) / 2))
+else
+    gap_x=$(((target_x + target_width + arc_x) / 2))
+fi
+printf 'Source %d,%d for %dx%d window. Target %d,%d. Cancellation at %d.\n' \
+    "$start_x" "$start_y" "$arc_width" "$arc_height" "$drop_x" "$drop_y" "$gap_x"
+
+fresh_lines() {
+    tail -n "+$2" "$1" | grep -E "$3" >/dev/null
+}
+
+matches=0
+for scene in accepted canceled accepted-again; do
+    existing=$(private_copies)
+    src_line=$(( $(wc -l < "$output/arcforge-protocol.log") + 1 ))
+    dst_line=$(( $(wc -l < "$output/nautilus-protocol.log") + 1 ))
+    xdotool mousemove --sync "$start_x" "$start_y" mousedown 1
+    for step in {1..15}; do
+        xdotool mousemove --sync \
+            "$((start_x + (drop_x - start_x) * step / 15))" \
+            "$((start_y + (drop_y - start_y) * step / 15))"
+        sleep 0.03
+    done
+    wait_for 'ArcForge beginning the native drag' fresh_lines "$output/arcforge-protocol.log" \
+        "$src_line" 'wayland archive drag: offer '
+    wait_for 'Nautilus accepting the offered URI format' fresh_lines "$output/nautilus-protocol.log" \
+        "$dst_line" 'wl_data_offer[@#][0-9]+\.accept\([^)]*"text/uri-list"\)'
+    [[ $(private_copies) -eq "$existing" && ! -e "$destination/$filename" ]]
+    printf '%s: hovered in Nautilus without creating another private copy\n' "$scene"
+    if [[ "$scene" == canceled ]]; then
+        xdotool mousemove --sync "$gap_x" "$drop_y"
+        wait_for 'the pointer leaving Nautilus' fresh_lines "$output/nautilus-protocol.log" \
+            "$dst_line" 'wl_data_device[@#][0-9]+\.leave\('
+    fi
+    xdotool mouseup 1
+    if [[ "$scene" == canceled ]]; then
+        wait_for 'the compositor cancelling the transfer' fresh_lines "$output/arcforge-protocol.log" \
+            "$src_line" 'wayland archive drag: finished Ok\(false\)'
+        [[ $(private_copies) -eq "$existing" && ! -e "$destination/$filename" ]]
+        printf '%s: cancellation wrote neither staging nor destination output\n' "$scene"
+    else
+        wait_for 'the exact file bytes in Nautilus' cmp -s "$output/fixture.txt" "$destination/$filename"
+        wait_for 'the native transfer finishing' fresh_lines "$output/arcforge-protocol.log" \
+            "$src_line" 'wayland archive drag: finished Ok\(true\)'
+        ((matches += 1))
+        [[ $(private_copies) -eq "$matches" ]]
+        grim "$output/$scene.png"
+        mv "$destination/$filename" "$output/$scene.txt"
+        printf '%s: exact fixture bytes copied after release\n' "$scene"
+    fi
+    cmp "$output/original-archive.zip" "$archive"
+done

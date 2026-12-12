@@ -2,16 +2,26 @@
 //! The native host invokes one writer per accepted promise off the UI thread.
 
 use std::collections::BTreeSet;
+#[cfg(any(target_os = "macos", windows))]
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+#[cfg(all(target_os = "linux", feature = "native-capture"))]
+use arcforge_core::archive::temporary::{CopyOrigin, TemporaryCopy};
 use arcforge_core::archive::{
-    ArchiveCapability, ArchiveError, CancellationToken, EntryId, EntryKind, ExtractionLimits,
-    ExtractionProgress, ExtractionStatus, NameState, PromisedExtraction, extract_promised,
+    ArchiveCapability, CancellationToken, EntryId, EntryKind, ExtractionProgress, NameState,
+};
+#[cfg(any(target_os = "macos", windows))]
+use arcforge_core::archive::{
+    ArchiveError, ExtractionLimits, ExtractionStatus, PromisedExtraction, extract_promised,
 };
 
-use super::{MovePayload, folder_key, inside_any, parent_folder};
-use crate::{ArchiveWorkspace, RowKey, jobs::PreparedDocument, native_path};
+#[cfg(any(target_os = "macos", windows))]
+use super::folder_key;
+use super::{MovePayload, inside_any, parent_folder};
+#[cfg(any(target_os = "macos", windows))]
+use crate::jobs::PreparedDocument;
+use crate::{ArchiveWorkspace, RowKey, native_path};
 
 #[cfg(target_os = "macos")]
 type PromiseWriter = Arc<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
@@ -36,6 +46,19 @@ pub struct WindowsArchiveDragRequest {
     pub complete: Box<dyn FnOnce(Result<bool, String>)>,
 }
 
+#[cfg(all(target_os = "linux", feature = "native-capture"))]
+pub struct WaylandArchiveFiles {
+    pub paths: Vec<std::path::PathBuf>,
+    pub hand_off: Box<dyn FnOnce() + Send>,
+}
+
+#[cfg(all(target_os = "linux", feature = "native-capture"))]
+pub struct WaylandArchiveDragRequest {
+    pub prepare: Box<dyn FnOnce() -> Result<WaylandArchiveFiles, String> + Send>,
+    pub canceled: Box<dyn Fn() -> bool + Send>,
+    pub complete: Box<dyn FnOnce(Result<bool, String>) + Send>,
+}
+
 pub struct ArchiveDragWork {
     cancel: CancellationToken,
     state: Arc<Mutex<Progress>>,
@@ -47,6 +70,8 @@ struct Progress {
     current: Option<ExtractionProgress>,
     failed: bool,
     results: Vec<PromiseOutcome>,
+    #[cfg(all(target_os = "linux", feature = "native-capture"))]
+    handed_off: Vec<TemporaryCopy>,
 }
 
 struct PromiseOutcome {
@@ -57,6 +82,7 @@ struct PromiseOutcome {
 }
 
 struct Selection {
+    #[cfg(any(target_os = "macos", windows))]
     path: String,
     directory: bool,
     entry: Option<EntryId>,
@@ -124,6 +150,7 @@ impl ArchiveWorkspace {
                 return None;
             }
             let selection = Selection {
+                #[cfg(any(target_os = "macos", windows))]
                 path: path.to_owned(),
                 directory,
                 entry,
@@ -259,6 +286,84 @@ impl ArchiveWorkspace {
         ))
     }
 
+    #[cfg(all(target_os = "linux", feature = "native-capture"))]
+    pub fn prepare_wayland_archive_drag(
+        &mut self,
+        context: &egui::Context,
+    ) -> Option<(WaylandArchiveDragRequest, ArchiveDragWork)> {
+        let selections = self.drag_selection(context)?;
+        let entries = selections
+            .into_iter()
+            .map(|(_, selection)| (!selection.directory).then_some(selection.entry).flatten())
+            .collect::<Option<Vec<_>>>()?;
+        let document = Arc::clone(self.document.as_ref()?);
+        let session = self.temporary.session().ok()?;
+        let origin = CopyOrigin {
+            document: self.document_token,
+            generation: self.generation,
+        };
+        let work = ArchiveDragWork::new();
+        let cancel_write = work.cancel.clone();
+        let checks = work.cancel.clone();
+        let progress = work.state.clone();
+        let results = work.state.clone();
+        let repaint = context.clone();
+        let finished = context.clone();
+        let prepare = move || {
+            if let Ok(mut state) = progress.lock() {
+                state.writing = true;
+            }
+            repaint.request_repaint();
+            let copies = entries
+                .into_iter()
+                .map(|entry| {
+                    crate::open_file::prepare(
+                        &session,
+                        &document.snapshot,
+                        entry,
+                        origin,
+                        &cancel_write,
+                    )
+                })
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|error| native_path::archive_error(&error))?;
+            let paths = copies.iter().map(|copy| copy.path().to_owned()).collect();
+            Ok(WaylandArchiveFiles {
+                paths,
+                hand_off: Box::new(move || {
+                    let mut copies = copies;
+                    for copy in &mut copies {
+                        copy.mark_handed_off();
+                    }
+                    if let Ok(mut state) = progress.lock() {
+                        state.handed_off.extend(copies);
+                    }
+                    repaint.request_repaint();
+                }),
+            })
+        };
+        let complete = move |result: Result<bool, String>| {
+            if let Ok(mut state) = results.lock() {
+                state.writing = false;
+                if !matches!(result, Ok(false)) {
+                    state.results.push(PromiseOutcome {
+                        delivery: result.map(|_| ()),
+                        warning: None,
+                    });
+                }
+            }
+            finished.request_repaint();
+        };
+        Some((
+            WaylandArchiveDragRequest {
+                prepare: Box::new(prepare),
+                canceled: Box::new(move || checks.is_cancelled()),
+                complete: Box::new(complete),
+            },
+            work,
+        ))
+    }
+
     pub fn native_archive_drag_started(&mut self, work: ArchiveDragWork, context: &egui::Context) {
         egui::DragAndDrop::clear_payload(context);
         context.stop_dragging();
@@ -289,6 +394,10 @@ impl ArchiveWorkspace {
             let Ok(mut progress) = work.state.lock() else {
                 continue;
             };
+            #[cfg(all(target_os = "linux", feature = "native-capture"))]
+            for copy in std::mem::take(&mut progress.handed_off) {
+                self.temporary.adopt(copy, true);
+            }
             for outcome in std::mem::take(&mut progress.results) {
                 let error = outcome.delivery.err();
                 progress.failed |= error.is_some();
@@ -412,6 +521,7 @@ fn stage_for_explorer(
     Ok(WindowsArchiveDrop { paths, staging })
 }
 
+#[cfg(any(target_os = "macos", windows))]
 fn write_promise(
     document: &PreparedDocument,
     selection: &Selection,
@@ -475,6 +585,7 @@ fn write_promise(
     })
 }
 
+#[cfg(any(target_os = "macos", windows))]
 fn drop_error(error: &ArchiveError) -> String {
     match error {
         ArchiveError::PasswordRequired { .. } | ArchiveError::WrongPassword { .. } => {

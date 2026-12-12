@@ -704,6 +704,8 @@ pub(crate) struct NativeShell {
     archive_drag: Option<arcforge_platform_macos::ArchiveDrag>,
     #[cfg(windows)]
     archive_drag: Option<arcforge_platform_windows::ArchiveDrag>,
+    #[cfg(all(target_os = "linux", feature = "native-capture"))]
+    wayland_archive_drag: Option<arcforge_platform_linux::wayland_drag::ArchiveDrag>,
     // The native panel closes before its URL is released during teardown.
     #[cfg(target_os = "macos")]
     quick_look_image: Option<std::sync::Arc<arcforge_ui_egui::QuickLookImage>>,
@@ -868,6 +870,15 @@ impl NativeShell {
         context: &eframe::egui::Context,
         frame: &eframe::Frame,
     ) {
+        #[cfg(all(target_os = "linux", feature = "native-capture"))]
+        if std::env::var_os("ARCFORGE_PROBE_WAYLAND_DRAG").is_some() {
+            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            workspace.set_native_archive_drag_attached(
+                frame
+                    .window_handle()
+                    .is_ok_and(|handle| matches!(handle.as_raw(), RawWindowHandle::Wayland(_))),
+            );
+        }
         #[cfg(target_os = "macos")]
         {
             self.apply_motion_preference(context, arcforge_platform_macos::reduce_motion());
@@ -1434,6 +1445,10 @@ impl NativeShell {
                 context.request_repaint_after(std::time::Duration::from_millis(16));
             }
         }
+        #[cfg(all(target_os = "linux", feature = "native-capture"))]
+        if std::env::var_os("ARCFORGE_PROBE_WAYLAND_DRAG").is_some() {
+            self.start_wayland_archive_drag(workspace, context, frame);
+        }
         #[cfg(windows)]
         self.present_windows_open_path(workspace, context, frame);
         #[cfg(windows)]
@@ -1516,6 +1531,75 @@ impl NativeShell {
                 context.send_viewport_cmd(eframe::egui::ViewportCommand::Title(title.clone()));
                 self.title = title;
             }
+        }
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-capture"))]
+    fn start_wayland_archive_drag(
+        &mut self,
+        workspace: &mut ArchiveWorkspace,
+        context: &eframe::egui::Context,
+        frame: &eframe::Frame,
+    ) {
+        use arcforge_platform_linux::wayland_drag::{ArchiveDrag, Origin, PreparedFiles, Request};
+        use winit::platform::wayland::WindowExtWayland;
+
+        let outside = context.input(|input| {
+            input.pointer.primary_down()
+                && input
+                    .pointer
+                    .latest_pos()
+                    .is_some_and(|point| !input.viewport_rect().contains(point))
+        });
+        if !outside {
+            return;
+        }
+        let Some((request, work)) = workspace.prepare_wayland_archive_drag(context) else {
+            return;
+        };
+        let Some(origin) = frame
+            .winit_window()
+            .and_then(|window| window.claim_drag_origin())
+        else {
+            return;
+        };
+        if self.wayland_archive_drag.is_none() {
+            match ArchiveDrag::spawn(origin.connection) {
+                Ok(worker) => self.wayland_archive_drag = Some(worker),
+                Err(error) => {
+                    (request.complete)(Err(error.to_string()));
+                    return;
+                }
+            };
+        }
+        let arcforge_ui_egui::WaylandArchiveDragRequest {
+            prepare,
+            canceled,
+            complete,
+        } = request;
+        let worker = self.wayland_archive_drag.as_ref().unwrap();
+        if worker.start(Request {
+            origin: Origin {
+                seat: origin.seat,
+                surface: origin.surface,
+                serial: origin.serial,
+            },
+            prepare: Box::new(move || {
+                prepare().map(|files| PreparedFiles {
+                    paths: files.paths,
+                    hand_off: files.hand_off,
+                })
+            }),
+            canceled,
+            complete,
+        }) {
+            eprintln!(
+                "wayland archive drag: claimed native press {}",
+                origin.serial
+            );
+            workspace.native_archive_drag_started(work, context);
+        } else {
+            self.wayland_archive_drag = None;
         }
     }
 
