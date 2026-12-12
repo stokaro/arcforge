@@ -39,8 +39,15 @@ jobs:
           save-if: false
       - name: Package unsigned development bundle
         run: cargo xtask package --target $env:TARGET
-      - name: Prepare pinned Windows software OpenGL for native capture
-        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Prepare the pinned software OpenGL driver
+        run: |
+          # The MSI uses the release app. Stage that executable where the driver helper expects the capture app.
+          $capture = "target/$env:TARGET/debug"
+          New-Item -ItemType Directory -Force $capture | Out-Null
+          if (-not (Test-Path -LiteralPath "$capture/arcforge.exe")) {
+            Copy-Item -LiteralPath "target/$env:TARGET/release/arcforge.exe" -Destination "$capture/arcforge.exe"
+          }
+          ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
       - name: Verify the installed handler during the MSI lifecycle
         run: cargo xtask verify-msi --target $env:TARGET --msi-evidence "$env:RUNNER_TEMP/msi-lifecycle" --opengl $env:ARCFORGE_CAPTURE_GL_LIBRARY_PATH
       - name: Upload Windows MSI lifecycle evidence
