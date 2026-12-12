@@ -694,7 +694,7 @@ fn inspection_refuses_the_other_variant() -> Result<()> {
     let (unpacked, _) = inspect_package(&root, &dist, store, &store_build)?;
     assert!(!unpacked.0.join("arcforge-cli").exists());
     // The release gate reads `dist` and expects no such file there.
-    let error = verify_inventory(&manifest, &dist, true)
+    let error = verify_inventory(&manifest, &dist, true, false)
         .unwrap_err()
         .to_string();
     assert!(
