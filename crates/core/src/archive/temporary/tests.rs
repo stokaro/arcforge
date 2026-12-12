@@ -856,6 +856,28 @@ fn a_recovered_version_that_exceeds_the_scan_budget_stays_available_as_a_file() 
     assert_eq!(fs::read(path).unwrap(), b"editor saved after quit");
 }
 
+#[test]
+fn a_handed_off_tree_survives_quit_and_the_next_recovery_scan() {
+    let scratch = Scratch::new();
+    let session = Session::start(&scratch.root()).unwrap();
+    let folder = session
+        .private_folder("archive-drop", Sensitivity::Sensitive)
+        .unwrap();
+    let payload = folder.path().join("Project/nested.txt");
+    fs::create_dir(payload.parent().unwrap()).unwrap();
+    fs::write(&payload, b"held by the receiver").unwrap();
+    folder.keep_after_handoff().unwrap();
+    assert!(!session.end());
+    drop(session);
+
+    let next = Session::start(&scratch.root()).unwrap();
+    let scan = next.scan(&ScanLimits::default(), &CancellationToken::new());
+    assert!(scan.sessions.is_empty());
+    assert_eq!(scan.cleared, 0);
+    assert_eq!(next.clear_abandoned_work(), 0);
+    assert_eq!(fs::read(payload).unwrap(), b"held by the receiver");
+}
+
 fn age_dragged_copy(path: &Path) {
     let record_path = path.parent().unwrap().parent().unwrap().join(RECORD_FILE);
     let mut record: CopyRecord = serde_json::from_slice(&fs::read(&record_path).unwrap()).unwrap();

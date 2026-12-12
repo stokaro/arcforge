@@ -9984,7 +9984,7 @@ impl ArchiveWorkspace {
                                         response.dnd_set_drag_payload(payload);
                                     }
                                     #[cfg(all(target_os = "linux", feature = "native-capture"))]
-                                    if name == "Guide café.txt"
+                                    if matches!(name.as_str(), "Guide café.txt" | "Project café")
                                         && std::env::var_os("ARCFORGE_PROBE_WAYLAND_DRAG").is_some()
                                     {
                                         let point = icon_rect.center();

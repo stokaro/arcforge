@@ -2,24 +2,40 @@
 //! The native host invokes one writer per accepted promise off the UI thread.
 
 use std::collections::BTreeSet;
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(
+    target_os = "macos",
+    windows,
+    all(target_os = "linux", feature = "native-capture")
+))]
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 #[cfg(all(target_os = "linux", feature = "native-capture"))]
-use arcforge_core::archive::temporary::{CopyOrigin, TemporaryCopy};
+use arcforge_core::archive::temporary::{CopyOrigin, Sensitivity, TemporaryCopy};
 use arcforge_core::archive::{
     ArchiveCapability, CancellationToken, EntryId, EntryKind, ExtractionProgress, NameState,
 };
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(
+    target_os = "macos",
+    windows,
+    all(target_os = "linux", feature = "native-capture")
+))]
 use arcforge_core::archive::{
     ArchiveError, ExtractionLimits, ExtractionStatus, PromisedExtraction, extract_promised,
 };
 
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(
+    target_os = "macos",
+    windows,
+    all(target_os = "linux", feature = "native-capture")
+))]
 use super::folder_key;
 use super::{MovePayload, inside_any, parent_folder};
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(
+    target_os = "macos",
+    windows,
+    all(target_os = "linux", feature = "native-capture")
+))]
 use crate::jobs::PreparedDocument;
 use crate::{ArchiveWorkspace, RowKey, native_path};
 
@@ -72,6 +88,8 @@ struct Progress {
     results: Vec<PromiseOutcome>,
     #[cfg(all(target_os = "linux", feature = "native-capture"))]
     handed_off: Vec<TemporaryCopy>,
+    #[cfg(all(target_os = "linux", feature = "native-capture"))]
+    handoff_warnings: Vec<String>,
 }
 
 struct PromiseOutcome {
@@ -82,7 +100,11 @@ struct PromiseOutcome {
 }
 
 struct Selection {
-    #[cfg(any(target_os = "macos", windows))]
+    #[cfg(any(
+        target_os = "macos",
+        windows,
+        all(target_os = "linux", feature = "native-capture")
+    ))]
     path: String,
     directory: bool,
     entry: Option<EntryId>,
@@ -150,7 +172,11 @@ impl ArchiveWorkspace {
                 return None;
             }
             let selection = Selection {
-                #[cfg(any(target_os = "macos", windows))]
+                #[cfg(any(
+                    target_os = "macos",
+                    windows,
+                    all(target_os = "linux", feature = "native-capture")
+                ))]
                 path: path.to_owned(),
                 directory,
                 entry,
@@ -292,10 +318,6 @@ impl ArchiveWorkspace {
         context: &egui::Context,
     ) -> Option<(WaylandArchiveDragRequest, ArchiveDragWork)> {
         let selections = self.drag_selection(context)?;
-        let entries = selections
-            .into_iter()
-            .map(|(_, selection)| (!selection.directory).then_some(selection.entry).flatten())
-            .collect::<Option<Vec<_>>>()?;
         let document = Arc::clone(self.document.as_ref()?);
         let session = self.temporary.session().ok()?;
         let origin = CopyOrigin {
@@ -314,40 +336,82 @@ impl ArchiveWorkspace {
                 state.writing = true;
             }
             repaint.request_repaint();
-            let copies = entries
-                .into_iter()
-                .map(|entry| {
-                    crate::open_file::prepare(
+            let staging = selections
+                .iter()
+                .any(|(_, selection)| selection.directory)
+                .then(|| session.private_folder("archive-drop", Sensitivity::Sensitive))
+                .transpose()
+                .map_err(|error| error.to_string())?;
+            let mut paths = Vec::with_capacity(selections.len());
+            let mut copies = Vec::new();
+            let mut warnings = Vec::new();
+            for (index, (name, selection)) in selections.iter().enumerate() {
+                if cancel_write.is_cancelled() {
+                    return Err(native_path::archive_error(&ArchiveError::Cancelled));
+                }
+                if selection.directory {
+                    let staging = staging
+                        .as_ref()
+                        .expect("directory selections have a staging folder");
+                    let slot = index.to_string();
+                    staging
+                        .dir()
+                        .create_dir(&slot)
+                        .map_err(|error| error.to_string())?;
+                    let path = staging.path().join(slot).join(name);
+                    let outcome = write_promise(
+                        &document,
+                        selection,
+                        &path,
+                        &cancel_write,
+                        &mut |current| {
+                            if let Ok(mut state) = progress.lock() {
+                                state.current = Some(current);
+                            }
+                            repaint.request_repaint();
+                        },
+                    )?;
+                    outcome.delivery?;
+                    warnings.extend(outcome.warning);
+                    paths.push(path);
+                } else {
+                    let entry = selection
+                        .entry
+                        .ok_or("A selected file has no archive entry.")?;
+                    let copy = crate::open_file::prepare(
                         &session,
                         &document.snapshot,
                         entry,
                         origin,
                         &cancel_write,
                     )
-                })
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|error| native_path::archive_error(&error))?;
-            let paths = copies.iter().map(|copy| copy.path().to_owned()).collect();
+                    .map_err(|error| drop_error(&error))?;
+                    paths.push(copy.path().to_owned());
+                    copies.push(copy);
+                }
+            }
             Ok(WaylandArchiveFiles {
                 paths,
                 hand_off: Box::new(move || {
                     let mut copies = copies;
-                    if let Err(error) = copies
+                    let recorded = copies
                         .iter_mut()
-                        .try_for_each(|copy| copy.mark_dragged_out(&document.snapshot))
-                    {
+                        .try_for_each(|copy| copy.mark_dragged_out(&document.snapshot));
+                    let retained = match (recorded, staging) {
+                        (Ok(()), Some(staging)) => staging.keep_after_handoff(),
+                        (result, _) => result,
+                    };
+                    if let Err(error) = retained {
                         for copy in copies {
                             let _ = copy.remove();
                         }
                         return Err(format!("The temporary copy could not be recorded: {error}"));
                     }
-                    progress
-                        .lock()
-                        .map_err(|_| {
-                            "The workspace could not register the dropped files".to_owned()
-                        })?
-                        .handed_off
-                        .extend(copies);
+                    let mut state = progress.lock().map_err(|_| {
+                        "The workspace could not register the dropped files".to_owned()
+                    })?;
+                    state.handed_off.extend(copies);
+                    state.handoff_warnings = warnings;
                     repaint.request_repaint();
                     Ok(())
                 }),
@@ -356,10 +420,12 @@ impl ArchiveWorkspace {
         let complete = move |result: Result<bool, String>| {
             if let Ok(mut state) = results.lock() {
                 state.writing = false;
+                state.current = None;
                 if !matches!(result, Ok(false)) {
+                    let warnings = std::mem::take(&mut state.handoff_warnings);
                     state.results.push(PromiseOutcome {
                         delivery: result.map(|_| ()),
-                        warning: None,
+                        warning: (!warnings.is_empty()).then(|| warnings.join("\n")),
                     });
                 }
             }
@@ -448,7 +514,10 @@ impl ArchiveWorkspace {
         ui.spinner();
         #[cfg(windows)]
         ui.small("Esc to stop");
-        #[cfg(target_os = "macos")]
+        #[cfg(any(
+            target_os = "macos",
+            all(target_os = "linux", feature = "native-capture")
+        ))]
         if ui
             .add_enabled(
                 !work.cancel.is_cancelled(),
@@ -532,7 +601,11 @@ fn stage_for_explorer(
     Ok(WindowsArchiveDrop { paths, staging })
 }
 
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(
+    target_os = "macos",
+    windows,
+    all(target_os = "linux", feature = "native-capture")
+))]
 fn write_promise(
     document: &PreparedDocument,
     selection: &Selection,
@@ -596,7 +669,11 @@ fn write_promise(
     })
 }
 
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(
+    target_os = "macos",
+    windows,
+    all(target_os = "linux", feature = "native-capture")
+))]
 fn drop_error(error: &ArchiveError) -> String {
     match error {
         ArchiveError::PasswordRequired { .. } | ArchiveError::WrongPassword { .. } => {

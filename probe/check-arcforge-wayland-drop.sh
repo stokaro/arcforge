@@ -5,7 +5,7 @@ set -euo pipefail
 application=$1
 output=$2
 mode=${3:-nautilus}
-[[ "$mode" == editor || "$mode" == restart || "$mode" == nautilus ]]
+[[ "$mode" == editor || "$mode" == restart || "$mode" == nautilus || "$mode" == directory ]]
 mkdir -p "$output"
 output=$(realpath "$output")
 export XDG_RUNTIME_DIR="$output/runtime" TMPDIR="$output/private"
@@ -60,23 +60,31 @@ export SWAYSOCK=${sway_socket[0]}
 archive_title='Archive Drag.zip'
 target_title='ArcForge Drop Target'
 filename='Guide café.txt'
+if [[ "$mode" == directory ]]; then filename='Project café'; fi
 destination="$output/$target_title"
 archive="$output/$archive_title"
 mkdir "$destination"
 printf 'ArcForge synthetic fixture.\n' > "$output/fixture.txt"
-python3 - "$archive" "$output/fixture.txt" "$filename" <<'PY'
+python3 - "$archive" "$output/fixture.txt" "$filename" "$mode" <<'PY'
 from pathlib import Path
 import sys
 import zipfile
 
-archive, fixture, name = sys.argv[1:]
+archive, fixture, name, mode = sys.argv[1:]
 with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as writer:
-    writer.writestr(name, Path(fixture).read_bytes())
-    writer.writestr("Keep.txt", b"Leave this member unchanged.\n")
+    contents = Path(fixture).read_bytes()
+    if mode == "directory":
+        writer.writestr(f"{name}/Guide.txt", contents)
+        writer.writestr(f"{name}/Nested/bytes.bin", bytes(range(256)))
+        writer.writestr(f"{name}/Empty/", b"")
+        writer.writestr("Unselected/Leave this out.txt", b"Do not copy this folder.")
+    else:
+        writer.writestr(name, contents)
+        writer.writestr("Keep.txt", b"Leave this member unchanged.\n")
 PY
 cp "$archive" "$output/original-archive.zip"
 receiver_log="$output/receiver-protocol.log"
-if [[ "$mode" != nautilus ]]; then
+if [[ "$mode" == editor || "$mode" == restart ]]; then
     target_title='Mousepad'
     WAYLAND_DEBUG=client mousepad > "$output/receiver.log" 2> "$receiver_log" &
 else
@@ -100,7 +108,7 @@ wait_for 'the selectable archive file row' grep -qs 'wayland archive drag: fixtu
 swaymsg -t get_tree -r > "$output/layout.json"
 
 private_copies() {
-    find "$TMPDIR" -type d -name 'copy-*' -print | wc -l
+    find "$TMPDIR" -type d \( -name 'copy-*' -o -name 'work-*' \) -print | wc -l
 }
 read -r arc_x arc_y arc_width arc_height < <(bounds "$archive_title")
 read -r target_x target_y target_width target_height < <(bounds "$target_title")
@@ -208,9 +216,27 @@ start_again() {
     source_pid=$!
 }
 
+directory_matches() {
+    /usr/bin/python3 - "$1" "$output/fixture.txt" <<'PY'
+from pathlib import Path
+import sys
+
+folder, fixture = map(Path, sys.argv[1:])
+try:
+    assert {str(item.relative_to(folder)) for item in folder.rglob("*")} == {
+        "Guide.txt", "Nested", "Nested/bytes.bin", "Empty"
+    }
+    assert (folder / "Guide.txt").read_bytes() == fixture.read_bytes()
+    assert (folder / "Nested" / "bytes.bin").read_bytes() == bytes(range(256))
+    assert (folder / "Empty").is_dir()
+except (AssertionError, OSError):
+    sys.exit(1)
+PY
+}
+
 matches=0
 scenes=(accepted canceled accepted-again)
-if [[ "$mode" != nautilus ]]; then scenes=("$mode"); fi
+if [[ "$mode" == editor || "$mode" == restart ]]; then scenes=("$mode"); fi
 for scene in "${scenes[@]}"; do
     existing=$(private_copies)
     src_line=$(( $(wc -l < "$output/arcforge-protocol.log") + 1 ))
@@ -313,15 +339,35 @@ for scene in "${scenes[@]}"; do
         [[ $(private_copies) -eq "$existing" && ! -e "$destination/$filename" ]]
         printf '%s: cancellation wrote neither staging nor destination output\n' "$scene"
     else
-        wait_for 'the exact file bytes in Nautilus' cmp -s "$output/fixture.txt" "$destination/$filename"
+        if [[ "$mode" == directory ]]; then
+            wait_for 'the exact directory tree in Nautilus' directory_matches "$destination/$filename"
+            [[ ! -e "$destination/Unselected" ]]
+        else
+            wait_for 'the exact file bytes in Nautilus' cmp -s "$output/fixture.txt" "$destination/$filename"
+        fi
         wait_for 'the native transfer finishing' fresh_lines "$output/arcforge-protocol.log" \
             "$src_line" 'wayland archive drag: finished Ok\(true\)'
         ((matches += 1))
         [[ $(private_copies) -eq "$matches" ]]
         wait_for 'Nautilus showing the copied file' accessibility_node nautilus name "$filename"
         grim "$output/$scene.png"
-        mv "$destination/$filename" "$output/$scene.txt"
-        printf '%s: exact fixture bytes copied after release\n' "$scene"
+        if [[ "$mode" == directory ]]; then
+            mv "$destination/$filename" "$output/$scene-directory"
+        else
+            mv "$destination/$filename" "$output/$scene.txt"
+        fi
+        printf '%s: exact fixture contents copied after release\n' "$scene"
     fi
     cmp "$output/original-archive.zip" "$archive"
 done
+
+if [[ "$mode" == directory ]]; then
+    mapfile -d '' trees < <(find "$TMPDIR" -type d -name "$filename" -print0)
+    [[ ${#trees[@]} -eq 2 ]]
+    quit_arcforge
+    start_again after-directory "$archive"
+    wait_for 'startup finishing after directory handoff' grep -Fqs \
+        'wayland archive drag: startup scan found 0 recoverable copies' "$output/after-directory.log"
+    for tree in "${trees[@]}"; do directory_matches "$tree"; done
+    printf 'directory: both complete staging trees survived a normal quit and the next startup\n'
+fi

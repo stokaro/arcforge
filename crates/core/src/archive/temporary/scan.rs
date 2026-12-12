@@ -14,7 +14,7 @@ use super::copy::{
     RecoveredEditorVersion, SavedRecovery, Sensitivity, Written, compare, completion_binding,
     dragged_source_files, dragged_source_unchanged, open_regular_at, place_new,
 };
-use super::folder::FOLDER_PREFIX;
+use super::folder::{FOLDER_PREFIX, HANDED_OFF};
 use super::save::{self, Finding, FoundSave, Settled};
 use super::session::{
     APPLICATION, COPY_PREFIX, LOCK_FILE, MARKER_FILE, Marker, SESSION_PREFIX, Session, write_atomic,
@@ -265,7 +265,7 @@ pub struct AbandonedSession {
     /// Records kept when everything else goes, because their stage could
     /// not be removed.
     kept_records: Vec<String>,
-    /// Unchanged copies that another application may still be using.
+    /// Copies and trees that another application may still be using.
     grace_copies: Vec<String>,
     /// The most entries read from one folder.
     entries: usize,
@@ -545,7 +545,16 @@ fn examine(
         {
             match dir.symlink_metadata(name) {
                 Ok(metadata) if metadata.is_dir() && !private::is_link(&metadata) => {
-                    work_folders += 1;
+                    let Ok(folder) = dir.open_dir_nofollow(name) else {
+                        return Examined::Unexamined;
+                    };
+                    match folder.symlink_metadata(HANDED_OFF) {
+                        // Treat even an unreadable marker as a reason to keep
+                        // a tree that another application may still use.
+                        Ok(_) => grace_copies.push(name.to_owned()),
+                        Err(error) if error.kind() == io::ErrorKind::NotFound => work_folders += 1,
+                        Err(_) => return Examined::Unexamined,
+                    }
                 }
                 Ok(_) => {}
                 Err(_) => return Examined::Unexamined,

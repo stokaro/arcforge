@@ -54,6 +54,13 @@ jobs:
           dbus-run-session -- xvfb-run -a -s '-screen 0 1280x850x24' \
             bash probe/check-arcforge-wayland-drop.sh "$GITHUB_WORKSPACE/target/debug/arcforge" \
             "$RUNNER_TEMP/arcforge-wayland/replay" | tee "$RUNNER_TEMP/arcforge-wayland/replay.txt"
+      - name: Copy a selected directory to Nautilus twice with a canceled drag between
+        if: always() && hashFiles('target/debug/arcforge') != ''
+        run: |
+          set -o pipefail
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1280x850x24' \
+            bash probe/check-arcforge-wayland-drop.sh "$GITHUB_WORKSPACE/target/debug/arcforge" \
+            "$RUNNER_TEMP/arcforge-wayland/directory" directory | tee "$RUNNER_TEMP/arcforge-wayland/directory.txt"
       - name: Open the dragged file in Mousepad and import its real save
         if: always() && hashFiles('target/debug/arcforge') != '' && hashFiles('target/debug/arcforge-alert-gtk') != ''
         run: |
@@ -81,6 +88,9 @@ jobs:
             ${{ runner.temp }}/arcforge-wayland/replay/*.txt
             ${{ runner.temp }}/arcforge-wayland/replay/*.png
             ${{ runner.temp }}/arcforge-wayland/replay/layout.json
+            ${{ runner.temp }}/arcforge-wayland/directory/*.log
+            ${{ runner.temp }}/arcforge-wayland/directory/*.png
+            ${{ runner.temp }}/arcforge-wayland/directory/layout.json
             ${{ runner.temp }}/arcforge-wayland/editor/*.log
             ${{ runner.temp }}/arcforge-wayland/editor/*.png
             ${{ runner.temp }}/arcforge-wayland/editor/layout.json
