@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::mem::{ManuallyDrop, size_of};
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-use std::path::PathBuf;
+use std::path::{Component, PathBuf, Prefix};
 use std::ptr::{copy_nonoverlapping, null_mut};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -67,6 +67,13 @@ impl PreparedDrop {
             paths,
             staging: Some(Box::new(staging)),
         }
+    }
+    fn with_explorer_paths(mut self) -> Result<Self, String> {
+        self.paths = std::mem::take(&mut self.paths)
+            .into_iter()
+            .map(explorer_path)
+            .collect::<Result<_, _>>()?;
+        Ok(self)
     }
 }
 
@@ -490,7 +497,9 @@ fn run_worker(
     let worker = std::thread::Builder::new()
         .name("archive-drop".into())
         .spawn(move || {
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(prepare));
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                prepare()?.with_explorer_paths()
+            }));
             // SAFETY: The owned handle remains live through this worker callback.
             unsafe { SetEvent(completed.as_raw_handle()) };
             result
@@ -554,6 +563,23 @@ fn run_worker(
         unsafe { PostQuitMessage(code) };
     }
     result?
+}
+
+fn explorer_path(path: PathBuf) -> Result<PathBuf, String> {
+    // The private staging root is canonicalized for filesystem operations.
+    // Send the Shell a drive or UNC path only when conversion keeps its target.
+    let path = super::shell_parsing_path(path);
+    if path.is_absolute()
+        && matches!(
+            path.components().next(),
+            Some(Component::Prefix(prefix))
+                if matches!(prefix.kind(), Prefix::Disk(_) | Prefix::UNC(..))
+        )
+    {
+        Ok(path)
+    } else {
+        Err("The temporary file path could not be opened by File Explorer".into())
+    }
 }
 
 fn file_list(paths: &[PathBuf]) -> Option<Vec<u8>> {
@@ -653,6 +679,30 @@ mod tests {
             };
             assert_eq!(error.code(), PENDING);
         }
+    }
+
+    #[test]
+    fn explorer_paths_use_the_regular_spelling_for_canonical_staging() {
+        let directory = std::env::current_exe()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .canonicalize()
+            .unwrap();
+        assert!(matches!(
+            directory.components().next(),
+            Some(Component::Prefix(prefix))
+                if matches!(prefix.kind(), Prefix::VerbatimDisk(_) | Prefix::VerbatimUNC(..))
+        ));
+
+        let offered = explorer_path(directory.clone()).unwrap();
+        assert_eq!(offered.canonicalize().unwrap(), directory);
+        assert!(matches!(
+            offered.components().next(),
+            Some(Component::Prefix(prefix))
+                if matches!(prefix.kind(), Prefix::Disk(_) | Prefix::UNC(..))
+        ));
+        assert!(explorer_path(PathBuf::from(r"\\?\C:\absent\trailing.")).is_err());
     }
 
     #[test]
