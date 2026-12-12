@@ -909,6 +909,15 @@ the `arcforge-*` artifact pattern used to assemble release bundles. CI uploads
 available diagnostics on failure, but a missing mandatory scene fails its job.
 Unit tests and `--version` do not establish a native GUI capture.
 
+The workspace tests in `cargo xtask check` exercise an alert helper process
+that prints the Discard response and then terminates by signal. The GTK adapter
+must report failure even when stdout contains a valid action. The case covers
+ordinary and withdrawable alerts on Unix.
+
+The separate [scheduled ZIP64 stress run](zip64-verification.md#scheduled-stress)
+exercises materialized offsets and exact entry counts under a fixed runner
+budget. The ordinary native matrix retains its bounded package verification.
+
 The workflow retains the production renderer on each OS. Native macOS
 captures verify the Metal backend, and Windows and Linux captures use Glow.
 Runtime failures remain visible. Rendering evidence comes from an observed
