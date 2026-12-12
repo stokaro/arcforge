@@ -86,7 +86,17 @@ impl Drop for PreparedDrop {
             // private folder on a worker even when it contains many entries.
             let _ = std::thread::Builder::new()
                 .name("archive-drop-cleanup".into())
-                .spawn(move || drop(staging));
+                .spawn(move || {
+                    #[cfg(feature = "native-capture")]
+                    if std::env::var_os("ARCFORGE_PROBE_KEEP_EXPLORER_STAGE").is_some() {
+                        trace(format_args!(
+                            "holding the private files for the lifetime probe"
+                        ));
+                        std::thread::sleep(std::time::Duration::from_secs(8));
+                    }
+                    trace(format_args!("removing the private files"));
+                    drop(staging);
+                });
         }
     }
 }
@@ -398,6 +408,12 @@ impl IDataObject_Impl for Offer_Impl {
         if data.is_null() || !self.feedback.contains(&format.cfFormat) {
             return Err(DV_E_FORMATETC.into());
         }
+        trace(format_args!(
+            "received Explorer feedback kind {:?}",
+            self.feedback
+                .iter()
+                .position(|code| *code == format.cfFormat)
+        ));
         if release.as_bool() {
             // SAFETY: With release set, the caller transfers the medium to us.
             unsafe { ReleaseStgMedium(data.cast_mut()) };

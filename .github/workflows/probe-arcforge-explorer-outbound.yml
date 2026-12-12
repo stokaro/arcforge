@@ -63,7 +63,7 @@ jobs:
             ${{ runner.temp }}/arcforge-explorer/source.txt
             ${{ runner.temp }}/arcforge-explorer/windows.json
             ${{ runner.temp }}/arcforge-explorer/replay.log
-            ${{ runner.temp }}/arcforge-explorer/replay/explorer-copy-*.png
+            ${{ runner.temp }}/arcforge-explorer/replay/explorer-*.png
             ${{ runner.temp }}/arcforge-explorer/replay/application.log
           if-no-files-found: warn
           retention-days: 7

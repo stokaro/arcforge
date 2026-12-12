@@ -53,8 +53,20 @@ public static class DropDesktop {
         return found;
     }
 
+    public static IntPtr RootAt(int x, int y) {
+        return GetAncestor(WindowFromPoint(new Point { X = x, Y = y }), 2);
+    }
+
     public static bool Hits(IntPtr window, int x, int y) {
-        return GetAncestor(WindowFromPoint(new Point { X = x, Y = y }), 2) == window;
+        return RootAt(x, y) == window;
+    }
+
+    public static string Describe(IntPtr window) {
+        var name = new StringBuilder(240);
+        var kind = new StringBuilder(60);
+        GetWindowText(window, name, name.Capacity);
+        GetClassName(window, kind, kind.Capacity);
+        return String.Format("0x{0:x} {1} {2}", window.ToInt64(), kind, name);
     }
 }
 '@
@@ -67,6 +79,37 @@ function Wait-For([string]$Name, [scriptblock]$Probe) {
         Start-Sleep -Milliseconds 100
     }
     throw "Timed out waiting for $Name."
+}
+
+function Capture-Desktop([string]$Path) {
+    $bitmap = [Drawing.Bitmap]::new($width, $height)
+    try {
+        $drawing = [Drawing.Graphics]::FromImage($bitmap)
+        try {
+            $drawing.CopyFromScreen(0, 0, 0, 0, [Drawing.Size]::new($width, $height))
+            $bitmap.Save($Path, [Drawing.Imaging.ImageFormat]::Png)
+        } finally { $drawing.Dispose() }
+    } finally { $bitmap.Dispose() }
+}
+
+function Test-StagedDrop {
+    foreach ($record in Get-ChildItem -LiteralPath $private.FullName -Recurse -Filter work.json -File -ErrorAction SilentlyContinue) {
+        $contents = Get-Content -LiteralPath $record.FullName -Raw -ErrorAction SilentlyContinue
+        if ($contents -match '"purpose"\s*:\s*"archive-drop"') { return $true }
+    }
+    return $false
+}
+
+function Find-DropPoint([IntPtr]$Window) {
+    $rect = [DropDesktop+Rect]::new()
+    if (-not [DropDesktop]::GetWindowRect($Window, [ref]$rect)) { return }
+    foreach ($vertical in .4, .55, .7) {
+        foreach ($horizontal in .91, .81, .71) {
+            $px = [int]($rect.Left + ($rect.Right - $rect.Left) * $horizontal)
+            $py = [int]($rect.Top + ($rect.Bottom - $rect.Top) * $vertical)
+            if ([DropDesktop]::Hits($Window, $px, $py)) { return [Drawing.Point]::new($px, $py) }
+        }
+    }
 }
 
 $null = [DropDesktop]::SetThreadDpiAwarenessContext([IntPtr](-4))
@@ -96,6 +139,7 @@ $start.UseShellExecute = $false
 $start.RedirectStandardOutput = $true
 $start.RedirectStandardError = $true
 $start.Environment['ARCFORGE_TRACE_EXPLORER_COPY'] = '1'
+$start.Environment['ARCFORGE_PROBE_KEEP_EXPLORER_STAGE'] = '1'
 $start.Environment['ARCFORGE_PORTABLE_HOME'] = $profile.FullName
 $start.Environment['TMP'] = $private.FullName
 $start.Environment['TEMP'] = $private.FullName
@@ -132,16 +176,27 @@ try {
                 Select-Object -First 1
         }
         $bounds = $row.Current.BoundingRectangle
-        $x = [int]($bounds.Left + [Math]::Min(48, $bounds.Width / 2))
+        $x = [int]($bounds.Left + [Math]::Min(66, $bounds.Width / 2))
         $y = [int]($bounds.Top + $bounds.Height / 2)
-        $target = [DropDesktop+Rect]::new()
-        $null = [DropDesktop]::GetWindowRect($explorer, [ref]$target)
-        $dropX = $target.Right - 50
-        $dropY = [int]($target.Top + ($target.Bottom - $target.Top) * .45)
-        if (-not [DropDesktop]::Hits($source, $x, $y) -or -not [DropDesktop]::Hits($explorer, $dropX, $dropY)) {
-            throw "The source row or Explorer target is obscured at trial $trial."
+        $dropPoint = Find-DropPoint $explorer
+        if (-not [DropDesktop]::Hits($source, $x, $y) -or $null -eq $dropPoint) {
+            $account = [DropDesktop]::Find(0, 'Microsoft account', 'Windows.UI.Core.CoreWindow')
+            if ($account -ne [IntPtr]::Zero -and $account -eq [DropDesktop]::RootAt($x, $y)) {
+                Write-Output 'Closing the hosted Explorer first-run account prompt over the source row.'
+                $null = [DropDesktop]::PostMessage($account, 16, [IntPtr]::Zero, [IntPtr]::Zero)
+                $null = Wait-For 'an unobscured source row' { [DropDesktop]::Hits($source, $x, $y) }
+            }
+            $dropPoint = Find-DropPoint $explorer
         }
+        if (-not [DropDesktop]::Hits($source, $x, $y) -or $null -eq $dropPoint) {
+            Capture-Desktop (Join-Path $Output "explorer-obscured-$trial.png")
+            $hit = [DropDesktop]::Describe([DropDesktop]::RootAt($x, $y))
+            throw "The source or target is obscured at trial $trial. Source point $x,$y hits $hit."
+        }
+        $dropX = $dropPoint.X
+        $dropY = $dropPoint.Y
         Write-Output "Trial $trial from $x,$y to $dropX,$dropY"
+        Capture-Desktop (Join-Path $Output "explorer-ready-$trial.png")
         $null = [DropDesktop]::SetCursorPos($x, $y)
         [DropDesktop]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
         try {
@@ -151,9 +206,17 @@ try {
                 Start-Sleep -Milliseconds 62
             }
             Start-Sleep -Milliseconds 700
-            if (-not [DropDesktop]::Hits($explorer, $dropX, $dropY)) { throw 'Explorer lost the held drop point.' }
+            if (-not [DropDesktop]::Hits($explorer, $dropX, $dropY)) {
+                $dropPoint = Find-DropPoint $explorer
+                if ($null -eq $dropPoint) { throw 'Explorer lost the held drop point.' }
+                $dropX = $dropPoint.X
+                $dropY = $dropPoint.Y
+                $null = [DropDesktop]::SetCursorPos($dropX, $dropY)
+                Start-Sleep -Milliseconds 250
+                if (-not [DropDesktop]::Hits($explorer, $dropX, $dropY)) { throw 'The covered Explorer file area did not stay exposed.' }
+            }
             if ((Get-ChildItem -LiteralPath $destination.FullName -Force) -or
-                (Get-ChildItem -LiteralPath $private.FullName -Recurse -Filter Guide.txt -ErrorAction SilentlyContinue)) {
+                (Test-StagedDrop)) {
                 throw 'The held gesture wrote a file before release.'
             }
             if ($trial -eq 2) {
@@ -166,29 +229,30 @@ try {
         if ($trial -eq 2) {
             Start-Sleep -Milliseconds 550
             if ((Get-ChildItem -LiteralPath $destination.FullName -Force) -or
-                (Get-ChildItem -LiteralPath $private.FullName -Recurse -Filter Guide.txt -ErrorAction SilentlyContinue)) {
+                (Test-StagedDrop)) {
                 throw 'Escape left output or private staging.'
             }
             Write-Output 'Verified cancellation without staging or destination output.'
         } else {
             $file = Join-Path $destination.FullName $path
             $empty = Join-Path $destination.FullName 'Bundle Notes/Empty'
-            $null = Wait-For 'the real Explorer copy' { (Test-Path -LiteralPath $file) -and (Test-Path -LiteralPath $empty -PathType Container) }
+            try {
+                $null = Wait-For 'the real Explorer copy' { (Test-Path -LiteralPath $file) -and (Test-Path -LiteralPath $empty -PathType Container) }
+            } catch {
+                Get-ChildItem -LiteralPath $destination.FullName -Recurse -Force |
+                    ForEach-Object { 'Destination contains ' + [IO.Path]::GetRelativePath($destination.FullName, $_.FullName) }
+                Capture-Desktop (Join-Path $Output "explorer-failed-$trial.png")
+                throw
+            }
             if ([IO.File]::ReadAllText($file) -cne $payload -or
                 (Get-Content -LiteralPath $file -Stream Zone.Identifier -Raw) -cne $zone) {
                 throw 'Explorer did not preserve the expected bytes and download mark.'
             }
             if (Get-ChildItem -LiteralPath $empty -Force) { throw 'The empty directory received unexpected contents.' }
-            $bitmap = [Drawing.Bitmap]::new($width, $height)
-            try {
-                $drawing = [Drawing.Graphics]::FromImage($bitmap)
-                try {
-                    $drawing.CopyFromScreen(0, 0, 0, 0, [Drawing.Size]::new($width, $height))
-                    $bitmap.Save((Join-Path $Output "explorer-copy-$trial.png"), [Drawing.Imaging.ImageFormat]::Png)
-                } finally { $drawing.Dispose() }
-            } finally { $bitmap.Dispose() }
+            Capture-Desktop (Join-Path $Output "explorer-copy-$trial.png")
             Move-Item -LiteralPath (Join-Path $destination.FullName $rootName) -Destination (Join-Path $Output "Copy $trial")
-            Write-Output "Verified copy $trial, including the empty folder and exact Zone.Identifier."
+            $null = Wait-For 'cleanup of private drop staging' { -not (Test-StagedDrop) }
+            Write-Output "Verified copy $trial, including the empty folder, exact Zone.Identifier, and staging cleanup."
         }
         if ((Get-FileHash -LiteralPath $archive).Hash -cne $original -or
             (Get-Content -LiteralPath $archive -Stream Zone.Identifier -Raw) -cne $zone) {
