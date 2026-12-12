@@ -109,7 +109,13 @@ fn deliver(
     let mut offer = Offer::new(source.clone());
 
     eprintln!("wayland archive drag: offer {}", origin.serial);
-    let result = run_offer(queue, &mut offer, prepare, &*canceled);
+    let result = run_offer(&mut offer, prepare, &*canceled, |offer| {
+        queue.flush().map_err(|err| err.to_string())?;
+        queue
+            .dispatch_pending(offer)
+            .map(|_| ())
+            .map_err(|err| err.to_string())
+    });
     eprintln!("wayland archive drag: finished {result:?}");
     source.destroy();
     device.release();
@@ -118,27 +124,35 @@ fn deliver(
 }
 
 fn run_offer(
-    queue: &mut EventQueue<Offer>,
     offer: &mut Offer,
     prepare: Box<dyn FnOnce() -> Result<PreparedFiles, String> + Send>,
     canceled: &dyn Fn() -> bool,
+    mut dispatch_pending: impl FnMut(&mut Offer) -> Result<(), String>,
 ) -> Result<bool, String> {
     let started = Instant::now();
     let mut prepare = Some(prepare);
+    let mut staged = None;
     let mut payload = None;
+    let mut delivered = false;
     while !canceled() {
-        queue.flush().map_err(|err| err.to_string())?;
-        queue
-            .dispatch_pending(offer)
-            .map_err(|err| err.to_string())?;
+        dispatch_pending(offer)?;
         if let Some(result) = offer.finished {
-            return Ok(result && payload.is_some());
+            return Ok(result && delivered);
+        }
+        if started.elapsed() > TRANSFER_LIMIT {
+            return Err("File transfer did not finish in the compositor".into());
         }
         // A physical release alone does not establish that the receiver
         // accepted the file format and the Copy operation.
         if offer.released && offer.accepts_uri && offer.copy_action && !offer.requests.is_empty() {
             if let Some(prepare) = prepare.take() {
-                let files = prepare()?;
+                staged = Some(prepare());
+                // Extraction can take long enough for the compositor to cancel.
+                // Dispatch again while the staged files still clean up on drop.
+                continue;
+            }
+            if let Some(files) = staged.take() {
+                let files = files?;
                 let mut uris = String::new();
                 for path in &files.paths {
                     uris.push_str(&crate::file_uri(path)?);
@@ -153,15 +167,12 @@ fn run_offer(
             if let Some(uris) = &payload {
                 for fd in std::mem::take(&mut offer.requests) {
                     match write_payload(fd, uris.as_bytes()) {
-                        Ok(()) => {}
+                        Ok(()) => delivered = true,
                         Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => {}
                         Err(error) => return Err(error.to_string()),
                     }
                 }
             }
-        }
-        if started.elapsed() > TRANSFER_LIMIT {
-            return Err("File transfer did not finish in the compositor".into());
         }
         std::thread::sleep(Duration::from_millis(12));
     }
@@ -266,5 +277,59 @@ impl Dispatch<wl_data_source::WlDataSource, ()> for Offer {
             wl_data_source::Event::Cancelled => state.finished = Some(false),
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::net::UnixStream;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use wayland_client::Proxy;
+
+    use super::*;
+
+    #[test]
+    fn a_compositor_cancel_during_preparation_keeps_the_result_private() {
+        let (display_pipe, _server) = UnixStream::pair().unwrap();
+        let connection = Connection::from_socket(display_pipe).unwrap();
+        let source = wl_data_source::WlDataSource::inert(connection.backend().downgrade());
+        let mut offer = Offer::new(source.clone());
+        let (writer, _reader) = UnixStream::pair().unwrap();
+        offer.released = true;
+        offer.accepts_uri = true;
+        offer.copy_action = true;
+        offer.requests.push(writer.into());
+
+        let prepared = Arc::new(AtomicBool::new(false));
+        let preparing = Arc::clone(&prepared);
+        let queue = connection.new_event_queue();
+        let result = run_offer(
+            &mut offer,
+            Box::new(move || {
+                preparing.store(true, Ordering::Relaxed);
+                Ok(PreparedFiles {
+                    paths: vec![PathBuf::from("/private/Extracted")],
+                    hand_off: Box::new(|| panic!("a canceled offer retained the staged files")),
+                })
+            }),
+            &|| false,
+            |state| {
+                if prepared.load(Ordering::Relaxed) {
+                    Offer::event(
+                        state,
+                        &source,
+                        wl_data_source::Event::Cancelled,
+                        &(),
+                        &connection,
+                        &queue.handle(),
+                    );
+                }
+                Ok(())
+            },
+        );
+        assert_eq!(result, Ok(false));
+        assert!(prepared.load(Ordering::Relaxed));
     }
 }

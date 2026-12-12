@@ -47,6 +47,8 @@ jobs:
           PY
           cargo +1.100.1 build -p arcforge --features native-capture
           cargo +1.100.1 build -p arcforge-alert-gtk
+      - name: Check compositor cancellation during file preparation
+        run: cargo +1.100.1 test -p arcforge-platform-linux wayland_drag::tests
       - name: Replay Copy, cancellation, and Copy in the same windows
         run: |
           set -o pipefail
