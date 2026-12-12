@@ -70,6 +70,12 @@ target, toolchain, CLI hash, verifier runtime, and independent-reader results.
 The generated fixtures use the repository's MIT-licensed verifier and stay on
 the runner. The workflow can also be started by hand.
 
+A local replay on macOS 27.2.1 ARM64 with APFS and the
+[release CLI at `75e7fddf`](https://github.com/stokaro/arcforge/actions/runs/48967754364/artifacts/16616255514)
+passed the materialized offset and record-count checks in 107 seconds. The
+verifier also checked that the deliberately undersized read budget left the
+original archive and its directory unchanged.
+
 ## Reproduce
 
 Use a new evidence directory. The script checks both offsets and counts with
