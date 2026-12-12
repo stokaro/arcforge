@@ -1,0 +1,221 @@
+--- /dev/null
++++ b/examples/arcforge_wayland_file.rs
+@@ -0,0 +1,218 @@
++//! Deliver a local file to an independent Wayland application after release.
++
++use std::fs::{self, File};
++use std::io::Write;
++use std::num::NonZeroU32;
++use std::os::fd::OwnedFd;
++use std::path::PathBuf;
++use std::sync::Arc;
++
++use softbuffer::{Context, Surface};
++use wayland_client::globals::{registry_queue_init, GlobalListContents};
++use wayland_client::protocol::{
++    wl_data_device, wl_data_device_manager, wl_data_offer, wl_data_source, wl_registry,
++};
++use wayland_client::{delegate_noop, event_created_child, Connection, Dispatch, QueueHandle};
++use winit::application::ApplicationHandler;
++use winit::event::{ElementState, MouseButton, WindowEvent};
++use winit::event_loop::{ActiveEventLoop, EventLoop};
++use winit::platform::wayland::{EventLoopBuilderExtWayland, WaylandDragOrigin, WindowExtWayland};
++use winit::window::{Window, WindowId};
++
++fn main() -> Result<(), Box<dyn std::error::Error>> {
++    let mut args = std::env::args_os().skip(1);
++    let transfer = Transfer {
++        fixture: args.next().expect("fixture path").into(),
++        staged_file: args.next().expect("staged file path").into(),
++        uri: args.next().expect("file URI").into_string().expect("ASCII URI"),
++    };
++    EventLoop::builder().with_wayland().build()?.run_app(&mut Probe {
++        surface: None,
++        window: None,
++        transfer: Some(transfer),
++    })?;
++    Ok(())
++}
++
++struct Probe {
++    surface: Option<Surface<Arc<Window>, Arc<Window>>>,
++    window: Option<Arc<Window>>,
++    transfer: Option<Transfer>,
++}
++
++impl ApplicationHandler for Probe {
++    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
++        let window = Arc::new(
++            event_loop
++                .create_window(
++                    Window::default_attributes()
++                        .with_title("ArcForge drag source")
++                        .with_decorations(false),
++                )
++                .unwrap(),
++        );
++        assert!(window.claim_drag_origin().is_none());
++        let context = Context::new(window.clone()).unwrap();
++        self.surface = Some(Surface::new(&context, window.clone()).unwrap());
++        self.window = Some(window);
++    }
++
++    fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
++        let window = self.window.as_ref().unwrap();
++        match event {
++            WindowEvent::RedrawRequested => {
++                let size = window.inner_size();
++                let surface = self.surface.as_mut().unwrap();
++                surface
++                    .resize(
++                        NonZeroU32::new(size.width).unwrap(),
++                        NonZeroU32::new(size.height).unwrap(),
++                    )
++                    .unwrap();
++                let mut buffer = surface.buffer_mut().unwrap();
++                buffer.fill(0x0038506e);
++                buffer.present().unwrap();
++                println!("ready");
++            },
++            WindowEvent::MouseInput {
++                state: ElementState::Pressed,
++                button: MouseButton::Left,
++                ..
++            } => {
++                let origin = window.claim_drag_origin().expect("active primary press");
++                assert!(window.claim_drag_origin().is_none(), "a press may only be claimed once");
++                transfer_file(origin, self.transfer.take().unwrap());
++                event_loop.exit();
++            },
++            _ => {},
++        }
++    }
++}
++
++struct Transfer {
++    fixture: PathBuf,
++    staged_file: PathBuf,
++    uri: String,
++}
++
++struct OfferProbe {
++    transfer: Transfer,
++    released: bool,
++    completed: bool,
++    sent: bool,
++    pending_requests: Vec<OwnedFd>,
++}
++
++fn transfer_file(origin: WaylandDragOrigin, transfer: Transfer) {
++    assert!(!transfer.staged_file.exists());
++    let (globals, mut queue) = registry_queue_init::<OfferProbe>(&origin.connection).unwrap();
++    let handle = queue.handle();
++    let manager: wl_data_device_manager::WlDataDeviceManager =
++        globals.bind(&handle, 3..=3, ()).unwrap();
++    let device = manager.get_data_device(&origin.seat, &handle, ());
++    let source = manager.create_data_source(&handle, ());
++    source.offer("text/uri-list".into());
++    source.set_actions(wl_data_device_manager::DndAction::Copy);
++    device.start_drag(Some(&source), &origin.surface, None, origin.serial);
++    origin.connection.flush().unwrap();
++    println!("started-serial={}", origin.serial);
++    let mut probe = OfferProbe {
++        transfer,
++        released: false,
++        completed: false,
++        sent: false,
++        pending_requests: Vec::new(),
++    };
++    while !probe.completed {
++        queue.blocking_dispatch(&mut probe).unwrap();
++    }
++    source.destroy();
++    device.release();
++    origin.connection.flush().unwrap();
++}
++
++impl OfferProbe {
++    fn send_uri(&mut self, fd: OwnedFd) {
++        assert!(self.released);
++        if !self.sent {
++            fs::copy(&self.transfer.fixture, &self.transfer.staged_file).unwrap();
++            self.sent = true;
++            println!("staged-after-release");
++        }
++        let mut pipe = File::from(fd);
++        write!(pipe, "{}\r\n", self.transfer.uri).unwrap();
++        println!("sent-uri");
++    }
++}
++
++impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for OfferProbe {
++    fn event(
++        _: &mut Self,
++        _: &wl_registry::WlRegistry,
++        _: wl_registry::Event,
++        _: &GlobalListContents,
++        _: &Connection,
++        _: &QueueHandle<Self>,
++    ) {
++    }
++}
++
++delegate_noop!(OfferProbe: ignore wl_data_device_manager::WlDataDeviceManager);
++delegate_noop!(OfferProbe: ignore wl_data_offer::WlDataOffer);
++
++impl Dispatch<wl_data_device::WlDataDevice, ()> for OfferProbe {
++    fn event(
++        _: &mut Self,
++        _: &wl_data_device::WlDataDevice,
++        _: wl_data_device::Event,
++        _: &(),
++        _: &Connection,
++        _: &QueueHandle<Self>,
++    ) {
++    }
++
++    event_created_child!(OfferProbe, wl_data_device::WlDataDevice, [
++        wl_data_device::EVT_DATA_OFFER_OPCODE => (wl_data_offer::WlDataOffer, ())
++    ]);
++}
++
++impl Dispatch<wl_data_source::WlDataSource, ()> for OfferProbe {
++    fn event(
++        state: &mut Self,
++        _: &wl_data_source::WlDataSource,
++        event: wl_data_source::Event,
++        _: &(),
++        _: &Connection,
++        _: &QueueHandle<Self>,
++    ) {
++        match event {
++            wl_data_source::Event::DndDropPerformed => {
++                state.released = true;
++                println!("released-by-compositor");
++                for request in std::mem::take(&mut state.pending_requests) {
++                    state.send_uri(request);
++                }
++            },
++            wl_data_source::Event::Send { mime_type, fd } => {
++                assert_eq!(mime_type, "text/uri-list");
++                if state.released {
++                    state.send_uri(fd);
++                } else {
++                    println!("deferred-early-request");
++                    state.pending_requests.push(fd);
++                }
++            },
++            wl_data_source::Event::Cancelled => {
++                assert!(!state.sent, "a canceled offer must not stage content");
++                println!("canceled-by-compositor");
++                state.completed = true;
++            },
++            wl_data_source::Event::DndFinished => {
++                assert!(state.released && state.sent);
++                println!("finished-by-receiver");
++                state.completed = true;
++            },
++            _ => {},
++        }
++    }
++}

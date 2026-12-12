@@ -19,7 +19,7 @@ jobs:
       - name: Install an isolated nested Wayland desktop
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends weston xvfb xauth xdotool libwayland-dev libxkbcommon-dev libx11-dev libxrandr-dev libxi-dev pkg-config
+          sudo apt-get install -y --no-install-recommends weston sway xvfb xauth xdotool python3-gi gir1.2-gtk-4.0 libwayland-dev libxkbcommon-dev libx11-dev libxrandr-dev libxi-dev pkg-config
           rustup toolchain install 1.100.1 --profile minimal
       - name: Build the drag-origin probe on the pinned Winit fork
         run: |
@@ -31,14 +31,25 @@ jobs:
           git -C "$RUNNER_TEMP/winit" checkout --detach FETCH_HEAD
           git -C "$RUNNER_TEMP/winit" rev-parse HEAD > "$RUNNER_TEMP/wayland-drag-evidence/winit-source.txt"
           git -C "$RUNNER_TEMP/winit" apply "$GITHUB_WORKSPACE/probe/winit-wayland-drag-origin.patch"
+          git -C "$RUNNER_TEMP/winit" apply "$GITHUB_WORKSPACE/probe/winit-wayland-file-drop.patch"
           cp Cargo.lock "$RUNNER_TEMP/winit/Cargo.lock"
           cd "$RUNNER_TEMP/winit"
-          cargo +1.100.1 build --example arcforge_drag_origin
+          cargo +1.100.1 build --example arcforge_drag_origin --example arcforge_wayland_file
       - name: Verify the press serial and compositor cancellation
         run: |
           dpkg-query -W weston xvfb > "$RUNNER_TEMP/wayland-drag-evidence/versions.txt"
           xvfb-run -a -s '-screen 0 1280x800x24' bash probe/check-wayland-drag-origin.sh \
             "$RUNNER_TEMP/winit/target/debug/examples/arcforge_drag_origin" "$RUNNER_TEMP/wayland-drag-evidence"
+      - name: Deliver and cancel a real file drop across two Wayland clients
+        run: |
+          set -o pipefail
+          dpkg-query -W sway libgtk-4-1 > "$RUNNER_TEMP/wayland-drag-evidence/delivery-versions.txt"
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1280x800x24' \
+            bash probe/check-wayland-file-drop.sh \
+            "$RUNNER_TEMP/winit/target/debug/examples/arcforge_wayland_file" \
+            "$GITHUB_WORKSPACE/probe/receive-wayland-file.py" \
+            "$RUNNER_TEMP/wayland-drag-evidence/delivery" |
+            tee "$RUNNER_TEMP/wayland-drag-evidence/delivery.txt"
       - name: Upload the native traces
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -47,5 +58,6 @@ jobs:
           path: |
             ${{ runner.temp }}/wayland-drag-evidence/*.txt
             ${{ runner.temp }}/wayland-drag-evidence/*.log
+            ${{ runner.temp }}/wayland-drag-evidence/delivery/*.log
           if-no-files-found: warn
           retention-days: 7

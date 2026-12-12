@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+application=$1
+receiver=$2
+output=$3
+mkdir -p "$output"
+output=$(realpath "$output")
+export XDG_RUNTIME_DIR="$output/runtime"
+mkdir -m 700 "$XDG_RUNTIME_DIR"
+export WLR_BACKENDS=x11 WLR_RENDERER=pixman GDK_BACKEND=wayland GSK_RENDERER=cairo
+unset WAYLAND_DISPLAY SWAYSOCK
+source_pid=
+receiver_pid=
+compositor_pid=
+cleanup() {
+    xdotool mouseup 1 || true
+    for pid in "$source_pid" "$receiver_pid" "$compositor_pid"; do
+        if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; fi
+    done
+}
+trap cleanup EXIT
+
+wait_for() {
+    local label=$1
+    shift
+    for _ in {1..120}; do
+        if "$@"; then return; fi
+        sleep 0.1
+    done
+    printf 'Timed out waiting for %s\n' "$label" >&2
+    return 1
+}
+
+cat > "$output/sway.conf" <<'CONF'
+xwayland disable
+default_border none
+focus_follows_mouse no
+CONF
+
+sway --config "$output/sway.conf" > "$output/sway.log" 2>&1 &
+compositor_pid=$!
+sway_ready() {
+    compgen -G "$XDG_RUNTIME_DIR/wayland-*[0-9]" >/dev/null &&
+        compgen -G "$XDG_RUNTIME_DIR/sway-ipc.*.sock" >/dev/null
+}
+wait_for 'the nested Sway session' sway_ready
+wayland_socket=( "$XDG_RUNTIME_DIR"/wayland-*[0-9] )
+sway_socket=( "$XDG_RUNTIME_DIR"/sway-ipc.*.sock )
+export WAYLAND_DISPLAY=${wayland_socket[0]##*/}
+export SWAYSOCK=${sway_socket[0]}
+
+window_center() {
+    swaymsg -t get_tree -r | jq -er --arg name "$1" '
+        recurse(.nodes[]?, .floating_nodes[]?) | select(.name == $name) |
+        .rect | select(.width > 0 and .height > 0) |
+        [(.x + .width / 2 | floor), (.y + .height / 2 | floor)] | @tsv'
+}
+
+printf 'ArcForge synthetic Wayland fixture\n' > "$output/fixture.txt"
+for case_name in accepted canceled accepted-again; do
+    staged="$output/$case_name stage.txt"
+    received="$output/$case_name.received"
+    source_log="$output/$case_name-source.log"
+    receiver_log="$output/$case_name-receiver.log"
+    uri=$(/usr/bin/python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).as_uri())' "$staged")
+    WAYLAND_DEBUG=client /usr/bin/python3 "$receiver" "$staged" "$received" \
+        > "$receiver_log" 2> "$output/$case_name-receiver-protocol.log" &
+    receiver_pid=$!
+    wait_for 'the GTK receiver window' window_center 'ArcForge drag receiver' >/dev/null
+    WAYLAND_DEBUG=client "$application" "$output/fixture.txt" "$staged" "$uri" \
+        > "$source_log" 2> "$output/$case_name-source-protocol.log" &
+    source_pid=$!
+    wait_for 'the first committed Winit frame' grep -qs '^ready$' "$source_log"
+    read -r source_x source_y < <(window_center 'ArcForge drag source')
+    read -r target_x target_y < <(window_center 'ArcForge drag receiver')
+    [[ "$source_x $source_y" != "$target_x $target_y" ]]
+    xdotool mousemove --sync "$source_x" "$source_y" mousedown 1
+    wait_for 'the real press starting the drag' grep -qs '^started-serial=' "$source_log"
+    xdotool mousemove --sync "$target_x" "$target_y"
+    wait_for 'entry into the independent receiver' grep -qs '^target-enter$' "$receiver_log"
+    [[ ! -e "$staged" && ! -e "$received" ]]
+    printf '%s: receiver hovered, no staged file\n' "$case_name"
+    if [[ "$case_name" == canceled ]]; then
+        xdotool mousemove --sync "$source_x" "$source_y"
+        wait_for 'leaving the receiver before release' grep -qs '^target-leave$' "$receiver_log"
+    fi
+    xdotool mouseup 1
+    if [[ "$case_name" == canceled ]]; then
+        wait_for 'compositor cancellation' grep -qs '^canceled-by-compositor$' "$source_log"
+        [[ ! -e "$staged" && ! -e "$received" ]]
+        printf '%s: no file was staged or received\n' "$case_name"
+    else
+        wait_for 'the GTK receiver reading the actual file' grep -qs '^target-read-file$' "$receiver_log"
+        wait_for 'the source observing finish' grep -qs '^finished-by-receiver$' "$source_log"
+        cmp "$output/fixture.txt" "$received"
+        awk '/^released-by-compositor$/ { released = 1 }
+             /^staged-after-release$/ { staged = released }
+             END { exit !staged }' "$source_log"
+        printf '%s: exact fixture bytes delivered after release\n' "$case_name"
+    fi
+    wait "$source_pid"
+    source_pid=
+    kill "$receiver_pid"
+    wait "$receiver_pid" || true
+    receiver_pid=
+done
