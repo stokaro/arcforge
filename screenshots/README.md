@@ -80,6 +80,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Scoped archive listings](scoped-listing/README.md) | Current View and Selection in TXT and CSV, cancellation and Unicode readback on Windows, GNOME Wayland, and Plasma Wayland with KDE FileChooser |
 | [Archive listings and CP850](archive-usability/README.md) | Actual macOS listing Save sheet, completed exports and CP850 selection on macOS, Windows and Linux; explicit native-control coverage limits |
 | [BetterZip native workspace](betterzip-native-workspace/README.md) | Actual macOS 26 window/Open panel and Windows/Linux client scenes; source hashes and remaining fidelity differences |
+| [Archive conversion review](archive-conversion/README.md) | Native review of ZIP-to-PAX-TAR conversion, consent for comment loss, and cancellation |
 | [Staged ZIP deletion and Save As](zip-editing/README.md) | Native macOS 26 window and Save As sheet, plus Windows and Linux staging, collision and success scenes |
 | [Unsaved changes when leaving a document](zip-document-lifecycle/README.md) | The native unsaved-changes alert: the AppKit sheet on macOS 26, the TaskDialog on Windows and the libadwaita message dialog on Linux x64 and ARM64 |
 | [Open an archive file](zip-file-open/README.md) | ArcForge after handing a verified temporary copy to the default application on macOS 26, Windows and Linux |
