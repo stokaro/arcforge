@@ -106,8 +106,10 @@ operation's next check. The command waits for the operation's own end,
 however long that takes, so its report is true: the error document of
 `kind` `cancelled` (or a failure that names what was kept, as above) with
 the signal's status. It removes its private copies and stages, and the
-process then ends by the signal, which a shell reports as 130 or 143. A
-person at the terminal who waits more than a second is told that a second
+shell sees status 130 or 143. On Unix this usually means the process
+ended by the signal. As PID 1 on Linux, the CLI exits with the matching
+numeric code because the kernel treats default signal actions differently
+for that process. After a second, the terminal tells the user that another
 Ctrl+C ends the command at once. That second signal ends the programs an
 `--after-run` option started, removes the private copies and the session
 folder, and ends the command without a report; a save's `.arcforge-save-*`
@@ -119,8 +121,8 @@ that has not stopped within two seconds is ended the same way. At an
 once, with the terminal's settings put back; Ctrl+C typed there cancels the
 prompt.
 
-A signal that comes after the work finished still ends the process by the
-signal, with the complete result on standard output. A signal that was
+A signal that comes after the work finished still determines the exit
+status, with the complete result on standard output. A signal that was
 ignored when the command started stays ignored, as for a command a shell
 without job control starts in the background with `&`, or under `nohup`.
 

@@ -11,8 +11,9 @@
 //! removes the private copies that an `--inner` entry or a window of a
 //! larger file needed and the process's temporary session (#39), and
 //! [`end_if_interrupted`] ends the process the way the signal would have:
-//! on Unix by the signal itself, which a shell reports as 130 for Ctrl+C,
-//! 143 for SIGTERM and 129 for SIGHUP, and on Windows with exit code 130.
+//! on Unix usually by the signal itself, which a shell reports as 130 for
+//! Ctrl+C, 143 for SIGTERM and 129 for SIGHUP. Linux PID 1 exits with those
+//! same numeric codes. On Windows the process exits with code 130.
 //!
 //! After Ctrl+C or SIGTERM (on Windows: Ctrl+C or Ctrl+Break) the command
 //! waits for the operation's true end, however long that takes, so that
@@ -219,10 +220,16 @@ fn end_now() -> ! {
     end_by(shared().signal.load(Ordering::Acquire))
 }
 
-/// End the process as `signal` would have: on Unix by the signal itself,
-/// else with exit status 128 plus its number.
+/// End the process as `signal` would have: on Unix by the signal itself
+/// where possible, otherwise with exit status 128 plus its number.
 fn end_by(signal: usize) -> ! {
     let signal = i32::try_from(signal).unwrap_or(2);
+    // Linux ignores the default terminating action for a namespace's init
+    // process. Restoring it and raising the signal would fall through to abort.
+    #[cfg(target_os = "linux")]
+    if std::process::id() == 1 {
+        std::process::exit(128 + signal);
+    }
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     let _ = signal_hook::low_level::emulate_default_handler(signal);
     std::process::exit(128 + signal)
