@@ -1491,6 +1491,34 @@ fn a_host_runs_its_own_target_and_never_another_platform() {
     );
 }
 
+#[test]
+fn packaged_reads_cover_the_package_and_cabinet_reference_fixtures() -> Result<()> {
+    let section = conformance::passing_section(LINUX)?;
+    let cases = section["cases"].as_array().ok_or("no conformance cases")?;
+    for fixture in [
+        "ar/gnu-long.a",
+        "ar/bsd-long.a",
+        "cpio/newc.cpio",
+        "cpio/ditto.cpgz",
+        "deb/xz.deb",
+        "deb/stored.deb",
+        "rpm/v4-xz.rpm",
+        "rpm/v6-gzip-signed.rpm",
+        "xar/gzip-sha256.xar",
+        "xar/bzip2-sha512.xar",
+        "pkg/component.pkg",
+        "cab/stored",
+        "cab/mszip",
+        "cab/lzx",
+    ] {
+        for operation in ["list", "test", "raw_extract"] {
+            let id = format!("{fixture}/{operation}");
+            assert!(cases.iter().any(|case| case["id"] == id), "missing {id}");
+        }
+    }
+    Ok(())
+}
+
 /// Runs the packaged conformance cases against a CLI a developer built,
 /// for example `ARCFORGE_CONFORMANCE_CLI=target/release/arcforge-cli`, and
 /// with `ARCFORGE_CONFORMANCE_READERS=1` the independent readers too.

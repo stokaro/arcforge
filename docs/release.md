@@ -274,9 +274,9 @@ requires all nine faults to be detected.
 ### Packaged provider conformance
 
 `verify-package` also runs provider conformance cases for TAR, the
-compressed streams, RAR and AR from the unpacked bundle. Every command
-runs with an empty `PATH`. ZIP and 7z keep the smoke commands above and
-their write evidence.
+compressed streams, RAR, package formats, and CAB from the unpacked bundle.
+Every command runs with an empty `PATH`. ZIP and 7z use the smoke
+commands above and their write evidence.
 
 - **Reads.** The CLI lists, tests and extracts archives that other programs
   wrote:
@@ -287,22 +287,27 @@ their write evidence.
     [stream corpus](../tests/fixtures/stream-corpus.txt);
   - two RAR archives: field notes from RAR 6.24 and a solid RAR 7.23
     archive;
-  - two AR archives from the
-    [package corpus](../tests/fixtures/package-corpus.txt), with GNU and
-    BSD long names, from GNU ar 2.44 and bsdtar 3.7.4. The packages there
-    hold symbolic links, which these cases do not compare;
-    [docs/packages.md](packages.md#comparison-with-the-tools) compares them
-    with their tools.
+  - the AR, CPIO, CPGZ, DEB, RPM, XAR, and PKG cases from the
+    [package corpus](../tests/fixtures/package-corpus.txt) that the
+    [conformance manifest](../tests/fixtures/conformance-manifest.json) names;
+  - one stored, one MSZIP, and one LZX cabinet from the
+    [CAB corpus](../tests/fixtures/cab-corpus.txt).
 
-  Each listing, test result and extracted tree must match the recorded
-  members. Every source fixture must be unchanged afterward.
+  Each listing and test result must match the recorded members. Extraction
+  compares file sizes and SHA-256 digests with the independent reference
+  data and checks the output paths. It preserves AppleDouble files as bytes
+  and selects regular files when the fixture has symbolic links or special
+  files, so it works without permission to create those entries. Hard-link
+  members must have the expected bytes whether the filesystem links or copies
+  them. Every source fixture must be unchanged afterward.
 - **Writes.** The CLI creates every TAR wrapper (`tar`, `tar.gz`, `tar.zz`,
   `tar.bz2`, `tar.xz`, `tar.lz`, `tar.zst`, `tar.br`), every stream format
-  it writes, and RAR 5. It then lists, tests and extracts each result.
-- **Tests that cannot check data.** `test` exits 11 with the outcome
-  `unverified` for a raw TAR, an AR archive, a Brotli or `compress` stream
-  and an LZMA alone file. These formats carry no checksum, and the cases
-  expect it.
+  it writes, RAR 5, and a standalone stored CAB. It then lists, tests and
+  extracts each result.
+- **Tests with unchecked data.** The cases check exit 11 and the outcome
+  `unverified` when the fixture has entries without a checksum ArcForge can
+  verify. The expected outcome for each package and cabinet fixture comes
+  from the conformance manifest.
 
 Each case records:
 
