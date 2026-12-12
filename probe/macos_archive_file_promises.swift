@@ -52,23 +52,14 @@ private final class Promise: NSObject, NSFilePromiseProviderDelegate, @unchecked
                              completionHandler: @escaping (Error?) -> Void) {
         do {
             try ("requested " + url.lastPathComponent).write(to: log, atomically: true, encoding: .utf8)
-            var coordinationError: NSError?
-            var writeError: Error?
-            NSFileCoordinator().coordinate(writingItemAt: url, options: [], error: &coordinationError) { item in
-                do {
-                    if let body {
-                        try body.write(to: item, options: .withoutOverwriting)
-                    } else {
-                        try FileManager.default.createDirectory(at: item, withIntermediateDirectories: false)
-                        try files["Notes/Notes.txt"]!.write(
-                            to: item.appendingPathComponent("Notes.txt"), options: .withoutOverwriting
-                        )
-                    }
-                } catch {
-                    writeError = error
-                }
+            if let body {
+                try body.write(to: url, options: .withoutOverwriting)
+            } else {
+                try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+                try files["Notes/Notes.txt"]!.write(
+                    to: url.appendingPathComponent("Notes.txt"), options: .withoutOverwriting
+                )
             }
-            if let error = coordinationError ?? writeError { throw error }
             try ("written " + url.lastPathComponent).write(to: log, atomically: true, encoding: .utf8)
             completionHandler(nil)
         } catch {
@@ -280,9 +271,17 @@ private func capture(_ path: URL) throws {
             try require(writes().allSatisfy { $0 == nil } && after.isEmpty, "Cancel wrote a promised item")
             print("Canceled without requesting either promise")
         } else {
-            _ = try wait("Finder did not request and receive both promises") {
-                writes() == ["written Guide.txt", "written Notes"] ? true : nil
+            do {
+                _ = try wait("Finder did not receive both promises") {
+                    let result = writes()
+                    return result.contains(where: { $0?.hasPrefix("failed ") == true })
+                        || result == ["written Guide.txt", "written Notes"] ? true : nil
+                }
+            } catch {
+                throw Failure("\(error). Delegate results: \(writes())")
             }
+            try require(writes() == ["written Guide.txt", "written Notes"],
+                        "Finder received a failed promise: " + String(describing: writes()))
             let after = try receiptEntries()
             let folder = try FileManager.default.contentsOfDirectory(atPath: target.appendingPathComponent("Notes").path)
             try require(after.sorted() == ["Guide.txt", "Notes"] && folder == ["Notes.txt"],
