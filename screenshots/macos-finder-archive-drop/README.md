@@ -1,0 +1,37 @@
+# Copy archive entries to Finder
+
+The active Finder window contains the selected `Bundle Notes` folder and
+`Guide.txt` file. The ZIP remains open in ArcForge behind it. `Unused.txt`
+is visible in the archive and absent from the drop destination.
+
+| macOS | Capture | Native artifact |
+| --- | --- | --- |
+| 15.8.3 (24H241) | [Finder received the selection](01-macos-15-finder-copy.png) | [ARM64 replay](https://github.com/stokaro/arcforge/actions/runs/49020602725/artifacts/16636702695) |
+| 26.7.3 (25G342) | [Finder received the selection](02-macos-26-finder-copy.png) | [ARM64 replay](https://github.com/stokaro/arcforge/actions/runs/49020602725/artifacts/16636811454) |
+
+These are original 1024 × 768 whole-display captures of a light, 1×
+GitHub-hosted desktop. They include native window chrome. The
+[probe run](https://github.com/stokaro/arcforge/actions/runs/49020602725)
+built and ran the debug ArcForge executable with `native-capture` at
+`3587480bf21255d13c0008aae67d0ab9f9d9bbf0`. The artifacts include that source
+identity, OS build, executable digest, original ZIP, extracted files and
+replay log. The probe build logged AppKit drag and file-promise callbacks.
+
+The [fixture recipe](https://github.com/stokaro/arcforge/blob/3587480bf21255d13c0008aae67d0ab9f9d9bbf0/.github/workflows/probe-macos-archive-drop.yml)
+writes original synthetic ZIP entries using Python's standard library. The
+[native replay](../../scripts/probe_macos_archive_outbound_drop.swift) uses
+Quartz mouse and keyboard events on an isolated hosted desktop. From a
+clean ZIP in Outline view, it selects `Guide.txt` and `Bundle Notes`, then
+checks three actual Finder gestures:
+
+1. Hold the selection over Finder. The destination stays empty. Release and
+   compare the list of outputs, file bytes, empty subfolder and source ZIP.
+2. Clear the isolated destination. Drag again, press Escape, and check that
+   the destination is empty.
+3. Drag again in the same window and verify the same outputs and the source
+   ZIP byte for byte.
+
+The Finder pass covers one regular file and a folder with a nested file and
+an empty directory. Core regressions also cover occupied names and a replaced
+output folder. Windows and Linux drag sources and delivery to editors or the
+Dock remain open under [#540](https://github.com/stokaro/arcforge/issues/540).

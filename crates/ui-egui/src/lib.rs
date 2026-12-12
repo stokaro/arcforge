@@ -44,6 +44,8 @@ mod listing;
 mod marquee;
 mod memory_prompt;
 mod moving;
+#[cfg(target_os = "macos")]
+pub use moving::outbound::{ArchiveDragRequest, ArchiveDragWork};
 mod native_path;
 mod native_stops;
 mod nested;
@@ -1169,6 +1171,10 @@ pub struct ArchiveWorkspace {
     show_inspector: bool,
     generation: u64,
     request: u64,
+    #[cfg(target_os = "macos")]
+    native_archive_drag_attached: bool,
+    #[cfg(target_os = "macos")]
+    archive_drags: Vec<ArchiveDragWork>,
     current: Option<Ticket>,
     /// The open that waits for canceled ones to end, and the status it
     /// shows once it starts.
@@ -1534,6 +1540,10 @@ impl ArchiveWorkspace {
             show_inspector: true,
             generation: 0,
             request: 0,
+            #[cfg(target_os = "macos")]
+            native_archive_drag_attached: false,
+            #[cfg(target_os = "macos")]
+            archive_drags: Vec::new(),
             current: None,
             waiting_open: None,
             open_estimate: None,
@@ -3342,6 +3352,8 @@ impl ArchiveWorkspace {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui) {
+        #[cfg(target_os = "macos")]
+        self.update_archive_drag();
         self.native_archive_path_bounds = None;
         self.native_files_controls = None;
         self.native_preview_control = None;
@@ -4864,6 +4876,10 @@ impl ArchiveWorkspace {
     }
 
     fn cancel(&mut self) {
+        #[cfg(target_os = "macos")]
+        if self.stop_archive_drag() {
+            return;
+        }
         if self.stop_conversion() || self.request_test_cancel() || self.request_recovery_cancel() {
             return;
         }
@@ -5720,7 +5736,8 @@ impl ArchiveWorkspace {
     }
 
     fn file_job_active(&self) -> bool {
-        self.extraction_active()
+        self.archive_drag_writing()
+            || self.extraction_active()
             || self.conversion.running.is_some()
             || self.saving.is_some()
             || self.save_review.is_some()
@@ -7706,6 +7723,8 @@ impl ArchiveWorkspace {
     }
 
     fn status_message_row(&mut self, ui: &mut egui::Ui) {
+        #[cfg(target_os = "macos")]
+        self.archive_drag_progress(ui);
         if self.current.is_some() {
             ui.spinner();
             if ui
@@ -7817,7 +7836,8 @@ impl ArchiveWorkspace {
     }
 
     fn status_bar_visible(&self) -> bool {
-        !cfg!(target_os = "macos")
+        self.archive_drag_writing()
+            || !cfg!(target_os = "macos")
             || self.error.is_some()
             || self.system_open.is_some()
             || self.source_changed
@@ -7834,6 +7854,16 @@ impl ArchiveWorkspace {
                 self.extraction.state,
                 ExtractionState::Finished(_) | ExtractionState::Interrupted(_)
             )
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn can_begin_archive_drag(&self) -> bool {
+        false
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn archive_drag_writing(&self) -> bool {
+        false
     }
 
     fn files_search_available(&self) -> bool {
