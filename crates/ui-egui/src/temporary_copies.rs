@@ -21,13 +21,14 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::task::{Context as TaskContext, Poll, Waker};
 
 use arcforge_core::archive::temporary::{
-    AbandonedSession, FoundCopy, FoundSave, RecoveryScan, Released, RemoveFailure, ScanLimits,
-    Sensitivity, Session, StaleSpools, TemporaryCopy, process_session,
+    AbandonedSession, FoundCopy, FoundSave, RecoveredEditorEdit, RecoveryScan, Released,
+    RemoveFailure, ScanLimits, Sensitivity, Session, StaleSpools, TemporaryCopy, process_session,
 };
-use arcforge_core::archive::{CancellationToken, escape_display};
+use arcforge_core::archive::{ArchiveError, CancellationToken, escape_display};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use super::file_picker::{FilePickerFuture, FilePickerMode, FilePickerRequest, Picked};
+use super::jobs::{PreparedDocument, Ticket};
 use super::lifecycle::{
     AlertAction, AlertKind, AlertParent, Dismiss, NativeAlert, NativeAlertAnswer,
     NativeAlertFuture, present_alert,
@@ -77,6 +78,18 @@ impl Recovery {
         self.sessions.iter().flat_map(|session| &session.copies)
     }
 
+    fn first_update(&self) -> Option<(usize, usize, &FoundCopy, &Path)> {
+        self.sessions
+            .iter()
+            .enumerate()
+            .find_map(|(session, work)| {
+                work.copies.iter().enumerate().find_map(|(index, copy)| {
+                    copy.editor_update_source()
+                        .map(|source| (session, index, copy, source))
+                })
+            })
+    }
+
     /// Private folders: the sessions' own and stale spool folders.
     fn folders(&self) -> usize {
         self.sessions
@@ -96,6 +109,13 @@ impl Recovery {
     }
 }
 
+struct RecoveryUpdate {
+    recovery: Recovery,
+    session: usize,
+    index: usize,
+    source: PathBuf,
+}
+
 enum Job {
     ObserveEditor(Box<Probe>),
     ExportEditor(Box<EditorReplacement>, PathBuf, PathBuf),
@@ -104,6 +124,12 @@ enum Job {
     KeepAt(Why, (TemporaryCopy, Concern), PathBuf),
     KeepIn(Why, Vec<(TemporaryCopy, Concern)>, PathBuf),
     Scan(Arc<Session>),
+    PrepareRecoveryUpdate {
+        update: RecoveryUpdate,
+        document: Arc<PreparedDocument>,
+        active_session: Arc<Session>,
+        generation: u64,
+    },
     Recover(Recovery, PathBuf),
     Discard(Recovery),
     /// Quitting released every copy: end the session.
@@ -137,6 +163,11 @@ enum Reply {
     },
     Handled(Why, Operation, Handled),
     Scanned(Arc<Session>, RecoveryScan),
+    RecoveryUpdatePrepared {
+        update: RecoveryUpdate,
+        result: Result<Option<RecoveredEditorEdit>, ArchiveError>,
+        generation: u64,
+    },
     Recovered {
         moved: usize,
         folder: PathBuf,
@@ -202,6 +233,25 @@ fn run(job: Job) -> Reply {
         Job::Scan(session) => {
             let scan = session.scan(&ScanLimits::default(), &CancellationToken::new());
             return Reply::Scanned(session, scan);
+        }
+        Job::PrepareRecoveryUpdate {
+            update,
+            document,
+            active_session,
+            generation,
+        } => {
+            let result = update.recovery.sessions[update.session].stage_editor_update(
+                update.index,
+                &document.source,
+                &active_session,
+                &CancellationToken::new(),
+                &mut |_| {},
+            );
+            return Reply::RecoveryUpdatePrepared {
+                update,
+                result,
+                generation,
+            };
         }
         Job::Recover(recovery, folder) => {
             let (mut moved, mut failed) = (0, Vec::new());
@@ -288,6 +338,8 @@ pub(super) struct TemporaryWork {
     running: usize,
     questions: VecDeque<Question>,
     recovery: Option<Recovery>,
+    opening_for_update: Option<RecoveryUpdate>,
+    applying_recovery_update: Option<(Ticket, RecoveryUpdate)>,
     on_screen: Option<OnScreen>,
     exit: Exit,
     repaint: Option<egui::Context>,
@@ -309,6 +361,8 @@ impl Default for TemporaryWork {
             running: 0,
             questions: VecDeque::new(),
             recovery: None,
+            opening_for_update: None,
+            applying_recovery_update: None,
             on_screen: None,
             exit: Exit::Idle,
             repaint: None,
@@ -696,13 +750,15 @@ fn recovery_alert(
         group.missing |= copy.source_missing;
     }
     let saves: Vec<&FoundSave> = recovery.saves().collect();
+    let has_dragged_copy = recovery.copies().any(FoundCopy::from_drag);
     let mut detail = String::new();
     if count > 0 {
-        let _ = write!(
-            detail,
-            "ArcForge ended before it could remove these temporary copies, which were changed in another app or are the only copy left:\n\n{}\n\n",
-            group_lines(groups)
-        );
+        if has_dragged_copy {
+            detail.push_str("ArcForge found these temporary copies from a previous session:\n\n");
+        } else {
+            detail.push_str("ArcForge ended before it could remove these temporary copies, which were changed in another app or are the only copy left:\n\n");
+        }
+        let _ = write!(detail, "{}\n\n", group_lines(groups));
     }
     if !saves.is_empty() {
         let _ = write!(
@@ -738,26 +794,47 @@ fn recovery_alert(
                 counted(saves.len() as u64, "archive", "archives")
             }
         )
+    } else if has_dragged_copy {
+        format!(
+            "Do you want to recover {} from a previous session?",
+            counted(count + saves.len() as u64, "file", "files")
+        )
     } else {
         format!(
             "Do you want to recover {} from a session that ended unexpectedly?",
             counted(count + saves.len() as u64, "file", "files")
         )
     };
+    let mut actions = vec![
+        AlertAction {
+            label: "Recover…".into(),
+            access_key: 'R',
+        },
+        AlertAction {
+            label: "Discard".into(),
+            access_key: 'D',
+        },
+    ];
+    if let Some((_, _, copy, source)) = recovery.first_update() {
+        let name = copy.file_name().map_or_else(
+            || "the decrypted file".to_owned(),
+            |name| format!("“{}”", archive_label(Path::new(name))),
+        );
+        let _ = write!(
+            detail,
+            "\n\nUpdate in Archive stages {name} in “{}”. Save the archive to apply it.",
+            archive_label(source),
+        );
+        actions.push(AlertAction {
+            label: "Update in Archive".into(),
+            access_key: 'U',
+        });
+    }
     NativeAlert {
         question,
         detail,
         details: None,
-        actions: vec![
-            AlertAction {
-                label: "Recover…".into(),
-                access_key: 'R',
-            },
-            AlertAction {
-                label: "Discard".into(),
-                access_key: 'D',
-            },
-        ],
+        actions,
         loses_data: false,
         destructive: Some(1),
         document_close: false,
@@ -1000,6 +1077,13 @@ impl ArchiveWorkspace {
                     });
                 }
             }
+            Reply::RecoveryUpdatePrepared {
+                update,
+                result,
+                generation,
+            } => {
+                self.apply_prepared_recovery_update(update, result, generation);
+            }
             Reply::Recovered {
                 moved,
                 folder,
@@ -1111,6 +1195,7 @@ impl ArchiveWorkspace {
         self.temporary.repaint = Some(context.clone());
         self.poll_temporary_replies();
         self.poll_temporary_prompt(parent, context);
+        self.advance_recovery_update();
         if self.advance_exit() {
             context.send_viewport_cmd(egui::ViewportCommand::Close);
         }
@@ -1271,8 +1356,11 @@ impl ArchiveWorkspace {
                 self.temporary.exit = Exit::Idle;
                 self.status = "Quitting was canceled. The temporary copies are kept.".into();
             }
-            (Prompt::Recovery(recovery), NativeAlertAnswer::Action(_)) => {
+            (Prompt::Recovery(recovery), NativeAlertAnswer::Action(1)) => {
                 self.temporary.spawn(Job::Discard(recovery));
+            }
+            (Prompt::Recovery(recovery), NativeAlertAnswer::Action(2)) => {
+                self.begin_recovery_update(recovery, context);
             }
             (Prompt::Recovery(recovery), _) => {
                 drop(recovery);
@@ -1281,6 +1369,133 @@ impl ArchiveWorkspace {
                         .into();
             }
         }
+    }
+
+    fn begin_recovery_update(&mut self, recovery: Recovery, context: &egui::Context) {
+        let Some((session, index, _, source)) = recovery.first_update() else {
+            self.temporary.recovery = Some(recovery);
+            return;
+        };
+        let source = source.to_owned();
+        let already_open = self
+            .document
+            .as_ref()
+            .is_some_and(|document| document.source.path() == source);
+        self.temporary.opening_for_update = Some(RecoveryUpdate {
+            recovery,
+            session,
+            index,
+            source: source.clone(),
+        });
+        if !already_open {
+            self.open(source, context);
+        }
+    }
+
+    fn advance_recovery_update(&mut self) {
+        if self.temporary.exit != Exit::Idle {
+            self.temporary.opening_for_update = None;
+            return;
+        }
+        if self.current.is_some() || !self.temporary_prompt_allowed() {
+            return;
+        }
+        let Some(update) = self.temporary.opening_for_update.take() else {
+            return;
+        };
+        let Some(document) = self
+            .document
+            .clone()
+            .filter(|document| document.source.path() == update.source)
+        else {
+            self.refuse_recovery_update(update, "ArcForge could not reopen the original archive.");
+            return;
+        };
+        let Ok(active_session) = self.temporary.session() else {
+            self.refuse_recovery_update(
+                update,
+                "ArcForge could not create a private working folder.",
+            );
+            return;
+        };
+        self.status = "Checking the recovered file…".into();
+        self.temporary.spawn(Job::PrepareRecoveryUpdate {
+            update,
+            document,
+            active_session,
+            generation: self.generation,
+        });
+    }
+
+    fn apply_prepared_recovery_update(
+        &mut self,
+        update: RecoveryUpdate,
+        result: Result<Option<RecoveredEditorEdit>, ArchiveError>,
+        generation: u64,
+    ) {
+        if self.temporary.exit != Exit::Idle {
+            return;
+        }
+        if self.generation != generation || self.current.is_some() || self.transition.is_some() {
+            self.refuse_recovery_update(update, "A different archive operation took precedence.");
+            return;
+        }
+        match (result, self.temporary.repaint.clone()) {
+            (Ok(Some(edit)), Some(context)) => {
+                self.edit(
+                    super::edits::EditAction::RecoveredReplacement(Box::new(edit)),
+                    &context,
+                );
+                if self.edit_pending
+                    && let Some(ticket) = self.current
+                {
+                    self.temporary.applying_recovery_update = Some((ticket, update));
+                } else {
+                    self.refuse_recovery_update(
+                        update,
+                        "ArcForge could not stage the recovered file.",
+                    );
+                }
+            }
+            (Err(error), _) => {
+                self.refuse_recovery_update(update, &super::native_path::archive_error(&error))
+            }
+            _ => self.refuse_recovery_update(update, "The copy changed after the recovery scan."),
+        }
+    }
+
+    fn refuse_recovery_update(&mut self, mut update: RecoveryUpdate, reason: &str) {
+        update.recovery.sessions[update.session].refuse_editor_update(update.index);
+        self.temporary.recovery = Some(update.recovery);
+        self.error = Some(format!(
+            "The recovered edit could not be staged. {reason} You can recover the copy as a file."
+        ));
+    }
+
+    pub(super) fn finish_recovery_update(&mut self, ticket: Ticket, applied: bool) -> bool {
+        if self
+            .temporary
+            .applying_recovery_update
+            .as_ref()
+            .is_none_or(|(waiting, _)| *waiting != ticket)
+        {
+            return false;
+        }
+        let (_, mut update) = self
+            .temporary
+            .applying_recovery_update
+            .take()
+            .expect("the matching update");
+        let session = &mut update.recovery.sessions[update.session];
+        if applied {
+            session.leave_staged_copy(update.index);
+        } else {
+            session.refuse_editor_update(update.index);
+        }
+        if update.recovery.has_work() || update.recovery.folders() > 0 {
+            self.temporary.recovery = Some(update.recovery);
+        }
+        applied
     }
 
     fn show_temporary_panel<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
@@ -1486,6 +1701,8 @@ impl TemporaryWork {
             && self.on_screen.is_none()
             && self.questions.is_empty()
             && self.recovery.is_none()
+            && self.opening_for_update.is_none()
+            && self.applying_recovery_update.is_none()
     }
 }
 

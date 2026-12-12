@@ -968,6 +968,125 @@ fn crashed_session(root: &Path, encrypted: &Fixture, ordinary: &Fixture, folder_
     drop(session);
 }
 
+fn left_dragged_edit(fixture: &Fixture, root: &Path) -> PathBuf {
+    let document = fixture.document();
+    let session = Session::start(root).unwrap();
+    let (mut copy, _) = session
+        .copy_entry(
+            &document.snapshot,
+            0,
+            CopyOrigin::default(),
+            &CancellationToken::new(),
+            |_| Ok(()),
+        )
+        .unwrap();
+    let path = copy.path().to_owned();
+    copy.mark_dragged_out(&document.snapshot).unwrap();
+    assert!(matches!(
+        copy.release(Instant::now()),
+        arcforge_core::archive::temporary::Released::Retained
+    ));
+    drop(session);
+    fs::write(&path, b"editor saved after quit").unwrap();
+    path
+}
+
+#[test]
+fn a_startup_recovery_update_opens_the_zip_and_stages_only_the_edit() {
+    let fixture = Fixture::new(b"notes.txt");
+    let original = stored_zip_entries(&[(b"notes.txt", b"old"), (b"keep.txt", b"untouched")]);
+    fs::write(&fixture.path, &original).unwrap();
+    let root = fixture.directory.join("sessions");
+    let path = left_dragged_edit(&fixture, &root);
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.temporary.set_root(root);
+    let asked = script_alerts(&mut workspace, &[NativeAlertAnswer::Action(2)]);
+    workspace.begin_temporary_session(&context);
+    settle(&mut workspace, &context);
+
+    {
+        let asked = asked.lock().unwrap();
+        let [alert] = asked.as_slice() else {
+            panic!("{asked:?}")
+        };
+        assert_eq!(
+            alert.question,
+            "Do you want to recover 1 file from a previous session?"
+        );
+        assert_eq!(alert.actions[2].label, "Update in Archive");
+        assert!(alert.detail.contains("stages “notes.txt” in “fixture.zip”"));
+    }
+    let document = workspace.document.as_ref().unwrap();
+    assert_eq!(document.source.path(), fixture.path);
+    assert_eq!(document.edits.files().replaced.len(), 1);
+    assert!(document.edits.files().replaced.contains_key(&0));
+    assert_eq!(
+        workspace.status,
+        "Staged the edited file. Save to update the archive."
+    );
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    assert_eq!(fs::read(&path).unwrap(), b"editor saved after quit");
+
+    workspace.dispatch_command(WorkspaceCommand::Save, &context);
+    settle(&mut workspace, &context);
+    assert!(
+        !workspace.has_unsaved_changes(),
+        "{} {:?}",
+        workspace.status,
+        workspace.error
+    );
+    let mut zip = zip::ZipArchive::new(fs::File::open(&fixture.path).unwrap()).unwrap();
+    assert_eq!(zip.len(), 2);
+    let mut read = |name| {
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut zip.by_name(name).unwrap(), &mut bytes).unwrap();
+        bytes
+    };
+    assert_eq!(read("notes.txt"), b"editor saved after quit");
+    assert_eq!(read("keep.txt"), b"untouched");
+    assert_eq!(fs::read(path).unwrap(), b"editor saved after quit");
+}
+
+#[test]
+fn recovery_of_a_replaced_archive_keeps_the_file_and_refuses_the_update() {
+    let fixture = Fixture::new(b"notes.txt");
+    let root = fixture.directory.join("sessions");
+    let path = left_dragged_edit(&fixture, &root);
+    let replacement = stored_zip_entries(&[(b"notes.txt", b"different archive")]);
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.temporary.set_root(root);
+    let shown = Arc::new(Mutex::new(Vec::new()));
+    let seen = shown.clone();
+    let replaced = fixture.path.clone();
+    let new_contents = replacement.clone();
+    workspace.set_native_alerts(Box::new(move |alert, _| {
+        seen.lock().unwrap().push(alert.clone());
+        let answer = if alert
+            .actions
+            .iter()
+            .any(|action| action.label == "Update in Archive")
+        {
+            fs::write(&replaced, &new_contents).unwrap();
+            NativeAlertAnswer::Action(2)
+        } else {
+            NativeAlertAnswer::Cancel
+        };
+        Box::pin(std::future::ready(answer))
+    }));
+    workspace.begin_temporary_session(&context);
+    settle(&mut workspace, &context);
+    let shown = shown.lock().unwrap();
+    assert_eq!(shown.len(), 2);
+    assert_eq!(shown[0].actions[2].label, "Update in Archive");
+    assert_eq!(shown[1].actions.len(), 2);
+    assert_eq!(shown[1].actions[0].label, "Recover…");
+    assert!(!workspace.has_unsaved_changes());
+    assert_eq!(fs::read(&path).unwrap(), b"editor saved after quit");
+    assert_eq!(fs::read(&fixture.path).unwrap(), replacement);
+}
+
 #[test]
 fn recovery_offers_a_crashed_sessions_changed_copies_without_naming_decrypted_files() {
     let encrypted = encrypted_fixture();

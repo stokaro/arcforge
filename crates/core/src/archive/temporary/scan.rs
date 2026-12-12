@@ -121,6 +121,7 @@ pub struct FoundCopy {
     /// The payload's path in the copy folder.
     payload: PathBuf,
     related_payloads: Vec<PathBuf>,
+    dragged: bool,
     editor_update: Option<Box<EditorUpdate>>,
 }
 
@@ -130,6 +131,30 @@ struct EditorUpdate {
     source_files: Vec<DraggedSourceFile>,
     original_digest: String,
     version: Option<RecoveredEditorVersion>,
+}
+
+/// A recovered editor input and the original archive it may replace in.
+#[derive(Clone, Debug)]
+pub struct RecoveredEditorEdit {
+    pub entry: EntryId,
+    pub input: StagedInput,
+    source: PathBuf,
+    revision: String,
+    source_files: Vec<DraggedSourceFile>,
+}
+
+impl RecoveredEditorEdit {
+    /// Reject a changed source, including a byte-identical file that
+    /// replaced the archive between staging and installation of the edit.
+    pub fn check_archive(&self, snapshot: &ArchiveSnapshot) -> Result<(), ArchiveError> {
+        if snapshot.path() != self.source
+            || snapshot.metadata_revision != self.revision
+            || !dragged_source_unchanged(&self.source_files)
+        {
+            return Err(ArchiveError::SourceChanged);
+        }
+        snapshot.check_backing()
+    }
 }
 
 /// A session whose process has ended, locked by this process while the
@@ -550,6 +575,7 @@ fn found_copy(
             directory: directory.to_owned(),
             payload,
             related_payloads: Vec::new(),
+            dragged: false,
             editor_update: None,
         }));
     };
@@ -622,6 +648,7 @@ fn found_copy(
         directory: directory.to_owned(),
         payload,
         related_payloads: other.collect(),
+        dragged: record.dragged_out_at.is_some(),
         editor_update,
     }))
 }
@@ -723,6 +750,11 @@ impl std::fmt::Debug for FoundCopy {
 }
 
 impl FoundCopy {
+    /// A dragged copy can remain in another app after a normal quit.
+    pub fn from_drag(&self) -> bool {
+        self.dragged
+    }
+
     /// The original archive to reopen before offering an in-archive update.
     /// A later check must still match its revision and the recovery version.
     pub fn editor_update_source(&self) -> Option<&Path> {
@@ -790,6 +822,22 @@ impl AbandonedSession {
         }
     }
 
+    /// Hide an already staged copy from this recovery decision and leave
+    /// its whole folder in place. Save is a separate user action.
+    pub fn leave_staged_copy(&mut self, index: usize) {
+        if index < self.copies.len() {
+            let copy = self.copies.remove(index);
+            self.grace_copies.push(copy.directory);
+        }
+    }
+
+    /// Keep a failed update available only as a file for this decision.
+    pub fn refuse_editor_update(&mut self, index: usize) {
+        if let Some(copy) = self.copies.get_mut(index) {
+            copy.editor_update = None;
+        }
+    }
+
     /// Freeze the changed copy for the exact entry in the reopened archive.
     /// An archive or editor save made after scanning invalidates the update.
     /// Neither the source archive nor the editor's copy is written or removed.
@@ -800,7 +848,7 @@ impl AbandonedSession {
         session: &Arc<Session>,
         cancel: &CancellationToken,
         progress: &mut impl FnMut(u64),
-    ) -> Result<Option<(EntryId, StagedInput)>, ArchiveError> {
+    ) -> Result<Option<RecoveredEditorEdit>, ArchiveError> {
         cancel.check()?;
         let Some(copy) = self.copies.get(index) else {
             return Ok(None);
@@ -831,7 +879,13 @@ impl AbandonedSession {
         if !dragged_source_unchanged(&update.source_files) {
             return Err(ArchiveError::SourceChanged);
         }
-        Ok(staged.map(|input| (entry, input)))
+        Ok(staged.map(|input| RecoveredEditorEdit {
+            entry,
+            input,
+            source: snapshot.path().to_owned(),
+            revision: update.revision.clone(),
+            source_files: update.source_files.clone(),
+        }))
     }
 
     /// The session folder's name, which holds no file name.

@@ -753,15 +753,25 @@ fn a_recovered_editor_copy_can_stage_only_its_original_entry() {
         Some(archive.as_path())
     );
 
-    let (entry, input) = recovered
+    let staged = recovered
         .stage_editor_update(0, &open(&archive), &next, &cancel, &mut |_| {})
         .unwrap()
         .unwrap();
-    assert_eq!(entry, 0);
-    assert_ne!(input.source, path);
-    assert_eq!(fs::read(&input.source).unwrap(), b"editor saved after quit");
+    assert_eq!(staged.entry, 0);
+    assert_ne!(staged.input.source, path);
+    assert_eq!(
+        fs::read(&staged.input.source).unwrap(),
+        b"editor saved after quit"
+    );
     assert_eq!(fs::read(&archive).unwrap(), original);
     assert_eq!(fs::read(&path).unwrap(), b"editor saved after quit");
+    let moved = scratch.0.join("moved.zip");
+    fs::rename(&archive, &moved).unwrap();
+    fs::copy(&moved, &archive).unwrap();
+    assert!(matches!(
+        staged.check_archive(&open(&archive)),
+        Err(ArchiveError::SourceChanged)
+    ));
 }
 
 #[test]
