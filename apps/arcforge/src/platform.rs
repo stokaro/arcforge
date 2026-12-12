@@ -716,13 +716,15 @@ pub(crate) struct NativeShell {
     attempted: bool,
     #[cfg(target_os = "macos")]
     inner: Option<arcforge_platform_macos::NativeShell>,
+    #[cfg(target_os = "macos")]
+    archive_drag: Option<arcforge_platform_macos::ArchiveDrag>,
     // The native panel closes before its URL is released during teardown.
     #[cfg(target_os = "macos")]
     quick_look_image: Option<std::sync::Arc<arcforge_ui_egui::QuickLookImage>>,
     /// An AppKit menu opened on a button press; its tracking takes the
     /// button's release, so winit never reports it.
     #[cfg(target_os = "macos")]
-    menu_took_release: bool,
+    native_tracking_took_release: bool,
     /// The last title sent to the Windows or Linux window.
     #[cfg(not(target_os = "macos"))]
     title: String,
@@ -814,11 +816,9 @@ impl NativeShell {
         None
     }
 
-    /// Release, in the frame after an AppKit menu opens, any pointer button
-    /// egui still holds: the menu's tracking takes the real release. The
-    /// release happens away from the window, so it is no click, and the
-    /// pointer then returns to where it was. Without it egui would go on
-    /// treating the press as held, and a held press turns into a drag.
+    /// Release pointer buttons still held by egui after an AppKit menu or
+    /// drag session takes ownership of the gesture. Release outside the
+    /// window to avoid a click and restore the last pointer position.
     pub(crate) fn feed_input(
         &mut self,
         context: &eframe::egui::Context,
@@ -827,7 +827,7 @@ impl NativeShell {
         #[cfg(target_os = "macos")]
         {
             use eframe::egui::{Event, Modifiers, PointerButton, pos2};
-            if !std::mem::take(&mut self.menu_took_release) {
+            if !std::mem::take(&mut self.native_tracking_took_release) {
                 return;
             }
             let (held, back) = context.input(|state| {
@@ -931,6 +931,12 @@ impl NativeShell {
         {
             if !self.attempted {
                 self.attempted = true;
+                let repaint = context.clone();
+                self.archive_drag =
+                    arcforge_platform_macos::ArchiveDrag::attach(frame, move || {
+                        repaint.request_repaint()
+                    });
+                workspace.set_native_archive_drag_attached(self.archive_drag.is_some());
                 let repaint = context.clone();
                 // A capture build can simulate a failed attach to record the
                 // fallback (#664).
@@ -1300,6 +1306,24 @@ impl NativeShell {
         #[cfg(target_os = "macos")]
         {
             let _ = frame;
+            if let Some(drag) = &mut self.archive_drag
+                && drag.has_outside_drag()
+                && let Some((items, work)) = workspace.prepare_native_archive_drag(context)
+            {
+                let items = items
+                    .into_iter()
+                    .map(|item| arcforge_platform_macos::FilePromise {
+                        name: item.name,
+                        directory: item.directory,
+                        write: item.write,
+                    })
+                    .collect();
+                let repaint = context.clone();
+                if drag.start(items, move || repaint.request_repaint()) {
+                    workspace.native_archive_drag_started(work, context);
+                    self.native_tracking_took_release = true;
+                }
+            }
             if let Some(shell) = &self.inner {
                 let state = workspace.toolbar_state();
                 sync_filename_review(shell, workspace);
@@ -1381,7 +1405,7 @@ impl NativeShell {
                         ),
                         self.menu_dismiss(),
                     );
-                    self.menu_took_release = true;
+                    self.native_tracking_took_release = true;
                     context.request_repaint();
                 }
             }

@@ -1411,3 +1411,157 @@ fn metadata_order_keeps_each_folder_together_and_archive_order_among_siblings() 
         ]
     );
 }
+
+#[test]
+fn a_promised_folder_uses_the_receivers_name_and_excludes_other_folders() {
+    let fixture = Fixture::new(&[
+        Entry::directory("Archive/Notes/Empty/"),
+        Entry::file("Archive/Notes/Guide.txt", b"selected"),
+        Entry::file("Archive/NotesBackup/Unselected.txt", b"unselected"),
+    ]);
+    let snapshot = fixture.snapshot();
+    let source = fs::read(fixture.archive()).unwrap();
+    let destination = fixture.0.join("Notes 2");
+    let entries: Vec<_> = snapshot
+        .entries
+        .iter()
+        .filter(|entry| entry.name.display.starts_with("Archive/Notes/"))
+        .map(|entry| entry.id)
+        .collect();
+    let report = extract_promised(
+        &snapshot,
+        PromisedExtraction {
+            archive_path: "Archive/Notes",
+            directory: true,
+            entries: &entries,
+            destination: &destination,
+        },
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed);
+    assert_eq!(
+        fs::read(destination.join("Guide.txt")).unwrap(),
+        b"selected"
+    );
+    assert!(destination.join("Empty").is_dir());
+    assert_eq!(fs::read_dir(&destination).unwrap().count(), 2);
+    assert!(!fixture.0.join("Archive").exists());
+    assert_eq!(fs::read(fixture.archive()).unwrap(), source);
+}
+
+#[test]
+fn a_promised_file_cannot_overwrite_the_receivers_existing_file() {
+    let fixture = Fixture::new(&[Entry::file("Archive/Guide.txt", b"archive")]);
+    let snapshot = fixture.snapshot();
+    let existing = fixture.0.join("Guide.txt");
+    fs::write(&existing, b"existing").unwrap();
+    let entries = [snapshot.entries[0].id];
+    for (name, destination_exists) in [("Guide.txt", true), ("Guide copy.txt", false)] {
+        let destination = fixture.0.join(name);
+        let result = extract_promised(
+            &snapshot,
+            PromisedExtraction {
+                archive_path: "Archive/Guide.txt",
+                directory: false,
+                entries: &entries,
+                destination: &destination,
+            },
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        );
+        if destination_exists {
+            assert!(result.is_err());
+            assert_eq!(fs::read(&destination).unwrap(), b"existing");
+        } else {
+            assert_eq!(result.unwrap().status, ExtractionStatus::Completed);
+            assert_eq!(fs::read(&destination).unwrap(), b"archive");
+        }
+    }
+}
+
+#[test]
+fn a_promised_folder_rejects_unrelated_entries_and_cancellation_before_writing() {
+    let fixture = Fixture::new(&[
+        Entry::file("Folder/Selected.txt", b"selected"),
+        Entry::file("FolderExtra/Other.txt", b"other"),
+    ]);
+    let snapshot = fixture.snapshot();
+    let destination = fixture.output();
+    let all: Vec<_> = snapshot.entries.iter().map(|entry| entry.id).collect();
+    let attempts = [
+        (&all[..], CancellationToken::new()),
+        (&all[..1], {
+            let cancel = CancellationToken::new();
+            cancel.cancel();
+            cancel
+        }),
+    ];
+    for (entries, cancel) in attempts {
+        assert!(
+            extract_promised(
+                &snapshot,
+                PromisedExtraction {
+                    archive_path: "Folder",
+                    directory: true,
+                    entries,
+                    destination: &destination,
+                },
+                &ExtractionLimits::default(),
+                &cancel,
+                &mut |_| {},
+            )
+            .is_err()
+        );
+        assert!(!destination.exists());
+    }
+    assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 1);
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[test]
+fn a_promised_folder_stops_if_the_destination_folder_is_replaced() {
+    let fixture = Fixture::new(&[
+        Entry::file("Folder/First.txt", b"first"),
+        Entry::file("Folder/Second.txt", b"second"),
+    ]);
+    let snapshot = fixture.snapshot();
+    let entries: Vec<_> = snapshot.entries.iter().map(|entry| entry.id).collect();
+    let destination = fixture.output();
+    let displaced = fixture.0.join("displaced");
+    let mut switched = false;
+    let report = extract_promised(
+        &snapshot,
+        PromisedExtraction {
+            archive_path: "Folder",
+            directory: true,
+            entries: &entries,
+            destination: &destination,
+        },
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |progress| {
+            if !switched && progress.completed_entries == 1 {
+                fs::rename(&destination, &displaced).unwrap();
+                fs::create_dir(&destination).unwrap();
+                fs::write(destination.join("Existing.txt"), b"receiver").unwrap();
+                switched = true;
+            }
+        },
+    )
+    .unwrap();
+    assert!(switched);
+    assert!(matches!(
+        report.error,
+        Some(ArchiveError::DestinationChanged)
+    ));
+    assert_eq!(fs::read(displaced.join("First.txt")).unwrap(), b"first");
+    assert_eq!(
+        fs::read(destination.join("Existing.txt")).unwrap(),
+        b"receiver"
+    );
+    assert_eq!(fs::read_dir(&destination).unwrap().count(), 1);
+}

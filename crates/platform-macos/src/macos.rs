@@ -56,6 +56,7 @@ mod form;
 mod notification;
 pub(crate) mod open_documents;
 mod open_path;
+mod outbound_drag;
 mod password;
 mod quick_look;
 mod save_panel;
@@ -69,6 +70,7 @@ pub use file_icons::{
 };
 pub use form::FormWindow;
 pub use notification::{notifications_unavailable, notify};
+pub use outbound_drag::{ArchiveDrag, FilePromise};
 pub use password::ask_password;
 pub use save_panel::save_panel;
 

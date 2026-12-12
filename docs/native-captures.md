@@ -1143,3 +1143,17 @@ built source `68afca856b430416539846dc353db8f9c93ca848`. Its MSI check
 script matches the acceptance branch. Each artifact has the reported launch
 method in `msi-lifecycle.json` and the opened archive in
 `05-open-archive.png`.
+
+## Outbound Finder drops from ArcForge
+
+The [native replay](https://github.com/stokaro/arcforge/actions/runs/49020602725)
+used the debug ArcForge executable at `3587480bf21255d13c0008aae67d0ab9f9d9bbf0`
+on ARM64 macOS 15.8.3 and 26.7.3. It drove three real gestures in one window:
+Copy to Finder, Escape while holding the next drag, and another successful
+Copy. The destination stayed empty before release and after Escape. Finder
+received the exact selection, including nested files and an empty directory.
+The original ZIP matched byte for byte. See the
+[whole-display captures, fixture, and replay](../screenshots/macos-finder-archive-drop/README.md).
+Walking a held drag out of the window transfers event ownership to AppKit.
+ArcForge releases the egui gesture at that handoff so the source can start
+another drag after the native session ends.
