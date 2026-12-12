@@ -18,8 +18,8 @@ private func require(_ condition: Bool, _ message: String) throws {
     if !condition { throw Failure(message) }
 }
 
-private func wait<T>(_ message: String, _ poll: () -> T?) throws -> T {
-    let deadline = Date().addingTimeInterval(12)
+private func wait<T>(_ message: String, seconds: TimeInterval = 12, _ poll: () -> T?) throws -> T {
+    let deadline = Date().addingTimeInterval(seconds)
     repeat {
         if let result = poll() { return result }
         RunLoop.main.run(until: Date().addingTimeInterval(0.08))
@@ -60,8 +60,8 @@ private final class Promise: NSObject, NSFilePromiseProviderDelegate, @unchecked
                     to: url.appendingPathComponent("Notes.txt"), options: .withoutOverwriting
                 )
             }
-            try ("written " + url.lastPathComponent).write(to: log, atomically: true, encoding: .utf8)
             completionHandler(nil)
+            try? ("written " + url.lastPathComponent).write(to: log, atomically: true, encoding: .utf8)
         } catch {
             try? ("failed " + String(describing: error)).write(to: log, atomically: true, encoding: .utf8)
             completionHandler(error)
@@ -101,6 +101,7 @@ private final class ArchiveOffer: NSFilePromiseProvider {
             let journal = privateDirectory.deletingLastPathComponent().appendingPathComponent("file-url-read")
             if FileManager.default.fileExists(atPath: url.path) { return url.absoluteString }
             do {
+                try "requested".write(to: journal, atomically: true, encoding: .utf8)
                 try FileManager.default.createDirectory(at: privateDirectory, withIntermediateDirectories: false,
                                                         attributes: [.posixPermissions: 0o700])
                 try body.write(to: url, options: .withoutOverwriting)
@@ -222,7 +223,9 @@ private final class EditorReceiver: NSView {
 
     override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
         if sender.draggingPasteboard.availableType(from: [.fileURL]) == .fileURL {
-            try? "entered".write(to: output.appendingPathComponent("editor-state"), atomically: true, encoding: .utf8)
+            try? "entered \(sender.draggingSequenceNumber)".write(
+                to: output.appendingPathComponent("editor-state"), atomically: true, encoding: .utf8
+            )
             return .copy
         }
         return []
@@ -231,13 +234,29 @@ private final class EditorReceiver: NSView {
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
         do {
             let pasteboard = sender.draggingPasteboard
-            let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
-            guard let urls, urls.count == 1, let file = urls.first, file.lastPathComponent == "Guide.txt",
+            let objects = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+            let urls = (objects ?? []).compactMap { ($0 as? NSURL).map { $0 as URL } }
+            let route: String
+            let file: URL
+            if urls.count == 1, let received = urls.first {
+                file = received
+                route = "NSURL"
+            } else if let value = pasteboard.string(forType: .fileURL), let received = URL(string: value) {
+                file = received
+                route = "public.file-url"
+            } else {
+                throw Failure("The editor could not read a file URL; NSURL count \(urls.count); types "
+                              + (pasteboard.types ?? []).map(\.rawValue).joined(separator: ", "))
+            }
+            guard file.isFileURL, file.lastPathComponent == "Guide.txt",
                   try Data(contentsOf: file) == files["Guide.txt"] else {
                 throw Failure("The editor did not receive the selected file and expected bytes")
             }
+            try route.write(to: output.appendingPathComponent("editor-reading-api"), atomically: true, encoding: .utf8)
             try edited.write(to: file, options: .atomic)
-            try "replaced".write(to: output.appendingPathComponent("editor-state"), atomically: true, encoding: .utf8)
+            try "replaced \(sender.draggingSequenceNumber)".write(
+                to: output.appendingPathComponent("editor-state"), atomically: true, encoding: .utf8
+            )
             return true
         } catch {
             try? ("failed " + String(describing: error)).write(
@@ -257,8 +276,15 @@ private final class EditorReceiver: NSView {
     let window = NSWindow(contentRect: frame, styleMask: [.titled, .closable], backing: .buffered, defer: false)
     window.title = editorName
     window.hidesOnDeactivate = false
-    window.contentView = EditorReceiver(frame: NSRect(origin: .zero, size: frame.size), output: dir)
-    DispatchQueue.main.async { window.orderFrontRegardless() }
+    let view = EditorReceiver(frame: NSRect(origin: .zero, size: frame.size), output: dir)
+    view.setAccessibilityElement(true)
+    view.setAccessibilityRole(.group)
+    view.setAccessibilityLabel(editorName)
+    window.contentView = view
+    DispatchQueue.main.async {
+        window.makeKeyAndOrderFront(nil)
+        app.activate()
+    }
     withExtendedLifetime(window) { app.run() }
 }
 
@@ -273,6 +299,30 @@ private func ownedFrame(pid: pid_t, title: String?) -> CGRect? {
     }
     guard let bounds = match?[kCGWindowBounds as String] as? NSDictionary else { return nil }
     return CGRect(dictionaryRepresentation: bounds)
+}
+
+private func finderShowsItems(pid: pid_t, title: String, names: Set<String>) -> Bool {
+    func attribute(_ node: AXUIElement, _ name: String) -> CFTypeRef? {
+        var result: CFTypeRef?
+        return AXUIElementCopyAttributeValue(node, name as CFString, &result) == .success ? result : nil
+    }
+    let app = AXUIElementCreateApplication(pid)
+    guard let windows = attribute(app, "AXWindows") as? [AXUIElement],
+          let window = windows.first(where: { attribute($0, "AXTitle") as? String == title })
+    else { return false }
+    var remaining = names
+    var nodes = [window]
+    for index in 0..<768 {
+        guard index < nodes.count else { break }
+        let node = nodes[index]
+        for key in ["AXTitle", "AXValue", "AXDescription"] {
+            if let value = attribute(node, key) as? String { remaining.remove(value) }
+        }
+        if remaining.isEmpty { return true }
+        let children = attribute(node, "AXChildren") as? [AXUIElement] ?? []
+        nodes += children.prefix(max(0, 768 - nodes.count))
+    }
+    return false
 }
 
 private func hit(_ point: CGPoint, owner: pid_t) -> Bool {
@@ -343,6 +393,7 @@ private func capture(_ path: URL) throws {
     func editorState() -> String {
         (try? String(contentsOf: root.appendingPathComponent("editor-state"), encoding: .utf8)) ?? ""
     }
+    var lastEditorSequence: String?
     for cancel in [true, false] {
         let name = cancel ? "cancel" : "drop"
         let state = root.appendingPathComponent(name, isDirectory: true)
@@ -359,18 +410,33 @@ private func capture(_ path: URL) throws {
         try process.run()
         var heldAt: CGPoint?
         defer {
-            if let heldAt {
-                if sourceState().contains("began") { escape() }
-                try? post(.leftMouseUp, heldAt)
+            if heldAt != nil {
+                if sourceState().contains("began"), !sourceState().contains("ended-") {
+                    escape()
+                    _ = try? wait("The failed gesture did not end", seconds: 2) {
+                        sourceState().contains("ended-") ? true : nil
+                    }
+                }
+                // Remove the drag source before releasing a button that might
+                // still own a session. A failed check must never finish a drop.
+                if process.isRunning { process.terminate(); process.waitUntilExit() }
+                try? post(.leftMouseUp, CGPoint(x: 24, y: 120))
+            } else if process.isRunning {
+                process.terminate()
+                process.waitUntilExit()
             }
-            if process.isRunning { process.terminate(); process.waitUntilExit() }
         }
         _ = try wait("Source was not ready") { sourceState() == "ready" ? true : nil }
         let frame = try wait("Source window was unavailable") { ownedFrame(pid: process.processIdentifier, title: nil) }
         let start = CGPoint(x: frame.midX, y: frame.minY + frame.height * 0.77)
         let outside = CGPoint(x: frame.maxX + 12, y: start.y)
         try require(hit(start, owner: process.processIdentifier), "The pointer source is outside the fixture view")
-        try require(hit(destination, owner: receiverPID), "The pointer destination is outside the receiver")
+        if usesEditor {
+            _ = NSRunningApplication(processIdentifier: receiverPID)?.activate()
+        }
+        _ = try wait("The pointer destination is outside the receiver", seconds: 4) {
+            hit(destination, owner: receiverPID) ? true : nil
+        }
         try post(.mouseMoved, start)
         try post(.leftMouseDown, start)
         heldAt = start
@@ -386,14 +452,26 @@ private func capture(_ path: URL) throws {
             heldAt = point
         }
         if usesEditor {
-            _ = try wait("The receiver did not accept the URL type during hover") {
-                editorState() == "entered" ? true : nil
+            lastEditorSequence = try wait("The receiver did not accept this drag during hover") {
+                let current = editorState()
+                guard let sequence = current.split(separator: " ").last,
+                      current.hasPrefix("entered "), String(sequence) != lastEditorSequence
+                else { return nil as String? }
+                return String(sequence)
             }
         }
+        if !cancel { try capture(root.appendingPathComponent("01-held-over-receiver.png")) }
         let before = try receiptEntries()
-        try require(writes().allSatisfy { $0 == nil } && before.isEmpty, "A promise wrote before release")
-        if cancel { escape() }
-        else { try capture(root.appendingPathComponent("01-held-over-receiver.png")) }
+        let editorCopy = state.appendingPathComponent("Editor Copy")
+        try require(writes().allSatisfy { $0 == nil } && before.isEmpty
+                        && !FileManager.default.fileExists(atPath: editorCopy.path),
+                    "A promise materialized before release")
+        if cancel {
+            escape()
+            _ = try wait("AppKit did not cancel before mouse-up") {
+                sourceState().hasSuffix("ended-without-copy") ? true : nil
+            }
+        }
         try post(.leftMouseUp, destination)
         heldAt = nil
         _ = try wait("The drag ended with an unexpected operation; last state: " + sourceState()) {
@@ -405,7 +483,7 @@ private func capture(_ path: URL) throws {
             print("Canceled without requesting either promise")
         } else if usesEditor {
             _ = try wait("The editor did not complete its read and replace") {
-                editorState() == "replaced" ? true : nil
+                editorState() == "replaced " + (lastEditorSequence ?? "") ? true : nil
             }
             let privateFile = state.appendingPathComponent("Editor Copy/Guide.txt")
             let actual = try Data(contentsOf: privateFile)
@@ -436,7 +514,13 @@ private func capture(_ path: URL) throws {
                 let actual = try Data(contentsOf: target.appendingPathComponent(relative))
                 try require(actual == expected, "Finder received different bytes for " + relative)
             }
-            try capture(root.appendingPathComponent("02-finder-received.png"))
+            if (try? wait("Finder did not expose both published names", seconds: 5, {
+                finderShowsItems(pid: receiverPID, title: receiverTitle, names: ["Guide.txt", "Notes"]) ? true : nil
+            })) != nil {
+                try capture(root.appendingPathComponent("02-finder-received.png"))
+            } else {
+                print("Finder window items unavailable for evidence capture; published payloads checked on disk")
+            }
             print("Finder received the promised file and folder with the expected names and bytes")
         }
     }
