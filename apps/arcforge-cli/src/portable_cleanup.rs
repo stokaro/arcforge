@@ -204,7 +204,7 @@ fn clean(request: Request) -> Output {
         }
         return if request.json {
             json_output(
-                &serde_json::json!({"kind":"portable-cleanup", "data":{"plan":plan, "report":null}}),
+                serde_json::json!({"kind":"portable-cleanup", "data":{"plan":plan, "report":null}}),
             )
         } else {
             Output {
@@ -229,7 +229,7 @@ fn clean(request: Request) -> Output {
     }
     if request.json {
         json_output(
-            &serde_json::json!({"kind":"portable-cleanup", "data":{"plan":plan, "report":saved.report}}),
+            serde_json::json!({"kind":"portable-cleanup", "data":{"plan":plan, "report":saved.report}}),
         )
     } else {
         let mut text = format!(

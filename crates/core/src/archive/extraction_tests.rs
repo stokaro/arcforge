@@ -326,6 +326,13 @@ fn unsafe_paths_are_rejected_before_destination_creation() {
 }
 
 #[test]
+fn every_ascii_collision_key_matches_unicode_normalization_and_folding() {
+    let ascii: String = (0_u8..=127).map(char::from).collect();
+    let unicode_key: String = ascii.nfd().default_case_fold().nfd().collect();
+    assert_eq!(portable_collision_key(&ascii), unicode_key);
+}
+
+#[test]
 fn duplicate_case_unicode_and_prefix_collisions_fail_before_writes() {
     for (a, b) in [
         ("file", "file"),

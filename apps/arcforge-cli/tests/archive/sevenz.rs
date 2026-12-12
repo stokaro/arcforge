@@ -221,7 +221,7 @@ fn multistream_bcj2_remains_listable_and_refuses_extraction_before_writing() {
         String::from_utf8_lossy(&attempted.stderr),
     );
     assert!(!attempted.status.success(), "{message}");
-    assert!(message.contains("multi-stream blocks"), "{message}");
+    assert!(message.contains("BCJ2"), "{message}");
     assert!(!destination.exists());
     assert_eq!(fs::read(path).unwrap(), original);
 }
@@ -442,4 +442,171 @@ fn a_7z_with_a_header_over_the_background_allowance_is_created_and_reopened() {
         nested["data"]["entries"].as_array().unwrap().len(),
         FILES + 1
     );
+}
+
+#[test]
+fn the_password_command_controls_7z_names_and_keeps_source_archives_intact() {
+    use super::passwords::archive_command;
+
+    let fixture = Fixture::new();
+    let source = fixture.0.join("source.7z");
+    let original = fixture_bytes(include_str!(
+        "../../../../tests/fixtures/7zip-26.06-stored.hex"
+    ));
+    fs::write(&source, &original).unwrap();
+    let sealed = fixture.0.join("sealed.7z");
+    let key = "sevenz-sentinel-first";
+    let key_next = "sevenz-sentinel-second";
+    let output = success(archive_command(
+        "password",
+        &source,
+        &[
+            "--json",
+            "--new-password-stdin",
+            "--encrypt-names",
+            "--output",
+            sealed.to_str().unwrap(),
+        ],
+        &format!("{key}\n"),
+    ));
+    assert_eq!(output["data"]["encryption"]["names_encrypted"], true);
+    assert!(!output.to_string().contains(key));
+    let before = fs::read(&sealed).unwrap();
+    assert_eq!(cli("list", &sealed, &[]).status.code(), Some(15));
+
+    let rotated = fixture.0.join("rotated.7z");
+    let output = success(archive_command(
+        "password",
+        &sealed,
+        &[
+            "--json",
+            "--password-stdin",
+            "--new-password-stdin",
+            "--no-encrypt-names",
+            "--output",
+            rotated.to_str().unwrap(),
+        ],
+        &format!("{key}\n{key_next}\n"),
+    ));
+    assert_eq!(output["data"]["encryption"]["password"], "changed");
+    assert_eq!(output["data"]["encryption"]["names_encrypted"], false);
+    assert!(!output.to_string().contains(key));
+    assert!(!output.to_string().contains(key_next));
+    success(cli("list", &rotated, &["--json"]));
+
+    let clear = fixture.0.join("clear.7z");
+    let output = success(archive_command(
+        "password",
+        &rotated,
+        &[
+            "--json",
+            "--password-stdin",
+            "--remove-password",
+            "--output",
+            clear.to_str().unwrap(),
+        ],
+        &format!("{key_next}\n"),
+    ));
+    assert_eq!(output["data"]["encryption"]["password"], "removed");
+    let extracted = fixture.0.join("extracted");
+    success(extract(&clear, &extracted, &[]));
+    assert_eq!(
+        fs::read(extracted.join("Docs/Guide.txt")).unwrap(),
+        b"ArcForge 7z reference fixture\n"
+    );
+    assert_eq!(fs::read(sealed).unwrap(), before);
+    assert_eq!(fs::read(source).unwrap(), original);
+}
+
+/// A 7z is saved by the same provider as on the desktop: a delete copies
+/// an encrypted block without its password, a new file takes the
+/// archive's password, and a missing or wrong password has its own exit
+/// code and leaves no file (#78).
+#[test]
+fn an_encrypted_7z_is_edited_with_its_password_from_standard_input() {
+    use std::ffi::OsStr;
+
+    // The password 7-Zip 26.04 was given for the fixture, at its prompt.
+    const PASSWORD: &str = "ArcForge-78-пароль";
+    let fixture = Fixture::new();
+    let path = fixture.0.join("encrypted.7z");
+    let original = fixture_bytes(include_str!(
+        "../../../../tests/fixtures/7zip-26.04-aes-content.hex"
+    ));
+    fs::write(&path, &original).unwrap();
+
+    let deleted = fixture.0.join("deleted.7z");
+    let report = success(cli(
+        "delete",
+        &path,
+        &[
+            "--json",
+            "--entry",
+            "4",
+            "--output",
+            deleted.to_str().unwrap(),
+        ],
+    ));
+    assert_eq!(report["kind"], "delete");
+    assert_eq!(report["data"]["entries_removed"], 1);
+    assert_eq!(report["data"]["retained_copied"], 1);
+    let tested = super::passwords::archive_command(
+        "test",
+        &deleted,
+        &["--json", "--password-stdin"],
+        PASSWORD,
+    );
+    let tested: Value = serde_json::from_slice(&tested.stdout).unwrap();
+    assert_eq!(tested["data"]["report"]["outcome"], "verified");
+
+    let disk = fixture.0.join("Added.txt");
+    fs::write(&disk, b"added from disk\n").unwrap();
+    let updated = fixture.0.join("updated.7z");
+    let update = |password: Option<&str>| {
+        let mut args: Vec<&OsStr> = vec![
+            "update".as_ref(),
+            "--json".as_ref(),
+            "--output".as_ref(),
+            updated.as_os_str(),
+        ];
+        if password.is_some() {
+            args.push("--password-stdin".as_ref());
+        }
+        args.extend([OsStr::new("--"), path.as_os_str(), disk.as_os_str()]);
+        super::passwords::with_stdin(&args, password.unwrap_or_default().as_bytes())
+    };
+    for (password, code) in [(None, 15), (Some("not the password\n"), 14)] {
+        let output = update(password);
+        assert_eq!(
+            output.status.code(),
+            Some(code),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let text = String::from_utf8_lossy(&output.stderr);
+        assert!(!text.contains("not the password"), "{text}");
+        assert!(!updated.exists());
+        assert_eq!(fs::read(&path).unwrap(), original);
+    }
+    let output = update(Some(PASSWORD));
+    let report: Value = serde_json::from_slice(&output.stdout)
+        .unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&output.stderr)));
+    assert_eq!(report["data"]["report"]["files_added"], 1, "{report}");
+    let listing = success(cli("list", &updated, &["--json"]));
+    let added = listing["data"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["name"]["display"] == "Added.txt")
+        .unwrap();
+    assert_eq!(added["encrypted"], true);
+    let tested = super::passwords::archive_command(
+        "test",
+        &updated,
+        &["--json", "--password-stdin"],
+        PASSWORD,
+    );
+    let tested: Value = serde_json::from_slice(&tested.stdout).unwrap();
+    assert_eq!(tested["data"]["report"]["outcome"], "verified");
+    assert_eq!(fs::read(&path).unwrap(), original);
 }

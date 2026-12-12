@@ -27,10 +27,10 @@ fn doctor_reports_supported_archive_operations() {
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("valid JSON");
     assert_eq!(report["kind"], "doctor");
     assert_eq!(report["data"]["providers"][0]["write"], true);
-    assert_eq!(report["data"]["providers"][0]["encrypted_content"], false);
+    assert_eq!(report["data"]["providers"][0]["encrypted_content"], true);
     assert_eq!(report["data"]["ready_for_archive_operations"], true);
     // The ZIP provider, the single-file stream provider, RAR, 7z and TAR.
-    assert_eq!(report["data"]["archive_provider_count"], 5);
+    assert_eq!(report["data"]["archive_provider_count"], 8);
     assert_eq!(
         report["data"]["providers"][0]["operations"],
         serde_json::json!([
@@ -46,6 +46,7 @@ fn doctor_reports_supported_archive_operations() {
             "copy_entries",
             "new_folder",
             "edit_comment",
+            "change_password",
             "test",
             "add_files",
             "hash"
@@ -53,7 +54,16 @@ fn doctor_reports_supported_archive_operations() {
     );
     assert_eq!(
         report["data"]["providers"][0]["extraction_compression"],
-        serde_json::json!(["stored", "deflate"])
+        serde_json::json!([
+            "stored",
+            "deflate",
+            "deflate64",
+            "bzip2",
+            "lzma",
+            "zstd",
+            "xz",
+            "ppmd"
+        ])
     );
     assert_eq!(
         report["data"]["supported_archive_formats"],
@@ -73,7 +83,14 @@ fn doctor_reports_supported_archive_operations() {
             "7z",
             "tar-ustar",
             "tar-pax",
-            "tar-gnu"
+            "tar-gnu",
+            "ar",
+            "cpio",
+            "xar",
+            "deb",
+            "rpm",
+            "pkg",
+            "cab"
         ])
     );
 }
@@ -89,6 +106,7 @@ fn doctor_reports_zip_and_zip64_operations() {
     assert_eq!(variants[0]["id"], "zip");
     assert_eq!(variants[1]["id"], "zip64");
     for variant in variants {
+        assert_eq!(variant["write_encryption"], serde_json::json!(["aes-256"]));
         // Split ZIPs are read (#491).
         assert_eq!(variant["multi_disk"], true);
         let policies = variant["metadata_policies"].as_array().unwrap();
@@ -139,6 +157,7 @@ fn doctor_reports_zip_and_zip64_operations() {
             "rename",
             "new_folder",
             "edit_comment",
+            "change_password",
             "add_files",
             "copy_entries",
             "save_copy",
@@ -171,37 +190,26 @@ fn discovery_reports_extraction_as_implemented() {
 }
 
 #[test]
-fn planned_operation_fails_without_success_output() {
-    let output = cli(&["convert", "does-not-exist.zip"]);
-    assert_eq!(output.status.code(), Some(3));
-    assert!(output.stdout.is_empty());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("not implemented"));
-}
-
-#[test]
-fn planned_operation_returns_a_machine_error_when_requested() {
+fn convert_requires_a_new_destination_and_explicit_format() {
     for arguments in [
         ["convert", "does-not-exist.zip", "--json"],
         ["convert", "--json", "does-not-exist.zip"],
     ] {
         let output = cli(&arguments);
-        assert_eq!(output.status.code(), Some(3));
+        assert_eq!(output.status.code(), Some(2));
         assert!(output.stdout.is_empty());
         let error: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
         assert_eq!(error["kind"], "error");
-        assert_eq!(error["data"]["exit_code"], 3);
-        assert_eq!(error["data"]["error"]["kind"], "not_implemented");
-        assert_eq!(error["data"]["error"]["command"], "convert");
+        assert_eq!(error["data"]["exit_code"], 2);
         assert!(
             error["data"]["error"]["message"]
                 .as_str()
                 .unwrap()
-                .contains("not implemented")
+                .contains("--output")
         );
     }
-
     let literal = cli(&["convert", "--", "--json"]);
-    assert_eq!(literal.status.code(), Some(3));
+    assert_eq!(literal.status.code(), Some(2));
     assert!(literal.stdout.is_empty());
     assert!(String::from_utf8_lossy(&literal.stderr).starts_with("arcforge-cli:"));
 }
@@ -230,7 +238,7 @@ fn command_failure_survives_a_closed_stderr_reader() {
 
     for (args, expected_code) in [
         (vec!["unknown"], 2),
-        (vec!["convert", "does-not-exist.zip"], 3),
+        (vec!["list", "does-not-exist.zip"], 4),
     ] {
         // Give stderr a real OS stream whose consumer has already closed. The
         // child receives EPIPE when reporting its error, without a timing race.
@@ -297,7 +305,14 @@ fn formats_doctor_and_commands_share_the_support_records() {
             "brotli",
             "lzip",
             "compress",
-            "rar"
+            "rar",
+            "ar",
+            "cpio",
+            "xar",
+            "deb",
+            "rpm",
+            "pkg",
+            "cab"
         ])
     );
     assert_eq!(

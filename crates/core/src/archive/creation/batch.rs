@@ -7,6 +7,7 @@ use std::time::Instant;
 
 use serde::Serialize;
 
+use super::check_encryption;
 use crate::archive::destination::DestinationParent;
 use crate::archive::extraction::portable_collision_key;
 use crate::archive::inputs::plan_archive_roots;
@@ -15,8 +16,8 @@ use crate::archive::stream::{STREAM_CREATE_POLICY, StreamFormat, create_stream_a
 use crate::archive::zip_metadata::policy::CREATE_POLICY;
 use crate::archive::{
     ArchiveError, CancellationToken, CreateFormat, CreateOptions, CreateProgress, CreateReport,
-    InputFilter, InputLimits, MetadataPolicy, NewArchiveInputs, PlanSummary, StreamLimits,
-    check_creation_options,
+    InputFilter, InputLimits, MetadataPolicy, NewArchiveEncryption, NewArchiveInputs, PlanSummary,
+    StreamLimits, check_creation_options,
 };
 
 /// What each output of Separate Outputs is.
@@ -184,13 +185,14 @@ pub fn plan_create_batch(
 }
 
 /// Check each output's own settings, and for ZIPs the aggregate input
-/// limits. A stream, like a single one, has no write limits. Without
+/// limits; `encrypted` says whether a password will be given. A stream, like a single one, has no write limits. Without
 /// `skip_problems`, a skipped problem, such as a selected folder where
 /// each file becomes a stream, refuses the whole batch before anything is
 /// written.
 pub fn check_create_batch_options(
     plan: &CreateBatchPlan,
     options: &CreateOptions,
+    encrypted: bool,
     limits: &StreamLimits,
     cancel: &CancellationToken,
 ) -> Result<(), ArchiveError> {
@@ -207,7 +209,7 @@ pub fn check_create_batch_options(
     for archive in plan.archives() {
         cancel.check()?;
         if archive.filename.is_some() || (!options.skip_problems && archive.summary.problems > 0) {
-            check_creation_options(&archive.inputs, options, false, limits, cancel)?;
+            check_creation_options(&archive.inputs, options, encrypted, limits, cancel)?;
         }
         entries = entries.saturating_add(archive.summary.added as u64);
         bytes = bytes.saturating_add(archive.summary.bytes);
@@ -236,20 +238,22 @@ pub fn check_create_batch(
     plan: &CreateBatchPlan,
     directory: &Path,
     options: &CreateOptions,
+    encrypted: bool,
     limits: &StreamLimits,
     cancel: &CancellationToken,
 ) -> Result<(), ArchiveError> {
-    check_batch_destination(plan, directory, options, limits, cancel).map(|_| ())
+    check_batch_destination(plan, directory, options, encrypted, limits, cancel).map(|_| ())
 }
 
 fn check_batch_destination(
     plan: &CreateBatchPlan,
     directory: &Path,
     options: &CreateOptions,
+    encrypted: bool,
     limits: &StreamLimits,
     cancel: &CancellationToken,
 ) -> Result<DestinationParent, ArchiveError> {
-    check_create_batch_options(plan, options, limits, cancel)?;
+    check_create_batch_options(plan, options, encrypted, limits, cancel)?;
     let missing = match plan.output {
         BatchOutput::Zip => "choose an existing folder for the ZIP outputs",
         BatchOutput::Stream(_) => "choose an existing folder for the compressed files",
@@ -284,8 +288,29 @@ pub fn create_archive_batch(
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(CreateBatchProgress),
 ) -> Result<CreatedArchiveBatch, ArchiveError> {
+    create_archive_batch_encrypted(plan, directory, options, None, limits, cancel, progress)
+}
+
+/// [`create_archive_batch`], with every output under one password.
+pub fn create_archive_batch_encrypted(
+    plan: &CreateBatchPlan,
+    directory: &Path,
+    options: &CreateOptions,
+    encryption: Option<&NewArchiveEncryption>,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(CreateBatchProgress),
+) -> Result<CreatedArchiveBatch, ArchiveError> {
+    check_encryption(options, encryption)?;
     let started = Instant::now();
-    let target = check_batch_destination(plan, directory, options, limits, cancel)?;
+    let target = check_batch_destination(
+        plan,
+        directory,
+        options,
+        encryption.is_some(),
+        limits,
+        cancel,
+    )?;
     let total = plan
         .archives()
         .iter()
@@ -327,6 +352,7 @@ pub fn create_archive_batch(
                     inputs,
                     &output,
                     options,
+                    encryption,
                     &remaining,
                     started,
                     cancel,

@@ -34,3 +34,9 @@ accepted = ["MPL-2.0"]
 # stream codec, keeps libbzip2's permissive terms; its LICENSE ships in full.
 [libbz2-rs-sys]
 accepted = ["bzip2-1.0.6"]
+
+# ppmd-rust 1.5.0, the PPMd decoder of ZIP method 98 (#77), offers CC0-1.0 or
+# MIT-0. MIT-0 is MIT without the attribution condition; its LICENSE ships in
+# full. Scoped to this crate.
+[ppmd-rust]
+accepted = ["MIT-0"]

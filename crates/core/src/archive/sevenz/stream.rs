@@ -1,29 +1,37 @@
 //! Keep the current solid block decoder alive between selected entries.
 
 use std::cell::{Cell, RefCell};
-use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::rc::Rc;
+use std::sync::PoisonError;
+use std::sync::atomic::Ordering;
 
 use crc32fast::Hasher;
 use lzma_rust2::filter::{bcj::BcjReader, delta::DeltaReader};
 use lzma_rust2::{Lzma2Reader, LzmaReader};
-use sevenz_rust2::ArchiveEntry as SevenZipEntry;
+use sevenz_rust2::{Aes256Sha256Decoder, ArchiveEntry as SevenZipEntry, Password};
 
-use super::super::source::SourceWindow;
+use super::super::source::{ReadMeter, SourceWindow};
+use std::path::Path;
+
+use super::super::registry::WrittenArchive;
 use super::super::{
-    ArchiveError, ArchiveLimits, ArchiveSession, ArchiveStream, CancellationToken, DecoderMemory,
-    DownloadMark, EntryAccess, EntryId, EntryKind, EntryStream, FilenamePolicy, FormatDetail,
-    OpenPhase, OpenProgress, OpenProgressSink, ProviderMetadataProperties, StreamLimits,
-    StreamProgress, StreamTotals, StreamedEntry,
+    ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSession,
+    ArchiveStream, CancellationToken, DecoderMemory, DownloadMark, EntryAccess, EntryId, EntryKind,
+    EntryStream, FilenamePolicy, FormatDetail, OpenPhase, OpenProgress, OpenProgressSink,
+    PasswordEvidence, PasswordStatus, ProviderMetadataProperties, Publication, ReviewRewrite,
+    RewriteMetadataPreview, StreamLimits, StreamProgress, StreamTotals, StreamedEntry,
+    WorkProgressSink, ZipReplacementMetadata, ZipReplacementPermissions,
 };
 use super::{
-    Binding, BlockLayout, BudgetReader, Filter, Method, Session, SourceStamp, invalid, kind,
-    unsupported,
+    Binding, BlockLayout, BudgetReader, Filter, Method, Session, SourceStamp, header_password,
+    invalid, kind, unsupported,
 };
 
 const CHUNK_BYTES: usize = 64 * 1024;
 /// Decoded bytes a BCJ filter may read past the end of an entry before it
-/// returns the entry's last bytes. The preview budget charges them.
+/// returns the entry's last bytes, at most one IA-64 bundle. The preview
+/// budget charges them.
 const FILTER_LOOKAHEAD: u64 = 16;
 
 impl Session {
@@ -42,6 +50,7 @@ impl Session {
         &self,
         binding: Binding<'_>,
         limits: &ArchiveLimits,
+        meter: Option<ReadMeter>,
         cancel: &CancellationToken,
     ) -> Result<BudgetReader, ArchiveError> {
         cancel.check()?;
@@ -54,7 +63,7 @@ impl Session {
         let mut reader = BudgetReader::windowed(
             file,
             SourceWindow::new(0, self.stamp.size)?,
-            None,
+            meter,
             limits,
             cancel,
         );
@@ -68,15 +77,22 @@ impl Session {
         limits: &StreamLimits,
         read_limits: &ArchiveLimits,
         packed_limit: u64,
+        meter: Option<ReadMeter>,
         cancel: &CancellationToken,
     ) -> Result<Entries<'a>, ArchiveError> {
+        let key = match self.password() {
+            Some(password) if self.encrypted_blocks => Some(header_password(&password)?),
+            _ => None,
+        };
         Ok(Entries {
             session: self,
+            key,
             binding,
             input: SharedInput {
                 reader: Rc::new(RefCell::new(self.open_reader(
                     binding,
                     read_limits,
+                    meter,
                     cancel,
                 )?)),
                 remaining: Rc::new(Cell::new(packed_limit)),
@@ -94,11 +110,13 @@ impl Session {
         &'a self,
         binding: Binding<'a>,
         limits: &StreamLimits,
+        meter: Option<ReadMeter>,
         cancel: &CancellationToken,
     ) -> Result<ArchiveStream<'a>, ArchiveError> {
         let read_limits = ArchiveLimits {
             max_read_bytes: limits.max_read_bytes,
             operation_timeout: limits.operation_timeout,
+            decoder_memory: limits.decoder_memory,
             ..self.limits.clone()
         };
         Ok(Box::new(self.entries(
@@ -106,6 +124,7 @@ impl Session {
             limits,
             &read_limits,
             limits.max_read_bytes,
+            meter,
             cancel,
         )?))
     }
@@ -118,6 +137,125 @@ impl ArchiveSession for Session {
             self.archive.stream_map.file_block_index[index].filter(|_| record.has_stream)?;
         let layout = &self.blocks[block];
         (layout.end_entry - layout.first_entry > 1).then_some(block as u64)
+    }
+
+    fn unlock(
+        &self,
+        password: &ArchivePassword,
+        _entry: Option<EntryId>,
+        cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        if !self.encrypted_blocks {
+            return Ok(());
+        }
+        cancel.check()?;
+        // 7z keeps no check value: the password is kept, and reading an
+        // encrypted entry shows whether it is right.
+        header_password(password)?;
+        let mut kept = self.password.lock().unwrap_or_else(PoisonError::into_inner);
+        if !kept.as_ref().is_some_and(|kept| kept.same(password)) {
+            *kept = Some(password.share());
+            self.password_checked.store(false, Ordering::Relaxed);
+        }
+        Ok(())
+    }
+
+    fn password_status(&self) -> PasswordStatus {
+        if !self.encrypted_blocks && !self.metadata.encrypted {
+            PasswordStatus::NotNeeded
+        } else if self.password().is_none() {
+            PasswordStatus::Missing
+        } else if self.password_checked.load(Ordering::Relaxed) || self.metadata.encrypted {
+            // An encrypted block matched its CRC, or the header decoded
+            // with it and matched its own: 7-Zip encrypts the header and
+            // the files with the one password.
+            PasswordStatus::Checked
+        } else {
+            PasswordStatus::Unchecked
+        }
+    }
+
+    fn forget_password(&self) {
+        if !self.metadata.encrypted {
+            self.password
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take();
+            self.password_checked.store(false, Ordering::Relaxed);
+        }
+    }
+
+    fn password_for_reopen(&self) -> Option<ArchivePassword> {
+        self.password()
+    }
+
+    fn check_rename(&self, entry: EntryId, name: &str) -> Result<(), ArchiveError> {
+        super::rewrite::check_rename(self, entry, name)
+    }
+
+    fn disabled_reason(&self, capability: ArchiveCapability) -> Option<String> {
+        super::rewrite::EDITING
+            .contains(&capability)
+            .then(|| self.edit_blocker())
+            .flatten()
+            .map(|reason| format!("this 7z archive cannot be edited: {reason}"))
+    }
+
+    /// The ZIP write profile does not cover this save.
+    fn save_limits(&self, _profile: &StreamLimits) -> StreamLimits {
+        StreamLimits::user_started()
+    }
+
+    /// A file that replaces another keeps no attributes, as a new one has
+    /// none: nothing marks it read-only.
+    fn preview_replacement_metadata(
+        &self,
+        entry: EntryId,
+        _edits: ArchiveEdits<'_>,
+        _mode: u32,
+    ) -> Result<ZipReplacementMetadata, ArchiveError> {
+        self.entry(entry)?;
+        Ok(ZipReplacementMetadata {
+            permissions: ZipReplacementPermissions::ReadOnlyFlag { read_only: false },
+            discarded_local_extra_fields: Vec::new(),
+            discarded_central_extra_fields: Vec::new(),
+        })
+    }
+
+    fn preview_rewrite(
+        &self,
+        policy: &FilenamePolicy,
+        edits: ArchiveEdits<'_>,
+        destination: &Path,
+        publication: Publication,
+        _limits: &StreamLimits,
+        cancel: &CancellationToken,
+    ) -> Result<RewriteMetadataPreview, ArchiveError> {
+        super::rewrite::preview(self, policy, edits, destination, publication, cancel)
+    }
+
+    fn save_copy_reviewed(
+        &self,
+        policy: &FilenamePolicy,
+        edits: ArchiveEdits<'_>,
+        destination: &Path,
+        publication: Publication,
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+        review: Option<&ReviewRewrite<'_>>,
+        progress: &WorkProgressSink,
+    ) -> Result<WrittenArchive, ArchiveError> {
+        super::rewrite::save(
+            self,
+            policy,
+            edits,
+            destination,
+            publication,
+            limits,
+            cancel,
+            review,
+            progress,
+        )
     }
 
     fn metadata_properties(&self, entry: Option<EntryId>) -> ProviderMetadataProperties {
@@ -136,8 +274,11 @@ impl ArchiveSession for Session {
         if let Some(filter) = filter {
             details.push(FormatDetail::new("Filter", filter.name().into()));
         }
+        if self.encrypted_blocks || self.metadata.encrypted {
+            details.push(FormatDetail::new("Encryption", "AES-256".into()));
+        }
         ProviderMetadataProperties {
-            header_encrypted: Some(false),
+            header_encrypted: Some(self.metadata.encrypted),
             volume_count: Some(1),
             format_details: details,
             ..ProviderMetadataProperties::default()
@@ -156,9 +297,13 @@ impl ArchiveSession for Session {
             _ => {}
         }
         if record.has_stream {
-            self.archive.stream_map.file_block_index[index]
-                .map(|block| self.blocks[block].decoder.clone())
-                .ok_or_else(|| invalid("entry has no compression block"))??;
+            let layout = self.archive.stream_map.file_block_index[index]
+                .map(|block| &self.blocks[block])
+                .ok_or_else(|| invalid("entry has no compression block"))?;
+            layout.decoder.clone()?;
+            if layout.encrypted && self.password().is_none() {
+                return Err(ArchiveError::PasswordRequired { entry_id: Some(id) });
+            }
             if access == EntryAccess::Preview && !record.has_crc {
                 return Err(unsupported("preview needs a recorded entry checksum"));
             }
@@ -171,7 +316,7 @@ impl ArchiveSession for Session {
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
     ) -> Result<(), ArchiveError> {
-        self.open_reader(Binding::Archive(&self.path), limits, cancel)
+        self.open_reader(Binding::Archive(&self.path), limits, None, cancel)
             .map(drop)
     }
 
@@ -196,7 +341,7 @@ impl ArchiveSession for Session {
         // all of it.
         let prefix = self.prefix_bytes(layout, index);
         let lookahead = match layout.decoder.as_ref().ok().and_then(|spec| spec.filter) {
-            Some(Filter::X86 | Filter::Arm64) => FILTER_LOOKAHEAD,
+            Some(filter) if filter.is_bcj() => FILTER_LOOKAHEAD,
             _ => 0,
         };
         let decoded = prefix.saturating_add(record.size).saturating_add(lookahead);
@@ -273,6 +418,7 @@ impl ArchiveSession for Session {
             &preview_limits,
             limits,
             limits.max_preview_compressed_bytes,
+            None,
             cancel,
         )?;
         let count = usize::try_from(record.size)
@@ -303,14 +449,206 @@ impl ArchiveSession for Session {
         limits: &StreamLimits,
         cancel: &CancellationToken,
     ) -> Result<ArchiveStream<'a>, ArchiveError> {
-        self.stream_for(Binding::Archive(&self.path), limits, cancel)
+        self.stream_for(Binding::Archive(&self.path), limits, None, cancel)
     }
 }
 
 #[derive(Clone)]
-struct SharedInput {
+pub(super) struct SharedInput {
     reader: Rc<RefCell<BudgetReader>>,
     remaining: Rc<Cell<u64>>,
+}
+
+impl SharedInput {
+    /// The source as `binding` opens it, checked against the session, with
+    /// no limit on the packed bytes read: a save's.
+    pub(super) fn open(
+        session: &Session,
+        binding: Binding<'_>,
+        limits: &ArchiveLimits,
+        meter: Option<ReadMeter>,
+        cancel: &CancellationToken,
+    ) -> Result<Self, ArchiveError> {
+        Ok(Self {
+            reader: Rc::new(RefCell::new(
+                session.open_reader(binding, limits, meter, cancel)?,
+            )),
+            remaining: Rc::new(Cell::new(u64::MAX)),
+        })
+    }
+
+    /// Read the source where it was put, for a block copied as it is.
+    pub(super) fn read_raw(&self, output: &mut [u8]) -> io::Result<usize> {
+        self.reader.borrow_mut().read(output)
+    }
+
+    pub(super) fn seek_raw(&self, position: SeekFrom) -> io::Result<u64> {
+        self.reader.borrow_mut().seek(position)
+    }
+
+    /// Check the source once more: the same file, stamp and header.
+    pub(super) fn finish(
+        &self,
+        session: &Session,
+        binding: Binding<'_>,
+    ) -> Result<(), ArchiveError> {
+        let mut reader = self.reader.borrow_mut();
+        reader.check()?;
+        session.verify(&mut reader, binding)
+    }
+}
+
+/// The files of one block decoded in order, for a save that codes the
+/// block again. Each file's bytes are checked against its CRC as they are
+/// read, and the block against its own at its end. A file that is not
+/// wanted is decoded and checked too, as the files after it need it.
+pub(super) struct BlockFiles<'a> {
+    session: &'a Session,
+    layout: &'a BlockLayout,
+    cursor: Cursor,
+    /// The file whose data the decoder gives next, by archive index.
+    next: usize,
+    /// The bytes left of file `next`, and the CRC of those read.
+    remaining: u64,
+    crc: Hasher,
+}
+
+impl<'a> BlockFiles<'a> {
+    pub(super) fn open(
+        session: &'a Session,
+        block: usize,
+        input: &SharedInput,
+        key: Option<&Password>,
+        memory: DecoderMemory,
+    ) -> Result<Self, ArchiveError> {
+        let layout = &session.blocks[block];
+        let cursor = Cursor::start(
+            block,
+            layout,
+            input,
+            &Rc::new(Cell::new(u64::MAX)),
+            memory,
+            key,
+        )
+        .map_err(|error| Self::failure(layout, error))?;
+        let mut files = Self {
+            session,
+            layout,
+            cursor,
+            next: layout.first_entry,
+            remaining: 0,
+            crc: Hasher::new(),
+        };
+        files.remaining = files.size(layout.first_entry);
+        Ok(files)
+    }
+
+    fn size(&self, index: usize) -> u64 {
+        self.session
+            .archive
+            .files
+            .get(index)
+            .filter(|file| file.has_stream)
+            .map_or(0, |file| file.size)
+    }
+
+    /// 7z keeps no check value for a password: an encrypted block that
+    /// does not decode, or does not match its CRC, was read with the wrong
+    /// password, or is damaged.
+    fn failure(layout: &BlockLayout, error: ArchiveError) -> ArchiveError {
+        match error {
+            ArchiveError::InvalidArchive(_) if layout.encrypted => ArchiveError::WrongPassword {
+                entry_id: None,
+                evidence: PasswordEvidence::Checksum,
+            },
+            error => error,
+        }
+    }
+
+    /// Finish file `next`: check its CRC and move to the next file.
+    fn end_file(&mut self) -> Result<(), ArchiveError> {
+        let file = &self.session.archive.files[self.next];
+        let crc = std::mem::replace(&mut self.crc, Hasher::new()).finalize();
+        if file.has_stream && file.has_crc && crc != file.crc as u32 {
+            return Err(invalid("entry CRC-32 mismatch"));
+        }
+        self.next += 1;
+        self.remaining = self.size(self.next);
+        Ok(())
+    }
+
+    fn read_next(&mut self, output: &mut [u8]) -> Result<usize, ArchiveError> {
+        let wanted = output
+            .len()
+            .min(usize::try_from(self.remaining).unwrap_or(usize::MAX));
+        let count = self
+            .cursor
+            .decoder
+            .read(&mut output[..wanted])
+            .map_err(super::decoder_error)?;
+        if count == 0 {
+            return Err(invalid("truncated entry payload"));
+        }
+        self.remaining -= count as u64;
+        self.crc.update(&output[..count]);
+        self.cursor.block_crc.update(&output[..count]);
+        Ok(count)
+    }
+
+    /// Decode and check every file before `index`, which must not be one
+    /// already read.
+    pub(super) fn skip_to(&mut self, index: usize) -> Result<(), ArchiveError> {
+        let end = index.min(self.layout.end_entry);
+        if self.next >= end {
+            return Ok(());
+        }
+        let mut buffer = vec![0; CHUNK_BYTES];
+        while self.next < end {
+            if self.remaining == 0 {
+                self.end_file()
+                    .map_err(|error| Self::failure(self.layout, error))?;
+            } else {
+                self.read_next(&mut buffer)
+                    .map_err(|error| Self::failure(self.layout, error))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Read the data of file `index`, after decoding the files before it.
+    /// Returns 0 at its end, once its CRC matched.
+    pub(super) fn read(&mut self, index: usize, output: &mut [u8]) -> Result<usize, ArchiveError> {
+        if self.next > index {
+            return Ok(0);
+        }
+        self.skip_to(index)?;
+        if output.is_empty() {
+            return Ok(0);
+        }
+        if self.remaining == 0 {
+            self.end_file()
+                .map_err(|error| Self::failure(self.layout, error))?;
+            return Ok(0);
+        }
+        self.read_next(output)
+            .map_err(|error| Self::failure(self.layout, error))
+    }
+
+    /// Decode the files left, then check that the block ends where its
+    /// data does and matches its CRC.
+    pub(super) fn finish(mut self) -> Result<(), ArchiveError> {
+        self.skip_to(self.layout.end_entry)?;
+        let layout = self.layout;
+        let result = (|| {
+            self.cursor.decoder.finish()?;
+            let actual = self.cursor.block_crc.finalize();
+            if layout.crc.is_some_and(|expected| actual != expected) {
+                return Err(invalid("block CRC-32 mismatch"));
+            }
+            Ok(())
+        })();
+        result.map_err(|error| Self::failure(layout, error))
+    }
 }
 
 impl Read for SharedInput {
@@ -335,10 +673,83 @@ impl Read for SharedInput {
 
 type Packed = BufReader<io::Take<SharedInput>>;
 
+/// The compressed stream of a block: its packed bytes, or what the AES
+/// layer decrypts from them, without the padding to the AES block.
+enum Compressed {
+    Plain(Packed),
+    Encrypted(Box<BufReader<io::Take<Aes256Sha256Decoder<Packed>>>>),
+}
+
+impl Compressed {
+    /// Whether the method read the whole compressed stream, and the AES
+    /// layer then found only its padding before the end of the packed
+    /// bytes.
+    fn finish(self) -> Result<(), ArchiveError> {
+        let short = || invalid("compressed data does not fill the packed block");
+        match self {
+            Self::Plain(input) => {
+                if !input.buffer().is_empty() || input.get_ref().limit() != 0 {
+                    return Err(short());
+                }
+            }
+            Self::Encrypted(input) => {
+                if !input.buffer().is_empty() || input.get_ref().limit() != 0 {
+                    return Err(short());
+                }
+                let mut decrypted = input.into_inner().into_inner();
+                let mut padding = [0; 16];
+                let mut count = 0;
+                loop {
+                    if count == padding.len() {
+                        return Err(short());
+                    }
+                    match decrypted.read(&mut padding[count..]) {
+                        Ok(0) => break,
+                        Ok(read) => count += read,
+                        Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                        Err(error) => return Err(super::decoder_error(error)),
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Read for Compressed {
+    fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Self::Plain(reader) => reader.read(output),
+            Self::Encrypted(reader) => reader.read(output),
+        }
+    }
+}
+
+impl BufRead for Compressed {
+    fn fill_buf(&mut self) -> io::Result<&[u8]> {
+        match self {
+            Self::Plain(reader) => reader.fill_buf(),
+            Self::Encrypted(reader) => reader.fill_buf(),
+        }
+    }
+
+    fn consume(&mut self, amount: usize) {
+        match self {
+            Self::Plain(reader) => reader.consume(amount),
+            Self::Encrypted(reader) => reader.consume(amount),
+        }
+    }
+}
+
+/// A block's method over its compressed stream. The BZip2 and Deflate
+/// decoders read through the stream's buffer and take only the bytes they
+/// use, so the check at the end sees what they left.
 enum Decoder {
-    Stored(Packed),
-    Lzma(Box<LzmaReader<Packed>>),
-    Lzma2(Box<Lzma2Reader<Packed>>),
+    Stored(Compressed),
+    Lzma(Box<LzmaReader<Compressed>>),
+    Lzma2(Box<Lzma2Reader<Compressed>>),
+    Bzip2(Box<bzip2::bufread::BzDecoder<Compressed>>),
+    Deflate(Box<flate2::bufread::DeflateDecoder<Compressed>>),
 }
 
 impl Decoder {
@@ -353,11 +764,10 @@ impl Decoder {
                 input
             }
             Self::Lzma2(reader) => reader.into_inner(),
+            Self::Bzip2(reader) => reader.into_inner(),
+            Self::Deflate(reader) => reader.into_inner(),
         };
-        if !input.buffer().is_empty() || input.get_ref().limit() != 0 {
-            return Err(invalid("compressed data does not fill the packed block"));
-        }
-        Ok(())
+        input.finish()
     }
 }
 
@@ -367,6 +777,8 @@ impl Read for Decoder {
             Self::Stored(reader) => reader.read(output),
             Self::Lzma(reader) => reader.read(output),
             Self::Lzma2(reader) => reader.read(output),
+            Self::Bzip2(reader) => reader.read(output),
+            Self::Deflate(reader) => reader.read(output),
         }
     }
 }
@@ -430,7 +842,13 @@ impl BlockOutput {
         match filter {
             None => Self::Plain(decoder),
             Some(Filter::X86) => Self::Bcj(Box::new(BcjReader::new_x86(decoder, 0))),
+            Some(Filter::Arm) => Self::Bcj(Box::new(BcjReader::new_arm(decoder, 0))),
+            Some(Filter::ArmThumb) => Self::Bcj(Box::new(BcjReader::new_arm_thumb(decoder, 0))),
             Some(Filter::Arm64) => Self::Bcj(Box::new(BcjReader::new_arm64(decoder, 0))),
+            Some(Filter::PowerPc) => Self::Bcj(Box::new(BcjReader::new_ppc(decoder, 0))),
+            Some(Filter::Sparc) => Self::Bcj(Box::new(BcjReader::new_sparc(decoder, 0))),
+            Some(Filter::Ia64) => Self::Bcj(Box::new(BcjReader::new_ia64(decoder, 0))),
+            Some(Filter::RiscV) => Self::Bcj(Box::new(BcjReader::new_riscv(decoder, 0))),
             Some(Filter::Delta { distance }) => {
                 Self::Delta(Box::new(DeltaReader::new(decoder, usize::from(distance))))
             }
@@ -474,6 +892,7 @@ impl Cursor {
         input: &SharedInput,
         decoded_remaining: &Rc<Cell<u64>>,
         memory: DecoderMemory,
+        password: Option<&Password>,
     ) -> Result<Self, ArchiveError> {
         let spec = layout.decoder.clone()?;
         // Checked before anything is allocated for the block's window.
@@ -484,7 +903,22 @@ impl Cursor {
             .reader
             .borrow_mut()
             .seek(SeekFrom::Start(layout.start))?;
-        let input = BufReader::with_capacity(CHUNK_BYTES, input.clone().take(layout.packed_size));
+        let packed = BufReader::with_capacity(CHUNK_BYTES, input.clone().take(layout.packed_size));
+        let input = match &spec.encryption {
+            None => Compressed::Plain(packed),
+            Some(encryption) => {
+                let password = password.ok_or_else(|| invalid("missing password"))?;
+                let decrypted = Aes256Sha256Decoder::new(packed, &encryption.properties, password)
+                    .map_err(|error| match error {
+                        sevenz_rust2::Error::PasswordRequired => invalid("missing password"),
+                        error => unsupported(&format!("AES-256 properties: {error}")),
+                    })?;
+                Compressed::Encrypted(Box::new(BufReader::with_capacity(
+                    CHUNK_BYTES,
+                    decrypted.take(encryption.size),
+                )))
+            }
+        };
         let decoder = match spec.method {
             Method::Stored => Decoder::Stored(input),
             Method::Lzma {
@@ -503,6 +937,10 @@ impl Cursor {
                 super::window(dictionary, layout.size),
                 None,
             ))),
+            Method::Bzip2 => Decoder::Bzip2(Box::new(bzip2::bufread::BzDecoder::new(input))),
+            Method::Deflate => {
+                Decoder::Deflate(Box::new(flate2::bufread::DeflateDecoder::new(input)))
+            }
         };
         Ok(Self {
             block: block_index,
@@ -521,6 +959,9 @@ impl Cursor {
 
 struct Entries<'a> {
     session: &'a Session,
+    /// The session's password as 7z derives keys from it, for encrypted
+    /// blocks.
+    key: Option<Password>,
     binding: Binding<'a>,
     input: SharedInput,
     cursor: Option<Cursor>,
@@ -572,65 +1013,27 @@ impl Entries<'_> {
         let verified = if entry.has_stream {
             let block = self.session.archive.stream_map.file_block_index[index]
                 .ok_or_else(|| invalid("entry has no compression block"))?;
-            if self.damaged_block == Some(block) {
-                return Err(unsupported("entry follows damage in its solid block"));
-            }
             let layout = &self.session.blocks[block];
-            let mut cursor = match self.cursor.take() {
-                Some(cursor) if cursor.block == block && cursor.next_entry <= index => cursor,
-                _ => Cursor::start(
-                    block,
-                    layout,
-                    &self.input,
-                    &self.decoded_remaining,
-                    self.limits.decoder_memory,
-                )?,
-            };
-            // The members before the entry in its solid block are decoded
-            // and discarded. They have no cap beyond the decoded budget, so
-            // report them as they go, and keep the count when a member fails.
-            let session = self.session;
-            for previous in &session.archive.files[cursor.next_entry..index] {
-                let discarded = Cell::new(self.totals.bytes_discarded);
-                let read = self.read_member(&mut cursor, previous, |chunk, _| {
-                    discarded.set(discarded.get().saturating_add(chunk.len() as u64));
-                    progress(StreamProgress {
-                        entry_id: id,
-                        bytes_discarded: discarded.get(),
-                        entry_bytes_written: 0,
-                        total_bytes_written: before,
-                        entry_size: entry.size,
-                    });
-                    Ok(())
+            if self.damaged_block == Some(block) {
+                return Err(if layout.encrypted {
+                    wrong_password(id)
+                } else {
+                    unsupported("entry follows damage in its solid block")
                 });
-                self.totals.bytes_discarded = discarded.get();
-                read?;
             }
-            let discarded = self.totals.bytes_discarded;
-            self.read_member(&mut cursor, entry, |chunk, total| {
-                write_output(sink, chunk, total, |total| {
-                    progress(StreamProgress {
-                        entry_id: id,
-                        bytes_discarded: discarded,
-                        entry_bytes_written: total - before,
-                        total_bytes_written: total,
-                        entry_size: entry.size,
-                    })
-                })
-            })?;
-            cursor.next_entry = index + 1;
-            if cursor.next_entry == layout.end_entry {
-                self.check()?;
-                cursor.decoder.finish()?;
-                let actual = cursor.block_crc.finalize();
-                if layout.crc.is_some_and(|expected| actual != expected) {
-                    return Err(invalid("block CRC-32 mismatch"));
-                }
-                entry.has_crc || (layout.first_entry == index && layout.crc.is_some())
-            } else {
-                self.cursor = Some(cursor);
-                entry.has_crc
+            // 7z keeps no check value for a password: an encrypted block
+            // that does not decode, or does not match its CRC, was read
+            // with the wrong password, or is damaged.
+            let verified = self
+                .copy_from_block(id, index, entry, block, sink, progress)
+                .map_err(|error| match error {
+                    ArchiveError::InvalidArchive(_) if layout.encrypted => wrong_password(id),
+                    error => error,
+                })?;
+            if layout.encrypted && verified {
+                self.session.password_proven();
             }
+            verified
         } else {
             true
         };
@@ -640,6 +1043,77 @@ impl Entries<'_> {
             bytes_written: self.totals.bytes_written - before,
             crc32_verified: verified,
         })
+    }
+
+    /// Copy the entry at `index` of `block` to `sink`, decoding the entries
+    /// before it in the block first. Returns whether a CRC checked it.
+    fn copy_from_block(
+        &mut self,
+        id: EntryId,
+        index: usize,
+        entry: &SevenZipEntry,
+        block: usize,
+        sink: &mut dyn Write,
+        progress: &mut dyn FnMut(StreamProgress),
+    ) -> Result<bool, ArchiveError> {
+        let before = self.totals.bytes_written;
+        let layout = &self.session.blocks[block];
+        let mut cursor = match self.cursor.take() {
+            Some(cursor) if cursor.block == block && cursor.next_entry <= index => cursor,
+            _ => Cursor::start(
+                block,
+                layout,
+                &self.input,
+                &self.decoded_remaining,
+                self.limits.decoder_memory,
+                self.key.as_ref(),
+            )?,
+        };
+        // The members before the entry in its solid block are decoded
+        // and discarded. They have no cap beyond the decoded budget, so
+        // report them as they go, and keep the count when a member fails.
+        let session = self.session;
+        for previous in &session.archive.files[cursor.next_entry..index] {
+            let discarded = Cell::new(self.totals.bytes_discarded);
+            let read = self.read_member(&mut cursor, previous, |chunk, _| {
+                discarded.set(discarded.get().saturating_add(chunk.len() as u64));
+                progress(StreamProgress {
+                    entry_id: id,
+                    bytes_discarded: discarded.get(),
+                    entry_bytes_written: 0,
+                    total_bytes_written: before,
+                    entry_size: entry.size,
+                });
+                Ok(())
+            });
+            self.totals.bytes_discarded = discarded.get();
+            read?;
+        }
+        let discarded = self.totals.bytes_discarded;
+        self.read_member(&mut cursor, entry, |chunk, total| {
+            write_output(sink, chunk, total, |total| {
+                progress(StreamProgress {
+                    entry_id: id,
+                    bytes_discarded: discarded,
+                    entry_bytes_written: total - before,
+                    total_bytes_written: total,
+                    entry_size: entry.size,
+                })
+            })
+        })?;
+        cursor.next_entry = index + 1;
+        if cursor.next_entry == layout.end_entry {
+            self.check()?;
+            cursor.decoder.finish()?;
+            let actual = cursor.block_crc.finalize();
+            if layout.crc.is_some_and(|expected| actual != expected) {
+                return Err(invalid("block CRC-32 mismatch"));
+            }
+            Ok(entry.has_crc || (layout.first_entry == index && layout.crc.is_some()))
+        } else {
+            self.cursor = Some(cursor);
+            Ok(entry.has_crc)
+        }
     }
 
     fn read_member(
@@ -678,6 +1152,15 @@ impl Entries<'_> {
             return Err(invalid("entry CRC-32 mismatch"));
         }
         Ok(())
+    }
+}
+
+/// The answer for an encrypted entry that did not decode with the
+/// session's password.
+fn wrong_password(id: EntryId) -> ArchiveError {
+    ArchiveError::WrongPassword {
+        entry_id: Some(id),
+        evidence: PasswordEvidence::Checksum,
     }
 }
 
@@ -757,7 +1240,10 @@ impl EntryStream for Entries<'_> {
         progress: &mut dyn FnMut(StreamProgress),
     ) -> Result<StreamedEntry, ArchiveError> {
         let result = self.copy(id, sink, progress);
-        if matches!(&result, Err(ArchiveError::InvalidArchive(_))) {
+        if matches!(
+            &result,
+            Err(ArchiveError::InvalidArchive(_) | ArchiveError::WrongPassword { .. })
+        ) {
             self.damaged_block = self
                 .session
                 .entry(id)
@@ -771,7 +1257,11 @@ impl EntryStream for Entries<'_> {
     fn resume_after_entry_error(&mut self) -> bool {
         if matches!(
             self.failure,
-            Some(ArchiveError::InvalidArchive(_) | ArchiveError::Unsupported(_))
+            Some(
+                ArchiveError::InvalidArchive(_)
+                    | ArchiveError::Unsupported(_)
+                    | ArchiveError::WrongPassword { .. }
+            )
         ) {
             self.cursor = None;
             self.failure = None;

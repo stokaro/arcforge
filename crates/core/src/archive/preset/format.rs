@@ -4,12 +4,13 @@ use std::ops::RangeInclusive;
 use std::path::Path;
 
 use super::PresetSetting;
+use crate::archive::creation::written_format;
 use crate::archive::rar::{
     RAR_DEFAULT_LEVEL, RAR_LEVELS, RAR_SMALLEST_LEVEL, RarVersion, RarWriteOptions,
 };
 use crate::archive::sevenz::{SEVENZ_DEFAULT_LEVEL, SEVENZ_LEVELS};
 use crate::archive::stream::StreamFormat;
-use crate::archive::{CreateFormat, ZIP_DEFLATE_LEVELS};
+use crate::archive::{CreateFormat, FormatCapabilities, ZIP_DEFLATE_LEVELS};
 
 /// The format of a new archive, as one choice of a menu or one word of a
 /// preset.
@@ -17,6 +18,7 @@ use crate::archive::{CreateFormat, ZIP_DEFLATE_LEVELS};
 pub enum PresetFormat {
     #[default]
     Zip,
+    Cab,
     SevenZip,
     Rar(RarVersion),
     /// A TAR, raw or in a compressed stream.
@@ -59,6 +61,7 @@ impl PresetFormat {
     pub fn all() -> Vec<Self> {
         [
             Self::Zip,
+            Self::Cab,
             Self::SevenZip,
             Self::Rar(RarVersion::Rar5),
             Self::Rar(RarVersion::Rar4),
@@ -80,16 +83,17 @@ impl PresetFormat {
 
     pub const fn writes(self) -> bool {
         match self {
-            Self::Zip | Self::SevenZip | Self::Rar(_) | Self::Tar(None) => true,
+            Self::Zip | Self::Cab | Self::SevenZip | Self::Rar(_) | Self::Tar(None) => true,
             Self::Tar(Some(stream)) | Self::Stream(stream) => stream.writes(),
         }
     }
 
     /// The word in a preset, the same as after `--format` on the command
-    /// line: `zip`, `7z`, `rar` (RAR 5), `rar4`, `tar`, `tar.gz`, `gzip`.
+    /// line: `zip`, `cab`, `7z`, `rar` (RAR 5), `rar4`, `tar`, `tar.gz`, `gzip`.
     pub fn name(self) -> String {
         match self {
             Self::Zip => "zip".into(),
+            Self::Cab => "cab".into(),
             Self::SevenZip => "7z".into(),
             Self::Rar(RarVersion::Rar5) => "rar".into(),
             Self::Rar(RarVersion::Rar4) => "rar4".into(),
@@ -106,6 +110,7 @@ impl PresetFormat {
     pub fn of(format: &CreateFormat) -> Self {
         match format {
             CreateFormat::Zip => Self::Zip,
+            CreateFormat::Cab => Self::Cab,
             CreateFormat::SevenZip(_) => Self::SevenZip,
             CreateFormat::Rar(rar) => Self::Rar(rar.version),
             CreateFormat::Tar(tar) => Self::Tar(tar.compression.map(|stream| stream.format)),
@@ -117,6 +122,7 @@ impl PresetFormat {
     pub fn label(self) -> String {
         match self {
             Self::Zip => "ZIP".into(),
+            Self::Cab => "CAB".into(),
             Self::SevenZip => "7z".into(),
             Self::Rar(version) => version.name().into(),
             Self::Tar(None) => "TAR".into(),
@@ -130,7 +136,7 @@ impl PresetFormat {
         match self {
             Self::Rar(_) => "rar".into(),
             Self::Stream(stream) => stream.extension().into(),
-            Self::Zip | Self::SevenZip | Self::Tar(_) => self.name(),
+            Self::Zip | Self::Cab | Self::SevenZip | Self::Tar(_) => self.name(),
         }
     }
 
@@ -141,6 +147,7 @@ impl PresetFormat {
         let suffix = path.extension()?.to_str()?;
         let named = match suffix.to_ascii_lowercase().as_str() {
             "zip" => Self::Zip,
+            "cab" => Self::Cab,
             "7z" => Self::SevenZip,
             "rar" => Self::Rar(RarVersion::default()),
             "tar" => Self::Tar(None),
@@ -166,7 +173,7 @@ impl PresetFormat {
             Self::Zip => wide(ZIP_DEFLATE_LEVELS),
             Self::SevenZip => wide(SEVENZ_LEVELS),
             Self::Rar(_) => wide(RAR_LEVELS),
-            Self::Tar(None) => None,
+            Self::Cab | Self::Tar(None) => None,
             Self::Tar(Some(stream)) | Self::Stream(stream) => stream.levels(),
         }
     }
@@ -177,7 +184,7 @@ impl PresetFormat {
             Self::Zip => 6,
             Self::SevenZip => SEVENZ_DEFAULT_LEVEL.into(),
             Self::Rar(_) => RAR_DEFAULT_LEVEL.into(),
-            Self::Tar(None) => return None,
+            Self::Cab | Self::Tar(None) => return None,
             Self::Tar(Some(stream)) | Self::Stream(stream) => stream.default_level()?,
         };
         Some(PresetLevel::Number(number))
@@ -209,11 +216,20 @@ impl PresetFormat {
             S::Compression | S::Zip64 | S::ZipWriteLimits => self == Self::Zip,
             S::Level => self.levels().is_some(),
             S::TarFormat => matches!(self, Self::Tar(_)),
-            S::Solid | S::VolumeSize | S::RecoveryRecord => rar,
+            S::VolumeSize | S::RecoveryRecord => rar,
             S::RecoveryVolumes => self == Self::Rar(RarVersion::Rar5),
-            S::Password | S::EncryptNames => rar,
+            S::Solid => rar || self == Self::SevenZip,
+            S::Password => self.written_as(|format| !format.write_encryption.is_empty()),
+            S::EncryptNames => self.written_as(|format| {
+                !format.write_encryption.is_empty() && format.encrypted_headers
+            }),
             _ => true,
         }
+    }
+
+    /// Ask the provider that writes this format about it.
+    fn written_as(self, asks: impl FnOnce(&FormatCapabilities) -> bool) -> bool {
+        written_format(&self.extension()).is_some_and(asks)
     }
 
     /// Whether one archive for each selected item can have this format.

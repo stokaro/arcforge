@@ -1,0 +1,32 @@
+{
+  "source_commit": "b257c1621af562b33c4d5ba3343d79019c305c82",
+  "pull_request_head": "a58f410d667f8b434e7d977ba9840971f4cfd01b",
+  "source_tree": "299e7a56b74ae584689322ed8492770ea2e940e4",
+  "workflow_run": 48985627671,
+  "workflow_attempt": 1,
+  "fixture": {
+    "filename": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e"
+  },
+  "captures": [
+    {
+      "file": "macos-26-aarch64-apple-darwin/01-review.png",
+      "scene": "119-archive-conversion-review",
+      "artifact_id": 16622101771,
+      "target": "aarch64-apple-darwin",
+      "system": "macOS 26.7.3 (25G342), GitHub-hosted desktop session",
+      "capture": "sheet",
+      "image_sha256": "26c3b42694638d8c6d0e2843104fa4d8dd16c9763317e83befa4e52990579c41",
+      "pixel_dimensions": [
+        448,
+        464
+      ],
+      "pixels_per_point": 1.0,
+      "theme": "light",
+      "default_button": "Cancel",
+      "dismissed_with": "escape",
+      "source_unchanged_and_no_output": true
+    }
+  ]
+}

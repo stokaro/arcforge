@@ -176,6 +176,7 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("115-nested-open-progress", None),
     ("116-nested-archive", None),
     ("117-nested-archive-return", None),
+    ("119-archive-conversion-review", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
 ];
@@ -196,6 +197,7 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "46-test-damaged-alert"
             | "64-write-limits"
             | "100-macos-metadata-choice"
+            | "119-archive-conversion-review"
             | "82-open-as-alert"
             | "86-missing-volume-alert"
             | "96-split-zip-missing"
@@ -1768,6 +1770,10 @@ fn capture(
         return Err("native capture changed its source ZIP fixture".into());
     }
     evidence["fixture"]["unchanged_after_capture"] = json!(true);
+    if directory.join("Workspace converted.tar").exists() {
+        return Err("canceling the archive conversion review left an output archive".into());
+    }
+    evidence["conversion_review"]["source_unchanged_and_no_output"] = json!(true);
     if file_sha256(&cp850_fixture)? != cp850_hash {
         return Err("native capture changed its CP850 ZIP fixture".into());
     }
@@ -3297,8 +3303,11 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
     {
         return Err(format!("native {scene} readiness lacks the sheet's default button").into());
     }
-    let replaces = matches!(scene, "50-save-review" | "76-rar-save-review");
-    if replaces && alert["default_button"] != "Cancel" {
+    let destructive_review = matches!(
+        scene,
+        "50-save-review" | "76-rar-save-review" | "119-archive-conversion-review"
+    );
+    if destructive_review && alert["default_button"] != "Cancel" {
         return Err(format!(
             "the {scene} sheet's default button is {}, not Cancel",
             alert["default_button"]
@@ -3313,7 +3322,7 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
     }
     let answer = match scene {
         "50-save-review" => "expiry",
-        "76-rar-save-review" => "escape",
+        "76-rar-save-review" | "119-archive-conversion-review" => "escape",
         // AppKit puts Cancel after the first action of the recovery steps,
         // of the check, of scene 94's review and of the macOS metadata
         // choice, so button 1 cancels: nothing is written and the choice
@@ -3377,6 +3386,23 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     }
     if scene == "100-macos-metadata-choice" {
         return validate_mac_metadata_state(value);
+    }
+    if scene == "119-archive-conversion-review" {
+        let review = &value["conversion_review"];
+        let detail = review["detail"].as_str().unwrap_or_default();
+        if value["archive_open"] != true
+            || value["archive_name"] != "workspace-demo.zip"
+            || value["snapshot_id"].as_str().is_none_or(str::is_empty)
+            || review["question"] != "Convert this archive?"
+            || review["default_button"] != "Cancel"
+            || review["actions"] != cased(value, &["Convert", "Review Entries…"])
+            || !detail.contains("Workspace converted.tar")
+            || !detail.contains("TAR Archive (PAX)")
+            || !detail.contains("Omit archive and entry comments.")
+        {
+            return Err("the conversion review did not show the source, PAX target and loss of comments with Cancel as the default".into());
+        }
+        return Ok(());
     }
     if scene.contains("-new-archive-") {
         return validate_new_archive_state(value, scene);
@@ -3548,10 +3574,11 @@ pub(super) fn validate_new_archive_panel(value: &Value) -> Result<()> {
         || !value["workspace_error"].is_null()
         || panel["name"] != "Agenda.txt.zip"
         || panel["selected"] != 0
-        || formats.len() != 18
+        || formats.len() != 19
         || formats.first() != Some(&json!({"name": "ZIP archive", "extension": "zip"}))
         || !offered("7z archive", "7z")
         || !offered("RAR archive", "rar")
+        || !offered("CAB archive", "cab")
         || !offered("TAR archive", "tar")
         || !offered("TAR archive with gzip", "tar.gz")
         || !offered("XZ file", "xz")
@@ -3619,7 +3646,12 @@ fn validate_new_archive_state(value: &Value, scene: &str) -> Result<()> {
     );
     let review_options = cased(
         value,
-        &["Compression…", "One ZIP per Input…", "ZIP Write Limits…"],
+        &[
+            "Compression…",
+            "Password…",
+            "One ZIP per Input…",
+            "ZIP Write Limits…",
+        ],
     );
     let valid = match scene {
         "55-new-archive-review" | "58-new-archive-destination" | "59-new-archive-error" => {
@@ -3629,7 +3661,7 @@ fn validate_new_archive_state(value: &Value, scene: &str) -> Result<()> {
                 && review["actions"] == review_actions
                 && review["options"] == review_options
                 && detail.contains("1 entry")
-                && detail.contains("Encryption is unavailable.")
+                && detail.lines().any(|line| line == "No password.")
                 && detail.contains(if initial {
                     "Deflate level"
                 } else {
@@ -5933,6 +5965,7 @@ fn mac_sheet_flag(scene: &str) -> Option<&'static str> {
             | "98-appledouble-review"
             | "99-appledouble-report"
             | "100-macos-metadata-choice"
+            | "119-archive-conversion-review"
     ) || new_archive_sheet_scene(scene)
     {
         Some("--sheet-region")
@@ -6247,6 +6280,36 @@ fn write_json(path: &Path, value: &Value) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn conversion_review_requires_loss_disclosure_and_cancel_default() {
+        let scene = "119-archive-conversion-review";
+        let ready = json!({
+            "os": "windows",
+            "archive_open": true,
+            "archive_name": "workspace-demo.zip",
+            "snapshot_id": "conversion-fixture",
+            "conversion_review": {
+                "question": "Convert this archive?",
+                "detail": "Workspace converted.tar · TAR Archive (PAX)\nOmit archive and entry comments.",
+                "actions": ["Convert", "Review entries…"],
+                "default_button": "Cancel",
+            },
+        });
+        assert!(alert_scene(scene));
+        assert!(validate_alert_state(&ready, scene).is_ok());
+        let mut bad = ready.clone();
+        bad["conversion_review"]["default_button"] = json!("Convert");
+        assert!(validate_alert_state(&bad, scene).is_err());
+        let mut bad = ready;
+        bad["conversion_review"]["detail"] = json!("Workspace converted.tar · TAR Archive (PAX)");
+        assert!(validate_alert_state(&bad, scene).is_err());
+        assert_eq!(mac_sheet_flag(scene), Some("--sheet-region"));
+        assert!(
+            validate_sheet_buttons(&json!({"default_button":"Cancel","answer":"escape"}), scene)
+                .is_ok()
+        );
+    }
 
     #[test]
     fn pane_motion_rejects_a_token_intermediate_frame_and_instant_jump() {
@@ -6782,18 +6845,23 @@ mod tests {
             "workspace_error": error,
             "new_archive_review": {
                 "question": "Review New ZIP Archive",
-                "detail": format!("1 entry · Store · ZIP64 when needed\nEncryption is unavailable.\n{error}"),
+                "detail": format!("1 entry · Store · ZIP64 when needed\nNo password.\n{error}"),
                 "details": format!("Agenda.txt · 1970-01-01 00:16:40 UTC only · {AGENDA_SOURCE_LABEL} · ZIP mode {AGENDA_ZIP_MODE:04o}"),
                 "actions": ["Choose Destination…", "Add More Inputs…", "Options…"],
-                "options": ["Compression…", "One ZIP per Input…", "ZIP Write Limits…"],
+                "options": ["Compression…", "Password…", "One ZIP per Input…", "ZIP Write Limits…"],
             },
         });
         assert!(validate_new_archive_state(&scene, "59-new-archive-error").is_ok());
-        // The ZIP Write Limits stay behind Options….
-        scene["new_archive_review"]["options"] = json!(["Compression…", "One ZIP per Input…"]);
-        assert!(validate_new_archive_state(&scene, "59-new-archive-error").is_err());
+        // Password must be available behind Options….
         scene["new_archive_review"]["options"] =
             json!(["Compression…", "One ZIP per Input…", "ZIP Write Limits…"]);
+        assert!(validate_new_archive_state(&scene, "59-new-archive-error").is_err());
+        scene["new_archive_review"]["options"] = json!([
+            "Compression…",
+            "Password…",
+            "One ZIP per Input…",
+            "ZIP Write Limits…"
+        ]);
         scene["staged_path"] = json!("Other.txt");
         assert!(validate_new_archive_state(&scene, "59-new-archive-error").is_err());
         scene["staged_path"] = json!("Revised.txt");
@@ -6819,6 +6887,7 @@ mod tests {
             ("ZIP archive", "zip"),
             ("7z archive", "7z"),
             ("RAR archive", "rar"),
+            ("CAB archive", "cab"),
             ("TAR archive", "tar"),
         ]
         .map(|(name, extension)| (name.to_owned(), extension.to_owned()))

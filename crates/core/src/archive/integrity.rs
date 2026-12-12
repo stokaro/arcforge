@@ -121,6 +121,11 @@ pub struct TestReport {
     /// Reported for a test of the whole archive.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub archive_damage: Option<String>,
+    /// What the test compared and what it did not, in sentences, where the
+    /// format's checks need saying: a package's digests are checked, and its
+    /// signatures are not.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<String>,
     pub entries: Vec<TestedEntry>,
 }
 
@@ -300,6 +305,7 @@ pub fn test_archive(
         bytes_read,
         stopped,
         archive_damage,
+        checks: snapshot.session.checks(),
         entries,
     })
 }
@@ -400,7 +406,12 @@ impl<'a> TestRun<'a> {
                 PasswordStatus::Checked | PasswordStatus::Unchecked
             )
         {
-            return Ok((EntryVerdict::Encrypted, None));
+            // A password would not help with a cipher ArcForge does not read.
+            let verdict = match self.snapshot.check_entry(EntryAccess::Extract, id) {
+                Err(ArchiveError::Unsupported(reason)) => EntryVerdict::Unsupported { reason },
+                _ => EntryVerdict::Encrypted,
+            };
+            return Ok((verdict, None));
         }
         if entry.size > self.limits.max_entry_bytes {
             return Ok((
@@ -424,7 +435,7 @@ impl<'a> TestRun<'a> {
             EntryKind::Symlink => {}
             EntryKind::File | EntryKind::Directory => {
                 if let Err(error) = self.snapshot.check_entry(EntryAccess::Extract, id) {
-                    return verdict(entry.encrypted, error).map(|verdict| (verdict, None));
+                    return verdict(error).map(|verdict| (verdict, None));
                 }
             }
         }
@@ -467,7 +478,7 @@ impl<'a> TestRun<'a> {
                 if !stream.resume_after_entry_error() {
                     self.retire();
                 }
-                verdict(entry.encrypted, error).map(|verdict| (verdict, None))
+                verdict(error).map(|verdict| (verdict, None))
             }
         }
     }
@@ -530,7 +541,7 @@ impl<'a> TestRun<'a> {
 }
 
 /// The verdict for an entry that failed with `error`.
-fn verdict(encrypted: bool, error: ArchiveError) -> Result<EntryVerdict, Stop> {
+fn verdict(error: ArchiveError) -> Result<EntryVerdict, Stop> {
     Ok(match error {
         // A decoder that needs more memory than the test may take stops
         // it with the amount, so the user can allow it and test again.
@@ -540,7 +551,6 @@ fn verdict(encrypted: bool, error: ArchiveError) -> Result<EntryVerdict, Stop> {
             return Err(Stop::Fatal(error));
         }
         ArchiveError::LimitExceeded(limit) => return Err(Stop::Limit(limit)),
-        ArchiveError::Unsupported(_) if encrypted => EntryVerdict::Encrypted,
         ArchiveError::PasswordRequired { .. } => EntryVerdict::Encrypted,
         ArchiveError::WrongPassword { evidence, .. } => EntryVerdict::WrongPassword { evidence },
         ArchiveError::Unsupported(reason) => EntryVerdict::Unsupported { reason },

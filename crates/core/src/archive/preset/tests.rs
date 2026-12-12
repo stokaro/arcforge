@@ -424,22 +424,33 @@ fn the_format_options_of_a_preset_belong_to_its_format() {
     // The filter is not an option of the format.
     assert_eq!(resolved.filter, values.filter);
 
-    // A password is not dropped without a word.
+    // 7z takes the password and solid blocks of a RAR preset.
     let values = every_create_setting();
     let request = CreateRequest {
         explicit: request.explicit.clone(),
         ..create(&values, &[])
     };
     let resolved = resolve_create(&request, &Settings::default());
+    assert_eq!(resolved.static_problems, []);
+
+    // A password is not dropped without a word by a format without one.
+    let tar = CreatePreset {
+        format: Some(PresetFormat::Tar(None)),
+        ..CreatePreset::default()
+    };
+    let request = CreateRequest {
+        explicit: tar.clone(),
+        ..create(&values, &[])
+    };
+    let resolved = resolve_create(&request, &Settings::default());
     let reason = problem_at(&resolved.static_problems, PresetSetting::Password);
-    assert!(reason.contains("7z"), "{reason}");
+    assert!(reason.contains("TAR"), "{reason}");
 
     // An option given for this operation is not dropped either.
     let request = CreateRequest {
         explicit: CreatePreset {
-            format: Some(PresetFormat::SevenZip),
             solid: Some(true),
-            ..CreatePreset::default()
+            ..tar
         },
         ..CreateRequest::default()
     };
@@ -587,11 +598,21 @@ fn a_setting_that_cannot_be_used_is_named_before_the_work() {
         ),
         (
             CreatePreset {
+                format: Some(PresetFormat::Tar(None)),
                 password: Some(PasswordPolicy::Ask),
                 ..empty()
             },
             PresetSetting::Password,
-            "Choose RAR",
+            "only into ZIP, RAR and 7z archives",
+        ),
+        (
+            CreatePreset {
+                password: Some(PasswordPolicy::Ask),
+                encrypt_names: Some(true),
+                ..empty()
+            },
+            PresetSetting::EncryptNames,
+            "cannot hide the names",
         ),
         (
             CreatePreset {

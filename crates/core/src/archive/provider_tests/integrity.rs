@@ -40,15 +40,15 @@ fn results(report: &TestReport) -> Vec<(&str, &str)> {
 fn a_damaged_entry_is_reported_and_the_test_goes_on() {
     let mut encrypted = EntryFixture::stored(b"secret.txt", b"cipher text");
     encrypted.flags |= 1;
-    let mut bzip2 = EntryFixture::stored(b"other-method.bin", b"data");
-    bzip2.method = 12;
+    let mut jpeg = EntryFixture::stored(b"other-method.bin", b"data");
+    jpeg.method = 96;
     let mut fixture = zip_fixture(
         &[
             EntryFixture::stored(b"docs/", b""),
             EntryFixture::stored(b"docs/first.txt", b"first"),
             EntryFixture::deflated(b"docs/second.txt", &b"second ".repeat(50)),
             encrypted,
-            bzip2,
+            jpeg,
             EntryFixture::stored(b"docs/last.txt", b"last"),
         ],
         b"",

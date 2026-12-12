@@ -10,9 +10,10 @@ use std::time::Duration;
 
 use arcforge_core::archive::{
     AppleDoubleChoice, ArchiveCapability, ArchiveError, ArchiveLimits, ArchiveSnapshot,
-    CancellationToken, ConflictChoice, EntryId, ExtractionLimits, ExtractionOptions,
-    ExtractionProgress, ExtractionReport, ExtractionSelection, ExtractionStatus, FilenameChoice,
-    FilenameEncoding, FilenamePolicy, Placement, extract_archive_with, open_archive,
+    CancellationToken, ConflictChoice, ConversionConsent, ConversionFeature, ConversionFormat,
+    ConversionOptions, EntryId, ExtractionLimits, ExtractionOptions, ExtractionProgress,
+    ExtractionReport, ExtractionSelection, ExtractionStatus, FilenameChoice, FilenameEncoding,
+    FilenamePolicy, Placement, extract_archive_with, open_archive, prepare_conversion,
 };
 use arcforge_core::{
     ArchiveOperation, COMMANDS, Command, CommandError, VERSION, diagnostics, execute,
@@ -240,6 +241,51 @@ fn verify_partial(job: &Job, destination: &Path, expected: &[u8]) -> Result<(), 
     Ok(())
 }
 
+fn verify_conversion(
+    snapshot: &ArchiveSnapshot,
+    output: &Path,
+    limits: &ExtractionLimits,
+) -> Result<(), Box<dyn Error>> {
+    let error = execute(Command::Archive(ArchiveOperation::Convert)).unwrap_err();
+    assert_eq!(error, CommandError::ArgumentsRequired("convert"));
+
+    let destination = output.join("converted.tar");
+    let cancel = CancellationToken::new();
+    let mut options = ConversionOptions {
+        format: ConversionFormat::Tar,
+        consent: ConversionConsent::default(),
+    };
+    let (review, prepared) = prepare_conversion(
+        snapshot,
+        &destination,
+        options.format,
+        options.consent,
+        limits,
+        &cancel,
+    )?;
+    assert_eq!(review.blocked_by, [ConversionFeature::Comments]);
+    assert!(!destination.exists());
+    assert!(matches!(
+        prepared.convert(snapshot, options, limits, &cancel, &mut |_| {}),
+        Err(ArchiveError::Unsupported(_))
+    ));
+    assert!(!destination.exists());
+    options.consent.allow_comment_loss = true;
+    let report = prepared.convert(snapshot, options, limits, &cancel, &mut |_| {})?;
+    assert!(report.review.blocked_by.is_empty());
+    assert_eq!(report.written.files, 2);
+    assert_eq!(report.written.folders, 0);
+    println!(
+        "{}",
+        json!({
+            "event": "conversion",
+            "review": review,
+            "written": {"files": report.written.files, "folders": report.written.folders},
+        })
+    );
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let mut arguments = std::env::args_os().skip(1).peekable();
     if arguments.peek().is_some_and(|arg| arg == "--version") {
@@ -405,11 +451,5 @@ fn main() -> Result<(), Box<dyn Error>> {
     assert_eq!(fs::read(&stale_path)?, replaced_bytes);
     assert_eq!(fs::read(output.join("right/é.txt"))?, b"unicode");
 
-    let error = execute(Command::Archive(ArchiveOperation::Convert)).unwrap_err();
-    assert_eq!(error, CommandError::NotImplemented("convert"));
-    println!(
-        "{}",
-        json!({"event":"unsupported", "operation":"convert", "message":error.to_string()})
-    );
-    Ok(())
+    verify_conversion(&right, output, &limits)
 }

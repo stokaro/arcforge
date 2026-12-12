@@ -482,7 +482,7 @@ fn measure_solid_archives_written_by_arcforge() {
     create(
         &root,
         &sevenz,
-        CreateFormat::SevenZip(SevenZipWriteOptions { level: 5 }),
+        CreateFormat::SevenZip(SevenZipWriteOptions::level(5)),
     );
     measure(&format!("7z LZMA2, {count} files"), &open_path(&sevenz));
     let solid = scratch.path("solid.rar");

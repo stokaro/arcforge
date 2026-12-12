@@ -57,7 +57,7 @@ pub(super) fn output(
     json: bool,
 ) -> Output {
     if json {
-        json_output(&serde_json::json!({"kind": "rewrite_metadata_preview", "data": preview}))
+        json_output(serde_json::json!({"kind": "rewrite_metadata_preview", "data": preview}))
     } else {
         Output {
             code: 0,
@@ -102,6 +102,9 @@ pub(super) fn text(snapshot: &ArchiveSnapshot, preview: &RewriteMetadataPreview)
             "Archive comment · {} to {} bytes",
             comment.original_bytes, comment.output_bytes
         );
+    }
+    if let Some(encryption) = &preview.encryption {
+        let _ = writeln!(text, "Encryption · {}", encryption.summary());
     }
     for entry in &preview.entries {
         let action = if entry.copy { "Copy" } else { "Edit" };

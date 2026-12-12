@@ -51,7 +51,7 @@ pub const COMMANDS: &[CommandDescriptor] = &[
     },
     CommandDescriptor {
         name: "list",
-        description: "List ZIP central-directory entries",
+        description: "List an archive's entries",
         availability: Availability::Implemented,
     },
     CommandDescriptor {
@@ -61,7 +61,7 @@ pub const COMMANDS: &[CommandDescriptor] = &[
     },
     CommandDescriptor {
         name: "info",
-        description: "Inspect ZIP metadata and filename diagnostics",
+        description: "Inspect archive metadata and filename diagnostics",
         availability: Availability::Implemented,
     },
     CommandDescriptor {
@@ -71,7 +71,7 @@ pub const COMMANDS: &[CommandDescriptor] = &[
     },
     CommandDescriptor {
         name: "preview",
-        description: "Preview a complete small Stored/Deflate ZIP entry",
+        description: "Preview a complete small entry",
         availability: Availability::Implemented,
     },
     CommandDescriptor {
@@ -86,17 +86,17 @@ pub const COMMANDS: &[CommandDescriptor] = &[
     },
     CommandDescriptor {
         name: "convert-filenames",
-        description: "Save a verified ZIP copy with explicitly converted UTF-8 names",
+        description: "Save a verified copy with explicitly converted UTF-8 names",
         availability: Availability::Implemented,
     },
     CommandDescriptor {
         name: "create",
-        description: "Create a verified ZIP from disk inputs",
+        description: "Create a verified archive or compressed file from disk inputs",
         availability: Availability::Implemented,
     },
     CommandDescriptor {
         name: "extract",
-        description: "Extract selected Stored/Deflate ZIP entries into a new or an existing directory",
+        description: "Extract all or selected entries into a new or an existing directory",
         availability: Availability::Implemented,
     },
     CommandDescriptor {
@@ -106,57 +106,62 @@ pub const COMMANDS: &[CommandDescriptor] = &[
     },
     CommandDescriptor {
         name: "portable-cleanup",
-        description: "Review and remove verified macOS metadata artifacts from a ZIP",
+        description: "Review and remove verified macOS metadata artifacts by saving a verified copy",
         availability: Availability::Implemented,
     },
     CommandDescriptor {
         name: "delete",
-        description: "Delete selected entries by saving a verified ZIP or ZIP64 copy",
+        description: "Delete selected entries by saving a verified copy",
         availability: Availability::Implemented,
     },
     CommandDescriptor {
         name: "rename",
-        description: "Rename a file or folder by saving a verified ZIP or ZIP64 copy",
+        description: "Rename a file or folder by saving a verified copy",
         availability: Availability::Implemented,
     },
     CommandDescriptor {
         name: "move",
-        description: "Move files and folders into another folder by saving a verified ZIP or ZIP64 copy",
+        description: "Move files and folders into another folder by saving a verified copy",
         availability: Availability::Implemented,
     },
     CommandDescriptor {
         name: "copy",
-        description: "Copy files and folders inside the archive by saving a verified ZIP or ZIP64 copy",
+        description: "Copy files and folders inside the archive by saving a verified copy",
         availability: Availability::Implemented,
     },
     CommandDescriptor {
         name: "new-folder",
-        description: "Add an empty folder by saving a verified ZIP or ZIP64 copy",
+        description: "Add an empty folder by saving a verified copy",
         availability: Availability::Implemented,
     },
     CommandDescriptor {
         name: "comment",
-        description: "Set or remove the archive comment by saving a verified ZIP or ZIP64 copy",
+        description: "Set or remove the archive comment by saving a verified copy",
+        availability: Availability::Implemented,
+    },
+    CommandDescriptor {
+        name: "password",
+        description: "Set, change or remove the password by saving a verified copy encrypted with AES-256",
         availability: Availability::Implemented,
     },
     CommandDescriptor {
         name: "test",
-        description: "Verify streamed ZIP entries in the CLI",
+        description: "Read all or selected entries to their end and check each one",
         availability: Availability::Implemented,
     },
     CommandDescriptor {
         name: "update",
-        description: "Add or replace files from disk, or synchronize a folder, by saving a verified ZIP or ZIP64 copy",
+        description: "Add or replace files from disk, or synchronize a folder, by saving a verified copy",
         availability: Availability::Implemented,
     },
     CommandDescriptor {
         name: "convert",
-        description: "Convert an archive to another format",
-        availability: Availability::Planned,
+        description: "Review or convert an archive to a verified new archive",
+        availability: Availability::Implemented,
     },
     CommandDescriptor {
         name: "hash",
-        description: "Compute or check SHA-256 of ZIP entry bytes in the CLI",
+        description: "Compute or check the SHA-256 of entry contents",
         availability: Availability::Implemented,
     },
 ];
@@ -181,6 +186,7 @@ pub enum ArchiveOperation {
     Copy,
     NewFolder,
     Comment,
+    Password,
     Test,
     Update,
     Convert,
@@ -197,18 +203,18 @@ impl ArchiveOperation {
                 Some(ArchiveCapability::ReinterpretNames)
             }
             Self::ConvertFilenames => Some(ArchiveCapability::ConvertFilenames),
-            Self::Extract | Self::ExportEntry => Some(ArchiveCapability::Extract),
+            Self::Extract | Self::ExportEntry | Self::Convert => Some(ArchiveCapability::Extract),
             Self::Delete | Self::PortableCleanup => Some(ArchiveCapability::Delete),
             // A move changes entry paths through the rename writer.
             Self::Rename | Self::Move => Some(ArchiveCapability::Rename),
             Self::Copy => Some(ArchiveCapability::CopyEntries),
             Self::NewFolder => Some(ArchiveCapability::NewFolder),
             Self::Comment => Some(ArchiveCapability::EditComment),
+            Self::Password => Some(ArchiveCapability::ChangePassword),
             Self::Test => Some(ArchiveCapability::Test),
             Self::Hash => Some(ArchiveCapability::Hash),
             Self::Update => Some(ArchiveCapability::AddFiles),
             Self::Create => Some(ArchiveCapability::Create),
-            Self::Convert => None,
         }
     }
 
@@ -232,6 +238,7 @@ impl ArchiveOperation {
             Self::Copy => "copy",
             Self::NewFolder => "new-folder",
             Self::Comment => "comment",
+            Self::Password => "password",
             Self::Test => "test",
             Self::Update => "update",
             Self::Convert => "convert",
@@ -274,6 +281,7 @@ impl Command {
             "copy" => Ok(Self::Archive(ArchiveOperation::Copy)),
             "new-folder" => Ok(Self::Archive(ArchiveOperation::NewFolder)),
             "comment" => Ok(Self::Archive(ArchiveOperation::Comment)),
+            "password" => Ok(Self::Archive(ArchiveOperation::Password)),
             "test" => Ok(Self::Archive(ArchiveOperation::Test)),
             "update" => Ok(Self::Archive(ArchiveOperation::Update)),
             "convert" => Ok(Self::Archive(ArchiveOperation::Convert)),
@@ -539,10 +547,10 @@ mod tests {
     }
 
     #[test]
-    fn discovery_advertises_extraction_and_creation_without_encryption() {
+    fn discovery_advertises_what_each_provider_does() {
         let report = diagnostics();
         assert!(report.ready_for_archive_operations);
-        assert_eq!(report.archive_provider_count, 5);
+        assert_eq!(report.archive_provider_count, 8);
         assert_eq!(
             report.supported_archive_formats,
             [
@@ -561,7 +569,14 @@ mod tests {
                 "7z",
                 "tar-ustar",
                 "tar-pax",
-                "tar-gnu"
+                "tar-gnu",
+                "ar",
+                "cpio",
+                "xar",
+                "deb",
+                "rpm",
+                "pkg",
+                "cab"
             ]
         );
         assert_eq!(
@@ -579,6 +594,7 @@ mod tests {
                 "copy_entries",
                 "new_folder",
                 "edit_comment",
+                "change_password",
                 "test",
                 "add_files",
                 "hash"
@@ -586,10 +602,19 @@ mod tests {
         );
         assert_eq!(
             report.providers[0].extraction_compression,
-            ["stored", "deflate"]
+            [
+                "stored",
+                "deflate",
+                "deflate64",
+                "bzip2",
+                "lzma",
+                "zstd",
+                "xz",
+                "ppmd"
+            ]
         );
         assert!(report.providers[0].write);
-        assert!(!report.providers[0].encrypted_content);
+        assert!(report.providers[0].encrypted_content);
         let streams = &report.providers[1];
         assert_eq!(streams.name, "stream-rs");
         assert_eq!(
@@ -627,7 +652,14 @@ mod tests {
                 "brotli",
                 "lzip",
                 "compress",
-                "rar"
+                "rar",
+                "ar",
+                "cpio",
+                "xar",
+                "deb",
+                "rpm",
+                "pkg",
+                "cab"
             ]
         );
         assert_eq!(support.unavailable_here, 0);

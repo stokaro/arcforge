@@ -8,11 +8,14 @@ and the path, kind, size and SHA-256 of every entry, as an independent reader
 finds them. A negative case with a reference file of its own gets that file's
 SHA-256.
 
-  zip, zip64      CPython zipfile
+  zip, zip64      CPython zipfile, or 7-Zip for a fixture whose expected_by names it
   tar-*           CPython tarfile (with lzma for .tar.xz)
   7z              7-Zip (7zz or 7z)
   rar             UnRAR 7 (ARCFORGE_UNRAR, or unrar on PATH)
   streams         the payload table of the corpus the fixture comes from
+  packages        small readers of AR, CPIO, XAR, DEB, RPM and PKG in this
+                  script, held to the digests of the files that the format's own
+                  tool extracted, in the corpus the fixture comes from
   zip-recovered   the entries of the fixture it is cut from
 
 Everything else in the manifest is written by hand and kept as it is.
@@ -27,22 +30,29 @@ in the stream-interop job.
 """
 
 import argparse
+import base64
+import bz2
 import difflib
 import hashlib
 import io
 import json
+import lzma
 import os
 import pathlib
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
 import tempfile
 import zipfile
+import zlib
+from xml.etree import ElementTree
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / "tests" / "fixtures" / "conformance-manifest.json"
+PACKAGES = {"ar", "cpio", "xar", "deb", "rpm", "pkg"}
 STREAMS = {"gzip", "zlib", "bzip2", "xz", "lzma-alone", "zstd", "brotli", "lzip", "compress"}
 
 
@@ -149,6 +159,262 @@ def read_tar(data):
     return {"name": "CPython tarfile", "version": sys.version.split()[0]}, entries
 
 
+def read_tar_member(data, folder=""):
+    entries = read_tar(data)[1]
+    for item in entries:
+        item["path"] = folder + item["path"]
+    return entries
+
+
+def read_ar(data):
+    """Each member and its name, GNU's and BSD's long names resolved."""
+    assert data[:8] == b"!<arch>\n"
+    at, names, members = 8, b"", []
+    while at < len(data):
+        header = data[at : at + 60]
+        name, size = header[:16].rstrip(b" "), int(header[48:58])
+        body = data[at + 60 : at + 60 + size]
+        at += 60 + size + size % 2
+        if name == b"//":
+            names = body
+            continue
+        if name in (b"/", b"/SYM64/") or name.startswith(b"__.SYMDEF"):
+            continue
+        if name.startswith(b"#1/"):
+            length = int(name[3:])
+            name, body = body[:length].rstrip(b"\0"), body[length:]
+            if name.startswith(b"__.SYMDEF"):
+                continue
+        elif name.startswith(b"/"):
+            start = int(name[1:])
+            name = names[start : names.index(b"\n", start)]
+        members.append((name.removesuffix(b"/").decode(), body))
+    return members
+
+
+KINDS = {0o040000: "directory", 0o100000: "file", 0o120000: "symlink"}
+
+
+def read_cpio(data, folder="", sizes=None):
+    """The members of a `newc` or `crc` archive. `sizes` are the paths, modes,
+    sizes and links of an RPM's files, for an archive with only their numbers."""
+    found, at = [], 0
+    while True:
+        magic = data[at : at + 6]
+        if magic == b"07070X":
+            number = int(data[at + 6 : at + 14], 16)
+            path, mode, size, node = sizes[number]
+            at += 16
+        else:
+            assert magic in (b"070701", b"070702"), magic
+            fields = [int(data[at + 6 + 8 * n : at + 14 + 8 * n], 16) for n in range(13)]
+            name_end = at + 110 + fields[11]
+            path = data[at + 110 : name_end - 1].decode()
+            if path == "TRAILER!!!":
+                break
+            mode, size, at = fields[1], fields[6], name_end + -name_end % 4
+            node = (fields[0], fields[7], fields[8]) if fields[4] > 1 else None
+        body = data[at : at + size]
+        at += size + -size % 4
+        found.append([path, KINDS.get(mode & 0o170000, "special"), body, node])
+    # The last member of a set of hard links has the data.
+    last = {node: body for _, _, body, node in found if node}
+    entries = []
+    for path, kind, body, node in found:
+        path = path.removeprefix("./").removeprefix("/")
+        if path not in ("", "."):
+            entries.append(entry(folder + path, kind, last.get(node, body)))
+    return entries
+
+
+def read_xar(data):
+    """Each file of the table of contents: path, kind and data."""
+    header, packed = struct.unpack(">4xH2xQ", data[:16])
+    table = ElementTree.fromstring(zlib.decompress(data[header : header + packed]))
+    heap, found, stored = header + packed, [], {}
+
+    def walk(parent, folder):
+        for file in parent.findall("file"):
+            name = file.findtext("name")
+            if file.find("name").get("enctype") == "base64":
+                name = base64.b64decode(name).decode()
+            path = folder + name
+            kind, body, content = file.findtext("type"), b"", file.find("data")
+            if content is not None:
+                start = heap + int(content.findtext("offset"))
+                body = data[start : start + int(content.findtext("length"))]
+                style = content.find("encoding").get("style")
+                if style == "application/x-gzip":
+                    body = zlib.decompress(body)
+                elif style == "application/x-bzip2":
+                    body = bz2.decompress(body)
+                elif style != "application/octet-stream":
+                    body = lzma.decompress(body)
+            stored[file.get("id")] = body
+            link = file.find("type").get("link")
+            found.append([path, kind, body, link])
+            walk(file, path + "/")
+
+    walk(table.find("toc"), "")
+    return [
+        (path, "file", stored.get(link, body)) if kind == "hardlink" else (path, kind, body)
+        for path, kind, body, link in found
+    ]
+
+
+OWN = "Package Data/"
+
+
+def read_deb(data):
+    members = read_ar(data)
+    archive = lambda start: next(body for name, body in members if name.startswith(start))
+    others = [
+        entry(OWN + name, "file", body)
+        for name, body in members
+        if not name.startswith(("control.tar", "data.tar")) and name != "debian-binary"
+    ]
+    return read_tar_member(archive("data.tar")) + read_tar_member(archive("control.tar"), OWN) + others
+
+
+def rpm_header(data, at):
+    """An RPM header's end, its bytes and its tags."""
+    assert data[at : at + 4] == b"\x8e\xad\xe8\x01"
+    count, length = struct.unpack(">II", data[at + 8 : at + 16])
+    store = at + 16 + 16 * count
+    tags = {}
+    for number in range(count):
+        tag, kind, offset, items = struct.unpack_from(">IIII", data, at + 16 + 16 * number)
+        start = store + offset
+        if kind in (3, 4, 5):
+            code = {3: "H", 4: "I", 5: "Q"}[kind]
+            tags[tag] = list(struct.unpack_from(f">{items}{code}", data, start))
+        elif kind in (6, 8, 9):
+            values = []
+            for _ in range(items):
+                end = data.index(0, start)
+                values.append(data[start:end])
+                start = end + 1
+            tags[tag] = values
+    return store + length, data[at : store + length], tags
+
+
+def read_rpm(data):
+    end, signature, _ = rpm_header(data, 96)
+    end, header, tags = rpm_header(data, end + -end % 8)
+    payload = data[end:]
+    plain = lambda stored: stored
+    unpack = {"gzip": zlib_any, "bzip2": bz2.decompress, "xz": lzma.decompress, "lzma": lzma.decompress}
+    payload = unpack.get(tags.get(1125, [b""])[0].decode(), plain)(payload)
+    names = [
+        (tags[1118][folder] + name).decode().lstrip("/")
+        for folder, name in zip(tags[1116], tags[1117])
+    ]
+    # Of the files with one inode, the last has the data. 64 marks a ghost.
+    nodes = [None if flags & 64 else inode for inode, flags in zip(tags[1096], tags[1037])]
+    last = {node: number for number, node in enumerate(nodes)}
+    numbered = [
+        (name, mode, size if last[node] == number else 0, node if nodes.count(node) > 1 else None)
+        for number, (name, mode, size, node) in enumerate(
+            zip(names, tags[1030], tags.get(1028) or tags[5008], nodes)
+        )
+    ]
+    listed = read_cpio(payload, sizes=numbered)
+    own = [entry(OWN + "Signature Header", "file", signature), entry(OWN + "Header", "file", header)]
+    for tag, name in [(1023, "pre"), (1024, "post"), (1025, "preun"), (1026, "postun")]:
+        if tag in tags:
+            own.append(entry(f"{OWN}Scripts/{name}", "file", tags[tag][0]))
+    return listed + own
+
+
+def zlib_any(data):
+    return zlib.decompress(data, 47)
+
+
+def read_pkg(data):
+    """A component package whose archives are in gzip."""
+    members = read_xar(data)
+    body = {path: content for path, _, content in members}
+    location = ElementTree.fromstring(body["PackageInfo"]).get("install-location").strip("/")
+    entries = read_cpio_odc(zlib_any(body["Payload"]), location + "/")
+    for path, kind, content in members:
+        if path not in ("Payload", "Scripts"):
+            entries.append(entry(OWN + path, kind, content))
+    if "Scripts" in body:
+        entries += read_cpio_odc(zlib_any(body["Scripts"]), OWN + "Scripts/")
+    return entries
+
+
+def read_cpio_odc(data, folder=""):
+    entries, nodes, at = [], {}, 0
+    while True:
+        field = lambda start, length: int(data[at + start : at + start + length], 8)
+        assert data[at : at + 6] == b"070707"
+        name_end = at + 76 + field(59, 6)
+        path = data[at + 76 : name_end - 1].decode()
+        if path == "TRAILER!!!":
+            return entries
+        body = data[name_end : name_end + field(65, 11)]
+        node = (field(6, 6), field(12, 6))
+        kind = KINDS.get(field(18, 6) & 0o170000, "special")
+        # A later link to a file has no data. pkgbuild gives an AppleDouble
+        # file the node of the file it describes, and data of its own.
+        if body:
+            nodes[node] = body
+        elif field(36, 6) > 1 and kind == "file":
+            body = nodes.get(node, body)
+        path = path.removeprefix("./")
+        if path not in ("", "."):
+            entries.append(entry(folder + path, kind, body))
+        at = name_end + field(65, 11)
+
+
+def read_package(fixture, data):
+    """The order and the package's own data come from the small readers
+    above, and each file's bytes must be what the format's own tool
+    extracted when the corpus was made."""
+    format_id, path = fixture["format"], fixture["source"].partition("#")[0]
+    if format_id == "cpio":
+        unpacked = zlib_any(data) if data[:2] == b"\x1f\x8b" else data
+        entries = (read_cpio_odc if unpacked[:6] == b"070707" else read_cpio)(unpacked)
+    elif format_id == "ar":
+        entries = [entry(name, "file", body) for name, body in read_ar(data)]
+    elif format_id == "xar":
+        entries = [entry(*member) for member in read_xar(data)]
+    else:
+        entries = {"deb": read_deb, "rpm": read_rpm, "pkg": read_pkg}[format_id](data)
+    known = tool_digests(path, fixture["source"].partition("#")[2])
+    read = [item["sha256"] for item in entries if item["kind"] == "file"]
+    missing = [digest for digest in known if digest not in read]
+    if missing:
+        raise SystemExit(f"{fixture['id']}: the tool's files are not read: {missing}")
+    return {"name": "corpus table of the format's own tool", "version": path}, entries
+
+
+def tool_digests(path, member):
+    """The digests of the files that a tool extracted from a corpus member."""
+    lines = (ROOT / path).read_text(encoding="utf-8").splitlines()
+    for line in lines:
+        if line.startswith(f"# expect-as {member} "):
+            member = line.rsplit(" ", 1)[1]
+    rows = [line.split(" ") for line in lines if line.startswith(f"# expect {member} ")]
+    return [row[6] for row in rows if row[3] == "file"]
+
+
+def read_cab(fixture):
+    """Use the path, size, and digest recorded by the independent CAB corpus."""
+    path, _, member = fixture["source"].partition("#")
+    rows = []
+    prefix = f"# expect {member} "
+    for line in (ROOT / path).read_text(encoding="utf-8").splitlines():
+        if line.startswith(prefix):
+            size, digest, name = line[len(prefix):].split(" ", 2)
+            rows.append({"path": json.loads(name), "kind": "file",
+                         "size": int(size), "sha256": digest})
+    if not rows:
+        raise SystemExit(f"{fixture['id']}: no reference files for {member}")
+    return {"name": "cabextract", "version": "1.11"}, rows
+
+
 def program(names, variable=None):
     if variable and os.environ.get(variable):
         return os.environ[variable]
@@ -168,17 +434,29 @@ def tree_bytes(root):
     return found
 
 
-def read_7z(data, scratch):
-    seven = program(["7zz", "7z"])
-    archive = scratch / "fixture.7z"
+def read_7z(data, scratch, suffix, password):
+    seven = program(["7zz", "7z"], "ARCFORGE_7ZIP")
+    archive = scratch / f"fixture.{suffix}"
     archive.write_bytes(data)
     banner = subprocess.run([seven], capture_output=True, text=True).stdout
     version = re.search(r"7-Zip[^:]*?(\d+\.\d+)", banner).group(1)
+    # 7-Zip asks for a password it needs, and reads the answer from standard
+    # input, so the password stays out of the arguments.
+    answer = f"{password}\n" if password else ""
     listing = subprocess.run(
-        [seven, "l", "-slt", "-ba", str(archive)], capture_output=True, text=True, check=True
+        [seven, "l", "-slt", "-ba", str(archive)],
+        input=answer,
+        capture_output=True,
+        text=True,
+        check=True,
     ).stdout
     out = scratch / "7z"
-    subprocess.run([seven, "x", "-y", "-bd", "-bso0", f"-o{out}", str(archive)], check=True)
+    subprocess.run(
+        [seven, "x", "-y", "-bd", "-bso0", f"-o{out}", str(archive)],
+        input=answer,
+        text=True,
+        check=True,
+    )
     files = tree_bytes(out)
     entries = []
     for block in listing.strip().split("\n\n"):
@@ -256,14 +534,19 @@ def expectations(fixture, manifest, scratch):
         return data, parent["expected_by"], [dict(item) for item in parent["entries"]]
     data = mutate(fixture["id"], source_bytes(fixture["source"]), fixture.get("mutation", []))
     format_id = fixture["format"]
-    if format_id in ("zip", "zip64"):
+    if format_id == "7z" or fixture["expected_by"]["name"] == "7-Zip":
+        suffix = "7z" if format_id == "7z" else "zip"
+        reader, entries = read_7z(data, scratch, suffix, fixture.get("password"))
+    elif format_id in ("zip", "zip64"):
         reader, entries = read_zip(data)
     elif format_id.startswith("tar-"):
         reader, entries = read_tar(data)
-    elif format_id == "7z":
-        reader, entries = read_7z(data, scratch)
     elif format_id == "rar":
         reader, entries = read_rar(data, scratch, fixture.get("password"))
+    elif format_id in PACKAGES:
+        reader, entries = read_package(fixture, data)
+    elif format_id == "cab":
+        reader, entries = read_cab(fixture)
     elif format_id in STREAMS:
         reader, entries = read_stream(fixture, data)
     else:

@@ -26,7 +26,7 @@ use super::super::{
     ArchiveEdits, ArchiveError, ArchiveLimits, CancellationToken, EditReport, EntryId,
     FilenameChoice, FilenameEncoding, FilenamePolicy, NameCandidateId, NameState, NewFolders,
     OpenProgressSink, ProviderSource, Publication, ReviewRewrite, RewriteCommentChange,
-    RewriteEntryMetadata, RewriteHeaderMetadata, RewriteMetadataPreview,
+    RewriteEncryption, RewriteEntryMetadata, RewriteHeaderMetadata, RewriteMetadataPreview,
     RewriteReplacementMetadata, RewriteReviewDecision, StagedInput, StreamLimits, WorkPhase,
     WorkProgressSink, WrittenArchive,
 };
@@ -36,6 +36,7 @@ use super::added::{self, LocalFields, WrittenData};
 use super::file_metadata;
 use super::headers::{checked_write_end, classic_u32, invalid, u16_at, u32_at};
 use super::io::BudgetReader;
+use super::package;
 use super::representation::{self, CommentWrite, NameWrite, SerializedRepresentation, UTF8_FLAG};
 use super::stream::begin_zip_stream;
 use super::{
@@ -44,8 +45,10 @@ use super::{
 };
 
 mod metadata;
+mod protection;
 
 pub(in crate::archive) use metadata::{FileReview, ReviewBinding, review_id};
+use protection::{Protection, SourceRecord, WrittenEntry, recoded_central};
 
 const STAGED_FILE: &str = "archive.zip";
 
@@ -293,6 +296,7 @@ pub(super) fn rewrite(
     if current.source.metadata_revision != source.metadata_revision {
         return Err(ArchiveError::SourceChanged);
     }
+    current.source.set_password(source.session_password());
     let limits = StreamLimits {
         max_read_bytes: metadata_limits.max_read_bytes - current.source.opened_read,
         operation_timeout: remaining_time(),
@@ -389,7 +393,34 @@ struct RewritePreparation<'a> {
     existing: Option<ExistingTarget>,
     physical: Vec<usize>,
     regions: Vec<Option<LocalRegion>>,
+    protection: Protection,
+    /// The entry an EPUB or OpenDocument file starts with.
+    leading_mimetype: Option<usize>,
     output_count: u64,
+}
+
+impl RewritePreparation<'_> {
+    /// What the save encrypts and decrypts anew.
+    fn encryption(
+        &self,
+        source: &SourceState,
+        edits: ArchiveEdits<'_>,
+    ) -> Option<RewriteEncryption> {
+        let files = edits.files;
+        let kept = (0..source.records.len()).filter(|&index| {
+            let id = index as EntryId;
+            !edits.removed.contains(&id) && !files.replaced.contains_key(&id)
+        });
+        self.protection.report(
+            kept.chain(self.copies.iter().map(|&(_, index)| index))
+                .map(|index| &source.records[index]),
+            files
+                .replaced
+                .keys()
+                .map(|&id| &source.records[id as usize]),
+            self.added_files.len(),
+        )
+    }
 }
 
 fn prepare_rewrite<'a>(
@@ -416,9 +447,11 @@ fn prepare_rewrite<'a>(
         files,
     } = edits;
     if !source.disabled_edits().is_empty() {
-        return Err(ArchiveError::Unsupported(
-            "rewriting a ZIP64 extensible data sector is unsupported".into(),
-        ));
+        return Err(ArchiveError::Unsupported(if source.apk_signed {
+            super::APK_SIGNED.into()
+        } else {
+            "rewriting a ZIP64 extensible data sector is unsupported".into()
+        }));
     }
     if edits.is_empty() {
         return Err(ArchiveError::Unsupported(
@@ -431,6 +464,8 @@ fn prepare_rewrite<'a>(
     for &id in renamed.keys().chain(utf8.keys()) {
         source.record(id)?;
     }
+    package::check_edits(source, edits)?;
+    let leading_mimetype = package::leading_mimetype(source);
     if files.cleanup_proofs.keys().any(|id| !removed.contains(id)) {
         return Err(ArchiveError::Unsupported(
             "a portable cleanup proof requires its staged removal".into(),
@@ -533,6 +568,8 @@ fn prepare_rewrite<'a>(
     let mut expected_start = 0;
     let mut retained_bytes = 0_u64;
     let mut regions = vec![None; physical.len()];
+    // The entries whose own data the output keeps.
+    let mut read = Vec::new();
     for (position, &index) in physical.iter().enumerate() {
         reader.check()?;
         progress.step(
@@ -576,6 +613,9 @@ fn prepare_rewrite<'a>(
             // stream and verify the original data.
             let replacement = files.replaced.get(&(index as u64)).filter(|_| kept);
             record.check_rewrite_payload(index as u64, replacement.is_some() && !copied)?;
+            if replacement.is_none() || copied {
+                read.push(index);
+            }
             let size = replacement.map_or(raw.size, |input| input.size);
             // Each copy is read back and verified like a retained entry.
             let verified = raw
@@ -635,6 +675,20 @@ fn prepare_rewrite<'a>(
     if output_count > limits.max_entries {
         return Err(ArchiveError::LimitExceeded("edited ZIP entry count".into()));
     }
+    let protection = Protection::new(source, edits);
+    read.sort_unstable();
+    protection.check(
+        source,
+        reader,
+        &read,
+        !added_files.is_empty()
+            || files
+                .replaced
+                .keys()
+                .any(|&id| super::encrypted(&source.records[id as usize])),
+        limits.decoder_memory,
+        cancel,
+    )?;
     check_session_source(reader, source)?;
     Ok(RewritePreparation {
         footer_comment,
@@ -647,6 +701,8 @@ fn prepare_rewrite<'a>(
         existing,
         physical,
         regions,
+        protection,
+        leading_mimetype,
         output_count,
     })
 }
@@ -679,6 +735,7 @@ fn rewrite_from_reader(
         .review
         .map(|_| metadata::ReviewedMetadata::capture(source, request, &prepared, reader))
         .transpose()?;
+    let encryption = prepared.encryption(source, edits);
     let RewritePreparation {
         footer_comment,
         directories,
@@ -690,6 +747,8 @@ fn rewrite_from_reader(
         existing,
         physical,
         regions,
+        protection,
+        leading_mimetype,
         output_count,
     } = prepared;
 
@@ -704,6 +763,8 @@ fn rewrite_from_reader(
     let mut directory_offset = 0_u64;
     let mut new_offsets = vec![None; regions.len()];
     let mut replaced_data = vec![None; regions.len()];
+    // The data of entries encrypted or decrypted anew.
+    let mut recoded_data = vec![None; regions.len()];
     let mut local_header = Vec::new();
     // Entries written to the stage so far, reported with its length.
     let mut written_entries = 0_u64;
@@ -712,7 +773,7 @@ fn rewrite_from_reader(
         written_entries += 1;
     };
     for &index in &physical {
-        let Some((data_start, fingerprint, end, _)) = regions[index] else {
+        let Some(region) = regions[index] else {
             continue;
         };
         if removed.contains(&(index as u64)) {
@@ -720,14 +781,6 @@ fn rewrite_from_reader(
             continue;
         }
         report_written(directory_offset);
-        let start = source.records[index].raw.local_offset;
-        let header_len = (data_start - start) as usize; // 30 fixed bytes and two u16 lengths
-        local_header.resize(header_len, 0);
-        reader.read_at(start, &mut local_header)?;
-        let actual: [u8; 32] = Sha256::digest(&local_header).into();
-        if actual != fingerprint {
-            return Err(ArchiveError::SourceChanged);
-        }
         let encoded = serialized_entry(
             &source.records[index],
             index as u64,
@@ -736,33 +789,47 @@ fn rewrite_from_reader(
         )?;
         if let Some(input) = files.replaced.get(&(index as u64)) {
             let time = input.zip_time();
-            let extra = with_time(representation::replaced_extra(&encoded.local_extra)?, &time)?;
+            let leading = leading_mimetype == Some(index);
+            let extra = replacement_extra(&encoded.local_extra, &time, leading)?;
             let fields = LocalFields {
+                stored: leading,
                 flags: encoded.local_flags & UTF8_FLAG,
                 dos_time: time.dos_time,
                 dos_date: time.dos_date,
                 name: &encoded.local_name,
                 extra: &extra,
             };
-            let (data, written) =
-                added::write_file(&mut writer, directory_offset, &fields, input, || {
-                    reader.check()
-                })?;
+            let password = protection.replaced(&source.records[index]);
+            let (data, written) = added::write_file(
+                &mut writer,
+                directory_offset,
+                &fields,
+                input,
+                password,
+                || reader.check(),
+            )?;
             replaced_data[index] = Some((data, time, input.mode));
             new_offsets[index] = Some(directory_offset);
             directory_offset = checked_write_end(directory_offset, written)?;
             continue;
         }
-        let written_header = write_local(&mut writer, &mut local_header, &encoded)?;
-        let remaining = end - data_start;
-        if io::copy(&mut (&mut *reader).take(remaining), &mut writer)? != remaining {
-            return Err(ArchiveError::SourceChanged);
+        let WrittenEntry { data, length } = SourceRecord {
+            source,
+            index,
+            region,
         }
-        new_offsets[index] = Some(directory_offset);
-        directory_offset = checked_write_end(
-            checked_write_end(directory_offset, written_header as u64)?,
-            remaining,
+        .write(
+            reader,
+            &mut writer,
+            &encoded,
+            &mut local_header,
+            &protection,
+            limits.decoder_memory,
+            cancel,
         )?;
+        recoded_data[index] = data;
+        new_offsets[index] = Some(directory_offset);
+        directory_offset = checked_write_end(directory_offset, length)?;
     }
     let mut directory_offsets = Vec::with_capacity(directories.len());
     for directory in &directories {
@@ -780,6 +847,7 @@ fn rewrite_from_reader(
         let time = input.zip_time();
         let extra = time.extra();
         let fields = LocalFields {
+            stored: false,
             flags: UTF8_FLAG,
             dos_time: time.dos_time,
             dos_date: time.dos_date,
@@ -787,10 +855,14 @@ fn rewrite_from_reader(
             extra: &extra,
         };
         let offset = directory_offset;
-        let (data, written) =
-            added::write_file(&mut writer, directory_offset, &fields, input, || {
-                reader.check()
-            })?;
+        let (data, written) = added::write_file(
+            &mut writer,
+            directory_offset,
+            &fields,
+            input,
+            protection.added(),
+            || reader.check(),
+        )?;
         directory_offset = checked_write_end(directory_offset, written)?;
         added_records.push((offset, data, time));
     }
@@ -798,15 +870,7 @@ fn rewrite_from_reader(
     for &(path, index) in &copies {
         reader.check()?;
         report_written(directory_offset);
-        let (data_start, fingerprint, end, needs_central_sizes) =
-            regions[index].ok_or(ArchiveError::EntryNotFound(index as u64))?;
-        let start = source.records[index].raw.local_offset;
-        local_header.resize((data_start - start) as usize, 0);
-        reader.read_at(start, &mut local_header)?;
-        let actual: [u8; 32] = Sha256::digest(&local_header).into();
-        if actual != fingerprint {
-            return Err(ArchiveError::SourceChanged);
-        }
+        let region = regions[index].ok_or(ArchiveError::EntryNotFound(index as u64))?;
         let encoded = serialized_copy(
             &source.records[index],
             index as u64,
@@ -814,17 +878,23 @@ fn rewrite_from_reader(
             edits,
             path,
         )?;
-        let written_header = write_local(&mut writer, &mut local_header, &encoded)?;
-        // The compressed data and any data descriptor, unchanged.
-        let remaining = end - data_start;
-        if io::copy(&mut (&mut *reader).take(remaining), &mut writer)? != remaining {
-            return Err(ArchiveError::SourceChanged);
+        let WrittenEntry { data, length } = SourceRecord {
+            source,
+            index,
+            region,
         }
-        copy_records.push((directory_offset, encoded, needs_central_sizes));
-        directory_offset = checked_write_end(
-            checked_write_end(directory_offset, written_header as u64)?,
-            remaining,
+        .write(
+            reader,
+            &mut writer,
+            &encoded,
+            &mut local_header,
+            &protection,
+            limits.decoder_memory,
+            cancel,
         )?;
+        let needs_central_sizes = data.is_none() && region.3;
+        copy_records.push((directory_offset, encoded, needs_central_sizes, data));
+        directory_offset = checked_write_end(directory_offset, length)?;
     }
     // Every entry is written; the central directory follows.
     progress.step(
@@ -857,16 +927,20 @@ fn rewrite_from_reader(
         let mut needs_central_sizes = regions[index].is_some_and(|(_, _, _, needed)| needed);
         let mut local_version = u16_at(&record.local.header, 4);
         if let Some((data, time, mode)) = replaced_data[index] {
-            central_extra = with_time(representation::replaced_extra(&central_extra)?, &time)?;
+            let leading = leading_mimetype == Some(index);
+            central_extra = data.with_aes(replacement_extra(&central_extra, &time, leading)?)?;
             central_flags &= UTF8_FLAG;
             header = replacement_central_header(data, &time, mode, &raw.header, central_flags);
+            central_flags = data.flags(central_flags);
             sizes = (data.size, data.compressed);
             needs_central_sizes = false;
-            local_version = if classic_u32(data.size) == u32::MAX {
-                45
-            } else {
-                20
-            };
+            local_version = data.version();
+        } else if let Some(data) = recoded_data[index] {
+            (header, central_extra) = recoded_central(&raw.header, data, &central_extra)?;
+            central_flags = data.flags(central_flags);
+            sizes = (data.size, data.compressed);
+            needs_central_sizes = false;
+            local_version = data.version();
         }
         let renamed_entry = renamed.contains_key(&(index as u64));
         let converted_entry = utf8.contains_key(&(index as u64));
@@ -918,43 +992,49 @@ fn rewrite_from_reader(
             &mut writer,
             file_central_header(data, &time, input.mode),
             &CentralFields {
-                flags: UTF8_FLAG,
+                flags: data.flags(UTF8_FLAG),
                 sizes: (data.size, data.compressed),
                 offset,
                 needs_central_sizes: false,
-                local_version: if classic_u32(data.size) == u32::MAX {
-                    45
-                } else {
-                    20
-                },
+                local_version: data.version(),
                 name,
-                extra: &time.extra(),
+                extra: &data.with_aes(time.extra().to_vec())?,
                 comment: &[],
             },
         )?;
         directory_size = checked_write_end(directory_size, written)?;
         count += 1;
     }
-    for (&(_, index), (offset, encoded, needs_central_sizes)) in copies.iter().zip(&copy_records) {
+    for (&(_, index), (offset, encoded, needs_central_sizes, data)) in
+        copies.iter().zip(&copy_records)
+    {
         reader.check()?;
         if policy.archive.recovery {
             policy.entries.insert(count, FilenameChoice::default());
         }
         let raw = &source.records[index].raw;
-        let written = write_central(
-            &mut writer,
-            raw.header,
-            &CentralFields {
-                flags: encoded.central_flags,
-                sizes: (raw.size, raw.compressed_size),
-                offset: *offset,
-                needs_central_sizes: *needs_central_sizes,
-                local_version: u16_at(&source.records[index].local.header, 4),
-                name: &encoded.central_name,
-                extra: &encoded.central_extra,
-                comment: &encoded.comment,
-            },
-        )?;
+        let mut fields = CentralFields {
+            flags: encoded.central_flags,
+            sizes: (raw.size, raw.compressed_size),
+            offset: *offset,
+            needs_central_sizes: *needs_central_sizes,
+            local_version: u16_at(&source.records[index].local.header, 4),
+            name: &encoded.central_name,
+            extra: &encoded.central_extra,
+            comment: &encoded.comment,
+        };
+        let recoded = data
+            .map(|data| recoded_central(&raw.header, data, &encoded.central_extra))
+            .transpose()?;
+        let mut header = raw.header;
+        if let Some((data, (recoded, extra))) = data.zip(recoded.as_ref()) {
+            header = *recoded;
+            fields.flags = data.flags(fields.flags);
+            fields.sizes = (data.size, data.compressed);
+            fields.local_version = data.version();
+            fields.extra = extra;
+        }
+        let written = write_central(&mut writer, header, &fields)?;
         directory_size = checked_write_end(directory_size, written)?;
         count += 1;
     }
@@ -1069,7 +1149,11 @@ fn rewrite_from_reader(
         saved.contents.entries.len() - directories.len() - added_records.len() - copy_records.len();
     let added_start = retained + directories.len();
     let copies_start = added_start + added_records.len();
-    for (&(path, index), entry) in copies.iter().zip(&saved.contents.entries[copies_start..]) {
+    for ((&(path, index), (.., data)), entry) in copies
+        .iter()
+        .zip(&copy_records)
+        .zip(&saved.contents.entries[copies_start..])
+    {
         let original = source
             .records
             .get(index)
@@ -1078,10 +1162,15 @@ fn rewrite_from_reader(
         if entry.name.state != NameState::Resolved
             || entry.name.display != path
             || entry.is_directory != path.ends_with('/')
-            || entry.size != original.size
-            || entry.compressed_size != original.compressed_size
-            || entry.crc32 != original.crc32()
-            || entry.compression_method != original.method()
+            || match data {
+                Some(data) => !written_matches(entry, data),
+                None => {
+                    entry.size != original.size
+                        || entry.compressed_size != original.compressed_size
+                        || entry.crc32 != original.crc32()
+                        || entry.compression_method != original.method()
+                }
+            }
         {
             return invalid("written ZIP copy differs from the entry it copies");
         }
@@ -1133,6 +1222,11 @@ fn rewrite_from_reader(
         {
             return invalid("written ZIP name differs from the planned representation");
         }
+        if let Some(data) = &recoded_data[original as usize]
+            && !written_matches(entry, data)
+        {
+            return invalid("written ZIP entry differs from the planned encryption");
+        }
         if let Some((data, time, mode)) = &replaced_data[original as usize] {
             if !written_matches(entry, data) {
                 return invalid("written ZIP entry differs from the planned replacement");
@@ -1158,6 +1252,7 @@ fn rewrite_from_reader(
                 time,
                 *data,
                 offset,
+                leading_mimetype == Some(original as usize),
             )?;
         }
     }
@@ -1175,19 +1270,55 @@ fn rewrite_from_reader(
             .collect(),
         ..FilenamePolicy::default()
     };
+    // The CRC-32 of each entry's plain data in the output's order, which an
+    // encrypted entry does not record, and the source's entry it keeps.
+    let mut expected: Vec<(Option<u32>, Option<usize>)> = Vec::new();
+    let of_source = |index: usize, data: Option<WrittenData>| {
+        let record = &source.records[index];
+        let recorded = record.records_crc32().then(|| record.raw.crc32());
+        (
+            data.map_or(recorded, |data| data.crc32.or(recorded)),
+            Some(index),
+        )
+    };
+    for index in (0..regions.len()).filter(|&index| new_offsets[index].is_some()) {
+        expected.push(match replaced_data[index] {
+            Some((data, ..)) => (data.crc32, None),
+            None => of_source(index, recoded_data[index]),
+        });
+    }
+    expected.resize(expected.len() + directories.len(), (None, None));
+    expected.extend(added_records.iter().map(|(_, data, _)| (data.crc32, None)));
+    expected.extend(
+        copies
+            .iter()
+            .zip(&copy_records)
+            .map(|(&(_, index), &(.., data))| of_source(index, data)),
+    );
+    saved.source.set_password(protection.written());
     let mut stream = begin_zip_stream(&saved.source, &verification_policy, &verify_limits, cancel)
         .map_err(staged_changed)?;
     let mut checked_bytes = 0_u64;
-    for (position, entry) in saved.contents.entries.iter().enumerate() {
+    for (position, (entry, &(crc32, kept))) in
+        saved.contents.entries.iter().zip(&expected).enumerate()
+    {
         progress.step(
             WorkPhase::CheckingWritten,
             position as u64,
             count,
             checked_bytes,
         );
+        let mut found = PlainCrc32::default();
         stream
-            .copy_entry(entry.id, &mut io::sink(), &mut |_| {})
+            .copy_entry(entry.id, &mut found, &mut |_| {})
+            .map_err(|error| match kept {
+                Some(index) => source_damage(source, reader, index, limits, cancel, error),
+                None => error,
+            })
             .map_err(staged_changed)?;
+        if crc32.is_some_and(|crc32| crc32 != found.finalize()) {
+            return invalid("a written ZIP entry holds other data than the save gave it");
+        }
         checked_bytes = checked_bytes.saturating_add(entry.size);
     }
     progress.step(WorkPhase::CheckingWritten, count, count, checked_bytes);
@@ -1271,6 +1402,7 @@ fn rewrite_from_reader(
             folders_added,
             entries_copied: copy_records.len(),
             entries_retained: retained - files.replaced.len(),
+            encryption,
             bytes_written,
             retained_crc32_verified: true,
             retained_copied: 0,
@@ -1284,6 +1416,59 @@ fn rewrite_from_reader(
         capabilities,
         session: Arc::new(saved.source),
     })
+}
+
+/// The CRC-32 of what an entry reads back as.
+#[derive(Default)]
+pub(super) struct PlainCrc32(crc32fast::Hasher);
+
+impl PlainCrc32 {
+    pub(super) fn finalize(self) -> u32 {
+        self.0.finalize()
+    }
+}
+
+impl Write for PlainCrc32 {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.update(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Why a kept entry does not read back from the stage: in most cases its
+/// data in the source is damaged, or has another password, which reading it
+/// there says in the source's terms. `error` is the answer when the source
+/// is fine.
+fn source_damage(
+    source: &SourceState,
+    reader: &mut BudgetReader,
+    index: usize,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    error: ArchiveError,
+) -> ArchiveError {
+    if !matches!(
+        error,
+        ArchiveError::InvalidArchive(_) | ArchiveError::WrongPassword { .. }
+    ) {
+        return error;
+    }
+    let (record, id) = (&source.records[index], index as EntryId);
+    match source.read_entry(
+        reader,
+        record,
+        id,
+        limits.decoder_memory,
+        cancel,
+        &mut |_| cancel.check(),
+    ) {
+        Ok(_) => error,
+        Err(error) => entry_edit_error(id, error),
+    }
 }
 
 /// Give the stage the file metadata the published archive keeps: the
@@ -1339,6 +1524,19 @@ fn with_time(mut fields: Vec<u8>, time: &EntryTime) -> Result<Vec<u8>, ArchiveEr
     Ok(fields)
 }
 
+/// The extra fields of a replaced entry: what it keeps, and the new time.
+/// The `mimetype` an EPUB or OpenDocument file starts with has none.
+fn replacement_extra(
+    fields: &[u8],
+    time: &EntryTime,
+    leading_mimetype: bool,
+) -> Result<Vec<u8>, ArchiveError> {
+    if leading_mimetype {
+        return Ok(Vec::new());
+    }
+    with_time(representation::replaced_extra(fields)?, time)
+}
+
 /// External attributes for an entry written from disk or created: the Unix
 /// type and permission bits in the high half, as zip writes them on Unix,
 /// and the MS-DOS directory and read-only attributes in the low half.
@@ -1358,11 +1556,11 @@ fn file_central_header(data: WrittenData, time: &EntryTime, permissions: u32) ->
     header[..4].copy_from_slice(b"PK\x01\x02");
     // Made by Unix, ZIP 3.0, so readers apply the mode bits.
     header[4..6].copy_from_slice(&0x031e_u16.to_le_bytes());
-    header[6..8].copy_from_slice(&20_u16.to_le_bytes());
-    header[10..12].copy_from_slice(&data.method.to_le_bytes());
+    header[6..8].copy_from_slice(&data.version().to_le_bytes());
+    header[10..12].copy_from_slice(&data.header_method().to_le_bytes());
     header[12..14].copy_from_slice(&time.dos_time.to_le_bytes());
     header[14..16].copy_from_slice(&time.dos_date.to_le_bytes());
-    header[16..20].copy_from_slice(&data.crc32.to_le_bytes());
+    header[16..20].copy_from_slice(&data.header_crc32().to_le_bytes());
     header[38..42].copy_from_slice(&external_attributes(permissions, false).to_le_bytes());
     header
 }
@@ -1434,6 +1632,10 @@ pub(super) fn replacement_metadata(
 
 /// Compare both headers with the replacement, including the exact ZIP64
 /// fields generated for the planned offset and written payload sizes.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the two headers, their plan and where the save put them"
+)]
 fn verify_replacement_metadata(
     local: &super::headers::LocalRecord,
     central: &super::headers::CentralRecord,
@@ -1442,6 +1644,7 @@ fn verify_replacement_metadata(
     time: &EntryTime,
     data: WrittenData,
     offset: u64,
+    leading_mimetype: bool,
 ) -> Result<(), ArchiveError> {
     let (wide, wide_len) = encode_central_sizes(
         &mut expected_central,
@@ -1449,23 +1652,17 @@ fn verify_replacement_metadata(
         offset,
         false,
     );
-    let local_wide = data.local_zip64_sizes();
-    let local_wide = if classic_u32(data.size) == u32::MAX {
-        &local_wide[..]
-    } else {
-        &[]
-    };
-    let expected_local_extra =
-        with_time(representation::replaced_extra(&encoded.local_extra)?, time)?;
-    let expected_central_extra = with_time(
-        representation::replaced_extra(&encoded.central_extra)?,
+    let expected_local_extra = replacement_extra(&encoded.local_extra, time, leading_mimetype)?;
+    let expected_central_extra = data.with_aes(replacement_extra(
+        &encoded.central_extra,
         time,
-    )?;
+        leading_mimetype,
+    )?)?;
     if local.name != encoded.local_name
         || central.name != encoded.central_name
         || central.comment != encoded.comment
-        || local.flags() & UTF8_FLAG != encoded.local_flags & UTF8_FLAG
-        || central.flags() & UTF8_FLAG != encoded.central_flags & UTF8_FLAG
+        || local.flags() != data.flags(encoded.local_flags & UTF8_FLAG)
+        || central.flags() != data.flags(encoded.central_flags & UTF8_FLAG)
         || local.header[10..14] != expected_central[12..16]
         || central.header[12..16] != expected_central[12..16]
         || central.header[4..6] != expected_central[4..6]
@@ -1473,7 +1670,7 @@ fn verify_replacement_metadata(
         || local.header[18..26] != data.local_sizes()
         || central.header[20..28] != expected_central[20..28]
         || central.header[42..46] != expected_central[42..46]
-        || local.extra != representation::zip64_fields(&expected_local_extra, local_wide)?
+        || local.extra != data.local_extra(&expected_local_extra)?
         || central.extra
             != representation::zip64_fields(&expected_central_extra, &wide[..wide_len])?
     {
@@ -1486,8 +1683,9 @@ fn verify_replacement_metadata(
 fn written_matches(entry: &super::super::ArchiveEntry, data: &WrittenData) -> bool {
     entry.size == data.size
         && entry.compressed_size == data.compressed
-        && entry.crc32 == data.crc32
-        && entry.compression_method == data.method
+        && entry.crc32 == data.header_crc32()
+        && entry.compression_method == data.header_method()
+        && entry.encrypted == data.encrypted
 }
 
 /// An explicit directory record: a staged new folder, or a folder from disk.
@@ -1875,9 +2073,11 @@ mod field_tests {
         let time = EntryTime::from_modified(None, &TimeZone::UTC);
         let data = WrittenData {
             method: 0,
-            crc32: 0,
+            crc32: Some(0),
             compressed: 0,
             size: 0,
+            encrypted: false,
+            wide: false,
         };
         let header = file_central_header(data, &time, 0o644);
         let name = b"file.txt".to_vec();
@@ -1909,7 +2109,7 @@ mod field_tests {
             local_offset: 0,
         };
         let result = |local: &_, central: &_| {
-            verify_replacement_metadata(local, central, &encoded, header, &time, data, 0)
+            verify_replacement_metadata(local, central, &encoded, header, &time, data, 0, false)
         };
         assert!(result(&local, &central).is_ok());
         let surplus = b"\x01\x00\x08\x00\x01\x00\x00\x00\x00\x00\x00\x00";
@@ -1932,9 +2132,11 @@ mod field_tests {
         let offset = (1_u64 << 32) + 128;
         let data = WrittenData {
             method: added::DEFLATED,
-            crc32: 0,
+            crc32: Some(0),
             compressed,
             size,
+            encrypted: false,
+            wide: true,
         };
         let header = file_central_header(data, &time, 0o644);
         local.header[18..26].fill(0xff);
@@ -1948,7 +2150,9 @@ mod field_tests {
         central.extra.extend_from_slice(&size.to_le_bytes());
         central.extra.extend_from_slice(&offset.to_le_bytes());
         let verify = |local: &_, central: &_| {
-            verify_replacement_metadata(local, central, &encoded, header, &time, data, offset)
+            verify_replacement_metadata(
+                local, central, &encoded, header, &time, data, offset, false,
+            )
         };
         assert!(verify(&local, &central).is_ok());
         local.extra[12] ^= 1;
@@ -2424,17 +2628,8 @@ impl<'a> StagingZip<'a> {
         // dropping the stage would do anyway, before the file is stamped,
         // and the document checks the file as it stays.
         drop(identity);
-        let mut warnings = Vec::new();
-        // A linked file whose name another program took meanwhile has only
-        // the stage's name left: that stays, with the stage, for recovery.
-        if self.only_name(Path::new(STAGED_FILE)) {
-            self.keep_stage();
-            warnings.push(format!(
-                "the new archive was published, but “{}” no longer holds it; the archive ArcForge wrote is kept at “{}”",
-                target.path.display(),
-                self.path().display()
-            ));
-        } else {
+        let retained = self.retained_output_warning();
+        if retained.is_none() {
             let _ = self.directory.remove_file(STAGED_FILE);
             self.unlinked(Path::new(STAGED_FILE));
         }
@@ -2447,10 +2642,35 @@ impl<'a> StagingZip<'a> {
         }
         #[cfg(test)]
         std::thread::sleep(PAUSE_AFTER_STAMP.with(std::cell::Cell::take));
-        warnings.extend(target.sync_parent().err().map(|error| {
+        retained
+            .into_iter()
+            .chain(self.publication_flush_warning())
+            .collect()
+    }
+
+    /// Retain the checked copy when a concurrent writer takes the public name.
+    fn retained_output_warning(&self) -> Option<String> {
+        self.only_name(Path::new(STAGED_FILE)).then(|| {
+            self.keep_stage();
+            format!(
+                "the new archive was published, but “{}” no longer holds it; the archive ArcForge wrote is kept at “{}”",
+                self.cleanup.target.path.display(),
+                self.path().display()
+            )
+        })
+    }
+
+    fn publication_flush_warning(&self) -> Option<String> {
+        self.cleanup.target.sync_parent().err().map(|error| {
             format!("the new archive is published, but flushing its folder entry failed: {error}")
-        }));
-        warnings
+        })
+    }
+
+    pub(in crate::archive) fn publication_warnings(&self) -> Vec<String> {
+        self.retained_output_warning()
+            .into_iter()
+            .chain(self.publication_flush_warning())
+            .collect()
     }
 
     pub(in crate::archive) fn published_identity(&self, identity: &Handle) -> Option<Handle> {

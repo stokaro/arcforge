@@ -1367,7 +1367,7 @@ fn an_unreadable_member_of_a_selected_file_does_not_stop_apply() {
         writer.write_all(&data).unwrap();
     }
     let mut bytes = writer.finish().unwrap().into_inner();
-    // Method 12 (bzip2) for `._a.txt`, in its local and central headers.
+    // Method 97 (WavPack) for `._a.txt`, in its local and central headers.
     for signature in [&b"PK\x03\x04"[..], &b"PK\x01\x02"[..]] {
         let method = if signature[2] == 3 { 8 } else { 10 };
         let name = if signature[2] == 3 { 30 } else { 46 };
@@ -1378,7 +1378,7 @@ fn an_unreadable_member_of_a_selected_file_does_not_stop_apply() {
         {
             let header = at + found;
             if bytes[header + name..].starts_with(b"._a.txt") {
-                bytes[header + method..header + method + 2].copy_from_slice(&12_u16.to_le_bytes());
+                bytes[header + method..header + method + 2].copy_from_slice(&97_u16.to_le_bytes());
             }
             at = header + 4;
         }
@@ -1409,14 +1409,14 @@ fn an_unreadable_member_of_a_selected_file_does_not_stop_apply() {
         if choice == AppleDoubleChoice::Apply {
             assert_eq!(unread.len(), 1, "{:?}", report.warnings);
             assert!(unread[0].contains("\"._a.txt\""), "{}", unread[0]);
-            assert!(unread[0].contains("method 12"), "{}", unread[0]);
+            assert!(unread[0].contains("method 97"), "{}", unread[0]);
             #[cfg(target_os = "macos")]
             assert_eq!(attribute(&output.join("a.txt"), "com.example.a"), None);
             // Apply read the member: it is unreadable, and the inspector
             // and `info` say why.
             let member = member(&snapshot, "._a.txt");
             assert!(
-                matches!(&member.content, AppleDoubleContent::Unreadable { reason } if reason.contains("method 12")),
+                matches!(&member.content, AppleDoubleContent::Unreadable { reason } if reason.contains("method 97")),
                 "{:?}",
                 member.content
             );

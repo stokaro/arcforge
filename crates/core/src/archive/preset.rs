@@ -315,6 +315,7 @@ impl CreatePreset {
             ..Self::default()
         };
         match options.format {
+            CreateFormat::Cab => {}
             CreateFormat::Zip => {
                 (preset.compression, preset.level) = match options.compression {
                     CreateCompression::Stored => (Some(ZipCompression::Stored), None),

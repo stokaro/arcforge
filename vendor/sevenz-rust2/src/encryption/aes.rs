@@ -20,7 +20,9 @@ type Aes256CbcDec = cbc::Decryptor<Aes256>;
 #[cfg(feature = "compress")]
 type Aes256CbcEnc = cbc::Encryptor<Aes256>;
 
-pub(crate) struct Aes256Sha256Decoder<R> {
+/// Decrypts the input of a 7z AES-256 + SHA-256 coder. The key is derived
+/// from the coder's properties and the password when it is made.
+pub struct Aes256Sha256Decoder<R> {
     cipher: Cipher,
     input: R,
     done: bool,
@@ -31,12 +33,11 @@ pub(crate) struct Aes256Sha256Decoder<R> {
 }
 
 impl<R: Read> Aes256Sha256Decoder<R> {
-    pub(crate) fn new(
-        input: R,
-        properties: &[u8],
-        password: &Password,
-    ) -> Result<Self, crate::Error> {
-        let cipher = Cipher::from_properties(properties, password.as_slice())?;
+    /// A decoder of `input` with the key that `properties`, the coder's
+    /// properties, and `password` give. `Error::PasswordRequired` when the
+    /// password is empty.
+    pub fn new(input: R, properties: &[u8], password: &Password) -> Result<Self, crate::Error> {
+        let cipher = Cipher::from_properties(properties, password)?;
         Ok(Self {
             input,
             cipher,
@@ -128,7 +129,10 @@ impl<R: Read + Seek> Seek for Aes256Sha256Decoder<R> {
     }
 }
 
-fn get_aes_key(properties: &[u8], password: &[u8]) -> Result<([u8; 32], [u8; 16]), crate::Error> {
+fn get_aes_key(
+    properties: &[u8],
+    password: &Password,
+) -> Result<([u8; 32], [u8; 16]), crate::Error> {
     let properties = match properties.len() {
         0 => {
             return Err(crate::Error::other("AES256 properties too short"));
@@ -163,8 +167,8 @@ fn get_aes_key(properties: &[u8], password: &[u8]) -> Result<([u8; 32], [u8; 16]
         // `aes_key.copy_from_slice(&salt)` would panic on the 32-vs-<=16 length mismatch.
         let mut aes_key = [0u8; 32];
         aes_key[..salt_size].copy_from_slice(salt);
-        let n = password.len().min(aes_key.len() - salt_size);
-        aes_key[salt_size..n + salt_size].copy_from_slice(&password[0..n]);
+        let n = password.as_slice().len().min(aes_key.len() - salt_size);
+        aes_key[salt_size..n + salt_size].copy_from_slice(&password.as_slice()[..n]);
         aes_key
     } else {
         // Cap the work factor: `derive_key` runs `2^num_cycles_power` SHA-256 rounds, so
@@ -203,29 +207,12 @@ fn derive_key(num_cycles_power: u8, salt: &[u8], password: &[u8]) -> [u8; 32] {
     sha.finalize().into()
 }
 
-/// Cache last derived key.
-fn derive_key_cached(num_cycles_power: u8, salt: &[u8], password: &[u8]) -> [u8; 32] {
-    static KEY_CACHE: std::sync::Mutex<Option<([u8; 32], [u8; 32])>> = std::sync::Mutex::new(None);
-
-    let fingerprint: [u8; 32] = {
-        let mut sha = sha2::Sha256::default();
-        sha.update([num_cycles_power, salt.len() as u8]);
-        sha.update(salt);
-        sha.update(password);
-        sha.finalize().into()
-    };
-    if let Some(key) = KEY_CACHE
-        .lock()
-        .unwrap()
-        .as_ref()
-        .and_then(|(cached_fp, key)| (*cached_fp == fingerprint).then_some(*key))
-    {
-        return key;
-    }
-
-    let key = derive_key(num_cycles_power, salt, password);
-    *KEY_CACHE.lock().unwrap() = Some((fingerprint, key));
-    key
+/// Derive once for a password and salt. The cache is cleared when its last
+/// password handle is dropped, rather than holding a process-wide key.
+fn derive_key_cached(num_cycles_power: u8, salt: &[u8], password: &Password) -> [u8; 32] {
+    password.cached_key(num_cycles_power, salt, || {
+        derive_key(num_cycles_power, salt, password.as_slice())
+    })
 }
 
 struct Cipher {
@@ -234,7 +221,7 @@ struct Cipher {
 }
 
 impl Cipher {
-    fn from_properties(properties: &[u8], password: &[u8]) -> Result<Self, crate::Error> {
+    fn from_properties(properties: &[u8], password: &Password) -> Result<Self, crate::Error> {
         let (aes_key, iv) = get_aes_key(properties, password)?;
         Ok(Self {
             dec: Aes256CbcDec::new(&Array::from(aes_key), &iv.into()),
@@ -295,16 +282,15 @@ pub(crate) struct Aes256Sha256Encoder<W> {
     enc: Aes256CbcEnc,
     buffer: Vec<u8>,
     finished: bool,
-    write_size: u32,
+    // ArcForge: u64, so more than 4 GiB of encrypted data does not overflow.
+    write_size: u64,
 }
 
 #[cfg(feature = "compress")]
 impl<W> Aes256Sha256Encoder<W> {
     pub(crate) fn new(output: W, options: &AesEncoderOptions) -> Result<Self, crate::Error> {
-        let (key, iv) = crate::encryption::aes::get_aes_key(
-            &options.properties(),
-            options.password.as_slice(),
-        )?;
+        let (key, iv) =
+            crate::encryption::aes::get_aes_key(&options.properties(), &options.password)?;
 
         Ok(Self {
             output,
@@ -323,7 +309,7 @@ impl<W> Aes256Sha256Encoder<W> {
         let block2: &mut Array<u8, _> = (&mut *block).try_into().unwrap();
         self.enc.encrypt_block(block2);
         self.output.write_all(block)?;
-        self.write_size += block.len() as u32;
+        self.write_size += block.len() as u64;
         Ok(())
     }
 }
@@ -391,34 +377,40 @@ mod key_derivation_tests {
 
     #[test]
     fn cached_derivation_matches_reference() {
-        let (salt, password) = (b"salt".as_slice(), b"p\0a\0s\0s\0".as_slice());
-        let expected = derive_key(CYCLES, salt, password);
-        assert_eq!(derive_key_cached(CYCLES, salt, password), expected);
-        assert_eq!(derive_key_cached(CYCLES, salt, password), expected);
+        let salt = b"salt";
+        let password = Password::from_raw(b"p\0a\0s\0s\0");
+        let expected = derive_key(CYCLES, salt, password.as_slice());
+        assert_eq!(derive_key_cached(CYCLES, salt, &password), expected);
+        let cloned = password.clone();
+        assert_eq!(derive_key_cached(CYCLES, salt, &cloned), expected);
     }
 
     #[test]
-    fn cache_never_crosses_inputs() {
-        let a = (b"salt-a".as_slice(), b"pw-a".as_slice());
-        let b = (b"salt-a".as_slice(), b"pw-b".as_slice());
-        let c = (b"salt-c".as_slice(), b"pw-a".as_slice());
-        let ka = derive_key(CYCLES, a.0, a.1);
-        let kb = derive_key(CYCLES, b.0, b.1);
-        let kc = derive_key(CYCLES, c.0, c.1);
-        assert_eq!(derive_key_cached(CYCLES, a.0, a.1), ka);
-        assert_eq!(derive_key_cached(CYCLES, b.0, b.1), kb);
-        assert_eq!(derive_key_cached(CYCLES, a.0, a.1), ka);
-        assert_eq!(derive_key_cached(CYCLES, c.0, c.1), kc);
-        assert_eq!(derive_key_cached(CYCLES, b.0, b.1), kb);
+    fn cache_never_crosses_passwords_or_salts() {
+        let first = Password::from_raw(b"pw-a");
+        let second = Password::from_raw(b"pw-b");
+        for (password, salt) in [
+            (&first, b"salt-a"),
+            (&second, b"salt-a"),
+            (&first, b"salt-a"),
+            (&first, b"salt-c"),
+            (&second, b"salt-a"),
+        ] {
+            assert_eq!(
+                derive_key_cached(CYCLES, salt, password),
+                derive_key(CYCLES, salt, password.as_slice()),
+            );
+        }
     }
 
     #[test]
     fn cycle_count_is_part_of_the_identity() {
-        let (salt, password) = (b"salt".as_slice(), b"pw".as_slice());
-        let k4 = derive_key_cached(4, salt, password);
-        let k5 = derive_key_cached(5, salt, password);
+        let password = Password::from_raw(b"pw");
+        let salt = b"salt";
+        let k4 = derive_key_cached(4, salt, &password);
+        let k5 = derive_key_cached(5, salt, &password);
         assert_ne!(k4, k5);
-        assert_eq!(derive_key_cached(4, salt, password), k4);
+        assert_eq!(derive_key_cached(4, salt, &password), k4);
     }
 }
 
@@ -462,7 +454,7 @@ mod tests {
     fn short_archive_iv_retains_its_prefix_and_zero_padding() {
         let password = test_password();
         let properties = [0x3f, 0x12, 0x29, 0x48, 0x61];
-        let (key, iv) = get_aes_key(&properties, password.as_slice()).unwrap();
+        let (key, iv) = get_aes_key(&properties, &password).unwrap();
 
         assert_eq!(key[0], properties[2]);
         assert_eq!(&iv[..2], &properties[3..]);

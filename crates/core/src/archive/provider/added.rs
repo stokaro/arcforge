@@ -20,10 +20,11 @@ use flate2::write::DeflateEncoder;
 
 use super::super::inputs::InputStamp;
 use super::super::zip_metadata::EntryTime;
-use super::super::{ArchiveEntry, ArchiveError, CancellationToken, StagedInput};
+use super::super::{ArchiveEntry, ArchiveError, ArchivePassword, CancellationToken, StagedInput};
 use super::ProviderRecord;
+use super::crypt::{AES_METHOD, AES_VERSION, AesEncoder, AesField, ENCRYPTED_FLAG};
 use super::headers::{checked_write_end, classic_u32};
-use super::representation::zip64_fields;
+use super::representation::{length, zip64_fields};
 
 /// Compare the supported disk metadata with both headers of a new ZIP entry.
 pub(super) fn metadata_matches(
@@ -49,16 +50,96 @@ const CHUNK: usize = 64 * 1024;
 /// The data fields of an entry written from a staged file.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct WrittenData {
+    /// The method the data is compressed with, under any encryption.
     pub method: u16,
-    pub crc32: u32,
+    /// The CRC-32 of the plain data. `None` only for an AE-2 entry encrypted
+    /// again, which had none to take over.
+    pub crc32: Option<u32>,
+    /// The stored bytes, with what the encryption adds.
     pub compressed: u64,
     pub size: u64,
+    /// Encrypted with AES-256, as AE-2.
+    pub encrypted: bool,
+    /// The local header has its sizes in a ZIP64 field.
+    pub wide: bool,
 }
 
 impl WrittenData {
+    const DESCRIPTOR: u16 = 1 << 3;
+
+    /// The same data as the archive stores it, encrypted with AES-256 when
+    /// asked to.
+    pub(super) fn sealed(mut self, encrypt: bool) -> Result<Self, ArchiveError> {
+        if encrypt {
+            self.compressed = self
+                .compressed
+                .checked_add(AesField::written(self.method).overhead())
+                .ok_or_else(|| ArchiveError::LimitExceeded("encrypted entry length".into()))?;
+        }
+        self.encrypted = encrypt;
+        self.wide = classic_u32(self.size.max(self.compressed)) == u32::MAX;
+        Ok(self)
+    }
+
+    /// The method field of both headers.
+    pub(super) fn header_method(self) -> u16 {
+        if self.encrypted {
+            AES_METHOD
+        } else {
+            self.method
+        }
+    }
+
+    /// The CRC-32 field of the headers. AE-2 records zero.
+    pub(super) fn header_crc32(self) -> u32 {
+        if self.encrypted {
+            0
+        } else {
+            self.crc32.unwrap_or(0)
+        }
+    }
+
+    /// The flags of a record that has `flags` otherwise. Its sizes are in
+    /// its local header.
+    pub(super) fn flags(self, flags: u16) -> u16 {
+        flags & !(ENCRYPTED_FLAG | Self::DESCRIPTOR)
+            | if self.encrypted { ENCRYPTED_FLAG } else { 0 }
+    }
+
+    /// The version of the format a reader needs (APPNOTE 4.4.3).
+    pub(super) fn version(self) -> u16 {
+        let method = match self.method {
+            0 | 8 => 20,
+            9 => 21,
+            12 => 46,
+            _ => 63,
+        };
+        method
+            .max(if self.wide { 45 } else { 0 })
+            .max(if self.encrypted { AES_VERSION } else { 0 })
+    }
+
+    /// `fields` and the AES field of encrypted data.
+    pub(super) fn with_aes(self, mut fields: Vec<u8>) -> Result<Vec<u8>, ArchiveError> {
+        if self.encrypted {
+            fields.extend_from_slice(&AesField::written(self.method).extra());
+        }
+        length(&fields, "extra fields")?;
+        Ok(fields)
+    }
+
+    /// `fields`, and the AES and ZIP64 fields of a local header.
+    pub(super) fn local_extra(self, fields: &[u8]) -> Result<Vec<u8>, ArchiveError> {
+        let sizes = self.local_zip64_sizes();
+        zip64_fields(
+            &self.with_aes(fields.to_vec())?,
+            if self.wide { &sizes } else { &[] },
+        )
+    }
+
     /// Local header stores the compressed size before the uncompressed size.
     pub(super) fn local_sizes(self) -> [u8; 8] {
-        if classic_u32(self.size) == u32::MAX {
+        if self.wide {
             return [0xff; 8];
         }
         let mut sizes = [0; 8];
@@ -68,7 +149,7 @@ impl WrittenData {
     }
 
     /// Local ZIP64 stores both sizes, with the uncompressed size first.
-    pub(super) fn local_zip64_sizes(self) -> [u8; 16] {
+    fn local_zip64_sizes(self) -> [u8; 16] {
         let mut sizes = [0; 16];
         sizes[..8].copy_from_slice(&self.size.to_le_bytes());
         sizes[8..].copy_from_slice(&self.compressed.to_le_bytes());
@@ -78,6 +159,8 @@ impl WrittenData {
 
 /// The local header fields that do not depend on the data.
 pub(super) struct LocalFields<'a> {
+    /// Write the data as it is, whatever Deflate would save.
+    pub stored: bool,
     pub flags: u16,
     pub dos_time: u16,
     pub dos_date: u16,
@@ -86,101 +169,142 @@ pub(super) struct LocalFields<'a> {
 }
 
 /// Write the local header and data of `input` at `offset`, which must be
-/// the writer's position. Deflate is used when it makes the data smaller;
-/// otherwise the file is read again and stored. Returns the data fields and
-/// the number of bytes written; the writer ends after the data.
+/// the writer's position, encrypted when there is a password. Deflate is
+/// used when it makes the data smaller; otherwise the file is read again and
+/// stored. Returns the data fields and the number of bytes written; the
+/// writer ends after the data.
 pub(super) fn write_file<W: Write + Seek>(
     writer: &mut W,
     offset: u64,
     header: &LocalFields<'_>,
     input: &StagedInput,
+    password: Option<&ArchivePassword>,
     check_control: impl Fn() -> Result<(), ArchiveError>,
 ) -> Result<(WrittenData, u64), ArchiveError> {
     if input.directory {
         return Err(unavailable(input, "is a folder".into()));
     }
     let (mut file, opened) = open_input(input)?;
-    let mut local = [0_u8; 30];
-    local[..4].copy_from_slice(b"PK\x03\x04");
-    // The stored fallback ensures the final compressed size is at most
-    // the input size. The latter determines whether to reserve local
-    // ZIP64 sizes before writing any payload.
-    let wide = classic_u32(input.size) == u32::MAX;
-    let extra = if wide {
-        zip64_fields(&[], &[0; 16])?
-    } else {
-        Vec::new()
+    // The stored fallback ensures that the compressed size is at most the
+    // input size, so stored data is what the header has to have room for.
+    // Its fields have the same length for every other outcome.
+    let planned = WrittenData {
+        method: STORED,
+        crc32: None,
+        compressed: input.size,
+        size: input.size,
+        encrypted: false,
+        wide: false,
+    }
+    .sealed(password.is_some())?;
+    let local_header = |data: WrittenData| -> Result<Vec<u8>, ArchiveError> {
+        let extra = data.local_extra(header.extra)?;
+        let mut local = vec![0_u8; 30];
+        local[..4].copy_from_slice(b"PK\x03\x04");
+        local[4..6].copy_from_slice(&data.version().to_le_bytes());
+        local[6..8].copy_from_slice(&data.flags(header.flags).to_le_bytes());
+        local[8..10].copy_from_slice(&data.header_method().to_le_bytes());
+        local[10..12].copy_from_slice(&header.dos_time.to_le_bytes());
+        local[12..14].copy_from_slice(&header.dos_date.to_le_bytes());
+        local[14..18].copy_from_slice(&data.header_crc32().to_le_bytes());
+        local[18..26].copy_from_slice(&data.local_sizes());
+        local[26..28].copy_from_slice(&(header.name.len() as u16).to_le_bytes());
+        local[28..30].copy_from_slice(&(extra.len() as u16).to_le_bytes());
+        local.extend_from_slice(header.name);
+        local.extend_from_slice(&extra);
+        Ok(local)
     };
-    let extra_len = u16::try_from(header.extra.len() + extra.len())
-        .map_err(|_| ArchiveError::LimitExceeded("ZIP local extra-field bytes".into()))?;
-    let version = if wide { 45_u16 } else { 20_u16 };
-    local[4..6].copy_from_slice(&version.to_le_bytes());
-    local[6..8].copy_from_slice(&header.flags.to_le_bytes());
-    local[10..12].copy_from_slice(&header.dos_time.to_le_bytes());
-    local[12..14].copy_from_slice(&header.dos_date.to_le_bytes());
-    local[26..28].copy_from_slice(&(header.name.len() as u16).to_le_bytes());
-    local[28..30].copy_from_slice(&extra_len.to_le_bytes());
-    writer.write_all(&local)?;
-    writer.write_all(header.name)?;
-    writer.write_all(header.extra)?;
-    writer.write_all(&extra)?;
-    let size = input.size;
-    let data_start = checked_write_end(
-        offset,
-        (local.len() + header.name.len() + usize::from(extra_len)) as u64,
-    )?;
-    let data = if input.size == 0 {
-        let crc32 = read_all(&mut file, input, &check_control, |_| Ok(()))?;
-        WrittenData {
-            method: STORED,
-            crc32,
-            compressed: 0,
-            size: 0,
+    let placeholder = local_header(planned)?;
+    writer.write_all(&placeholder)?;
+    let data_start = checked_write_end(offset, placeholder.len() as u64)?;
+    let mut data = planned;
+    if input.size == 0 {
+        data.crc32 = Some(read_all(&mut file, input, &check_control, |_| Ok(()))?);
+        if let Some(password) = password {
+            data.compressed = AesEncoder::new(&mut *writer, password)?.finish()?.1;
         }
     } else {
-        let (crc32, compressed) = deflate(&mut file, writer, input, &check_control)?;
-        if compressed < input.size {
-            WrittenData {
-                method: DEFLATED,
-                crc32,
-                compressed,
-                size,
+        if !header.stored {
+            let mut sealed = Sealed::new(writer, password)?;
+            let (crc32, deflated) = deflate(&mut file, &mut sealed, input, &check_control)?;
+            data.crc32 = Some(crc32);
+            if deflated < input.size {
+                data.method = DEFLATED;
+                data.compressed = sealed.finish(deflated)?;
+            } else {
+                drop(sealed);
+                // Compressed data that is not smaller is replaced by the
+                // file itself; the caller truncates the output to its final
+                // length.
+                writer.seek(SeekFrom::Start(data_start))?;
+                file.seek(SeekFrom::Start(0))
+                    .map_err(|error| unreadable(input, &error))?;
             }
-        } else {
-            // Compressed data that is not smaller is replaced by the file
-            // itself; the caller truncates the output to its final length.
-            writer.seek(SeekFrom::Start(data_start))?;
-            file.seek(SeekFrom::Start(0))
-                .map_err(|error| unreadable(input, &error))?;
-            let stored = read_all(&mut file, input, &check_control, |chunk| {
-                writer.write_all(chunk)
+        }
+        if data.method == STORED {
+            let mut sealed = Sealed::new(writer, password)?;
+            let crc32 = read_all(&mut file, input, &check_control, |chunk| {
+                sealed.write_all(chunk)
             })?;
-            if stored != crc32 {
+            if data.crc32.is_some_and(|deflated| deflated != crc32) {
                 return Err(changed(input));
             }
-            WrittenData {
-                method: STORED,
-                crc32,
-                compressed: size,
-                size,
-            }
+            data.crc32 = Some(crc32);
+            data.compressed = sealed.finish(input.size)?;
         }
-    };
+    }
     if check_unchanged(&file, input)?.change_time != opened {
         return Err(changed(input));
     }
     let end = checked_write_end(data_start, data.compressed)?;
-    writer.seek(SeekFrom::Start(checked_write_end(offset, 8)?))?;
-    writer.write_all(&data.method.to_le_bytes())?;
-    writer.seek(SeekFrom::Start(checked_write_end(offset, 14)?))?;
-    writer.write_all(&data.crc32.to_le_bytes())?;
-    writer.write_all(&data.local_sizes())?;
-    if wide {
-        writer.seek(SeekFrom::Start(data_start - 16))?;
-        writer.write_all(&data.local_zip64_sizes())?;
+    let finished = local_header(data)?;
+    if finished.len() != placeholder.len() {
+        return Err(ArchiveError::InvalidArchive(
+            "a written ZIP header does not have the length it was planned with".into(),
+        ));
     }
+    writer.seek(SeekFrom::Start(offset))?;
+    writer.write_all(&finished)?;
     writer.seek(SeekFrom::Start(end))?;
     Ok((data, end - offset))
+}
+
+/// The writer of one entry's data, encrypted when there is a password.
+enum Sealed<'a, W: Write> {
+    Plain(&'a mut W),
+    // Boxed: the encoder holds AES's key schedule and HMAC state.
+    Encrypted(Box<AesEncoder<&'a mut W>>),
+}
+
+impl<'a, W: Write> Sealed<'a, W> {
+    fn new(writer: &'a mut W, password: Option<&ArchivePassword>) -> Result<Self, ArchiveError> {
+        Ok(match password {
+            Some(password) => Self::Encrypted(Box::new(AesEncoder::new(writer, password)?)),
+            None => Self::Plain(writer),
+        })
+    }
+
+    /// End the data, of which `given` bytes were written. Returns how many
+    /// the archive stores.
+    fn finish(self, given: u64) -> Result<u64, ArchiveError> {
+        match self {
+            Self::Plain(_) => Ok(given),
+            Self::Encrypted(encoder) => Ok(encoder.finish()?.1),
+        }
+    }
+}
+
+impl<W: Write> Write for Sealed<'_, W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        match self {
+            Self::Plain(writer) => writer.write(bytes),
+            Self::Encrypted(encoder) => encoder.write(bytes),
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 /// Open a staged file by its path without following a link, and check that

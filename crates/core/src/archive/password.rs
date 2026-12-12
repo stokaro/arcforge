@@ -13,8 +13,8 @@ use std::sync::Arc;
 use serde::Serialize;
 use zeroize::{Zeroize, Zeroizing};
 
-/// The password for an encrypted archive, as the UTF-8 bytes RAR derives
-/// its keys from.
+/// The password for an encrypted archive, as the UTF-8 bytes RAR and ZIP
+/// derive their keys from.
 ///
 /// It cannot be printed, logged or serialized by accident: it has no
 /// `Display` and no `Serialize`, and its `Debug` says only that a password
@@ -28,7 +28,7 @@ pub struct ArchivePassword(Arc<Zeroizing<Vec<u8>>>);
 pub enum PasswordInputError {
     /// Nothing was typed.
     Empty,
-    /// The bytes are not UTF-8 text, which RAR passwords are.
+    /// The bytes are not UTF-8 text, which ArcForge's passwords are.
     NotUtf8,
 }
 
@@ -102,17 +102,94 @@ impl fmt::Debug for ArchivePassword {
     }
 }
 
+/// A staged change of the password of an archive's files. The next save
+/// writes the data of every file again under the new password, or without
+/// one.
+pub enum PasswordChange {
+    Set(ArchivePassword),
+    SetWithNames {
+        password: ArchivePassword,
+        encrypt_names: bool,
+    },
+    Remove,
+}
+
+impl PasswordChange {
+    pub(super) fn new_password(&self) -> Option<&ArchivePassword> {
+        match self {
+            Self::Set(password) | Self::SetWithNames { password, .. } => Some(password),
+            Self::Remove => None,
+        }
+    }
+
+    pub(super) fn name_encryption(&self) -> Option<bool> {
+        match self {
+            Self::Set(_) => None,
+            Self::SetWithNames { encrypt_names, .. } => Some(*encrypt_names),
+            Self::Remove => Some(false),
+        }
+    }
+}
+
+impl Clone for PasswordChange {
+    /// Another handle to the same bytes, as [`ArchivePassword::share`].
+    fn clone(&self) -> Self {
+        match self {
+            Self::Set(password) => Self::Set(password.share()),
+            Self::SetWithNames {
+                password,
+                encrypt_names,
+            } => Self::SetWithNames {
+                password: password.share(),
+                encrypt_names: *encrypt_names,
+            },
+            Self::Remove => Self::Remove,
+        }
+    }
+}
+
+impl PartialEq for PasswordChange {
+    fn eq(&self, other: &Self) -> bool {
+        self.name_encryption() == other.name_encryption()
+            && match (self.new_password(), other.new_password()) {
+                (Some(one), Some(other)) => one.matches(other.expose()),
+                (None, None) => true,
+                _ => false,
+            }
+    }
+}
+
+impl Eq for PasswordChange {}
+
+impl fmt::Debug for PasswordChange {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Set(_) => "Set(<redacted>)",
+            Self::SetWithNames {
+                encrypt_names: true,
+                ..
+            } => "Set(<redacted>, encrypt names)",
+            Self::SetWithNames {
+                encrypt_names: false,
+                ..
+            } => "Set(<redacted>, keep names readable)",
+            Self::Remove => "Remove",
+        })
+    }
+}
+
 /// How the provider found that a password does not open the data.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PasswordEvidence {
     /// The format's own password check rejected it, before any data was
-    /// decrypted: RAR 5 stores a check value for that. The password is
-    /// wrong; the data is not to blame.
+    /// decrypted: RAR 5 and ZIP's AES store a check value for that, and
+    /// ZipCrypto one byte. The password is wrong; the data is not to blame.
     CheckValue,
     /// The decrypted data or header failed its checksum. The format has no
-    /// separate password check, so the password is wrong or the data is
-    /// damaged; the two cannot be told apart.
+    /// separate password check, or only ZipCrypto's one byte, which one
+    /// wrong password in 256 passes, so the password is wrong or the data
+    /// is damaged; the two cannot be told apart.
     Checksum,
 }
 

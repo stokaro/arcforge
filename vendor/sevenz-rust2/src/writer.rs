@@ -527,7 +527,7 @@ impl<W: Write + Seek> ArchiveWriter<W> {
 
             // start header
             hhw.write_u64(header_pos - SIGNATURE_HEADER_SIZE)?;
-            hhw.write_u64(0xFFFFFFFF & header.len() as u64)?;
+            hhw.write_u64(header.len() as u64)?;
             hhw.write_u32(crc32)?;
         }
         let crc32 = crc32fast::hash(&hh[12..]);

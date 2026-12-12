@@ -40,7 +40,7 @@ pub(in crate::archive) enum RewritableExtra {
 /// can travel to a rewritten ZIP. Unknown fields keep the rewrite blocked.
 pub(in crate::archive) const fn rewritable_extra(id: u16) -> Option<RewritableExtra> {
     match id {
-        0x0001 => Some(RewritableExtra::Structure),
+        0x0001 | 0x9901 => Some(RewritableExtra::Structure),
         0x000a | 0x5455 | 0x5855 | 0x7855 | 0x7875 => Some(RewritableExtra::TimeOrOwnership),
         0x6375 | 0x7075 => Some(RewritableExtra::Unicode),
         _ => None,
@@ -124,7 +124,7 @@ const RETAINED: MetadataRuleGroup = MetadataRuleGroup {
         MetadataRule {
             field: ExtraFields,
             action: Transform,
-            description: "Rebuild structural ZIP64 fields to describe the output.",
+            description: "Rebuild structural ZIP64 fields to describe the output, and the AES field of data that is encrypted anew.",
         },
         MetadataRule {
             field: ExtraFields,

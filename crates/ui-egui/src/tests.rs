@@ -11117,6 +11117,7 @@ mod activity;
 mod add_inputs;
 mod appearance;
 mod apple_double;
+mod archive_passwords;
 mod commands;
 mod context_menus;
 mod copying;
@@ -14037,5 +14038,254 @@ fn a_keyboard_selected_row_takes_accessibility_focus() {
         (role, name.as_str()),
         (egui::accesskit::Role::TextInput, "Search archive"),
         "a text field keeps focus"
+    );
+}
+
+#[test]
+fn file_menu_offers_archive_conversion_only_with_a_clean_document() {
+    let offered = |workspace: &ArchiveWorkspace| {
+        let menus = workspace.desktop_menus();
+        let MenuEntry::Submenu { entries, .. } = &menus[0] else {
+            panic!("the File menu is a submenu");
+        };
+        entries.iter().find_map(|entry| match entry {
+            MenuEntry::Item { title, enabled, .. }
+                if title.eq_ignore_ascii_case("Convert Archive…") =>
+            {
+                Some(*enabled)
+            }
+            _ => None,
+        })
+    };
+    let fixture = Fixture::new(b"note.txt");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    assert_eq!(offered(&workspace), Some(false));
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    assert_eq!(offered(&workspace), Some(true));
+    workspace.select_row(0, egui::Modifiers::NONE);
+    workspace.dispatch_command(WorkspaceCommand::DeleteSelected, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.has_staged_edits());
+    assert_eq!(offered(&workspace), Some(false));
+}
+
+#[test]
+fn conversion_reviews_entries_and_comment_loss_before_writing_a_new_archive() {
+    let fixture = Fixture::new(b"note.txt");
+    let mut original = fs::read(&fixture.path).unwrap();
+    let comment = b"This is the archive's comment.";
+    let length_field = original.len() - 2;
+    original[length_field..].copy_from_slice(&(comment.len() as u16).to_le_bytes());
+    original.extend(comment);
+    fs::write(&fixture.path, &original).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.select_row(0, egui::Modifiers::NONE);
+    let shown = Arc::new(std::sync::Mutex::new(Vec::<lifecycle::NativeAlert>::new()));
+    let record = Arc::clone(&shown);
+    workspace.set_native_alerts(Box::new(move |alert, _| {
+        record.lock().unwrap().push(alert);
+        Box::pin(std::future::pending())
+    }));
+
+    let destination = fixture.directory.join("reviewed.tar");
+    let choose = |workspace: &mut ArchiveWorkspace| {
+        workspace.dispatch_command(WorkspaceCommand::ConvertArchive, &context);
+        let (mut picker, answer) = controlled_picker(workspace.generation, &context);
+        picker.purpose = workspace
+            .native_picker_request
+            .take()
+            .expect("conversion Save panel");
+        assert_eq!(picker.purpose, NativePickerPurpose::ConvertArchive);
+        workspace.native_picker = Some(picker);
+        answer.send(Some(destination.clone())).unwrap();
+        workspace.poll_native_picker(&context);
+        finish_job(workspace);
+        workspace.service_conversion_review(&NoNativeParent, &context);
+    };
+    choose(&mut workspace);
+    assert!(!destination.exists());
+    {
+        let alerts = shown.lock().unwrap();
+        let review = alerts.last().unwrap();
+        assert!(review.loses_data);
+        assert!(review.detail.contains("Omit archive and entry comments."));
+        assert!(review.detail.contains("TAR Archive (PAX)"));
+        assert_eq!(
+            review.actions[1].label,
+            new_archive::platform_case("Review Entries…")
+        );
+    }
+    workspace.answer_conversion_review(lifecycle::NativeAlertAnswer::Action(1), &context);
+    workspace.service_conversion_review(&NoNativeParent, &context);
+    {
+        let alerts = shown.lock().unwrap();
+        let entries = alerts.last().unwrap();
+        assert_eq!(entries.question, "Entries in the new archive");
+        assert!(entries.detail.contains("[0]  note.txt"));
+        assert_eq!(
+            entries.actions[0].label,
+            new_archive::platform_case("Back to Review")
+        );
+    }
+    workspace.answer_conversion_review(lifecycle::NativeAlertAnswer::Cancel, &context);
+    assert!(!destination.exists());
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+
+    choose(&mut workspace);
+    workspace.answer_conversion_review(lifecycle::NativeAlertAnswer::Action(0), &context);
+    finish_job(&mut workspace);
+    assert!(destination.exists(), "{:?}", workspace.error);
+    assert!(workspace.status.contains("reviewed.tar"));
+    assert_eq!(workspace.selected, Some(0));
+    assert_eq!(
+        workspace.document.as_ref().unwrap().snapshot.path(),
+        fixture.path
+    );
+    let opened = open_archive(
+        &destination,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(opened.entries[0].name.display, "note.txt");
+    let mut decoded = Vec::new();
+    let cancel = CancellationToken::new();
+    let mut stream = arcforge_core::archive::begin_stream(
+        &opened,
+        &arcforge_core::archive::StreamLimits::default(),
+        &cancel,
+    )
+    .unwrap();
+    stream.copy_entry(0, &mut decoded, &mut |_| {}).unwrap();
+    stream.finish().unwrap();
+    assert_eq!(decoded, b"Fixture preview\n");
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
+#[test]
+fn conversion_releases_workspace_when_its_worker_disconnects() {
+    let fixture = Fixture::new(b"note.txt");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    let (worker, requests, replies) = Worker::test_channels();
+    workspace.worker = Some(worker);
+    workspace.conversion_destination_picked(
+        Some(fixture.directory.join("new.tar")),
+        None,
+        &context,
+    );
+    assert!(matches!(
+        requests.try_recv().unwrap().task,
+        Task::ReviewConversion(_)
+    ));
+    drop(replies);
+
+    workspace.poll();
+
+    assert!(workspace.conversion.running.is_none());
+    assert!(workspace.toolbar_state().can_convert_archive);
+    assert!(workspace.status.contains("review stopped"));
+}
+
+#[test]
+fn conversion_confirmation_cannot_write_into_a_replacement_directory() {
+    let fixture = Fixture::new(b"note.txt");
+    let parent = fixture.directory.join("chosen");
+    let moved = fixture.directory.join("moved");
+    fs::create_dir(&parent).unwrap();
+    let destination = parent.join("new.tar");
+    let original = fs::read(&fixture.path).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.conversion_destination_picked(Some(destination.clone()), None, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.conversion.reviewing());
+    let replaced = match fs::rename(&parent, &moved) {
+        Ok(()) => {
+            fs::create_dir(&parent).unwrap();
+            true
+        }
+        // On Windows cap-std holds directories without FILE_SHARE_DELETE.
+        Err(error) if cfg!(windows) && error.raw_os_error() == Some(32) => false,
+        Err(error) => panic!("could not move the reviewed directory: {error}"),
+    };
+    assert!(!destination.exists());
+
+    workspace.answer_conversion_review(lifecycle::NativeAlertAnswer::Action(0), &context);
+    finish_job(&mut workspace);
+
+    assert!(!moved.join("new.tar").exists());
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    if replaced {
+        assert!(!destination.exists());
+        assert_eq!(
+            workspace.error.as_deref(),
+            Some(super::native_path::archive_error(&ArchiveError::DestinationChanged).as_str()),
+        );
+    } else {
+        assert!(destination.is_file(), "{:?}", workspace.error);
+        assert!(workspace.error.is_none());
+        // Confirmation finished and the capability no longer pins the directory.
+        fs::rename(&parent, &moved).unwrap();
+        assert!(moved.join("new.tar").is_file());
+    }
+}
+
+#[cfg(feature = "native-capture")]
+#[test]
+fn conversion_resumes_with_the_approved_decoder_memory() {
+    use arcforge_core::archive::memory::capture_memory;
+
+    let _memory = hold_capture_memory();
+    let fixture = Fixture::new(b"unused.txt");
+    let path = fixture.directory.join("Long Window.zst");
+    let text = b"Field notes, kept in a frame with a 512 MiB window.\n";
+    let mut frame = vec![0x28, 0xb5, 0x2f, 0xfd, 0x00, 19 << 3];
+    frame.extend_from_slice(&(1 | (text.len() as u32) << 3).to_le_bytes()[..3]);
+    frame.extend_from_slice(text);
+    fs::write(&path, frame).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_native_alerts(Box::new(|_, _| {
+        Box::pin(std::future::ready(lifecycle::NativeAlertAnswer::Action(0)))
+    }));
+    capture_memory::set(Some(64 << 30));
+    workspace.open(path, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.document.is_some(), "{:?}", workspace.error);
+    let destination = fixture.directory.join("converted.tar");
+    workspace.conversion_destination_picked(Some(destination.clone()), None, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.conversion.reviewing());
+
+    capture_memory::set(Some(64 << 20));
+    workspace.answer_conversion_review(lifecycle::NativeAlertAnswer::Action(0), &context);
+    finish_job(&mut workspace);
+    let asked = workspace.memory_prompt_on_screen();
+    let unpublished = !destination.exists();
+    workspace.service_memory_prompt(&NoNativeParent, &context);
+    finish_job(&mut workspace);
+    capture_memory::set(None);
+
+    assert!(asked);
+    assert!(unpublished);
+    assert!(destination.exists(), "{:?}", workspace.error);
+    assert!(
+        workspace
+            .document
+            .as_ref()
+            .unwrap()
+            .agreed_memory()
+            .is_some()
     );
 }

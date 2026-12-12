@@ -98,7 +98,7 @@ pub(super) fn run(command: &str, args: &[OsString]) -> Output {
         join_parts(&input, &output, policy.as_ref(), &cancel, progress.sink())
     };
     match result {
-        Ok(report) if json => json_output(&serde_json::json!({
+        Ok(report) if json => json_output(serde_json::json!({
             "kind": command,
             "data": { "report": report },
         })),

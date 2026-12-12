@@ -86,6 +86,7 @@ fixture's `input_sha256`, `expected_by` and `entries`, and the
 | zip, zip64 | CPython `zipfile` |
 | tar-ustar, tar-pax, tar-gnu | CPython `tarfile` |
 | 7z | 7-Zip (`7zz` or `7z`) |
+| CAB | 7-Zip (`7zz` or `7z`), extracting the files and their implicit parent directories |
 | rar | UnRAR 7 (`ARCFORGE_UNRAR`, or `unrar` on `PATH`) |
 | streams | the payload table of the corpus the row comes from |
 | zip-recovered | the entries of the fixture it is cut from |
@@ -104,6 +105,13 @@ versions. CI runs it on Linux in the stream interoperability job.
 TAR fixtures come from `tests/fixtures/tar-reference-corpus.txt`, which
 `scripts/generate_tar_fixtures.py` writes with GNU tar and bsdtar; the
 packaged checks in `docs/release.md` read the same corpus.
+
+AR, CPIO, XAR, DEB, RPM and PKG fixtures come from
+`tests/fixtures/package-corpus.txt` ([docs/packages.md](packages.md)). The
+script reads them with small readers of its own, in Python, and holds every
+file they find to the digests of what the format's own tool extracted when
+the corpus was made; the readers give the order and the package's own data,
+which no tool lists the way ArcForge does.
 
 ## What the harness checks
 
@@ -316,7 +324,9 @@ process, on first use: `flate2` (Deflate), `bzip2`, `lzma-rust2` (LZMA and
 LZMA2), `ruzstd` (Zstandard) and `brotli`. Each check decodes rows of
 `tests/fixtures/stream-corpus.txt` that reference tools wrote and compares
 the result with the payload's SHA-256, then encodes a payload at the lowest
-level ArcForge writes and decodes it again. Unix compress is ArcForge's own
+level ArcForge writes and decodes it again. `deflate64` and `ppmd-rust`,
+which only read ZIP entries, decode an entry that 7-Zip wrote
+(`tests/fixtures/zip-method-corpus.hex`). Unix compress is ArcForge's own
 code and is covered by the stream tests.
 
 A library that fails, whether absent from the build, giving wrong bytes or

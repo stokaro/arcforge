@@ -192,7 +192,7 @@ mod tests {
     fn every_listed_format_is_associated_and_nothing_else() {
         let extensions = extensions();
         for listed in [
-            ".zip", ".7z", ".rar", ".tar", ".tgz", ".txz", ".gz", ".bz2", ".xz", ".zst",
+            ".zip", ".7z", ".rar", ".tar", ".tgz", ".txz", ".gz", ".bz2", ".xz", ".zst", ".cab",
         ] {
             assert!(
                 extensions.iter().any(|extension| extension == listed),
@@ -201,7 +201,7 @@ mod tests {
         }
         // Planned formats, and file types that are ZIP inside but are not
         // offered as archives, keep the previews their own programs give.
-        for absent in [".iso", ".cab", ".docx", ".jar", ".rar5", ".txt", "."] {
+        for absent in [".iso", ".docx", ".jar", ".rar5", ".txt", "."] {
             assert!(
                 !extensions.iter().any(|extension| extension == absent),
                 "{absent}"

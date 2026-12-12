@@ -37,8 +37,9 @@ mod entries;
 mod header;
 mod index;
 pub(in crate::archive) use index::spill_file;
-mod input;
+pub(in crate::archive) mod input;
 mod parse;
+pub(in crate::archive) mod part;
 mod pax;
 mod recompress;
 mod rewrite;
@@ -48,11 +49,11 @@ mod sparse;
 mod tests;
 mod write;
 
-pub(super) use write::new_tar_destination;
 pub use write::{
     GNU_CREATE_POLICY, PAX_CREATE_POLICY, TarWriteOptions, USTAR_CREATE_POLICY, check_tar_creation,
     create_tar,
 };
+pub(super) use write::{create_guarded, new_tar_destination};
 
 use input::{FileInput, PipeInput, ReadBudget, TarInput};
 use parse::{Damage, End, Listing, WalkBudget};
@@ -169,12 +170,14 @@ const TAR_EXTRACT_SHARED: MetadataRuleGroup = MetadataRuleGroup {
             description: "Owners, groups and ACLs are shown, not applied: outputs belong to the user who extracts them.",
         },
         EXTENDED_ATTRIBUTES,
-        MetadataRule {
-            field: MetadataField::LinksAndSpecialFiles,
-            action: MetadataAction::Transform,
-            description: "Create a symbolic link whose target stays inside the destination, after the files. Refuse an absolute or escaping target and write nothing in its place. Link a hard link to its file from the same extraction, or write it as a copy. Devices and FIFOs are never created: extraction skips each one and reports it.",
-        },
+        LINKS_AND_SPECIAL_FILES,
     ],
+};
+
+pub(super) const LINKS_AND_SPECIAL_FILES: MetadataRule = MetadataRule {
+    field: MetadataField::LinksAndSpecialFiles,
+    action: MetadataAction::Transform,
+    description: "Create a symbolic link whose target stays inside the destination, after the files. Refuse an absolute or escaping target and write nothing in its place. Link a hard link to its file from the same extraction, or write it as a copy. Devices and FIFOs are never created: extraction skips each one and reports it.",
 };
 
 /// AppleDouble members (`._name` beside `name`) carry macOS metadata.
@@ -182,13 +185,13 @@ const TAR_EXTRACT_SHARED: MetadataRuleGroup = MetadataRuleGroup {
 /// them by default, and every system can keep them as `._` files or leave
 /// them out, the default elsewhere.
 #[cfg(target_os = "macos")]
-const EXTENDED_ATTRIBUTES: MetadataRule = MetadataRule {
+pub(super) const EXTENDED_ATTRIBUTES: MetadataRule = MetadataRule {
     field: MetadataField::ExtendedAttributesAndResourceForks,
     action: MetadataAction::Transform,
     description: "AppleDouble members (._name beside name, and ._. for the archive's folder) follow the macOS metadata choice. Apply to Files, the default, sets each as the extended attributes, Finder info and resource fork of the file or folder the extraction writes and writes no ._ file; the quarantine attribute, ACLs and attributes the system manages are not applied, and an item that existed before keeps its own. Keep as ._ Files writes each as an ordinary file with its bytes, and Leave Out writes nothing. Extended attributes in PAX records stay in the archive.",
 };
 #[cfg(not(target_os = "macos"))]
-const EXTENDED_ATTRIBUTES: MetadataRule = MetadataRule {
+pub(super) const EXTENDED_ATTRIBUTES: MetadataRule = MetadataRule {
     field: MetadataField::ExtendedAttributesAndResourceForks,
     action: MetadataAction::Unsupported,
     description: "Extended attributes stay in the archive. AppleDouble members (._name beside name, and ._. for the archive's folder) hold macOS metadata this system does not store: Leave Out, the default, lists them and writes nothing, and Keep as ._ Files writes each as an ordinary file with its bytes.",
@@ -241,6 +244,7 @@ fn variant(variant: TarVariant) -> FormatCapabilities {
         write_compression: write_codecs(),
         encrypted_content: false,
         multi_disk: false,
+        write_encryption: Vec::new(),
         encrypted_headers: false,
         solid_streams: true,
         metadata_policies: vec![
@@ -603,6 +607,7 @@ fn finish_open(
     let built = entries::build(
         &listing,
         policy,
+        0,
         outer.as_ref().map(|outer| outer.format),
         (cancel, progress),
         &mut |member| {

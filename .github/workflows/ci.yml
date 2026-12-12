@@ -975,12 +975,19 @@ jobs:
       - name: Read the conformance fixtures with the independent readers again
         env:
           UNRAR_SHA256: 759b4b6aa0d9f77131882162951193f3a0e54bf60e1d8dc4255aa308accab588
+          # The Ubuntu 24.04 package predates the RISC-V BCJ fixture.
+          SEVEN_ZIP_SHA256: fc0327ba27e89bd086cf426dff17d77de582953cdbbc10a6576540a06853ffcd
         run: |
-          sudo apt-get install -y -qq --no-install-recommends 7zip
+          mkdir -p "$RUNNER_TEMP/7zip"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/7zip.tar.xz" https://github.com/ip7z/7zip/releases/download/26.04/7z2604-linux-x64.tar.xz
+          echo "$SEVEN_ZIP_SHA256  $RUNNER_TEMP/7zip.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/7zip.tar.xz" -C "$RUNNER_TEMP/7zip" 7zz
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/rar.tar.gz" https://www.rarlab.com/rar/rarlinux-x64-723.tar.gz
           echo "$UNRAR_SHA256  $RUNNER_TEMP/rar.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/rar.tar.gz" -C "$RUNNER_TEMP" rar/unrar
-          ARCFORGE_UNRAR="$RUNNER_TEMP/rar/unrar" python3 -I scripts/update_conformance_manifest.py --check
+          ARCFORGE_7ZIP="$RUNNER_TEMP/7zip/7zz" \
+            ARCFORGE_UNRAR="$RUNNER_TEMP/rar/unrar" \
+            python3 -I scripts/update_conformance_manifest.py --check
       - name: Retain exact interoperability commands and tool versions
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -361,7 +361,7 @@ fn preview_hierarchy_metadata_complete_does_not_claim_payload_verification() {
     );
     assert_eq!(
         entry_node(&result, 1).record.as_ref().unwrap().payload,
-        PreviewPayload::Unavailable(PreviewFailure::Unsupported)
+        PreviewPayload::Unavailable(PreviewFailure::PasswordRequired)
     );
     assert!(entry_node(&result, 1).record.as_ref().unwrap().encrypted);
     assert!(

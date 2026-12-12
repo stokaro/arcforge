@@ -297,3 +297,32 @@ fn hard_links_in_any_order_follow_a_rename_and_keep_what_they_name() {
     ));
     assert_eq!(reopened.entries[3].kind, EntryKind::Symlink);
 }
+
+#[test]
+fn conversion_review_reports_a_pax_comment_outside_the_displayed_keys() {
+    use crate::archive::{
+        ConversionConsent, ConversionFeature, ConversionFormat, ExtractionLimits, review_conversion,
+    };
+
+    let mut raw = Raw::default();
+    let mut records: Vec<_> = (0..100)
+        .map(|index| PaxRecord::new(&format!("VENDOR.key{index}"), "value"))
+        .collect();
+    records.push(PaxRecord::new("comment", "included by the archive creator"));
+    raw.pax(b'x', &records)
+        .file(Magic::Ustar, "note.txt", b"data");
+    let folder = Folder::new();
+    let source = open(&folder.write("comments.tar", &raw.end())).unwrap();
+    let output = folder.path("reviewed.zip");
+    let review = review_conversion(
+        &source,
+        &output,
+        ConversionFormat::Zip,
+        ConversionConsent::default(),
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(review.blocked_by, [ConversionFeature::Comments]);
+    assert!(!output.exists());
+}

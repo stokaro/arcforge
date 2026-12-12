@@ -451,6 +451,7 @@ impl Plan {
                 .outer
                 .as_ref()
                 .map(|outer| StreamPlan::new(outer).review),
+            encryption: None,
             file_metadata: file.metadata(),
         };
         report.review_id = review_id(
@@ -754,6 +755,7 @@ fn save_planned(
             folders_added: 0,
             entries_copied: 0,
             entries_retained: retained.len(),
+            encryption: None,
             bytes_written,
             // Each retained member was read back with the CRC-32 of its
             // data in the source.

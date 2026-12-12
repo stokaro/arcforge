@@ -13,14 +13,14 @@ use crate::archive::sevenz::SevenZipWriteOptions;
 use crate::archive::stream::{StreamFormat, StreamWriteOptions};
 use crate::archive::tar::{TarVariant, TarWriteOptions};
 use crate::archive::{
-    AppleDoubleChoice, AppleDoubleResult, ArchiveCapability, ArchiveEdits, ArchiveError,
-    ArchiveLimits, ArchivePassword, ArchiveSnapshot, CancellationToken, CreateFormat,
-    CreateOptions, EntryKind, ExtractionLimits, ExtractionOptions, ExtractionReport,
+    AppleDoubleChoice, AppleDoubleResult, AppleDoubleSkip, ArchiveCapability, ArchiveEdits,
+    ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot, CancellationToken, CreateFormat,
+    CreateOptions, EntryKind, EntryLink, ExtractionLimits, ExtractionOptions, ExtractionReport,
     ExtractionSelection, FilenamePolicy, InputLimits, IntegrityMode, InventoryError,
-    NO_STAGED_FILES, Renames, SaveTarget, StreamLimits, Utf8Conversions, archive_properties,
-    create_archive, diagnose_open, entry_properties, export_entry, extract_archive_with,
-    open_archive_with_password, plan_new_archive_inputs, preview_entry, save_archive, scan_entries,
-    test_archive, write_archive_inventory,
+    NO_STAGED_FILES, NewArchiveEncryption, Renames, SaveTarget, StreamLimits, Utf8Conversions,
+    archive_properties, create_archive_encrypted, diagnose_open, entry_properties, export_entry,
+    extract_archive_with, open_archive_with_password, plan_new_archive_inputs, preview_entry,
+    save_archive, scan_entries, test_archive, write_archive_inventory,
 };
 
 use crate::archive::support::inputs::case_definition;
@@ -379,7 +379,11 @@ impl Run<'_> {
             Some(output) => {
                 let reader_scratch = scratch.path("reader");
                 fs::create_dir(&reader_scratch).unwrap();
-                let attempt = read_with(&write.readers, output, &reader_scratch);
+                let password = write
+                    .password
+                    .as_deref()
+                    .or_else(|| fixture.and_then(|fixture| fixture.password.as_deref()));
+                let attempt = read_with(&write.readers, output, password, &reader_scratch);
                 let outcome = reader_outcome(attempt, &expected, write.format.as_str());
                 if outcome.outcome == "failed" {
                     problems.push(format!("{}: {}", outcome.name, outcome.reason));
@@ -426,6 +430,7 @@ impl Run<'_> {
         };
         let format = match spec.writer.as_str() {
             "zip" => CreateFormat::Zip,
+            "cab" => CreateFormat::Cab,
             "7z" => CreateFormat::SevenZip(SevenZipWriteOptions::default()),
             "rar" => CreateFormat::Rar(RarWriteOptions::default()),
             "stream" => CreateFormat::Stream(stream_options(spec.stream.as_deref().unwrap())),
@@ -440,6 +445,7 @@ impl Run<'_> {
             }),
             other => panic!("{}: unknown writer {other}", write.id),
         };
+        let cabinet = matches!(format, CreateFormat::Cab);
         let inputs = &self.manifest.inputs;
         let root = scratch.path("input");
         let (source, expected) = if spec.writer == "stream" {
@@ -456,37 +462,22 @@ impl Run<'_> {
             (file, expected)
         } else {
             let folder = root.join(&inputs.folder);
-            let mut expected = vec![ReadEntry {
-                path: inputs.folder.clone(),
-                kind: "directory".into(),
-                size: None,
-                sha256: None,
-            }];
             fs::create_dir_all(&folder).unwrap();
             for item in &inputs.tree {
                 let path = folder.join(&item.path);
-                let name = format!("{}/{}", inputs.folder, item.path);
                 if item.directory {
-                    fs::create_dir_all(&path).unwrap();
-                    expected.push(ReadEntry {
-                        path: name,
-                        kind: "directory".into(),
-                        size: None,
-                        sha256: None,
-                    });
+                    // CAB stores parent paths with each file. Only create
+                    // the directories that a file needs in this case.
+                    if !cabinet {
+                        fs::create_dir_all(&path).unwrap();
+                    }
                 } else {
-                    let text = item.text.clone().unwrap_or_default();
+                    let text = item.text.as_deref().unwrap_or_default();
                     fs::create_dir_all(path.parent().unwrap()).unwrap();
-                    fs::write(&path, &text).unwrap();
-                    expected.push(ReadEntry {
-                        path: name,
-                        kind: "file".into(),
-                        size: Some(text.len() as u64),
-                        sha256: Some(sha256(text.as_bytes())),
-                    });
+                    fs::write(&path, text).unwrap();
                 }
             }
-            (folder, expected)
+            (folder, tree(&root))
         };
         let cancel = CancellationToken::new();
         let limits = StreamLimits::user_started();
@@ -504,10 +495,15 @@ impl Run<'_> {
             format,
             ..CreateOptions::default()
         };
-        match create_archive(
+        let encryption = password(write.password.as_deref()).map(|password| NewArchiveEncryption {
+            password,
+            encrypt_names: false,
+        });
+        match create_archive_encrypted(
             &planned,
             &destination,
             &options,
+            encryption.as_ref(),
             &limits,
             &cancel,
             &mut |_| {},
@@ -519,9 +515,22 @@ impl Run<'_> {
                         created.snapshot.capabilities().format.id
                     ));
                 }
+                let expected_listing;
+                let listed = if cabinet {
+                    // ArcForge lists the file records. The independent
+                    // reader's extraction also has their implicit folders.
+                    expected_listing = expected
+                        .iter()
+                        .filter(|entry| entry.kind == "file")
+                        .cloned()
+                        .collect::<Vec<_>>();
+                    &expected_listing
+                } else {
+                    &expected
+                };
                 problems.extend(read_back(
                     &created.snapshot,
-                    &expected,
+                    listed,
                     spec.writer == "stream",
                 ));
                 (Some(destination), expected, problems)
@@ -767,12 +776,24 @@ fn operations(
     if found != wanted {
         list.push(format!("listed {found:?}, expected {wanted:?}"));
     }
+    // A hard link has the size of no data of its own; its reader gives the
+    // file's.
+    let is_link = |id: u64| {
+        snapshot
+            .entry(id)
+            .is_some_and(|listed| matches!(listed.link, Some(EntryLink::HardLink { .. })))
+    };
     for entry in fixture.entries.iter().filter(|entry| entry.is_file()) {
         let recorded = snapshot
             .entry(entry.id)
             .and_then(|listed| listed.container.size);
+        let wanted = if is_link(entry.id) {
+            Some(0)
+        } else {
+            entry.size
+        };
         if let Some(size) = recorded
-            && Some(size) != entry.size
+            && Some(size) != wanted
         {
             list.push(format!("{} is listed with {size} bytes", entry.path));
         }
@@ -794,7 +815,12 @@ fn operations(
                     properties.archive.files
                 ));
             }
-            let bytes: u64 = fixture.entries.iter().filter_map(|entry| entry.size).sum();
+            let bytes: u64 = fixture
+                .entries
+                .iter()
+                .filter(|entry| !is_link(entry.id))
+                .filter_map(|entry| entry.size)
+                .sum();
             if properties.archive.unknown_sizes == 0 && properties.archive.original_bytes != bytes {
                 metadata.push(format!(
                     "Info totals {} bytes, expected {bytes}",
@@ -1068,6 +1094,10 @@ fn transformed_problems(
                 problems.push(format!("{} lost its own bytes", member.describes));
             }
         }
+        let described_link = fixture
+            .entries
+            .iter()
+            .any(|entry| entry.path == member.describes && entry.kind == "symlink");
         // Provenance: the report names the member and the item.
         let outcome = report
             .apple_double
@@ -1099,6 +1129,13 @@ fn transformed_problems(
                         AppleDoubleChoice::Apply,
                     ) if !applied.is_empty() || !not_applied.is_empty() => {}
                     (AppleDoubleResult::Skipped { .. }, AppleDoubleChoice::Skip) => {}
+                    // A link cannot hold the metadata: only its target can.
+                    (
+                        AppleDoubleResult::Skipped {
+                            reason: AppleDoubleSkip::NotAFileOrFolder,
+                        },
+                        AppleDoubleChoice::Apply,
+                    ) if described_link => {}
                     (result, _) => problems.push(format!(
                         "{} came out as {result:?} with {choice:?}",
                         member.member

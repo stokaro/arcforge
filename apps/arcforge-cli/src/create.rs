@@ -4,6 +4,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use arcforge_core::archive::cab::CAB_CREATE_POLICY;
 use arcforge_core::archive::post_action::{
     ArchivedInputs, PostActionOperation, PreparedPostActions, WrittenArchive,
 };
@@ -24,7 +25,7 @@ use arcforge_core::archive::{
     ArchiveError, BatchOutput, CreateCompression, CreateFormat, CreateOptions, CreatePhase,
     CreateProgress, InputFilter, InputLimits, NewArchiveEncryption, StreamLimits, WorkPhase,
     WorkProgress, WorkProgressSink, ZIP_DEFLATE_LEVELS, ZipSizeMode, check_create_batch,
-    check_creation, create_archive_batch, create_archive_encrypted, escape_display,
+    check_creation, create_archive_batch_encrypted, create_archive_encrypted, escape_display,
     plan_create_batch, plan_filtered_archive_inputs,
 };
 use arcforge_core::settings::ZipWriteProfile;
@@ -62,7 +63,7 @@ impl Request {
     /// `document`, with the plan of the preset in its `data`.
     fn json_output(&self, mut document: serde_json::Value) -> Output {
         preset::Plan::add_to(self.preset.as_ref(), &mut document);
-        json_output(&document)
+        json_output(document)
     }
 
     /// The plan of the preset, for the start of a dry run's text.
@@ -72,7 +73,7 @@ impl Request {
             .map_or_else(String::new, |plan| plan.text().to_owned())
     }
 
-    /// "Encrypted with a password; the names too.", for an encrypted RAR.
+    /// "Encrypted with a password; the names too.", for an encrypted archive.
     fn encryption_text(&self) -> Option<&'static str> {
         match (self.password, self.encrypt_names) {
             (PasswordSource::None, _) => None,
@@ -103,7 +104,9 @@ impl Request {
                         "--ask-password needs a terminal; in a script use --password-stdin"
                     }));
                 }
-                match password::ask_new().map_err(|error| usage_error(&error))? {
+                match password::ask_new("Password for the new archive: ")
+                    .map_err(|error| usage_error(&error))?
+                {
                     password::Typed::Password(password) => password,
                     password::Typed::Nothing => {
                         return Err(Output {
@@ -150,7 +153,7 @@ pub(super) fn run(args: &[OsString]) -> Output {
 
 /// A new archive or volume set shows its progress as a save does: the
 /// entries written with their bytes, then those read back and checked.
-fn report_creation(sink: &WorkProgressSink, sample: CreateProgress) {
+pub(super) fn report_creation(sink: &WorkProgressSink, sample: CreateProgress) {
     let phase = match sample.phase {
         CreatePhase::Writing | CreatePhase::RecoveryVolumes => WorkPhase::Writing,
         CreatePhase::Verifying => WorkPhase::CheckingWritten,
@@ -216,6 +219,7 @@ fn combined(request: &Request, output: &Path) -> Output {
         // data and a RAR archive keeps its own fields, so their policies say
         // what is kept instead.
         let policy = match request.options.format {
+            CreateFormat::Cab => Some(CAB_CREATE_POLICY),
             CreateFormat::Stream(_) => Some(STREAM_CREATE_POLICY),
             CreateFormat::Rar(_) => Some(RAR_CREATE_POLICY),
             CreateFormat::SevenZip(_) => Some(SEVENZ_CREATE_POLICY),
@@ -330,6 +334,12 @@ fn combined(request: &Request, output: &Path) -> Output {
         Ok(created) => {
             let report = created.report;
             let mut text = match request.options.format {
+                CreateFormat::Cab => format!(
+                    "Created {} with {} stored files ({} bytes).\n",
+                    escape_display(&report.destination),
+                    report.files,
+                    report.bytes_written,
+                ),
                 CreateFormat::Zip => format!(
                     "Created {} with {} files and {} folders ({} bytes).\n",
                     escape_display(&report.destination),
@@ -458,8 +468,15 @@ fn separate(request: &Request, directory: &Path) -> Output {
     // each input's would become in a ZIP record, as for one stream.
     let zip = output == BatchOutput::Zip;
     if request.dry_run {
-        let blocked =
-            check_create_batch(&plan, directory, &request.options, &request.limits, &cancel).err();
+        let blocked = check_create_batch(
+            &plan,
+            directory,
+            &request.options,
+            request.password != PasswordSource::None,
+            &request.limits,
+            &cancel,
+        )
+        .err();
         if request.json {
             let mut plan_json = serde_json::to_value(&plan).unwrap_or_default();
             if !zip {
@@ -478,6 +495,7 @@ fn separate(request: &Request, directory: &Path) -> Output {
                 "data": {
                     "directory": directory.to_string_lossy(),
                     "options": request.options,
+                    "encrypted": request.password != PasswordSource::None,
                     "blocked": blocked,
                     "plan": plan_json,
                 },
@@ -507,20 +525,28 @@ fn separate(request: &Request, directory: &Path) -> Output {
                 options.level
             );
         }
+        if let Some(encryption) = request.encryption_text() {
+            let _ = writeln!(text, "{encryption}");
+        }
         write_metadata_policy(&mut text, Some(plan.metadata_policy));
         if let Some(error) = blocked {
             let _ = writeln!(text, "{}", escape_display(&error.to_string()));
         }
         return Output { code: 0, text };
     }
+    let encryption = match request.encryption() {
+        Ok(encryption) => encryption,
+        Err(output) => return output,
+    };
     let progress = super::work_progress::WorkLine::new(match output {
         BatchOutput::Zip => "Creating the archives",
         BatchOutput::Stream(_) => "Compressing the files",
     });
-    let created = create_archive_batch(
+    let created = create_archive_batch_encrypted(
         &plan,
         directory,
         &request.options,
+        encryption.as_ref(),
         &request.limits,
         &cancel,
         &mut |sample| report_creation(progress.sink(), sample.current),
@@ -536,7 +562,9 @@ fn separate(request: &Request, directory: &Path) -> Output {
     }
     match created {
         Ok(batch) if request.json => {
-            request.json_output(serde_json::json!({"kind": "create-batch", "data": batch}))
+            let mut data = serde_json::to_value(batch).unwrap_or_default();
+            data["encrypted"] = encryption.is_some().into();
+            request.json_output(serde_json::json!({"kind": "create-batch", "data": data}))
         }
         Ok(batch) => {
             let mut text = String::new();
@@ -553,6 +581,9 @@ fn separate(request: &Request, directory: &Path) -> Output {
                 for warning in &report.post_commit_warnings {
                     let _ = writeln!(text, "{}", escape_display(warning));
                 }
+            }
+            if let Some(encryption) = request.encryption_text() {
+                let _ = writeln!(text, "{encryption}");
             }
             if batch.skipped != 0 {
                 let _ = writeln!(text, "Skipped {} inputs.", batch.skipped);
@@ -751,8 +782,8 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
     if tar_format.is_some() && !matches!(format, Some(Requested::Tar(_))) {
         return Err("--tar-format applies to TAR formats only (--format tar, tar.gz, ...)".into());
     }
-    if solid && !matches!(format, Some(Requested::Rar(_))) {
-        return Err("--solid applies to RAR only".into());
+    if solid && !matches!(format, Some(Requested::Rar(_) | Requested::SevenZip)) {
+        return Err("--solid applies to RAR and 7z only".into());
     }
     if volume_size.is_some() && !matches!(format, Some(Requested::Rar(_))) {
         return Err("--volume-size writes RAR volume sets only (--format rar or rar4)".into());
@@ -771,12 +802,6 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
         return Err(format!(
             "--level smallest packs RAR 5 only (--format rar): {RAR_SMALLEST_CHOICE}"
         ));
-    }
-    if password != PasswordSource::None && !matches!(format, Some(Requested::Rar(_))) {
-        return Err(
-            "ArcForge writes passwords only into RAR archives (--format rar or rar4); ZIP encryption is #77"
-                .into(),
-        );
     }
     if encrypt_names && password == PasswordSource::None {
         return Err(
@@ -802,6 +827,15 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
                 }
             };
         }
+        Some(Requested::Cab) => {
+            if stored.is_some() || level.is_some() || size {
+                return Err("CAB stores files without compression. Omit --compression, --level, and --size.".into());
+            }
+            if matches!(output, Some(Destination::Separate(_))) {
+                return Err(SEPARATE_FORMATS.into());
+            }
+            options.format = CreateFormat::Cab;
+        }
         Some(Requested::SevenZip) => {
             if stored.is_some() || size {
                 return Err(
@@ -818,7 +852,7 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
                     .filter(|level| SEVENZ_LEVELS.contains(level))
                     .ok_or_else(|| "7z --level must be an integer from 0 to 9".to_owned())?,
             };
-            options.format = CreateFormat::SevenZip(SevenZipWriteOptions { level });
+            options.format = CreateFormat::SevenZip(SevenZipWriteOptions { level, solid });
         }
         Some(Requested::Rar(version)) => {
             if stored.is_some() || size {
@@ -925,6 +959,11 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
                 compression,
             });
         }
+    }
+    if password != PasswordSource::None
+        && let Some(problem) = options.format.encryption_problem(encrypt_names)
+    {
+        return Err(problem);
     }
     // A create has no write limits unless the command sets them: like
     // extraction, it is work the user started, with progress, and it stops
@@ -1044,6 +1083,7 @@ impl From<Requested> for PresetFormat {
     fn from(requested: Requested) -> Self {
         match requested {
             Requested::Zip => Self::Zip,
+            Requested::Cab => Self::Cab,
             Requested::Rar(version) => Self::Rar(version),
             Requested::SevenZip => Self::SevenZip,
             Requested::Stream(stream) => Self::Stream(stream),
@@ -1054,6 +1094,7 @@ impl From<Requested> for PresetFormat {
 
 enum Requested {
     Zip,
+    Cab,
     Rar(RarVersion),
     SevenZip,
     Stream(StreamFormat),
@@ -1090,12 +1131,13 @@ fn tar_format(text: &str) -> Option<Result<Option<StreamFormat>, String>> {
     })
 }
 
-/// `zip`, `7z`, `rar` (RAR 5), `rar4`, a TAR format, or a stream format
+/// `zip`, `cab`, `7z`, `rar` (RAR 5), `rar4`, a TAR format, or a stream format
 /// this build writes.
 fn create_format(text: Option<&str>) -> Result<Requested, String> {
     let text = text.unwrap_or_default();
     match text {
         "zip" => return Ok(Requested::Zip),
+        "cab" => return Ok(Requested::Cab),
         "7z" => return Ok(Requested::SevenZip),
         "rar" | "rar5" => return Ok(Requested::Rar(RarVersion::Rar5)),
         "rar4" => return Ok(Requested::Rar(RarVersion::Rar4)),
@@ -1118,7 +1160,7 @@ fn create_format(text: Option<&str>) -> Result<Requested, String> {
             format.label()
         )),
         None => Err(format!(
-            "--format must be zip, 7z, rar, rar4, tar, tar.gz, tar.bz2, tar.xz, tar.zst, tar.lz, tar.br, tar.zz, {}",
+            "--format must be zip, cab, 7z, rar, rar4, tar, tar.gz, tar.bz2, tar.xz, tar.zst, tar.lz, tar.br, tar.zz, {}",
             writable
                 .iter()
                 .map(|format| format.id())

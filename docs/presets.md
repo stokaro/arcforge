@@ -17,7 +17,7 @@ The plan shows each value with its origin before the work starts: `option`, `pre
 
 Three rules follow from that:
 
-- The options of a format belong to the preset's format. `--format 7z` beside a preset for RAR drops the preset's level, volume size and recovery data, because they were chosen for RAR. It does not drop the preset's password: 7z archives are written without one, so the create is refused.
+- The options of a format belong to the preset's format. `--format 7z` beside a preset for RAR drops the preset's level, volume size and recovery data, because they were chosen for RAR. It does not drop the preset's password: 7z archives are written without one, so the create is refused. With `--format zip` the password stays and encrypts the files, but a preset that also encrypts the names is refused, because a ZIP archive cannot hide them.
 - A filter is one value. A filter given for the operation replaces the preset's. The same goes for the actions afterward. `--entry` beside a preset with a filter is refused, as it is beside `--include`.
 - A path given for the operation replaces the preset's destination, and whether one archive is made or one for each item.
 
@@ -27,7 +27,7 @@ Three rules follow from that:
 
 A preset fills in what the window would otherwise ask. Everything can still be changed there, and nothing is written before you start the operation:
 
-- **A new archive** asks for the files as always. Its review then names the preset, the filter, the place of the new archive and what follows. With a folder in the preset the review has **Create Archive** in place of **Choose Destination…**, which moves into **Options…**. If the name is taken, the save panel asks for another one. **Skip Actions Afterward** in **Options…** leaves the actions out this once. A type that is written without a password does not drop the one the preset wants: the review says so, and nothing is written until you choose RAR again or **No Password** in **Options…**.
+- **A new archive** asks for the files as always. Its review then names the preset, the filter, the place of the new archive and what follows. With a folder in the preset the review has **Create Archive** in place of **Choose Destination…**, which moves into **Options…**. If the name is taken, the save panel asks for another one. **Skip Actions Afterward** in **Options…** leaves the actions out this once. A type that is written without a password does not drop the one the preset wants: the review says so, and nothing is written until you choose ZIP or RAR again or **No Password** in **Options…**. ZIP keeps the password for the files only; when the preset also encrypts the names, the review asks for RAR or for **Encrypt Files…** in **Options…**, **Password…**.
 - **An extraction** opens its window with the folder and the choices of the preset, and names the preset, the filter and what follows. The choices are gone with that extraction: the next one starts with what you chose before. A preset that says whether times and permissions are restored answers the question about metadata. Entries that stay out because the filter needs a value the archive does not have are counted in the result. **Extract…** in [Select by Filter](filters.md#in-the-window) leaves out the filter of the default preset and uses its other choices, so it extracts what you saw in the list.
 
 One preset of each kind can be the default, on its page in Settings or with `arcforge-cli preset default`. **New Archive…**, **Extract All…** and **Extract Selected…** start with it, and **No Preset** in the menus starts without it.
@@ -177,7 +177,7 @@ For `create`:
 | `recovery_volumes` | RAR 5 volume sets: `{"count": N}` or `{"percent": N}` |
 | `outputs` | `one` archive, or one for `each` selected item |
 | `gitignore` | Leave out `.git` and what `.gitignore` files name |
-| `encrypt_names` | Encrypt the list of names too |
+| `encrypt_names` | RAR: encrypt the list of names too. A ZIP archive cannot |
 
 For `extract`:
 
@@ -199,5 +199,6 @@ A new archive from one item takes the item's name and the suffix of the format, 
 ## Not in a preset yet
 
 - Rules that rename files. ArcForge renames one item at a time, so there is nothing for a preset to repeat.
-- Passwords of ZIP, 7z and TAR archives, which ArcForge does not write.
+- Passwords of 7z and TAR archives, which ArcForge does not write.
+- The compression methods of ZIP beyond Stored and Deflate, which ArcForge reads but does not write.
 - Choices for one path of one extraction, skipping inputs with problems, the limits of a single command and the encoding of names. They depend on the archive or the inputs at hand.

@@ -1,0 +1,442 @@
+//! 7z codecs, filters and encryption, against archives 7-Zip 26.04 wrote
+//! (#78). The SHA-256 of every source file is the one recorded when the
+//! fixture was made; `docs/sevenz.md` has the commands.
+
+use sha2::{Digest, Sha256};
+
+use super::*;
+use crate::archive::sevenz::SevenZipWriteOptions;
+
+/// The password of the encrypted fixtures, given to 7-Zip at its prompt.
+pub(super) const FIXTURE_PASSWORD: &str = "ArcForge-78-пароль";
+
+pub(super) fn password(text: &str) -> ArchivePassword {
+    ArchivePassword::new(text.to_owned()).unwrap()
+}
+
+pub(super) fn sevenz_fixture(source: &str) -> TempArchive {
+    let hex: String = source.split_whitespace().collect();
+    let bytes: Vec<u8> = (0..hex.len())
+        .step_by(2)
+        .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
+        .collect();
+    TempArchive::new(&bytes)
+}
+
+pub(super) fn sha256(data: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(data))
+}
+
+/// Every file of `snapshot` with data, by name: its SHA-256, after a read
+/// that checked its CRC.
+pub(super) fn contents(snapshot: &ArchiveSnapshot) -> Vec<(String, String)> {
+    let cancel = CancellationToken::new();
+    let mut stream = begin_stream(snapshot, &StreamLimits::user_started(), &cancel).unwrap();
+    let mut found = Vec::new();
+    for entry in &snapshot.entries {
+        if entry.is_directory {
+            continue;
+        }
+        let mut data = Vec::new();
+        let output = stream.copy_entry(entry.id, &mut data, &mut |_| {}).unwrap();
+        assert!(
+            output.crc32_verified || entry.size == 0,
+            "{}",
+            entry.name.display
+        );
+        found.push((entry.name.display.clone(), sha256(&data)));
+    }
+    stream.finish().unwrap();
+    found
+}
+
+fn pairs(expected: &[(&str, &str)]) -> Vec<(String, String)> {
+    expected
+        .iter()
+        .map(|(name, digest)| ((*name).to_owned(), (*digest).to_owned()))
+        .collect()
+}
+
+const TREE_GUIDE: &str = "318477710948919817deead903b09eae1a7c20bcb99f2b8d9cd920dbb67c02e7";
+const TREE_README: &str = "79a0c76ba078e5e48f36975acc512a07f4eca9160b0291829e06f4cf9237bc0e";
+const EMPTY: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+const TEXT_01: &str = "133ea43d606aea962bd6d6728f944c0a3116d4c74ab12ffc06f6f36c913238a6";
+const TEXT_02: &str = "47ef817633a9029e6eacfd99a7ea289f1e0179ee533ef4b699a03107239b06c7";
+
+#[test]
+fn every_filter_and_method_7zip_writes_and_arcforge_reads_extracts_to_its_source() {
+    let cases: [(&str, &str, [&str; 2]); 9] = [
+        (
+            "BCJ ARM",
+            include_str!("../../../../../tests/fixtures/7zip-26.04-bcj-arm.hex"),
+            [
+                "91f9098b793eb1dcc3d3931fbd698372a9b14d920a1187875d4aaddd8ec4a529",
+                "f60bd9757525f28caf038ec026f249a39420edaf75776a92bd034fe119b8df24",
+            ],
+        ),
+        (
+            "BCJ ARM Thumb",
+            include_str!("../../../../../tests/fixtures/7zip-26.04-bcj-armt.hex"),
+            [
+                "7fd5a1988a01c6c68b3788a7ceb7cb43557677091b62b708949a3b7036b43b71",
+                "5097311b5a577304e545426e963c32204bbddf7fd5f8a1f8c060106215cf288a",
+            ],
+        ),
+        (
+            "BCJ PowerPC",
+            include_str!("../../../../../tests/fixtures/7zip-26.04-bcj-ppc.hex"),
+            [
+                "41c29bd7ebfae22f32364f30813f1aad5be09a087cd9b3765bd46136634f969c",
+                "6480b54e2f3fb098a56c066ec54143a6532d8c48e255782566e4ad688faaba18",
+            ],
+        ),
+        (
+            "BCJ SPARC",
+            include_str!("../../../../../tests/fixtures/7zip-26.04-bcj-sparc.hex"),
+            [
+                "5a1be938a360821f8217f3c8072ce42aa18bbaeb4aa3788d4963b820f8cdbda8",
+                "55e6067e397fd60d44160af773dd6cd47dc7e9f3d6822ef6dd6502eb021e3765",
+            ],
+        ),
+        (
+            "BCJ IA-64",
+            include_str!("../../../../../tests/fixtures/7zip-26.04-bcj-ia64.hex"),
+            [
+                "5739bd071ccebeaabe06d7a226abbdda6944eab01bdf7a7371ab2c613a036a7a",
+                "0bc61d559475b6da83673a7a2c46cb10a07364d8f57ab13702b47a079ac40247",
+            ],
+        ),
+        (
+            "BCJ RISC-V",
+            include_str!("../../../../../tests/fixtures/7zip-26.04-bcj-riscv.hex"),
+            [
+                "5169da6cc4f822482a8b27c3a4581cb56041d548c3da1c96ecdbd43379830c27",
+                "7719001b92359fabf0710f6f7782f231620d9ec1bf771a2dd77161fc12439b4d",
+            ],
+        ),
+        (
+            "BZip2",
+            include_str!("../../../../../tests/fixtures/7zip-26.04-bzip2.hex"),
+            [TEXT_01, TEXT_02],
+        ),
+        (
+            "Deflate",
+            include_str!("../../../../../tests/fixtures/7zip-26.04-deflate.hex"),
+            [TEXT_01, TEXT_02],
+        ),
+        (
+            "LZMA, solid",
+            include_str!("../../../../../tests/fixtures/7zip-26.04-lzma-solid.hex"),
+            [TEXT_01, TEXT_02],
+        ),
+    ];
+    for (case, fixture, [first, second]) in cases {
+        let archive = sevenz_fixture(fixture);
+        let snapshot = archive.open();
+        assert_eq!(
+            contents(&snapshot),
+            pairs(&[("01.dat", first), ("02.dat", second)]),
+            "{case}"
+        );
+        // A preview decodes the same data.
+        let preview = preview_entry_payload(
+            &snapshot,
+            1,
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        assert!(preview.crc32_verified, "{case}");
+        assert_eq!(sha256(&preview.bytes), second, "{case}");
+    }
+}
+
+#[test]
+fn a_method_arcforge_does_not_decode_is_named_and_the_listing_stays() {
+    for (fixture, method) in [
+        (
+            include_str!("../../../../../tests/fixtures/7zip-26.04-ppmd.hex"),
+            "PPMd",
+        ),
+        (
+            include_str!("../../../../../tests/fixtures/7zip-26.04-deflate64.hex"),
+            "Deflate64",
+        ),
+        (
+            include_str!("../../../../../tests/fixtures/7zip-26.06-bcj2.hex"),
+            "BCJ2",
+        ),
+    ] {
+        let archive = sevenz_fixture(fixture);
+        let snapshot = archive.open();
+        assert!(!snapshot.entries.is_empty(), "{method}");
+        let id = snapshot
+            .entries
+            .iter()
+            .find(|entry| !entry.is_directory && entry.size > 0)
+            .unwrap()
+            .id;
+        let error = snapshot.check_entry(EntryAccess::Extract, id).unwrap_err();
+        assert!(
+            matches!(&error, ArchiveError::Unsupported(reason) if reason.contains(method)),
+            "{method}: {error:?}"
+        );
+    }
+}
+
+#[test]
+fn encrypted_content_lists_without_a_password_and_reads_with_the_right_one() {
+    let archive = sevenz_fixture(include_str!(
+        "../../../../../tests/fixtures/7zip-26.04-aes-content.hex"
+    ));
+    let snapshot = archive.open();
+    let names: Vec<_> = snapshot
+        .entries
+        .iter()
+        .map(|entry| (entry.name.display.as_str(), entry.encrypted))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("Docs/", false),
+            ("Empty/", false),
+            ("Blank.txt", false),
+            ("Docs/Guide.txt", true),
+            ("README.txt", true),
+        ]
+    );
+    assert_eq!(snapshot.password_status(), PasswordStatus::Missing);
+    assert!(matches!(
+        snapshot.check_entry(EntryAccess::Extract, 3),
+        Err(ArchiveError::PasswordRequired { entry_id: Some(3) })
+    ));
+    // An entry without data needs no password.
+    snapshot.check_entry(EntryAccess::Extract, 2).unwrap();
+
+    let cancel = CancellationToken::new();
+    snapshot
+        .unlock(&password("not the password"), Some(3), &cancel)
+        .unwrap();
+    assert_eq!(snapshot.password_status(), PasswordStatus::Unchecked);
+    let mut stream = begin_stream(&snapshot, &StreamLimits::user_started(), &cancel).unwrap();
+    let error = stream
+        .copy_entry(3, &mut Vec::new(), &mut |_| {})
+        .unwrap_err();
+    assert!(
+        matches!(
+            error,
+            ArchiveError::WrongPassword {
+                entry_id: Some(3),
+                evidence: PasswordEvidence::Checksum
+            }
+        ),
+        "{error:?}"
+    );
+    drop(stream);
+    snapshot.forget_password();
+    assert_eq!(snapshot.password_status(), PasswordStatus::Missing);
+
+    snapshot
+        .unlock(&password(FIXTURE_PASSWORD), Some(3), &cancel)
+        .unwrap();
+    assert_eq!(
+        contents(&snapshot),
+        pairs(&[
+            ("Blank.txt", EMPTY),
+            ("Docs/Guide.txt", TREE_GUIDE),
+            ("README.txt", TREE_README),
+        ])
+    );
+    assert_eq!(snapshot.password_status(), PasswordStatus::Checked);
+    // The source is never written.
+    assert_eq!(
+        sha256(&fs::read(&archive.path).unwrap()),
+        sha256(&fixture_bytes_of(include_str!(
+            "../../../../../tests/fixtures/7zip-26.04-aes-content.hex"
+        )))
+    );
+}
+
+fn fixture_bytes_of(source: &str) -> Vec<u8> {
+    let hex: String = source.split_whitespace().collect();
+    (0..hex.len())
+        .step_by(2)
+        .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
+        .collect()
+}
+
+#[test]
+fn an_encrypted_header_needs_the_password_to_list_and_a_wrong_one_is_named() {
+    let archive = sevenz_fixture(include_str!(
+        "../../../../../tests/fixtures/7zip-26.04-aes-headers.hex"
+    ));
+    let cancel = CancellationToken::new();
+    let open = |secret: Option<&ArchivePassword>| {
+        open_archive_with_password(
+            &archive.path,
+            &FilenamePolicy::default(),
+            &ArchiveLimits::default(),
+            &cancel,
+            secret,
+        )
+    };
+    assert!(matches!(
+        open(None),
+        Err(ArchiveError::PasswordRequired { entry_id: None })
+    ));
+    assert!(matches!(
+        open(Some(&password("not the password"))),
+        Err(ArchiveError::WrongPassword {
+            entry_id: None,
+            evidence: PasswordEvidence::Checksum
+        })
+    ));
+    let snapshot = open(Some(&password(FIXTURE_PASSWORD))).unwrap();
+    assert_eq!(snapshot.password_status(), PasswordStatus::Checked);
+    assert_eq!(
+        contents(&snapshot),
+        pairs(&[
+            ("Blank.txt", EMPTY),
+            ("Docs/Guide.txt", TREE_GUIDE),
+            ("README.txt", TREE_README),
+        ])
+    );
+    let properties = entry_properties(&snapshot, &snapshot.entries[3]);
+    assert!(
+        properties
+            .format_details
+            .iter()
+            .any(|detail| detail.value.contains("AES-256")),
+        "{properties:?}"
+    );
+}
+
+#[test]
+fn an_encrypted_bcj_block_decrypts_then_filters() {
+    let archive = sevenz_fixture(include_str!(
+        "../../../../../tests/fixtures/7zip-26.04-aes-bcj.hex"
+    ));
+    let snapshot = archive.open();
+    let cancel = CancellationToken::new();
+    snapshot
+        .unlock(&password(FIXTURE_PASSWORD), None, &cancel)
+        .unwrap();
+    assert_eq!(
+        contents(&snapshot),
+        pairs(&[
+            (
+                "01.dat",
+                "3e94687dd8614680d08013ad35630d8f37cc493c805a99d1904cb1f53cf4c916"
+            ),
+            (
+                "02.dat",
+                "b49a33938bdc81f12169f8e19200601b45f5e748f71c880bcc4e66fa05d47178"
+            ),
+        ])
+    );
+}
+
+/// Create the same inputs as 7z in each mode and read them back: solid or
+/// not, encrypted or not, with the names encrypted or not.
+#[test]
+fn created_7z_archives_round_trip_in_every_mode() {
+    let place = TempArchive::new(b"");
+    let input = place.directory.join("input");
+    fs::create_dir_all(input.join("docs/empty")).unwrap();
+    fs::write(input.join("docs/guide.txt"), b"guide text\n".repeat(300)).unwrap();
+    fs::write(input.join("docs/blank.txt"), b"").unwrap();
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+    let noise: Vec<u8> = (0..70_000)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 32) as u8
+        })
+        .collect();
+    fs::write(input.join("noise.bin"), &noise).unwrap();
+    let cancel = CancellationToken::new();
+    let inputs = plan_new_archive_inputs(
+        std::slice::from_ref(&input),
+        &InputLimits::default(),
+        &cancel,
+    )
+    .unwrap();
+    let expected = pairs(&[
+        ("input/docs/blank.txt", EMPTY),
+        (
+            "input/docs/guide.txt",
+            &sha256(&b"guide text\n".repeat(300)),
+        ),
+        ("input/noise.bin", &sha256(&noise)),
+    ]);
+    for (index, (solid, encrypt_names, encrypted)) in [
+        (false, false, false),
+        (true, false, false),
+        (false, false, true),
+        (true, false, true),
+        (true, true, true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let case = format!("solid {solid}, encrypted {encrypted}, names {encrypt_names}");
+        let destination = place.directory.join(format!("new-{index}.7z"));
+        let encryption = encrypted.then(|| NewArchiveEncryption {
+            password: password(FIXTURE_PASSWORD),
+            encrypt_names,
+        });
+        let created = create_archive_encrypted(
+            &inputs,
+            &destination,
+            &CreateOptions {
+                format: CreateFormat::SevenZip(SevenZipWriteOptions {
+                    solid,
+                    ..SevenZipWriteOptions::level(3)
+                }),
+                ..CreateOptions::default()
+            },
+            encryption.as_ref(),
+            &StreamLimits::user_started(),
+            &cancel,
+            &mut |_| {},
+        )
+        .unwrap();
+        let mut found = contents(&created.snapshot);
+        found.sort();
+        assert_eq!(found, expected, "{case}");
+
+        let reopened = open_archive_with_password(
+            &destination,
+            &FilenamePolicy::default(),
+            &ArchiveLimits::default(),
+            &cancel,
+            None,
+        );
+        if encrypt_names {
+            assert!(
+                matches!(
+                    reopened,
+                    Err(ArchiveError::PasswordRequired { entry_id: None })
+                ),
+                "{case}"
+            );
+            continue;
+        }
+        let reopened = reopened.unwrap();
+        let encrypted_files = reopened
+            .entries
+            .iter()
+            .filter(|entry| entry.encrypted)
+            .count();
+        assert_eq!(encrypted_files, if encrypted { 2 } else { 0 }, "{case}");
+        if encrypted {
+            reopened
+                .unlock(&password(FIXTURE_PASSWORD), None, &cancel)
+                .unwrap();
+        }
+        let mut found = contents(&reopened);
+        found.sort();
+        assert_eq!(found, expected, "{case}");
+    }
+}

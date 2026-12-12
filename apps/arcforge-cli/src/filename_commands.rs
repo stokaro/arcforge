@@ -12,8 +12,8 @@ use arcforge_core::archive::{
 };
 
 use super::{
-    ArchiveOptions, Output, archive_error, json_output, rewrite_review, save_error, saved_text,
-    write_metadata_policy,
+    ArchiveOptions, Output, archive_error, error_output, json_output, rewrite_review, save_error,
+    saved_text, write_metadata_policy,
 };
 
 pub(super) fn preview(
@@ -132,7 +132,7 @@ pub(super) fn export_profile(
             Ok(profile)
         });
     match result {
-        Ok(profile) if options.json => json_output(&serde_json::json!({
+        Ok(profile) if options.json => json_output(serde_json::json!({
             "kind":"filename_profile",
             "data":{
                 "profile":profile,
@@ -245,7 +245,7 @@ pub(super) fn convert(
     }
     let result = options.save_edits(snapshot, edits, cancel);
     match result {
-        Ok(saved) if options.json => json_output(&serde_json::json!({
+        Ok(saved) if options.json => json_output(serde_json::json!({
             "kind":"convert_filenames", "data":{"plan":plan,"report":saved.report},
         })),
         Ok(saved) => Output {
@@ -287,17 +287,16 @@ pub(super) fn save_operation_error(
 }
 
 pub(super) fn profile_error(error: FilenameProfileError, json: bool) -> Output {
-    let text = if json {
-        format!(
-            "{}\n",
-            serde_json::json!({
-                "kind":"error", "data":{"exit_code":4,"error":{"kind":"filename_profile","detail":error}},
-            })
-        )
-    } else {
-        format!("arcforge-cli: {}\n", escape_display(&error.to_string()))
-    };
-    Output { code: 4, text }
+    if json {
+        return error_output(
+            4,
+            serde_json::json!({"error":{"kind":"filename_profile","detail":error}}),
+        );
+    }
+    Output {
+        code: 4,
+        text: format!("arcforge-cli: {}\n", escape_display(&error.to_string())),
+    }
 }
 
 /// Placement failures are actionable without stdin, hidden preferences, or a
@@ -329,31 +328,24 @@ pub(super) fn operation_error(
             "diagnostics":entry.name.diagnostics,
         })
     }).collect();
-    Output {
-        code: 4,
-        text: format!(
-            "{}\n",
-            serde_json::json!({
-                "kind":"error",
-                "data":{
-                    "exit_code":4,
-                    "error":error,
-                    "snapshot_id":snapshot.id,
-                    "metadata_revision":snapshot.metadata_revision,
-                    "filename_resolution":{
-                        "schema_version":1,
-                        "affected_entry_ids":ids,
-                        "metadata_revision":snapshot.metadata_revision,
-                        "preview_command":"filename-preview",
-                        "revision_option":"--metadata-revision",
-                        "fallback_option":"--entry-encoding ID=ENCODING",
-                        "recovery_option":"--recover-entry ID=ENCODING",
-                        "representation_option":"--entry-name ID=CANDIDATE",
-                        "encodings":FilenameEncoding::ALL,
-                        "entries":entries,
-                    },
-                },
-            })
-        ),
-    }
+    error_output(
+        4,
+        serde_json::json!({
+            "error":error,
+            "snapshot_id":snapshot.id,
+            "metadata_revision":snapshot.metadata_revision,
+            "filename_resolution":{
+                "schema_version":1,
+                "affected_entry_ids":ids,
+                "metadata_revision":snapshot.metadata_revision,
+                "preview_command":"filename-preview",
+                "revision_option":"--metadata-revision",
+                "fallback_option":"--entry-encoding ID=ENCODING",
+                "recovery_option":"--recover-entry ID=ENCODING",
+                "representation_option":"--entry-name ID=CANDIDATE",
+                "encodings":FilenameEncoding::ALL,
+                "entries":entries,
+            },
+        }),
+    )
 }

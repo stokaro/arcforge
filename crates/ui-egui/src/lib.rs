@@ -8,9 +8,11 @@ mod alert_inventory;
 mod alert_process;
 mod appearance;
 mod apple_double_view;
+mod archive_password;
 mod changes;
 mod columns;
 mod comment;
+mod conversion;
 mod credentials;
 mod disk_drop;
 mod display;
@@ -230,6 +232,8 @@ pub enum WorkspaceCommand {
     Redo,
     Save,
     SaveAs,
+    /// Save a verified new archive in a different format.
+    ConvertArchive,
     /// Revert to Saved: reload the archive from disk. Staged edits ask first;
     /// after a source conflict they are kept when the file's entries did not
     /// change.
@@ -243,6 +247,9 @@ pub enum WorkspaceCommand {
     ExtractAll,
     ExtractSelected,
     TestArchive,
+    /// File > Set Password…: stage a new password for every file of the
+    /// open ZIP, or none (#77).
+    ArchivePassword,
     /// Remove the open archive's password from the system's credential
     /// store (#49). The session keeps it while the archive stays open.
     ForgetRememberedPassword,
@@ -344,6 +351,7 @@ pub struct ToolbarState {
     pub can_redo: bool,
     pub can_save: bool,
     pub can_save_as: bool,
+    pub can_convert_archive: bool,
     pub can_reopen: bool,
     /// The open file can be read another way, and the document can be
     /// replaced: it has no staged changes and nothing is running.
@@ -351,6 +359,9 @@ pub struct ToolbarState {
     pub can_filename_encoding: bool,
     pub can_cleanup: bool,
     pub can_convert_filenames: bool,
+    /// File > Set Password…: the provider changes the password of the open
+    /// archive's files.
+    pub can_change_password: bool,
     pub can_export_listing: bool,
     pub can_export_listing_selection: bool,
     pub can_open: bool,
@@ -457,6 +468,7 @@ enum NativePickerPurpose {
     /// macOS Open With > Other…: an application to open the entry with.
     Application(EntryId),
     SaveAs,
+    ConvertArchive,
     ExportListing,
     ExtractionParent {
         scope: ExtractionScope,
@@ -908,6 +920,7 @@ pub struct ArchiveWorkspace {
     add_review: Option<add_inputs::AddReview>,
     cleanup_review: Option<portable_cleanup::CleanupReview>,
     new_archive: Option<new_archive::NewArchive>,
+    conversion: conversion::Conversion,
     native_input_review: Option<lifecycle::NativeAlertPresenter>,
     /// The alert about a file that did not open (#150).
     open_failure: Option<open_failure::Pending>,
@@ -929,6 +942,8 @@ pub struct ArchiveWorkspace {
     native_capture_alert: bool,
     /// File > Forget All Remembered Passwords is asking to confirm.
     forget_all_dialog: Option<credentials::ForgetAllDialog>,
+    /// File > Set Password… is asking.
+    archive_password: Option<archive_password::Dialog>,
     /// The archive opening with a password, to say where it came from.
     password_open: Option<password_prompt::OpenAttempt>,
     /// Where the password of the document with this token came from, so
@@ -1366,6 +1381,7 @@ impl ArchiveWorkspace {
             add_review: None,
             cleanup_review: None,
             new_archive: None,
+            conversion: conversion::Conversion::default(),
             native_input_review: None,
             open_failure: None,
             sidecar_choice: None,
@@ -1377,6 +1393,7 @@ impl ArchiveWorkspace {
             #[cfg(feature = "native-capture")]
             native_capture_alert: false,
             forget_all_dialog: None,
+            archive_password: None,
             password_open: None,
             password_source: None,
             remember_when_checked: None,
@@ -1592,6 +1609,7 @@ impl ArchiveWorkspace {
                 && supports(ArchiveCapability::SaveCopy)
                 && supports(ArchiveCapability::ReplaceArchive),
             can_save_as: ready && dirty && supports(ArchiveCapability::SaveCopy),
+            can_convert_archive: self.can_convert_archive(),
             can_reopen: has_archive && idle && (dirty || self.source_changed),
             // An archive inside another keeps the reading its open chose;
             // the alert offers the others when its content needs a choice
@@ -1614,6 +1632,7 @@ impl ArchiveWorkspace {
                 && supports(ArchiveCapability::SaveCopy)
                 && supports(ArchiveCapability::Extract),
             can_convert_filenames: ready && supports(ArchiveCapability::ConvertFilenames),
+            can_change_password: self.can_change_password(ready),
             can_export_listing: ready && supports(ArchiveCapability::Info),
             can_export_listing_selection: ready
                 && supports(ArchiveCapability::Info)
@@ -1653,6 +1672,7 @@ impl ArchiveWorkspace {
                 || (self.current.is_some()
                     && !self.native_picker_pending()
                     && self.saving != Some(true)
+                    && !self.conversion.cancel_requested()
                     && !self
                         .new_archive
                         .as_ref()
@@ -2563,6 +2583,7 @@ impl ArchiveWorkspace {
             }
             WorkspaceCommand::Save => self.save(context),
             WorkspaceCommand::SaveAs => self.request_save_as(),
+            WorkspaceCommand::ConvertArchive => self.choose_conversion_destination(context),
             WorkspaceCommand::ReopenArchive => self.reopen(context),
             WorkspaceCommand::FilenameEncoding if self.toolbar_state().can_filename_encoding => {
                 self.begin_filename_review(
@@ -2591,6 +2612,7 @@ impl ArchiveWorkspace {
             WorkspaceCommand::ExtractAll => self.open_extraction(ExtractionScope::All),
             WorkspaceCommand::ExtractSelected => self.open_extraction(ExtractionScope::Selected),
             WorkspaceCommand::TestArchive => self.start_test(context),
+            WorkspaceCommand::ArchivePassword => self.request_archive_password(),
             WorkspaceCommand::ForgetRememberedPassword => self.forget_remembered_password(),
             WorkspaceCommand::ForgetAllRememberedPasswords => self.request_forget_all_passwords(),
             WorkspaceCommand::RepairArchive if self.toolbar_state().can_repair => {
@@ -2873,6 +2895,7 @@ impl ArchiveWorkspace {
         self.service_password_prompt(parent, context);
         self.service_store_jobs();
         self.service_forget_all(parent, context);
+        self.service_archive_password(parent, context);
         self.service_preset_password(parent, context);
         self.service_test_alert(parent, context);
         self.service_post_action_alert(parent, context);
@@ -2880,6 +2903,7 @@ impl ArchiveWorkspace {
         self.service_add_alert(parent, context);
         self.service_cleanup_review(parent, context);
         self.service_creation_alert(parent, context);
+        self.service_conversion_review(parent, context);
         self.service_write_limits(parent, context);
         self.service_mac_metadata(parent, context);
         self.service_reset_settings(parent, context);
@@ -2994,6 +3018,9 @@ impl ArchiveWorkspace {
                         "Save {} As",
                         save_format.map_or("Archive", |format| format.label.as_str())
                     )
+                }
+                NativePickerPurpose::ConvertArchive => {
+                    new_archive::platform_case("Save Converted Archive")
                 }
                 NativePickerPurpose::ExportListing => self.listing_picker_title(),
                 NativePickerPurpose::ExtractionParent { .. } => {
@@ -3117,6 +3144,13 @@ impl ArchiveWorkspace {
                     Save {
                         name: format!("{stem} edited.{suffix}"),
                     }
+                }
+                NativePickerPurpose::ConvertArchive => {
+                    let Some((name, types)) = self.conversion_picker_request() else {
+                        return;
+                    };
+                    formats = Some(types);
+                    Save { name }
                 }
                 NativePickerPurpose::ExportListing => {
                     let Some(prepared) = &self.listing.prepared else {
@@ -3266,6 +3300,9 @@ impl ArchiveWorkspace {
                         self.open_with_picked(entry, &path, context)
                     }
                     (NativePickerPurpose::SaveAs, Some(path)) => self.start_save_as(path, context),
+                    (NativePickerPurpose::ConvertArchive, path) => {
+                        self.conversion_destination_picked(path, format, context);
+                    }
                     (NativePickerPurpose::ExportListing, Some(path)) => {
                         self.start_listing_export(path, context)
                     }
@@ -3901,6 +3938,7 @@ impl ArchiveWorkspace {
                 if self.new_archive.take().is_some() {
                     self.status = "Creation worker stopped. Check the chosen destination.".into();
                 }
+                self.conversion_worker_stopped();
                 if self.exporting_listing.take().is_some() {
                     self.status = "Listing worker stopped; check the requested destination.".into();
                 }
@@ -3996,6 +4034,7 @@ impl ArchiveWorkspace {
             .new_archive
             .as_ref()
             .is_some_and(new_archive::NewArchive::writing);
+        let conversion = self.conversion.running.take();
         let saving = self.saving.take().is_some();
         if saving {
             self.finish_save_review();
@@ -4058,6 +4097,8 @@ impl ArchiveWorkspace {
                     destination,
                     review_timeout,
                 }
+            } else if let Some(resume) = conversion.as_ref().and_then(conversion::Running::resume) {
+                resume
             } else {
                 let (_, entry) = self
                     .preview_request
@@ -4088,6 +4129,7 @@ impl ArchiveWorkspace {
                 self.hold_creation_actions();
                 self.creation_finished(report, &path, mode, view);
             }
+            Ok(Completed::Conversion(completed)) => self.finish_conversion(*completed, conversion),
             Ok(Completed::Filenames(completed)) => self.apply_filename_completion(completed),
             Ok(Completed::CleanupPlanned(plan)) => self.cleanup_ready(plan),
             Ok(Completed::DroppedArchive(path)) => self.ask_disk_drop(path),
@@ -4316,6 +4358,10 @@ impl ArchiveWorkspace {
             Err(error) if testing => self.test_failed(&error),
             Ok(Completed::Recovery(completed)) => self.finish_recovery(Ok(completed)),
             Err(error) if recovering => self.finish_recovery(Err(error)),
+            Err(error) if conversion.is_some() => {
+                return !runs_again
+                    && self.conversion_failed(error, conversion.expect("a conversion is running"));
+            }
             Err(error) if exporting_listing => {
                 self.source_changed |= error == ArchiveError::SourceChanged;
                 self.status =
@@ -4818,7 +4864,7 @@ impl ArchiveWorkspace {
     }
 
     fn cancel(&mut self) {
-        if self.request_test_cancel() || self.request_recovery_cancel() {
+        if self.stop_conversion() || self.request_test_cancel() || self.request_recovery_cancel() {
             return;
         }
         if self.filename_review.applying {
@@ -5675,6 +5721,7 @@ impl ArchiveWorkspace {
 
     fn file_job_active(&self) -> bool {
         self.extraction_active()
+            || self.conversion.running.is_some()
             || self.saving.is_some()
             || self.save_review.is_some()
             || self
@@ -5739,7 +5786,9 @@ impl ArchiveWorkspace {
             || self.reset_settings_dialog.is_some()
             || self.clear_log.is_some()
             || self.forget_all_dialog.is_some()
+            || self.archive_password.is_some()
             || self.save_review.is_some()
+            || self.conversion.reviewing()
             || self.extraction.metadata_review.is_some()
             || self.add_confirmation_open()
             || self
@@ -5812,6 +5861,9 @@ impl ArchiveWorkspace {
             .is_some_and(new_archive::NewArchive::writing)
         {
             self.error = Some("Wait for the creation result, or request cancellation.".into());
+            true
+        } else if self.conversion.running.is_some() {
+            self.error = Some("Wait for the conversion result, or request cancellation.".into());
             true
         } else if self.exporting_listing.is_some() {
             self.error = Some("Wait for the listing result, or request cancellation.".into());
@@ -6326,6 +6378,10 @@ impl ArchiveWorkspace {
             }
             jobs::JobProgress::ExtractionReview(request) => {
                 self.receive_extraction_review(reply.ticket, *request);
+                return;
+            }
+            jobs::JobProgress::Conversion(sample) => {
+                self.show_conversion_progress(sample);
                 return;
             }
             jobs::JobProgress::Creation(sample) => {

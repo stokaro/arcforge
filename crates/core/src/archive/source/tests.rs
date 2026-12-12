@@ -463,6 +463,7 @@ impl ArchiveProvider for Counting {
                 write_compression: Vec::new(),
                 encrypted_content: false,
                 multi_disk: false,
+                write_encryption: Vec::new(),
                 encrypted_headers: false,
                 solid_streams: false,
                 metadata_policies: Vec::new(),

@@ -262,6 +262,22 @@ pub trait ArchiveProvider: Send + Sync {
         false
     }
 
+    /// Recognition of what an archive with another provider's signature
+    /// holds, from its first members: a Debian package is an `ar` archive,
+    /// and a macOS package a XAR. `input` reads the file, which starts with
+    /// `prefix`, from its start. The answer says in words what was found.
+    /// Detection then offers this provider as the file's default
+    /// interpretation, and the archive itself as the alternative.
+    fn recognizes_contents(
+        &self,
+        _prefix: &[u8],
+        _input: &mut dyn Read,
+        _limits: &ArchiveLimits,
+        _cancel: &CancellationToken,
+    ) -> Result<Option<&'static str>, ArchiveError> {
+        Ok(None)
+    }
+
     /// Open the archive that follows a program, or `None` when none does,
     /// so the file keeps its diagnosis as a program. Once an archive is
     /// found, its own failures are errors, as from [`Self::open`].
@@ -424,6 +440,12 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
     }
 
     /// Retained, format-specific metadata; unknown fields stay absent.
+    /// Whether a container-specific header records a nonempty comment
+    /// outside the shared archive and entry comment fields.
+    fn has_format_header_comment(&self) -> bool {
+        false
+    }
+
     fn metadata_properties(&self, _entry: Option<EntryId>) -> super::ProviderMetadataProperties {
         super::ProviderMetadataProperties::default()
     }
@@ -465,6 +487,13 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
     /// What the session knows about its password.
     fn password_status(&self) -> PasswordStatus {
         PasswordStatus::NotNeeded
+    }
+
+    /// What the open of this document compared, and what reading or testing
+    /// an entry compares, in sentences for a report. Empty where the
+    /// format's checks need no words of their own.
+    fn checks(&self) -> Vec<String> {
+        Vec::new()
     }
 
     /// What recovery data can do for the archive; see [`RecoveryData`].
@@ -855,7 +884,16 @@ impl ProviderRegistry {
             .expect("valid built-in 7z descriptor");
         registry
             .register(super::tar::TarProvider)
-            .expect("valid built-in TAR descriptor");
+            .expect("the built-in TAR descriptor is valid");
+        registry
+            .register(super::package::PackageProvider::CONTAINERS)
+            .expect("the built-in AR, CPIO and XAR descriptor is valid");
+        registry
+            .register(super::package::PackageProvider::PACKAGES)
+            .expect("the built-in package descriptor is valid");
+        registry
+            .register(super::cab::CabProvider)
+            .expect("the built-in cabinet descriptor is valid");
         registry
     }
 

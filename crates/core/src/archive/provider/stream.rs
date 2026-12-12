@@ -1,7 +1,5 @@
-use std::io::{ErrorKind, Read, Write};
+use std::io::{ErrorKind, Write};
 use std::time::{Duration, Instant};
-
-use zip::ZipReadOptions;
 
 use super::super::{
     ArchiveError, ArchiveLimits, CancellationToken, DownloadMark, EntryId, EntryKind, EntryStream,
@@ -9,12 +7,9 @@ use super::super::{
 };
 use super::io::BudgetReader;
 use super::{
-    ProviderRecord, SourceState, check_session_source, encrypted, entry_kind, open_source_reader,
-    pin_data_start, supports_codec, validate_descriptor, validate_local, validate_policy,
-    verify_source,
+    ProviderRecord, SourceState, check_session_source, entry_kind, open_source_reader,
+    pin_data_start, validate_descriptor, validate_local, validate_policy, verify_source,
 };
-
-const OUTPUT_CHUNK: usize = 16 * 1024;
 
 /// One extraction operation's source cursor, cumulative budgets and validation.
 ///
@@ -99,6 +94,7 @@ impl ZipStream<'_> {
                 .ok_or(ArchiveError::EntryNotFound(entry_id))?;
             // Extraction reads a selected link's target with `verify_entry`.
             check_streamable(record, true)?;
+            source.check_password_given(record, entry_id)?;
             let local = validate_local(
                 &mut self.reader,
                 record,
@@ -164,7 +160,12 @@ impl ZipStream<'_> {
     pub fn resume_after_entry_error(&mut self) -> bool {
         match &self.failure {
             None => true,
-            Some(ArchiveError::InvalidArchive(_) | ArchiveError::Unsupported(_)) => {
+            Some(
+                ArchiveError::InvalidArchive(_)
+                | ArchiveError::Unsupported(_)
+                | ArchiveError::PasswordRequired { .. }
+                | ArchiveError::WrongPassword { .. },
+            ) => {
                 let failure = self.failure.take();
                 if self.check().is_ok() {
                     true
@@ -216,6 +217,7 @@ impl ZipStream<'_> {
         let record = source.record(entry_id)?;
         let raw = &record.raw;
         check_streamable(record, links)?;
+        source.check_password_given(record, entry_id)?;
         if self.entries >= self.limits.max_entries {
             return Err(ArchiveError::LimitExceeded("streamed entry count".into()));
         }
@@ -250,107 +252,61 @@ impl ZipStream<'_> {
             total_bytes_written: self.bytes_written,
             entry_size: raw.size,
         });
-        {
-            // Borrowed metadata prevents ZipFile::Drop from draining a failed or
-            // cancelled entry's remaining input.
-            let mut file = record
-                .metadata
-                .as_ref()
-                .with_reader(&mut self.reader, ZipReadOptions::new())?;
-            let mut chunk = [0; OUTPUT_CHUNK];
-            loop {
-                check_control(&self.cancel, self.started, self.limits.operation_timeout)?;
-                let remaining = raw
-                    .size
-                    .saturating_sub(entry_bytes_written)
-                    .min(
-                        self.limits
-                            .max_entry_bytes
-                            .saturating_sub(entry_bytes_written),
-                    )
-                    .min(
-                        self.limits
-                            .max_total_bytes
-                            .saturating_sub(self.bytes_written),
-                    );
-                // One byte of lookahead distinguishes EOF from excess output;
-                // that byte is never written if any declared or actual limit fails.
-                let requested = remaining.saturating_add(1).min(OUTPUT_CHUNK as u64) as usize;
-                let count = file
-                    .read(&mut chunk[..requested])
-                    .map_err(super::payload_read_error)?;
-                if count == 0 {
-                    break; // Complete read through the dependency's CRC check.
-                }
-                let entry_end = entry_bytes_written
-                    .checked_add(count as u64)
-                    .ok_or_else(|| ArchiveError::LimitExceeded("entry output overflow".into()))?;
-                let total_end = self
-                    .bytes_written
-                    .checked_add(count as u64)
-                    .ok_or_else(|| {
-                        ArchiveError::LimitExceeded("streamed output total overflow".into())
-                    })?;
-                if entry_end > raw.size {
-                    return Err(ArchiveError::InvalidArchive(
-                        "streamed output exceeds the declared entry size".into(),
-                    ));
-                }
-                if entry_end > self.limits.max_entry_bytes
-                    || total_end > self.limits.max_total_bytes
-                {
-                    return Err(ArchiveError::LimitExceeded(
-                        "actual streamed output bytes".into(),
-                    ));
-                }
-                let mut pending = &chunk[..count];
-                while !pending.is_empty() {
-                    check_control(&self.cancel, self.started, self.limits.operation_timeout)?;
-                    let written = match sink.write(pending) {
-                        Ok(0) => {
-                            return Err(ArchiveError::Io(
-                                "destination write returned zero before the entry completed".into(),
-                            ));
+        let memory = self.limits.decoder_memory;
+        let Self {
+            reader,
+            cancel,
+            started,
+            limits,
+            bytes_written,
+            ..
+        } = self;
+        // The declared size fits the limits, and the payload reader passes
+        // on no more than it.
+        source.read_entry(reader, record, entry_id, memory, cancel, &mut |chunk| {
+            let mut pending = chunk;
+            while !pending.is_empty() {
+                check_control(cancel, *started, limits.operation_timeout)?;
+                let written = match sink.write(pending) {
+                    Ok(0) => {
+                        return Err(ArchiveError::Io(
+                            "destination write returned zero before the entry completed".into(),
+                        ));
+                    }
+                    Ok(written) if written <= pending.len() => written,
+                    Ok(_) => {
+                        return Err(ArchiveError::Io(
+                            "destination writer reported more bytes than supplied".into(),
+                        ));
+                    }
+                    Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+                    Err(error) => {
+                        // A sink can stop with a typed reason, such as
+                        // the destination running low on free space.
+                        if let Some(typed) = error
+                            .get_ref()
+                            .and_then(|inner| inner.downcast_ref::<ArchiveError>())
+                        {
+                            return Err(typed.clone());
                         }
-                        Ok(written) if written <= pending.len() => written,
-                        Ok(_) => {
-                            return Err(ArchiveError::Io(
-                                "destination writer reported more bytes than supplied".into(),
-                            ));
-                        }
-                        Err(error) if error.kind() == ErrorKind::Interrupted => continue,
-                        Err(error) => {
-                            // A sink can stop with a typed reason, such as
-                            // the destination running low on free space.
-                            if let Some(typed) = error
-                                .get_ref()
-                                .and_then(|inner| inner.downcast_ref::<ArchiveError>())
-                            {
-                                return Err(typed.clone());
-                            }
-                            return Err(ArchiveError::Io(format!(
-                                "destination write failed: {error}"
-                            )));
-                        }
-                    };
-                    entry_bytes_written += written as u64;
-                    self.bytes_written += written as u64;
-                    pending = &pending[written..];
-                    progress(StreamProgress {
-                        entry_id,
-                        bytes_discarded: 0,
-                        entry_bytes_written,
-                        total_bytes_written: self.bytes_written,
-                        entry_size: raw.size,
-                    });
-                }
+                        return Err(ArchiveError::Io(format!(
+                            "destination write failed: {error}"
+                        )));
+                    }
+                };
+                entry_bytes_written += written as u64;
+                *bytes_written += written as u64;
+                pending = &pending[written..];
+                progress(StreamProgress {
+                    entry_id,
+                    bytes_discarded: 0,
+                    entry_bytes_written,
+                    total_bytes_written: *bytes_written,
+                    entry_size: raw.size,
+                });
             }
-        }
-        if entry_bytes_written != raw.size {
-            return Err(ArchiveError::InvalidArchive(
-                "streamed output is shorter than the declared entry size".into(),
-            ));
-        }
+            check_control(cancel, *started, limits.operation_timeout)
+        })?;
         if raw.flags() & 8 != 0 {
             validate_descriptor(
                 &mut self.reader,
@@ -449,18 +405,7 @@ pub(super) fn check_streamable(record: &ProviderRecord, links: bool) -> Result<(
             ));
         }
     }
-    if encrypted(record) {
-        return Err(ArchiveError::Unsupported(
-            "encrypted entries cannot be streamed".into(),
-        ));
-    }
-    if !supports_codec(raw.method()) {
-        return Err(ArchiveError::Unsupported(format!(
-            "streaming supports Stored (0) and Deflate (8), entry uses method {}",
-            raw.method()
-        )));
-    }
-    Ok(())
+    super::check_readable(record)
 }
 
 fn check_control(

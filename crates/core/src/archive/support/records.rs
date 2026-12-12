@@ -8,6 +8,8 @@ use super::{
     PreviewHostRecord, PreviewHostSource, ProviderRecord, ProviderRoute, SupportFeature as F,
     SupportOperation as O, SupportStatus as S,
 };
+use crate::archive::cab::CAB_PROVIDER;
+use crate::archive::package::{CONTAINER_PROVIDER, PACKAGE_PROVIDER, PackageFormat};
 use crate::archive::rar::{RAR_PROVIDER, RARS_VERSION};
 use crate::archive::sevenz::{PROVIDER as SEVENZ_PROVIDER, VERSION as SEVENZ_VERSION};
 use crate::archive::stream::{STREAM_PROVIDER, StreamFormat};
@@ -82,7 +84,7 @@ const ZIP_DEPENDENCIES: &[Dependency] = &[
     Dependency {
         name: "zip",
         version: "9.8.2",
-        features: &["deflate-flate2"],
+        features: &["aes-crypto", "deflate-flate2"],
     },
     Dependency {
         name: "flate2",
@@ -98,6 +100,63 @@ const ZIP_DEPENDENCIES: &[Dependency] = &[
         name: "crc32fast",
         version: "1.5.6",
         features: &[],
+    },
+    Dependency {
+        name: "deflate64",
+        version: "0.1.10",
+        features: &[],
+    },
+    Dependency {
+        name: "bzip2",
+        version: "0.6.1",
+        features: &["default"],
+    },
+    Dependency {
+        name: "libbz2-rs-sys",
+        version: "0.2.7",
+        features: &[],
+    },
+    Dependency {
+        name: "lzma-rust2",
+        version: "0.26.0",
+        features: &["std", "xz"],
+    },
+    Dependency {
+        name: "ruzstd",
+        version: "0.9.1",
+        features: &["std", "hash"],
+    },
+    Dependency {
+        name: "ppmd-rust",
+        version: "1.5.0",
+        features: &[],
+    },
+    // WinZip AES: the cipher, the authentication code, the key derivation
+    // and the system's random numbers for the salts.
+    Dependency {
+        name: "aes",
+        version: "0.9.4",
+        features: &[],
+    },
+    Dependency {
+        name: "hmac",
+        version: "0.13.0",
+        features: &[],
+    },
+    Dependency {
+        name: "sha1",
+        version: "0.11.0",
+        features: &[],
+    },
+    Dependency {
+        name: "pbkdf2",
+        version: "0.13.0",
+        features: &[],
+    },
+    Dependency {
+        name: "getrandom",
+        version: "0.4.3",
+        features: &["std"],
     },
 ];
 
@@ -150,6 +209,33 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         entry_point: "registered: opening a file whose first 512 bytes are a TAR header with a valid checksum, or a compressed stream whose first 512 decoded bytes are",
     },
     ProviderRecord {
+        id: CONTAINER_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: PACKAGE_DEPENDENCIES,
+        targets: SIX_TARGETS,
+        entry_point: "registered: opening a file that starts with an ar or XAR signature or a valid CPIO header, or a compressed stream whose decoded start is a CPIO header",
+    },
+    ProviderRecord {
+        id: PACKAGE_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: PACKAGE_DEPENDENCIES,
+        targets: SIX_TARGETS,
+        entry_point: "registered: opening a file that starts with the RPM signature or an old DEB's version line, an ar archive whose first member is debian-binary, or a XAR whose table of contents names PackageInfo or Distribution",
+    },
+    ProviderRecord {
+        id: CAB_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: CAB_DEPENDENCIES,
+        targets: SIX_TARGETS,
+        entry_point: "registered: opening a file that starts with MSCF and four zero bytes",
+    },
+    ProviderRecord {
         id: RAR_PROVIDER,
         version: RARS_VERSION,
         route: ProviderRoute::NativeRust,
@@ -182,6 +268,32 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         ],
         targets: SIX_TARGETS,
         entry_point: "registered: opening a file whose first bytes are the 7z signature",
+    },
+];
+
+/// The parsers are ArcForge's own (docs/packages.md). These read the XML of
+/// a XAR and compute the digests that packages record; the decoders are the
+/// ones of `stream-rs`.
+const PACKAGE_DEPENDENCIES: &[Dependency] = &[
+    Dependency {
+        name: "quick-xml",
+        version: "0.41.0",
+        features: &[],
+    },
+    Dependency {
+        name: "md-5",
+        version: "0.11.0",
+        features: &[],
+    },
+    Dependency {
+        name: "sha1",
+        version: "0.11.0",
+        features: &[],
+    },
+    Dependency {
+        name: "sha2",
+        version: "0.10.9",
+        features: &[],
     },
 ];
 
@@ -237,6 +349,26 @@ const RAR_DEPENDENCIES: &[Dependency] = &[
     Dependency {
         name: "rayon",
         version: "1.12.0",
+        features: &[],
+    },
+];
+
+/// The crates behind cabinets, as `Cargo.lock` pins them: MSZIP through
+/// flate2's pure-Rust backend, LZX through lzxd.
+const CAB_DEPENDENCIES: &[Dependency] = &[
+    Dependency {
+        name: "flate2",
+        version: "1.1.11",
+        features: &["rust_backend"],
+    },
+    Dependency {
+        name: "miniz_oxide",
+        version: "0.9.1",
+        features: &[],
+    },
+    Dependency {
+        name: "lzxd",
+        version: "0.2.7",
         features: &[],
     },
 ];
@@ -323,6 +455,52 @@ const ZIP_EVIDENCE: Evidence = Evidence {
     ],
 };
 
+/// The methods of ZIP beyond Stored and Deflate, read from archives of
+/// 7-Zip, CPython and libarchive (#77).
+const ZIP_METHODS_EVIDENCE: Evidence = Evidence {
+    id: "zip-methods",
+    fixtures: &["tests/fixtures/zip-method-corpus.hex"],
+    tests: &[
+        "crates/core/src/archive/provider_tests/methods.rs::every_method_of_7_zip_reads_plain_and_under_both_ciphers",
+        "crates/core/src/archive/provider_tests/methods.rs::zstandard_and_the_methods_of_cpython_and_libarchive_read",
+        "crates/core/src/archive/provider_tests/methods.rs::damaged_data_of_every_plain_method_is_refused",
+        "crates/core/src/archive/provider_tests/methods.rs::a_decoder_that_needs_more_memory_than_allowed_says_how_much",
+        "crates/core/src/archive/provider_tests/methods.rs::an_unknown_method_names_the_methods_that_read",
+        "apps/arcforge-cli/tests/archive/zip_passwords.rs::archives_of_other_programs_are_tested_hashed_and_extracted",
+    ],
+    cases: &["zip/7zip-26.06-methods/"],
+};
+
+/// Encrypted ZIPs: read from archives of 7-Zip, libarchive, pyzipper and
+/// Info-ZIP, and written for 7-Zip to read (#77).
+const ZIP_ENCRYPTION_EVIDENCE: Evidence = Evidence {
+    id: "zip-encryption",
+    fixtures: &["tests/fixtures/zip-method-corpus.hex"],
+    tests: &[
+        "crates/core/src/archive/provider_tests/methods.rs::every_aes_key_length_reads",
+        "crates/core/src/archive/provider_tests/methods.rs::both_versions_of_winzip_aes_read",
+        "crates/core/src/archive/provider_tests/methods.rs::a_password_is_its_utf8_bytes",
+        "crates/core/src/archive/provider_tests/methods.rs::info_zip_encryption_reads_with_descriptors",
+        "crates/core/src/archive/provider_tests/methods.rs::an_encrypted_entry_without_a_password_asks_for_it",
+        "crates/core/src/archive/provider_tests/methods.rs::a_wrong_aes_password_is_refused_by_the_verifier",
+        "crates/core/src/archive/provider_tests/methods.rs::a_wrong_zipcrypto_password_never_gives_data",
+        "crates/core/src/archive/provider_tests/methods.rs::a_changed_aes_entry_is_damage_and_is_never_verified",
+        "crates/core/src/archive/provider_tests/methods.rs::unknown_encryption_is_its_own_outcome",
+        "crates/core/src/archive/provider_tests/encrypted_creation.rs::a_new_zip_encrypts_every_file_with_aes_256",
+        "crates/core/src/archive/provider_tests/encrypted_edits.rs::edits_keep_encrypted_files_as_they_are_and_encrypt_new_ones",
+        "crates/core/src/archive/provider_tests/encrypted_edits.rs::a_new_password_encrypts_every_file",
+        "crates/core/src/archive/provider_tests/encrypted_edits.rs::removing_the_password_writes_plain_files",
+        "crates/core/src/archive/provider_tests/encrypted_edits.rs::a_password_change_that_fails_leaves_the_original",
+        "apps/arcforge-cli/tests/archive/zip_passwords.rs::the_four_ways_an_encrypted_zip_fails_stay_apart",
+        "apps/arcforge-cli/tests/archive/zip_passwords.rs::a_zip_is_created_changed_and_unlocked_with_passwords_from_standard_input",
+    ],
+    cases: &[
+        "zip/7zip-26.06-aes256/",
+        "zip/7zip-26.06-zipcrypto/",
+        "zip/manifest-inputs-aes256/create",
+    ],
+};
+
 const COMMENT_EVIDENCE: Evidence = Evidence {
     id: "zip-comments",
     fixtures: &["tests/fixtures/python-zipfile.hex"],
@@ -356,7 +534,7 @@ const SPLIT_ZIP_EVIDENCE: Evidence = Evidence {
 const ZIP_VOLUMES: &str = "A split ZIP, name.z01, name.z02, … name.zip, as Info-ZIP's `zip -s` and zip4j write it, opens from any of its files (#491), ZIP64 sets and a central directory that runs from one file into the next included. The other files are found by name in the opened file's folder, in other capitals too, or chosen with Choose File… in the alert or `--sidecar NAME=PATH`; a missing file exits 17 and a refused one 18. The files are read where they are, as one archive, and never copied. Before an entry is listed, the end records must say how many files the set has, the directory must end where they say, and every local header must be where the directory places it; a file that is missing, out of order, a copy of another or cut short is named, and one replaced or changed during the open or an operation fails it as a changed file, at the latest at the operation's end or through the entry's CRC. Entries preview, test and extract; Info lists the files and their total size. A split ZIP is read only: editing and Save As are turned off, and ArcForge does not write one. Two files of one length that hold only the middle of one entry's data are not told apart when swapped: the entry's CRC-32 finds them when it is tested or extracted. A split ZIP's file inside another archive, or named otherwise than its set names it, is refused as a split ZIP (exit code 7), and its files joined end to end ask for the set's files by the joined file's name. A ZIP64 archive whose locator counts 0 or 1 disks is one file, and two ZIPs end to end, damaged disk fields and entry counts that disagree are refused as damaged with Scan for Entries offered, never taken for a split ZIP. A byte split of a ZIP (name.zip.001, …) is not a ZIP layout: the shared split reader opens it from any part as the joined ZIP (#84).";
 
 /// What a save refuses in a kept or copied entry; see `check_streamable`.
-const SAVE_LIMITS: &str = "Save refuses an archive that keeps an encrypted entry, a method other than Stored or Deflate, a link or special entry, a folder with data, or general-purpose flags other than UTF-8 names and Deflate options.";
+const SAVE_LIMITS: &str = "Save keeps every entry's data as it is, in any method this build reads, and needs the password of encrypted ones. It refuses an archive that keeps an entry it cannot read, a link or special entry, a folder with data, or general-purpose flags other than encryption, UTF-8 names and Deflate options. A change that would break a digital signature is refused while the signature's files stay in the package (JAR, APK, Office Open XML, OpenDocument, EPUB, NuGet, MSIX); an APK with a signing block is read only.";
 
 const fn verified(operation: O, provider: &'static str) -> OperationRecord {
     OperationRecord {
@@ -382,6 +560,14 @@ const fn offered(
         evidence: None,
         pending: &[],
         note,
+    }
+}
+
+/// `record`, backed by `evidence`.
+const fn with_evidence(record: OperationRecord, evidence: &'static Evidence) -> OperationRecord {
+    OperationRecord {
+        evidence: Some(evidence),
+        ..record
     }
 }
 
@@ -438,22 +624,39 @@ const ZIP_CODECS: &[CodecRecord] = &[
         pending: &[],
         note: "",
     },
-    planned_codec("deflate64"),
-    planned_codec("bzip2"),
-    planned_codec("lzma"),
-    planned_codec("zstd"),
-    planned_codec("xz"),
-    planned_codec("ppmd"),
+    read_codec(
+        "deflate64",
+        "Method 9, which Windows Explorer writes for files past 2 GiB. Read only.",
+    ),
+    read_codec("bzip2", "Method 12. Read only."),
+    read_codec(
+        "lzma",
+        "Method 14. Read only, with the memory its dictionary needs.",
+    ),
+    read_codec(
+        "zstd",
+        "Method 93. Read only, with the memory its window needs.",
+    ),
+    read_codec(
+        "xz",
+        "Method 95. Read only, with the memory its dictionary needs.",
+    ),
+    read_codec(
+        "ppmd",
+        "Method 98, PPMd version I, revision 1. Read only, with the memory the entry's model asks for, up to 256 MiB.",
+    ),
 ];
 
-const fn planned_codec(id: &'static str) -> CodecRecord {
+/// ArcForge writes the two methods that Windows Explorer, macOS Archive
+/// Utility and Info-ZIP read, so that a new archive opens everywhere.
+const fn read_codec(id: &'static str, note: &'static str) -> CodecRecord {
     CodecRecord {
         id,
-        decode: S::Planned,
-        encode: S::Planned,
-        evidence: None,
-        pending: &[77],
-        note: "Entries with this method are listed and refused for preview, extraction, test and save.",
+        decode: S::Partial,
+        encode: S::Unsupported,
+        evidence: Some(&ZIP_METHODS_EVIDENCE),
+        pending: &[],
+        note,
     }
 }
 
@@ -477,17 +680,18 @@ const RECOVERED_CODECS: &[CodecRecord] = &[
 ];
 
 const ZIP_FEATURES: &[FeatureRecord] = &[
-    feature(
-        F::ContentEncryption,
-        S::Planned,
-        &[77, 49],
-        "Encrypted entries are listed and refused for preview, extraction, test and save.",
-    ),
+    FeatureRecord {
+        feature: F::ContentEncryption,
+        status: S::Partial,
+        evidence: Some(&ZIP_ENCRYPTION_EVIDENCE),
+        pending: &[],
+        note: "Files encrypted with WinZip AES (AE-1 and AE-2 with 128, 192 and 256 bits) or the old, weak ZipCrypto are previewed, tested, hashed and extracted with the password given once for the session; a file counts as verified only after its authentication code or CRC-32 matched. A missing password, a wrong one, encryption ArcForge does not read and damage are four outcomes. New archives, files added to an encrypted archive and a changed password use AES-256 (AE-2) with a random salt for each file; ZipCrypto is never written. A save copies unchanged encrypted files byte for byte after it checked the password with each, and an archive whose files have different passwords is saved only without the files the given one does not open. PKWARE's strong encryption is listed and refused.",
+    },
     feature(
         F::HeaderEncryption,
         S::Unsupported,
-        &[77],
-        "Central directory encryption is detected and the archive is refused.",
+        &[],
+        "Only PKWARE's strong encryption hides names, and an archive that uses it is refused. The names, sizes and times in any other encrypted ZIP are readable without the password.",
     ),
     feature(
         F::SolidStreams,
@@ -538,6 +742,7 @@ macro_rules! stream {
             id: $format.id(),
             label: $format.label(),
             matrix_row: MATRIX_ROWS[6],
+            further_matrix_rows: &[],
             aliases: &[],
             extensions: $extensions,
             provider: Some(STREAM_PROVIDER),
@@ -610,16 +815,81 @@ macro_rules! stream {
     };
 }
 
-const fn sevenz_codec(id: &'static str, encode: S) -> CodecRecord {
+const fn cab_codec(
+    id: &'static str,
+    decode: S,
+    encode: S,
+    pending: &'static [u32],
+    note: &'static str,
+) -> CodecRecord {
+    CodecRecord {
+        id,
+        decode,
+        encode,
+        evidence: None,
+        pending,
+        note,
+    }
+}
+
+const fn sevenz_codec(id: &'static str, encode: S, note: &'static str) -> CodecRecord {
     CodecRecord {
         id,
         decode: S::Partial,
         encode,
-        evidence: None,
-        pending: &[78],
-        note: "One packed stream and up to one supported filter during decoding. LZMA and LZMA2 dictionaries are bounded.",
+        evidence: Some(&SEVENZ_EVIDENCE),
+        pending: &[],
+        note,
     }
 }
+
+const SEVENZ_WRITTEN: &str = "Read with up to one BCJ or Delta filter and AES-256. Create writes it, solid or not, encrypted or not, and a save writes it for a block it codes again, keeping the block's filter; 7-Zip reads the output back. Dictionaries are bounded by the memory available.";
+const SEVENZ_READ_ONLY: &str = "Read only, with up to one BCJ or Delta filter and AES-256. A save copies a block in it as it is coded, and codes one it must split again as LZMA2.";
+
+/// The 7z methods, filters and encryption, against archives 7-Zip wrote,
+/// and ArcForge's own 7z output read back by 7-Zip (#78).
+const SEVENZ_EVIDENCE: Evidence = Evidence {
+    id: "7z",
+    fixtures: &[
+        "tests/fixtures/7zip-26.06-solid.hex",
+        "tests/fixtures/7zip-26.06-independent.hex",
+        "tests/fixtures/7zip-26.06-stored.hex",
+        "tests/fixtures/7zip-26.06-bcj-x86.hex",
+        "tests/fixtures/7zip-26.06-bcj-arm64.hex",
+        "tests/fixtures/7zip-26.06-delta4.hex",
+        "tests/fixtures/7zip-26.06-bcj2.hex",
+        "tests/fixtures/7zip-26.04-bcj-arm.hex",
+        "tests/fixtures/7zip-26.04-bcj-armt.hex",
+        "tests/fixtures/7zip-26.04-bcj-ppc.hex",
+        "tests/fixtures/7zip-26.04-bcj-sparc.hex",
+        "tests/fixtures/7zip-26.04-bcj-ia64.hex",
+        "tests/fixtures/7zip-26.04-bcj-riscv.hex",
+        "tests/fixtures/7zip-26.04-bzip2.hex",
+        "tests/fixtures/7zip-26.04-deflate.hex",
+        "tests/fixtures/7zip-26.04-deflate64.hex",
+        "tests/fixtures/7zip-26.04-ppmd.hex",
+        "tests/fixtures/7zip-26.04-lzma-solid.hex",
+        "tests/fixtures/7zip-26.04-aes-content.hex",
+        "tests/fixtures/7zip-26.04-aes-headers.hex",
+        "tests/fixtures/7zip-26.04-aes-bcj.hex",
+    ],
+    tests: &[
+        "crates/core/src/archive/provider_tests/sevenz_codecs.rs::every_filter_and_method_7zip_writes_and_arcforge_reads_extracts_to_its_source",
+        "crates/core/src/archive/provider_tests/sevenz_codecs.rs::a_method_arcforge_does_not_decode_is_named_and_the_listing_stays",
+        "crates/core/src/archive/provider_tests/sevenz_codecs.rs::encrypted_content_lists_without_a_password_and_reads_with_the_right_one",
+        "crates/core/src/archive/provider_tests/sevenz_codecs.rs::an_encrypted_header_needs_the_password_to_list_and_a_wrong_one_is_named",
+        "crates/core/src/archive/provider_tests/sevenz_codecs.rs::an_encrypted_bcj_block_decrypts_then_filters",
+        "crates/core/src/archive/provider_tests/sevenz_codecs.rs::created_7z_archives_round_trip_in_every_mode",
+        "crates/core/src/archive/provider_tests/sevenz_edits.rs::a_solid_block_that_loses_a_file_is_coded_again_with_the_rest",
+        "crates/core/src/archive/provider_tests/sevenz_edits.rs::a_block_that_keeps_its_files_is_copied_as_it_is_coded",
+        "crates/core/src/archive/provider_tests/sevenz_edits.rs::files_from_disk_are_added_and_replace_files_of_a_solid_block",
+        "crates/core/src/archive/provider_tests/sevenz_edits.rs::an_encrypted_7z_keeps_its_encryption_and_new_files_take_its_password",
+        "crates/core/src/archive/provider_tests/sevenz_edits.rs::an_encrypted_header_stays_encrypted_after_a_save",
+        "crates/core/src/archive/provider_tests/sevenz_edits.rs::a_header_record_arcforge_does_not_keep_turns_editing_off",
+        "crates/core/src/archive/provider_tests/sevenz_edits.rs::a_canceled_or_failed_save_leaves_the_source_and_no_stage",
+    ],
+    cases: &["7z/"],
+};
 
 const TAR_CREATE_USTAR: OperationRecord = offered(
     O::Create,
@@ -679,6 +949,7 @@ macro_rules! tar {
             id: $variant.id(),
             label: $variant.label(),
             matrix_row: MATRIX_ROWS[5],
+            further_matrix_rows: &[],
             aliases: $aliases,
             extensions: $extensions,
             provider: Some(TAR_PROVIDER),
@@ -784,12 +1055,110 @@ const fn tar_codec(id: &'static str, encode: S, note: &'static str) -> CodecReco
     }
 }
 
+const PACKAGE_LIST: &str = "Every member in one pass, with no entry, metadata, read or time limit: opening shows how much of the file it has read and stops when canceled. Lengths, offsets, alignment and counts are checked before they are used, and a file damaged after its first member lists what comes before the damage, with a warning.";
+const PACKAGE_READ: &str = "Preview and Hash read the member. In a compressed part, the part is decoded from its start to the member, within the preview's read and time limits; a member whose earlier data is over the automatic preview's budget waits for Load Preview. Hash gives the SHA-256 of a member the archive records no check for, marked unconfirmed.";
+const PACKAGE_EXTRACT: &str = "Files, folders, symbolic links and hard links, through the shared placement, link and collision policy; a path outside the destination is refused and two entries with one path stay two entries. Each compressed part is decoded once. Device files, FIFOs and entries without their data are skipped and reported. Package scripts are written as text files and nothing runs them.";
+const PACKAGE_CREATE: &str = "Read only: a package is made by its system's own tools, which fill in what its package manager checks.";
+const PACKAGE_REWRITE: &str = "Read only: a changed package would no longer match its signature and its package manager's checks.";
+const ARCHIVE_CREATE: &str =
+    "Read only: TAR, which ArcForge writes, holds the same files with more of their metadata.";
+const ARCHIVE_REWRITE: &str = "Read only.";
+
+/// An archive or a package that `package` reads. A macro for the same
+/// reason as `stream!`.
+macro_rules! package {
+    (
+        $format:expr,
+        $provider:expr,
+        $aliases:expr,
+        $extensions:expr,
+        detect: $detect:expr,
+        metadata: $metadata:expr,
+        test: $test:expr,
+        create: $create:expr,
+        rewrite: $rewrite:expr,
+        streams: $solid:expr,
+        comments: $comments:expr,
+        codecs: $codecs:expr,
+        boundary: $boundary:expr $(,)?
+    ) => {
+        FormatRecord {
+            id: $format.id(),
+            label: $format.label(),
+            matrix_row: MATRIX_ROWS[8],
+            further_matrix_rows: &[],
+            aliases: $aliases,
+            extensions: $extensions,
+            provider: Some($provider),
+            operations: &[
+                offered(O::Detect, S::Partial, $provider, $detect),
+                offered(O::List, S::Partial, $provider, PACKAGE_LIST),
+                offered(O::Metadata, S::Partial, $provider, $metadata),
+                offered(O::ReadStream, S::Partial, $provider, PACKAGE_READ),
+                offered(O::RawExtract, S::Partial, $provider, PACKAGE_EXTRACT),
+                not_offered(
+                    O::TransformedExport,
+                    S::Unsupported,
+                    &[],
+                    "The members are files already; there is no decoded representation to export.",
+                ),
+                offered(O::Test, S::Partial, $provider, $test),
+                not_offered(O::Create, S::Unsupported, &[], $create),
+                not_offered(O::Rewrite, S::Unsupported, &[], $rewrite),
+                not_offered(
+                    O::Repair,
+                    S::Unsupported,
+                    &[],
+                    "Damage is reported; writing a repaired file is not offered.",
+                ),
+            ],
+            features: &[
+                feature(F::ContentEncryption, S::Unsupported, &[], "The format has no encryption."),
+                feature(F::HeaderEncryption, S::Unsupported, &[], "The format has no encryption."),
+                feature(F::SolidStreams, if $format.solid() { S::Partial } else { S::Unsupported }, &[], $solid),
+                feature(
+                    F::Volumes,
+                    S::Unsupported,
+                    &[],
+                    "The format is one file. A byte split of one opens from any part as the joined file (#84).",
+                ),
+                feature(F::Comments, S::Unsupported, &[], $comments),
+                feature(
+                    F::MetadataPreservation,
+                    S::Partial,
+                    &[],
+                    "Modification times and safe permissions can be restored, as for TAR. Owners, capabilities, extended attributes and the set-ID and sticky bits are shown or named and never applied; docs/packages.md lists them.",
+                ),
+            ],
+            codecs: $codecs,
+            pending: &[],
+            boundary: $boundary,
+        }
+    };
+}
+
+const fn package_codec(id: &'static str, note: &'static str) -> CodecRecord {
+    CodecRecord {
+        id,
+        decode: S::Partial,
+        encode: S::Unsupported,
+        evidence: None,
+        pending: &[],
+        note,
+    }
+}
+
 pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "zip",
         label: "ZIP",
         matrix_row: MATRIX_ROWS[0],
-        aliases: &["z01"],
+        further_matrix_rows: &[MATRIX_ROWS[1], MATRIX_ROWS[2]],
+        // Packages that are ZIP files. They open by their content with this
+        // provider; no extension of theirs is claimed.
+        aliases: &[
+            "z01", "jar", "war", "ear", "epub", "apk", "docx", "xlsx", "pptx", "cbz",
+        ],
         extensions: &["zip"],
         provider: Some("zip-rs"),
         operations: &[
@@ -807,12 +1176,13 @@ pub const RECORDS: &[FormatRecord] = &[
         features: ZIP_FEATURES,
         codecs: ZIP_CODECS,
         pending: &[],
-        boundary: "Payload operations cover Stored and Deflate entries that are not encrypted.",
+        boundary: "A JAR, WAR, EAR, EPUB, APK, Office Open XML or CBZ file is read and saved as the ZIP it is. ArcForge does not check that the package is valid or its signature genuine; it refuses a change that would break a signature and keeps the `mimetype` entry of an EPUB or OpenDocument file first and stored.",
     },
     FormatRecord {
         id: "zip64",
         label: "ZIP64",
         matrix_row: MATRIX_ROWS[0],
+        further_matrix_rows: &[],
         aliases: &[],
         extensions: &[],
         provider: Some("zip-rs"),
@@ -847,6 +1217,7 @@ pub const RECORDS: &[FormatRecord] = &[
         id: "zip-recovered",
         label: "ZIP (recovered entries)",
         matrix_row: MATRIX_ROWS[0],
+        further_matrix_rows: &[],
         aliases: &[],
         extensions: &[],
         provider: Some("zip-scan"),
@@ -939,29 +1310,13 @@ pub const RECORDS: &[FormatRecord] = &[
         pending: &[],
         boundary: "A read-only listing of a damaged ZIP; it never replaces the source.",
     },
-    pending(
-        "zip-extended",
-        "ZIP with extended codecs and encryption",
-        1,
-        &[],
-        &[77, 34, 35, 49, 7],
-        "Codec and encryption support need independent evidence per method and direction; #7 owns name and comment interpretation.",
-    ),
-    pending(
-        "zip-aliases",
-        "ZIP-based document and package formats",
-        2,
-        &[
-            "jar", "war", "ear", "epub", "apk", "docx", "xlsx", "pptx", "cbz",
-        ],
-        &[77],
-        "Semantic and signature validity is separate from repacking. CBR, CB7 and CBT map to their actual RAR, 7z or TAR container.",
-    ),
     FormatRecord {
         id: "7z",
         label: "7z",
         matrix_row: MATRIX_ROWS[3],
-        aliases: &[],
+        further_matrix_rows: &[],
+        // CB7 comics are 7z files.
+        aliases: &["cb7"],
         extensions: &["7z"],
         provider: Some(SEVENZ_PROVIDER),
         operations: &[
@@ -975,25 +1330,28 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::List,
                 S::Partial,
                 SEVENZ_PROVIDER,
-                "Plain and compressed headers with supported, unencrypted header codecs. An archive you open can have any number of entries; only the decoder is limited, to 128 MiB of memory. Opening shows its progress and stops on Cancel. A preview in the background reads headers up to 2 MiB.",
+                "Plain, compressed and AES-256 encrypted headers. An encrypted header needs the password, and one that does not decrypt it is reported as wrong. An archive you open can have any number of entries; only the decoder is limited, to the memory available. Opening shows its progress and stops on Cancel. A preview in the background reads headers up to 2 MiB.",
             ),
             offered(
                 O::Metadata,
                 S::Partial,
                 SEVENZ_PROVIDER,
-                "Names, types, sizes, modification times, member CRCs, and supported filters. Solid blocks share packed bytes.",
+                "Names, types, sizes, modification times, member CRCs, methods, filters and encryption. Solid blocks share packed bytes.",
             ),
-            offered(
-                O::ReadStream,
-                S::Partial,
-                SEVENZ_PROVIDER,
-                "Stored, LZMA, and LZMA2 can decode one BCJ x86, BCJ ARM64, or Delta filter. Preview checks the member CRC and bounds the output, solid prefix, and filter lookahead; an automatic preview whose prefix, lookahead, packed bytes or header are over its budget waits for Load Preview.",
+            with_evidence(
+                offered(
+                    O::ReadStream,
+                    S::Partial,
+                    SEVENZ_PROVIDER,
+                    "Copy, LZMA, LZMA2, BZip2 and Deflate, each with up to one BCJ (x86, ARM, ARM Thumb, ARM64, PowerPC, SPARC, IA-64, RISC-V) or Delta filter, in one packed stream, AES-256 encrypted or not. PPMd, Deflate64, BCJ2 and other methods are listed and named when a read needs them. Preview checks the member CRC and bounds the output, solid prefix, and filter lookahead; an automatic preview whose prefix, lookahead, packed bytes or header are over its budget waits for Load Preview.",
+                ),
+                &SEVENZ_EVIDENCE,
             ),
             offered(
                 O::RawExtract,
                 S::Partial,
                 SEVENZ_PROVIDER,
-                "Extract files and directories through shared placement. Solid reads decode through the selected entries without writing the prefix.",
+                "Extract files and directories through shared placement. Solid reads decode through the selected entries without writing the prefix. A file the password does not decrypt fails its CRC and is reported as Wrong password.",
             ),
             not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
             offered(
@@ -1002,39 +1360,54 @@ pub const RECORDS: &[FormatRecord] = &[
                 SEVENZ_PROVIDER,
                 "Checks entry sizes, recorded CRCs, and completed compression blocks.",
             ),
-            offered(
-                O::Create,
-                S::Partial,
-                SEVENZ_PROVIDER,
-                "Creates unencrypted, non-solid 7z archives with Store or LZMA2 and verifies each output before publication, with progress and Stop and no entry, size or time limit unless the caller sets one; the stage keeps the free-space reserve of its volume.",
+            with_evidence(
+                offered(
+                    O::Create,
+                    S::Partial,
+                    SEVENZ_PROVIDER,
+                    "Creates 7z archives with Store or LZMA2, one block for each file or solid blocks of up to 256 MiB, encrypted with AES-256 and with encrypted names when asked, and verifies each output before publication, with progress and Stop and no entry, size or time limit unless the caller sets one; the stage keeps the free-space reserve of its volume.",
+                ),
+                &SEVENZ_EVIDENCE,
             ),
-            not_offered(
-                O::Rewrite,
-                S::Planned,
-                &[78],
-                "Rewriting requires a preservation contract for blocks and metadata.",
+            with_evidence(
+                offered(
+                    O::Rewrite,
+                    S::Partial,
+                    SEVENZ_PROVIDER,
+                    "Delete, rename, new folders, and files added or replaced from disk, saved as a new file or in place. An ordinary save copies unchanged blocks with file CRCs, including encrypted blocks and methods ArcForge does not decode. A block that loses or replaces a file is decoded, checked and coded again, Copy as Copy and every other method as LZMA2, keeping its filter and encryption. New files are encrypted with the archive's password when anything in it is, and the header stays encrypted when it was. Splitting a block ArcForge does not decode, and an archive with header records it does not keep, are refused before anything is written. Set Password rewrites content with a new AES-256 key or removes encryption. A password change refuses blocks that need recoding if ArcForge cannot decode them or cannot check the retained data against file or block CRCs.",
+                ),
+                &SEVENZ_EVIDENCE,
             ),
             not_offered(O::Repair, S::Unsupported, &[], REPAIR),
         ],
         features: &[
-            feature(
-                F::ContentEncryption,
-                S::Planned,
-                &[78],
-                "Encrypted payloads are refused.",
-            ),
-            feature(
-                F::HeaderEncryption,
-                S::Planned,
-                &[78],
-                "Encrypted headers are refused.",
-            ),
-            feature(
-                F::SolidStreams,
-                S::Partial,
-                &[78],
-                "Supports one packed stream and retains decoder and filter state across members.",
-            ),
+            FeatureRecord {
+                evidence: Some(&SEVENZ_EVIDENCE),
+                ..feature(
+                    F::ContentEncryption,
+                    S::Partial,
+                    &[],
+                    "AES-256 with the archive's one password: read, written on create and kept by a save. 7z has no password check value, so a wrong password shows as a CRC mismatch, reported as Wrong password. Set Password rewrites content with a new AES-256 key or removes encryption. A password change refuses blocks that need recoding if ArcForge cannot decode them or cannot check the retained data against file or block CRCs.",
+                )
+            },
+            FeatureRecord {
+                evidence: Some(&SEVENZ_EVIDENCE),
+                ..feature(
+                    F::HeaderEncryption,
+                    S::Partial,
+                    &[],
+                    "An encrypted header is read with the password, written on create when the names are to be encrypted, and changed explicitly with Set Password.",
+                )
+            },
+            FeatureRecord {
+                evidence: Some(&SEVENZ_EVIDENCE),
+                ..feature(
+                    F::SolidStreams,
+                    S::Partial,
+                    &[],
+                    "Reads solid blocks of one packed stream, keeping decoder and filter state across members; creates solid blocks of up to 256 MiB; a save codes a block again when it loses or replaces a file, or when changing its encryption.",
+                )
+            },
             feature(
                 F::Volumes,
                 S::Unsupported,
@@ -1045,34 +1418,37 @@ pub const RECORDS: &[FormatRecord] = &[
                 F::Comments,
                 S::Unsupported,
                 &[],
-                "Comments are not exposed.",
+                "7z has no archive comment. A header with entry comments, which some writers add as a file property, lists, and is not edited, as a save would lose them.",
             ),
             feature(
                 F::MetadataPreservation,
                 S::Partial,
                 &[],
-                "The explicit metadata option restores recorded UTC modification times on verified outputs. AppleDouble files (._name) follow the macOS metadata choice of docs/apple-double.md.",
+                "The explicit metadata option restores recorded UTC modification times on verified outputs. A save keeps every entry's names, times, attributes and anti-item flag. AppleDouble files (._name) follow the macOS metadata choice of docs/apple-double.md.",
             ),
         ],
         codecs: &[
-            sevenz_codec("stored", S::Partial),
-            sevenz_codec("lzma", S::Planned),
-            sevenz_codec("lzma2", S::Partial),
+            sevenz_codec("stored", S::Partial, SEVENZ_WRITTEN),
+            sevenz_codec("lzma", S::Unsupported, SEVENZ_READ_ONLY),
+            sevenz_codec("lzma2", S::Partial, SEVENZ_WRITTEN),
+            sevenz_codec("bzip2", S::Unsupported, SEVENZ_READ_ONLY),
+            sevenz_codec("deflate", S::Unsupported, SEVENZ_READ_ONLY),
         ],
-        pending: &[78],
-        boundary: "Built into the shared Rust engine. See [7z support](sevenz.md) for reproduction and limits.",
+        pending: &[],
+        boundary: "Built into the shared Rust engine. See [7z support](sevenz.md) for the method and filter matrix, reproduction and limits.",
     },
     pending(
         "7z-volumes-sfx",
         "Writing 7z volumes and self-extracting archives",
         4,
         &["7z.001", "7z sfx"],
-        &[78, 120],
-        "A 7z split into volumes opens from any part, and `arcforge-cli split` writes one from a 7z (see the 7z record, #84); New Archive does not offer 7z volumes (#78). Creating an SFX is an explicit output mode with stub provenance; rewriting arbitrary executables stays disabled.",
+        &[120],
+        "A 7z split into volumes opens from any part, and `arcforge-cli split` writes one from a 7z (see the 7z record, #84); New Archive does not offer 7z volumes. Creating an SFX is an explicit output mode with stub provenance (#120); ordinary 7z output is never presented as one, and rewriting arbitrary executables stays disabled.",
     ),
     tar!(
         TarVariant::Ustar,
-        &["ustar", "v7 tar"],
+        // CBT comics are TAR files.
+        &["ustar", "v7 tar", "cbt"],
         &["tar", "tgz", "tbz", "tbz2", "tb2", "txz", "tzst", "taz"],
         "A USTAR or Seventh Edition header with a valid checksum, raw or as the first 512 decoded bytes of a compressed stream.",
         TAR_CREATE_USTAR,
@@ -1201,7 +1577,9 @@ pub const RECORDS: &[FormatRecord] = &[
         id: "rar",
         label: "RAR",
         matrix_row: MATRIX_ROWS[7],
-        aliases: &["rar5"],
+        further_matrix_rows: &[],
+        // CBR comics are RAR files.
+        aliases: &["rar5", "cbr"],
         extensions: &["rar"],
         provider: Some(RAR_PROVIDER),
         operations: &[
@@ -1310,54 +1688,262 @@ pub const RECORDS: &[FormatRecord] = &[
         pending: &[],
         boundary: "Reading, testing and extracting RAR 1.3 to 7, creating RAR 4 and RAR 5 with recovery records and recovery volumes, deleting, renaming and commenting in RAR 1.5 to 5, repairing from a recovery record and rebuilding volumes from recovery volumes (#83). Reading and writing encrypted archives with a session password or one remembered in the system's credential store (#49), and reading and writing volume sets (#84), and editing encrypted archives with it (#402, #507).",
     },
-    pending(
-        "ar",
-        "Unix ar",
-        8,
+    package!(
+        PackageFormat::Ar,
+        CONTAINER_PROVIDER,
+        &[],
         &["a"],
-        &[85],
-        "Static payload export only.",
+        detect: "By the signature !<arch>. An archive whose first member is debian-binary opens as a DEB, with AR under Open As. Thin and AIX archives are named and refused (#811).",
+        metadata: "Names from the header, the GNU name table and BSD's names before the data, with which of them; modification time, owner and group IDs and permissions. The symbol table is named in Info and not listed.",
+        test: "Reads every member and checks the headers. AR records no check of the data, so every member is reported unverified.",
+        create: ARCHIVE_CREATE,
+        rewrite: ARCHIVE_REWRITE,
+        streams: "Members are stored one after another, each on its own.",
+        comments: "AR has no comments.",
+        codecs: &[package_codec("stored", "Members are stored as they are.")],
+        boundary: "Common, GNU and BSD archives, with any number of members of one name. Object files in a library are files; their symbols are not read.",
     ),
-    pending(
-        "deb",
-        "Debian package",
-        8,
+    package!(
+        PackageFormat::Cpio,
+        CONTAINER_PROVIDER,
         &[],
-        &[85],
-        "Static payload export; signatures and rebuilding are separate.",
+        &["cpio", "cpgz"],
+        detect: "By a valid header: new ASCII, with and without sums, portable ASCII, and old binary in both byte orders. A compressed stream whose decoded start is one opens as the CPIO, with the stream under Open As; .cpgz is CPIO in gzip.",
+        metadata: "Names, modification times, owner and group IDs, permissions, device numbers and hard links, and which header each member has.",
+        test: "Reads every member and checks headers and sizes. The crc format records the sum of each file's bytes, which is compared, and a compressed CPIO is verified by its stream's own check. Other members are reported unverified.",
+        create: ARCHIVE_CREATE,
+        rewrite: ARCHIVE_REWRITE,
+        streams: "A compressed CPIO is one stream: members asked for in archive order are read in one pass, and a member before the current one decodes the stream again from its start.",
+        comments: "CPIO has no comments.",
+        codecs: &[
+            package_codec("stored", "No compression around the CPIO."),
+            package_codec("deflate", "gzip or zlib around the CPIO."),
+            package_codec("bzip2", "bzip2 around the CPIO."),
+            package_codec("lzma2", "XZ around the CPIO."),
+            package_codec("lzma", "lzip or .lzma around the CPIO."),
+            package_codec("zstd", "Zstandard around the CPIO."),
+            package_codec("brotli", "Brotli around the CPIO, with a .br name."),
+            package_codec("lzw", "Unix compress around the CPIO."),
+        ],
+        boundary: "One archive. Archives one after another in a file, as in a Linux initramfs, list the first, with a warning.",
     ),
-    pending(
-        "cpio",
-        "cpio",
-        8,
-        &["cpgz"],
-        &[85],
-        "CPGZ is cpio inside gzip and composes with the gzip stream.",
-    ),
-    pending(
-        "rpm",
-        "RPM package",
-        8,
+    package!(
+        PackageFormat::Xar,
+        CONTAINER_PROVIDER,
         &[],
-        &[85],
-        "Static payload export; scripts never run.",
+        &["xar"],
+        detect: "By the signature xar!. An archive with PackageInfo or Distribution at its top, or PackageInfo in a top folder, opens as a PKG, with XAR under Open As.",
+        metadata: "Names, modification times, owners and groups, permissions, device numbers, links and the encoding of each member from the table of contents; extended attributes are named.",
+        test: "The table of contents must match its checksum before anything is listed. Each member is compared with the SHA-1, SHA-256, SHA-512 or MD5 the table records for it.",
+        create: ARCHIVE_CREATE,
+        rewrite: ARCHIVE_REWRITE,
+        streams: "Each member is compressed on its own.",
+        comments: "XAR has no comments.",
+        codecs: &[
+            package_codec("stored", "Members stored as they are."),
+            package_codec("deflate", "The gzip encoding, which holds zlib data."),
+            package_codec("bzip2", "The bzip2 encoding."),
+            package_codec("lzma", "The lzma encoding; XZ data under that name is read too."),
+            package_codec("lzma2", "The xz encoding."),
+        ],
+        boundary: "Format version 1. An encoding of another name is listed and its member refused by name.",
     ),
-    pending(
-        "xar",
-        "XAR",
-        8,
+    package!(
+        PackageFormat::Deb,
+        PACKAGE_PROVIDER,
+        &["udeb"],
+        &["deb"],
+        detect: "By the ar signature with debian-binary as the first member, or by the version line of the format before 2.0. Open As AR shows the members as they are.",
+        metadata: "The fields of the control file as data: name, version, architecture, description, maintainer, dependencies and others, and the names of the scripts. A signature member is reported as present or absent and is never checked, so neither opening nor testing says who made the package.",
+        test: "Reads both members to their end and compares the check of their compression. Installed files are also compared with the package's md5sums list, which is all that a stored or .lzma member has.",
+        create: PACKAGE_CREATE,
+        rewrite: PACKAGE_REWRITE,
+        streams: "The control and the data member are one stream each, decoded in archive order.",
+        comments: "DEB has no comments; the description is shown in Info.",
+        codecs: &[
+            package_codec("stored", "control.tar and data.tar."),
+            package_codec("deflate", "gzip members."),
+            package_codec("bzip2", "A bzip2 data member."),
+            package_codec("lzma", "An .lzma data member."),
+            package_codec("lzma2", "XZ members."),
+            package_codec("zstd", "Zstandard members, as Ubuntu writes."),
+        ],
+        boundary: "The installed files are at the top and the package's own files in Package Data. Nothing installs, and no script runs. Dependencies are text.",
+    ),
+    package!(
+        PackageFormat::Rpm,
+        PACKAGE_PROVIDER,
+        &["srpm"],
+        &["rpm"],
+        detect: "By the signature of the RPM lead. Versions 3, 4 and 6 of the format, binary and source packages.",
+        metadata: "The header as data: name, version, architecture, summary, license, build host and time, digests and scripts, and each file's owner, permissions and flags; a file that the package only names is counted and not listed. A signature is reported as present or absent and is never checked, so neither opening nor testing says who made the package.",
+        test: "The header must match its SHA-256 or SHA-1 and the payload is compared with its SHA-256, SHA-512 or MD5 when the package opens; each file is compared with the digest the header lists. SHA-3 digests are named and not compared (#811). Only the signature header has nothing that covers it.",
+        create: PACKAGE_CREATE,
+        rewrite: PACKAGE_REWRITE,
+        streams: "The payload is one stream: files asked for in archive order are read in one pass.",
+        comments: "RPM has no comments; the description is shown in Info.",
+        codecs: &[
+            package_codec("stored", "A payload without compression."),
+            package_codec("deflate", "A gzip payload."),
+            package_codec("bzip2", "A bzip2 payload."),
+            package_codec("lzma", "An lzma payload."),
+            package_codec("lzma2", "An XZ payload."),
+            package_codec("zstd", "A Zstandard payload."),
+        ],
+        boundary: "Payloads in CPIO, with names in it or in the header alone. A delta RPM (#811) and a compression ArcForge does not read list the files of the header, and their data is refused by name. Nothing installs, and no script runs.",
+    ),
+    package!(
+        PackageFormat::Pkg,
+        PACKAGE_PROVIDER,
+        &["mpkg"],
         &["pkg"],
-        &[85],
-        "Static payload export; signatures are reported, not trusted.",
+        detect: "By the XAR signature and PackageInfo or Distribution in its table of contents. Open As XAR shows the members as they are.",
+        metadata: "Identifier, version, title, install location, installed size and the components of a product, from PackageInfo and Distribution, and the names of the scripts. A signature is reported as present or absent and is never checked, so neither opening nor testing says who made the package.",
+        test: "Every member is compared with its checksum in the table of contents, the payloads when the package opens and again to their end in a test.",
+        create: PACKAGE_CREATE,
+        rewrite: PACKAGE_REWRITE,
+        streams: "A component's payload is one stream, decoded in archive order.",
+        comments: "PKG has no comments.",
+        codecs: &[
+            package_codec("stored", "Members stored as they are."),
+            package_codec("deflate", "A gzip payload, and the XAR's gzip encoding."),
+            package_codec("bzip2", "The XAR's bzip2 encoding."),
+            package_codec("lzma", "The XAR's lzma encoding."),
+            package_codec("lzma2", "A payload in pbzx chunks, as pkgbuild --compression latest writes."),
+        ],
+        boundary: "Flat component and product packages. The files are shown where they would be installed and the package's own files in Package Data. An Apple Archive payload stays one entry (#810). The older package that is a folder is not a file to open. Nothing installs, and no script runs.",
     ),
-    pending(
-        "cab",
-        "Microsoft Cabinet",
-        9,
-        &[],
-        &[86],
-        "Distinct from InstallShield CAB; codec and encoder claims cover a subset.",
-    ),
+    FormatRecord {
+        id: "cab",
+        label: "Microsoft Cabinet",
+        matrix_row: MATRIX_ROWS[9],
+        further_matrix_rows: &[],
+        aliases: &[],
+        extensions: &["cab"],
+        provider: Some(CAB_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                CAB_PROVIDER,
+                "The MSCF signature followed by four zero bytes. An InstallShield cabinet, which starts with ISc(, is another format: it is named and refused (#105).",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                CAB_PROVIDER,
+                "Every file of a cabinet or of its set, with no entry, metadata, read or time limit: opening shows its progress and stops when canceled. Counts, offsets and sizes are checked against the cabinet's length before they are used; the files of a cabinet damaged after its records are listed, and those past the damage fail when read.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                CAB_PROVIDER,
+                "Names, UTF-8 where a file's attributes say so, sizes, MS-DOS times, attributes, each file's folder and method, the cabinets of a set and their reserved space. An Authenticode signature is reported as present and never checked, so neither opening nor testing says who signed the cabinet.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                CAB_PROVIDER,
+                "Stored, MSZIP and LZX folders, LZX with windows of 32 KiB to 2 MiB. A file in a stored folder reads its own blocks; one in a compressed folder is decoded from the folder's start, within the preview's read, memory and time limits. Each block checksum the cabinet records is compared as the block is read.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                CAB_PROVIDER,
+                "Files through the shared placement and collision policy: a path outside the destination is refused, and two files of one name stay two entries, which an extraction to one folder refuses. Each folder is decoded once, in archive order. Attributes are shown and not applied.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                CAB_PROVIDER,
+                "Decodes every file and compares the checksum of every data block that records one; a file in blocks without a checksum is reported unverified. A cabinet records no checksum of decoded data.",
+            ),
+            offered(
+                O::Create,
+                S::Partial,
+                CAB_PROVIDER,
+                "Writes one cabinet with stored files. The staged file is checked against the selected inputs before publishing. Parent paths imply folders, and empty folders are refused.",
+            ),
+            not_offered(
+                O::Rewrite,
+                S::Unsupported,
+                &[],
+                "Rewriting is unavailable: a changed cabinet would lose its Authenticode signature, and an installer would no longer find it in its set.",
+            ),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: &[
+            feature(
+                F::ContentEncryption,
+                S::Unsupported,
+                &[],
+                "The format has no encryption.",
+            ),
+            feature(
+                F::HeaderEncryption,
+                S::Unsupported,
+                &[],
+                "The format has no encryption.",
+            ),
+            feature(
+                F::SolidStreams,
+                S::Partial,
+                &[],
+                "A compressed folder is one stream for its files: a test or an extraction decodes it once from its start, a preview up to the file.",
+            ),
+            feature(
+                F::Volumes,
+                S::Partial,
+                &[],
+                "A cabinet set opens from any of its cabinets: the others are found through the names each cabinet records, in the same folder, or chosen with Choose File… or `--sidecar`, and a missing cabinet or one of another set, place or method is named. A file that continues across cabinets reads as one.",
+            ),
+            feature(
+                F::Comments,
+                S::Unsupported,
+                &[],
+                "The format has no comments.",
+            ),
+            feature(
+                F::MetadataPreservation,
+                S::Partial,
+                &[],
+                "A file's time is an MS-DOS local time without a time zone: it is shown and not restored. Attributes are shown and not applied.",
+            ),
+        ],
+        codecs: &[
+            cab_codec(
+                "stored",
+                S::Partial,
+                S::Partial,
+                &[],
+                "Blocks stored as they are.",
+            ),
+            cab_codec(
+                "mszip",
+                S::Partial,
+                S::Unsupported,
+                &[],
+                "Deflate blocks of at most 32 KiB, each with the 32 KiB of data before it as its history.",
+            ),
+            cab_codec(
+                "lzx",
+                S::Partial,
+                S::Unsupported,
+                &[],
+                "Windows of 2^15 to 2^21 bytes, decoded by the lzxd crate; damaged data is reported, never a crash.",
+            ),
+            cab_codec(
+                "quantum",
+                S::Unsupported,
+                S::Unsupported,
+                &[828],
+                "Listed, and its files refused by name: the candidate decoder still needs provenance and compatibility evidence (#828).",
+            ),
+        ],
+        pending: &[828],
+        boundary: "Microsoft cabinets and cabinet sets; see [CAB support](cab.md). InstallShield cabinets are another format (#105), and the cabinets inside an MSI package are read through the MSI record (#90).",
+    },
     pending(
         "wim",
         "WIM, split WIM and ESD",
@@ -1384,11 +1970,11 @@ pub const RECORDS: &[FormatRecord] = &[
     ),
     pending(
         "split-volumes",
-        "Split WIM and cabinet sets",
+        "Split WIM",
         12,
         &[],
-        &[87, 86],
-        "Native layouts of several files that ArcForge does not read yet: a split WIM (name.swm, name2.swm, …, #87) and a cabinet set (#86). The other layouts of this row ship: a split ZIP (name.z01, name.z02, … name.zip, #491) is part of the ZIP record, RAR volume sets are part of the RAR record (#84), and 7z volumes are numbered byte splits. Numbered byte splits (name.zip.001, name.7z.001, name.001; three digits or more, with .1000 after .999 as 7-Zip writes them) open from any part as the file their parts make (#84): part 1 and the parts after it are found by name beside the opened part, or chosen with Choose File… or `--sidecar`; the split ends at the first missing number, a missing part is named when any later part is in the folder, and every part but the last must be as long as the first. A split of more than one part is copied into a private temporary file before its archive is opened, with progress and Cancel, outside an open's default read and time limits but within those a script sets; the archive saves only as a new file. `split` and `join` in the CLI write parts or a joined file through a stage, checking every length and the SHA-256, and never replace a file. Joining is not repair: swapped or repeated parts of the right length are found only by the archive they make, whose directory, signature or checksums refuse it; extraction stops at the first entry whose data fails its check.",
+        &[87],
+        "A native layout of several files that ArcForge does not read yet: a split WIM (name.swm, name2.swm, …, #87). The other layouts of this row ship: a cabinet set is part of the CAB record (#86), a split ZIP (name.z01, name.z02, … name.zip, #491) is part of the ZIP record, RAR volume sets are part of the RAR record (#84), and 7z volumes are numbered byte splits. Numbered byte splits (name.zip.001, name.7z.001, name.001; three digits or more, with .1000 after .999 as 7-Zip writes them) open from any part as the file their parts make (#84): part 1 and the parts after it are found by name beside the opened part, or chosen with Choose File… or `--sidecar`; the split ends at the first missing number, a missing part is named when any later part is in the folder, and every part but the last must be as long as the first. A split of more than one part is copied into a private temporary file before its archive is opened, with progress and Cancel, outside an open's default read and time limits but within those a script sets; the archive saves only as a new file. `split` and `join` in the CLI write parts or a joined file through a stage, checking every length and the SHA-256, and never replace a file. Joining is not repair: swapped or repeated parts of the right length are found only by the archive they make, whose directory, signature or checksums refuse it; extraction stops at the first entry whose data fails its check.",
     ),
     pending(
         "pe",
@@ -1745,6 +2331,7 @@ const fn pending(
         id,
         label,
         matrix_row: MATRIX_ROWS[row],
+        further_matrix_rows: &[],
         aliases,
         extensions: &[],
         provider: None,

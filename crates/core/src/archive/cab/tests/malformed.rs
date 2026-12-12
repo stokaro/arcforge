@@ -1,0 +1,443 @@
+//! Damaged and hostile cabinets: every count, offset and size is checked, a
+//! failure names what is wrong, and nothing panics, hangs or takes memory
+//! for data that is not there.
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use super::super::super::{
+    ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, EntryVerdict,
+    ExtractionLimits, ExtractionSelection, IntegrityMode, StreamLimits, TestOutcome, TestReport,
+    extract_archive, preview_entry, test_archive,
+};
+use super::super::bytes::{CabinetFile, MemoryBytes};
+use super::super::format::Cabinet;
+use super::build::{FileSpec, build, file, spec};
+use super::fixtures::{Folder, fixture, fixtures, open};
+
+/// Why a test failed the entry, if it did.
+fn failure(verdict: &EntryVerdict) -> Option<&str> {
+    match verdict {
+        EntryVerdict::Damaged { reason } | EntryVerdict::Unreadable { reason } => Some(reason),
+        _ => None,
+    }
+}
+
+fn test(snapshot: &ArchiveSnapshot) -> Result<TestReport, ArchiveError> {
+    test_archive(
+        snapshot,
+        &BTreeSet::new(),
+        IntegrityMode::Test,
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+}
+
+fn open_bytes(folder: &Folder, bytes: &[u8]) -> Result<ArchiveSnapshot, ArchiveError> {
+    open(&folder.write("case.cab", bytes))
+}
+
+/// The reason the file is refused.
+fn refused(folder: &Folder, bytes: &[u8]) -> String {
+    match open_bytes(folder, bytes) {
+        Err(ArchiveError::InvalidArchive(reason) | ArchiveError::Unsupported(reason)) => reason,
+        other => panic!("not refused: {other:?}"),
+    }
+}
+
+/// Read all of it; only a panic, a hang or memory is a failure here.
+fn exercise(folder: &Folder, bytes: &[u8]) {
+    let Ok(snapshot) = open_bytes(folder, bytes) else {
+        return;
+    };
+    let _ = test(&snapshot);
+    for entry in snapshot.entries.iter().take(4) {
+        let _ = preview_entry(
+            &snapshot,
+            entry.id,
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+        );
+        let _ = snapshot.session.metadata_properties(Some(entry.id));
+    }
+}
+
+/// A small generator, so that a failure repeats.
+struct Random(u64);
+
+impl Random {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    fn below(&mut self, limit: usize) -> usize {
+        (self.next() % limit.max(1) as u64) as usize
+    }
+}
+
+#[test]
+fn cabinets_cut_anywhere_fail_or_list_what_is_there() {
+    let folder = Folder::new();
+    for (_, bytes) in fixtures() {
+        let length = bytes.len();
+        let step = (length / 48).max(1);
+        for cut in (0..length)
+            .step_by(step)
+            .chain(length.saturating_sub(8)..length)
+        {
+            exercise(&folder, &bytes[..cut]);
+        }
+    }
+}
+
+#[test]
+fn changed_bytes_never_panic() {
+    let folder = Folder::new();
+    let mut random = Random(0x5eed_0086);
+    for (_, original) in fixtures() {
+        for _ in 0..40 {
+            let mut bytes = original.clone();
+            // Half of the changes are in the records.
+            let range = if random.below(2) == 0 {
+                bytes.len().min(256)
+            } else {
+                bytes.len()
+            };
+            for _ in 0..=random.below(4) {
+                let at = random.below(range);
+                bytes[at] = match random.below(4) {
+                    0 => 0xff,
+                    1 => 0,
+                    2 => bytes[at] ^ (1 << random.below(8)),
+                    _ => random.next() as u8,
+                };
+            }
+            exercise(&folder, &bytes);
+        }
+    }
+}
+
+/// The data blocks of a cabinet: where each header is and how many bytes
+/// it stores.
+fn pieces(bytes: &[u8]) -> Vec<(usize, usize)> {
+    let file = CabinetFile::new(Arc::new(MemoryBytes(bytes.to_vec())), "case.cab");
+    let cabinet = Cabinet::read(file, &|| Ok(())).unwrap();
+    let reserve = usize::from(cabinet.header.data_reserve);
+    cabinet
+        .folders
+        .iter()
+        .flat_map(|folder| folder.pieces.clone())
+        .map(|piece| (piece.at as usize, 8 + reserve + usize::from(piece.packed)))
+        .collect()
+}
+
+/// A block checksum stops changed data before a decoder sees it, so take
+/// the checksums away and change the data the decoders read.
+#[test]
+fn changed_compressed_data_never_panics() {
+    let folder = Folder::new();
+    let mut random = Random(0x5eed_1a2b);
+    for name in ["lzx15.cab", "lzx21.cab", "mszip.cab", "gcab-mszip.cab"] {
+        let mut original = fixture(name);
+        let blocks = pieces(&original);
+        for &(at, _) in &blocks {
+            original[at..at + 4].fill(0);
+        }
+        for _ in 0..150 {
+            let mut bytes = original.clone();
+            let (at, length) = blocks[random.below(blocks.len())];
+            for _ in 0..=random.below(6) {
+                let offset = at + 8 + random.below(length - 8);
+                bytes[offset] = random.next() as u8;
+            }
+            exercise(&folder, &bytes);
+        }
+    }
+}
+
+/// A changed byte in a block fails the files of that block, and the files
+/// after it in a compressed folder, by the checksum and with the cabinet's
+/// name; the files before it still read.
+#[test]
+fn a_wrong_checksum_fails_the_block_and_names_the_cabinet() {
+    let folder = Folder::new();
+    let stored = build(&spec(vec![
+        file("a.bin", &[1; 30_000]),
+        file("b.bin", &[2; 5_000]),
+        file("c.bin", &[3; 100]),
+    ]));
+    // The second block of the second folder holds the end of zeros.bin and
+    // random.bin; in the cabinet made here, the second block holds the end
+    // of b.bin and c.bin.
+    for (name, original, block, first_damaged) in [
+        ("mszip.cab", fixture("mszip.cab"), 2, 3),
+        ("lzx15.cab", fixture("lzx15.cab"), 2, 3),
+        ("lzx21.cab", fixture("lzx21.cab"), 2, 3),
+        ("stored", stored, 1, 1),
+    ] {
+        let mut bytes = original;
+        let (at, _) = pieces(&bytes)[block];
+        bytes[at + 10] ^= 0x55;
+        let snapshot = open_bytes(&folder, &bytes).unwrap();
+        let report = test(&snapshot).unwrap();
+        assert_eq!(report.outcome, TestOutcome::Damaged, "{name}");
+        let failed: Vec<usize> = report
+            .entries
+            .iter()
+            .filter(|entry| failure(&entry.verdict).is_some())
+            .map(|entry| entry.entry_id as usize)
+            .collect();
+        assert_eq!(failed.first(), Some(&first_damaged), "{name}: {report:?}");
+        let error = failure(&report.entries[first_damaged].verdict).unwrap();
+        assert!(error.contains("checksum"), "{name}: {error}");
+        assert!(error.contains("case.cab"), "{name}: {error}");
+        for entry in &report.entries[..first_damaged] {
+            assert!(failure(&entry.verdict).is_none(), "{name}: {entry:?}");
+        }
+    }
+}
+
+/// Blocks without a checksum read, and their files are reported
+/// unverified, with the report saying why.
+#[test]
+fn files_without_checksums_are_unverified() {
+    let folder = Folder::new();
+    let mut cabinet = spec(vec![file("a.txt", b"alpha"), file("b.txt", b"beta")]);
+    cabinet.checksums = false;
+    let snapshot = open_bytes(&folder, &build(&cabinet)).unwrap();
+    let report = test(&snapshot).unwrap();
+    assert_eq!(report.unverified, 2, "{report:?}");
+    assert!(
+        report
+            .checks
+            .iter()
+            .any(|check| check.contains("None of the 1 data blocks records a checksum")),
+        "{:?}",
+        report.checks
+    );
+}
+
+/// Quantum and methods MS-CAB does not define are named; the files are
+/// listed and refused, and a test reports them as not read.
+#[test]
+fn methods_arcforge_does_not_decode_are_named() {
+    let folder = Folder::new();
+    for (method, named) in [
+        (0x1572, "Quantum, level 7, 2 MiB window"),
+        (0x0005, "method 0x0005"),
+        (0x1a03, "LZX and a window of 2^26 bytes"),
+    ] {
+        let mut cabinet = spec(vec![file("a.txt", b"alpha")]);
+        cabinet.method = method;
+        let snapshot = open_bytes(&folder, &build(&cabinet)).unwrap();
+        assert_eq!(snapshot.entries.len(), 1);
+        let warning = &snapshot.entries[0].warnings[0];
+        assert!(warning.contains(named), "{method:#x}: {warning}");
+        let result = preview_entry(
+            &snapshot,
+            0,
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+        );
+        assert!(
+            matches!(&result, Err(ArchiveError::Unsupported(reason)) if reason.contains(named)),
+            "{method:#x}: {result:?}"
+        );
+        let report = test(&snapshot).unwrap();
+        assert_ne!(report.outcome, TestOutcome::Verified, "{method:#x}");
+    }
+}
+
+/// The records are checked against the cabinet before anything is listed.
+#[test]
+fn record_counts_and_offsets_are_checked() {
+    let folder = Folder::new();
+    let good = build(&spec(vec![file("a.txt", b"alpha")]));
+    let set = |at: usize, bytes: &[u8]| {
+        let mut changed = good.clone();
+        changed[at..at + bytes.len()].copy_from_slice(bytes);
+        changed
+    };
+    for (bytes, reason) in [
+        (set(8, &20_u32.to_le_bytes()), "less than the header"),
+        (
+            set(16, &9_000_u32.to_le_bytes()),
+            "file records are said to start",
+        ),
+        (set(28, &500_u16.to_le_bytes()), "records go past its end"),
+        (set(26, &0_u16.to_le_bytes()), "the cabinet has 0"),
+        (good[..20].to_vec(), "shorter than a cabinet header"),
+    ] {
+        let found = refused(&folder, &bytes);
+        assert!(found.contains(reason), "{reason}: {found}");
+    }
+    // A file whose record continues from a cabinet the header does not
+    // name.
+    let mut orphan = file("a.txt", b"alpha");
+    orphan.folder = Some(0xfffd);
+    let found = refused(&folder, &build(&spec(vec![orphan])));
+    assert!(found.contains("header names none"), "{found}");
+    // A name of 256 bytes and no end.
+    let long = FileSpec {
+        name: vec![b'a'; 300],
+        ..file("x", b"x")
+    };
+    let found = refused(&folder, &build(&spec(vec![long])));
+    assert!(found.contains("longer than the 255 bytes"), "{found}");
+}
+
+/// Sizes and offsets that reach past the folder's data list the file and
+/// refuse to read it; a size of 4 GiB takes no memory.
+#[test]
+fn files_past_their_folder_are_listed_and_refused() {
+    let folder = Folder::new();
+    let mut huge = file("huge.bin", b"tiny");
+    huge.size = Some(u32::MAX);
+    let mut far = file("far.bin", b"");
+    far.offset = Some(u32::MAX - 1);
+    far.size = Some(1);
+    let snapshot = open_bytes(&folder, &build(&spec(vec![huge, far]))).unwrap();
+    assert_eq!(snapshot.entries.len(), 2);
+    for entry in &snapshot.entries {
+        assert!(
+            entry
+                .warnings
+                .iter()
+                .any(|warning| warning.contains("holds 4 bytes")),
+            "{:?}",
+            entry.warnings
+        );
+    }
+    let report = test(&snapshot).unwrap();
+    assert_eq!(report.outcome, TestOutcome::Damaged);
+}
+
+/// Names that leave the destination, Windows device names and drive names
+/// are listed with `/` for `\` and never written.
+#[test]
+fn names_that_leave_the_destination_are_listed_and_never_written() {
+    let folder = Folder::new();
+    for name in [
+        "..\\escape",
+        "\\absolute",
+        "a\\..\\..\\escape",
+        "C:\\escape",
+        "con.txt",
+        "docs\\NUL",
+        "aux\\x.txt",
+    ] {
+        let snapshot = open_bytes(&folder, &build(&spec(vec![file(name, b"x")]))).unwrap();
+        assert_eq!(snapshot.entries[0].name.display, name.replace('\\', "/"));
+        let output = folder.0.join("out");
+        let result = extract_archive(
+            &snapshot,
+            &ExtractionSelection::All,
+            &output,
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        );
+        assert!(
+            matches!(result, Err(ArchiveError::UnsafeEntryPath { .. })),
+            "{name}: {result:?}"
+        );
+        assert!(!folder.0.join("escape").exists());
+        let _ = std::fs::remove_dir_all(&output);
+    }
+}
+
+/// Data after a cabinet that is not a signature is reported as no part of
+/// it; a cabinet cut short lists its files and fails the ones cut off.
+#[test]
+fn trailing_data_and_cut_cabinets_are_reported() {
+    let folder = Folder::new();
+    let mut bytes = fixture("none.cab");
+    bytes.extend_from_slice(b"trailing bytes");
+    let snapshot = open_bytes(&folder, &bytes).unwrap();
+    assert!(
+        snapshot
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("14 bytes after the cabinet")),
+        "{:?}",
+        snapshot.warnings
+    );
+    assert!(snapshot.session.unlisted_part().is_some());
+
+    // The second folder of mszip.cab, zeros.bin and random.bin, is cut.
+    let whole = fixture("mszip.cab");
+    let snapshot = open_bytes(&folder, &whole[..whole.len() - 100]).unwrap();
+    assert_eq!(snapshot.entries.len(), 5);
+    let report = test(&snapshot).unwrap();
+    assert_eq!(report.outcome, TestOutcome::Damaged);
+    assert!(report.archive_damage.unwrap().contains("cut short"));
+    let failed: Vec<bool> = report
+        .entries
+        .iter()
+        .map(|entry| failure(&entry.verdict).is_some())
+        .collect();
+    assert_eq!(failed, [false, false, false, true, true]);
+}
+
+/// Cancel stops a read between blocks.
+#[test]
+fn cancel_stops_a_read() {
+    let folder = Folder::new();
+    let snapshot = open_bytes(&folder, &fixture("lzx21.cab")).unwrap();
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    let result = test_archive(
+        &snapshot,
+        &BTreeSet::new(),
+        IntegrityMode::Test,
+        &StreamLimits::default(),
+        &cancel,
+        &mut |_| {},
+    );
+    assert!(matches!(result, Err(ArchiveError::Cancelled)), "{result:?}");
+    // A cancel that comes while a file is decoded stops it at the next
+    // block.
+    let cancel = CancellationToken::new();
+    let mut calls = 0;
+    let result = test_archive(
+        &snapshot,
+        &BTreeSet::new(),
+        IntegrityMode::Test,
+        &StreamLimits::default(),
+        &cancel,
+        &mut |_| {
+            calls += 1;
+            if calls == 2 {
+                cancel.cancel();
+            }
+        },
+    );
+    assert!(
+        matches!(&result, Err(ArchiveError::Cancelled))
+            || result.as_ref().is_ok_and(|report| report.stopped.is_some()),
+        "{result:?}"
+    );
+}
+
+/// The read limit and the decoder memory limit apply to the work a file
+/// takes.
+#[test]
+fn limits_apply_to_what_reading_takes() {
+    let folder = Folder::new();
+    let snapshot = open_bytes(&folder, &fixture("lzx21.cab")).unwrap();
+    let limits = ArchiveLimits {
+        max_read_bytes: 1_000,
+        ..ArchiveLimits::default()
+    };
+    let last = snapshot.entries.len() as u64 - 1;
+    let result = preview_entry(&snapshot, last, &limits, &CancellationToken::new());
+    assert!(
+        matches!(&result, Err(ArchiveError::LimitExceeded(_))),
+        "{result:?}"
+    );
+    assert!(!snapshot.session.preview_within(last, &limits));
+}

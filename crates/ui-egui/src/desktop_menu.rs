@@ -1125,6 +1125,11 @@ impl ArchiveWorkspace {
             MenuEntry::Separator,
             action("Save", state.can_save || state.can_save_as, Command::Save),
             action("Save As…", state.can_save_as, Command::SaveAs),
+            action(
+                "Convert Archive…",
+                state.can_convert_archive,
+                Command::ConvertArchive,
+            ),
             submenu(
                 "Extract",
                 state.can_extract_all || state.can_extract_selected,
@@ -1202,6 +1207,11 @@ impl ArchiveWorkspace {
                 "Convert Filenames to UTF-8…",
                 state.can_convert_filenames,
                 Command::ConvertFilenamesToUtf8,
+            ),
+            action(
+                "Set Password…",
+                state.can_change_password,
+                Command::ArchivePassword,
             ),
             action(
                 preferences::ZIP_WRITE_LIMITS,
@@ -1683,7 +1693,7 @@ mod tests {
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
-                        egui::vec2(900.0, 780.0),
+                        egui::vec2(900.0, 805.0),
                     )),
                     time: Some(seconds),
                     focused: true,
@@ -1708,6 +1718,18 @@ mod tests {
                 .to_vec(),
         );
         frame(vec![]);
+        // The longest command can be below the fold. Reach it the same
+        // way a user does, without assuming how many commands precede it.
+        frame(vec![
+            egui::Event::PointerMoved(egui::pos2(100.0, 400.0)),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -1_000.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Trackpad,
+                modifiers: Modifiers::NONE,
+            },
+        ]);
         let shapes = frame(vec![]);
         let mut rows = Vec::new();
         for clipped in &shapes {

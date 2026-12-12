@@ -179,6 +179,10 @@ fn problem_lines(report: &TestReport) -> String {
     if let Some(stopped) = &report.stopped {
         let _ = writeln!(text, "The test stopped: {stopped}");
     }
+    // What the format let the test compare, and what it never checks.
+    for check in &report.checks {
+        let _ = writeln!(text, "{check}");
+    }
     text.trim_end().to_owned()
 }
 
@@ -280,7 +284,8 @@ pub(super) fn finding(
         alert: NativeAlert {
             question,
             detail,
-            details: (report.outcome != TestOutcome::Verified).then(|| problem_lines(report)),
+            details: (report.outcome != TestOutcome::Verified || !report.checks.is_empty())
+                .then(|| problem_lines(report)),
             actions: action.into_iter().collect(),
             close_requested: None,
             loses_data: false,

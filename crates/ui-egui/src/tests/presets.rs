@@ -308,6 +308,11 @@ fn another_format_takes_the_options_it_cannot_use_with_it() {
     desk.choose("Password", "Ask each time");
     desk.choose("Encrypt the names", "On");
     desk.choose("Format", "ZIP");
+    // A ZIP keeps the password, and cannot hide the names.
+    assert_eq!(selected(&desk.row(PRESET, "Password")), "Ask each time");
+    let names = desk.row(PRESET, "Encrypt the names");
+    assert!(!names.enabled);
+    assert!(names.detail.contains("cannot hide"), "{}", names.detail);
     desk.choose("Archives", "One archive for each item");
     desk.choose("Format", "7z");
     let Preset::Create(values) = desk.preset("New archive") else {
@@ -317,10 +322,13 @@ fn another_format_takes_the_options_it_cannot_use_with_it() {
         values,
         arcforge_core::archive::preset::CreatePreset {
             format: Some(PresetFormat::SevenZip),
+            password: Some(PasswordPolicy::Ask),
             ..Default::default()
         }
     );
-    assert!(!desk.row(PRESET, "Password").enabled);
+    let password = desk.row(PRESET, "Password");
+    assert!(password.enabled);
+    assert_eq!(selected(&password), "Ask each time");
     assert!(!desk.row(PRESET, "Archives").detail.contains("Cannot"));
 
     // What cannot work is said at its setting and can be taken out.
@@ -607,7 +615,9 @@ fn a_password_no_preset_uses_any_more_leaves_the_store() {
             desk.choose("Password", &ask);
         }),
         ("not set", |desk| desk.choose("Password", "Not set")),
-        ("another format", |desk| desk.choose("Format", "7z")),
+        ("a format without passwords", |desk| {
+            desk.choose("Format", "CAB");
+        }),
         ("a reset", |desk| {
             desk.workspace.set_native_alerts(Box::new(|_, _| {
                 Box::pin(std::future::ready(NativeAlertAnswer::Action(0)))
@@ -628,12 +638,27 @@ fn a_password_no_preset_uses_any_more_leaves_the_store() {
         assert!(desk.workspace.error.is_none(), "{what}");
     }
 
-    // A change of something else keeps it.
+    // An unrelated setting or another format that supports passwords keeps it.
     let (mut desk, store) = start();
     desk.workspace.finish_preset_jobs(&desk.context);
+    let preset = desk.preset("New archive");
+    let Some(PasswordPolicy::Stored(credential)) = preset.password() else {
+        panic!("the preset should refer to a stored password");
+    };
     desk.choose("Level", "Smallest");
     desk.workspace.finish_preset_jobs(&desk.context);
     assert!(store.holds(b"secret"));
+    desk.choose("Format", "7z");
+    desk.workspace.finish_preset_jobs(&desk.context);
+    assert!(store.holds(b"secret"));
+    let Preset::Create(values) = desk.preset("New archive") else {
+        panic!("it is for new archives");
+    };
+    assert_eq!(values.format, Some(PresetFormat::SevenZip));
+    assert_eq!(
+        values.password,
+        Some(PasswordPolicy::Stored(credential.clone()))
+    );
 
     // The preset is removed while its password is on the way to the store.
     let (mut desk, store) = start();

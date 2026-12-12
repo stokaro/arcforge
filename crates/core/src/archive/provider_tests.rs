@@ -28,13 +28,17 @@ mod add_files;
 mod archive_comment;
 mod byte_splits;
 mod container;
+mod conversion;
 mod copies;
 mod creation;
+mod encrypted_creation;
+mod encrypted_edits;
 mod explicit_write_limits;
 mod filtered_inputs;
 mod integrity;
 mod interrupted_saves;
 mod local_name_evidence;
+mod methods;
 mod move_entries;
 mod new_folders;
 mod no_hard_links;
@@ -44,6 +48,8 @@ mod recovery;
 mod replacement;
 mod rewrite_metadata;
 mod sevenz;
+mod sevenz_codecs;
+mod sevenz_edits;
 mod split_zip;
 pub(super) mod user_started;
 mod user_started_work;
@@ -1687,14 +1693,14 @@ fn local_name_disagreement_is_visible_in_listing_but_blocks_preview() {
 #[test]
 fn unsupported_compression_and_encryption_remain_listed_but_cannot_be_previewed() {
     let mut encrypted = EntryFixture::stored(b"encrypted", b"not actually encrypted");
-    encrypted.flags = 1;
-    let mut unsupported = EntryFixture::stored(b"bzip2", b"not actually bzip2");
-    unsupported.method = 12;
+    encrypted.flags = 0x41;
+    let mut unsupported = EntryFixture::stored(b"jpeg", b"not actually a picture");
+    unsupported.method = 96;
     let fixture = zip_fixture(&[encrypted, unsupported], b"");
     let file = TempArchive::new(&fixture.bytes);
     let snapshot = file.open();
     assert!(snapshot.entries[0].encrypted);
-    assert_eq!(snapshot.entries[1].compression_method, 12);
+    assert_eq!(snapshot.entries[1].compression_method, 96);
     for entry in &snapshot.entries {
         assert!(matches!(
             preview_entry(
@@ -2661,6 +2667,7 @@ impl ArchiveProvider for FixtureProvider {
                 write_compression: Vec::new(),
                 encrypted_content: false,
                 multi_disk: false,
+                write_encryption: Vec::new(),
                 encrypted_headers: false,
                 solid_streams: false,
                 metadata_policies: Vec::new(),

@@ -207,10 +207,12 @@ fn time_text(time: Timestamp) -> String {
 
 /// Build the entries of a listing. `visit` sees every member in order,
 /// including those that are not entries, so a caller that needs each one
-/// does not read the index again.
+/// does not read the index again. `first_id` is the ID the first entry gets
+/// in the document that shows them: 0, unless the TAR is a part of it.
 pub(super) fn build(
     listing: &Listing,
     policy: &FilenamePolicy,
+    first_id: EntryId,
     outer: Option<StreamFormat>,
     (cancel, progress): (&CancellationToken, &OpenProgressSink),
     visit: &mut dyn FnMut(&Member),
@@ -254,7 +256,7 @@ pub(super) fn build(
         }
         let id = entries.len() as EntryId;
         legacy_names |= !member.name_declared_utf8 && std::str::from_utf8(&member.name).is_err();
-        let choice = policy.choice_for(id);
+        let choice = policy.choice_for(first_id + id);
         let stored = trim_current(&member.name);
         let mut name = resolve(stored, member.name_declared_utf8, choice);
         if member.kind == MemberKind::Directory
@@ -312,14 +314,16 @@ pub(super) fn build(
         };
         if let Some(&first) = displays.get(&name.display) {
             entry_warnings.push(format!(
-                "The name also occurs at entry {first}; tar writes the later member over the earlier one."
+                "The name also occurs at entry {}; tar writes the later member over the earlier one.",
+                first_id + first
             ));
         } else {
             displays.insert(name.display.clone(), id);
             let key = super::super::extraction::portable_collision_key(&name.display);
             if let Some(&first) = folded.get(&key) {
                 entry_warnings.push(format!(
-                    "The name differs from entry {first} only in case or Unicode normalization."
+                    "The name differs from entry {} only in case or Unicode normalization.",
+                    first_id + first
                 ));
             } else {
                 folded.insert(key, id);

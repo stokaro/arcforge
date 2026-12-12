@@ -825,7 +825,11 @@ pub(in crate::archive) fn open_detected(
     // What a compressed stream holds opens by default. When its start
     // looked like another format that then cannot be read, such as a TAR
     // damaged before its first member, the file opens as the stream it is.
-    let stream = (request.open_as.is_none() && chosen.confidence == Confidence::Payload)
+    // The same holds for an archive whose first members look like a
+    // package's: it then opens as the archive it is.
+    let contents = chosen.confidence == Confidence::Contents;
+    let outer = (request.open_as.is_none()
+        && (contents || chosen.confidence == Confidence::Payload))
         .then(|| {
             detection
                 .interpretations
@@ -845,7 +849,28 @@ pub(in crate::archive) fn open_detected(
         request,
         None,
     );
-    match (opened, stream) {
+    match (opened, outer) {
+        (
+            Err(ArchiveError::InvalidArchive(reason) | ArchiveError::Unsupported(reason)),
+            Some(outer),
+        ) if contents => {
+            let warning = format!(
+                "The archive has the members of a {} but cannot be read as one ({reason}); it opens as the {} it is.",
+                chosen.description(),
+                outer.description()
+            );
+            open_interpretation(
+                registry,
+                &source,
+                name,
+                selected,
+                &detection,
+                &outer,
+                parent,
+                request,
+                Some(warning),
+            )
+        }
         (Err(ArchiveError::InvalidArchive(reason)), Some(stream)) => {
             let warning = format!(
                 "The stream holds data that starts like a {} archive but cannot be read as one ({reason}); it opens as one compressed file.",

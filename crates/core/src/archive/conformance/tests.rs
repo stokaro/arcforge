@@ -319,7 +319,7 @@ fn the_lzip_reader_refuses_a_wrong_member_size() {
     let mut bytes = source_bytes("tests/fixtures/stream-corpus.txt#lzip/text.lz");
     let read = |bytes: &[u8]| {
         std::fs::write(&path, bytes).unwrap();
-        readers::read_with(&["python:lzip".into()], &path, &folder)
+        readers::read_with(&["python:lzip".into()], &path, None, &folder)
     };
     let before = read(&bytes);
     let member_size = bytes.len() - 8;

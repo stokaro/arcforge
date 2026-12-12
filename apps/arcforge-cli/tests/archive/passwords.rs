@@ -263,18 +263,7 @@ fn create_writes_an_encrypted_rar_from_a_password_on_standard_input() {
     );
     assert!(!text(&listed).contains(SENTINEL));
 
-    // Only RAR takes a password, and names need one.
-    let zip = with_stdin(
-        &[
-            "create".as_ref(),
-            "--password-stdin".as_ref(),
-            "--output".as_ref(),
-            fixture.0.join("secret.zip").as_os_str(),
-            input.as_os_str(),
-        ],
-        b"x\n",
-    );
-    assert_eq!(zip.status.code(), Some(2), "{}", text(&zip));
+    // Names need a password.
     let names = cli(
         "create",
         &input,
@@ -787,6 +776,56 @@ mod terminal {
         assert!(!String::from_utf8_lossy(&output.stdout).contains("wrong-typed"));
     }
 
+    /// `password --ask-new-password` asks for the password the ZIP has, then
+    /// twice for the new one, and again when the two differ (#77).
+    #[test]
+    fn a_new_password_is_asked_for_twice() {
+        become_cli();
+        let fixture = Fixture::new();
+        let path = fixture.0.join("secret.zip");
+        let input = fixture.0.join("note.txt");
+        fs::write(&input, b"a note").unwrap();
+        let args: [&std::ffi::OsStr; 5] = [
+            "create".as_ref(),
+            "--password-stdin".as_ref(),
+            "--output".as_ref(),
+            path.as_os_str(),
+            input.as_os_str(),
+        ];
+        assert!(with_stdin(&args, b"old-typed\n").status.success());
+        let mut pty = pty();
+        let child = spawn(
+            "passwords::terminal::a_new_password_is_asked_for_twice",
+            &pty.slave,
+            &[
+                "password".as_ref(),
+                "--ask-password".as_ref(),
+                "--ask-new-password".as_ref(),
+                "--in-place".as_ref(),
+                "--".as_ref(),
+                path.as_os_str(),
+            ],
+        );
+        pty.wait_for("Password for “secret.zip”: ");
+        pty.master.write_all(b"old-typed\r").unwrap();
+        pty.wait_for("New password: ");
+        pty.master.write_all(b"new-typed\r").unwrap();
+        pty.wait_for("Enter it again: ");
+        pty.master.write_all(b"mistyped\r").unwrap();
+        pty.wait_for("do not match");
+        pty.wait_for("New password: ");
+        pty.master.write_all(b"new-typed\r").unwrap();
+        pty.wait_for("Enter it again: ");
+        pty.master.write_all(b"new-typed\r").unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success(), "{}", text(&output));
+        assert!(text(&output).contains("New password; 1 file encrypted with AES-256"));
+        let shown = pty.transcript() + &text(&output);
+        assert!(!shown.contains("typed"), "echoed: {shown}");
+        let tested = archive_command("test", &path, &["--password-stdin"], "new-typed\n");
+        assert!(tested.status.success(), "{}", text(&tested));
+    }
+
     #[test]
     fn ctrl_c_at_the_prompt_cancels_with_the_terminal_restored() {
         become_cli();
@@ -921,9 +960,9 @@ mod terminal {
         assert!(fs::read_dir(&out).unwrap().next().is_some());
     }
 
-    /// SIGTERM while the prompt waits: the prompt does not see it, so the
-    /// handler ends the process after its grace, and puts the terminal's
-    /// echo back first (#458).
+    /// SIGTERM while the prompt waits: the prompt does not see it and no
+    /// work has started, so the handler ends the process at once, and puts
+    /// the terminal's echo back first (#458, #57).
     #[test]
     fn sigterm_at_the_prompt_ends_the_command_with_the_terminal_restored() {
         use std::io::BufRead as _;
@@ -956,12 +995,15 @@ mod terminal {
         pty.wait_for("Password for “header_encrypted.rar”: ");
         let during = rustix::termios::tcgetattr(&pty.slave_guard).unwrap();
         assert!(!during.local_modes.contains(LocalModes::ECHO));
+        let sent = std::time::Instant::now();
         rustix::process::kill_process(
             rustix::process::Pid::from_raw(cli).unwrap(),
             rustix::process::Signal::TERM,
         )
         .unwrap();
         let ended = field("cli-ended ");
+        // At once: well before the two seconds a hang-up allows.
+        assert!(sent.elapsed() < std::time::Duration::from_millis(1500));
         let (signal, modes) = ended.split_once(' ').unwrap();
         assert_eq!(signal, "15", "{ended}");
         // The settings the prompt changes. The kernel may add a state bit

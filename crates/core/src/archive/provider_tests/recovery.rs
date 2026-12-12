@@ -283,13 +283,20 @@ fn a_file_that_is_not_a_zip_has_no_entries_to_scan() {
         diagnose(&rar.path),
         OpenFailure::BrokenArchive { format: "RAR", .. }
     ));
-    let cabinet = TempArchive::new(b"MSCF\0\0\0\0rest");
+    let arj = TempArchive::new(b"\x60\xea\x26\0rest");
     assert_eq!(
-        diagnose(&cabinet.path),
-        OpenFailure::UnsupportedFormat {
-            format: "Microsoft Cabinet"
-        }
+        diagnose(&arj.path),
+        OpenFailure::UnsupportedFormat { format: "ARJ" }
     );
+    // ArcForge reads cabinets (#86), so a cabinet that fails is damaged.
+    let cabinet = TempArchive::new(b"MSCF\0\0\0\0rest");
+    assert!(matches!(
+        diagnose(&cabinet.path),
+        OpenFailure::BrokenArchive {
+            format: "Microsoft Cabinet",
+            ..
+        }
+    ));
 }
 
 /// A local header with both sizes deferred to a ZIP64 field holding

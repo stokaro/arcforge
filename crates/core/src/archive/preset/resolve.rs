@@ -362,6 +362,9 @@ pub fn resolve_create(request: &CreateRequest<'_>, settings: &Settings) -> Resol
             origin(&tar_format),
         );
     }
+    if let CreateFormat::SevenZip(sevenz) = options.format {
+        values.flag(PresetSetting::Solid, sevenz.solid, origin(&solid));
+    }
     if let CreateFormat::Rar(rar) = options.format {
         values.flag(PresetSetting::Solid, rar.solid, origin(&solid));
         values.add(
@@ -803,9 +806,11 @@ fn create_options(resolved: &CreatePreset) -> CreateOptions {
     CreateOptions {
         format: match format {
             PresetFormat::Zip => CreateFormat::Zip,
-            PresetFormat::SevenZip => {
-                CreateFormat::SevenZip(SevenZipWriteOptions { level: narrow })
-            }
+            PresetFormat::Cab => CreateFormat::Cab,
+            PresetFormat::SevenZip => CreateFormat::SevenZip(SevenZipWriteOptions {
+                level: narrow,
+                solid: resolved.solid.unwrap_or(false),
+            }),
             PresetFormat::Rar(version) => CreateFormat::Rar(RarWriteOptions {
                 version,
                 // RAR's numbers end at 5, and the one past them is a word.

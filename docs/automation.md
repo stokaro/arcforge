@@ -22,6 +22,177 @@ commands. Never reconstruct a native path from the display path returned by
 caller that checks exit codes, parses the response envelopes, and verifies
 output bytes.
 
+## Command-line contract
+
+This is what `arcforge-cli` promises a script. It covers every command,
+and changes only as the versioning rules below allow.
+
+### Output
+
+With `--json`, a command writes its result as one JSON document on standard
+output and a failure as one JSON document on a line of standard error. Every
+document has the same envelope:
+
+```json
+{"data": {}, "kind": "list", "schema_version": 1}
+```
+
+`kind` names the document: the command's result (`list`, `extract`,
+`create-batch`, `hash_check` and so on, spelled as each command has always
+spelled it), or `error`. An error's `data` holds `exit_code`, the status the
+process ends with, and `error`, whose `kind` says what went wrong
+(`usage`, `not_implemented`, `cancelled`, `unsupported`,
+`create_batch_incomplete` and the other archive errors). Some failures add
+what a script needs next:
+
+| Member of an error's `data` | When |
+| --- | --- |
+| `outcome` | A save: `unchanged` (the source and any destination are as they were) or `recoverable` (the verified copy is kept at the `recovery_path` the error names) |
+| `extraction` | An extraction that started: what was written and kept, and the entry it did not finish |
+| `open_failure` | The archive did not open: why, with what to choose next ([CLI use](zip-browser.md#cli-use)) |
+| `inner` | An `--inner` archive did not open: which entry, inside what |
+| `warnings`, `plan`, `summary` | What the command found before it stopped |
+
+An error of `kind` `create_batch_incomplete` names in `detail.published` the
+archives the batch made before it stopped; they stay. Invalid usage is an
+error document as well, of `kind` `usage` with the `message`, from whichever
+part of the program finds it.
+
+With `--json`, standard error has documents only, one per line: the error,
+the `post-actions` plan an `--after-*` option shows before the work, and
+`note`, a sentence for a person while the command goes on. A progress line is
+drawn only when standard error is a terminal. Without `--json` the result is
+text for people, which may change between versions; use `--json` or `--csv`
+in a script. `inventory` writes its own versioned document (see
+[the inventory](zip-browser.md#inventory-for-external-adapters)), `hash`
+without `--json` a `sha256sum` list, and `list --csv` CSV.
+
+A document on standard output is complete when the exit status says so: 0,
+or 10, 11, 12 and 19, which come with a result. A listing or a checksum
+check is written while it is read, so after another status ignore what
+standard output holds.
+
+### Versions
+
+`schema_version` is the version of the envelope and of every document and
+exit code in this contract. Within a version, members, document kinds, error
+kinds and values are only added; a reader ignores what it does not know. A
+member that is removed, renamed or changes its type or meaning, a document
+that changes its kind, and an exit code that changes its meaning take a new
+version. `arcforge-cli version --json` shows the version without touching
+an archive.
+
+### Exit codes
+
+| Status | Meaning |
+| --- | --- |
+| 0 | Success |
+| 1 | Standard output could not be written |
+| 2 | Invalid usage, before anything was read or written |
+| 3 | A planned command; nothing was read |
+| 4 | The archive work failed |
+| 5 to 9, 13 to 18 | The archive did not open, each status for its own reason ([CLI use](zip-browser.md#cli-use)) |
+| 10, 11, 12 | `test`, `hash` and `check-volumes` found damage, could not check everything, or met a limit; the report is on standard output |
+| 19 | The archive work succeeded and an `--after-*` action was not done ([post-actions](post-actions.md)) |
+| 130, 143, 129 | Ctrl+C, SIGTERM or SIGHUP stopped the command; on Windows Ctrl+C, Ctrl+Break and closing the console give 130 |
+
+A reader that closes standard output early, as `head` does, does not change
+the status: the command finishes its work, and the status is that work's.
+
+### Stopping a command
+
+Ctrl+C or SIGTERM (on Windows Ctrl+C or Ctrl+Break) stops a command at the
+operation's next check. The command waits for the operation's own end,
+however long that takes, so its report is true: the error document of
+`kind` `cancelled` (or a failure that names what was kept, as above) with
+the signal's status. It removes its private copies and stages, and the
+process then ends by the signal, which a shell reports as 130 or 143. A
+person at the terminal who waits more than a second is told that a second
+Ctrl+C ends the command at once. That second signal ends the programs an
+`--after-run` option started, removes the private copies and the session
+folder, and ends the command without a report; a save's `.arcforge-save-*`
+stage beside the destination, and on Windows an export's listing stage, can
+then remain. After SIGHUP, or when the console closes, the user signs out or
+the system shuts down, nobody is left to send a second signal, so a command
+that has not stopped within two seconds is ended the same way. At an
+`--ask-password` prompt no work has started, so a signal ends the command at
+once, with the terminal's settings put back; Ctrl+C typed there cancels the
+prompt.
+
+A signal that comes after the work finished still ends the process by the
+signal, with the complete result on standard output. A signal that was
+ignored when the command started stays ignored, as for a command a shell
+without job control starts in the background with `&`, or under `nohup`.
+
+### Arguments
+
+`--` ends the options: every argument after it is a path, also one named
+`--json` or starting with a dash. Paths are passed on as the system's own
+strings, never decoded and encoded again, so a Linux name that is not UTF-8
+works. ArcForge builds no shell command: `--after-run` starts the program
+it names with an argument array. Entries are chosen by their ID, never by
+their name; two entries with the same name keep IDs of their own, and the
+same ID given twice is invalid usage. Nothing is asked at the terminal
+except the password `--ask-password` asks for, and no setting is read
+unless `--preset` names one.
+
+### Discovery
+
+`commands --json` lists every command of this program on this system, each
+`implemented` or `planned`; `--help` shows the implemented ones. A planned
+command fails with exit code 3 and `not_implemented` before it reads a path.
+`formats --json` and `doctor --json` say which format each operation
+supports and which provider does the work. A format ArcForge recognizes and
+has no provider for in this build fails with exit code 7 and
+`unsupported_format`; 13 is kept for a provider that is missing from this
+computer. The program has no dependency on a graphical interface library,
+which `cargo xtask layers` checks, needs no display for archive work and
+makes no network connection of its own.
+
+### Archive format conversion
+
+`convert --to zip|7z|tar --output FILE --dry-run` reports the source
+and destination providers, the resolved input names and IDs, feature
+changes, and which explicit approvals are required. The JSON result kind
+is `conversion_review`. Re-run with the same filename policy and optional
+`--metadata-revision` to require the same source header revision. The
+output must be a new file under an existing parent directory.
+
+Without `--dry-run`, the shared conversion writes a new ZIP, 7z, or raw
+PAX TAR. It requires `--allow-comment-loss` to omit recorded comments
+and `--allow-encryption-loss` to write plaintext from encrypted input.
+An encrypted source still requires its original password. Unresolved
+names, portable path collisions, links, special files, and sources
+with a known unlisted portion are refused. The preview describes the
+metadata that the target can retain and how its representation changes.
+
+ArcForge decodes the files in the source provider's stream order into
+private temporary storage bounded by the disk's free-space reserve and
+the requested stream limits. If that volume runs low on space, the error
+names the temporary folder. ArcForge checks the source again after reading
+back the completed destination archive and then publishes the new file
+exclusively. Decoder memory probes, source streaming, writer readback, and
+the final source check share the requested archive read budget.
+In JSON, `conversion` includes the review, source streaming totals, and the
+new archive's creation report. The conversion does not delete or relocate
+the source, and it does not take `--in-place`, `--overwrite`, or `--after`
+options.
+
+In the desktop app, **File > Convert Archive…** offers the same three
+formats when the open archive has no staged changes. Choose a new
+filename in the system save panel, review the effects and resolved entry
+paths, then confirm. Cancel is the default when comments or encryption
+would be removed. The conversion runs as a cancellable background job
+and leaves the source open. ZIP output follows the selected ZIP write
+profile.
+
+The desktop worker retains the identity of the chosen directory
+through confirmation, password retries, and memory approval. If that
+pathname points to another directory before decoding starts, the
+operation stops. A process reserves a single writer per conversion
+destination. Exclusive publication also protects the destination from a
+writer in another process.
+
 ## Work after an archive operation
 
 A script that only waits for an archive to be finished can let the CLI do the
@@ -137,13 +308,14 @@ network access, processes or module imports.
 
 Use the existing CLI and evolve a versioned, bounded structured transport over
 the shared operation facade. Keep stdout machine-framed and stderr available
-for diagnostics and immediate command errors. Add live progress and explicit
-cooperative cancellation in the versioned transport under
-[#57](https://github.com/stokaro/arcforge/issues/57). Keep existing unversioned
-CLI output compatible during that work. Discover protocol versions before
-submitting requests, use additive fields within a major version, and require
-a new major version for changes to named fields, operation semantics or
-terminal guarantees.
+for diagnostics and immediate command errors. The CLI's documents carry
+`schema_version` 1 and Ctrl+C cancels cooperatively
+([#57](https://github.com/stokaro/arcforge/issues/57), the
+[command-line contract](#command-line-contract)); live progress for a script
+stays with the job transport. Discover protocol versions before submitting
+requests, use additive fields within a major version, and require a new
+major version for changes to named fields, operation semantics or terminal
+guarantees.
 
 The archive inventory and single-entry export contract belongs to
 [#27](https://github.com/stokaro/arcforge/issues/27). Reuse it for typed entry

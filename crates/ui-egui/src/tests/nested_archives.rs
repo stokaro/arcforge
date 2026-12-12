@@ -116,6 +116,39 @@ fn title_chain(names: &[&str]) -> String {
 }
 
 #[test]
+fn conversion_names_the_nested_archive_and_reviews_its_own_entries() {
+    let context = egui::Context::default();
+    let inner = stored_zip_entries(&[(b"child.txt", b"alpha")]);
+    let fixture = outer_fixture(&[(b"docs/inside.zip", &inner), (b"outer.txt", b"beta")]);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.open_file(entry_id(&workspace, "docs/inside.zip"), &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.levels.depth(), 1);
+    let (suggestion, _) = workspace.conversion_picker_request().unwrap();
+    assert_eq!(suggestion, "inside converted.7z");
+
+    let shown = Arc::new(std::sync::Mutex::new(Vec::<lifecycle::NativeAlert>::new()));
+    let record = Arc::clone(&shown);
+    workspace.set_native_alerts(Box::new(move |alert, _| {
+        record.lock().unwrap().push(alert);
+        Box::pin(std::future::pending())
+    }));
+    let output = fixture.directory.join("nested.tar");
+    workspace.conversion_destination_picked(Some(output.clone()), None, &context);
+    finish_job(&mut workspace);
+    workspace.service_conversion_review(&NoNativeParent, &context);
+    {
+        let detail = &shown.lock().unwrap()[0].detail;
+        assert!(detail.contains("fixture.zip › docs/inside.zip"), "{detail}");
+        assert!(detail.contains("1 entry"));
+    }
+    workspace.answer_conversion_review(lifecycle::NativeAlertAnswer::Action(0), &context);
+    finish_job(&mut workspace);
+    assert!(output.exists(), "{:?}", workspace.error);
+    assert_eq!(names(&workspace), ["child.txt"]);
+}
+
+#[test]
 fn an_archive_opens_in_the_window_and_back_returns_to_its_folder_with_it_selected() {
     let context = egui::Context::default();
     let inner = stored_zip_entries(&[(b"a.txt", b"alpha"), (b"sub/b.txt", b"beta")]);
@@ -1328,31 +1361,90 @@ fn an_archive_after_other_content_asks_how_to_open_it_and_opens_the_choice() {
     assert_eq!(names(&workspace), ["a.txt"]);
 }
 
+/// An archive in an AES-encrypted entry of a ZIP (#77) asks for the
+/// ZIP's password, which decrypts the copy the child opens from. Cancel
+/// opens nothing.
 #[test]
-fn a_zip_encrypted_entry_keeps_its_reason_until_zip_decryption() {
+fn a_zip_encrypted_entry_opens_after_the_password() {
+    use arcforge_core::archive::{
+        ArchivePassword, CreateOptions, InputLimits, NewArchiveEncryption, StreamLimits,
+        create_archive_encrypted, plan_new_archive_inputs,
+    };
+    use std::collections::VecDeque;
+    use std::sync::Mutex;
+
     let context = egui::Context::default();
-    let inner = stored_zip_entries(&[(b"a.txt", b"alpha")]);
     let fixture = Fixture::new(b"unused.txt");
-    fs::write(
-        &fixture.path,
-        stored_zip_entries_with_flags(&[(b"secret.zip", &inner, 1)]),
+    let input = fixture.directory.join("secret.zip");
+    fs::write(&input, stored_zip_entries(&[(b"a.txt", b"alpha")])).unwrap();
+    let cancel = CancellationToken::new();
+    let inputs = plan_new_archive_inputs(
+        std::slice::from_ref(&input),
+        &InputLimits::from(&StreamLimits::user_started()),
+        &cancel,
     )
     .unwrap();
+    fs::remove_file(&fixture.path).unwrap();
+    create_archive_encrypted(
+        &inputs,
+        &fixture.path,
+        &CreateOptions::default(),
+        Some(&NewArchiveEncryption {
+            password: ArchivePassword::new("outer-77".into()).unwrap(),
+            encrypt_names: false,
+        }),
+        &StreamLimits::user_started(),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    fs::remove_file(&input).unwrap();
+
     let mut workspace = opened_workspace(&fixture, &context);
+    let answers = Arc::new(Mutex::new(VecDeque::from([None, Some("outer-77")])));
+    let asked = Arc::new(Mutex::new(0));
+    let (queue, count) = (answers.clone(), asked.clone());
+    workspace.set_native_password_prompt(Box::new(move |_, _| {
+        *count.lock().unwrap() += 1;
+        let answer = match queue.lock().unwrap().pop_front().flatten() {
+            Some(text) => crate::PasswordAnswer::Typed {
+                password: crate::Zeroizing::new(text.to_owned()),
+                confirmation: None,
+                remember: false,
+            },
+            None => crate::PasswordAnswer::Cancel,
+        };
+        Box::pin(std::future::ready(answer))
+    }));
     let id = entry_id(&workspace, "secret.zip");
     let menu = row_menu_for(&mut workspace, id, &context);
     assert_eq!(
         menu_item(&menu, "Open Archive").map(|(_, enabled)| enabled),
-        Some(false)
+        Some(true)
     );
+    let settle = |workspace: &mut ArchiveWorkspace| {
+        for _ in 0..16 {
+            finish_job(workspace);
+            workspace.service_native_picker(&NoNativeParent, &context);
+            if workspace.current.is_none()
+                && workspace.password_prompt.is_none()
+                && workspace.resume_after_unlock.is_none()
+            {
+                return;
+            }
+        }
+        panic!("the password prompt did not settle");
+    };
     workspace.open_entry_as_archive(id, &context);
-    assert!(workspace.current.is_none());
-    assert_eq!(workspace.status, "“secret.zip” was not opened.");
-    assert!(
-        workspace.error.as_deref().unwrap().contains("encrypted"),
-        "{:?}",
-        workspace.error
-    );
+    settle(&mut workspace);
+    assert_eq!(*asked.lock().unwrap(), 1);
+    assert_eq!(workspace.levels.depth(), 0, "{}", workspace.status);
+
+    workspace.open_entry_as_archive(id, &context);
+    settle(&mut workspace);
+    assert_eq!(*asked.lock().unwrap(), 2);
+    assert_eq!(workspace.levels.depth(), 1, "{:?}", workspace.error);
+    assert_eq!(names(&workspace), ["a.txt"]);
 }
 
 /// Scenes 115 to 117 reach their ready state with a real copy, held part

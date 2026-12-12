@@ -16,15 +16,15 @@ use arcforge_core::archive::{
     ExtractionPreview, ExtractionProgress, ExtractionReport, ExtractionSelection, ExtractionStatus,
     FilenamePolicy, InputLimits, InputPlan, InputRequest, IntegrityMode, ListingFormat,
     ListingLimits, ListingReport, ListingRequest, ModifiedTime, NameProvenance, NameResolution,
-    NameState, NewFolders, OpenPhase, OpenProgress, OpenProgressSink, PlanSummary, RenameTarget,
-    ReviewPoint, Reviewed, SaveTarget, StagedFiles, StreamLimits, WorkPhase, WorkProgress,
-    WorkProgressSink, archive_properties, check_create_batch_options, check_creation_options,
-    check_staged_files, create_archive_batch, export_listing_with_progress,
-    extract_archive_reviewed, plan_copy, plan_create_batch, plan_filtered_archive_inputs,
-    plan_inputs, plan_move, plan_new_folder, plan_portable_cleanup_with_progress,
-    plan_rename_with_edits, preview_entry_payload, project_names, reinterpret,
-    revalidate_archive_with_progress, save_archive_reviewed_with_progress, test_archive,
-    validate_archive_comment,
+    NameState, NewFolders, OpenPhase, OpenProgress, OpenProgressSink, PasswordChange, PlanSummary,
+    RenameTarget, ReviewPoint, Reviewed, SaveTarget, StagedFiles, StreamLimits, WorkPhase,
+    WorkProgress, WorkProgressSink, archive_properties, check_create_batch_options,
+    check_creation_options, check_staged_files, create_archive_batch_encrypted,
+    export_listing_with_progress, extract_archive_reviewed, plan_copy, plan_create_batch,
+    plan_filtered_archive_inputs, plan_inputs, plan_move, plan_new_folder,
+    plan_portable_cleanup_with_progress, plan_rename_with_edits, preview_entry_payload,
+    project_names, reinterpret, revalidate_archive_with_progress,
+    save_archive_reviewed_with_progress, test_archive, validate_archive_comment,
 };
 
 use super::RowKey;
@@ -1167,6 +1167,8 @@ pub(super) enum SaveDestination {
 }
 
 pub(super) enum Task {
+    ReviewConversion(super::conversion::Request),
+    ConvertArchive(super::conversion::Request),
     PlanCleanup {
         document: Arc<PreparedDocument>,
     },
@@ -1376,6 +1378,7 @@ pub(super) enum OpenAs {
 }
 
 pub(super) enum Completed {
+    Conversion(Box<super::conversion::Completed>),
     CleanupPlanned(arcforge_core::archive::PortableCleanupPlan),
     CreationPlanned(
         CreationPlan,
@@ -1512,6 +1515,7 @@ pub(super) struct ProgressReply {
 }
 
 pub(super) enum JobProgress {
+    Conversion(arcforge_core::archive::ConversionProgress),
     Extraction(ExtractionProgress),
     Creation(CreateProgress),
     CreationBatch(CreateBatchProgress),
@@ -1951,6 +1955,8 @@ impl Worker {
                 | Task::PreviewExtraction { .. }
                 | Task::Save { .. }
                 | Task::Create { .. }
+                | Task::ReviewConversion(_)
+                | Task::ConvertArchive(_)
                 | Task::OpenFile { .. }
                 | Task::Integrity { .. }
                 | Task::Recovery(_)
@@ -2159,6 +2165,14 @@ pub(super) fn execute(
     check_cancel(&request.cancel)?;
     let write_limits = request.zip_write_profile.limits();
     let result = match &request.task {
+        Task::ReviewConversion(conversion) => {
+            return super::conversion::review(conversion, &write_limits, &request.cancel)
+                .map(|report| Completed::Conversion(Box::new(report)));
+        }
+        Task::ConvertArchive(conversion) => {
+            return super::conversion::write(conversion, &write_limits, &request.cancel, progress)
+                .map(|report| Completed::Conversion(Box::new(report)));
+        }
         // The user asked for the review and can stop it: it has no entry,
         // read or time limit.
         Task::PlanCleanup { document } => plan_portable_cleanup_with_progress(
@@ -2227,9 +2241,13 @@ pub(super) fn execute(
                     creation_limits,
                     &request.cancel,
                 ),
-                CreationPlan::Separate(batch) => {
-                    check_create_batch_options(batch, options, creation_limits, &request.cancel)
-                }
+                CreationPlan::Separate(batch) => check_create_batch_options(
+                    batch,
+                    options,
+                    *encrypted,
+                    creation_limits,
+                    &request.cancel,
+                ),
             }?;
             Ok(Completed::CreationChecked)
         }
@@ -2254,10 +2272,11 @@ pub(super) fn execute(
                         .as_ref()
                         .map(|after| after.before_each(batch, destination))
                         .transpose()?;
-                    let created = create_archive_batch(
+                    let created = create_archive_batch_encrypted(
                         batch,
                         destination,
                         options,
+                        encryption.as_deref(),
                         creation_limits,
                         &request.cancel,
                         &mut |sample| progress(JobProgress::CreationBatch(sample)),
@@ -2754,6 +2773,24 @@ pub(super) fn execute(
                         comment.clone(),
                         document.properties.comment.text.as_deref(),
                     );
+                    None
+                }
+                EditAction::Password(change) => {
+                    document
+                        .snapshot
+                        .require(ArchiveCapability::ChangePassword)?;
+                    let encrypted = document.snapshot.names_encrypted()
+                        || document
+                            .snapshot
+                            .entries
+                            .iter()
+                            .any(|entry| entry.encrypted && !entry.is_directory);
+                    // Removing a password the archive does not have takes
+                    // back a staged one.
+                    edits.set_password(match change {
+                        PasswordChange::Remove if !encrypted => None,
+                        change => Some(change.clone()),
+                    });
                     None
                 }
                 EditAction::Undo => edits.undo(),
