@@ -23,6 +23,7 @@ public static class DropDesktop {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder name, int capacity);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder name, int capacity);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd, int show);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
@@ -186,38 +187,60 @@ try {
         $bounds = $row.Current.BoundingRectangle
         $x = [int]($bounds.Left + [Math]::Min(66, $bounds.Width / 2))
         $y = [int]($bounds.Top + $bounds.Height / 2)
-        $dropPoint = Find-DropPoint $explorer
-        $dismissedOverlays = @()
-        for ($attempt = 0; $attempt -lt 3; $attempt++) {
-            if ([DropDesktop]::Hits($source, $x, $y) -and $null -ne $dropPoint) { break }
-            $covering = [DropDesktop]::RootAt($x, $y)
-            if ($covering -eq $source) {
-                $covering = [DropDesktop]::RootAt([int]($width * .90), [int]($height * .45))
+        $exposed = [Diagnostics.Stopwatch]::new()
+        $dismissed = [Collections.Generic.HashSet[IntPtr]]::new()
+        try {
+            $dropPoint = Wait-For 'stable ArcForge and Explorer input points' {
+                $covering = [DropDesktop]::RootAt($x, $y)
+                $foreground = [DropDesktop]::GetForegroundWindow()
+                if ($covering -eq $source -and $foreground -ne $source) {
+                    $covering = $foreground
+                }
+                if ([DropDesktop]::IsHostedOverlay($covering, 'Microsoft account')) {
+                    $exposed.Reset()
+                    if ($dismissed.Add($covering)) {
+                        Write-Output 'Closing the hosted Explorer first-run account prompt.' | Out-Host
+                        $null = [DropDesktop]::PostMessage($covering, 16, [IntPtr]::Zero, [IntPtr]::Zero)
+                    }
+                    return
+                }
+                if ([DropDesktop]::IsHostedOverlay($covering, 'Start')) {
+                    $exposed.Reset()
+                    if ($dismissed.Add($covering)) {
+                        Write-Output 'Dismissing the hosted Start menu.' | Out-Host
+                        $null = [DropDesktop]::SetForegroundWindow($covering)
+                        [DropDesktop]::keybd_event(27, 0, 0, [UIntPtr]::Zero)
+                        [DropDesktop]::keybd_event(27, 0, 2, [UIntPtr]::Zero)
+                    }
+                    return
+                }
+                if ($foreground -ne $source) {
+                    $exposed.Reset()
+                    $null = [DropDesktop]::SetForegroundWindow($source)
+                    return
+                }
+                $point = Find-DropPoint $explorer
+                if ($covering -ne $source -or $null -eq $point) {
+                    $exposed.Reset()
+                    return
+                }
+                if (-not $exposed.IsRunning) { $exposed.Start() }
+                if ($exposed.ElapsedMilliseconds -gt 1200) { $point }
             }
-            if ($covering -eq [IntPtr]::Zero -or $covering -in $dismissedOverlays) { break }
-            if ([DropDesktop]::IsHostedOverlay($covering, 'Microsoft account')) {
-                Write-Output 'Closing the hosted Explorer first-run account prompt.'
-                $null = [DropDesktop]::PostMessage($covering, 16, [IntPtr]::Zero, [IntPtr]::Zero)
-            } elseif ([DropDesktop]::IsHostedOverlay($covering, 'Start')) {
-                Write-Output 'Dismissing the hosted Start menu.'
-                $null = [DropDesktop]::SetForegroundWindow($covering)
-                [DropDesktop]::keybd_event(27, 0, 0, [UIntPtr]::Zero)
-                [DropDesktop]::keybd_event(27, 0, 2, [UIntPtr]::Zero)
-            } else { break }
-            $dismissedOverlays += $covering
-            Start-Sleep -Milliseconds 500
-            $dropPoint = Find-DropPoint $explorer
-        }
-        if (-not [DropDesktop]::Hits($source, $x, $y) -or $null -eq $dropPoint) {
+        } catch {
             Capture-Desktop (Join-Path $Output "explorer-obscured-$trial.png")
             $hit = [DropDesktop]::Describe([DropDesktop]::RootAt($x, $y))
-            throw "The source or target is obscured at trial $trial. Source point $x,$y hits $hit."
+            $foreground = [DropDesktop]::Describe([DropDesktop]::GetForegroundWindow())
+            throw "ArcForge or Explorer did not stay exposed for trial $trial. Source point $x,$y hits $hit. Foreground: $foreground."
         }
         $dropX = $dropPoint.X
         $dropY = $dropPoint.Y
         Write-Output "Trial $trial from $x,$y to $dropX,$dropY"
         Capture-Desktop (Join-Path $Output "explorer-ready-$trial.png")
         $null = [DropDesktop]::SetCursorPos($x, $y)
+        if ([DropDesktop]::GetForegroundWindow() -ne $source -or -not [DropDesktop]::Hits($source, $x, $y)) {
+            throw 'The ArcForge source lost input immediately before the drag.'
+        }
         [DropDesktop]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
         try {
             Start-Sleep -Milliseconds 170
