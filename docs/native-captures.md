@@ -1227,7 +1227,11 @@ survived quit and a quick restart. Mousepad then saved while ArcForge was
 closed, and the next startup offered file recovery with the archive still
 unchanged. [Recovery screenshot and artifact](../screenshots/linux-wayland-archive-drop/README.md#recover-a-file-edited-after-quitting)
 
+On `5762233f`, the [startup update replay](https://github.com/stokaro/arcforge/actions/runs/49040762344/artifacts/16645426267)
+started ArcForge with no archive open. Update in Archive opened the ZIP,
+staged the recovered member, and left publication to Save. The independent
+ZIP check verified the recovered member and the unchanged sibling.
+
 These are opt-in workspace experiments with one regular file on Wayland.
-Folder delivery, updating the archive directly from the recovery alert,
-other Wayland desktops, and X11 remain in
+Folder delivery, other Wayland desktops, and X11 remain in
 [#540](https://github.com/stokaro/arcforge/issues/540).

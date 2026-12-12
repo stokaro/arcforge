@@ -50,6 +50,14 @@ question. The source ZIP still matched the original bytes. This build's
 existing question also says the prior session ended unexpectedly after a
 normal quit.
 
-Folder delivery, updating the archive directly from the recovery alert,
-other Wayland desktops, and X11 remain in
+[Update in Archive](04-editor-update-in-archive.png) ·
+[Recovered edit staged in ArcForge](05-editor-recovery-staged.png) ·
+[native artifact](https://github.com/stokaro/arcforge/actions/runs/49040762344/artifacts/16645426267)
+
+The `5762233f` replay relaunched ArcForge without an archive argument.
+Choosing Update in Archive opened the original ZIP and staged the recovered
+file. Before Save, the ZIP still matched the original bytes. After Save,
+Python’s ZIP reader found the recovered bytes and the unchanged sibling.
+
+Folder delivery, other Wayland desktops, and X11 remain in
 [#540](https://github.com/stokaro/arcforge/issues/540).
