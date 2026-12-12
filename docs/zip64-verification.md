@@ -46,7 +46,7 @@ small replacements. The core suite exercises the shared read and time
 budgets across source revalidation and verifies that a failed retry leaves
 the original and destination directory intact.
 
-Run the materialized offset and entry-count cases with the CI workflow's
+For packaged evidence across the six native targets, use the CI workflow's
 `large_zip64` checkbox. The same cases can run against a local native package.
 
 ```sh
@@ -59,6 +59,16 @@ The package check uses the installed `python3` on macOS and Linux and
 run requires at least 9 GiB free before starting and keeps the final
 in-place archive. All inputs are synthetic. Physical offset, count and
 logical entry-size checks have separate evidence.
+
+## Scheduled stress
+
+[ZIP64 stress](../.github/workflows/zip64-stress.yml) runs the materialized
+offset and exact entry-count cases every Monday at 03:23 UTC on Linux x64.
+It builds the headless release CLI, with a 45-minute job budget and a
+25-minute verifier budget. The retained report includes the source commit,
+target, toolchain, CLI hash, verifier runtime, and independent-reader results.
+The generated fixtures use the repository's MIT-licensed verifier and stay on
+the runner. The workflow can also be started by hand.
 
 ## Reproduce
 
