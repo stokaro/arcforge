@@ -86,6 +86,7 @@ fixture's `input_sha256`, `expected_by` and `entries`, and the
 | zip, zip64 | CPython `zipfile` |
 | tar-ustar, tar-pax, tar-gnu | CPython `tarfile` |
 | 7z | 7-Zip (`7zz` or `7z`) |
+| CAB | 7-Zip (`7zz` or `7z`), extracting the files and their implicit parent directories |
 | rar | UnRAR 7 (`ARCFORGE_UNRAR`, or `unrar` on `PATH`) |
 | streams | the payload table of the corpus the row comes from |
 | zip-recovered | the entries of the fixture it is cut from |

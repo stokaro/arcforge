@@ -1744,6 +1744,7 @@
     },
     {"id": "zip/7zip-26.06-aes256/rewrite", "provider": "zip-rs", "format": "zip", "operation": "rewrite", "fixture": "zip/7zip-26.06-aes256", "readers": ["tool:7zz"]},
     {"id": "zip64/cpython-zip64/rewrite", "provider": "zip-rs", "format": "zip64", "operation": "rewrite", "fixture": "zip64/cpython-zip64", "readers": ["python:zipfile"]},
+    {"id": "cab/manifest-inputs/create", "provider": "cab-rs", "format": "cab", "operation": "create", "create": {"writer": "cab"}, "readers": ["tool:7zz"]},
     {"id": "7z/manifest-inputs/create", "provider": "sevenz-rust2", "format": "7z", "operation": "create", "create": {"writer": "7z"}, "readers": ["tool:7zz"]},
     {"id": "7z/7zip-26.06-solid/rewrite", "provider": "sevenz-rust2", "format": "7z", "operation": "rewrite", "fixture": "7z/7zip-26.06-solid", "readers": ["tool:7zz"]},
     {"id": "rar/manifest-inputs/create", "provider": "rars", "format": "rar", "operation": "create", "create": {"writer": "rar"}, "readers": ["tool:unrar"]},

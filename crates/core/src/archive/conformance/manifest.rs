@@ -282,7 +282,7 @@ pub(super) struct Write {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct CreateSpec {
-    /// `zip`, `7z`, `rar`, `tar` or `stream`.
+    /// `zip`, `cab`, `7z`, `rar`, `tar` or `stream`.
     pub writer: String,
     /// For `tar`: `ustar`, `pax` or `gnu`.
     #[serde(default)]

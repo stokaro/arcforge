@@ -430,6 +430,7 @@ impl Run<'_> {
         };
         let format = match spec.writer.as_str() {
             "zip" => CreateFormat::Zip,
+            "cab" => CreateFormat::Cab,
             "7z" => CreateFormat::SevenZip(SevenZipWriteOptions::default()),
             "rar" => CreateFormat::Rar(RarWriteOptions::default()),
             "stream" => CreateFormat::Stream(stream_options(spec.stream.as_deref().unwrap())),
@@ -444,6 +445,7 @@ impl Run<'_> {
             }),
             other => panic!("{}: unknown writer {other}", write.id),
         };
+        let cabinet = matches!(format, CreateFormat::Cab);
         let inputs = &self.manifest.inputs;
         let root = scratch.path("input");
         let (source, expected) = if spec.writer == "stream" {
@@ -460,37 +462,22 @@ impl Run<'_> {
             (file, expected)
         } else {
             let folder = root.join(&inputs.folder);
-            let mut expected = vec![ReadEntry {
-                path: inputs.folder.clone(),
-                kind: "directory".into(),
-                size: None,
-                sha256: None,
-            }];
             fs::create_dir_all(&folder).unwrap();
             for item in &inputs.tree {
                 let path = folder.join(&item.path);
-                let name = format!("{}/{}", inputs.folder, item.path);
                 if item.directory {
-                    fs::create_dir_all(&path).unwrap();
-                    expected.push(ReadEntry {
-                        path: name,
-                        kind: "directory".into(),
-                        size: None,
-                        sha256: None,
-                    });
+                    // CAB stores parent paths with each file. Only create
+                    // the directories that a file needs in this case.
+                    if !cabinet {
+                        fs::create_dir_all(&path).unwrap();
+                    }
                 } else {
-                    let text = item.text.clone().unwrap_or_default();
+                    let text = item.text.as_deref().unwrap_or_default();
                     fs::create_dir_all(path.parent().unwrap()).unwrap();
-                    fs::write(&path, &text).unwrap();
-                    expected.push(ReadEntry {
-                        path: name,
-                        kind: "file".into(),
-                        size: Some(text.len() as u64),
-                        sha256: Some(sha256(text.as_bytes())),
-                    });
+                    fs::write(&path, text).unwrap();
                 }
             }
-            (folder, expected)
+            (folder, tree(&root))
         };
         let cancel = CancellationToken::new();
         let limits = StreamLimits::user_started();
@@ -528,9 +515,22 @@ impl Run<'_> {
                         created.snapshot.capabilities().format.id
                     ));
                 }
+                let expected_listing;
+                let listed = if cabinet {
+                    // ArcForge lists the file records. The independent
+                    // reader's extraction also has their implicit folders.
+                    expected_listing = expected
+                        .iter()
+                        .filter(|entry| entry.kind == "file")
+                        .cloned()
+                        .collect::<Vec<_>>();
+                    &expected_listing
+                } else {
+                    &expected
+                };
                 problems.extend(read_back(
                     &created.snapshot,
-                    &expected,
+                    listed,
                     spec.writer == "stream",
                 ));
                 (Some(destination), expected, problems)
