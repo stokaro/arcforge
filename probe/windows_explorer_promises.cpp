@@ -10,6 +10,7 @@
 #include <shldisp.h>
 #include <shlobj.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -23,6 +24,8 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
+#include <vector>
 
 namespace fs = std::filesystem;
 using namespace std::chrono_literals;
@@ -63,6 +66,17 @@ struct Observation {
 };
 std::array<Observation, 3> observations;
 std::atomic<unsigned> trial_index{0};
+bool physical_files = false;
+fs::path scratch;
+constexpr std::string_view zone = "[ZoneTransfer]\r\nZoneId=3\r\n";
+
+fs::path zone_stream(const fs::path& path) {
+    return path.wstring() + L":Zone.Identifier";
+}
+
+fs::path staged_selection(unsigned index) {
+    return scratch / (L"source-" + std::to_wstring(index + 1));
+}
 
 void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
@@ -83,13 +97,58 @@ HRESULT global_data(const void* data, size_t size, STGMEDIUM* medium) {
     return S_OK;
 }
 
-class VirtualFiles final : public IDataObject, public IDataObjectAsyncCapability {
+class FileOffer final : public IDataObject, public IDataObjectAsyncCapability {
     std::atomic<ULONG> references{1};
     Observation& observed;
+    fs::path staged;
+    bool prepared = false;
     BOOL async = FALSE;
 
+    HRESULT physical_paths(STGMEDIUM* medium) {
+        try {
+            if (!prepared) {
+                require(fs::create_directory(staged), "The source fixture already exists");
+                for (const Entry& entry : entries) {
+                    const auto path = staged / entry.name;
+                    if (entry.directory) {
+                        require(fs::create_directory(path), "Could not make a private fixture folder");
+                        continue;
+                    }
+                    std::ofstream payload(path, std::ios::binary);
+                    payload << entry.contents;
+                    payload.close();
+                    require(payload.good(), "Could not write a private fixture file");
+                    std::ofstream marker(zone_stream(path), std::ios::binary);
+                    marker << zone;
+                    marker.close();
+                    require(marker.good(), "Could not write the fixture Zone.Identifier");
+                }
+                prepared = true;
+            }
+            std::vector<wchar_t> paths;
+            for (const size_t index : {size_t{0}, size_t{1}}) {
+                const auto name = (staged / entries[index].name).wstring();
+                paths.insert(paths.end(), name.begin(), name.end());
+                paths.push_back(L'\0');
+            }
+            paths.push_back(L'\0');
+            DROPFILES header{};
+            header.pFiles = sizeof(header);
+            header.fWide = TRUE;
+            const size_t path_bytes = paths.size() * sizeof(wchar_t);
+            std::vector<std::byte> data(sizeof(header) + path_bytes);
+            std::memcpy(data.data(), &header, sizeof(header));
+            std::memcpy(data.data() + sizeof(header), paths.data(), path_bytes);
+            observed.files_served = (1u << 0) | (1u << 2);
+            return global_data(data.data(), data.size(), medium);
+        } catch (const std::exception& failure) {
+            std::cerr << failure.what() << std::endl;
+            return E_FAIL;
+        }
+    }
+
 public:
-    explicit VirtualFiles(Observation& observation) : observed(observation) {}
+    FileOffer(Observation& observation, fs::path stage) : observed(observation), staged(std::move(stage)) {}
 
     IFACEMETHODIMP QueryInterface(REFIID id, void** result) override {
         if (!result) return E_POINTER;
@@ -112,9 +171,10 @@ public:
     IFACEMETHODIMP QueryGetData(FORMATETC* format) override {
         if (!format) return E_POINTER;
         if (format->dwAspect != DVASPECT_CONTENT) return DV_E_DVASPECT;
-        if (format->cfFormat == formats.descriptors || format->cfFormat == formats.in_drag)
+        if (format->cfFormat == formats.in_drag || (physical_files && format->cfFormat == CF_HDROP) ||
+            (!physical_files && format->cfFormat == formats.descriptors))
             return format->tymed & TYMED_HGLOBAL ? S_OK : DV_E_TYMED;
-        if (format->cfFormat != formats.contents) return DV_E_FORMATETC;
+        if (physical_files || format->cfFormat != formats.contents) return DV_E_FORMATETC;
         if (!(format->tymed & TYMED_ISTREAM)) return DV_E_TYMED;
         // -1 is the non-indexed format returned by EnumFormatEtc.
         if (format->lindex == -1) return S_OK;
@@ -152,7 +212,7 @@ public:
             return global_data(&value, sizeof(value), medium);
         }
         const Phase phase = observed.phase.load();
-        std::cout << "content-request index=" << format->lindex
+        std::cout << (physical_files ? "path-request" : "content-request") << " index=" << format->lindex
                   << " phase=" << (phase == Phase::Held ? "held" : phase == Phase::Released ? "released" : "canceled")
                   << std::endl;
         if (phase != Phase::Released) {
@@ -160,6 +220,7 @@ public:
             return E_PENDING;
         }
         ++observed.late_requests;
+        if (physical_files) return physical_paths(medium);
         if (format->lindex < 0) return DV_E_LINDEX;
         const auto& entry = entries[static_cast<size_t>(format->lindex)];
         IStream* stream = nullptr;
@@ -180,6 +241,13 @@ public:
     }
     IFACEMETHODIMP EnumFormatEtc(DWORD direction, IEnumFORMATETC** enumerator) override {
         if (direction != DATADIR_GET) return E_NOTIMPL;
+        if (physical_files) {
+            const FORMATETC offered[] = {
+                {CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL},
+                {formats.in_drag, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL},
+            };
+            return SHCreateStdEnumFmtEtc(ARRAYSIZE(offered), offered, enumerator);
+        }
         const FORMATETC offered[] = {
             {formats.descriptors, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL},
             {formats.contents, nullptr, DVASPECT_CONTENT, -1, TYMED_ISTREAM},
@@ -263,9 +331,10 @@ public:
 
 LRESULT CALLBACK source_window(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
     if (message == WM_LBUTTONDOWN) {
-        auto& current = observations.at(trial_index.load());
+        const unsigned index = trial_index.load();
+        auto& current = observations.at(index);
         if (current.began.exchange(true)) return 0;
-        auto* data = new VirtualFiles(current);
+        auto* data = new FileOffer(current, staged_selection(index));
         auto* drag = new DragSource(current);
         data->SetAsyncMode(TRUE);
         DWORD effect = DROPEFFECT_NONE;
@@ -400,6 +469,7 @@ void replay(HWND source, const fs::path& output, unsigned index) {
         // Keep the offer visible for an extra dwell to observe eager requests.
         std::this_thread::sleep_for(750ms);
         require(fs::is_empty(target), "Explorer created output before release");
+        require(!fs::exists(staged_selection(index)), "The source materialized files before release");
         if (cancel) {
             escape_key();
             wait_for([&] { return observed.ended.load(); }, "Escape did not end the drag");
@@ -413,7 +483,7 @@ void replay(HWND source, const fs::path& output, unsigned index) {
              "OLE did not finish the drop transaction");
     if (cancel) {
         require(observed.result == DRAGDROP_S_CANCEL && observed.effect == DROPEFFECT_NONE &&
-                observed.files_served == 0 && fs::is_empty(target),
+                observed.files_served == 0 && fs::is_empty(target) && !fs::exists(staged_selection(index)),
                 "Canceled drag rendered file contents or left output");
     } else {
         require(observed.result == DRAGDROP_S_DROP && observed.effect == DROPEFFECT_COPY,
@@ -424,6 +494,11 @@ void replay(HWND source, const fs::path& output, unsigned index) {
                  "Explorer did not publish the file and nested folder");
         verify_file(target / L"Guide.txt", entries[0].contents);
         verify_file(target / L"Bundle Notes" / L"Note.txt", entries[2].contents);
+        if (physical_files) {
+            verify_file(zone_stream(target / L"Guide.txt"), zone);
+            verify_file(zone_stream(target / L"Bundle Notes" / L"Note.txt"), zone);
+            std::cout << "verified Zone.Identifier on both destination files" << std::endl;
+        }
         require(fs::is_empty(target / L"Bundle Notes" / L"Empty"), "The promised empty folder is not empty");
         require(std::distance(fs::directory_iterator(target), fs::directory_iterator()) == 2,
                 "Explorer published an unexpected top-level item");
@@ -437,7 +512,10 @@ void replay(HWND source, const fs::path& output, unsigned index) {
 
 int wmain(int argc, wchar_t** argv) {
     try {
-        require(argc == 2, "Pass an existing empty evidence directory");
+        require(argc == 3, "Pass an empty evidence directory and a transport name");
+        const std::wstring_view transport = argv[2];
+        require(transport == L"virtual" || transport == L"paths", "Choose virtual or paths");
+        physical_files = transport == L"paths";
         wchar_t hosted[40]{};
         wchar_t actions[16]{};
         require(GetEnvironmentVariableW(L"RUNNER_ENVIRONMENT", hosted, ARRAYSIZE(hosted)) > 0 &&
@@ -446,6 +524,8 @@ int wmain(int argc, wchar_t** argv) {
                 std::wstring_view(actions) == L"true", "This probe requires an isolated hosted desktop");
         const fs::path output = argv[1];
         require(fs::is_directory(output) && fs::is_empty(output), "Use a new empty evidence directory");
+        scratch = output / L"source";
+        require(fs::create_directory(scratch), "Could not make the source root");
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         require(SUCCEEDED(OleInitialize(nullptr)), "Could not initialize OLE in the source apartment");
