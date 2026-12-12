@@ -126,7 +126,7 @@ func capture(_ output: URL, _ name: String) throws {
         let archive = URL(fileURLWithPath: args[2])
         let source = try Data(contentsOf: archive)
         let output = URL(fileURLWithPath: args[3], isDirectory: true)
-        let target = output.appendingPathComponent("ArcForge Drop Destination", isDirectory: true)
+        let target = output.appendingPathComponent("Drop Destination", isDirectory: true)
         try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)
         try require(NSWorkspace.shared.open(target), "Finder could not open the fixture folder")
         let finder = try wait("Finder did not register a process") {
@@ -136,6 +136,11 @@ func capture(_ output: URL, _ name: String) throws {
         let finderWindow = try wait("Finder did not show the destination folder") {
             windows(finderAX).first { attribute($0, "AXTitle") as? String == target.lastPathComponent }
         }
+        _ = finder.activate()
+        _ = try wait("Finder did not activate") {
+            NSWorkspace.shared.frontmostApplication?.processIdentifier == finder.processIdentifier ? true : nil
+        }
+        key(19, flags: .maskCommand) // List view keeps both delivered names readable.
         let screen = CGDisplayBounds(CGMainDisplayID())
         try place(finderWindow, CGRect(x: screen.minX + screen.width * 0.35,
                                       y: screen.minY + screen.height * 0.56,
@@ -198,11 +203,18 @@ func capture(_ output: URL, _ name: String) throws {
         func results() throws -> [String] {
             try FileManager.default.contentsOfDirectory(atPath: target.path).filter { $0 != ".DS_Store" }
         }
-        func drag(cancel: Bool) throws {
-            _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
+        func drag(cancel: Bool, captureHeld: Bool = false) throws {
+            let title = CGPoint(x: sourceFrame.minX + 275, y: sourceFrame.minY + 18)
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier != application.processIdentifier {
+                try require(hit(title, owner: application.processIdentifier), "The title bar was not available to activate ArcForge")
+                try post(.leftMouseDown, title)
+                try post(.leftMouseUp, title)
+            }
             _ = try wait("ArcForge did not regain focus before the drag") {
                 NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier ? true : nil
             }
+            try require(selected(namedRow(window, "Guide.txt")) && selected(namedRow(window, "Bundle Notes")),
+                        "The original two selected rows were lost between gestures")
             print("Starting \(cancel ? "canceled" : "accepted") drag at \(guide) toward \(goal)")
             try require(hit(guide, owner: application.processIdentifier), "The next drag does not start on the ArcForge row")
             try post(.mouseMoved, guide)
@@ -217,7 +229,7 @@ func capture(_ output: URL, _ name: String) throws {
                 try post(.leftMouseDragged, location)
                 heldAt = location
             }
-            if !cancel { try capture(output, "01-arcforge-drag-over-finder") }
+            if captureHeld { try capture(output, "01-arcforge-drag-over-finder") }
             let before = try results()
             try require(before.isEmpty, "A destination appeared before the button was released")
             if cancel {
@@ -228,20 +240,23 @@ func capture(_ output: URL, _ name: String) throws {
             }
             heldAt = nil
         }
-        try drag(cancel: false)
-        let data = try wait("Finder did not receive the selected file and folder") {
-            guard let entries = try? results(), entries.sorted() == ["Bundle Notes", "Guide.txt"],
-                  let guide = try? Data(contentsOf: target.appendingPathComponent("Guide.txt")),
-                  let notes = try? Data(contentsOf: target.appendingPathComponent("Bundle Notes/Note.txt"))
-            else { return nil as (Data, Data)? }
-            return (guide, notes)
+        func verifyDelivery() throws {
+            let data = try wait("Finder did not receive the selected file and folder") {
+                guard let entries = try? results(), entries.sorted() == ["Bundle Notes", "Guide.txt"],
+                      let guide = try? Data(contentsOf: target.appendingPathComponent("Guide.txt")),
+                      let notes = try? Data(contentsOf: target.appendingPathComponent("Bundle Notes/Note.txt"))
+                else { return nil as (Data, Data)? }
+                return (guide, notes)
+            }
+            try require(data.0 == Data("guide bytes\n".utf8) && data.1 == Data("notes bytes\n".utf8),
+                        "The Finder output bytes differ from the original entries")
+            let folder = try FileManager.default.contentsOfDirectory(atPath: target.appendingPathComponent("Bundle Notes").path)
+            try require(folder.sorted() == ["Empty", "Note.txt"], "The promised archive folder lost its hierarchy")
+            let unchanged = try Data(contentsOf: archive)
+            try require(unchanged == source, "The original archive changed")
         }
-        try require(data.0 == Data("guide bytes\n".utf8) && data.1 == Data("notes bytes\n".utf8),
-                    "The Finder output bytes differ from the original entries")
-        let folder = try FileManager.default.contentsOfDirectory(atPath: target.appendingPathComponent("Bundle Notes").path)
-        try require(folder.sorted() == ["Empty", "Note.txt"], "The promised archive folder lost its hierarchy")
-        let unchanged = try Data(contentsOf: archive)
-        try require(unchanged == source, "The original archive changed")
+        try drag(cancel: false, captureHeld: true)
+        try verifyDelivery()
         _ = finder.activate()
         RunLoop.main.run(until: Date().addingTimeInterval(0.7))
         try capture(output, "02-finder-received-archive-selection")
@@ -257,5 +272,8 @@ func capture(_ output: URL, _ name: String) throws {
         let afterCancel = try results()
         try require(afterCancel.isEmpty, "Cancel wrote files")
         print("Canceled the next drag without writing a destination")
+        try drag(cancel: false)
+        try verifyDelivery()
+        print("A third gesture succeeded after the canceled drag")
     }
 }
