@@ -1020,3 +1020,8 @@ implementation at `7d97fb33`. The [Windows Server 2025 x64 artifact](https://git
 and [Windows 11 ARM64 artifact](https://github.com/stokaro/arcforge/actions/runs/49004116690/artifacts/16628978785)
 each record a 96-DPI light desktop, an owned 385 × 284 Add and Replace
 dialog, Copy for both drops, and the independent ZIP payload comparison.
+
+The [macOS native replay](https://github.com/stokaro/arcforge/actions/runs/49007090184)
+passed at probe revision `580458983`. Its [macOS 26.7.3 ARM64 artifact](https://github.com/stokaro/arcforge/actions/runs/49007090184/artifacts/16631370349)
+records a 1× light desktop, an attached Add and Replace sheet, a native
+Copy callback for both drops, and the independent ZIP payload comparison.
