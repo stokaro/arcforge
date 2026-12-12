@@ -61,6 +61,13 @@ impl Target {
     /// This target as `variant` delivers it. A sandboxed variant is the
     /// application alone: no command-line tool beside it, no disk image.
     pub fn for_variant(&self, variant: Variant) -> Result<Self> {
+        if self.is_universal() && variant != Variant::Full {
+            return Err(format!(
+                "the universal macOS bundle is available only for the full variant, not {}",
+                variant.name()
+            )
+            .into());
+        }
         let mut target = self.clone();
         target.variant = variant;
         if variant != Variant::Full && self.minimum_macos.is_none() {

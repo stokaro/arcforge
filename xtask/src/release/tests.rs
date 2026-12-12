@@ -676,6 +676,10 @@ fn inspection_refuses_the_other_variant() -> Result<()> {
     let directory = Directory::new()?;
     let root = directory.0.join("source");
     fixture_root(&root)?;
+    let universal = manifest.target(UNIVERSAL)?;
+    assert!(universal.for_variant(Variant::Full)?.is_universal());
+    let error = universal.for_variant(Variant::AppStore).unwrap_err();
+    assert!(error.to_string().contains("only for the full variant"));
     let full = manifest.target("aarch64-apple-darwin")?;
     let store = &full.for_variant(Variant::AppStore)?;
     let full_build = build_info(&manifest, full, Some(COMMIT), false);
