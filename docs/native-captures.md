@@ -1212,6 +1212,15 @@ The source ZIP stayed byte for byte identical after all three gestures.
 The [Nautilus screenshot](../screenshots/linux-wayland-archive-drop/README.md)
 was taken after the file manager showed the copied selection.
 
-This replay exercises the opt-in workspace integration. It uses a regular
-file on Wayland. Folder delivery, other file managers, X11, editor delivery,
-and recovery remain in [#540](https://github.com/stokaro/arcforge/issues/540).
+The [editor replay](https://github.com/stokaro/arcforge/actions/runs/49035936856/artifacts/16642333807)
+at `5e8d8757` used the same drag source with Mousepad. The observer checked
+the original text in the editor, saved replacement text to the private
+copy using Mousepad, and chose Update Archive in the native GTK question.
+The workspace showed a staged replacement. The source ZIP was unchanged.
+The [editor screenshot](../screenshots/linux-wayland-archive-drop/README.md#update-after-editing-a-dragged-out-file)
+shows the changed text and the update question.
+
+These are opt-in workspace experiments with one regular file on Wayland.
+Folder delivery, saving the staged edit, recovery after closing, other
+Wayland desktops, and X11 remain in
+[#540](https://github.com/stokaro/arcforge/issues/540).

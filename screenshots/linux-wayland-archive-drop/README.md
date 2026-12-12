@@ -19,7 +19,20 @@ runner kept the same ArcForge and Nautilus windows for all three gestures.
 3. Repeat Copy, compare the copied bytes, and wait until Nautilus exposes
    the file in its accessibility tree before capturing the screen.
 
-The ZIP also matched byte for byte after each gesture. The captured source
-is the opt-in workspace experiment. Folder and editor delivery, recovery,
-other Wayland desktops, and X11 are tracked in
+The ZIP also matched byte for byte after each gesture.
+
+## Update after editing a dragged-out file
+
+[Mousepad save and ArcForge's update question](02-editor-update.png) ·
+[native artifact](https://github.com/stokaro/arcforge/actions/runs/49035936856/artifacts/16642333807)
+
+The opt-in workspace at `5e8d8757` handed the same file to Mousepad under
+Wayland. The observer checked the text in the editor through accessibility,
+typed a replacement, and saved it with Mousepad's Save command. ArcForge
+detected the resulting private file edit and showed its native GTK update
+question. Choosing Update Archive staged a replacement while the ZIP on
+disk stayed byte for byte unchanged.
+
+Folder delivery, saving the staged edit, recovery after closing, other
+Wayland desktops, and X11 remain in
 [#540](https://github.com/stokaro/arcforge/issues/540).
