@@ -290,8 +290,10 @@ commands above and their write evidence.
   - the AR, CPIO, CPGZ, DEB, RPM, XAR, and PKG cases from the
     [package corpus](../tests/fixtures/package-corpus.txt) that the
     [conformance manifest](../tests/fixtures/conformance-manifest.json) names;
-  - one stored, one MSZIP, and one LZX cabinet from the
-    [CAB corpus](../tests/fixtures/cab-corpus.txt).
+  - a standalone cabinet and a set for each of Stored, MSZIP, and LZX
+    from the [CAB corpus](../tests/fixtures/cab-corpus.txt). Each set
+    opens from its second cabinet. The case input digest covers the names
+    and bytes of every cabinet in the set.
 
   Each listing and test result must match the recorded members. Extraction
   compares file sizes and SHA-256 digests with the independent reference
@@ -341,6 +343,7 @@ then reads each copy with a reader that shares no code with ArcForge:
 | Zstandard | Python 3.14's `compression.zstd`, Node.js or `zstd` |
 | Brotli | Node.js or `brotli` |
 | RAR | the official UnRAR from `ARCFORGE_UNRAR` |
+| CAB | 7-Zip |
 
 The members it reports must match what the CLI was asked to write. The
 reader must leave the archive unchanged. `NEW_DIR/bundle-evidence.json`

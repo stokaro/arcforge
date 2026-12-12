@@ -79,16 +79,15 @@ impl Check {
 pub(crate) struct Reference {
     /// The name it gets in the work folder; streams name their member.
     pub name: String,
-    /// The fixture's label in case ids, as in the provider conformance
-    /// manifest (tests/fixtures/conformance-manifest.json).
+    /// The fixture's label in case ids.
     pub label: String,
-    /// The committed fixture it comes from, `path#row`.
+    /// The committed fixture for the file opened, `path#row`.
     pub source: String,
     pub bytes: Vec<u8>,
+    sidecars: Vec<(String, Vec<u8>)>,
     pub provider: &'static str,
     pub format: String,
-    /// The program that wrote it, with its version, as the provider
-    /// conformance manifest names it; filled in by [`references`].
+    /// The program that wrote it, with its version.
     pub creator: String,
     pub tree: Tree,
     /// Also listed and tested, but not written by the regular-file extraction case.
@@ -96,6 +95,27 @@ pub(crate) struct Reference {
     pub check: Check,
     /// Streams do not record their size; the listing shows none.
     pub sizes_listed: bool,
+}
+
+impl Reference {
+    fn inputs(&self) -> impl Iterator<Item = (&str, &[u8])> {
+        std::iter::once((self.name.as_str(), self.bytes.as_slice())).chain(
+            self.sidecars
+                .iter()
+                .map(|(name, bytes)| (name.as_str(), bytes.as_slice())),
+        )
+    }
+
+    fn input_sha256(&self) -> String {
+        if self.sidecars.is_empty() {
+            return sha256(&self.bytes);
+        }
+        let inputs = self
+            .inputs()
+            .map(|(name, bytes)| (name.to_owned(), Member::file(bytes)))
+            .collect();
+        tree_digest(&inputs)
+    }
 }
 
 /// A format the packaged CLI writes.
@@ -344,6 +364,7 @@ fn tar_references() -> Result<Vec<Reference>> {
                 label: (*name).to_owned(),
                 source: format!("{TAR_CORPUS_PATH}#{name}"),
                 bytes: decode_hex(hex)?,
+                sidecars: Vec::new(),
                 provider: "tar-rs",
                 format: (*format).to_owned(),
                 creator: String::new(),
@@ -411,6 +432,7 @@ fn stream_references() -> Result<Vec<Reference>> {
             Ok(Reference {
                 source: format!("{STREAM_CORPUS_PATH}#{row}"),
                 bytes: decode_hex(hex)?,
+                sidecars: Vec::new(),
                 provider: "stream-rs",
                 format: format.to_owned(),
                 label: row.rsplit('/').next().unwrap_or(row).to_owned(),
@@ -484,6 +506,7 @@ fn rar_references() -> Result<Vec<Reference>> {
             label: "rar-6.24-field-notes".into(),
             source: RAR5_PATH.into(),
             bytes: decode_hex(RAR5_HEX)?,
+            sidecars: Vec::new(),
             provider: "rars",
             format: "rar".into(),
             creator: String::new(),
@@ -497,6 +520,7 @@ fn rar_references() -> Result<Vec<Reference>> {
             label: "rar-7.23-solid".into(),
             source: RAR7_PATH.into(),
             bytes: decode_hex(RAR7_HEX)?,
+            sidecars: Vec::new(),
             provider: "rars",
             format: "rar".into(),
             creator: String::new(),
@@ -585,6 +609,7 @@ fn corpus_references(fixtures: &[Value], source_path: &str, data: &str) -> Resul
                 label: label.to_owned(),
                 source: source.to_owned(),
                 bytes: decode_hex(hex)?,
+                sidecars: Vec::new(),
                 provider,
                 format: format.to_owned(),
                 creator: String::new(),
@@ -595,6 +620,78 @@ fn corpus_references(fixtures: &[Value], source_path: &str, data: &str) -> Resul
             })
         })
         .collect()
+}
+
+/// The core's manifest fixtures contain one file each. The native package
+/// cases also open MakeCab sets from the second volume. The corpus records
+/// the member digests for the whole set under its first volume name.
+fn cabinet_set_references() -> Result<Vec<Reference>> {
+    let corpus = corpus(CAB_CORPUS);
+    let version = corpus
+        .comments
+        .iter()
+        .find_map(|line| line.strip_prefix("tool windows makecab.exe "))
+        .ok_or("the CAB corpus does not name its MakeCab version")?;
+    [
+        ("stored-set", "none-set", 2),
+        ("mszip-set", "mszip-set", 3),
+        ("lzx-set", "lzx-set", 3),
+    ]
+    .into_iter()
+    .map(|(label, stem, count)| {
+        let mut parts = Vec::new();
+        for part in 1..=count {
+            let name = format!("{stem}{part}.cab");
+            let row = corpus
+                .rows
+                .iter()
+                .find(|row| row.first() == Some(&name.as_str()))
+                .ok_or_else(|| format!("{CAB_CORPUS_PATH}: no fixture {name}"))?;
+            let [_, hex] = row.as_slice() else {
+                return Err(format!("{CAB_CORPUS_PATH}: malformed row {name}").into());
+            };
+            parts.push((name, decode_hex(hex)?));
+        }
+        let (name, bytes) = parts.remove(1);
+        let prefix = format!("expect {stem}1.cab ");
+        let mut tree = Tree::new();
+        for member in corpus
+            .comments
+            .iter()
+            .filter_map(|line| line.strip_prefix(&prefix))
+        {
+            let fields: Vec<_> = member.splitn(3, ' ').collect();
+            let [size, digest, path] = fields.as_slice() else {
+                return Err(format!("{CAB_CORPUS_PATH}: malformed expectation {member}").into());
+            };
+            let path: String = serde_json::from_str(path)?;
+            let file = Member::File {
+                size: size.parse()?,
+                sha256: (*digest).to_owned(),
+            };
+            if tree.insert(path.clone(), file).is_some() {
+                return Err(format!("{CAB_CORPUS_PATH}: {path} occurs twice in {stem}").into());
+            }
+        }
+        if tree.is_empty() {
+            return Err(format!("{CAB_CORPUS_PATH}: no expected files for {stem}").into());
+        }
+        Ok(Reference {
+            source: format!("{CAB_CORPUS_PATH}#{name}"),
+            name,
+            label: label.to_owned(),
+            bytes,
+            sidecars: parts,
+            provider: "cab-rs",
+            format: "cab".to_owned(),
+            creator: format!("Windows MakeCab {version}"),
+            tree,
+            unextracted: BTreeMap::new(),
+            check: Check::Verified,
+            sizes_listed: true,
+        })
+    })
+    .collect()
 }
 
 pub(crate) fn references() -> Result<Vec<Reference>> {
@@ -633,6 +730,7 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
         };
         reference.creator = format!("{name} {version}");
     }
+    references.extend(cabinet_set_references()?);
     Ok(references)
 }
 
@@ -678,7 +776,7 @@ impl Planned {
 pub(crate) fn plan() -> Result<Vec<Planned>> {
     let mut cases = Vec::new();
     for reference in references()? {
-        let input = sha256(&reference.bytes);
+        let input = reference.input_sha256();
         for operation in READ_OPERATIONS {
             cases.push(Planned {
                 id: format!("{}/{}/{operation}", reference.format, reference.label),
@@ -797,9 +895,9 @@ pub(crate) fn run(bundle: &Path, cli: &str) -> Result<Run> {
     let planned = plan()?;
     let mut plan = planned.iter();
     for reference in references()? {
-        let path = work.join(&reference.name);
-        fs::write(&path, &reference.bytes)?;
-        let input = sha256(&reference.bytes);
+        for (name, bytes) in reference.inputs() {
+            fs::write(work.join(name), bytes)?;
+        }
         let context = |operation: &str| {
             format!(
                 "{} ({}, made by {}): packaged {operation}",
@@ -868,8 +966,10 @@ pub(crate) fn run(bundle: &Path, cli: &str) -> Result<Run> {
                 ),
             }
             .map_err(|error| format!("{}: {error}", context(operation)))?;
-            if sha256(&super::read_small(&path, reference.bytes.len() as u64)?) != input {
-                return Err(format!("{}: the fixture changed", context(operation)).into());
+            for (name, bytes) in reference.inputs() {
+                if super::read_small(&work.join(name), bytes.len() as u64)?.as_slice() != bytes {
+                    return Err(format!("{}: fixture {name} changed", context(operation)).into());
+                }
             }
             cases.push(record);
         }

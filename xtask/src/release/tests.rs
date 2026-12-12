@@ -1510,11 +1510,38 @@ fn packaged_reads_cover_the_package_and_cabinet_reference_fixtures() -> Result<(
         "cab/stored",
         "cab/mszip",
         "cab/lzx",
+        "cab/stored-set",
+        "cab/mszip-set",
+        "cab/lzx-set",
     ] {
         for operation in ["list", "test", "raw_extract"] {
             let id = format!("{fixture}/{operation}");
             assert!(cases.iter().any(|case| case["id"] == id), "missing {id}");
         }
+    }
+    for (id, second_part, digest) in [
+        (
+            "cab/stored-set/list",
+            "none-set2.cab",
+            "2b3f4cba020cadc7d8b1dc0b6280191677de10aaa79f80b37f5aa23dd68fa708",
+        ),
+        (
+            "cab/mszip-set/list",
+            "mszip-set2.cab",
+            "f366ed51dcdb4f3e471dbc9acc84d12e8d1ad3fefa896542a87c78779cbd9b8b",
+        ),
+        (
+            "cab/lzx-set/list",
+            "lzx-set2.cab",
+            "72331a833a8f875909d1e25c3e9956b41b23df20bd245ace51ddf4409445bae8",
+        ),
+    ] {
+        let case = cases.iter().find(|case| case["id"] == id).ok_or(id)?;
+        assert_eq!(
+            case["fixture"],
+            format!("tests/fixtures/cab-corpus.txt#{second_part}"),
+        );
+        assert_eq!(case["input_sha256"], digest);
     }
     Ok(())
 }
