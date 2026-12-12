@@ -1,0 +1,469 @@
+// Exercise the real Explorer virtual-file receiver on a hosted desktop.
+#define UNICODE
+#define _UNICODE
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <objidl.h>
+#include <ole2.h>
+#include <shellapi.h>
+#include <shldisp.h>
+#include <shlobj.h>
+
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <thread>
+
+namespace fs = std::filesystem;
+using namespace std::chrono_literals;
+
+struct Entry {
+    const wchar_t* name;
+    bool directory;
+    std::string_view contents;
+};
+constexpr std::array entries{
+    Entry{L"Guide.txt", false, "guide bytes\n"},
+    Entry{L"Bundle Notes", true, {}},
+    Entry{L"Bundle Notes\\Note.txt", false, "notes bytes\n"},
+    Entry{L"Bundle Notes\\Empty", true, {}},
+};
+
+struct Formats {
+    CLIPFORMAT descriptors;
+    CLIPFORMAT contents;
+    CLIPFORMAT in_drag;
+    CLIPFORMAT performed;
+    CLIPFORMAT logical;
+    CLIPFORMAT pasted;
+} formats{};
+
+enum class Phase { Held, Released, Canceled };
+struct Observation {
+    std::atomic<Phase> phase{Phase::Held};
+    std::atomic<bool> began{false};
+    std::atomic<bool> ended{false};
+    std::atomic<bool> copy_feedback{false};
+    std::atomic<bool> in_operation{false};
+    std::atomic<unsigned> early_requests{0};
+    std::atomic<unsigned> late_requests{0};
+    std::atomic<unsigned> files_served{0};
+    std::atomic<HRESULT> result{E_PENDING};
+    std::atomic<DWORD> effect{DROPEFFECT_NONE};
+};
+std::array<Observation, 3> observations;
+std::atomic<unsigned> trial_index{0};
+
+void require(bool condition, const char* message) {
+    if (!condition) throw std::runtime_error(message);
+}
+
+HRESULT global_data(const void* data, size_t size, STGMEDIUM* medium) {
+    HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, size);
+    if (!memory) return E_OUTOFMEMORY;
+    void* buffer = GlobalLock(memory);
+    if (!buffer) {
+        GlobalFree(memory);
+        return E_OUTOFMEMORY;
+    }
+    std::memcpy(buffer, data, size);
+    GlobalUnlock(memory);
+    medium->tymed = TYMED_HGLOBAL;
+    medium->hGlobal = memory;
+    return S_OK;
+}
+
+class VirtualFiles final : public IDataObject, public IDataObjectAsyncCapability {
+    std::atomic<ULONG> references{1};
+    Observation& observed;
+    BOOL async = FALSE;
+
+public:
+    explicit VirtualFiles(Observation& observation) : observed(observation) {}
+
+    IFACEMETHODIMP QueryInterface(REFIID id, void** result) override {
+        if (!result) return E_POINTER;
+        *result = nullptr;
+        if (id == __uuidof(IUnknown) || id == __uuidof(IDataObject))
+            *result = static_cast<IDataObject*>(this);
+        else if (id == __uuidof(IDataObjectAsyncCapability))
+            *result = static_cast<IDataObjectAsyncCapability*>(this);
+        else
+            return E_NOINTERFACE;
+        AddRef();
+        return S_OK;
+    }
+    IFACEMETHODIMP_(ULONG) AddRef() override { return ++references; }
+    IFACEMETHODIMP_(ULONG) Release() override {
+        const ULONG left = --references;
+        if (left == 0) delete this;
+        return left;
+    }
+    IFACEMETHODIMP QueryGetData(FORMATETC* format) override {
+        if (!format) return E_POINTER;
+        if (format->dwAspect != DVASPECT_CONTENT) return DV_E_DVASPECT;
+        if (format->cfFormat == formats.descriptors || format->cfFormat == formats.in_drag)
+            return format->tymed & TYMED_HGLOBAL ? S_OK : DV_E_TYMED;
+        if (format->cfFormat != formats.contents) return DV_E_FORMATETC;
+        if (!(format->tymed & TYMED_ISTREAM)) return DV_E_TYMED;
+        // -1 is the non-indexed format returned by EnumFormatEtc.
+        if (format->lindex == -1) return S_OK;
+        if (format->lindex < 0 || static_cast<size_t>(format->lindex) >= entries.size())
+            return DV_E_LINDEX;
+        return S_OK;
+    }
+    IFACEMETHODIMP GetData(FORMATETC* format, STGMEDIUM* medium) override {
+        if (!medium) return E_POINTER;
+        *medium = {};
+        const HRESULT query = QueryGetData(format);
+        if (FAILED(query)) return query;
+        if (format->cfFormat == formats.descriptors) {
+            struct Group {
+                UINT count;
+                FILEDESCRIPTORW files[entries.size()];
+            } group{};
+            static_assert(offsetof(Group, files) == offsetof(FILEGROUPDESCRIPTORW, fgd));
+            group.count = static_cast<UINT>(entries.size());
+            for (size_t i = 0; i < entries.size(); ++i) {
+                FILEDESCRIPTORW& descriptor = group.files[i];
+                const Entry& entry = entries[i];
+                descriptor.dwFlags = FD_ATTRIBUTES | FD_UNICODE;
+                descriptor.dwFileAttributes = entry.directory ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL;
+                if (!entry.directory) {
+                    descriptor.dwFlags |= FD_FILESIZE;
+                    descriptor.nFileSizeLow = static_cast<DWORD>(entry.contents.size());
+                }
+                wcscpy_s(descriptor.cFileName, entry.name);
+            }
+            return global_data(&group, sizeof(group), medium);
+        }
+        if (format->cfFormat == formats.in_drag) {
+            const DWORD value = observed.phase == Phase::Held ? 1 : 0;
+            return global_data(&value, sizeof(value), medium);
+        }
+        const Phase phase = observed.phase.load();
+        std::cout << "content-request index=" << format->lindex
+                  << " phase=" << (phase == Phase::Held ? "held" : phase == Phase::Released ? "released" : "canceled")
+                  << std::endl;
+        if (phase != Phase::Released) {
+            ++observed.early_requests;
+            return E_PENDING;
+        }
+        ++observed.late_requests;
+        if (format->lindex < 0) return DV_E_LINDEX;
+        const auto& entry = entries[static_cast<size_t>(format->lindex)];
+        IStream* stream = nullptr;
+        HRESULT state = CreateStreamOnHGlobal(nullptr, TRUE, &stream);
+        if (FAILED(state)) return state;
+        if (!entry.contents.empty()) {
+            state = stream->Write(entry.contents.data(), static_cast<ULONG>(entry.contents.size()), nullptr);
+            if (SUCCEEDED(state)) state = stream->Seek(LARGE_INTEGER{}, STREAM_SEEK_SET, nullptr);
+        }
+        if (FAILED(state)) {
+            stream->Release();
+            return state;
+        }
+        medium->tymed = TYMED_ISTREAM;
+        medium->pstm = stream;
+        if (!entry.directory) observed.files_served.fetch_or(1u << static_cast<unsigned>(format->lindex));
+        return S_OK;
+    }
+    IFACEMETHODIMP EnumFormatEtc(DWORD direction, IEnumFORMATETC** enumerator) override {
+        if (direction != DATADIR_GET) return E_NOTIMPL;
+        const FORMATETC offered[] = {
+            {formats.descriptors, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL},
+            {formats.contents, nullptr, DVASPECT_CONTENT, -1, TYMED_ISTREAM},
+            {formats.in_drag, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL},
+        };
+        return SHCreateStdEnumFmtEtc(ARRAYSIZE(offered), offered, enumerator);
+    }
+    IFACEMETHODIMP SetData(FORMATETC* format, STGMEDIUM* medium, BOOL release) override {
+        if (!format || !medium) return E_POINTER;
+        if (format->cfFormat != formats.performed && format->cfFormat != formats.logical &&
+            format->cfFormat != formats.pasted) return DV_E_FORMATETC;
+        if (release) ReleaseStgMedium(medium);
+        return S_OK;
+    }
+    IFACEMETHODIMP GetDataHere(FORMATETC*, STGMEDIUM*) override { return E_NOTIMPL; }
+    IFACEMETHODIMP GetCanonicalFormatEtc(FORMATETC*, FORMATETC* output) override {
+        if (output) output->ptd = nullptr;
+        return E_NOTIMPL;
+    }
+    IFACEMETHODIMP DAdvise(FORMATETC*, DWORD, IAdviseSink*, DWORD*) override { return OLE_E_ADVISENOTSUPPORTED; }
+    IFACEMETHODIMP DUnadvise(DWORD) override { return OLE_E_ADVISENOTSUPPORTED; }
+    IFACEMETHODIMP EnumDAdvise(IEnumSTATDATA**) override { return OLE_E_ADVISENOTSUPPORTED; }
+    IFACEMETHODIMP SetAsyncMode(BOOL enabled) override { async = enabled; return S_OK; }
+    IFACEMETHODIMP GetAsyncMode(BOOL* enabled) override {
+        if (!enabled) return E_POINTER;
+        *enabled = async;
+        return S_OK;
+    }
+    IFACEMETHODIMP StartOperation(IBindCtx*) override {
+        observed.in_operation = true;
+        std::cout << "async-start" << std::endl;
+        return S_OK;
+    }
+    IFACEMETHODIMP InOperation(BOOL* active) override {
+        if (!active) return E_POINTER;
+        *active = observed.in_operation.load();
+        return S_OK;
+    }
+    IFACEMETHODIMP EndOperation(HRESULT result, IBindCtx*, DWORD effect) override {
+        observed.in_operation = false;
+        std::cout << "async-end result=" << std::hex << result << std::dec << " effect=" << effect << std::endl;
+        return S_OK;
+    }
+};
+
+class DragSource final : public IDropSource {
+    std::atomic<ULONG> references{1};
+    Observation& observed;
+public:
+    explicit DragSource(Observation& observation) : observed(observation) {}
+    IFACEMETHODIMP QueryInterface(REFIID id, void** result) override {
+        if (!result) return E_POINTER;
+        *result = nullptr;
+        if (id != __uuidof(IUnknown) && id != __uuidof(IDropSource)) return E_NOINTERFACE;
+        *result = static_cast<IDropSource*>(this);
+        AddRef();
+        return S_OK;
+    }
+    IFACEMETHODIMP_(ULONG) AddRef() override { return ++references; }
+    IFACEMETHODIMP_(ULONG) Release() override {
+        const ULONG left = --references;
+        if (left == 0) delete this;
+        return left;
+    }
+    IFACEMETHODIMP QueryContinueDrag(BOOL escape, DWORD keys) override {
+        if (escape) {
+            observed.phase = Phase::Canceled;
+            return DRAGDROP_S_CANCEL;
+        }
+        if (!(keys & MK_LBUTTON)) {
+            observed.phase = Phase::Released;
+            return DRAGDROP_S_DROP;
+        }
+        return S_OK;
+    }
+    IFACEMETHODIMP GiveFeedback(DWORD effect) override {
+        if (effect & DROPEFFECT_COPY) observed.copy_feedback = true;
+        return DRAGDROP_S_USEDEFAULTCURSORS;
+    }
+};
+
+LRESULT CALLBACK source_window(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
+    if (message == WM_LBUTTONDOWN) {
+        auto& current = observations.at(trial_index.load());
+        if (current.began.exchange(true)) return 0;
+        auto* data = new VirtualFiles(current);
+        auto* drag = new DragSource(current);
+        data->SetAsyncMode(TRUE);
+        DWORD effect = DROPEFFECT_NONE;
+        current.result = DoDragDrop(data, drag, DROPEFFECT_COPY, &effect);
+        current.effect = effect;
+        data->Release();
+        drag->Release();
+        current.ended = true;
+        return 0;
+    }
+    if (message == WM_DESTROY) {
+        PostQuitMessage(0);
+        return 0;
+    }
+    return DefWindowProcW(window, message, wparam, lparam);
+}
+
+struct SearchWindow { std::wstring name; HWND match = nullptr; };
+BOOL CALLBACK find_explorer_window(HWND window, LPARAM data) {
+    auto& search = *reinterpret_cast<SearchWindow*>(data);
+    wchar_t kind[64]{};
+    wchar_t title[1024]{};
+    if (IsWindowVisible(window) && GetClassNameW(window, kind, ARRAYSIZE(kind)) &&
+        std::wstring_view(kind) == L"CabinetWClass" && GetWindowTextW(window, title, ARRAYSIZE(title)) &&
+        std::wstring_view(title).find(search.name) != std::wstring_view::npos) {
+        search.match = window;
+        return FALSE;
+    }
+    return TRUE;
+}
+
+template <typename Condition> void wait_for(Condition condition, const char* message) {
+    const auto deadline = std::chrono::steady_clock::now() + 20s;
+    while (std::chrono::steady_clock::now() < deadline) {
+        if (condition()) return;
+        std::this_thread::sleep_for(60ms);
+    }
+    throw std::runtime_error(message);
+}
+
+void button(DWORD flags) {
+    INPUT event{};
+    event.type = INPUT_MOUSE;
+    event.mi.dwFlags = flags;
+    require(SendInput(1, &event, sizeof(event)) == 1, "SendInput did not deliver the button event");
+}
+
+void escape_key() {
+    INPUT events[2]{};
+    events[0].type = events[1].type = INPUT_KEYBOARD;
+    events[0].ki.wVk = events[1].ki.wVk = VK_ESCAPE;
+    events[1].ki.dwFlags = KEYEVENTF_KEYUP;
+    require(SendInput(ARRAYSIZE(events), events, sizeof(INPUT)) == ARRAYSIZE(events),
+            "SendInput did not deliver Escape");
+}
+
+bool owns_point(HWND window, POINT point) {
+    return GetAncestor(WindowFromPoint(point), GA_ROOT) == window;
+}
+
+void verify_file(const fs::path& path, std::string_view expected) {
+    std::ifstream input(path, std::ios::binary);
+    const std::string actual((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>{});
+    require(input.is_open() && actual == expected, "Explorer wrote incorrect fixture bytes");
+}
+
+void replay(HWND source, const fs::path& output, unsigned index) {
+    const bool cancel = index == 1;
+    const auto target = output / (L"Promised Entries " + std::to_wstring(index + 1));
+    require(fs::create_directory(target), "The drop directory already exists");
+    const std::wstring arguments = L"/n,\"" + target.wstring() + L"\"";
+    require(reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", L"explorer.exe", arguments.c_str(), nullptr, SW_SHOWNORMAL)) > 32,
+            "Explorer did not open the fixture destination");
+    SearchWindow search{target.filename().wstring()};
+    wait_for([&] { EnumWindows(find_explorer_window, reinterpret_cast<LPARAM>(&search)); return search.match != nullptr; },
+             "The Explorer destination window did not appear");
+    const int width = GetSystemMetrics(SM_CXSCREEN);
+    const int height = GetSystemMetrics(SM_CYSCREEN);
+    require(width >= 760 && height >= 550, "The hosted display is too small for a real drag");
+    ShowWindow(search.match, SW_RESTORE);
+    require(SetWindowPos(search.match, HWND_TOP, width / 3, 64, width * 2 / 3 - 25, height - 155, SWP_SHOWWINDOW) != FALSE,
+            "Explorer could not be positioned on the desktop");
+    RECT rect{};
+    require(GetWindowRect(search.match, &rect) != FALSE, "Explorer bounds were unavailable");
+    const POINT destination{rect.left + (rect.right - rect.left) * 3 / 4,
+                            rect.top + (rect.bottom - rect.top) * 3 / 4};
+    RECT source_rect{};
+    require(GetClientRect(source, &source_rect) != FALSE, "Drag source bounds were unavailable");
+    POINT start{source_rect.right / 2, source_rect.bottom / 2};
+    require(ClientToScreen(source, &start) != FALSE, "Drag source screen location was unavailable");
+    wait_for([&] { return owns_point(source, start) && owns_point(search.match, destination); },
+             "The source and Explorer destination were not both visible");
+    trial_index = index;
+    auto& observed = observations.at(index);
+    require(SetCursorPos(start.x, start.y) != FALSE, "Could not reach the drag origin");
+    button(MOUSEEVENTF_LEFTDOWN);
+    try {
+        wait_for([&] { return observed.began.load(); }, "The source did not begin an OLE drag");
+        for (int step = 1; step <= 14; ++step) {
+            SetCursorPos(start.x + (destination.x - start.x) * step / 14,
+                         start.y + (destination.y - start.y) * step / 14);
+            std::this_thread::sleep_for(60ms);
+        }
+        require(owns_point(search.match, destination), "The final drag point is outside Explorer");
+        wait_for([&] { return observed.copy_feedback.load(); }, "Explorer did not advertise Copy");
+        // Keep the offer visible for an extra dwell to observe eager requests.
+        std::this_thread::sleep_for(750ms);
+        require(fs::is_empty(target), "Explorer created output before release");
+        if (cancel) {
+            escape_key();
+            wait_for([&] { return observed.ended.load(); }, "Escape did not end the drag");
+        }
+    } catch (...) {
+        try { escape_key(); button(MOUSEEVENTF_LEFTUP); } catch (...) {}
+        throw;
+    }
+    button(MOUSEEVENTF_LEFTUP);
+    wait_for([&] { return observed.ended.load() && !observed.in_operation.load(); },
+             "OLE did not finish the drop transaction");
+    if (cancel) {
+        require(observed.result == DRAGDROP_S_CANCEL && observed.effect == DROPEFFECT_NONE &&
+                observed.files_served == 0 && fs::is_empty(target),
+                "Canceled drag rendered file contents or left output");
+    } else {
+        require(observed.result == DRAGDROP_S_DROP && observed.effect == DROPEFFECT_COPY,
+                "Explorer did not accept the Copy drop");
+        wait_for([&] { return fs::is_regular_file(target / L"Guide.txt") &&
+                              fs::is_regular_file(target / L"Bundle Notes" / L"Note.txt") &&
+                              fs::is_directory(target / L"Bundle Notes" / L"Empty"); },
+                 "Explorer did not publish the file and nested folder");
+        verify_file(target / L"Guide.txt", entries[0].contents);
+        verify_file(target / L"Bundle Notes" / L"Note.txt", entries[2].contents);
+        require(fs::is_empty(target / L"Bundle Notes" / L"Empty"), "The promised empty folder is not empty");
+        require(std::distance(fs::directory_iterator(target), fs::directory_iterator()) == 2,
+                "Explorer published an unexpected top-level item");
+        require(observed.files_served == ((1u << 0) | (1u << 2)), "Explorer did not read both virtual payloads");
+    }
+    std::cout << "verified trial=" << index + 1 << " outcome=" << (cancel ? "canceled" : "copied")
+              << " pre-release-or-canceled-requests=" << observed.early_requests
+              << " released-requests=" << observed.late_requests << std::endl;
+    PostMessageW(search.match, WM_CLOSE, 0, 0);
+}
+
+int wmain(int argc, wchar_t** argv) {
+    try {
+        require(argc == 2, "Pass an existing empty evidence directory");
+        wchar_t hosted[40]{};
+        wchar_t actions[16]{};
+        require(GetEnvironmentVariableW(L"RUNNER_ENVIRONMENT", hosted, ARRAYSIZE(hosted)) > 0 &&
+                std::wstring_view(hosted) == L"github-hosted" &&
+                GetEnvironmentVariableW(L"GITHUB_ACTIONS", actions, ARRAYSIZE(actions)) > 0 &&
+                std::wstring_view(actions) == L"true", "This probe requires an isolated hosted desktop");
+        const fs::path output = argv[1];
+        require(fs::is_directory(output) && fs::is_empty(output), "Use a new empty evidence directory");
+        require(SUCCEEDED(OleInitialize(nullptr)), "Could not initialize OLE in the source apartment");
+        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        const auto clipboard_format = [](const wchar_t* name) {
+            const UINT value = RegisterClipboardFormatW(name);
+            require(value > 0 && value <= 0xffff, "Could not register an Explorer clipboard format");
+            return static_cast<CLIPFORMAT>(value);
+        };
+        formats = {clipboard_format(CFSTR_FILEDESCRIPTORW), clipboard_format(CFSTR_FILECONTENTS),
+                   clipboard_format(CFSTR_INDRAGLOOP), clipboard_format(CFSTR_PERFORMEDDROPEFFECT),
+                   clipboard_format(CFSTR_LOGICALPERFORMEDDROPEFFECT), clipboard_format(CFSTR_PASTESUCCEEDED)};
+        const HINSTANCE module = GetModuleHandleW(nullptr);
+        const wchar_t* name = L"ArcForgeExplorerPromiseProbe";
+        WNDCLASSW type{};
+        type.hInstance = module;
+        type.lpszClassName = name;
+        type.lpfnWndProc = source_window;
+        type.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        type.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
+        require(RegisterClassW(&type) != 0, "Could not register the source window");
+        const HWND source = CreateWindowExW(WS_EX_TOPMOST, name, L"Drag archive entries", WS_OVERLAPPEDWINDOW,
+                                            38, 125, 195, 142, nullptr, nullptr, module, nullptr);
+        require(source != nullptr, "Could not create the source window");
+        ShowWindow(source, SW_SHOW);
+        std::atomic<int> result{0};
+        std::thread driver([&] {
+            try {
+                SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+                for (unsigned index = 0; index < observations.size(); ++index) replay(source, output, index);
+            } catch (const std::exception& failure) {
+                std::cerr << failure.what() << std::endl;
+                result = 1;
+            }
+            PostMessageW(source, WM_CLOSE, 0, 0);
+        });
+        MSG message{};
+        while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+        driver.join();
+        OleUninitialize();
+        return result.load();
+    } catch (const std::exception& failure) {
+        std::cerr << failure.what() << std::endl;
+        return 1;
+    }
+}
