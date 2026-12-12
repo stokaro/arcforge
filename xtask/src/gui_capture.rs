@@ -682,6 +682,21 @@ fn capture(
                 .env("ARCFORGE_ZIP_ASSOCIATION_REPORT", &report),
         )?;
         evidence["linux_zip_association"] = read_json(&report)?;
+
+        let drop_evidence = directory.join("linux-native-file-drop");
+        crate::run(
+            Command::new("/usr/bin/python3")
+                .current_dir(root)
+                .args([
+                    "-B",
+                    "scripts/check_linux_native_file_drop.py",
+                    "--application",
+                ])
+                .arg(&binary)
+                .arg("--output")
+                .arg(&drop_evidence),
+        )?;
+        evidence["linux_native_file_drop"] = read_json(&drop_evidence.join("replay.json"))?;
     }
 
     let fixture = directory.join("workspace-demo.zip");

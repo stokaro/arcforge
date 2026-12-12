@@ -100,11 +100,11 @@ cp -- "$XDG_CONFIG_HOME/xdg-desktop-portal/portals.conf" "$session_directory/log
 dpkg-query -W -f='${binary:Package}\t${Version}\n' \
     xvfb xauth dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk \
     zenity openbox python3-xlib python3-pil libglib2.0-bin xdotool \
-    desktop-file-utils shared-mime-info \
+    desktop-file-utils shared-mime-info python3-gi gir1.2-gtk-4.0 fonts-noto-cjk \
     > "$session_directory/logs/packages.txt"
 if [[ "$xtask_command" == "type-capture" ]]; then
     dpkg-query -W -f='${binary:Package}\t${Version}\n' \
-        python3-gi gir1.2-gtk-4.0 fonts-open-sans \
+        fonts-open-sans \
         >> "$session_directory/logs/packages.txt"
 fi
 # All directly started and D-Bus-activated services share this display and the
