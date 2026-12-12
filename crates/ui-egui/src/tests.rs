@@ -14202,6 +14202,7 @@ fn conversion_confirmation_cannot_write_into_a_replacement_directory() {
     let moved = fixture.directory.join("moved");
     fs::create_dir(&parent).unwrap();
     let destination = parent.join("new.tar");
+    let original = fs::read(&fixture.path).unwrap();
     let context = egui::Context::default();
     let mut workspace = ArchiveWorkspace::default();
     workspace.open(fixture.path.clone(), &context);
@@ -14209,18 +14210,35 @@ fn conversion_confirmation_cannot_write_into_a_replacement_directory() {
     workspace.conversion_destination_picked(Some(destination.clone()), None, &context);
     finish_job(&mut workspace);
     assert!(workspace.conversion.reviewing());
-    fs::rename(&parent, &moved).unwrap();
-    fs::create_dir(&parent).unwrap();
+    let replaced = match fs::rename(&parent, &moved) {
+        Ok(()) => {
+            fs::create_dir(&parent).unwrap();
+            true
+        }
+        // On Windows cap-std holds directories without FILE_SHARE_DELETE.
+        Err(error) if cfg!(windows) && error.raw_os_error() == Some(32) => false,
+        Err(error) => panic!("could not move the reviewed directory: {error}"),
+    };
+    assert!(!destination.exists());
 
     workspace.answer_conversion_review(lifecycle::NativeAlertAnswer::Action(0), &context);
     finish_job(&mut workspace);
 
-    assert!(!destination.exists());
     assert!(!moved.join("new.tar").exists());
-    assert_eq!(
-        workspace.error.as_deref(),
-        Some(super::native_path::archive_error(&ArchiveError::DestinationChanged).as_str()),
-    );
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    if replaced {
+        assert!(!destination.exists());
+        assert_eq!(
+            workspace.error.as_deref(),
+            Some(super::native_path::archive_error(&ArchiveError::DestinationChanged).as_str()),
+        );
+    } else {
+        assert!(destination.is_file(), "{:?}", workspace.error);
+        assert!(workspace.error.is_none());
+        // Confirmation finished and the capability no longer pins the directory.
+        fs::rename(&parent, &moved).unwrap();
+        assert!(moved.join("new.tar").is_file());
+    }
 }
 
 #[cfg(feature = "native-capture")]
