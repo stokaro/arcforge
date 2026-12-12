@@ -937,7 +937,8 @@ impl BlockDecoderSpec {
                 let size = block.get_unpack_size_at_index(index);
                 // AES works in blocks of 16 bytes, so the packed stream is
                 // the decrypted data padded to the next multiple of 16.
-                if packed_size % 16 != 0 || size > packed_size || packed_size - size >= 16 {
+                if !packed_size.is_multiple_of(16) || size > packed_size || packed_size - size >= 16
+                {
                     return Err(invalid("encrypted block sizes do not match"));
                 }
                 Some(Encryption {

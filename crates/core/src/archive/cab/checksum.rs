@@ -4,13 +4,12 @@
 
 /// The checksum of `bytes`, starting from `seed`.
 pub(super) fn checksum(bytes: &[u8], seed: u32) -> u32 {
-    let mut words = bytes.chunks_exact(4);
+    let (words, tail) = bytes.as_chunks::<4>();
     let mut value = seed;
-    for word in words.by_ref() {
-        value ^= u32::from_le_bytes([word[0], word[1], word[2], word[3]]);
+    for &word in words {
+        value ^= u32::from_le_bytes(word);
     }
-    let tail = words
-        .remainder()
+    let tail = tail
         .iter()
         .fold(0_u32, |tail, &byte| tail << 8 | u32::from(byte));
     value ^ tail
