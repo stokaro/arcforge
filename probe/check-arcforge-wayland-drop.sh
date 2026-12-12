@@ -187,9 +187,9 @@ process_ended() {
 
 start_again() {
     local scene=$1
-    WAYLAND_DEBUG=client "$application" "$archive" > "$output/$scene.log" 2>&1 &
+    shift
+    WAYLAND_DEBUG=client "$application" "$@" > "$output/$scene.log" 2>&1 &
     source_pid=$!
-    wait_for 'the restarted ArcForge window' bounds "$archive_title" >/dev/null
 }
 
 matches=0
@@ -230,7 +230,8 @@ for scene in "${scenes[@]}"; do
         if [[ "$scene" == restart ]]; then
             quit_arcforge
             cmp "$output/fixture.txt" "$private_file"
-            start_again grace
+            start_again grace "$archive"
+            wait_for 'the restarted ArcForge window' bounds "$archive_title" >/dev/null
             cmp "$output/fixture.txt" "$private_file"
             quit_arcforge
             swaymsg '[app_id="(?i).*mousepad"] focus' >/dev/null
@@ -240,11 +241,19 @@ for scene in "${scenes[@]}"; do
             xdotool key --clearmodifiers ctrl+s
             wait_for 'Mousepad saving while ArcForge is closed' grep -Fxqs 'Changed after ArcForge quit.' "$private_file"
             start_again recover
-            wait_for 'the native recovery alert' accessibility_node "" name 'Recover…'
+            wait_for 'Update in Archive in the native recovery alert' \
+                accessibility_node "" name 'Update in Archive'
             grim "$output/editor-recover.png"
             cmp "$output/original-archive.zip" "$archive"
             grep -Fxq 'Changed after ArcForge quit.' "$private_file"
-            printf 'restart: the unchanged copy survived quit and a quick restart, then its offline edit appeared in recovery\n'
+            accessibility_node "" click 'Update in Archive'
+            wait_for 'the reopened archive with the staged recovery edit' bounds "*$archive_title" >/dev/null
+            grim "$output/editor-recovery-staged.png"
+            cmp "$output/original-archive.zip" "$archive"
+            swaymsg '[title=".*Archive Drag[.]zip.*"] focus' >/dev/null
+            xdotool key --clearmodifiers ctrl+s
+            wait_for 'Save publishing only the recovered member' saved_editor_bytes
+            printf 'restart: the original ZIP reopened, staged the offline edit, and Save preserved the sibling\n'
             break
         fi
         swaymsg '[app_id="(?i).*mousepad"] focus' >/dev/null

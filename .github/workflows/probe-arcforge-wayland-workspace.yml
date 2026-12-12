@@ -62,7 +62,7 @@ jobs:
           dbus-run-session -- xvfb-run -a -s '-screen 0 1280x850x24' \
             bash probe/check-arcforge-wayland-drop.sh "$GITHUB_WORKSPACE/target/debug/arcforge" \
             "$RUNNER_TEMP/arcforge-wayland/editor" editor | tee "$RUNNER_TEMP/arcforge-wayland/editor.txt"
-      - name: Reopen the workspace and discover an offline Mousepad edit
+      - name: Restore an offline Mousepad edit from the native recovery alert and save the ZIP
         if: always() && hashFiles('target/debug/arcforge') != '' && hashFiles('target/debug/arcforge-alert-gtk') != ''
         run: |
           set -o pipefail
