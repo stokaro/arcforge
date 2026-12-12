@@ -1027,6 +1027,24 @@ records a 1× light desktop, an attached Add and Replace sheet, native Copy
 callbacks, the workspace's successful save status and the independent ZIP
 payload comparison.
 
+## Windows ZIP association
+
+The installed MSI replay launches the Unicode ZIP through the Windows Shell
+with ArcForge's registered ZIP ProgID. It waits for the installed ArcForge
+process and an archive window with the exact fixture name, then checks that
+File Explorer is still the default ZIP handler. The replay includes the
+separate Open with dialog and checks that ArcForge is offered there.
+
+All 30 MSI lifecycle checks passed on
+[Windows Server 2025 x64](https://github.com/stokaro/arcforge/actions/runs/49008384652/artifacts/16633495897)
+and
+[Windows 11 ARM64](https://github.com/stokaro/arcforge/actions/runs/49008384652/artifacts/16633805422).
+The [native run](https://github.com/stokaro/arcforge/actions/runs/49008384652)
+built source `68afca856b430416539846dc353db8f9c93ca848`. Its MSI check
+script matches the acceptance branch. Each artifact has the reported launch
+method in `msi-lifecycle.json` and the opened archive in
+`05-open-archive.png`.
+
 ## Windows Open by Path
 
 On the merged #829 tree, the Windows ARM64 observer sometimes received only
