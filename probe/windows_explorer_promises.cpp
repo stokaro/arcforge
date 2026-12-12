@@ -137,7 +137,7 @@ public:
             for (size_t i = 0; i < entries.size(); ++i) {
                 FILEDESCRIPTORW& descriptor = group.files[i];
                 const Entry& entry = entries[i];
-                descriptor.dwFlags = FD_ATTRIBUTES | FD_UNICODE;
+                descriptor.dwFlags = FD_ATTRIBUTES | static_cast<DWORD>(FD_UNICODE);
                 descriptor.dwFileAttributes = entry.directory ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL;
                 if (!entry.directory) {
                     descriptor.dwFlags |= FD_FILESIZE;
