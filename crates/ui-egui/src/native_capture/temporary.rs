@@ -237,6 +237,7 @@ impl ArchiveWorkspace {
             return Ok(Some(ReadyScene::Add(ReadyAdd {
                 archive_name,
                 snapshot_id,
+                source_metadata_revision: document.source.metadata_revision.clone(),
                 rows: self
                     .capture_rows
                     .iter()
@@ -308,6 +309,7 @@ impl ArchiveWorkspace {
         Ok(Some(ReadyScene::Editing(ReadyEdit {
             archive_name,
             snapshot_id,
+            source_metadata_revision: document.source.metadata_revision.clone(),
             visible_entry_count: document.totals.entries,
             pending_deletions: document.edits.removed.len(),
             pending_renames: document.renamed_count,

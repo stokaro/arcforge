@@ -1743,12 +1743,9 @@ fn capture(
                 "122-editor-add-review" | "123-editor-edits" | "124-editor-undo"
             ) {
                 let handoff = read_json(&clients.join("109-editor-handoff.json"))?;
-                if handoff["snapshot_id"] != observed["snapshot_id"]
-                    || evidence["editor_source"]["sha256"] != file_sha256(&editor_archive)?
-                {
-                    return Err(
-                        "the staged edits did not stay in the newly created editor ZIP".into(),
-                    );
+                validate_editor_staged_source(&handoff, &observed)?;
+                if evidence["editor_source"]["sha256"] != file_sha256(&editor_archive)? {
+                    return Err("staging changed the original editor ZIP on disk".into());
                 }
             }
             if *scene == "111-editor-saved-copy" {
@@ -4910,6 +4907,18 @@ fn validate_password_state(value: &Value, scene: &str) -> Result<()> {
     }
 }
 
+fn validate_editor_staged_source(handoff: &Value, staged: &Value) -> Result<()> {
+    // Approving an external edit revalidates the source and assigns it a new snapshot ID.
+    let original = handoff["metadata_revision"]
+        .as_str()
+        .filter(|revision| !revision.is_empty());
+    if original.is_some() && original == staged["source_metadata_revision"].as_str() {
+        Ok(())
+    } else {
+        Err("the staged edits did not stay in the newly created editor ZIP".into())
+    }
+}
+
 fn validate_editor_edits(value: &Value, scene: &str) -> Result<()> {
     let expected_deletions = usize::from(scene == "123-editor-edits");
     if value["archive_open"] == true
@@ -8061,6 +8070,19 @@ mod tests {
         );
         assert!(write_editor_save(&temp, &observed, None).is_err());
         fs::remove_dir_all(&temp).unwrap();
+    }
+
+    #[test]
+    fn editor_staging_accepts_revalidation_of_the_same_source() {
+        let handoff = json!({"snapshot_id": "opened", "metadata_revision": "original"});
+        let mut staged =
+            json!({"snapshot_id": "revalidated", "source_metadata_revision": "original"});
+        validate_editor_staged_source(&handoff, &staged).unwrap();
+
+        staged["source_metadata_revision"] = json!("another-archive");
+        assert!(validate_editor_staged_source(&handoff, &staged).is_err());
+        assert!(validate_editor_staged_source(&handoff, &json!({})).is_err());
+        assert!(validate_editor_staged_source(&json!({}), &json!({})).is_err());
     }
 
     #[test]

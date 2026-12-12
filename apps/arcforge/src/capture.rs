@@ -1935,6 +1935,7 @@ fn scene_metadata(
             value["archive_open"] = json!(true);
             value["archive_name"] = json!(add.archive_name);
             value["snapshot_id"] = json!(add.snapshot_id);
+            value["source_metadata_revision"] = json!(add.source_metadata_revision);
             value["outline_rows"] = json!(add.rows);
             value["disk_input_staged"] = json!(add.staged);
             value["workspace_status"] = json!(add.status);
@@ -2171,6 +2172,7 @@ fn scene_metadata(
         ReadyScene::Editing(edit) => {
             value["archive_open"] = json!(true);
             value["snapshot_id"] = json!(edit.snapshot_id);
+            value["source_metadata_revision"] = json!(edit.source_metadata_revision);
             value["archive_name"] = json!(edit.archive_name);
             value["visible_entry_count"] = json!(edit.visible_entry_count);
             value["pending_deletions"] = json!(edit.pending_deletions);
@@ -2333,6 +2335,40 @@ pub(crate) fn write_png(path: &Path, width: u32, height: u32, bytes: &[u8]) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn editor_staging_records_the_source_revision_and_revalidated_snapshot() {
+        use arcforge_ui_egui::native_capture::{ReadyAdd, ReadyEdit};
+
+        let add = ReadyScene::Add(ReadyAdd {
+            archive_name: "workspace-editor-source.zip".into(),
+            snapshot_id: "revalidated".into(),
+            source_metadata_revision: "original".into(),
+            rows: Vec::new(),
+            alert: None,
+            status: String::new(),
+            staged: false,
+        });
+        let edits = ReadyScene::Editing(ReadyEdit {
+            snapshot_id: "revalidated".into(),
+            source_metadata_revision: "original".into(),
+            archive_name: "workspace-editor-source.zip".into(),
+            visible_entry_count: 3,
+            pending_deletions: 1,
+            pending_renames: 1,
+            discard_prompt: false,
+            picker_pending: false,
+            error: None,
+            status: String::new(),
+            source_changed: false,
+        });
+        let context = egui::Context::default();
+        for (scene, ready) in [(Scene::EditorAddReview, add), (Scene::EditorEdits, edits)] {
+            let recorded = scene_metadata(scene, &ready, &context, None);
+            assert_eq!(recorded["snapshot_id"], "revalidated");
+            assert_eq!(recorded["source_metadata_revision"], "original");
+        }
+    }
 
     #[test]
     fn mac_metadata_alert_serializes_the_open_snapshot() {

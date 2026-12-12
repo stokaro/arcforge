@@ -782,6 +782,7 @@ pub enum ReadyScene {
 pub struct ReadyAdd {
     pub archive_name: String,
     pub snapshot_id: String,
+    pub source_metadata_revision: String,
     pub rows: Vec<String>,
     pub alert: Option<ReadyInputAlert>,
     pub status: String,
@@ -1259,6 +1260,7 @@ pub struct ReadyComment {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReadyEdit {
     pub snapshot_id: String,
+    pub source_metadata_revision: String,
     pub archive_name: String,
     pub visible_entry_count: u64,
     pub pending_deletions: usize,
@@ -2695,6 +2697,7 @@ impl ArchiveWorkspace {
         Ok(Some(ReadyScene::Add(ReadyAdd {
             archive_name: super::archive_label(document.snapshot.path()),
             snapshot_id: document.snapshot.id.clone(),
+            source_metadata_revision: document.source.metadata_revision.clone(),
             rows,
             alert,
             status: self.status.clone(),
@@ -2793,6 +2796,7 @@ impl ArchiveWorkspace {
         let state = ReadyAdd {
             archive_name: super::archive_label(document.snapshot.path()),
             snapshot_id: document.snapshot.id.clone(),
+            source_metadata_revision: document.source.metadata_revision.clone(),
             rows,
             alert,
             status: self.status.clone(),
@@ -3366,6 +3370,7 @@ impl ArchiveWorkspace {
         }
         Ok(Some(ReadyScene::Editing(ReadyEdit {
             snapshot_id: document.snapshot.id.clone(),
+            source_metadata_revision: document.source.metadata_revision.clone(),
             archive_name: super::archive_label(document.snapshot.path()),
             visible_entry_count: document.totals.entries,
             pending_deletions: document.edits.removed.len(),
@@ -3558,6 +3563,7 @@ impl ArchiveWorkspace {
         }
         Ok(Some(ReadyScene::Editing(ReadyEdit {
             snapshot_id: document.snapshot.id.clone(),
+            source_metadata_revision: document.source.metadata_revision.clone(),
             archive_name: super::archive_label(document.snapshot.path()),
             visible_entry_count: document.totals.entries,
             pending_deletions: document.edits.removed.len(),
