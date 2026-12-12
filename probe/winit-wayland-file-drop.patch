@@ -1,6 +1,6 @@
 --- /dev/null
 +++ b/examples/arcforge_wayland_file.rs
-@@ -0,0 +1,218 @@
+@@ -0,0 +1,223 @@
 +//! Deliver a local file to an independent Wayland application after release.
 +
 +use std::fs::{self, File};
@@ -188,6 +188,11 @@
 +        _: &Connection,
 +        _: &QueueHandle<Self>,
 +    ) {
++        // Some compositors also retire the source in the same dispatch batch.
++        // A DndFinished result already establishes the receiver's outcome.
++        if state.completed {
++            return;
++        }
 +        match event {
 +            wl_data_source::Event::DndDropPerformed => {
 +                state.released = true;
