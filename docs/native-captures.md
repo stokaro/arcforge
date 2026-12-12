@@ -1027,6 +1027,32 @@ records a 1× light desktop, an attached Add and Replace sheet, native Copy
 callbacks, the workspace's successful save status and the independent ZIP
 payload comparison.
 
+## Outbound AppKit transport proof
+
+A separate AppKit source tested the native transport for #540. It offered
+one file and one folder to Finder after the held pointer left the source
+view. Escape ended the drag without requesting either promise or writing
+a destination item. A completed Copy requested both destination URLs and
+wrote the exact fixture bytes with the original names and folder hierarchy.
+A second coordination around the writer stalled both requests in the
+[initial experiment](https://github.com/stokaro/arcforge/actions/runs/49014693220).
+The passing source writes directly at the issued URL with exclusive creation,
+following the delivery model in [Apple's AppKit sample](https://developer.apple.com/documentation/appkit/supporting-table-view-drag-and-drop-through-file-promises).
+
+The [passing replay](https://github.com/stokaro/arcforge/actions/runs/49014940748)
+ran source `78e491829bcba899ceff6cb5e1475c5ab5ed8d98` on Apple silicon.
+Original 1024 × 768 whole-display captures, source state, callback logs, and
+the written fixture are in the
+[macOS 15.8.3 artifact](https://github.com/stokaro/arcforge/actions/runs/49014940748/artifacts/16634625459)
+and the
+[macOS 26.7.2 artifact](https://github.com/stokaro/arcforge/actions/runs/49014940748/artifacts/16634281076).
+The macOS 26 completion frame precedes Finder's visual refresh. Its disk
+output and copy-completion record verify delivery.
+
+This proof uses synthetic payloads and a native AppKit fixture window. The
+ArcForge archive selection, extraction checks, editor handoff and remaining
+platform adapters are still tracked by [#540](https://github.com/stokaro/arcforge/issues/540).
+
 ## Windows ZIP association
 
 The installed MSI replay launches the Unicode ZIP through the Windows Shell
