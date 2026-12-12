@@ -336,7 +336,9 @@ LRESULT CALLBACK source_window(HWND window, UINT message, WPARAM wparam, LPARAM 
         if (current.began.exchange(true)) return 0;
         auto* data = new FileOffer(current, staged_selection(index));
         auto* drag = new DragSource(current);
-        data->SetAsyncMode(TRUE);
+        // The marked-path control uses the filesystem copy path. Explorer
+        // can finish that copy without an EndOperation callback.
+        data->SetAsyncMode(physical_files ? FALSE : TRUE);
         DWORD effect = DROPEFFECT_NONE;
         current.result = DoDragDrop(data, drag, DROPEFFECT_COPY, &effect);
         current.effect = effect;
@@ -484,6 +486,10 @@ void replay(HWND source, const fs::path& output, unsigned index) {
         wait_for([&] { return observed.copy_feedback.load(); }, "Explorer did not advertise Copy");
         // Keep the offer visible for an extra dwell to observe eager requests.
         std::this_thread::sleep_for(750ms);
+        if (!owns_point(search.match, destination)) {
+            describe_hit("drop point after dwell", search.match, destination, rect);
+            throw std::runtime_error("Explorer lost the drop point while the button was held");
+        }
         require(fs::is_empty(target), "Explorer created output before release");
         require(!fs::exists(staged_selection(index)), "The source materialized files before release");
         if (cancel) {
@@ -495,8 +501,9 @@ void replay(HWND source, const fs::path& output, unsigned index) {
         throw;
     }
     button(MOUSEEVENTF_LEFTUP);
-    wait_for([&] { return observed.ended.load() && !observed.in_operation.load(); },
-             "OLE did not finish the drop transaction");
+    wait_for([&] { return observed.ended.load(); }, "OLE did not return from DoDragDrop");
+    std::cout << "returned trial=" << index + 1 << " result=" << std::hex << observed.result.load() << std::dec
+              << " effect=" << observed.effect.load() << " phase=" << static_cast<int>(observed.phase.load()) << std::endl;
     if (cancel) {
         require(observed.result == DRAGDROP_S_CANCEL && observed.effect == DROPEFFECT_NONE &&
                 observed.files_served == 0 && fs::is_empty(target) && !fs::exists(staged_selection(index)),
@@ -518,7 +525,9 @@ void replay(HWND source, const fs::path& output, unsigned index) {
         require(fs::is_empty(target / L"Bundle Notes" / L"Empty"), "The promised empty folder is not empty");
         require(std::distance(fs::directory_iterator(target), fs::directory_iterator()) == 2,
                 "Explorer published an unexpected top-level item");
-        require(observed.files_served == ((1u << 0) | (1u << 2)), "Explorer did not read both virtual payloads");
+        require(observed.files_served == ((1u << 0) | (1u << 2)), "Explorer did not read both payloads");
+        if (!physical_files)
+            wait_for([&] { return !observed.in_operation.load(); }, "Explorer did not finish the asynchronous virtual copy");
     }
     std::cout << "verified trial=" << index + 1 << " outcome=" << (cancel ? "canceled" : "copied")
               << " pre-release-or-canceled-requests=" << observed.early_requests
