@@ -22,6 +22,7 @@ use crate::archive::{
 
 mod editor;
 pub use editor::{EditorCopy, EditorVersion, record_editor_save};
+pub(super) use editor::{RecoveredEditorVersion, completion_binding};
 
 pub(super) const RECORD_FILE: &str = "copy.json";
 pub(super) const PAYLOAD_DIR: &str = "entry";
@@ -416,15 +417,13 @@ fn archive_stamp(path: &Path) -> io::Result<Written> {
     observed_file(&file)
 }
 
-pub(super) fn dragged_source_unchanged(record: &CopyRecord) -> bool {
-    record.dragged_source.as_ref().is_some_and(|files| {
-        !files.is_empty()
-            && files.iter().all(|file| {
-                crate::settings::decode_native_path(&file.path)
-                    .and_then(|path| archive_stamp(&path).ok())
-                    .is_some_and(|current| current == file.stamp)
-            })
-    })
+pub(super) fn dragged_source_unchanged(files: &[DraggedSourceFile]) -> bool {
+    !files.is_empty()
+        && files.iter().all(|file| {
+            crate::settings::decode_native_path(&file.path)
+                .and_then(|path| archive_stamp(&path).ok())
+                .is_some_and(|current| current == file.stamp)
+        })
 }
 
 fn observed_file(file: &std::fs::File) -> io::Result<Written> {

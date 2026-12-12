@@ -718,6 +718,134 @@ fn discarding_a_changed_drag_copy_leaves_its_unchanged_sibling_in_use() {
     assert_eq!(fs::read(keep_path).unwrap(), b"unchanged");
 }
 
+fn dragged_copy_edited_after_quit(scratch: &Scratch, archive: &Path) -> PathBuf {
+    zip_with(
+        archive,
+        &[("notes.txt", b"original"), ("other.txt", b"leave alone")],
+    );
+    let snapshot = open(archive);
+    let session = Session::start(&scratch.root()).unwrap();
+    let mut copy = copy_of(&session, &snapshot, 0);
+    let path = copy.path().to_owned();
+    copy.mark_dragged_out(&snapshot).unwrap();
+    assert!(matches!(
+        copy.release(std::time::Instant::now()),
+        Released::Retained
+    ));
+    drop(session);
+    fs::write(&path, b"editor saved after quit").unwrap();
+    path
+}
+
+#[test]
+fn a_recovered_editor_copy_can_stage_only_its_original_entry() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    let path = dragged_copy_edited_after_quit(&scratch, &archive);
+    let original = fs::read(&archive).unwrap();
+    fs::write(path.with_file_name("other.txt"), b"unrelated sidecar").unwrap();
+    let next = Session::start(&scratch.root()).unwrap();
+    let cancel = CancellationToken::new();
+    let scan = next.scan(&ScanLimits::default(), &cancel);
+    let recovered = &scan.sessions[0];
+    assert_eq!(
+        recovered.copies[0].editor_update_source(),
+        Some(archive.as_path())
+    );
+
+    let (entry, input) = recovered
+        .stage_editor_update(0, &open(&archive), &next, &cancel, &mut |_| {})
+        .unwrap()
+        .unwrap();
+    assert_eq!(entry, 0);
+    assert_ne!(input.source, path);
+    assert_eq!(fs::read(&input.source).unwrap(), b"editor saved after quit");
+    assert_eq!(fs::read(&archive).unwrap(), original);
+    assert_eq!(fs::read(&path).unwrap(), b"editor saved after quit");
+}
+
+#[test]
+fn a_new_editor_save_after_recovery_scan_must_not_use_the_old_offer() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    let path = dragged_copy_edited_after_quit(&scratch, &archive);
+    let next = Session::start(&scratch.root()).unwrap();
+    let cancel = CancellationToken::new();
+    let scan = next.scan(&ScanLimits::default(), &cancel);
+    let recovered = &scan.sessions[0];
+    assert!(recovered.copies[0].editor_update_source().is_some());
+
+    fs::write(&path, b"later save while the question is open").unwrap();
+    let staged = recovered
+        .stage_editor_update(0, &open(&archive), &next, &cancel, &mut |_| {})
+        .unwrap();
+    assert!(staged.is_none());
+    assert_eq!(
+        fs::read(&path).unwrap(),
+        b"later save while the question is open"
+    );
+}
+
+#[test]
+fn replacing_the_archive_after_recovery_scan_invalidates_the_update() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    let path = dragged_copy_edited_after_quit(&scratch, &archive);
+    let next = Session::start(&scratch.root()).unwrap();
+    let cancel = CancellationToken::new();
+    let scan = next.scan(&ScanLimits::default(), &cancel);
+    let recovered = &scan.sessions[0];
+    assert!(recovered.copies[0].editor_update_source().is_some());
+
+    // Even a byte-identical archive now belongs to a different file.
+    let moved = scratch.0.join("moved.zip");
+    fs::rename(&archive, &moved).unwrap();
+    fs::copy(&moved, &archive).unwrap();
+    let staged = recovered.stage_editor_update(0, &open(&archive), &next, &cancel, &mut |_| {});
+    assert!(matches!(staged, Err(ArchiveError::SourceChanged)));
+    assert_eq!(fs::read(&path).unwrap(), b"editor saved after quit");
+}
+
+#[test]
+fn a_recovery_sidecar_without_the_handed_off_payload_cannot_update_the_archive() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    let path = dragged_copy_edited_after_quit(&scratch, &archive);
+    let backup = path.with_file_name("notes-backup.txt");
+    fs::rename(&path, &backup).unwrap();
+    let next = Session::start(&scratch.root()).unwrap();
+    let cancel = CancellationToken::new();
+    let scan = next.scan(&ScanLimits::default(), &cancel);
+    let recovered = &scan.sessions[0];
+    assert!(recovered.copies[0].editor_update_source().is_none());
+    assert_eq!(recovered.copies[0].file_name(), backup.file_name());
+    assert!(
+        recovered
+            .stage_editor_update(0, &open(&archive), &next, &cancel, &mut |_| {})
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(fs::read(backup).unwrap(), b"editor saved after quit");
+}
+
+#[test]
+fn a_recovered_version_that_exceeds_the_scan_budget_stays_available_as_a_file() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    let path = dragged_copy_edited_after_quit(&scratch, &archive);
+    let next = Session::start(&scratch.root()).unwrap();
+    let cancel = CancellationToken::new();
+    let limits = ScanLimits {
+        hash_bytes: 1,
+        ..ScanLimits::default()
+    };
+    let scan = next.scan(&limits, &cancel);
+    let copy = &scan.sessions[0].copies[0];
+    assert_eq!(copy.state, FoundState::Changed);
+    assert!(copy.editor_update_source().is_none());
+    assert_eq!(fs::read(path).unwrap(), b"editor saved after quit");
+}
+
 fn age_dragged_copy(path: &Path) {
     let record_path = path.parent().unwrap().parent().unwrap().join(RECORD_FILE);
     let mut record: CopyRecord = serde_json::from_slice(&fs::read(&record_path).unwrap()).unwrap();
@@ -750,6 +878,50 @@ fn an_expired_drag_copy_is_preserved_if_its_archive_was_replaced() {
     assert_eq!(scan.sessions[0].copies.len(), 1);
     assert_eq!(scan.sessions[0].copies[0].state, FoundState::Unverified);
     assert_eq!(fs::read(&path).unwrap(), b"original");
+}
+
+#[test]
+fn cleanup_preserves_a_file_saved_beside_an_unchanged_drag_copy() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    zip_with(&archive, &[("notes.txt", b"original")]);
+    let snapshot = open(&archive);
+    let session = Session::start(&scratch.root()).unwrap();
+    let mut copy = copy_of(&session, &snapshot, 0);
+    let path = copy.path().to_owned();
+    copy.mark_dragged_out(&snapshot).unwrap();
+    assert!(matches!(
+        copy.release(std::time::Instant::now()),
+        Released::Retained
+    ));
+    drop(session);
+    age_dragged_copy(&path);
+    let sidecar = path.with_file_name("notes-edited.txt");
+    fs::write(&sidecar, b"editor saved a new name").unwrap();
+
+    let next = Session::start(&scratch.root()).unwrap();
+    let mut scan = next.scan(&ScanLimits::default(), &CancellationToken::new());
+    assert_eq!(scan.cleared, 0);
+    let recovered = scan.sessions.pop().unwrap();
+    assert!(recovered.copies[0].editor_update_source().is_none());
+    drop(recovered);
+
+    let limits = ScanLimits {
+        hash_bytes: 0,
+        ..ScanLimits::default()
+    };
+    let mut scan = next.scan(&limits, &CancellationToken::new());
+    let recovered = scan.sessions.pop().unwrap();
+    assert!(recovered.copies[0].editor_update_source().is_none());
+    let output = scratch.0.join("recovered");
+    fs::create_dir(&output).unwrap();
+    let recovered = recovered.recover_into(&output);
+    assert!(recovered.failed.is_empty());
+    assert_eq!(fs::read(output.join("notes.txt")).unwrap(), b"original");
+    assert_eq!(
+        fs::read(output.join("notes-edited.txt")).unwrap(),
+        b"editor saved a new name"
+    );
 }
 
 #[cfg(unix)]

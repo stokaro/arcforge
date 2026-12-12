@@ -3,14 +3,16 @@
 
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use cap_fs_ext::{DirExt as _, FollowSymlinks, OpenOptionsFollowExt as _};
 use cap_std::fs::{Dir, OpenOptions};
 
 use super::copy::{
-    CopyRecord, CopyState, DRAG_COPY_GRACE_MS, Naming, PAYLOAD_DIR, RECORD_FILE, compare,
-    dragged_source_unchanged, place_new,
+    CopyRecord, CopyState, DRAG_COPY_GRACE_MS, DraggedSourceFile, Naming, PAYLOAD_DIR, RECORD_FILE,
+    RecoveredEditorVersion, Sensitivity, compare, completion_binding, dragged_source_unchanged,
+    place_new,
 };
 use super::folder::FOLDER_PREFIX;
 use super::save::{self, Finding, FoundSave, Settled};
@@ -18,7 +20,10 @@ use super::session::{
     APPLICATION, COPY_PREFIX, LOCK_FILE, MARKER_FILE, Marker, SESSION_PREFIX, Session,
 };
 use super::{RECORD_FORMAT, now_ms, private};
-use crate::archive::{CancellationToken, EntryId};
+use crate::archive::{
+    ArchiveCapability, ArchiveError, ArchiveSnapshot, CancellationToken, EntryId, EntryKind,
+    StagedInput,
+};
 
 /// Bounds of one scan. A session the scan cannot examine completely within
 /// them is left untouched and offered again next time.
@@ -115,6 +120,16 @@ pub struct FoundCopy {
     directory: String,
     /// The payload's path in the copy folder.
     payload: PathBuf,
+    related_payloads: Vec<PathBuf>,
+    editor_update: Option<Box<EditorUpdate>>,
+}
+
+#[derive(Clone)]
+struct EditorUpdate {
+    revision: String,
+    source_files: Vec<DraggedSourceFile>,
+    original_digest: String,
+    version: Option<RecoveredEditorVersion>,
 }
 
 /// A session whose process has ended, locked by this process while the
@@ -255,6 +270,14 @@ impl Session {
         }
         if !scan.incomplete {
             stale_spools(self.root(), limits, &expired, &mut scan);
+        }
+        // Fingerprinting an update is optional. Classify every ordinary
+        // recovery offer before spending the remaining scan budget on it.
+        for session in &mut scan.sessions {
+            if expired() {
+                break;
+            }
+            session.verify_editor_updates(&mut hash_budget, &expired);
         }
         scan
     }
@@ -430,7 +453,7 @@ fn examine(
             Ok(_) => continue,
             Err(_) => return Examined::Unexamined,
         }
-        match found_copy(&dir, directory, limits, hash_budget, expired) {
+        match found_copy(&dir, name, directory, limits, hash_budget, expired) {
             Ok(CopyFinding::Recover(found)) => copies.push(found),
             Ok(CopyFinding::Grace) => grace_copies.push(directory.to_owned()),
             Ok(CopyFinding::ExpiredDrag) => expired_drag_copies.push(directory.to_owned()),
@@ -475,16 +498,13 @@ enum CopyFinding {
 /// `Err` when it could not be examined.
 fn found_copy(
     dir: &Dir,
+    session_name: &str,
     directory: &str,
     limits: &ScanLimits,
     hash_budget: &mut u64,
     expired: &dyn Fn() -> bool,
 ) -> Result<CopyFinding, ()> {
     let folder = dir.open_dir_nofollow(directory).map_err(|_| ())?;
-    let Some(payload) = find_payload(&folder, limits)? else {
-        // Nothing was written, or the other application removed it.
-        return Ok(CopyFinding::Remove);
-    };
     let record = match read_bounded(&folder, Path::new(RECORD_FILE), limits.record_bytes) {
         // A copy gets its record before it is handed to any application,
         // so a copy without one was never opened: it is partial output.
@@ -493,6 +513,24 @@ fn found_copy(
         Ok(bytes) => serde_json::from_slice::<CopyRecord>(&bytes)
             .ok()
             .filter(|record| record.format == RECORD_FORMAT),
+    };
+    let binding = record.as_ref().and_then(|record| {
+        record.dragged_out_at?;
+        record.completion_binding.as_deref()
+    });
+    let has_binding = binding.is_some();
+    let prefix = Path::new(session_name).join(directory);
+    let PayloadFiles { recorded, other } = find_payload(
+        &folder,
+        limits,
+        expired,
+        binding.map(|binding| (prefix.as_path(), binding)),
+    )?;
+    let matched = recorded.is_some();
+    let mut other = other.into_iter();
+    let Some(mut payload) = recorded.or_else(|| other.next()) else {
+        // Nothing was written, or the other application removed it.
+        return Ok(CopyFinding::Remove);
     };
     let Some(record) = record else {
         // A record of another format, or one that cannot be read: its file
@@ -511,6 +549,8 @@ fn found_copy(
             size,
             directory: directory.to_owned(),
             payload,
+            related_payloads: Vec::new(),
+            editor_update: None,
         }));
     };
     let written = &record.written;
@@ -527,25 +567,49 @@ fn found_copy(
         && record
             .dragged_out_at
             .is_some_and(|time| now_ms().saturating_sub(time) < DRAG_COPY_GRACE_MS);
-    let state = match compare(&folder, &payload, written, hash.then_some(expired)) {
-        Ok(CopyState::Missing) => return Ok(CopyFinding::Remove),
-        Ok(CopyState::Modified) => FoundState::Changed,
-        Ok(CopyState::Unmodified) if within_drag_grace => return Ok(CopyFinding::Grace),
-        Ok(CopyState::Unmodified) if !hash => FoundState::Unverified,
-        Ok(CopyState::Unmodified) if source_missing || source.is_none() => FoundState::Unchanged,
-        Ok(CopyState::Unmodified) if record.dragged_out_at.is_some() => {
-            if dragged_source_unchanged(&record) {
-                return Ok(CopyFinding::ExpiredDrag);
+    let state = if !matched {
+        // Another file left beside the editor's path may be worth keeping,
+        // but there is no evidence that it is the archive member's edit.
+        FoundState::Unverified
+    } else {
+        match compare(&folder, &payload, written, hash.then_some(expired)) {
+            Ok(CopyState::Missing) => match other.next() {
+                Some(file) => {
+                    payload = file;
+                    FoundState::Unverified
+                }
+                None => return Ok(CopyFinding::Remove),
+            },
+            Ok(CopyState::Modified) => FoundState::Changed,
+            Ok(CopyState::Unmodified) if within_drag_grace => return Ok(CopyFinding::Grace),
+            Ok(CopyState::Unmodified) if !hash => FoundState::Unverified,
+            Ok(CopyState::Unmodified) if source_missing || source.is_none() => {
+                FoundState::Unchanged
             }
-            FoundState::Unverified
+            Ok(CopyState::Unmodified) if record.dragged_out_at.is_some() => {
+                if let Some(file) = other.next() {
+                    payload = file;
+                } else if dragged_source_unchanged(
+                    record.dragged_source.as_deref().unwrap_or_default(),
+                ) {
+                    return Ok(CopyFinding::ExpiredDrag);
+                }
+                FoundState::Unverified
+            }
+            // An ordinary editor copy can use the existing cleanup rules.
+            Ok(CopyState::Unmodified) => return Ok(CopyFinding::Remove),
+            Err(_) => FoundState::Unverified,
         }
-        // An ordinary editor copy can use the existing cleanup rules.
-        Ok(CopyState::Unmodified) => return Ok(CopyFinding::Remove),
-        Err(_) => FoundState::Unverified,
     };
     let size = folder
         .symlink_metadata(&payload)
         .map_or(written.size, |metadata| metadata.len());
+    let editor_update = match (state, source.as_deref(), has_binding) {
+        (FoundState::Changed, Some(source), true) => {
+            EditorUpdate::candidate(source, &record).map(Box::new)
+        }
+        _ => None,
+    };
     Ok(CopyFinding::Recover(FoundCopy {
         sensitive: record.sensitive,
         source,
@@ -557,21 +621,53 @@ fn found_copy(
         size,
         directory: directory.to_owned(),
         payload,
+        related_payloads: other.collect(),
+        editor_update,
     }))
 }
 
-/// The first regular file below the copy's payload folder, never following
-/// a link. `Err` when the folder is larger than the limits.
-fn find_payload(folder: &Dir, limits: &ScanLimits) -> Result<Option<PathBuf>, ()> {
+impl EditorUpdate {
+    fn candidate(source: &Path, record: &CopyRecord) -> Option<Self> {
+        let source_files = record.dragged_source.as_ref()?;
+        if !source_files
+            .iter()
+            .any(|file| crate::settings::decode_native_path(&file.path).as_deref() == Some(source))
+        {
+            return None;
+        }
+        Some(Self {
+            revision: record.revision.clone(),
+            source_files: source_files.clone(),
+            original_digest: record.written.sha256.clone()?,
+            version: None,
+        })
+    }
+}
+
+#[derive(Default)]
+struct PayloadFiles {
+    recorded: Option<PathBuf>,
+    other: Vec<PathBuf>,
+}
+
+/// Find the recorded payload path without following links. A file left
+/// beside it can outlive grace cleanup and still be recovered as a file.
+fn find_payload(
+    folder: &Dir,
+    limits: &ScanLimits,
+    expired: &dyn Fn() -> bool,
+    binding: Option<(&Path, &str)>,
+) -> Result<PayloadFiles, ()> {
+    let mut found = PayloadFiles::default();
     let Ok(start) = folder.open_dir_nofollow(PAYLOAD_DIR) else {
-        return Ok(None);
+        return Ok(found);
     };
     let mut stack = vec![(start, PathBuf::from(PAYLOAD_DIR), 0_usize)];
     let mut read = 0_usize;
     while let Some((dir, path, depth)) = stack.pop() {
         for entry in dir.entries().map_err(|_| ())? {
             read += 1;
-            if read > limits.entries {
+            if read > limits.entries || expired() {
                 return Err(());
             }
             let entry = entry.map_err(|_| ())?;
@@ -581,7 +677,17 @@ fn find_payload(folder: &Dir, limits: &ScanLimits) -> Result<Option<PathBuf>, ()
                 continue;
             }
             if metadata.is_file() {
-                return Ok(Some(path.join(&name)));
+                let file = path.join(&name);
+                if binding.is_none_or(|(prefix, digest)| {
+                    completion_binding(&prefix.join(&file)) == digest
+                }) {
+                    found.recorded = Some(file);
+                    if binding.is_none() {
+                        return Ok(found);
+                    }
+                } else {
+                    found.other.push(file);
+                }
             }
             if metadata.is_dir() {
                 if depth >= limits.depth {
@@ -592,7 +698,7 @@ fn find_payload(folder: &Dir, limits: &ScanLimits) -> Result<Option<PathBuf>, ()
             }
         }
     }
-    Ok(None)
+    Ok(found)
 }
 
 impl std::fmt::Debug for FoundCopy {
@@ -617,6 +723,13 @@ impl std::fmt::Debug for FoundCopy {
 }
 
 impl FoundCopy {
+    /// The original archive to reopen before offering an in-archive update.
+    /// A later check must still match its revision and the recovery version.
+    pub fn editor_update_source(&self) -> Option<&Path> {
+        self.editor_update.as_ref()?.version.as_ref()?;
+        self.source.as_deref()
+    }
+
     /// How a recovery prompt refers to this copy: its name for an ordinary
     /// copy, never for one from an encrypted archive.
     pub fn file_name(&self) -> Option<&std::ffi::OsStr> {
@@ -644,6 +757,83 @@ impl FoundCopy {
 }
 
 impl AbandonedSession {
+    fn verify_editor_updates(&mut self, hash_budget: &mut u64, expired: &dyn Fn() -> bool) {
+        let Some(directory) = &self.dir else {
+            return;
+        };
+        for copy in &mut self.copies {
+            if expired() {
+                break;
+            }
+            let Some(update) = &mut copy.editor_update else {
+                continue;
+            };
+            if copy.size > *hash_budget || !dragged_source_unchanged(&update.source_files) {
+                continue;
+            }
+            let Ok(folder) = directory.open_dir_nofollow(&copy.directory) else {
+                continue;
+            };
+            let sensitivity = if copy.sensitive {
+                Sensitivity::Sensitive
+            } else {
+                Sensitivity::Ordinary
+            };
+            update.version = RecoveredEditorVersion::observe(
+                &folder,
+                &copy.payload,
+                &update.original_digest,
+                sensitivity,
+                hash_budget,
+                expired,
+            );
+        }
+    }
+
+    /// Freeze the changed copy for the exact entry in the reopened archive.
+    /// An archive or editor save made after scanning invalidates the update.
+    /// Neither the source archive nor the editor's copy is written or removed.
+    pub fn stage_editor_update(
+        &self,
+        index: usize,
+        snapshot: &ArchiveSnapshot,
+        session: &Arc<Session>,
+        cancel: &CancellationToken,
+        progress: &mut impl FnMut(u64),
+    ) -> Result<Option<(EntryId, StagedInput)>, ArchiveError> {
+        cancel.check()?;
+        let Some(copy) = self.copies.get(index) else {
+            return Ok(None);
+        };
+        let (Some(update), Some(entry), Some(directory)) =
+            (&copy.editor_update, copy.entry, &self.dir)
+        else {
+            return Ok(None);
+        };
+        let Some(version) = &update.version else {
+            return Ok(None);
+        };
+        if copy.source.as_deref() != Some(snapshot.path())
+            || snapshot.metadata_revision != update.revision
+            || snapshot
+                .entry(entry)
+                .is_none_or(|entry| entry.kind != EntryKind::File)
+            || !dragged_source_unchanged(&update.source_files)
+        {
+            return Err(ArchiveError::SourceChanged);
+        }
+        snapshot.require(ArchiveCapability::AddFiles)?;
+        snapshot.check_backing()?;
+        let directory = directory.open_dir_nofollow(&copy.directory)?;
+        let staged = version.stage(&directory, &copy.payload, session, cancel, progress)?;
+        cancel.check()?;
+        snapshot.check_backing()?;
+        if !dragged_source_unchanged(&update.source_files) {
+            return Err(ArchiveError::SourceChanged);
+        }
+        Ok(staged.map(|input| (entry, input)))
+    }
+
     /// The session folder's name, which holds no file name.
     pub fn name(&self) -> &str {
         &self.name
@@ -762,11 +952,13 @@ impl AbandonedSession {
         };
         let session_path = self.root_path.join(&self.name);
         for copy in &self.copies {
-            match recover_one(dir, &session_path, copy, folder) {
-                Ok(path) => recovered.moved.push(path),
-                Err(error) => recovered
-                    .failed
-                    .push(format!("{} could not be moved: {error}", copy.describe())),
+            for payload in std::iter::once(&copy.payload).chain(&copy.related_payloads) {
+                match recover_one(dir, &session_path, copy, payload, folder) {
+                    Ok(path) => recovered.moved.push(path),
+                    Err(error) => recovered
+                        .failed
+                        .push(format!("{} could not be moved: {error}", copy.describe())),
+                }
             }
         }
         let mut unmoved = Vec::new();
@@ -804,24 +996,19 @@ fn recover_one(
     dir: &Dir,
     session_path: &Path,
     copy: &FoundCopy,
+    payload: &Path,
     folder: &Path,
 ) -> io::Result<PathBuf> {
     let copy_folder = dir.open_dir_nofollow(&copy.directory)?;
-    let metadata = copy_folder.symlink_metadata(&copy.payload)?;
+    let metadata = copy_folder.symlink_metadata(payload)?;
     if private::is_link(&metadata) || !metadata.is_file() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "it is no longer a regular file",
         ));
     }
-    let source = session_path.join(&copy.directory).join(&copy.payload);
-    place_new(
-        &copy_folder,
-        &copy.payload,
-        &source,
-        folder,
-        Naming::Recovered,
-    )
+    let source = session_path.join(&copy.directory).join(payload);
+    place_new(&copy_folder, payload, &source, folder, Naming::Recovered)
 }
 
 const SPOOL_PREFIX: &str = "arcforge-spool-";
