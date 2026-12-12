@@ -334,7 +334,7 @@ impl ArchiveWorkspace {
                     let mut copies = copies;
                     if let Err(error) = copies
                         .iter_mut()
-                        .try_for_each(TemporaryCopy::mark_dragged_out)
+                        .try_for_each(|copy| copy.mark_dragged_out(&document.snapshot))
                     {
                         for copy in copies {
                             let _ = copy.remove();
