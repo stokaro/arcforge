@@ -1112,3 +1112,36 @@ The original ZIP matched byte for byte. See the
 Walking a held drag out of the window transfers event ownership to AppKit.
 ArcForge releases the egui gesture at that handoff so the source can start
 another drag after the native session ends.
+
+## Windows Explorer drop transport experiment
+
+An isolated OLE source replayed Copy, Escape, and Copy again against the real
+Explorer folder view. The fixture contained a file and a folder with a nested
+file and an empty directory. The receiver stayed empty before release and
+through Escape. Both accepted drops had the expected file bytes and directory
+structure.
+
+- Virtual descriptors and indexed `IStream` payloads worked on Windows Server
+  2025 x64 build 26100 and Windows 11 ARM64 build 26200. Explorer requested
+  both payloads after release and completed the asynchronous copy on each
+  accepted drop. Escape produced no payload requests. [x64 trace and output](https://github.com/stokaro/arcforge/actions/runs/49025038863/artifacts/16637304978)
+  · [ARM64 trace and output](https://github.com/stokaro/arcforge/actions/runs/49025038863/artifacts/16638263768)
+- `CF_HDROP` let Explorer request real paths after release. Explorer asked
+  for the paths while the button was held as well. The source returned
+  `E_PENDING` until release and created its private fixture files only when
+  Explorer requested the released offer. On x64, both accepted copies retained
+  the exact `Zone.Identifier` stream on both destination files. The canceled
+  offer created neither source staging files nor destination output. The
+  replay reads the stream on the destination before archiving the evidence.
+  [x64 trace and output](https://github.com/stokaro/arcforge/actions/runs/49025038863/artifacts/16638097906)
+- The first ARM64 file-path copy also retained both streams. One run was
+  interrupted by a hosted console and another timed out waiting for Escape.
+  The full ARM64 sequence for file paths is still unverified.
+  [ARM64 first run](https://github.com/stokaro/arcforge/actions/runs/49025342284/artifacts/16639075584)
+  · [ARM64 Escape trace](https://github.com/stokaro/arcforge/actions/runs/49025632494/artifacts/16637814435)
+
+The [test source at `ec9cfeb3`](https://github.com/stokaro/arcforge/blob/ec9cfeb37e7892e90f5cf230dcb8ba08c262721c/probe/windows_explorer_promises.cpp)
+builds with MSVC on a disposable interactive desktop. This evidence covers
+Explorer's behavior with a synthetic source. Product integration, private
+staging lifetime, progress, and editor delivery remain part of
+[#540](https://github.com/stokaro/arcforge/issues/540).
