@@ -727,15 +727,9 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
     );
     let command_rows: Vec<_> = smoke_implemented_commands()
         .into_iter()
-        .chain(["convert"])
-        .map(|name| {
-            json!({
-                "name": name,
-                "availability": if name == "convert" { "planned" } else { "implemented" }
-            })
-        })
+        .map(|name| json!({"name": name, "availability": "implemented"}))
         .collect();
-    let mut commands = json!({"schema_version":1,"kind":"commands", "data": command_rows});
+    let commands = json!({"schema_version":1,"kind":"commands", "data": command_rows});
     validate_smoke_output(1, &serde_json::to_vec(&commands)?)?;
     for name in [
         "inventory",
@@ -743,6 +737,7 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
         "filename-preview",
         "filename-profile",
         "convert-filenames",
+        "convert",
         "portable-cleanup",
         "password",
         "split",
@@ -773,14 +768,6 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
     let mut duplicate = commands.clone();
     duplicate["data"][0] = duplicate["data"][1].clone();
     assert!(validate_smoke_output(1, &serde_json::to_vec(&duplicate)?).is_err());
-    let convert = commands["data"]
-        .as_array_mut()
-        .unwrap()
-        .iter_mut()
-        .find(|row| row["name"] == "convert")
-        .unwrap();
-    convert["availability"] = json!("implemented");
-    assert!(validate_smoke_output(1, &serde_json::to_vec(&commands)?).is_err());
     assert!(
         validate_smoke_output(2, br#"{"schema_version":1,"kind":"doctor","data":{}}"#).is_err()
     );

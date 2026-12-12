@@ -1248,6 +1248,7 @@ fn smoke_implemented_commands() -> Vec<&'static str> {
         "filename-preview",
         "filename-profile",
         "convert-filenames",
+        "convert",
         "create",
         "portable-cleanup",
         "check-volumes",
@@ -1292,29 +1293,16 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 .as_array()
                 .ok_or("commands response has no array")?;
             let implemented = smoke_implemented_commands();
-            let planned = ["convert"];
             let mut names = BTreeSet::new();
             if value["kind"] != "commands"
-                || commands.len() != implemented.len() + planned.len()
+                || commands.len() != implemented.len()
                 || commands.iter().any(|command| {
                     let Some(name) = command["name"].as_str() else {
                         return true;
                     };
                     !names.insert(name)
-                        || !matches!(
-                            command["availability"].as_str(),
-                            Some("implemented" | "planned")
-                        )
-                })
-                || implemented.iter().any(|name| {
-                    !commands
-                        .iter()
-                        .any(|row| row["name"] == *name && row["availability"] == "implemented")
-                })
-                || planned.iter().any(|name| {
-                    !commands
-                        .iter()
-                        .any(|row| row["name"] == *name && row["availability"] == "planned")
+                        || !implemented.contains(&name)
+                        || command["availability"] != "implemented"
                 })
             {
                 return Err("unpacked CLI violated command discovery contract".into());
