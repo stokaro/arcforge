@@ -89,7 +89,7 @@ wait_for 'the selectable archive file row' grep -qs 'wayland archive drag: fixtu
 swaymsg -t get_tree -r > "$output/layout.json"
 
 private_copies() {
-    find "$TMPDIR" -type f -name copy.json -print | wc -l
+    find "$TMPDIR" -type d -name 'copy-*' -print | wc -l
 }
 read -r arc_x arc_y arc_width arc_height < <(bounds "$archive_title")
 read -r target_x target_y target_width target_height < <(bounds "$target_title")
@@ -110,6 +110,30 @@ printf 'Source %d,%d for %dx%d window. Target %d,%d. Cancellation at %d.\n' \
 
 fresh_lines() {
     tail -n "+$2" "$1" | grep -E "$3" >/dev/null
+}
+
+visible_in_nautilus() {
+    /usr/bin/python3 - "$filename" <<'PY'
+import sys
+
+import pyatspi
+
+for application in pyatspi.Registry.getDesktop(0):
+    try:
+        if application is None or "nautilus" not in application.name.lower():
+            continue
+        pending = [application]
+        while pending:
+            node = pending.pop()
+            if node is None:
+                continue
+            if node.name == sys.argv[1] and node.getState().contains(pyatspi.STATE_SHOWING):
+                sys.exit(0)
+            pending.extend(node)
+    except (RuntimeError, LookupError):
+        continue
+sys.exit(1)
+PY
 }
 
 matches=0
@@ -147,6 +171,7 @@ for scene in accepted canceled accepted-again; do
             "$src_line" 'wayland archive drag: finished Ok\(true\)'
         ((matches += 1))
         [[ $(private_copies) -eq "$matches" ]]
+        wait_for 'Nautilus showing the copied file' visible_in_nautilus
         grim "$output/$scene.png"
         mv "$destination/$filename" "$output/$scene.txt"
         printf '%s: exact fixture bytes copied after release\n' "$scene"
