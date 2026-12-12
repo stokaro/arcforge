@@ -551,7 +551,8 @@ In order, the checks are:
    dialog; a machine with OpenGL 2.0 records this check as skipped.
 9. The Start menu shortcut starts ArcForge without a console window, and the
    unchanged window lets a logoff go on.
-10. The registered open command opens an archive.
+10. The Windows Shell opens the non-ASCII ZIP through the installed
+    ArcForge ProgID. The competing default remains in place.
 11. The Open with dialog offers ArcForge, read through UI Automation, and is
     captured.
 12. Uninstallation removes everything and keeps the competitor, the archives
