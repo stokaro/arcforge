@@ -414,7 +414,7 @@ mod tests {
             ],
             &mut Vec::new(),
         );
-        assert_eq!(result.code, 0, "{}", result.text);
+        assert_eq!(result.code, 0, "could not create the interrupt-test ZIP");
     }
 
     fn interrupt_nested_export(root: &Path, blocked: bool) {
