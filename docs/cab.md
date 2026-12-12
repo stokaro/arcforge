@@ -47,3 +47,20 @@ recorded in [the Python generator](../scripts/generate_cab_fixtures.py) and
 Run the CAB tests with the pinned Rust toolchain.
 
     cargo test --locked -p arcforge-core --lib archive::cab::
+
+## Quantum decoder evaluation
+
+An evaluation outside the ArcForge checkout compiled exav's five Quantum unit
+tests and decoded the 59-byte member in its published CAB fixture. The output
+matched 7-Zip byte for byte. The CAB uses one frame and a 256 KiB window.
+[Decoder and tests](https://github.com/sylvinus/exav/blob/66d44c17306cc1da66a9c292e6fdc94d17baca0a/crates/exav-unpack/src/formats/cab_parse/qtm.rs) ·
+[Fixture](https://github.com/sylvinus/exav/blob/66d44c17306cc1da66a9c292e6fdc94d17baca0a/crates/exav-unpack/tests/fixtures/cab/mszip_lzx_qtm.cab)
+
+The candidate is MIT-licensed and attributes its decoder to a functional
+specification. The reviewed revision supplies no reference for that
+specification and no published corpus for the broader differential results
+described by the decoder. Qualifying it requires reproducible reference
+streams covering multiple frames, window wraparound, and folder
+continuation, plus a traceable specification. Quantum remains unsupported.
+[License](https://github.com/sylvinus/exav/blob/66d44c17306cc1da66a9c292e6fdc94d17baca0a/crates/exav-unpack/LICENSE) ·
+[Published comparison test](https://github.com/sylvinus/exav/blob/66d44c17306cc1da66a9c292e6fdc94d17baca0a/crates/exav-unpack/tests/suites/cab_quantum.rs)
