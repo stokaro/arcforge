@@ -3619,7 +3619,12 @@ fn validate_new_archive_state(value: &Value, scene: &str) -> Result<()> {
     );
     let review_options = cased(
         value,
-        &["Compression…", "One ZIP per Input…", "ZIP Write Limits…"],
+        &[
+            "Compression…",
+            "Password…",
+            "One ZIP per Input…",
+            "ZIP Write Limits…",
+        ],
     );
     let valid = match scene {
         "55-new-archive-review" | "58-new-archive-destination" | "59-new-archive-error" => {
@@ -3629,7 +3634,7 @@ fn validate_new_archive_state(value: &Value, scene: &str) -> Result<()> {
                 && review["actions"] == review_actions
                 && review["options"] == review_options
                 && detail.contains("1 entry")
-                && detail.contains("Encryption is unavailable.")
+                && detail.lines().any(|line| line == "No password.")
                 && detail.contains(if initial {
                     "Deflate level"
                 } else {
@@ -6782,18 +6787,23 @@ mod tests {
             "workspace_error": error,
             "new_archive_review": {
                 "question": "Review New ZIP Archive",
-                "detail": format!("1 entry · Store · ZIP64 when needed\nEncryption is unavailable.\n{error}"),
+                "detail": format!("1 entry · Store · ZIP64 when needed\nNo password.\n{error}"),
                 "details": format!("Agenda.txt · 1970-01-01 00:16:40 UTC only · {AGENDA_SOURCE_LABEL} · ZIP mode {AGENDA_ZIP_MODE:04o}"),
                 "actions": ["Choose Destination…", "Add More Inputs…", "Options…"],
-                "options": ["Compression…", "One ZIP per Input…", "ZIP Write Limits…"],
+                "options": ["Compression…", "Password…", "One ZIP per Input…", "ZIP Write Limits…"],
             },
         });
         assert!(validate_new_archive_state(&scene, "59-new-archive-error").is_ok());
-        // The ZIP Write Limits stay behind Options….
-        scene["new_archive_review"]["options"] = json!(["Compression…", "One ZIP per Input…"]);
-        assert!(validate_new_archive_state(&scene, "59-new-archive-error").is_err());
+        // Password must be available behind Options….
         scene["new_archive_review"]["options"] =
             json!(["Compression…", "One ZIP per Input…", "ZIP Write Limits…"]);
+        assert!(validate_new_archive_state(&scene, "59-new-archive-error").is_err());
+        scene["new_archive_review"]["options"] = json!([
+            "Compression…",
+            "Password…",
+            "One ZIP per Input…",
+            "ZIP Write Limits…"
+        ]);
         scene["staged_path"] = json!("Other.txt");
         assert!(validate_new_archive_state(&scene, "59-new-archive-error").is_err());
         scene["staged_path"] = json!("Revised.txt");
