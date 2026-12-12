@@ -22,6 +22,7 @@ use sevenz_rust2::{
     SourceReader,
 };
 
+use super::super::creation::CreationGuard;
 use super::super::destination::DestinationParent;
 use super::super::free_space::SpaceChecked;
 use super::super::provider::{StagingZip, VerifiedFile, check_zip_destination, verify_directory};
@@ -279,6 +280,32 @@ pub(in crate::archive) fn create_archive(
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(CreateProgress),
 ) -> Result<CreatedArchive, ArchiveError> {
+    let target = new_destination(destination)?;
+    create_guarded(
+        inputs,
+        &target,
+        options,
+        encryption,
+        skip_problems,
+        limits,
+        cancel,
+        progress,
+        &mut CreationGuard::default(),
+    )
+}
+
+#[allow(clippy::too_many_arguments)] // 7z configuration and its publication check.
+pub(in crate::archive) fn create_guarded(
+    inputs: &NewArchiveInputs,
+    target: &DestinationParent,
+    options: &SevenZipWriteOptions,
+    encryption: Option<&NewArchiveEncryption>,
+    skip_problems: bool,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(CreateProgress),
+    guard: &mut CreationGuard<'_>,
+) -> Result<CreatedArchive, ArchiveError> {
     let started = Instant::now();
     let remaining_time = || {
         limits
@@ -296,9 +323,9 @@ pub(in crate::archive) fn create_archive(
         .map(|encryption| BlockEncryption::new(&encryption.password))
         .transpose()?;
     control()?;
-    let target = new_destination(destination)?;
-    let stage = StagingZip::new(&target)?;
+    let stage = StagingZip::new(target)?;
     let file = stage.create_file()?;
+    guard.set_mark(&stage, &file)?;
     // With no limit set nothing else bounds the write: the stage keeps the
     // free-space reserve of its volume, as extraction does.
     let mut writer =
@@ -487,7 +514,7 @@ pub(in crate::archive) fn create_archive(
         }
         entry_done();
     }
-    stream.finish()?;
+    let verification_reads = stream.finish()?.bytes_read;
 
     let id = snapshot_id()?;
     // Keep subsequent reads on the same limits as an open the user started.
@@ -498,6 +525,7 @@ pub(in crate::archive) fn create_archive(
     current.phase = CreatePhase::Publishing;
     sample.set(current);
     report();
+    guard.check(metadata_reads + verification_reads)?;
     control()?;
     let staged_file = stage.open_file()?;
     if Handle::from_file(staged_file.try_clone()?)? != identity
@@ -523,9 +551,7 @@ pub(in crate::archive) fn create_archive(
         capabilities,
         Arc::new(session),
     );
-    let warning = target.sync_parent().err().map(|error| {
-        format!("the new archive is published, but flushing its folder entry failed: {error}")
-    });
+    let post_commit_warnings = stage.publication_warnings();
     Ok(CreatedArchive {
         report: CreateReport {
             destination: target.path.to_string_lossy().into_owned(),
@@ -536,7 +562,7 @@ pub(in crate::archive) fn create_archive(
             bytes_written,
             volumes: Vec::new(),
             recovery_volumes: Vec::new(),
-            post_commit_warnings: warning.into_iter().collect(),
+            post_commit_warnings,
         },
         metadata_policy: SEVENZ_CREATE_POLICY,
         snapshot,

@@ -10,6 +10,7 @@ use zip::result::ZipError;
 use zip::write::FullFileOptions;
 use zip::{AesMode, CompressionMethod, DateTime, System, ZipWriter};
 
+use super::super::creation::CreationGuard;
 use super::super::destination::DestinationParent;
 use super::super::free_space::SpaceChecked;
 use super::super::zip_metadata::EntryTime;
@@ -48,9 +49,7 @@ pub(in crate::archive) fn create_zip(
 }
 
 /// Publish one preflighted output and report its actual verification reads.
-/// With a password every file is encrypted with AES-256, and folders, which
-/// have no data, are not.
-#[allow(clippy::too_many_arguments)] // One output of a batch shares its budget.
+#[allow(clippy::too_many_arguments)] // A batch shares its budget.
 pub(in crate::archive) fn create_zip_at(
     inputs: &NewArchiveInputs,
     target: &DestinationParent,
@@ -61,6 +60,31 @@ pub(in crate::archive) fn create_zip_at(
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(CreateProgress),
 ) -> Result<(CreatedArchive, u64), ArchiveError> {
+    create_guarded(
+        inputs,
+        target,
+        options,
+        encryption,
+        limits,
+        started,
+        cancel,
+        progress,
+        &mut CreationGuard::default(),
+    )
+}
+
+#[allow(clippy::too_many_arguments)] // ZIP configuration and its publication check.
+pub(in crate::archive) fn create_guarded(
+    inputs: &NewArchiveInputs,
+    target: &DestinationParent,
+    options: &CreateOptions,
+    encryption: Option<&NewArchiveEncryption>,
+    limits: &StreamLimits,
+    started: Instant,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(CreateProgress),
+    guard: &mut CreationGuard<'_>,
+) -> Result<(CreatedArchive, u64), ArchiveError> {
     cancel.check()?;
     remaining_time(started, limits)?;
     let entries: Vec<_> = inputs.staged().collect();
@@ -68,6 +92,7 @@ pub(in crate::archive) fn create_zip_at(
     let descriptor = ZipProvider.descriptor();
     let staging = StagingZip::new(target)?;
     let file = staging.create_file()?;
+    guard.set_mark(&staging, &file)?;
     let mut progress_sample = CreateProgress {
         phase: CreatePhase::Writing,
         entries_done: 0,
@@ -248,6 +273,9 @@ pub(in crate::archive) fn create_zip_at(
 
     progress_sample.phase = CreatePhase::Publishing;
     progress(progress_sample);
+    let metadata_reads = limits.max_read_bytes - verifier_limits.max_read_bytes;
+    let total_reads = metadata_reads + verification_reads;
+    guard.check(total_reads)?;
     staging.verify_file(&identity, &opened.source.stamp.get())?;
     cancel.check()?;
     remaining_time(started, limits)?;
@@ -265,8 +293,6 @@ pub(in crate::archive) fn create_zip_at(
         volumes: Vec::new(),
         recovery_volumes: Vec::new(),
     };
-    let metadata_reads = limits.max_read_bytes - verifier_limits.max_read_bytes;
-    let total_reads = metadata_reads + verification_reads;
     Ok((
         CreatedArchive {
             report,

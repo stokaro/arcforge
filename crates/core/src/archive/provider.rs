@@ -8,7 +8,8 @@ mod create;
 mod crypt;
 
 pub(super) use create::{
-    check_zip_creation, check_zip_destination, create_zip, create_zip_at, new_zip_destination,
+    check_zip_creation, check_zip_destination, create_guarded as create_zip_guarded, create_zip,
+    create_zip_at, new_zip_destination,
 };
 mod file_metadata;
 mod headers;

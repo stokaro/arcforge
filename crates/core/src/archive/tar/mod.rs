@@ -49,11 +49,11 @@ mod sparse;
 mod tests;
 mod write;
 
-pub(super) use write::new_tar_destination;
 pub use write::{
     GNU_CREATE_POLICY, PAX_CREATE_POLICY, TarWriteOptions, USTAR_CREATE_POLICY, check_tar_creation,
     create_tar,
 };
+pub(super) use write::{create_guarded, new_tar_destination};
 
 use input::{FileInput, PipeInput, ReadBudget, TarInput};
 use parse::{Damage, End, Listing, WalkBudget};

@@ -73,6 +73,8 @@ Usage: arcforge-cli <command> [arguments]
   filename-preview ZIP [--entry ID]   Review a filename policy without applying edits
   filename-profile ZIP --output FILE  Export an explicit metadata-bound filename profile
   convert-filenames ZIP (--output ZIP | --in-place) [--entry ID]   Save explicit UTF-8 names
+  convert ARCHIVE --to zip|7z|tar --output FILE [--dry-run]
+                             Convert to a verified new archive, or review the changes
   convert-filenames ZIP --dry-run [--entry ID]      Review the complete filename plan
   create [PATH...] (--output ZIP | --separate-into DIR) [--compression stored|deflate]
          [--level 1-9] [--ask-password | --password-stdin]
@@ -346,10 +348,10 @@ Options:
                              several programs
   --                         End options; use before an option-like archive path
 
-Format conversion review:
-   arcforge-cli convert ARCHIVE --to zip|7z|tar --output FILE --dry-run
-   Review paths and changes without creating the output. The review lists
-   loss that needs --allow-comment-loss or --allow-encryption-loss.
+Format conversion:
+   --dry-run reviews names and changes without creating the output. Use
+   --allow-comment-loss or --allow-encryption-loss to approve the corresponding
+   loss before writing. Conversion always writes a new file and keeps the source.
 
 A preset is used only when it is named; no default preset applies here. Without one, no
 settings are read. They are in settings.json in ArcForge's folder of your configuration,
@@ -639,12 +641,7 @@ fn dispatch(args: &[OsString], stdout: &mut dyn Write) -> Output {
         return portable_cleanup::run(&args[1..]);
     }
     if let Command::Archive(operation) = command
-        && (operation.capability().is_some()
-            || operation == ArchiveOperation::Convert
-                && args[1..]
-                    .iter()
-                    .take_while(|arg| *arg != "--")
-                    .any(|arg| arg == "--dry-run"))
+        && operation.capability().is_some()
     {
         let options = match archive_options(operation, &args[1..]) {
             Ok(options) => options,
@@ -1685,8 +1682,10 @@ fn archive_options(
         ArchiveOperation::FilenameProfile if output.is_none() => {
             return Err("filename-profile requires --output with a new file path".into());
         }
-        ArchiveOperation::Convert if !dry_run || output.is_none() || destination.is_none() => {
-            return Err("convert requires --to zip, 7z or tar, --output with a new archive path, and --dry-run".into());
+        ArchiveOperation::Convert if output.is_none() || destination.is_none() => {
+            return Err(
+                "convert requires --to zip, 7z or tar and --output with a new archive path".into(),
+            );
         }
         ArchiveOperation::ConvertFilenames if !save_target_given && !dry_run => {
             return Err(
@@ -1929,6 +1928,9 @@ fn archive_options(
     let checksums = checksum_file;
     let filter = filter.finish()?;
     let after = after.into_actions(json, dry_run)?;
+    if operation == ArchiveOperation::Convert && after.is_some() {
+        return Err("convert does not take --after options".into());
+    }
     if mode == UpdateMode::Synchronize && after.as_ref().is_some_and(|after| after.moves_sources())
     {
         return Err(
@@ -2447,7 +2449,7 @@ fn archive_operation(
         ArchiveOperation::ConvertFilenames => {
             filename_commands::convert(&snapshot, &options, &cancel)
         }
-        ArchiveOperation::Convert => conversion::review(&snapshot, &options, &cancel, stdout),
+        ArchiveOperation::Convert => conversion::run(&snapshot, &options, &cancel, stdout),
         ArchiveOperation::Inventory => {
             match write_archive_inventory(&snapshot, &options.limits, &cancel, stdout) {
                 Ok(()) => Output {
@@ -3688,11 +3690,18 @@ impl<T: serde::Serialize + ?Sized> serde::Serialize for WithMember<'_, T> {
 /// has a record for every entry, and building the whole text first held a
 /// million entries several times over in memory.
 fn stream_json(document: &impl serde::Serialize, stdout: &mut dyn Write) -> Output {
+    stream_output(stdout, |writer| {
+        serde_json::to_writer_pretty(&mut *writer, document).map_err(io::Error::from)?;
+        writer.write_all(b"\n")
+    })
+}
+
+fn stream_output(
+    stdout: &mut dyn Write,
+    write: impl FnOnce(&mut dyn Write) -> io::Result<()>,
+) -> Output {
     let mut writer = io::BufWriter::with_capacity(1 << 16, stdout);
-    let written = serde_json::to_writer_pretty(&mut writer, document)
-        .map_err(io::Error::from)
-        .and_then(|()| writer.write_all(b"\n"))
-        .and_then(|()| writer.flush());
+    let written = write(&mut writer).and_then(|()| writer.flush());
     match written {
         Ok(()) => Output {
             code: 0,
@@ -4008,8 +4017,10 @@ fn open_with_password(
         }
     };
     // Opening an --inner entry reads the entry's data.
-    let uses_password =
-        reads_entry_data(operation) || saves_with_password(operation) || !options.inner.is_empty();
+    let uses_password = reads_entry_data(operation)
+        || saves_with_password(operation)
+        || conversion::opens_encrypted_payload(operation, options)
+        || !options.inner.is_empty();
     if uses_password
         && let Some(id) = stored
         && snapshot.password_status() == PasswordStatus::Missing
@@ -4115,7 +4126,9 @@ fn open_inner(
         };
         // Open headers and encrypted entries: the next layer's entry, or
         // the entries the operation reads, need the password.
-        let reads_data = index + 1 < options.inner.len() || reads_entry_data(operation);
+        let reads_data = index + 1 < options.inner.len()
+            || reads_entry_data(operation)
+            || conversion::opens_encrypted_payload(operation, options);
         if terminal && reads_data && child.password_status() == PasswordStatus::Missing {
             let mut wrong = None;
             let mut tries = 0;

@@ -1,5 +1,9 @@
 //! Review a format conversion before decoding payloads or creating output.
 
+mod execute;
+
+pub use execute::*;
+
 use std::{io, path::Path};
 
 use serde::Serialize;
@@ -85,6 +89,7 @@ pub struct ConversionSource<'a> {
     pub encrypted_names: bool,
     pub inside_encrypted_layer: bool,
     pub solid_streams_supported: bool,
+    pub has_solid_entries: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -110,7 +115,7 @@ pub struct ConversionReview<'a> {
     pub entries: Vec<ConversionEntry>,
     pub total_bytes: Option<u64>,
     pub effects: Vec<ConversionEffect>,
-    /// Additional consent required by this plan. No payload was decoded.
+    /// Additional consent required by this plan. Reviewing the listing reads no additional payload.
     pub blocked_by: Vec<ConversionFeature>,
 }
 
@@ -126,15 +131,37 @@ pub fn review_conversion<'a>(
     cancel: &CancellationToken,
 ) -> Result<ConversionReview<'a>, ArchiveError> {
     cancel.check()?;
-    snapshot.check_backing()?;
+    let target = conversion_target(output)?;
+    review_for_target(snapshot, &target, format, consent, limits, cancel)
+}
+
+fn conversion_target(output: &Path) -> Result<DestinationParent, ArchiveError> {
     let target = DestinationParent::open_file(output, "choose a new archive filename")?;
     target.refuse_stage_name(&target.leaf)?;
     match target.parent.symlink_metadata(&target.leaf) {
-        Ok(_) => return Err(target.exists_error()),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error.into()),
+        Ok(_) => Err(target.exists_error()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(target),
+        Err(error) => Err(error.into()),
     }
+}
 
+fn review_for_target<'a>(
+    snapshot: &'a ArchiveSnapshot,
+    target: &DestinationParent,
+    format: ConversionFormat,
+    consent: ConversionConsent,
+    limits: &ExtractionLimits,
+    cancel: &CancellationToken,
+) -> Result<ConversionReview<'a>, ArchiveError> {
+    snapshot.check_backing()?;
+    if let Some(reason) = snapshot.session.damage() {
+        return Err(ArchiveError::InvalidArchive(reason));
+    }
+    if let Some(reason) = snapshot.session.unlisted_part() {
+        return Err(ArchiveError::Unsupported(format!(
+            "conversion cannot include the unlisted part of this source: {reason}"
+        )));
+    }
     let (provider, output_format) = builtin_registry()
         .descriptors()
         .find_map(|provider| {
@@ -147,9 +174,23 @@ pub fn review_conversion<'a>(
         .ok_or_else(|| ArchiveError::Unsupported(format!("no writer for {}", format.id())))?;
     let paths = plan_conversion_paths(snapshot, limits, cancel)?;
     if paths.entries.len() != snapshot.entries.len() {
-        return Err(ArchiveError::Unsupported(
-            "the archive has entries that its reader omits from extraction; they cannot be silently omitted in a conversion".into(),
-        ));
+        let omitted = snapshot.entries.len().saturating_sub(paths.entries.len());
+        let first = paths
+            .skipped
+            .iter()
+            .find_map(|skip| {
+                skip.entry_id.map(|id| {
+                    format!(
+                        " The first omitted entry is {id} (“{}”, {:?}).",
+                        super::escape_display(&skip.path),
+                        skip.reason,
+                    )
+                })
+            })
+            .unwrap_or_default();
+        return Err(ArchiveError::Unsupported(format!(
+            "conversion would omit {omitted} source entries.{first}"
+        )));
     }
     let capabilities = snapshot.capabilities();
     let properties = snapshot.session.metadata_properties(None);
@@ -175,6 +216,12 @@ pub fn review_conversion<'a>(
         has_comments |= !entry.raw_comment_hex.is_empty();
         encrypted_contents |= entry.encrypted;
         let size = if entry.kind == EntryKind::Directory {
+            if entry.container.size.is_some_and(|size| size != 0) {
+                return Err(ArchiveError::Unsupported(format!(
+                    "directory entry {} contains data that conversion would omit",
+                    entry.id
+                )));
+            }
             Some(0)
         } else {
             entry.container.size
@@ -206,6 +253,9 @@ pub fn review_conversion<'a>(
         encrypted_names: snapshot.names_encrypted(),
         inside_encrypted_layer: snapshot.inside_encrypted_layer(),
         solid_streams_supported: capabilities.format.solid_streams,
+        has_solid_entries: entries
+            .iter()
+            .any(|entry| snapshot.session.solid_group(entry.entry_id).is_some()),
     };
     let permissions_retained = output_format
         .metadata_policy(MetadataOperation::Create)
@@ -269,7 +319,11 @@ fn conversion_effects(
         effect(
             Feature::Timestamps,
             Action::Transform,
-            "Rebuild timestamps in the destination format. Other timestamps and timestamps without a known time zone may be lost.",
+            if format == ConversionFormat::Tar {
+                "Write the recorded UTC modification time in whole seconds. A missing or time-zone-unknown modification time is written as the Unix epoch. Other timestamps are not carried over."
+            } else {
+                "Carry the recorded UTC modification time at whole-second precision where the destination can represent it. Other timestamps and local times without a known time zone are not carried over."
+            },
         ),
         if permissions_retained {
             effect(

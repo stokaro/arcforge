@@ -2628,17 +2628,8 @@ impl<'a> StagingZip<'a> {
         // dropping the stage would do anyway, before the file is stamped,
         // and the document checks the file as it stays.
         drop(identity);
-        let mut warnings = Vec::new();
-        // A linked file whose name another program took meanwhile has only
-        // the stage's name left: that stays, with the stage, for recovery.
-        if self.only_name(Path::new(STAGED_FILE)) {
-            self.keep_stage();
-            warnings.push(format!(
-                "the new archive was published, but “{}” no longer holds it; the archive ArcForge wrote is kept at “{}”",
-                target.path.display(),
-                self.path().display()
-            ));
-        } else {
+        let retained = self.retained_output_warning();
+        if retained.is_none() {
             let _ = self.directory.remove_file(STAGED_FILE);
             self.unlinked(Path::new(STAGED_FILE));
         }
@@ -2651,10 +2642,35 @@ impl<'a> StagingZip<'a> {
         }
         #[cfg(test)]
         std::thread::sleep(PAUSE_AFTER_STAMP.with(std::cell::Cell::take));
-        warnings.extend(target.sync_parent().err().map(|error| {
+        retained
+            .into_iter()
+            .chain(self.publication_flush_warning())
+            .collect()
+    }
+
+    /// Retain the checked copy when a concurrent writer takes the public name.
+    fn retained_output_warning(&self) -> Option<String> {
+        self.only_name(Path::new(STAGED_FILE)).then(|| {
+            self.keep_stage();
+            format!(
+                "the new archive was published, but “{}” no longer holds it; the archive ArcForge wrote is kept at “{}”",
+                self.cleanup.target.path.display(),
+                self.path().display()
+            )
+        })
+    }
+
+    fn publication_flush_warning(&self) -> Option<String> {
+        self.cleanup.target.sync_parent().err().map(|error| {
             format!("the new archive is published, but flushing its folder entry failed: {error}")
-        }));
-        warnings
+        })
+    }
+
+    pub(in crate::archive) fn publication_warnings(&self) -> Vec<String> {
+        self.retained_output_warning()
+            .into_iter()
+            .chain(self.publication_flush_warning())
+            .collect()
     }
 
     pub(in crate::archive) fn published_identity(&self, identity: &Handle) -> Option<Handle> {

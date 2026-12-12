@@ -842,6 +842,37 @@ impl InputPlan {
 pub struct NewArchiveInputs(InputPlan);
 
 impl NewArchiveInputs {
+    /// Bind already-validated archive names to separately staged disk inputs.
+    pub(super) fn from_conversion(
+        entries: impl IntoIterator<Item = (String, StagedInput)>,
+    ) -> Self {
+        let items = entries
+            .into_iter()
+            .map(|(mut path, input)| {
+                if input.directory && !path.ends_with('/') {
+                    path.push('/');
+                }
+                PlannedInput {
+                    path,
+                    source: Some(input.source.clone()),
+                    directory: input.directory,
+                    size: input.size,
+                    action: InputAction::Add,
+                    replacement_metadata: None,
+                    modified: input.modified_time(),
+                    staged: Some(input),
+                }
+            })
+            .collect();
+        Self(InputPlan {
+            mode: UpdateMode::AddReplace,
+            destination: String::new(),
+            scope: None,
+            items,
+            metadata_policy: Some(CREATE_POLICY),
+        })
+    }
+
     pub fn preview(&self) -> &InputPlan {
         &self.0
     }

@@ -28,6 +28,7 @@ mod add_files;
 mod archive_comment;
 mod byte_splits;
 mod container;
+mod conversion;
 mod copies;
 mod creation;
 mod encrypted_creation;

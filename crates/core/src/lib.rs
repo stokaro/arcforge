@@ -156,8 +156,8 @@ pub const COMMANDS: &[CommandDescriptor] = &[
     },
     CommandDescriptor {
         name: "convert",
-        description: "Convert an archive to another format",
-        availability: Availability::Planned,
+        description: "Review or convert an archive to a verified new archive",
+        availability: Availability::Implemented,
     },
     CommandDescriptor {
         name: "hash",
@@ -203,7 +203,7 @@ impl ArchiveOperation {
                 Some(ArchiveCapability::ReinterpretNames)
             }
             Self::ConvertFilenames => Some(ArchiveCapability::ConvertFilenames),
-            Self::Extract | Self::ExportEntry => Some(ArchiveCapability::Extract),
+            Self::Extract | Self::ExportEntry | Self::Convert => Some(ArchiveCapability::Extract),
             Self::Delete | Self::PortableCleanup => Some(ArchiveCapability::Delete),
             // A move changes entry paths through the rename writer.
             Self::Rename | Self::Move => Some(ArchiveCapability::Rename),
@@ -215,7 +215,6 @@ impl ArchiveOperation {
             Self::Hash => Some(ArchiveCapability::Hash),
             Self::Update => Some(ArchiveCapability::AddFiles),
             Self::Create => Some(ArchiveCapability::Create),
-            Self::Convert => None,
         }
     }
 

@@ -1,15 +1,29 @@
 use std::{fmt::Write as _, io::Write};
 
 use arcforge_core::archive::{
-    ArchiveSnapshot, CancellationToken, ExtractionLimits, MetadataAction, escape_display,
-    review_conversion,
+    ArchiveSnapshot, CancellationToken, ConversionOptions, ConversionProgress, ExtractionLimits,
+    MetadataAction, WorkPhase, WorkProgress, convert_archive, escape_display, review_conversion,
 };
 
 pub(super) use arcforge_core::archive::{ConversionConsent as Consent, ConversionFormat as Format};
 
-use super::{ArchiveOptions, Document, Output, archive_error, stream_json};
+use super::work_progress::WorkLine;
+use super::{
+    ArchiveOptions, Document, Output, archive_error, stream_json, stream_output, warning_lines,
+};
 
-pub(super) fn review(
+pub(super) fn opens_encrypted_payload(
+    operation: arcforge_core::ArchiveOperation,
+    options: &ArchiveOptions,
+) -> bool {
+    operation == arcforge_core::ArchiveOperation::Convert
+        && !options.dry_run
+        && options
+            .conversion
+            .is_some_and(|(_, consent)| consent.allow_encryption_loss)
+}
+
+pub(super) fn run(
     snapshot: &ArchiveSnapshot,
     options: &ArchiveOptions,
     cancel: &CancellationToken,
@@ -26,6 +40,53 @@ pub(super) fn review(
         stream: options.remaining.bound(options.stream_limits.clone()),
         ..ExtractionLimits::default()
     };
+    if !options.dry_run {
+        let line = WorkLine::new("Converting the archive");
+        let result = convert_archive(
+            snapshot,
+            destination,
+            ConversionOptions { format, consent },
+            &limits,
+            cancel,
+            &mut |at| match at {
+                ConversionProgress::Decoding {
+                    done,
+                    total,
+                    sample,
+                } => {
+                    line.sink().report(WorkProgress::step(
+                        WorkPhase::Entries,
+                        done,
+                        total,
+                        sample
+                            .total_bytes_written
+                            .saturating_add(sample.bytes_discarded),
+                    ));
+                }
+                ConversionProgress::Creating(sample) => {
+                    super::create::report_creation(line.sink(), sample);
+                }
+                ConversionProgress::Publishing => {}
+            },
+        );
+        line.clear();
+        let report = match result {
+            Ok(report) => report,
+            Err(error) => return archive_error(error, options.json),
+        };
+        if options.json {
+            return stream_json(&Document::new("conversion", report), stdout);
+        }
+        let written = report.written;
+        let text = format!(
+            "Created {} with {} files and {} folders. The source archive is unchanged.\n{}",
+            escape_display(&written.destination),
+            written.files,
+            written.folders,
+            warning_lines(&written.post_commit_warnings),
+        );
+        return Output { code: 0, text };
+    }
     let review = match review_conversion(snapshot, destination, format, consent, &limits, cancel) {
         Ok(review) => review,
         Err(error) => return archive_error(error, options.json),
@@ -66,5 +127,16 @@ pub(super) fn review(
         };
         let _ = writeln!(text, "{message}");
     }
-    Output { code: 0, text }
+    stream_output(stdout, |writer| {
+        writer.write_all(text.as_bytes())?;
+        for entry in review.entries {
+            writeln!(
+                writer,
+                "  [{}] {}",
+                entry.entry_id,
+                escape_display(&entry.path)
+            )?;
+        }
+        Ok(())
+    })
 }

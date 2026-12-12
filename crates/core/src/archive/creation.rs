@@ -14,9 +14,40 @@ use super::sevenz::SevenZipWriteOptions;
 use super::stream::{StreamFormat, StreamWriteOptions};
 use super::tar::TarWriteOptions;
 use super::{
-    ArchiveError, ArchivePassword, ArchiveSnapshot, CancellationToken, FormatCapabilities,
-    NewArchiveInputs, StreamLimits,
+    ArchiveError, ArchivePassword, ArchiveSnapshot, CancellationToken, DownloadMark,
+    FormatCapabilities, NewArchiveInputs, StreamLimits,
 };
+
+type PublicationCheck<'a> = dyn FnMut(u64) -> Result<(), ArchiveError> + 'a;
+
+/// Additional checks when a new archive is written from a verified archive
+/// source. Writers call the check with their measured verification reads
+/// after validating the stage and before giving it the destination's name.
+#[derive(Default)]
+pub(super) struct CreationGuard<'a> {
+    pub mark: Option<&'a DownloadMark>,
+    pub check: Option<&'a mut PublicationCheck<'a>>,
+}
+
+impl CreationGuard<'_> {
+    pub(super) fn set_mark(
+        &self,
+        stage: &super::provider::StagingZip<'_>,
+        file: &cap_std::fs::File,
+    ) -> Result<(), ArchiveError> {
+        if let Some(mark) = self.mark {
+            stage.mark_export_file(file, mark)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn check(&mut self, verification_reads: u64) -> Result<(), ArchiveError> {
+        match &mut self.check {
+            Some(check) => check(verification_reads),
+            None => Ok(()),
+        }
+    }
+}
 
 /// The levels accepted by the configured ZIP Deflate backend.
 pub const ZIP_DEFLATE_LEVELS: RangeInclusive<u8> = 1..=9;

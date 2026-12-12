@@ -160,7 +160,7 @@ fn every_json_document_has_one_versioned_envelope() {
         ),
         (&["list", "--json", "note.txt"], 6),
         (&["list", "--json", "missing.zip"], 4),
-        (&["convert", "--json", "sample.zip"], 3),
+        (&["convert", "--json", "sample.zip"], 2),
         (&["list", "--json", "--bogus", "sample.zip"], 2),
         (&["preset", "list", "--json"], 0),
         (
@@ -468,7 +468,7 @@ fn help_discovery_and_dispatch_list_the_same_commands() {
         let error = envelopes(&output, name).unwrap();
         assert_eq!(error["data"]["error"]["kind"], "not_implemented");
     }
-    assert!(planned.contains("convert"));
+    assert!(implemented.contains("convert"));
 }
 
 /// Start `args` with standard error piped, wait until `ready` says the

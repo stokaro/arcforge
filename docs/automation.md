@@ -149,6 +149,35 @@ computer. The program has no dependency on a graphical interface library,
 which `cargo xtask layers` checks, needs no display for archive work and
 makes no network connection of its own.
 
+### Archive format conversion
+
+`convert --to zip|7z|tar --output FILE --dry-run` reports the source
+and destination providers, the resolved input names and IDs, feature
+changes, and which explicit approvals are required. The JSON result kind
+is `conversion_review`. Re-run with the same filename policy and optional
+`--metadata-revision` to require the same source header revision. The
+output must be a new file under an existing parent directory.
+
+Without `--dry-run`, the shared conversion writes a new ZIP, 7z, or raw
+PAX TAR. It requires `--allow-comment-loss` to omit recorded comments
+and `--allow-encryption-loss` to write plaintext from encrypted input.
+An encrypted source still requires its original password. Unresolved
+names, portable path collisions, links, special files, and sources
+with a known unlisted portion are refused. The preview describes the
+metadata that the target can retain and how its representation changes.
+
+ArcForge decodes the files in the source provider's stream order into
+private temporary storage bounded by the disk's free-space reserve and
+the requested stream limits. It checks the source again after reading
+back the completed destination archive and then publishes the new file
+exclusively. The source stream, writer readback, and final source check
+share the requested archive read budget. For formats that inspect compressed
+headers for decoder memory before reading, the header probe has its own cap.
+In JSON, `conversion` includes the review, source streaming totals, and the
+new archive's creation report. The conversion does not delete or relocate
+the source, and it does not take `--in-place`, `--overwrite`, or `--after`
+options.
+
 ## Work after an archive operation
 
 A script that only waits for an archive to be finished can let the CLI do the

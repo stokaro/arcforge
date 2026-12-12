@@ -153,7 +153,7 @@ pub(super) fn run(args: &[OsString]) -> Output {
 
 /// A new archive or volume set shows its progress as a save does: the
 /// entries written with their bytes, then those read back and checked.
-fn report_creation(sink: &WorkProgressSink, sample: CreateProgress) {
+pub(super) fn report_creation(sink: &WorkProgressSink, sample: CreateProgress) {
     let phase = match sample.phase {
         CreatePhase::Writing | CreatePhase::RecoveryVolumes => WorkPhase::Writing,
         CreatePhase::Verifying => WorkPhase::CheckingWritten,

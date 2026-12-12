@@ -363,6 +363,15 @@ impl Reader {
 }
 
 impl ArchiveSession for TarSession {
+    fn has_format_header_comment(&self) -> bool {
+        self.listing.has_pax_comments
+            || self
+                .outer
+                .as_ref()
+                .and_then(|outer| outer.facts.stored_comment.as_ref())
+                .is_some_and(|comment| !comment.is_empty())
+    }
+
     fn reinterpret(
         &self,
         policy: &FilenamePolicy,

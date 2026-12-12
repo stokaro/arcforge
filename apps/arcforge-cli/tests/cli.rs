@@ -190,37 +190,26 @@ fn discovery_reports_extraction_as_implemented() {
 }
 
 #[test]
-fn planned_operation_fails_without_success_output() {
-    let output = cli(&["convert", "does-not-exist.zip"]);
-    assert_eq!(output.status.code(), Some(3));
-    assert!(output.stdout.is_empty());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("not implemented"));
-}
-
-#[test]
-fn planned_operation_returns_a_machine_error_when_requested() {
+fn convert_requires_a_new_destination_and_explicit_format() {
     for arguments in [
         ["convert", "does-not-exist.zip", "--json"],
         ["convert", "--json", "does-not-exist.zip"],
     ] {
         let output = cli(&arguments);
-        assert_eq!(output.status.code(), Some(3));
+        assert_eq!(output.status.code(), Some(2));
         assert!(output.stdout.is_empty());
         let error: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
         assert_eq!(error["kind"], "error");
-        assert_eq!(error["data"]["exit_code"], 3);
-        assert_eq!(error["data"]["error"]["kind"], "not_implemented");
-        assert_eq!(error["data"]["error"]["command"], "convert");
+        assert_eq!(error["data"]["exit_code"], 2);
         assert!(
             error["data"]["error"]["message"]
                 .as_str()
                 .unwrap()
-                .contains("not implemented")
+                .contains("--output")
         );
     }
-
     let literal = cli(&["convert", "--", "--json"]);
-    assert_eq!(literal.status.code(), Some(3));
+    assert_eq!(literal.status.code(), Some(2));
     assert!(literal.stdout.is_empty());
     assert!(String::from_utf8_lossy(&literal.stderr).starts_with("arcforge-cli:"));
 }
@@ -249,7 +238,7 @@ fn command_failure_survives_a_closed_stderr_reader() {
 
     for (args, expected_code) in [
         (vec!["unknown"], 2),
-        (vec!["convert", "does-not-exist.zip"], 3),
+        (vec!["list", "does-not-exist.zip"], 4),
     ] {
         // Give stderr a real OS stream whose consumer has already closed. The
         // child receives EPIPE when reporting its error, without a timing race.

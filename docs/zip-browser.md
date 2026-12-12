@@ -862,6 +862,8 @@ arcforge-cli hash archive.zip > SHA256SUMS
 arcforge-cli hash archive.zip --check SHA256SUMS
 arcforge-cli hash archive.zip --entry 0 --expect SHA256 --json
 arcforge-cli preview archive.zip --entry 0 --json
+arcforge-cli convert archive.zip --to 7z --output converted.7z --dry-run
+arcforge-cli convert archive.zip --to 7z --output converted.7z --allow-comment-loss
 arcforge-cli extract archive.zip --output new-output --json
 arcforge-cli extract archive.zip --output selected-output --entry 0 --entry 3 --json
 arcforge-cli extract archive.zip --output photos --include '*.jpg' --exclude 'raw/' --list-affected

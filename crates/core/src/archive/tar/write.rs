@@ -22,13 +22,16 @@ use crc32fast::Hasher;
 use same_file::Handle;
 use serde::Serialize;
 
+use super::super::creation::CreationGuard;
 use super::super::destination::DestinationParent;
 pub(super) use super::super::free_space::SpaceChecked;
 use super::super::metadata_policy::{
     MetadataAction, MetadataField, MetadataOperation, MetadataPolicy, MetadataRule,
     MetadataRuleGroup, MetadataScope,
 };
-use super::super::provider::{StagingZip, check_zip_destination, copy_verified, verify_directory};
+use super::super::provider::{
+    SourceStamp, StagingZip, check_zip_destination, copy_verified, verify_directory,
+};
 use super::super::registry::{ArchiveProvider, ProviderSource, snapshot_id};
 use super::super::source::ReadMeter;
 use super::super::stream::{
@@ -643,39 +646,66 @@ pub fn create_tar(
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(CreateProgress),
 ) -> Result<CreatedArchive, ArchiveError> {
+    let target = new_tar_destination(destination)?;
+    create_guarded(
+        inputs,
+        &target,
+        options,
+        skip_problems,
+        limits,
+        cancel,
+        progress,
+        &mut CreationGuard::default(),
+    )
+}
+
+#[allow(clippy::too_many_arguments)] // TAR configuration and its publication check.
+pub(in crate::archive) fn create_guarded(
+    inputs: &NewArchiveInputs,
+    target: &DestinationParent,
+    options: &TarWriteOptions,
+    skip_problems: bool,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(CreateProgress),
+    guard: &mut CreationGuard<'_>,
+) -> Result<CreatedArchive, ArchiveError> {
     let budget = WriteBudget::new("TAR creation", limits);
     budget.run(cancel, |cancel| {
         write_tar(
             inputs,
-            destination,
+            target,
             options,
             skip_problems,
             &budget,
             cancel,
             progress,
+            guard,
         )
     })
 }
 
+#[allow(clippy::too_many_arguments)] // Use the writer's existing budget through readback.
 fn write_tar(
     inputs: &NewArchiveInputs,
-    destination: &Path,
+    target: &DestinationParent,
     options: &TarWriteOptions,
     skip_problems: bool,
     budget: &WriteBudget,
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(CreateProgress),
+    guard: &mut CreationGuard<'_>,
 ) -> Result<CreatedArchive, ArchiveError> {
     let planned = planned(inputs, options, skip_problems, cancel)?;
-    let target = new_tar_destination(destination)?;
     let files = planned
         .iter()
         .filter(|entry| !entry.input.directory)
         .count();
     let folders = planned.len() - files;
     let bytes_total = inputs.preview().summary().bytes;
-    let staging = StagingZip::new(&target)?;
+    let staging = StagingZip::new(target)?;
     let file = staging.create_file()?;
+    guard.set_mark(&staging, &file)?;
     let mut sample = CreateProgress {
         phase: CreatePhase::Writing,
         entries_done: 0,
@@ -763,6 +793,7 @@ fn write_tar(
     if Handle::from_file(staged.try_clone()?)? != identity {
         return Err(ArchiveError::DestinationChanged);
     }
+    let stamp = SourceStamp::of(&staged)?;
     verify_stage(
         &staged,
         bytes_written,
@@ -790,12 +821,12 @@ fn write_tar(
     sample.phase = CreatePhase::Publishing;
     sample.entries_done = planned.len() as u64;
     progress(sample);
+    guard.check(budget.reads())?;
+    staging.verify_file(&identity, &stamp)?;
     cancel.check()?;
     budget.check()?;
     staging.publish(&identity)?;
-    let warning = target.sync_parent().err().map(|error| {
-        format!("the new archive is published, but flushing its folder entry failed: {error}")
-    });
+    let post_commit_warnings = staging.publication_warnings();
     drop(staging);
     Ok(CreatedArchive {
         report: CreateReport {
@@ -807,7 +838,7 @@ fn write_tar(
             bytes_written,
             volumes: Vec::new(),
             recovery_volumes: Vec::new(),
-            post_commit_warnings: warning.into_iter().collect(),
+            post_commit_warnings,
         },
         metadata_policy: options.variant.create_policy(),
         snapshot,
