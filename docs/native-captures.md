@@ -1164,5 +1164,16 @@ The [replay source](https://github.com/stokaro/arcforge/tree/68ed4196ad733c47e41
 checks the active gesture in a nested Weston session on Ubuntu 24.04. It
 applies the probe to the pinned Winit revision `ad153ccb` in a disposable
 checkout. The trace verifies the origin of a Wayland drag for #540.
-Application delivery, file-manager behavior, and editor recovery are
-separate verification steps.
+
+A second [replay](https://github.com/stokaro/arcforge/actions/runs/49031612301)
+used Sway 1.9 and two independent Wayland clients on Ubuntu 24.04. A Winit
+source offered `text/uri-list` to a GTK 4.14 receiver. The receiver hovered
+in all three trials. Both accepted drops delivered the exact fixture bytes
+after the compositor reported release. The canceled drop reached the
+receiver, then returned to the source before release and left neither
+staging nor output. On accepted drops Sway sent `dnd_finished` and then
+`cancelled` in the same dispatch batch. The source retained the completed
+result. [Client and compositor traces](https://github.com/stokaro/arcforge/actions/runs/49031612301/artifacts/16641221967)
+
+The source and receiver were standalone probes. ArcForge workspace delivery,
+desktop file managers, and editor recovery remain to be verified for #540.
