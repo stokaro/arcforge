@@ -62,6 +62,14 @@ jobs:
           dbus-run-session -- xvfb-run -a -s '-screen 0 1280x850x24' \
             bash probe/check-arcforge-wayland-drop.sh "$GITHUB_WORKSPACE/target/debug/arcforge" \
             "$RUNNER_TEMP/arcforge-wayland/editor" editor | tee "$RUNNER_TEMP/arcforge-wayland/editor.txt"
+      - name: Reopen the workspace and discover an offline Mousepad edit
+        if: always() && hashFiles('target/debug/arcforge') != '' && hashFiles('target/debug/arcforge-alert-gtk') != ''
+        run: |
+          set -o pipefail
+          export ARCFORGE_ALERT_GTK="$GITHUB_WORKSPACE/target/debug/arcforge-alert-gtk"
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1280x850x24' \
+            bash probe/check-arcforge-wayland-drop.sh "$GITHUB_WORKSPACE/target/debug/arcforge" \
+            "$RUNNER_TEMP/arcforge-wayland/restart" restart | tee "$RUNNER_TEMP/arcforge-wayland/restart.txt"
       - name: Upload the native traces
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -76,5 +84,8 @@ jobs:
             ${{ runner.temp }}/arcforge-wayland/editor/*.log
             ${{ runner.temp }}/arcforge-wayland/editor/*.png
             ${{ runner.temp }}/arcforge-wayland/editor/layout.json
+            ${{ runner.temp }}/arcforge-wayland/restart/*.log
+            ${{ runner.temp }}/arcforge-wayland/restart/*.png
+            ${{ runner.temp }}/arcforge-wayland/restart/layout.json
           if-no-files-found: warn
           retention-days: 7

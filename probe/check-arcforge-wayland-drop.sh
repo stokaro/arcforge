@@ -5,7 +5,7 @@ set -euo pipefail
 application=$1
 output=$2
 mode=${3:-nautilus}
-[[ "$mode" == editor || "$mode" == nautilus ]]
+[[ "$mode" == editor || "$mode" == restart || "$mode" == nautilus ]]
 mkdir -p "$output"
 output=$(realpath "$output")
 export XDG_RUNTIME_DIR="$output/runtime" TMPDIR="$output/private"
@@ -76,7 +76,7 @@ with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as writer:
 PY
 cp "$archive" "$output/original-archive.zip"
 receiver_log="$output/receiver-protocol.log"
-if [[ "$mode" == editor ]]; then
+if [[ "$mode" != nautilus ]]; then
     target_title='Mousepad'
     WAYLAND_DEBUG=client mousepad > "$output/receiver.log" 2> "$receiver_log" &
 else
@@ -173,9 +173,28 @@ except (AssertionError, KeyError, OSError, zipfile.BadZipFile):
 PY
 }
 
+quit_arcforge() {
+    swaymsg '[title=".*Archive Drag[.]zip.*"] focus' >/dev/null
+    xdotool key --clearmodifiers ctrl+q
+    wait_for 'ArcForge to quit normally' process_ended "$source_pid"
+    wait "$source_pid"
+    source_pid=
+}
+
+process_ended() {
+    ! kill -0 "$1" 2>/dev/null
+}
+
+start_again() {
+    local scene=$1
+    WAYLAND_DEBUG=client "$application" "$archive" > "$output/$scene.log" 2>&1 &
+    source_pid=$!
+    wait_for 'the restarted ArcForge window' bounds "$archive_title" >/dev/null
+}
+
 matches=0
 scenes=(accepted canceled accepted-again)
-if [[ "$mode" == editor ]]; then scenes=(editor); fi
+if [[ "$mode" != nautilus ]]; then scenes=("$mode"); fi
 for scene in "${scenes[@]}"; do
     existing=$(private_copies)
     src_line=$(( $(wc -l < "$output/arcforge-protocol.log") + 1 ))
@@ -199,7 +218,7 @@ for scene in "${scenes[@]}"; do
             "$dst_line" 'wl_data_device[@#][0-9]+\.leave\('
     fi
     xdotool mouseup 1
-    if [[ "$scene" == editor ]]; then
+    if [[ "$scene" == editor || "$scene" == restart ]]; then
         wait_for 'Mousepad opening the exact archive contents' \
             accessibility_node mousepad text 'ArcForge synthetic fixture.'
         wait_for 'the native transfer finishing' fresh_lines "$output/arcforge-protocol.log" \
@@ -208,6 +227,26 @@ for scene in "${scenes[@]}"; do
         private_file=$(find "$TMPDIR" -type f -name "$filename")
         cmp "$output/fixture.txt" "$private_file"
         grim "$output/editor-open.png"
+        if [[ "$scene" == restart ]]; then
+            quit_arcforge
+            cmp "$output/fixture.txt" "$private_file"
+            start_again grace
+            cmp "$output/fixture.txt" "$private_file"
+            quit_arcforge
+            swaymsg '[app_id="(?i).*mousepad"] focus' >/dev/null
+            xdotool mousemove --sync "$drop_x" "$drop_y" click 1
+            xdotool key --clearmodifiers ctrl+a
+            xdotool type --clearmodifiers 'Changed after ArcForge quit.'
+            xdotool key --clearmodifiers ctrl+s
+            wait_for 'Mousepad saving while ArcForge is closed' grep -Fxqs 'Changed after ArcForge quit.' "$private_file"
+            start_again recover
+            wait_for 'the native recovery alert' accessibility_node "" name 'Recover…'
+            grim "$output/editor-recover.png"
+            cmp "$output/original-archive.zip" "$archive"
+            grep -Fxq 'Changed after ArcForge quit.' "$private_file"
+            printf 'restart: the unchanged copy survived quit and a quick restart, then its offline edit appeared in recovery\n'
+            break
+        fi
         swaymsg '[app_id="(?i).*mousepad"] focus' >/dev/null
         xdotool mousemove --sync "$drop_x" "$drop_y" click 1
         xdotool key --clearmodifiers ctrl+a
