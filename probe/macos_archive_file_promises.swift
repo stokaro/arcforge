@@ -115,14 +115,29 @@ private final class ArchiveOffer: NSFilePromiseProvider {
     }
 }
 
+private final class LazyURL: NSObject, NSPasteboardItemDataProvider {
+    let offer: ArchiveOffer
+    init(_ offer: ArchiveOffer) { self.offer = offer }
+
+    func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem,
+                    provideDataForType type: NSPasteboard.PasteboardType) {
+        if let value = offer.pasteboardPropertyList(forType: type) as? String {
+            item.setString(value, forType: type)
+        }
+    }
+}
+
 private final class Source: NSView, NSDraggingSource {
     let dir: URL
     let promises: [Promise]
+    private let urlOnly: Bool
+    private var urlProviders: [LazyURL] = []
     private var starting = false
     private var states: [String] = []
 
-    init(frame: NSRect, dir: URL, fileOnly: Bool) {
+    init(frame: NSRect, dir: URL, fileOnly: Bool, urlOnly: Bool) {
         self.dir = dir
+        self.urlOnly = urlOnly
         let selection = [
             Promise(name: "Guide.txt", body: files["Guide.txt"]!, log: dir.appendingPathComponent("file-write")),
             Promise(name: "Notes", body: nil, log: dir.appendingPathComponent("folder-write")),
@@ -149,7 +164,17 @@ private final class Source: NSView, NSDraggingSource {
             let point = self.convert(event.locationInWindow, from: nil)
             let items = self.promises.enumerated().map { index, promise in
                 let provider = ArchiveOffer(promise: promise, privateDirectory: self.dir.appendingPathComponent("Editor Copy"))
-                let item = NSDraggingItem(pasteboardWriter: provider)
+                let writer: any NSPasteboardWriting
+                if self.urlOnly {
+                    let lazyURL = LazyURL(provider)
+                    let pasteboardItem = NSPasteboardItem()
+                    pasteboardItem.setDataProvider(lazyURL, forTypes: [.fileURL])
+                    self.urlProviders.append(lazyURL)
+                    writer = pasteboardItem
+                } else {
+                    writer = provider
+                }
+                let item = NSDraggingItem(pasteboardWriter: writer)
                 item.setDraggingFrame(
                     NSRect(x: point.x - 16 + CGFloat(index * 8), y: point.y - 16, width: 32, height: 32),
                     contents: NSWorkspace.shared.icon(for: promise.contentType)
@@ -186,7 +211,7 @@ private final class Source: NSView, NSDraggingSource {
     }
 }
 
-@MainActor private func source(_ dir: URL, fileOnly: Bool) throws {
+@MainActor private func source(_ dir: URL, fileOnly: Bool, urlOnly: Bool) throws {
     guard let screen = NSScreen.main else { throw Failure("No display for the fixture") }
     let area = screen.visibleFrame
     let frame = NSRect(x: area.minX + 28, y: area.midY, width: 206, height: 86)
@@ -196,7 +221,7 @@ private final class Source: NSView, NSDraggingSource {
     window.title = "ArcForge file promise fixture"
     window.level = .floating
     window.hidesOnDeactivate = false
-    let view = Source(frame: NSRect(origin: .zero, size: frame.size), dir: dir, fileOnly: fileOnly)
+    let view = Source(frame: NSRect(origin: .zero, size: frame.size), dir: dir, fileOnly: fileOnly, urlOnly: urlOnly)
     window.contentView = view
     view.addSubview(NSTextField(labelWithString: "Drag the file and folder"), positioned: .below, relativeTo: nil)
     view.subviews.first?.frame = NSRect(x: 18, y: 58, width: 180, height: 20)
@@ -275,6 +300,7 @@ private final class EditorReceiver: NSView {
     app.setActivationPolicy(.regular)
     let window = NSWindow(contentRect: frame, styleMask: [.titled, .closable], backing: .buffered, defer: false)
     window.title = editorName
+    window.level = .floating
     window.hidesOnDeactivate = false
     let view = EditorReceiver(frame: NSRect(origin: .zero, size: frame.size), output: dir)
     view.setAccessibilityElement(true)
@@ -295,7 +321,7 @@ private func ownedFrame(pid: pid_t, title: String?) -> CGRect? {
         if let title, item[kCGWindowName as String] as? String != title { return false }
         let layer = item[kCGWindowLayer as String] as? Int ?? -1
         return item[kCGWindowOwnerPID as String] as? pid_t == pid
-            && layer == (title == nil ? Int(CGWindowLevelForKey(.floatingWindow)) : 0)
+            && layer == (title == nil || title == editorName ? Int(CGWindowLevelForKey(.floatingWindow)) : 0)
     }
     guard let bounds = match?[kCGWindowBounds as String] as? NSDictionary else { return nil }
     return CGRect(dictionaryRepresentation: bounds)
@@ -357,7 +383,7 @@ private func capture(_ path: URL) throws {
     try require(command.terminationStatus == 0, "Could not capture the composed desktop")
 }
 
-@MainActor private func replay(_ root: URL, usesEditor: Bool) throws {
+@MainActor private func replay(_ root: URL, usesEditor: Bool, urlOnly: Bool) throws {
     try require(AXIsProcessTrusted() && CGPreflightPostEventAccess() && CGPreflightScreenCaptureAccess(),
                 "Hosted accessibility, input, or capture is unavailable")
     let target: URL
@@ -367,7 +393,7 @@ private func capture(_ path: URL) throws {
     defer { if receiver.isRunning { receiver.terminate(); receiver.waitUntilExit() } }
     if usesEditor {
         target = root
-        receiver.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
+        receiver.executableURL = URL(fileURLWithPath: CommandLine.arguments[0] + "-receiver")
         receiver.arguments = ["editor-receiver", root.path]
         try receiver.run()
         receiverPID = receiver.processIdentifier
@@ -406,7 +432,8 @@ private func capture(_ path: URL) throws {
         }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
-        process.arguments = [usesEditor ? "editor-source" : "source", state.path]
+        let mode = urlOnly ? "control-source" : usesEditor ? "editor-source" : "source"
+        process.arguments = [mode, state.path]
         try process.run()
         var heldAt: CGPoint?
         defer {
@@ -542,8 +569,10 @@ private func capture(_ path: URL) throws {
         try require(args.count == 3, "Pass source or replay and an output directory")
         let dir = URL(fileURLWithPath: args[2], isDirectory: true)
         switch args[1] {
-        case "source", "editor-source": try source(dir, fileOnly: args[1] == "editor-source")
-        case "finder", "editor": try replay(dir, usesEditor: args[1] == "editor")
+        case "source", "editor-source", "control-source":
+            try source(dir, fileOnly: args[1] != "source", urlOnly: args[1] == "control-source")
+        case "finder", "editor", "editor-control":
+            try replay(dir, usesEditor: args[1] != "finder", urlOnly: args[1] == "editor-control")
         case "editor-receiver": try showEditor(dir)
         default: throw Failure("Unknown mode " + args[1])
         }
