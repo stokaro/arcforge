@@ -1,0 +1,53 @@
+name: Probe native Windows ZIP file drops
+
+on:
+  push:
+    branches: [probe/windows-native-zip-drops]
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    name: ZIP drop ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      SOURCE: ${{ github.sha }}
+      TARGET: ${{ matrix.target }}
+      RUSTUP_TOOLCHAIN: 1.100.1-${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust
+        run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --target $env:TARGET
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.target }}
+          save-if: false
+      - name: Build the native workspace
+        run: cargo build --locked --target $env:TARGET -p arcforge
+      - name: Prepare the capture driver
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Drop a ZIP and a text file on the isolated Windows desktop
+        run: ./scripts/run_windows_native_desktop.ps1 -Check ArchivePointer -Output "$env:RUNNER_TEMP/arcforge-native-zip-drop"
+      - name: Upload the replay evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-zip-drop-${{ matrix.target }}
+          path: ${{ runner.temp }}/arcforge-native-zip-drop/
+          if-no-files-found: warn
+          retention-days: 7
