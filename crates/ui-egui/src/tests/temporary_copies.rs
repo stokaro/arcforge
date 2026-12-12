@@ -1036,12 +1036,23 @@ fn a_startup_recovery_update_opens_the_zip_and_stages_only_the_edit() {
         workspace.status,
         workspace.error
     );
-    let mut zip = zip::ZipArchive::new(fs::File::open(&fixture.path).unwrap()).unwrap();
-    assert_eq!(zip.len(), 2);
-    let mut read = |name| {
-        let mut bytes = Vec::new();
-        std::io::Read::read_to_end(&mut zip.by_name(name).unwrap(), &mut bytes).unwrap();
-        bytes
+    let reopened = fixture.document();
+    let snapshot = &reopened.snapshot;
+    assert_eq!(snapshot.entries.len(), 2);
+    let read = |name| {
+        let entry = snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.name.display == name)
+            .unwrap();
+        arcforge_core::archive::preview_entry_payload(
+            snapshot,
+            entry.id,
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+        )
+        .unwrap()
+        .bytes
     };
     assert_eq!(read("notes.txt"), b"editor saved after quit");
     assert_eq!(read("keep.txt"), b"untouched");

@@ -751,7 +751,7 @@ impl std::fmt::Debug for FoundCopy {
 
 impl FoundCopy {
     /// A dragged copy can remain in another app after a normal quit.
-    pub fn from_drag(&self) -> bool {
+    pub fn was_dragged_out(&self) -> bool {
         self.dragged
     }
 

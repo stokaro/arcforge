@@ -750,7 +750,7 @@ fn recovery_alert(
         group.missing |= copy.source_missing;
     }
     let saves: Vec<&FoundSave> = recovery.saves().collect();
-    let has_dragged_copy = recovery.copies().any(FoundCopy::from_drag);
+    let has_dragged_copy = recovery.copies().any(FoundCopy::was_dragged_out);
     let mut detail = String::new();
     if count > 0 {
         if has_dragged_copy {
