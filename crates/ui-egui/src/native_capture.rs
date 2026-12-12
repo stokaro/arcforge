@@ -241,9 +241,13 @@ pub enum Scene {
     /// A large ZIP is being indexed and has published an intermediate count.
     ListPreparation,
     /// Hand a verified copy to the default editor before the driver writes it.
+    EditorCreated,
     EditorHandoff,
     /// The ordinary native question prompted by the external edit.
     EditorUpdate,
+    EditorAddReview,
+    EditorEdits,
+    EditorUndo,
     /// Save As persisted the approved version, which the inspector previews.
     EditorSavedCopy,
     EditorExtractReview,
@@ -442,8 +446,12 @@ impl Scene {
         Self::AppleDoubleOrphan,
         Self::ListPreparation,
         Self::DecodedOpenStatus,
+        Self::EditorCreated,
         Self::EditorHandoff,
         Self::EditorUpdate,
+        Self::EditorAddReview,
+        Self::EditorEdits,
+        Self::EditorUndo,
         Self::EditorSavedCopy,
         Self::EditorExtractReview,
         Self::EditorExtractReport,
@@ -559,8 +567,12 @@ impl Scene {
             Self::ArchiveSearchStatus => "105-archive-search-status",
             Self::DecodedOpenStatus => "118-decoded-open-status",
             Self::ListPreparation => "106-list-preparation",
+            Self::EditorCreated => "121-editor-created",
             Self::EditorHandoff => "109-editor-handoff",
             Self::EditorUpdate => "110-editor-update",
+            Self::EditorAddReview => "122-editor-add-review",
+            Self::EditorEdits => "123-editor-edits",
+            Self::EditorUndo => "124-editor-undo",
             Self::EditorSavedCopy => "111-editor-saved-copy",
             Self::EditorExtractReview => "119-editor-extract-review",
             Self::EditorExtractReport => "120-editor-extract-report",
@@ -591,6 +603,7 @@ impl Scene {
             | Self::RestoredWorkspace
             | Self::EntryMenu
             | Self::RenameEditor
+            | Self::EditorCreated
             | Self::EditorHandoff
             | Self::EditorSavedCopy => ORIGINAL_ENTRY,
             Self::StagedRename | Self::OpenFile => RENAMED_ENTRY,
@@ -622,6 +635,7 @@ impl Scene {
                 | Self::MemoryAlert
                 | Self::AppleDoubleReview
                 | Self::AppleDoubleReport
+                | Self::EditorAddReview
                 | Self::EditorExtractReview
                 | Self::EditorExtractReport
                 | Self::OpenFailure
@@ -766,6 +780,7 @@ pub enum ReadyScene {
 /// The drawn archive outline and the native disk-input review, when open.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReadyAdd {
+    pub archive_name: String,
     pub snapshot_id: String,
     pub rows: Vec<String>,
     pub alert: Option<ReadyInputAlert>,
@@ -1920,20 +1935,20 @@ impl ArchiveWorkspace {
                 return self.prepare_nested_capture(scene, context, saved_copy);
             }
             Scene::ListPreparation => return self.prepare_list_capture(context, saved_copy),
-            Scene::EditorHandoff
-                if self.document.as_ref().is_none_or(|document| {
-                    document.snapshot.path() != saved_copy.with_file_name(DEMO_FIXTURE)
-                }) =>
-            {
-                if let Some(error) = &self.error {
-                    return Err(error.clone());
-                }
-                if self.current.is_none() {
-                    self.open(saved_copy.with_file_name(DEMO_FIXTURE), context);
-                }
+            Scene::EditorCreated if !self.prepare_editor_creation(context, saved_copy)? => {
                 return Ok(None);
             }
+            Scene::EditorHandoff
+                if self.document.as_ref().is_none_or(|document| {
+                    document.snapshot.path() != saved_copy.with_file_name(temporary::EDITOR_SOURCE)
+                }) =>
+            {
+                return Err("editor handoff lost the archive created by New Archive".into());
+            }
             Scene::EditorUpdate => return self.prepare_editor_update_capture(),
+            Scene::EditorAddReview | Scene::EditorEdits | Scene::EditorUndo => {
+                return self.prepare_editor_edits(scene, context, saved_copy);
+            }
             Scene::EditorSavedCopy if !self.save_editor_capture(context, saved_copy)? => {
                 return Ok(None);
             }
@@ -2255,6 +2270,7 @@ impl ArchiveWorkspace {
             | Scene::RestoredWorkspace
             | Scene::EntryMenu
             | Scene::OpenFile
+            | Scene::EditorCreated
             | Scene::EditorHandoff
             | Scene::EditorSavedCopy
                 if preview.text_rows.is_some() && !self.preview_hex =>
@@ -2267,6 +2283,7 @@ impl ArchiveWorkspace {
             | Scene::RestoredWorkspace
             | Scene::EntryMenu
             | Scene::OpenFile
+            | Scene::EditorCreated
             | Scene::EditorHandoff
             | Scene::EditorSavedCopy => {
                 return Err("text capture did not produce a text preview".into());
@@ -2676,6 +2693,7 @@ impl ArchiveWorkspace {
             None
         };
         Ok(Some(ReadyScene::Add(ReadyAdd {
+            archive_name: super::archive_label(document.snapshot.path()),
             snapshot_id: document.snapshot.id.clone(),
             rows,
             alert,
@@ -2773,6 +2791,7 @@ impl ArchiveWorkspace {
             _ => unreachable!("only the Add picker scenes use this capture"),
         }
         let state = ReadyAdd {
+            archive_name: super::archive_label(document.snapshot.path()),
             snapshot_id: document.snapshot.id.clone(),
             rows,
             alert,

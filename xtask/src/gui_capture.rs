@@ -166,10 +166,14 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("104-appledouble-orphan", None),
     ("106-list-preparation", None),
     // Scene 118 opens a long `.tar.gz` and is captured while its entries
-    // are read; scene 109 opens the demo archive in its place.
+    // are read; scene 121 creates the editor's ZIP in its place.
     ("118-decoded-open-status", None),
+    ("121-editor-created", Some("Documents/Guide.txt")),
     ("109-editor-handoff", Some("Documents/Guide.txt")),
     ("110-editor-update", None),
+    ("122-editor-add-review", None),
+    ("123-editor-edits", None),
+    ("124-editor-undo", None),
     ("111-editor-saved-copy", Some("Documents/Guide.txt")),
     ("119-editor-extract-review", None),
     ("120-editor-extract-report", None),
@@ -226,6 +230,7 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "83-changed-copy-question"
             | "84-recovery-alert"
             | "110-editor-update"
+            | "122-editor-add-review"
             | "119-editor-extract-review"
             | "120-editor-extract-report"
             | "89-new-rar-recovery-record"
@@ -271,6 +276,9 @@ pub(super) fn expected_theme(scene: &str) -> &'static str {
     }
 }
 const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
+const EDITOR_INPUTS: &str = "Editor acceptance inputs";
+const EDITOR_SOURCE: &str = "workspace-editor-source.zip";
+const EDITOR_INPUT_UTC_SECONDS: u64 = 1_768_473_000;
 const EDITOR_SAVED_COPY: &str = "workspace-editor-saved.zip";
 const EDITOR_EXTRACTED: &str = "workspace-editor-saved-extracted";
 const NEIGHBOR_TEMP_DIRECTORY: &str = "arcforge-open-capture-neighbor";
@@ -672,6 +680,7 @@ fn capture(
         .arg("--images");
     crate::run(&mut generate)?;
     let fixture_hash = file_sha256(&fixture)?;
+    let editor_archive = directory.join(EDITOR_SOURCE);
     write_agenda(&directory.join("Agenda.txt"))?;
     OpenOptions::new()
         .write(true)
@@ -1686,26 +1695,71 @@ fn capture(
                     "volume_fixtures_unchanged_and_nothing_rebuilt"
                 }] = json!(true);
             }
+            if *scene == "118-decoded-open-status" {
+                if editor_archive.try_exists()? {
+                    return Err("the editor ZIP exists before the New Archive scene".into());
+                }
+                crate::run(
+                    editor_fixture_command(root)
+                        .arg("prepare")
+                        .arg(directory.join(EDITOR_INPUTS))
+                        .arg(EDITOR_INPUT_UTC_SECONDS.to_string()),
+                )?;
+            }
+            if *scene == "121-editor-created" {
+                crate::run(
+                    editor_fixture_command(root)
+                        .arg("created")
+                        .arg(&editor_archive)
+                        .arg(EDITOR_INPUT_UTC_SECONDS.to_string()),
+                )?;
+                evidence["editor_source"] = json!({
+                    "file": EDITOR_SOURCE,
+                    "input_utc_seconds": EDITOR_INPUT_UTC_SECONDS,
+                    "sha256": file_sha256(&editor_archive)?,
+                    "verified_independently_with": "Python zipfile",
+                });
+            }
             if *scene == "109-editor-handoff" {
+                let created = read_json(&clients.join("121-editor-created.json"))?;
+                if created["snapshot_id"] != observed["snapshot_id"]
+                    || evidence["editor_source"]["sha256"] != file_sha256(&editor_archive)?
+                {
+                    return Err("editor handoff replaced the newly created ZIP".into());
+                }
                 let reader = cfg!(target_os = "linux").then(|| directory.join("opened-guide.txt"));
                 write_editor_save(&temporary, &observed, reader.as_deref())?;
             }
             if *scene == "110-editor-update" {
                 let handoff = read_json(&clients.join("109-editor-handoff.json"))?;
                 if handoff["snapshot_id"] != observed["snapshot_id"]
-                    || file_sha256(&fixture)? != fixture_hash
+                    || evidence["editor_source"]["sha256"] != file_sha256(&editor_archive)?
                 {
-                    return Err("the editor alert lost the original archive snapshot".into());
+                    return Err("the editor alert lost the newly created archive snapshot".into());
+                }
+            }
+            if matches!(
+                *scene,
+                "122-editor-add-review" | "123-editor-edits" | "124-editor-undo"
+            ) {
+                let handoff = read_json(&clients.join("109-editor-handoff.json"))?;
+                if handoff["snapshot_id"] != observed["snapshot_id"]
+                    || evidence["editor_source"]["sha256"] != file_sha256(&editor_archive)?
+                {
+                    return Err(
+                        "the staged edits did not stay in the newly created editor ZIP".into(),
+                    );
                 }
             }
             if *scene == "111-editor-saved-copy" {
                 let handoff = read_json(&clients.join("109-editor-handoff.json"))?;
                 if handoff["snapshot_id"] == observed["snapshot_id"]
-                    || file_sha256(&fixture)? != fixture_hash
+                    || evidence["editor_source"]["sha256"] != file_sha256(&editor_archive)?
                 {
                     return Err("Save As did not preserve the source archive".into());
                 }
-                evidence["editor_saved_copy"] = verify_editor_save(root, directory, &fixture)?;
+                evidence["editor_saved_copy"] =
+                    verify_editor_save(root, directory, &editor_archive)?;
                 // Add this only now so it cannot change the earlier Files captures.
                 evidence["nested_archive_fixture"] = nested::write_fixture(directory)?;
             }
@@ -1717,7 +1771,7 @@ fn capture(
                 if saved["snapshot_id"] != observed["snapshot_id"]
                     || evidence["editor_saved_copy"]["sha256"]
                         != file_sha256(&directory.join(EDITOR_SAVED_COPY))?
-                    || file_sha256(&fixture)? != fixture_hash
+                    || evidence["editor_source"]["sha256"] != file_sha256(&editor_archive)?
                 {
                     return Err("extraction lost the editor's saved ZIP or changed an input".into());
                 }
@@ -2682,6 +2736,8 @@ fn validate_scene(
         validate_save_review(value, true)?;
     } else if scene == "54-add-staged" {
         validate_add_state(value, scene)?;
+    } else if matches!(scene, "123-editor-edits" | "124-editor-undo") {
+        validate_editor_edits(value, scene)?;
     } else if scene == "60-new-archive-created" {
         validate_new_archive_state(value, scene)?;
     } else if scene == "69-new-stream-created" {
@@ -2746,6 +2802,11 @@ fn validate_scene(
             "the CP850 capture lacks the chosen encoding, original bytes or verified payload"
                 .into(),
         );
+    }
+    if matches!(scene, "121-editor-created" | "109-editor-handoff")
+        && value["preview_bytes"] != b"ZIP acceptance guide.\n".len()
+    {
+        return Err("the editor capture did not preview the new guide".into());
     }
     if matches!(scene, "10-open-in-default-app" | "109-editor-handoff")
         && (value["system_open_succeeded"] != true
@@ -3344,6 +3405,9 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
     if scene == "110-editor-update" && alert["default_button"] != "Update Archive" {
         return Err("the editor sheet must default to Update Archive".into());
     }
+    if scene == "122-editor-add-review" && alert["default_button"] != "Stage Changes" {
+        return Err("the editor Add review must default to Stage Changes".into());
+    }
     if scene == "119-editor-extract-review" && alert["default_button"] != "Extract with Metadata" {
         return Err("the editor extraction sheet must default to Extract with Metadata".into());
     }
@@ -3369,6 +3433,7 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
         | "98-appledouble-review"
         | "99-appledouble-report"
         | "110-editor-update"
+        | "122-editor-add-review"
         | "119-editor-extract-review"
         | "120-editor-extract-report" => "button 0",
         _ => return Ok(()),
@@ -3409,7 +3474,10 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     if scene == "46-test-damaged-alert" {
         return validate_test_failure_state(value);
     }
-    if matches!(scene, "48-add-review" | "53-add-picked-review") {
+    if matches!(
+        scene,
+        "48-add-review" | "53-add-picked-review" | "122-editor-add-review"
+    ) {
         return validate_add_state(value, scene);
     }
     if scene == "50-save-review" {
@@ -4496,8 +4564,13 @@ fn agenda_review_has_metadata(review: &Value, entry: &str) -> bool {
 
 fn validate_add_state(value: &Value, scene: &str) -> Result<()> {
     let staged = scene == "54-add-staged";
+    let archive_name = if scene == "122-editor-add-review" {
+        EDITOR_SOURCE
+    } else {
+        "workspace-demo.zip"
+    };
     if value["archive_open"] != true
-        || value["archive_name"] != "workspace-demo.zip"
+        || value["archive_name"] != archive_name
         || value["snapshot_id"].as_str().is_none_or(str::is_empty)
         || !value["outline_rows"].as_array().is_some_and(|rows| {
             rows.iter().any(|row| row == "README.txt")
@@ -4508,7 +4581,10 @@ fn validate_add_state(value: &Value, scene: &str) -> Result<()> {
         return Err("Add capture lost the visible, unedited archive outline".into());
     }
     let review = &value["add_review"];
-    if matches!(scene, "48-add-review" | "53-add-picked-review") {
+    if matches!(
+        scene,
+        "48-add-review" | "53-add-picked-review" | "122-editor-add-review"
+    ) {
         if review["question"] != "Add and Replace"
             || review["actions"] != json!(["Stage Changes"])
             || !review["detail"].as_str().is_some_and(|detail| {
@@ -4834,6 +4910,24 @@ fn validate_password_state(value: &Value, scene: &str) -> Result<()> {
     }
 }
 
+fn validate_editor_edits(value: &Value, scene: &str) -> Result<()> {
+    let expected_deletions = usize::from(scene == "123-editor-edits");
+    if value["archive_open"] == true
+        && value["archive_name"] == EDITOR_SOURCE
+        && value["snapshot_id"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+        && value["pending_renames"] == 1
+        && value["pending_deletions"] == expected_deletions
+        && value["source_changed"] == false
+        && value["workspace_error"].is_null()
+    {
+        Ok(())
+    } else {
+        Err(format!("editor ZIP scene did not stage or undo the expected edits in {scene}").into())
+    }
+}
+
 fn validate_editor_extraction(value: &Value, scene: &str) -> Result<()> {
     let record = &value["editor_extraction"];
     let valid = if scene == "119-editor-extract-review" {
@@ -4842,13 +4936,13 @@ fn validate_editor_extraction(value: &Value, scene: &str) -> Result<()> {
             && record["default_button"] == "Extract with Metadata"
             && record["files_written"].is_null()
     } else {
-        let permissions = if value["os"] == "windows" { 0 } else { 14 };
+        let permissions = if value["os"] == "windows" { 0 } else { 5 };
         record["question"] == "Extraction complete"
             && record["actions"] == json!([case_of(value, "Copy Destination")])
             && record["default_button"] == "Done"
-            && record["files_written"] == 9
-            && record["directories_created"] == 5
-            && record["modification_times_restored"] == 1
+            && record["files_written"] == 4
+            && record["directories_created"] == 1
+            && record["modification_times_restored"] == 5
             && record["permissions_restored"] == permissions
     };
     if valid
@@ -5776,17 +5870,23 @@ fn verify_editor_save(root: &Path, directory: &Path, fixture: &Path) -> Result<V
         .arg("-c")
         .arg(
             r#"
+from pathlib import Path
 import sys
 import zipfile
 
 with zipfile.ZipFile(sys.argv[1]) as source, zipfile.ZipFile(sys.argv[2]) as saved:
     target = 'Documents/Guide.txt'
+    rename = {'README.txt': 'Index.txt'}
     names = source.namelist()
-    if names.count(target) != 1 or names != saved.namelist():
-        raise SystemExit('the saved archive does not have the same entries')
+    expected = [rename.get(name, name) for name in names] + ['Agenda.txt']
+    if sorted(saved.namelist()) != sorted(expected):
+        raise SystemExit('the saved ZIP lacks the Add, Rename, or restored deletion')
     if saved.comment != source.comment or saved.testzip() is not None:
         raise SystemExit('the saved archive failed comment or CRC verification')
-    for before, after in zip(source.infolist(), saved.infolist()):
+    if saved.read('Agenda.txt') != Path(sys.argv[4]).read_bytes():
+        raise SystemExit('the saved ZIP changed the added file')
+    for before in source.infolist():
+        after = saved.getinfo(rename.get(before.filename, before.filename))
         suffix = sys.argv[3].encode() if before.filename == target else b""
         if saved.read(after) != source.read(before) + suffix:
             raise SystemExit(f'unexpected saved bytes for {before.filename}')
@@ -5802,28 +5902,41 @@ with zipfile.ZipFile(sys.argv[1]) as source, zipfile.ZipFile(sys.argv[2]) as sav
         )
         .arg(fixture)
         .arg(&saved)
-        .arg(std::str::from_utf8(COPY_EDIT)?);
+        .arg(std::str::from_utf8(COPY_EDIT)?)
+        .arg(directory.join("Agenda.txt"));
     crate::run(&mut verify)?;
     Ok(json!({
         "file": EDITOR_SAVED_COPY,
         "sha256": file_sha256(&saved)?,
         "updated_entry": "Documents/Guide.txt",
+        "added_entry": "Agenda.txt",
+        "renamed_entry": {"from": "README.txt", "to": "Index.txt"},
+        "undo_restored_entry": "Documents/Old.txt",
         "retained_entry_metadata_verified": true,
         "archive_unchanged": true,
         "verified_independently_with": "Python zipfile",
     }))
 }
 
-fn verify_editor_extraction(root: &Path, directory: &Path) -> Result<Value> {
+fn editor_fixture_command(root: &Path) -> Command {
     let mut verify = Command::new(if cfg!(windows) { "python" } else { "python3" });
     verify
         .current_dir(root)
         .arg("-c")
-        .arg(include_str!("gui_capture/verify_editor_extraction.py"))
-        .arg(directory.join(EDITOR_SAVED_COPY))
-        .arg(directory.join(EDITOR_EXTRACTED))
-        .arg(EDITOR_SAVE_UTC_SECONDS.to_string());
-    crate::run(&mut verify)?;
+        .arg(include_str!("gui_capture/verify_editor_extraction.py"));
+    verify
+}
+
+fn verify_editor_extraction(root: &Path, directory: &Path) -> Result<Value> {
+    crate::run(
+        editor_fixture_command(root)
+            .arg("extracted")
+            .arg(directory.join(EDITOR_SAVED_COPY))
+            .arg(directory.join(EDITOR_EXTRACTED))
+            .arg(EDITOR_INPUT_UTC_SECONDS.to_string())
+            .arg(EDITOR_SAVE_UTC_SECONDS.to_string())
+            .arg(AGENDA_UTC_SECONDS.to_string()),
+    )?;
     Ok(json!({
         "directory": EDITOR_EXTRACTED,
         "external_edit_utc_seconds": EDITOR_SAVE_UTC_SECONDS,
@@ -6055,6 +6168,7 @@ fn mac_sheet_flag(scene: &str) -> Option<&'static str> {
             | "98-appledouble-review"
             | "99-appledouble-report"
             | "100-macos-metadata-choice"
+            | "122-editor-add-review"
             | "119-editor-extract-review"
             | "120-editor-extract-report"
     ) || new_archive_sheet_scene(scene)
@@ -7950,6 +8064,27 @@ mod tests {
     }
 
     #[test]
+    fn editor_acceptance_begins_with_a_created_archive_before_handoff() {
+        let names: Vec<_> = SCENES.iter().map(|(name, _)| *name).collect();
+        let handoff = names
+            .iter()
+            .position(|name| *name == "109-editor-handoff")
+            .unwrap();
+        assert_eq!(
+            &names[handoff - 1..=handoff + 5],
+            [
+                "121-editor-created",
+                "109-editor-handoff",
+                "110-editor-update",
+                "122-editor-add-review",
+                "123-editor-edits",
+                "124-editor-undo",
+                "111-editor-saved-copy"
+            ]
+        );
+    }
+
+    #[test]
     fn editor_extraction_requires_the_native_metadata_review_and_complete_report() {
         let review_scene = "119-editor-extract-review";
         let report_scene = "120-editor-extract-report";
@@ -8000,10 +8135,10 @@ mod tests {
                     "detail": "workspace-editor-saved-extracted",
                     "actions": [os_case(os, "Copy Destination")],
                     "default_button": "Done",
-                    "files_written": 9,
-                    "directories_created": 5,
-                    "modification_times_restored": 1,
-                    "permissions_restored": if os == "windows" { 0 } else { 14 },
+                    "files_written": 4,
+                    "directories_created": 1,
+                    "modification_times_restored": 5,
+                    "permissions_restored": if os == "windows" { 0 } else { 5 },
                 }
             });
             assert!(validate_alert_state(&review, review_scene).is_ok(), "{os}");
@@ -8035,7 +8170,7 @@ mod tests {
         let position = names.iter().position(|name| *name == scene).unwrap();
         assert_eq!(
             &names[position - 1..=position + 1],
-            ["109-editor-handoff", scene, "111-editor-saved-copy"]
+            ["109-editor-handoff", scene, "122-editor-add-review"]
         );
         assert!(alert_scene(scene));
         assert_eq!(mac_sheet_flag(scene), Some("--sheet"));

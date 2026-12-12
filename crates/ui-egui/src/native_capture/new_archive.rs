@@ -35,6 +35,23 @@ impl ArchiveWorkspace {
         context: &egui::Context,
     ) -> bool {
         let step = self.capture_creation_step();
+        if scene == Scene::EditorCreated {
+            // The input fixture and Save destination are supplied at the picker boundary.
+            // New Archive still plans, writes, verifies, and opens the ZIP through its worker.
+            if preparing && step == Some(CaptureStep::DeflateReview) {
+                self.capture_walk(&["Choose Destination…"], context);
+                if self.native_picker_request
+                    == Some(NativePickerPurpose::CreateDestination { separate: false })
+                {
+                    self.native_picker_request = None;
+                    self.capture_answer_panel(
+                        saved_copy.with_file_name(super::temporary::EDITOR_SOURCE),
+                        context,
+                    );
+                }
+            }
+            return false;
+        }
         // Scene 55's Choose Destination opens the real save panel only in
         // scene 56, which captures it.
         if scene == Scene::NewArchiveReview

@@ -18,9 +18,11 @@ use std::time::SystemTime;
 use arcforge_core::archive::CancellationToken;
 use arcforge_core::archive::temporary::{CopyOrigin, CopyState, ScanLimits, Session};
 
-use super::{ArchiveWorkspace, DEMO_FIXTURE, ReadyScene, Scene, alert_kind};
+use super::{ADD_INPUT, ArchiveWorkspace, ReadyAdd, ReadyEdit, ReadyScene, Scene, alert_kind};
 
 /// What scene 83 writes at the end of the copy, as an editor saving it.
+pub(super) const EDITOR_SOURCE: &str = "workspace-editor-source.zip";
+const EDITOR_INPUTS: &str = "Editor acceptance inputs";
 const EDITOR_SAVED_COPY: &str = "workspace-editor-saved.zip";
 const EDIT: &[u8] = b"\nEdited in another app.\n";
 /// The entry of scene 80's archive that scene 84's crashed session holds.
@@ -131,6 +133,41 @@ impl EditorCaptureCopy {
 }
 
 impl ArchiveWorkspace {
+    /// Start from selected files, then wait for the real New Archive worker to publish them.
+    pub(super) fn prepare_editor_creation(
+        &mut self,
+        context: &egui::Context,
+        saved_copy: &Path,
+    ) -> Result<bool, String> {
+        if let Some(error) = &self.error {
+            return Err(format!("editor ZIP creation: {error}"));
+        }
+        if self.current.is_some() {
+            return Ok(false);
+        }
+        if let Some(document) = &self.document
+            && document.snapshot.path() == saved_copy.with_file_name(EDITOR_SOURCE)
+        {
+            // The preview and folder workers replace the creation status.
+            if document.edits.is_dirty() || self.new_archive.is_some() {
+                return Err("the new editor ZIP did not open cleanly".into());
+            }
+            return Ok(true);
+        }
+        if self.new_archive.is_none() {
+            self.dispatch_command(super::WorkspaceCommand::NewArchive, context);
+            if self.new_archive.is_none() {
+                return Err("New Archive did not start for the editor workflow".into());
+            }
+            let inputs = saved_copy.with_file_name(EDITOR_INPUTS);
+            self.capture_plan_inputs(
+                vec![inputs.join("Documents"), inputs.join("README.txt")],
+                context,
+            );
+        }
+        Ok(false)
+    }
+
     pub(super) fn prepare_editor_update_capture(&self) -> Result<Option<ReadyScene>, String> {
         if let Some(error) = &self.error {
             return Err(error.clone());
@@ -139,7 +176,7 @@ impl ArchiveWorkspace {
             .document
             .as_ref()
             .ok_or("editor capture lost its ZIP")?;
-        if !document.snapshot.path().ends_with(DEMO_FIXTURE) || document.edits.is_dirty() {
+        if !document.snapshot.path().ends_with(EDITOR_SOURCE) || document.edits.is_dirty() {
             return Err("the editor alert should precede any archive changes".into());
         }
         Ok(self
@@ -149,6 +186,137 @@ impl ArchiveWorkspace {
                 snapshot_id: document.snapshot.id.clone(),
                 alert: alert.into(),
             }))
+    }
+
+    /// Apply Add, Rename, Delete, and Undo to the archive the editor just updated.
+    pub(super) fn prepare_editor_edits(
+        &mut self,
+        scene: Scene,
+        context: &egui::Context,
+        saved_copy: &Path,
+    ) -> Result<Option<ReadyScene>, String> {
+        use crate::RowKey;
+        use crate::edits::EditAction;
+        use std::collections::BTreeSet;
+
+        if self.current.is_some() || !self.temporary.settled() {
+            return Ok(None);
+        }
+        if let Some(error) = &self.error {
+            return Err(format!("{}: {error}", scene.name()));
+        }
+        let document = self.document.clone().ok_or("editor edits lost their ZIP")?;
+        if document.snapshot.path() != saved_copy.with_file_name(EDITOR_SOURCE)
+            || !document.edits.is_dirty()
+            || self.source_changed
+        {
+            return Err(
+                "editor edits require the unsaved external edit in the original ZIP".into(),
+            );
+        }
+        let archive_name = crate::archive_label(document.snapshot.path());
+        let snapshot_id = document.snapshot.id.clone();
+        let agenda = saved_copy.with_file_name(ADD_INPUT);
+        if scene == Scene::EditorAddReview {
+            if self.add_review.is_none() {
+                if self.folder.is_some() {
+                    self.navigate(None, context);
+                    return Ok(None);
+                }
+                if self.can_add() {
+                    self.add_dropped_inputs(vec![agenda], context);
+                }
+                return Ok(None);
+            }
+            if !self.add_confirmation_open() {
+                return Ok(None);
+            }
+            let alert = self
+                .capture_add_alert()
+                .ok_or("the editor ZIP Add review is missing")?;
+            return Ok(Some(ReadyScene::Add(ReadyAdd {
+                archive_name,
+                snapshot_id,
+                rows: self
+                    .capture_rows
+                    .iter()
+                    .map(|(path, _)| path.clone())
+                    .collect(),
+                alert: Some(alert.into()),
+                status: self.status.clone(),
+                staged: false,
+            })));
+        }
+        if self.add_review.is_some() {
+            return Ok(None);
+        }
+        if !document
+            .edits
+            .files()
+            .added
+            .get(ADD_INPUT)
+            .is_some_and(|input| input.source == agenda)
+        {
+            return Err(
+                "the native Add review did not stage Agenda.txt at the archive root".into(),
+            );
+        }
+        let find = |name| {
+            document
+                .snapshot
+                .entries
+                .iter()
+                .find(|entry| entry.name.display == name)
+        };
+        if scene == Scene::EditorEdits && document.renamed_count == 0 {
+            let readme = find("README.txt").ok_or("the editor ZIP lacks README.txt")?;
+            self.edit(
+                EditAction::Rename {
+                    key: RowKey::Entry(readme.id),
+                    name: "Index.txt".into(),
+                },
+                context,
+            );
+            return Ok(None);
+        }
+        if document.renamed_count != 1 || find("Index.txt").is_none() {
+            return Err("the editor ZIP rename did not retain Index.txt".into());
+        }
+        let old = find("Documents/Old.txt").ok_or("the editor ZIP lacks the entry for Undo")?;
+        let deleted = document.entry(old.id).is_none();
+        if scene == Scene::EditorEdits && !deleted {
+            self.edit(
+                EditAction::Delete {
+                    ids: BTreeSet::from([old.id]),
+                    folders: BTreeSet::new(),
+                    staged: BTreeSet::new(),
+                },
+                context,
+            );
+            return Ok(None);
+        }
+        if scene == Scene::EditorUndo && deleted {
+            if !self.toolbar_state().can_undo {
+                return Err("the editor ZIP deletion cannot be undone".into());
+            }
+            self.dispatch_command(super::WorkspaceCommand::Undo, context);
+            return Ok(None);
+        }
+        if document.edits.removed.len() != usize::from(scene == Scene::EditorEdits) {
+            return Err("editor ZIP Undo did not restore exactly the last deletion".into());
+        }
+        Ok(Some(ReadyScene::Editing(ReadyEdit {
+            archive_name,
+            snapshot_id,
+            visible_entry_count: document.totals.entries,
+            pending_deletions: document.edits.removed.len(),
+            pending_renames: document.renamed_count,
+            discard_prompt: false,
+            picker_pending: false,
+            error: None,
+            status: self.status.clone(),
+            source_changed: false,
+        })))
     }
 
     pub(super) fn save_editor_capture(
@@ -170,7 +338,7 @@ impl ArchiveWorkspace {
         if document.snapshot.path() == destination {
             return Ok(true);
         }
-        if !document.snapshot.path().ends_with(DEMO_FIXTURE)
+        if !document.snapshot.path().ends_with(EDITOR_SOURCE)
             || !document.edits.is_dirty()
             || !self.toolbar_state().can_save_as
         {

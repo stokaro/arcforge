@@ -233,7 +233,7 @@ fn capture_checked(
     let password = super::password_scene(scene);
     let wait_for_expiry = scene == "50-save-review";
     let open_agenda = scene == "52-add-picker";
-    let stage_changes = scene == "53-add-picked-review";
+    let stage_changes = matches!(scene, "53-add-picked-review" | "122-editor-add-review");
     let update_archive = scene == "110-editor-update";
     // Scene 56's save panel is captured and canceled; the review it returns
     // to opens Options…, Compression… in the application before scene 57.

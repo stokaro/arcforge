@@ -1042,6 +1042,7 @@ impl Session {
                     | Scene::AppleDoubleReview
                     | Scene::AppleDoubleReport
                     | Scene::EditorUpdate
+                    | Scene::EditorAddReview
                     | Scene::EditorExtractReview
                     | Scene::EditorExtractReport
                     | Scene::TestFailure => AlertAnswer::Button(0),
@@ -1750,7 +1751,7 @@ fn scene_metadata(
         }
         ReadyScene::AddPicker(add) => {
             value["archive_open"] = json!(true);
-            value["archive_name"] = json!("workspace-demo.zip");
+            value["archive_name"] = json!(add.archive_name);
             value["native_picker_pending"] = json!(true);
             value["native_picker_title"] = json!("Add Files");
             value["snapshot_id"] = json!(add.snapshot_id);
@@ -1932,7 +1933,7 @@ fn scene_metadata(
         }
         ReadyScene::Add(add) => {
             value["archive_open"] = json!(true);
-            value["archive_name"] = json!("workspace-demo.zip");
+            value["archive_name"] = json!(add.archive_name);
             value["snapshot_id"] = json!(add.snapshot_id);
             value["outline_rows"] = json!(add.rows);
             value["disk_input_staged"] = json!(add.staged);
