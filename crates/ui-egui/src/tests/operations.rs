@@ -1,0 +1,596 @@
+//! Operations that run beside the window (#46). The tests hold each job's
+//! request and answer it themselves, so completion, cancellation, questions
+//! and the window's own changes can come in any order.
+
+use std::sync::mpsc::{Receiver, Sender};
+
+use arcforge_core::activity::{ActivityKind, ActivityOutcome};
+use arcforge_core::archive::MemoryLimit;
+use arcforge_core::jobs::{Claims, JobId, JobKind, JobLimits, JobOutcome, JobState};
+
+use super::*;
+use crate::jobs::{Reply, Request};
+use crate::queue::JobQueue;
+
+/// The requests that started, and where their replies go.
+struct Held {
+    started: Receiver<(JobId, Request)>,
+    replies: Sender<(JobId, Reply)>,
+}
+
+impl Held {
+    fn next(&self) -> (JobId, Request) {
+        self.started.try_recv().expect("a job started")
+    }
+
+    fn nothing_started(&self) -> bool {
+        self.started.try_recv().is_err()
+    }
+
+    /// Do what the job's thread does, and send its reply.
+    fn run(&self, (id, request): (JobId, Request), context: &egui::Context) {
+        let progress = Arc::default();
+        let report = crate::jobs::reporter(&request, &progress, context);
+        let result = crate::jobs::complete(&request, &report);
+        self.reply(id, &request, result);
+    }
+
+    fn reply(
+        &self,
+        id: JobId,
+        request: &Request,
+        result: Result<crate::jobs::Completed, ArchiveError>,
+    ) {
+        let ticket = request.ticket;
+        self.replies.send((id, Reply { ticket, result })).unwrap();
+    }
+}
+
+fn hold_operations(workspace: &mut ArchiveWorkspace, running: usize) -> Held {
+    let (queue, started, replies) = JobQueue::for_test(JobLimits { running, queued: 4 });
+    workspace.operations.queue = Some(queue);
+    Held { started, replies }
+}
+
+/// Wait for the window's worker only: a held job runs until the test
+/// answers it.
+fn finish_worker(workspace: &mut ArchiveWorkspace) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while workspace.current.is_some() {
+        workspace.poll();
+        assert!(std::time::Instant::now() < deadline, "the worker is stuck");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
+
+fn three_entries() -> Fixture {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"docs/a.txt", b"first file\n"),
+            (b"docs/b.txt", b"second file\n"),
+            (b"c.txt", b"third file\n"),
+        ]),
+    )
+    .unwrap();
+    fixture
+}
+
+fn logged_tests(workspace: &ArchiveWorkspace) -> Vec<ActivityOutcome> {
+    workspace
+        .activity
+        .entries()
+        .iter()
+        .filter(|(_, entry)| entry.kind == ActivityKind::Test)
+        .map(|(_, entry)| entry.outcome)
+        .collect()
+}
+
+#[test]
+fn the_window_stays_usable_while_its_archive_is_tested() {
+    let fixture = three_entries();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let held = hold_operations(&mut workspace, 2);
+    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+    let job = held.next();
+    assert_eq!(workspace.status, "Testing “fixture.zip”…");
+    assert!(workspace.current.is_none(), "the worker is free");
+    let state = workspace.toolbar_state();
+    assert!(!state.can_test, "one test of an archive at a time");
+    assert!(state.can_cancel, "Stop reaches the test");
+    assert!(state.can_extract_all);
+    assert!(state.can_close);
+    workspace.dispatch_command(WorkspaceCommand::SelectAll, &context);
+    assert!(workspace.selection_count() > 0, "the list takes commands");
+
+    held.run(job, &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.status,
+        "Tested “fixture.zip”: all 3 entries are intact."
+    );
+    assert!(workspace.test_verdict(0).is_some());
+    assert!(workspace.operations.is_idle());
+    assert!(workspace.toolbar_state().can_test);
+    assert_eq!(logged_tests(&workspace), [ActivityOutcome::Completed]);
+}
+
+#[test]
+fn a_stop_after_the_result_changes_nothing() {
+    let fixture = three_entries();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let held = hold_operations(&mut workspace, 2);
+    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+    let (id, request) = held.next();
+    let cancel = request.cancel.clone();
+    held.run((id, request), &context);
+    // The test ended, but the window has not seen it when Stop comes.
+    workspace.dispatch_command(WorkspaceCommand::CancelOperation, &context);
+    assert!(cancel.is_cancelled(), "Stop reached the job");
+    assert!(!workspace.toolbar_state().can_cancel, "Stop was asked once");
+
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.status, "Tested “fixture.zip”: all 3 entries are intact.",
+        "the result stands"
+    );
+    assert!(workspace.test_verdict(0).is_some());
+    assert_eq!(logged_tests(&workspace), [ActivityOutcome::Completed]);
+    // Nothing is left to stop.
+    assert!(!workspace.toolbar_state().can_cancel);
+    workspace.dispatch_command(WorkspaceCommand::CancelOperation, &context);
+    assert!(
+        workspace.status.starts_with("Tested "),
+        "{}",
+        workspace.status
+    );
+}
+
+#[test]
+fn two_archives_are_tested_at_once_and_each_result_reaches_its_own() {
+    let fixture = three_entries();
+    let other = fixture.directory.join("other.zip");
+    fs::copy(&fixture.path, &other).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let held = hold_operations(&mut workspace, 2);
+    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+    let first = held.next();
+
+    // Another archive opens while the first is tested, and is tested too.
+    workspace.open(other.clone(), &context);
+    finish_worker(&mut workspace);
+    assert!(workspace.document.is_some(), "{:?}", workspace.error);
+    assert!(workspace.toolbar_state().can_test);
+    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+    let second = held.next();
+
+    held.run(second, &context);
+    finish_worker(&mut workspace);
+    workspace.poll();
+    assert_eq!(
+        workspace.status,
+        "Tested “other.zip”: all 3 entries are intact."
+    );
+    assert!(workspace.test_verdict(0).is_some());
+
+    // The first archive's result does not replace the open one's.
+    held.run(first, &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.status,
+        "Tested “fixture.zip”: all 3 entries are intact."
+    );
+    assert!(
+        workspace.test_verdict(0).is_some(),
+        "other.zip keeps its own"
+    );
+    assert_eq!(
+        workspace.document.as_ref().unwrap().snapshot.path(),
+        other.as_path()
+    );
+    assert_eq!(logged_tests(&workspace).len(), 2);
+}
+
+#[test]
+fn a_queued_test_that_is_stopped_never_starts() {
+    let fixture = three_entries();
+    let other = fixture.directory.join("other.zip");
+    fs::copy(&fixture.path, &other).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let held = hold_operations(&mut workspace, 1);
+    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+    let first = held.next();
+    workspace.open(other, &context);
+    finish_worker(&mut workspace);
+
+    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+    assert!(held.nothing_started(), "one job runs at a time");
+    assert_eq!(
+        workspace.status,
+        "“other.zip” waits for the operations before it. Activity lists them."
+    );
+    assert!(workspace.toolbar_state().can_cancel);
+    workspace.dispatch_command(WorkspaceCommand::CancelOperation, &context);
+    workspace.poll();
+    assert_eq!(workspace.status, "The test of “other.zip” was canceled.");
+    assert!(held.nothing_started(), "the stopped job never ran");
+
+    held.run(first, &context);
+    finish_job(&mut workspace);
+    assert!(held.nothing_started());
+    assert!(
+        workspace.test_verdict(0).is_none(),
+        "nothing tested other.zip"
+    );
+    assert_eq!(
+        logged_tests(&workspace),
+        [ActivityOutcome::Canceled, ActivityOutcome::Completed]
+    );
+}
+
+#[test]
+fn a_save_waits_until_no_operation_reads_the_file() {
+    let fixture = three_entries();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let original = fs::read(&fixture.path).unwrap();
+    let held = hold_operations(&mut workspace, 2);
+    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+    let job = held.next();
+
+    // An edit while the test runs stays staged; Save waits for the test.
+    let row = workspace
+        .rows
+        .iter()
+        .position(|row| row.folder.is_none())
+        .unwrap();
+    workspace.select_row(row, egui::Modifiers::NONE);
+    workspace.dispatch_command(WorkspaceCommand::DeleteSelected, &context);
+    finish_worker(&mut workspace);
+    assert!(workspace.toolbar_state().can_save);
+    workspace.dispatch_command(WorkspaceCommand::Save, &context);
+    finish_worker(&mut workspace);
+    assert_eq!(
+        workspace.error.as_deref(),
+        Some("An operation still reads “fixture.zip”. Save again after it ends, or stop it.")
+    );
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+
+    // The test of the file before the edit ends and says so, but its
+    // verdicts do not mark the edited list.
+    held.run(job, &context);
+    finish_job(&mut workspace);
+    assert!(
+        workspace.status.starts_with("Tested "),
+        "{}",
+        workspace.status
+    );
+    assert!(workspace.test_verdict(0).is_none());
+
+    workspace.error = None;
+    workspace.dispatch_command(WorkspaceCommand::Save, &context);
+    finish_worker(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert_ne!(fs::read(&fixture.path).unwrap(), original, "the save wrote");
+}
+
+#[test]
+fn closing_the_window_stops_its_operations_and_waits_for_them() {
+    let fixture = three_entries();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let held = hold_operations(&mut workspace, 2);
+    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+    let (id, request) = held.next();
+
+    assert!(
+        workspace.hold_window_close(),
+        "the window waits for the test"
+    );
+    assert!(request.cancel.is_cancelled(), "and stops it");
+    assert!(
+        workspace.status_bar_visible(),
+        "the window shows what it waits for"
+    );
+    held.reply(id, &request, Err(ArchiveError::Cancelled));
+    workspace.poll();
+    assert!(!workspace.hold_window_close());
+    assert_eq!(logged_tests(&workspace), [ActivityOutcome::Canceled]);
+}
+
+#[test]
+fn a_test_that_needs_memory_waits_for_the_answer_and_runs_again() {
+    let fixture = three_entries();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let answers = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let presenter = answers.clone();
+    workspace.set_native_alerts(Box::new(move |_, _| {
+        crate::answer_from_callback(|callback| {
+            *presenter.borrow_mut() = Some(callback);
+            Ok(())
+        })
+    }));
+    let held = hold_operations(&mut workspace, 1);
+    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+    let (id, request) = held.next();
+    let gib = 1024 * 1024 * 1024;
+    held.reply(
+        id,
+        &request,
+        Err(ArchiveError::MemoryNeeded {
+            needed: 2 * gib,
+            limit: MemoryLimit::Available { bytes: gib },
+        }),
+    );
+    workspace.poll();
+    assert!(workspace.memory_prompt_on_screen());
+    assert_eq!(
+        workspace.operations.state(id),
+        Some(JobState::WaitingForInput),
+        "the job waits without its place"
+    );
+    assert!(!workspace.operations.busy());
+    assert!(logged_tests(&workspace).is_empty(), "it has not ended");
+
+    workspace.service_native_picker(&NoNativeParent, &context);
+    answers
+        .borrow_mut()
+        .take()
+        .expect("the question is on screen")(NativeAlertAnswer::Action(0));
+    workspace.service_native_picker(&NoNativeParent, &context);
+    let (again, request) = held.next();
+    assert_eq!(again, id, "the same job runs again");
+    assert_eq!(workspace.operations.state(id), Some(JobState::Running));
+    held.run((again, request), &context);
+    finish_job(&mut workspace);
+    assert!(workspace.test_verdict(0).is_some());
+    assert_eq!(logged_tests(&workspace), [ActivityOutcome::Completed]);
+}
+
+#[test]
+fn a_declined_memory_question_ends_the_job() {
+    let fixture = three_entries();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_alerts(Box::new(|_, _| {
+        Box::pin(std::future::ready(NativeAlertAnswer::Cancel))
+    }));
+    let held = hold_operations(&mut workspace, 1);
+    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+    let (id, request) = held.next();
+    held.reply(
+        id,
+        &request,
+        Err(ArchiveError::MemoryNeeded {
+            needed: 2 << 30,
+            limit: MemoryLimit::Available { bytes: 1 << 30 },
+        }),
+    );
+    workspace.poll();
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert!(!workspace.memory_prompt_on_screen());
+    assert!(workspace.operations.is_idle());
+    assert!(held.nothing_started());
+    assert_eq!(logged_tests(&workspace), [ActivityOutcome::Canceled]);
+    assert!(workspace.toolbar_state().can_test);
+}
+
+/// The queue alone: what starts, in which order, and what a question,
+/// a stop and an end do to the others.
+mod queue {
+    use super::*;
+
+    fn request(document: &Arc<PreparedDocument>, request: u64) -> Request {
+        Request {
+            ticket: crate::jobs::Ticket {
+                generation: 1,
+                request,
+            },
+            order: Default::default(),
+            cancel: CancellationToken::new(),
+            task: crate::jobs::Task::Integrity {
+                document: Arc::clone(document),
+                hash_entry: None,
+            },
+            zip_write_profile: Default::default(),
+        }
+    }
+
+    fn reads(path: &str) -> Claims {
+        Claims::default().read(std::path::Path::new(path))
+    }
+
+    #[test]
+    fn a_job_that_waits_for_the_user_gives_its_place_to_the_next() {
+        let document = Fixture::new(b"a.txt").document();
+        let (mut queue, started, _) = JobQueue::for_test(JobLimits {
+            running: 1,
+            queued: 4,
+        });
+        let first = queue
+            .submit(
+                JobKind::Test,
+                "first",
+                reads("/a.zip"),
+                request(&document, 1),
+            )
+            .unwrap();
+        let second = queue
+            .submit(
+                JobKind::Test,
+                "second",
+                reads("/b.zip"),
+                request(&document, 2),
+            )
+            .unwrap();
+        assert_eq!(started.try_recv().unwrap().0, first);
+        assert!(started.try_recv().is_err(), "one at a time");
+        assert_eq!(queue.state(second), Some(JobState::Queued));
+
+        queue.waits(first);
+        assert_eq!(started.try_recv().unwrap().0, second);
+        queue.rerun(first, request(&document, 1));
+        assert_eq!(started.try_recv().unwrap().0, first, "it kept its place");
+        assert_eq!(queue.state(first), Some(JobState::Running));
+    }
+
+    #[test]
+    fn a_stopped_queued_job_ends_at_once_and_never_starts() {
+        let document = Fixture::new(b"a.txt").document();
+        let (mut queue, started, _) = JobQueue::for_test(JobLimits {
+            running: 1,
+            queued: 4,
+        });
+        let first = queue
+            .submit(
+                JobKind::Test,
+                "first",
+                reads("/a.zip"),
+                request(&document, 1),
+            )
+            .unwrap();
+        let second = queue
+            .submit(
+                JobKind::Test,
+                "second",
+                reads("/b.zip"),
+                request(&document, 2),
+            )
+            .unwrap();
+        started.try_recv().unwrap();
+        queue.cancel(second);
+        let replies = queue.poll();
+        assert_eq!(replies.len(), 1);
+        assert_eq!(replies[0].0, second);
+        assert!(matches!(replies[0].1.result, Err(ArchiveError::Cancelled)));
+        queue.end(second, JobOutcome::Canceled);
+        queue.end(first, JobOutcome::Completed);
+        assert!(started.try_recv().is_err(), "the stopped job never ran");
+        assert!(queue.is_idle());
+        // A stop after the end changes nothing.
+        queue.cancel(first);
+        assert!(queue.poll().is_empty());
+        assert_eq!(queue.state(first), None);
+    }
+
+    #[test]
+    fn a_full_queue_refuses_the_next_job() {
+        let document = Fixture::new(b"a.txt").document();
+        let (mut queue, _started, _) = JobQueue::for_test(JobLimits {
+            running: 1,
+            queued: 1,
+        });
+        for (index, path) in ["/a.zip", "/b.zip"].into_iter().enumerate() {
+            queue
+                .submit(
+                    JobKind::Test,
+                    path,
+                    reads(path),
+                    request(&document, index as u64),
+                )
+                .unwrap();
+        }
+        let refused = queue
+            .submit(JobKind::Test, "c", reads("/c.zip"), request(&document, 3))
+            .unwrap_err();
+        assert!(refused.to_string().contains('1'), "{refused}");
+    }
+
+    #[test]
+    fn writers_of_one_folder_run_in_turn() {
+        let document = Fixture::new(b"a.txt").document();
+        let (mut queue, started, _) = JobQueue::for_test(JobLimits {
+            running: 2,
+            queued: 4,
+        });
+        let write = |path: &str| Claims::default().write(std::path::Path::new(path));
+        let first = queue
+            .submit(
+                JobKind::Extract,
+                "first",
+                write("/out"),
+                request(&document, 1),
+            )
+            .unwrap();
+        let second = queue
+            .submit(
+                JobKind::Extract,
+                "second",
+                write("/out/sub"),
+                request(&document, 2),
+            )
+            .unwrap();
+        let third = queue
+            .submit(
+                JobKind::Test,
+                "third",
+                reads("/c.zip"),
+                request(&document, 3),
+            )
+            .unwrap();
+        assert_eq!(started.try_recv().unwrap().0, first);
+        assert_eq!(started.try_recv().unwrap().0, third, "others overtake");
+        assert!(started.try_recv().is_err());
+        assert_eq!(queue.state(second), Some(JobState::Queued));
+        queue.end(first, JobOutcome::Completed);
+        assert_eq!(started.try_recv().unwrap().0, second);
+    }
+}
+
+#[test]
+fn the_activity_window_lists_a_running_test_first_and_stops_it() {
+    let fixture = three_entries();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let held = hold_operations(&mut workspace, 2);
+    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+    let (id, request) = held.next();
+    workspace.open_activity(None);
+    let form = workspace
+        .form(crate::forms::FormWindow::Activity, &context)
+        .expect("the window is open");
+    let row = &form.pages[0].rows[0];
+    let arcforge_form::Control::Table(table) = &row.control else {
+        panic!("the list is a table");
+    };
+    let listed = &table.rows[0];
+    assert_eq!(listed.cells[1], "Test");
+    assert_eq!(listed.cells[2], "fixture.zip");
+    assert_eq!(listed.cells[3], "Running…");
+    let stop = table
+        .buttons
+        .iter()
+        .find(|button| button.title == "Stop")
+        .expect("a Stop button");
+    assert!(!stop.enabled, "nothing is selected yet");
+
+    let event = arcforge_form::FormEvent::TableButton {
+        row: row.key,
+        button: stop.key,
+        item: Some(listed.key),
+    };
+    workspace.apply_form_event(crate::forms::FormWindow::Activity, event, &context);
+    assert!(request.cancel.is_cancelled());
+    assert_eq!(workspace.operations.state(id), Some(JobState::Cancelling));
+    held.reply(id, &request, Err(ArchiveError::Cancelled));
+    workspace.poll();
+    let form = workspace
+        .form(crate::forms::FormWindow::Activity, &context)
+        .unwrap();
+    let arcforge_form::Control::Table(table) = &form.pages[0].rows[0].control else {
+        panic!("the list is a table");
+    };
+    assert_eq!(
+        table.rows.len(),
+        1,
+        "the log entry replaced the running row"
+    );
+    assert_eq!(table.rows[0].cells[1], "Test");
+    assert_ne!(table.rows[0].key, listed.key);
+}

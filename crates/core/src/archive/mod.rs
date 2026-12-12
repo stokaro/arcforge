@@ -467,6 +467,12 @@ impl ArchiveSnapshot {
     /// Whether this archive was read from inside an encrypted one (#54):
     /// an enclosing entry, or an enclosing archive's list of files, was
     /// decrypted to reach it, so what it holds is as secret as that.
+    /// Whether `entry` sits in a solid stream, whose entries decode one
+    /// after the other: reaching it decodes the ones before it too.
+    pub fn in_solid_stream(&self, entry: EntryId) -> bool {
+        self.session.solid_group(entry).is_some()
+    }
+
     pub fn inside_encrypted_layer(&self) -> bool {
         self.location.as_ref().is_some_and(|location| {
             location

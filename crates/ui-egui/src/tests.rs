@@ -28,7 +28,8 @@ pub(super) fn finish_job_with_timeout(
     timeout: std::time::Duration,
 ) {
     let deadline = std::time::Instant::now() + timeout;
-    while workspace.current.is_some() {
+    // Queued operations (#46) count, except one that waits for an answer.
+    while workspace.current.is_some() || workspace.operations.busy() {
         workspace.poll();
         assert!(
             std::time::Instant::now() < deadline,
@@ -11137,6 +11138,7 @@ mod native_paths;
 mod nested_archives;
 mod open_failure;
 mod open_with;
+mod operations;
 mod palette;
 mod passwords;
 mod popup_buttons;

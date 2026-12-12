@@ -1,14 +1,10 @@
 use std::path::Path;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use super::*;
 
 fn limits(running: usize, queued: usize) -> JobLimits {
-    JobLimits {
-        running,
-        queued,
-        history: 3,
-    }
+    JobLimits { running, queued }
 }
 
 fn extraction(source: &str, destination: &str) -> Claims {
@@ -389,50 +385,4 @@ fn a_long_entry_name_is_cut() {
     meter.record(start, long);
     let entry = meter.view(start).entry.unwrap();
     assert_eq!(entry.chars().count(), 513);
-}
-
-#[test]
-fn the_history_is_bounded_and_reveals_only_what_exists() {
-    let folder = Scratch::new();
-    let made = folder.0.join("made");
-    std::fs::create_dir(&made).unwrap();
-    let gone = folder.0.join("gone");
-    let mut history = JobHistory::new(3);
-    for index in 0..5 {
-        history.push(FinishedJob {
-            id: JobId::next(),
-            kind: JobKind::Extract,
-            title: format!("job {index}"),
-            outcome: JobOutcome::Completed,
-            summary: String::new(),
-            warnings: 0,
-            outputs: vec![made.clone(), gone.clone()],
-            finished: SystemTime::now(),
-        });
-    }
-    assert_eq!(history.len(), 3);
-    let titles: Vec<_> = history.entries().map(|job| job.title.as_str()).collect();
-    assert_eq!(titles, ["job 2", "job 3", "job 4"]);
-    let last = history.entries().last().unwrap();
-    assert_eq!(last.revealable().collect::<Vec<_>>(), vec![made.as_path()]);
-}
-
-struct Scratch(std::path::PathBuf);
-
-impl Scratch {
-    fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "arcforge-jobs-{}-{}",
-            std::process::id(),
-            JobId::next()
-        ));
-        std::fs::create_dir_all(&path).unwrap();
-        Self(path)
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
 }

@@ -121,6 +121,18 @@ impl ArchiveWorkspace {
         let Some(document) = self.document.clone() else {
             return;
         };
+        self.ask_memory_for(document, needed, limit, resume);
+    }
+
+    /// Ask for `document`, which a queued operation reads (#46). The
+    /// question is dropped with the document, as the open one's is.
+    pub(super) fn ask_memory_for(
+        &mut self,
+        document: Arc<PreparedDocument>,
+        needed: u64,
+        limit: MemoryLimit,
+        resume: Resume,
+    ) {
         self.status = format!("Decoding needs {} of memory.", memory_label(needed));
         self.memory_prompt = Some(MemoryPrompt {
             needed,
@@ -161,13 +173,18 @@ impl ArchiveWorkspace {
             .as_ref()
             .is_some_and(|document| Arc::ptr_eq(document, &prompt.document))
         {
-            self.memory_prompt = None;
+            if let Some(Resume::Job(id)) = self.memory_prompt.take().map(|prompt| prompt.resume) {
+                self.drop_operation(id);
+            }
             return;
         }
         if prompt.alert.is_none() {
             let alert = alert(prompt.needed, prompt.limit, self.appearance);
             let Some(future) = present_alert(&mut self.native_alerts, alert, parent) else {
-                self.memory_prompt = None;
+                if let Some(Resume::Job(id)) = self.memory_prompt.take().map(|prompt| prompt.resume)
+                {
+                    self.drop_operation(id);
+                }
                 self.error = Some("Could not ask whether ArcForge may use more memory.".into());
                 return;
             };
@@ -195,11 +212,17 @@ impl ArchiveWorkspace {
                 self.resume(&prompt.document, prompt.resume, context);
             }
             NativeAlertAnswer::Unavailable(reason) => {
+                if let Resume::Job(id) = prompt.resume {
+                    self.drop_operation(id);
+                }
                 self.error = Some(escape_display(&format!(
                     "Could not ask whether ArcForge may use more memory. {reason}"
                 )));
             }
             NativeAlertAnswer::Action(_) | NativeAlertAnswer::Cancel => {
+                if let Resume::Job(id) = prompt.resume {
+                    self.drop_operation(id);
+                }
                 // The user declined an extraction that wrote nothing: no
                 // report follows the alert, and the sheet closes.
                 if matches!(prompt.resume, Resume::Extract) {

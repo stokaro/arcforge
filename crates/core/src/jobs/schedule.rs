@@ -5,7 +5,8 @@
 //! - At most `running` jobs run at once. A job that waits for the user does
 //!   not count, so a question never holds up the others, but at most
 //!   `running` more may wait, so waiting jobs cannot hold without bound the
-//!   threads and decoders they keep.
+//!   threads and decoders they keep. An answered job goes on at once: it
+//!   kept its place, so for a while up to twice `running` may run.
 //! - At most `queued` jobs wait for a place; one more is refused.
 //! - Two jobs conflict when one writes a path that the other reads or
 //!   writes, or a folder that holds it. A job never starts while it
@@ -29,8 +30,6 @@ pub struct JobLimits {
     pub running: usize,
     /// Jobs that wait for a place.
     pub queued: usize,
-    /// Finished jobs that the history keeps.
-    pub history: usize,
 }
 
 impl JobLimits {
@@ -46,7 +45,6 @@ impl Default for JobLimits {
         Self {
             running: Self::default_running(),
             queued: 64,
-            history: 100,
         }
     }
 }

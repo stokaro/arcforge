@@ -390,6 +390,8 @@ pub(super) enum Resume {
     },
     /// Open an encrypted entry as an archive in the window (#54).
     OpenNested(arcforge_core::archive::nesting::NestedEntry),
+    /// Run a queued operation again (#46); it keeps its own document.
+    Job(arcforge_core::jobs::JobId),
 }
 
 /// The password prompt, from the request to the worker taking the answer.
@@ -1193,6 +1195,7 @@ impl ArchiveWorkspace {
             Resume::OpenNested(entry) => {
                 self.submit_nested_open(document, entry, None, None, context);
             }
+            Resume::Job(id) => self.resume_operation(id),
         }
     }
 

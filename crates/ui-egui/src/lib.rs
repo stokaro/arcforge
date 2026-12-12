@@ -53,6 +53,7 @@ mod open_failure;
 mod open_file;
 mod open_path;
 mod open_with;
+mod operations;
 mod password_prompt;
 mod portable_cleanup;
 mod post_actions;
@@ -66,6 +67,7 @@ mod quick_look;
 #[cfg(target_os = "macos")]
 pub use quick_look::QuickLookImage;
 mod pane_focus;
+mod queue;
 mod recovery;
 mod relocation;
 mod rename;
@@ -916,6 +918,8 @@ pub struct ArchiveWorkspace {
     native_shell_failure: Option<shell_failure::ShellFailure>,
     /// Work that stopped for memory, asking whether it may take it.
     memory_prompt: Option<memory_prompt::MemoryPrompt>,
+    /// Tests and other operations that run beside the worker (#46).
+    operations: operations::Operations,
     deferred_disk_drop: Option<(u64, Vec<PathBuf>)>,
     add_review: Option<add_inputs::AddReview>,
     cleanup_review: Option<portable_cleanup::CleanupReview>,
@@ -1377,6 +1381,7 @@ impl ArchiveWorkspace {
             document_choice: None,
             native_shell_failure: None,
             memory_prompt: None,
+            operations: Default::default(),
             deferred_disk_drop: None,
             add_review: None,
             cleanup_review: None,
@@ -1662,7 +1667,8 @@ impl ArchiveWorkspace {
             can_select_all: has_archive && !self.blocks_selection && idle,
             can_clear_selection: self.selection_count() != 0 && !self.blocks_selection && idle,
             can_select_by_filter: has_archive && self.can_open_settings(),
-            can_cancel: (self.add_review.is_some() && !self.add_confirmation_open())
+            can_cancel: self.can_stop_test()
+                || (self.add_review.is_some() && !self.add_confirmation_open())
                 || self
                     .cleanup_review
                     .as_ref()
@@ -2824,6 +2830,9 @@ impl ArchiveWorkspace {
                 self.cancel_cleanup_review()
             }
             WorkspaceCommand::CancelOperation if self.current.is_some() => self.cancel(),
+            WorkspaceCommand::CancelOperation if self.can_stop_test() => {
+                self.request_test_cancel();
+            }
             WorkspaceCommand::CancelOperation if self.relocating.is_some() => {
                 self.cancel_relocation()
             }
@@ -3918,6 +3927,7 @@ impl ArchiveWorkspace {
     }
 
     fn poll(&mut self) {
+        self.poll_operations();
         if let Some(progress) = self.worker.as_ref().and_then(Worker::take_progress) {
             self.apply_progress(progress);
         }
@@ -7719,6 +7729,7 @@ impl ArchiveWorkspace {
             }
         }
         self.post_action_row(ui);
+        self.operations_row(ui);
         let mut toggle_changes = false;
         // A separator goes between two items, never after the
         // last one: the status may be empty.
@@ -7823,6 +7834,7 @@ impl ArchiveWorkspace {
             || self.source_changed
             || self.testing.running.is_some()
             || self.post_actions.progress_shown()
+            || !self.operations.is_idle()
             // A preview request is deliberately non-blocking and must not
             // make the client area jump when the first click starts it. Show
             // transient progress only for work that actually blocks the

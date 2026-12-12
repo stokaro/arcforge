@@ -1824,7 +1824,7 @@ impl Opener {
 /// Where the job of `request` reports its progress: the slot that holds the
 /// latest report. A canceled open may report until it ends, beside the one
 /// that replaced it, so its reports are dropped.
-fn reporter(
+pub(super) fn reporter(
     request: &Request,
     progress: &Arc<Mutex<Option<ProgressReply>>>,
     context: &egui::Context,
@@ -1847,7 +1847,10 @@ fn reporter(
 }
 
 /// Run a job, sort the rows it built and find those of a filter in them.
-fn complete(request: &Request, report: &ReportProgress) -> Result<Completed, ArchiveError> {
+pub(super) fn complete(
+    request: &Request,
+    report: &ReportProgress,
+) -> Result<Completed, ArchiveError> {
     let mut result = execute(request, report);
     if let Ok(completed) = &mut result
         && request.order.active()

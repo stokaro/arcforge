@@ -1,6 +1,7 @@
 //! Jobs the user starts over archive files (#46): their identities and
 //! states, a scheduler that runs a bounded number at once and keeps writers
-//! of one path apart, honest progress, and a bounded history.
+//! of one path apart, and honest progress. The window's activity log keeps
+//! what finished jobs did.
 //!
 //! The module knows nothing of threads or windows. A caller enqueues a job
 //! with the paths it reads and writes, asks the scheduler which jobs may
@@ -9,7 +10,6 @@
 //! a job that has ended stays ended: a cancel that arrives after the end
 //! changes nothing.
 
-mod history;
 mod progress;
 mod schedule;
 #[cfg(test)]
@@ -18,7 +18,6 @@ mod tests;
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-pub use history::{FinishedJob, JobHistory};
 pub use progress::{ProgressMeter, ProgressSample, ProgressView};
 pub use schedule::{
     Applied, Claims, JobLimits, QueueFull, Resource, ScheduleError, ScheduledJob, Scheduler,
