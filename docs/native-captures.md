@@ -1134,14 +1134,19 @@ structure.
   offer created neither source staging files nor destination output. The
   replay reads the stream on the destination before archiving the evidence.
   [x64 trace and output](https://github.com/stokaro/arcforge/actions/runs/49025038863/artifacts/16638097906)
-- The first ARM64 file-path copy also retained both streams. One run was
-  interrupted by a hosted console and another timed out waiting for Escape.
-  The full ARM64 sequence for file paths is still unverified.
-  [ARM64 first run](https://github.com/stokaro/arcforge/actions/runs/49025342284/artifacts/16639075584)
-  · [ARM64 Escape trace](https://github.com/stokaro/arcforge/actions/runs/49025632494/artifacts/16637814435)
+- Reusing one Explorer window, the file-path replay on Windows 11 ARM64
+  completed Copy, Escape, and Copy. Both copies retained `Zone.Identifier`,
+  and cancellation left the staging and destination empty. [ARM64 trace and output](https://github.com/stokaro/arcforge/actions/runs/49026800832/artifacts/16639576084)
+- The x64 worker replay kept the OLE gesture on the window thread and
+  staged files on a worker only after release. A message-aware wait let
+  the source window answer a probe during both copies. Escape started no
+  worker. The first ARM64 worker run was interrupted before release when
+  Start covered the drop point. [x64 worker trace and output](https://github.com/stokaro/arcforge/actions/runs/49026800832/artifacts/16639012188)
+  · [ARM64 worker trace](https://github.com/stokaro/arcforge/actions/runs/49026800832/artifacts/16638573876)
 
 The [test source at `ec9cfeb3`](https://github.com/stokaro/arcforge/blob/ec9cfeb37e7892e90f5cf230dcb8ba08c262721c/probe/windows_explorer_promises.cpp)
-builds with MSVC on a disposable interactive desktop. This evidence covers
+and the [worker replay source at `ea6d99ad`](https://github.com/stokaro/arcforge/blob/ea6d99adbb421db0c4eefdeac67a9d8e55e17fae/probe/windows_explorer_promises.cpp)
+build with MSVC on a disposable interactive desktop. This evidence covers
 Explorer's behavior with a synthetic source. Product integration, private
 staging lifetime, progress, and editor delivery remain part of
 [#540](https://github.com/stokaro/arcforge/issues/540).
