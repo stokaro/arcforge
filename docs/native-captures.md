@@ -1151,6 +1151,22 @@ Explorer's behavior with a synthetic source. Product integration, private
 staging lifetime, progress, and editor delivery remain part of
 [#540](https://github.com/stokaro/arcforge/issues/540).
 
+## Outbound File Explorer drops from ArcForge
+
+The [x64 replay](https://github.com/stokaro/arcforge/actions/runs/49031568625/artifacts/16641815104)
+used the debug ArcForge executable at `aa0c36f5` on Windows Server 2025
+build 26100. File Explorer accepted both copies in the same window and
+received the selected folder, nested bytes, empty directory, and exact
+`Zone.Identifier`. Escape and the held gestures left the destination and
+private staging empty. The source ZIP and its download mark were unchanged.
+
+An earlier [x64 trace](https://github.com/stokaro/arcforge/actions/runs/49030773033/artifacts/16640194874)
+showed a successful OLE Copy response with an empty destination, including
+with the staging directory kept alive for eight seconds. Passing the drive
+or UNC spelling of the same checked staging path restored actual copying.
+The adapter verifies both spellings on the worker before offering the paths
+to the Shell. See the [native screenshot and replay](../screenshots/windows-explorer-archive-drop/README.md).
+
 ## Wayland drag origin experiment
 
 A Winit probe retained the serial, seat, and surface of the held primary
