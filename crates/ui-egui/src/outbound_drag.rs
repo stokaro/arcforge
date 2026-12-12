@@ -49,7 +49,7 @@ pub struct WindowsArchiveDragRequest {
 #[cfg(all(target_os = "linux", feature = "native-capture"))]
 pub struct WaylandArchiveFiles {
     pub paths: Vec<std::path::PathBuf>,
-    pub hand_off: Box<dyn FnOnce() + Send>,
+    pub hand_off: Box<dyn FnOnce() -> Result<(), String> + Send>,
 }
 
 #[cfg(all(target_os = "linux", feature = "native-capture"))]
@@ -332,13 +332,24 @@ impl ArchiveWorkspace {
                 paths,
                 hand_off: Box::new(move || {
                     let mut copies = copies;
-                    for copy in &mut copies {
-                        copy.mark_handed_off();
+                    if let Err(error) = copies
+                        .iter_mut()
+                        .try_for_each(TemporaryCopy::mark_dragged_out)
+                    {
+                        for copy in copies {
+                            let _ = copy.remove();
+                        }
+                        return Err(format!("The temporary copy could not be recorded: {error}"));
                     }
-                    if let Ok(mut state) = progress.lock() {
-                        state.handed_off.extend(copies);
-                    }
+                    progress
+                        .lock()
+                        .map_err(|_| {
+                            "The workspace could not register the dropped files".to_owned()
+                        })?
+                        .handed_off
+                        .extend(copies);
                     repaint.request_repaint();
+                    Ok(())
                 }),
             })
         };

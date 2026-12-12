@@ -30,7 +30,7 @@ pub struct Origin {
 pub struct PreparedFiles {
     pub paths: Vec<PathBuf>,
     /// Retain the copies before a receiver can read a path.
-    pub hand_off: Box<dyn FnOnce() + Send>,
+    pub hand_off: Box<dyn FnOnce() -> Result<(), String> + Send>,
 }
 
 pub struct Request {
@@ -145,7 +145,7 @@ fn run_offer(
                 if canceled() {
                     return Ok(false);
                 }
-                (files.hand_off)();
+                (files.hand_off)()?;
                 payload = Some(uris);
             }
             if let Some(uris) = &payload {
