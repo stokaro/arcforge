@@ -80,6 +80,21 @@ impl Driven {
         self.events.take()
     }
 
+    /// The events that the window posts to a later turn of the run loop,
+    /// once they have come or after two seconds. One [`wait`] is not
+    /// always enough on a slow runner, such as the Intel build under
+    /// Rosetta.
+    pub(crate) fn later_events(&self) -> Vec<FormEvent> {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        loop {
+            wait();
+            let events = self.events();
+            if !events.is_empty() || std::time::Instant::now() >= deadline {
+                return events;
+            }
+        }
+    }
+
     /// The view with the accessibility identifier `name`.
     pub(crate) fn view<T: DowncastTarget + Message>(&self, name: &str) -> Retained<T> {
         self.find(name)

@@ -397,12 +397,11 @@ fn a_rebuilt_page_keeps_an_unfinished_edit(_: MainThreadMarker) {
     form.page = 1;
     driven.update(form);
     assert_eq!(driven.events(), []);
-    wait();
     let edit = FormEvent::Edit {
         row: SUFFIX,
         text: "-2".into(),
     };
-    assert_eq!(driven.events(), [edit]);
+    assert_eq!(driven.later_events(), [edit]);
 }
 
 /// Select by Filter with `value` in its rule.
