@@ -1146,11 +1146,10 @@ method in `msi-lifecycle.json` and the opened archive in
 
 ## Outbound Finder drops from ArcForge
 
-The [native replay](https://github.com/stokaro/arcforge/actions/runs/49020602725)
-used the debug ArcForge executable at `3587480bf21255d13c0008aae67d0ab9f9d9bbf0`
-on ARM64 macOS 15.8.3 and 26.7.3. It drove three real gestures in one window:
-Copy to Finder, Escape while holding the next drag, and another successful
-Copy. The destination stayed empty before release and after Escape. Finder
+The [native replay](https://github.com/stokaro/arcforge/actions/runs/49021525521)
+used the debug ArcForge executable at `5dca73c32d0a76b2637e3a7a4df5a681b1104dd3`
+on ARM64 macOS 15.8.3 and 26.7.3. In one window it copied to Finder, pressed
+Escape while holding the next drag, and made another successful Copy. The destination stayed empty before release and after Escape. Finder
 received the exact selection, including nested files and an empty directory.
 The original ZIP matched byte for byte. See the
 [whole-display captures, fixture, and replay](../screenshots/macos-finder-archive-drop/README.md).
