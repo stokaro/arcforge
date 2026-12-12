@@ -1,0 +1,39 @@
+name: Probe AppKit archive file promises in Finder
+
+on:
+  push:
+    branches: [probe/macos-outbound-archive-540]
+
+permissions:
+  contents: read
+
+jobs:
+  file-promises:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-26]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify Finder delivery and canceled drag
+        shell: bash
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/archive-file-promises"
+          mkdir "$output"
+          { git rev-parse HEAD; sw_vers; uname -m; xcrun swiftc --version; } > "$output/source-and-platform.txt"
+          xcrun swiftc -parse-as-library -warnings-as-errors probe/macos_archive_file_promises.swift -o "$RUNNER_TEMP/file-promise-probe"
+          "$RUNNER_TEMP/file-promise-probe" replay "$output" 2>&1 | tee "$output/run.log"
+      - name: Store native file promise evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: archive-file-promises-${{ matrix.runner }}
+          path: ${{ runner.temp }}/archive-file-promises/
+          if-no-files-found: warn
+          retention-days: 14
