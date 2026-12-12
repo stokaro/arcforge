@@ -670,6 +670,19 @@ fn capture(
 ) -> Result<()> {
     let binary = build_capture_binary(root, target, target_directory)?;
     evidence["binary_sha256"] = json!(bounded_sha256(&binary, 1024 * 1024 * 1024)?);
+    if cfg!(target_os = "linux")
+        && std::env::var("ARCFORGE_CAPTURE_ISOLATED_X11").as_deref() == Ok("1")
+    {
+        let report = directory.join("linux-zip-association.json");
+        crate::run(
+            Command::new("python3")
+                .current_dir(root)
+                .args(["-B", "scripts/test_linux_desktop_entry.py", "-v"])
+                .env("ARCFORGE_ZIP_ASSOCIATION_APP", &binary)
+                .env("ARCFORGE_ZIP_ASSOCIATION_REPORT", &report),
+        )?;
+        evidence["linux_zip_association"] = read_json(&report)?;
+    }
 
     let fixture = directory.join("workspace-demo.zip");
     let mut generate = Command::new(if cfg!(windows) { "python" } else { "python3" });

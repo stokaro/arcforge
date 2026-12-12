@@ -224,11 +224,10 @@ jobs:
           for tool in python3 bzip2 xz zstd; do "$tool" --version | head -n 1; done
           if command -v gtar >/dev/null; then gtar --version | head -n 1; else tar --version | head -n 1; fi
           bsdtar --version
-      # GIO and desktop-file-utils check the Linux launcher, with or without
-      # the captures.
+      # The Linux launcher and archive association checks use GIO and the MIME database.
       - name: Install the Linux launcher tools
         if: runner.os == 'Linux'
-        run: sudo apt-get install -y libglib2.0-bin desktop-file-utils
+        run: sudo apt-get install -y libglib2.0-bin desktop-file-utils shared-mime-info
       - name: Install Linux native capture display
         if: runner.os == 'Linux' && env.CI_SCREENSHOTS == 'true'
         run: sudo apt-get install -y xvfb xauth libgl1-mesa-dri libxkbcommon-x11-0 dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk zenity openbox python3-xlib python3-pil xdotool

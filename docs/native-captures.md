@@ -38,9 +38,17 @@ an isolated session D-Bus and the GTK XDG FileChooser portal. It requests Mesa
 software OpenGL and selects GTK through a temporary `portals.conf`; it does not
 replace services or settings in the host login session. CI installs `xvfb`,
 `xauth`, `dbus-x11`, `openbox`, `xdg-desktop-portal`, `xdg-desktop-portal-gtk`,
-`libglib2.0-bin`, `python3-xlib`, `python3-pil` and `xdotool`. The session retains its service
-logs, portal configuration, observed FileChooser version and installed package
+`libglib2.0-bin`, `desktop-file-utils`, `shared-mime-info`, `python3-xlib`,
+`python3-pil` and `xdotool`. The session retains its service logs, portal
+configuration, observed FileChooser version and installed package
 versions under `linux-session/` in the evidence directory.
+
+In the isolated X11 session, the Linux ZIP association check starts the actual
+ArcForge executable through the shipped desktop entry and `gio open`. It sets
+ArcForge as the ZIP handler in a temporary XDG profile with a competing default,
+observes the archive title in the launched process's window, and checks the
+literal native path and original ZIP bytes. The profile restores its original
+default afterward. The run records `linux-zip-association.json` and the launch log.
 
 The X11 runtime also needs `libxkbcommon-x11-0` on Ubuntu. The general
 `libxkbcommon-dev` build dependency does not supply that dynamically loaded X11

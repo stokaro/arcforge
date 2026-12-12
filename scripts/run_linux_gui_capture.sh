@@ -100,6 +100,7 @@ cp -- "$XDG_CONFIG_HOME/xdg-desktop-portal/portals.conf" "$session_directory/log
 dpkg-query -W -f='${binary:Package}\t${Version}\n' \
     xvfb xauth dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk \
     zenity openbox python3-xlib python3-pil libglib2.0-bin xdotool \
+    desktop-file-utils shared-mime-info \
     > "$session_directory/logs/packages.txt"
 if [[ "$xtask_command" == "type-capture" ]]; then
     dpkg-query -W -f='${binary:Package}\t${Version}\n' \
