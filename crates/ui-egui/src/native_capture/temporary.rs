@@ -329,6 +329,18 @@ impl ArchiveWorkspace {
         if let Some(error) = &self.error {
             return Err(error.clone());
         }
+        let destination = saved_copy.with_file_name(EDITOR_SAVED_COPY);
+        if self.save_review.is_some() {
+            if !matches!(
+                self.save_request.as_ref(),
+                Some((_, crate::jobs::SaveDestination::Chosen(path), _)) if path == &destination
+            ) {
+                return Err("the editor capture received an unrelated Save review".into());
+            }
+            // The worker is waiting for this decision while its verified ZIP is staged.
+            self.answer_save_review(crate::NativeAlertAnswer::Action(0), context);
+            return Ok(false);
+        }
         if self.current.is_some() || !self.temporary.settled() {
             return Ok(false);
         }
@@ -336,7 +348,6 @@ impl ArchiveWorkspace {
             .document
             .as_ref()
             .ok_or("editor capture lost its ZIP")?;
-        let destination = saved_copy.with_file_name(EDITOR_SAVED_COPY);
         if document.snapshot.path() == destination {
             return Ok(true);
         }
@@ -828,6 +839,78 @@ mod editor_capture_tests {
             workspace.document.as_ref().unwrap().snapshot.path(),
             archive
         );
+    }
+
+    #[test]
+    fn editor_capture_answers_the_review_while_the_save_worker_is_waiting() {
+        use arcforge_core::archive::{
+            CreateOptions, InputLimits, StreamLimits, create_archive, plan_new_archive_inputs,
+        };
+        use std::time::{Duration, Instant};
+
+        let directory = tempfile::tempdir().unwrap();
+        let input = directory.path().join("README.txt");
+        fs::write(&input, b"source bytes").unwrap();
+        let capture_copy = directory.path().join("capture.zip");
+        let archive = directory.path().join(super::EDITOR_SOURCE);
+        let destination = directory.path().join(super::EDITOR_SAVED_COPY);
+        let cancel = super::CancellationToken::new();
+        let plan = plan_new_archive_inputs(&[input], &InputLimits::default(), &cancel).unwrap();
+        create_archive(
+            &plan,
+            &archive,
+            &CreateOptions::default(),
+            &StreamLimits::default(),
+            &cancel,
+            &mut |_| {},
+        )
+        .unwrap();
+        let original = fs::read(&archive).unwrap();
+        fs::write(&destination, b"previous file").unwrap();
+        let context = egui::Context::default();
+        let mut workspace = super::ArchiveWorkspace::default();
+        workspace.open(archive.clone(), &context);
+        crate::tests::finish_job(&mut workspace);
+        let entry = workspace.document.as_ref().unwrap().snapshot.entries[0].id;
+        workspace.edit(
+            crate::edits::EditAction::Rename {
+                key: crate::RowKey::Entry(entry),
+                name: "Index.txt".into(),
+            },
+            &context,
+        );
+        crate::tests::finish_job(&mut workspace);
+
+        assert!(
+            !workspace
+                .save_editor_capture(&context, &capture_copy)
+                .unwrap()
+        );
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while workspace.save_review.is_none() {
+            workspace.poll();
+            assert!(workspace.current.is_some(), "the save ended before review");
+            assert!(Instant::now() < deadline, "the save did not ask for review");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(fs::read(&destination).unwrap(), b"previous file");
+
+        assert!(
+            !workspace
+                .save_editor_capture(&context, &capture_copy)
+                .unwrap()
+        );
+        assert!(workspace.save_review.is_none());
+        crate::tests::finish_job(&mut workspace);
+        assert!(
+            workspace
+                .save_editor_capture(&context, &capture_copy)
+                .unwrap()
+        );
+        let saved = workspace.document.as_ref().unwrap();
+        assert_eq!(saved.snapshot.path(), destination);
+        assert_eq!(saved.snapshot.entries[0].name.display, "Index.txt");
+        assert_eq!(fs::read(&archive).unwrap(), original);
     }
 
     #[test]
