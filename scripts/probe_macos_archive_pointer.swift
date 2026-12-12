@@ -74,7 +74,10 @@ final class FileDragSource: NSView, NSDraggingSource {
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    override func mouseDown(with event: NSEvent) {
+    override func mouseDown(with event: NSEvent) { record("pressed") }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard events.last == "pressed" else { return }
         let item = NSDraggingItem(pasteboardWriter: file as NSURL)
         let origin = convert(event.locationInWindow, from: nil)
         let icon = NSWorkspace.shared.icon(forFile: file.path)
@@ -99,7 +102,7 @@ final class FileDragSource: NSView, NSDraggingSource {
         NSApp.terminate(self)
     }
 
-    private func record(_ event: String) {
+    func record(_ event: String) {
         events.append(event)
         do {
             try (events.joined(separator: "\n") + "\n").write(to: journal, atomically: true, encoding: .utf8)
@@ -116,12 +119,19 @@ func showFileDragSource(file: URL, journal: URL) throws {
     let area = screen.visibleFrame
     let frame = NSRect(x: area.minX + 28, y: area.maxY - 240, width: 220, height: 92)
     app.setActivationPolicy(.regular)
-    let window = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
+    let window = NSWindow(contentRect: frame, styleMask: [.titled, .closable], backing: .buffered, defer: false)
     window.title = "ArcForge file drag fixture"
     window.level = .floating
-    window.contentView = FileDragSource(frame: NSRect(origin: .zero, size: frame.size), file: file, journal: journal)
-    window.makeKeyAndOrderFront(nil)
-    app.activate()
+    window.hidesOnDeactivate = false
+    let dragView = FileDragSource(frame: NSRect(origin: .zero, size: frame.size), file: file, journal: journal)
+    dragView.setAccessibilityElement(true)
+    dragView.setAccessibilityRole(.group)
+    dragView.setAccessibilityLabel("ArcForge file drag fixture")
+    window.contentView = dragView
+    DispatchQueue.main.async {
+        window.orderFrontRegardless()
+        dragView.record("ready")
+    }
     withExtendedLifetime(window) { app.run() }
 }
 
@@ -237,31 +247,43 @@ func dropFile(_ file: URL, onto workspace: CGRect, label: String) throws {
     source.executableURL = URL(fileURLWithPath: arguments[0])
     source.arguments = ["--file-drag-source", file.path, journal.path]
     try source.run()
-    defer { if source.isRunning { source.terminate() } }
-
-    let point = try awaitState("The AppKit file drag source did not receive focus") {
-        guard source.isRunning else { return nil as CGPoint? }
-        let sourceID = source.processIdentifier
-        if NSWorkspace.shared.frontmostApplication?.processIdentifier != sourceID {
-            _ = NSRunningApplication(processIdentifier: sourceID)?.activate()
-            return nil
+    let sourceID = source.processIdentifier
+    var pickedPoint = false
+    defer {
+        if !pickedPoint {
+            report[label + "_source_windows"] = surfaces(ownedBy: sourceID).map { surface in
+                ["x": surface.frame.minX, "y": surface.frame.minY,
+                 "width": surface.frame.width, "height": surface.frame.height, "layer": CGFloat(surface.layer)]
+            }
+            _ = try? capture(label + "-drag-source-unavailable", frame: display)
         }
+        if source.isRunning { source.terminate() }
+    }
+
+    func events() -> String? { try? String(contentsOf: journal, encoding: .utf8) }
+    _ = try awaitState("AppKit did not start the file drag fixture") { events() == "ready\n" ? true : nil }
+    let point = try awaitState("The file drag fixture did not expose a visible pointer target") {
         let candidate = surfaces(ownedBy: sourceID).first {
             $0.layer == Int(CGWindowLevelForKey(.floatingWindow)) && $0.frame.width >= 200
         }
-        guard let frame = candidate?.frame else { return nil }
+        guard let frame = candidate?.frame else { return nil as CGPoint? }
         let center = CGPoint(x: frame.midX, y: frame.minY + frame.height * 0.7)
         return hit(at: center, ownedBy: sourceID) ? center : nil
     }
+    pickedPoint = true
     let destination = CGPoint(x: workspace.minX + workspace.width * 0.66,
                               y: workspace.minY + workspace.height * 0.57)
     try require(appHit(at: destination), "The intended drop point is outside the ArcForge workspace")
+    try postPointer(.mouseMoved, at: point, button: .left)
     try postPointer(.leftMouseDown, at: point, button: .left)
     var held = true
     defer { if held { try? postPointer(.leftMouseUp, at: destination, button: .left) } }
+    _ = try awaitState("The AppKit fixture did not receive the primary press") {
+        events() == "ready\npressed\n" ? true : nil
+    }
+    try postPointer(.leftMouseDragged, at: CGPoint(x: point.x + 14, y: point.y), button: .left)
     _ = try awaitState("AppKit did not start dragging the fixture") {
-        let events = try? String(contentsOf: journal, encoding: .utf8)
-        return events == "began\n" ? true : nil
+        events() == "ready\npressed\nbegan\n" ? true : nil
     }
     for step in 1...8 {
         try postPointer(.leftMouseDragged, at: between(point, destination, CGFloat(step) / 8), button: .left)
@@ -270,8 +292,7 @@ func dropFile(_ file: URL, onto workspace: CGRect, label: String) throws {
     try postPointer(.leftMouseUp, at: destination, button: .left)
     held = false
     _ = try awaitState("The file source did not report a completed Copy") {
-        let events = try? String(contentsOf: journal, encoding: .utf8)
-        return events == "began\nended-copy\n" ? true : nil
+        events() == "ready\npressed\nbegan\nended-copy\n" ? true : nil
     }
 }
 
