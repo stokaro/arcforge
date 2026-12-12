@@ -1220,7 +1220,14 @@ The workspace showed a staged replacement. The source ZIP was unchanged.
 The [editor screenshot](../screenshots/linux-wayland-archive-drop/README.md#update-after-editing-a-dragged-out-file)
 shows the changed text and the update question.
 
+On `9659a2a9`, the [Save replay](https://github.com/stokaro/arcforge/actions/runs/49036698670)
+continued through Save and independently verified the changed member and
+the unchanged sibling in the ZIP. On `4404a7df`, an unchanged editor copy
+survived quit and a quick restart. Mousepad then saved while ArcForge was
+closed, and the next startup offered file recovery with the archive still
+unchanged. [Recovery screenshot and artifact](../screenshots/linux-wayland-archive-drop/README.md#recover-a-file-edited-after-quitting)
+
 These are opt-in workspace experiments with one regular file on Wayland.
-Folder delivery, saving the staged edit, recovery after closing, other
-Wayland desktops, and X11 remain in
+Folder delivery, updating the archive directly from the recovery alert,
+other Wayland desktops, and X11 remain in
 [#540](https://github.com/stokaro/arcforge/issues/540).

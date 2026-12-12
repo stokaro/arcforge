@@ -33,6 +33,23 @@ detected the resulting private file edit and showed its native GTK update
 question. Choosing Update Archive staged a replacement while the ZIP on
 disk stayed byte for byte unchanged.
 
-Folder delivery, saving the staged edit, recovery after closing, other
-Wayland desktops, and X11 remain in
+The [Save replay](https://github.com/stokaro/arcforge/actions/runs/49036698670)
+at `9659a2a9` also saved the archive. Python's ZIP reader independently
+verified the edited member and the unchanged sibling.
+
+## Recover a file edited after quitting
+
+[Startup recovery after Mousepad saved](03-editor-recovery.png) ·
+[native artifact](https://github.com/stokaro/arcforge/actions/runs/49038158751/artifacts/16644605839)
+
+The `4404a7df` replay used Mousepad and the same light 1× nested Sway
+session. The file stayed open in Mousepad across a normal ArcForge quit and
+an immediate restart. After quitting again, the observer saved a new
+Mousepad edit, relaunched ArcForge and waited for the native GTK recovery
+question. The source ZIP still matched the original bytes. This build's
+existing question also says the prior session ended unexpectedly after a
+normal quit.
+
+Folder delivery, updating the archive directly from the recovery alert,
+other Wayland desktops, and X11 remain in
 [#540](https://github.com/stokaro/arcforge/issues/540).
