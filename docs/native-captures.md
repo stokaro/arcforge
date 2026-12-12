@@ -1209,6 +1209,8 @@ Both copies had the exact fixture bytes after release. Canceling the
 middle drag left the destination and the set of private copies unchanged.
 The source ZIP stayed byte for byte identical after all three gestures.
 [Workspace and compositor traces](https://github.com/stokaro/arcforge/actions/runs/49035073759/artifacts/16643026524)
+The [Nautilus screenshot](../screenshots/linux-wayland-archive-drop/README.md)
+was taken after the file manager showed the copied selection.
 
 This replay exercises the opt-in workspace integration. It uses a regular
 file on Wayland. Folder delivery, other file managers, X11, editor delivery,
