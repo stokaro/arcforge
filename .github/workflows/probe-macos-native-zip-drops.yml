@@ -1,0 +1,63 @@
+name: Probe AppKit archive pointer and file drops
+
+on:
+  push:
+    branches: [probe/macos-native-zip-drops]
+
+permissions:
+  contents: read
+
+jobs:
+  macos-appkit-pointer:
+    name: Verify the native archive pointer replay
+    runs-on: macos-26
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: aarch64-apple-darwin
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+      ARCFORGE_CAPTURE_DISPLAY: "GitHub-hosted macOS 26 native desktop session"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: native-gui-macos-26
+          save-if: false
+      - name: Build the native capture binary
+        run: cargo build --locked --target "$TARGET" -p arcforge --features native-capture
+      - name: Exercise AppKit archive menus, row dragging and native file drops
+        id: macos-archive-pointer
+        continue-on-error: true
+        env:
+          SOURCE: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/macos-26-$TARGET/archive-pointer"
+          mkdir -p "$output"
+          binary="$(pwd)/target/$TARGET/debug/arcforge"
+          test -x "$binary"
+          binary_hash=$(shasum -a 256 "$binary" | cut -d ' ' -f 1)
+          jq -n --arg source "$SOURCE" --arg target "$TARGET" --arg hash "$binary_hash" \
+            '{source_commit:$source,target:$target,profile:"debug",features:["native-capture"],binary_sha256:$hash}' > "$output/build-info.json"
+          python3 scripts/generate_archive_pointer_fixture.py "$output/ArchivePointer.zip"
+          swiftc scripts/probe_macos_archive_pointer.swift -o "$RUNNER_TEMP/archive-pointer-probe"
+          "$RUNNER_TEMP/archive-pointer-probe" "$binary" "$output" scripts/generate_archive_pointer_fixture.py
+      - name: Upload macOS 26 native GUI evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-gui-macos-26-aarch64-apple-darwin
+          path: ${{ runner.temp }}/arcforge-native-gui-${{ github.run_id }}-${{ github.run_attempt }}/macos-26-aarch64-apple-darwin/
+          if-no-files-found: warn
+          compression-level: 0
+          retention-days: 14
+      - name: Require macOS archive pointer verification
+        if: always() && steps.macos-archive-pointer.outcome == 'failure'
+        run: exit 1
