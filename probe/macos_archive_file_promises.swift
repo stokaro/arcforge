@@ -77,7 +77,9 @@ private final class ArchiveOffer: NSFilePromiseProvider {
     init(promise: Promise, privateDirectory: URL) {
         self.promise = promise
         self.privateDirectory = privateDirectory
-        super.init(fileType: promise.contentType.identifier, delegate: promise)
+        super.init()
+        fileType = promise.contentType.identifier
+        delegate = promise
     }
 
     override func writableTypes(for pasteboard: NSPasteboard) -> [NSPasteboard.PasteboardType] {
