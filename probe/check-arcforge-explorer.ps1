@@ -61,13 +61,13 @@ public static class DropDesktop {
         return RootAt(x, y) == window;
     }
 
-    public static bool IsHostedAccountPrompt(IntPtr window) {
+    public static bool IsHostedOverlay(IntPtr window, string title) {
         var name = new StringBuilder(240);
         var kind = new StringBuilder(60);
         GetWindowText(window, name, name.Capacity);
         GetClassName(window, kind, kind.Capacity);
         return kind.ToString() == "Windows.UI.Core.CoreWindow" &&
-            name.ToString().Trim().Equals("Microsoft account", StringComparison.OrdinalIgnoreCase);
+            name.ToString().Trim().Equals(title, StringComparison.OrdinalIgnoreCase);
     }
 
     public static string Describe(IntPtr window) {
@@ -187,13 +187,25 @@ try {
         $x = [int]($bounds.Left + [Math]::Min(66, $bounds.Width / 2))
         $y = [int]($bounds.Top + $bounds.Height / 2)
         $dropPoint = Find-DropPoint $explorer
-        if (-not [DropDesktop]::Hits($source, $x, $y) -or $null -eq $dropPoint) {
+        $dismissedOverlays = @()
+        for ($attempt = 0; $attempt -lt 3; $attempt++) {
+            if ([DropDesktop]::Hits($source, $x, $y) -and $null -ne $dropPoint) { break }
             $covering = [DropDesktop]::RootAt($x, $y)
-            if ([DropDesktop]::IsHostedAccountPrompt($covering)) {
-                Write-Output 'Closing the hosted Explorer first-run account prompt over the source row.'
-                $null = [DropDesktop]::PostMessage($covering, 16, [IntPtr]::Zero, [IntPtr]::Zero)
-                $null = Wait-For 'an unobscured source row' { [DropDesktop]::Hits($source, $x, $y) }
+            if ($covering -eq $source) {
+                $covering = [DropDesktop]::RootAt([int]($width * .90), [int]($height * .45))
             }
+            if ($covering -eq [IntPtr]::Zero -or $covering -in $dismissedOverlays) { break }
+            if ([DropDesktop]::IsHostedOverlay($covering, 'Microsoft account')) {
+                Write-Output 'Closing the hosted Explorer first-run account prompt.'
+                $null = [DropDesktop]::PostMessage($covering, 16, [IntPtr]::Zero, [IntPtr]::Zero)
+            } elseif ([DropDesktop]::IsHostedOverlay($covering, 'Start')) {
+                Write-Output 'Dismissing the hosted Start menu.'
+                $null = [DropDesktop]::SetForegroundWindow($covering)
+                [DropDesktop]::keybd_event(27, 0, 0, [UIntPtr]::Zero)
+                [DropDesktop]::keybd_event(27, 0, 2, [UIntPtr]::Zero)
+            } else { break }
+            $dismissedOverlays += $covering
+            Start-Sleep -Milliseconds 500
             $dropPoint = Find-DropPoint $explorer
         }
         if (-not [DropDesktop]::Hits($source, $x, $y) -or $null -eq $dropPoint) {
