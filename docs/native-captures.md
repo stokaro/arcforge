@@ -1026,3 +1026,18 @@ passed at probe revision `34ed11d69`. Its [macOS 26.7.3 ARM64 artifact](https://
 records a 1× light desktop, an attached Add and Replace sheet, native Copy
 callbacks, the workspace's successful save status and the independent ZIP
 payload comparison.
+
+## Windows Open by Path
+
+On the merged #829 tree, the Windows ARM64 observer sometimes received only
+four UTF-16 units from a single `SendInput` batch. The field and its dialog
+kept focus. The observer now waits for the exact prefix in UI Automation
+before typing the next Unicode character. It still checks that cancel
+restores the owner and retains the draft, and that confirmation opens the
+archive with the original Unicode name.
+
+The [focused run](https://github.com/stokaro/arcforge/actions/runs/49011146049)
+passed three complete replays per architecture using the published packages
+from the tree merged at `97e985e4`. The [ARM64](https://github.com/stokaro/arcforge/actions/runs/49011146049/artifacts/16632327509)
+and [x64](https://github.com/stokaro/arcforge/actions/runs/49011146049/artifacts/16632646382)
+artifacts retain the native observations and package records.
