@@ -216,28 +216,19 @@ impl ArchiveWorkspace {
             },
             target: None,
         };
-        self.with_access(
-            [super::file_access::Need::save(&request.destination)],
+        let previous = self.current;
+        self.submit(
+            Task::ReviewConversion(request),
+            true,
+            "Reviewing archive conversion…",
             context,
-            move |workspace, allowed, context| {
-                if !allowed || !workspace.can_convert_archive() {
-                    return;
-                }
-                let previous = workspace.current;
-                workspace.submit(
-                    Task::ReviewConversion(request),
-                    true,
-                    "Reviewing archive conversion…",
-                    context,
-                );
-                if workspace.current.is_some() && workspace.current != previous {
-                    workspace.conversion.running = Some(Running {
-                        writing: None,
-                        cancel_requested: false,
-                    });
-                }
-            },
         );
+        if self.current.is_some() && self.current != previous {
+            self.conversion.running = Some(Running {
+                writing: None,
+                cancel_requested: false,
+            });
+        }
     }
 
     pub(super) fn service_conversion_review<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
