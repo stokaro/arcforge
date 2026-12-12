@@ -3193,8 +3193,14 @@ with zipfile.ZipFile(sys.argv[1]) as source, zipfile.ZipFile(sys.argv[2]) as sav
         raise SystemExit('in-place save differs from the intended deletion')
     if saved.comment != source.comment or saved.testzip() is not None:
         raise SystemExit('in-place save failed archive comment or CRC verification')
-    if any(saved.read(name) != source.read(name) for name in expected):
-        raise SystemExit('in-place save modified a retained payload')
+    for name in expected:
+        before, after = source.getinfo(name), saved.getinfo(name)
+        if saved.read(after) != source.read(before):
+            raise SystemExit(f'in-place save modified the payload for {name}')
+        if (after.date_time, after.create_system, after.external_attr, after.comment, after.extra) != (
+            before.date_time, before.create_system, before.external_attr, before.comment, before.extra
+        ):
+            raise SystemExit(f'in-place save changed metadata for {name}')
 "#,
         )
         .arg(fixture)
@@ -3205,6 +3211,7 @@ with zipfile.ZipFile(sys.argv[1]) as source, zipfile.ZipFile(sys.argv[2]) as sav
         "file": IN_PLACE_FIXTURE,
         "sha256": file_sha256(saved)?,
         "removed_entry": "Photos/Color-study.png",
+        "retained_entry_metadata_verified": true,
         "staging_removed": true,
         "verified_independently_with": "Python zipfile",
     }))
@@ -5704,6 +5711,14 @@ with zipfile.ZipFile(sys.argv[1]) as source, zipfile.ZipFile(sys.argv[2]) as sav
         suffix = sys.argv[3].encode() if before.filename == target else b""
         if saved.read(after) != source.read(before) + suffix:
             raise SystemExit(f'unexpected saved bytes for {before.filename}')
+        if (after.create_system, after.external_attr, after.comment) != (
+            before.create_system, before.external_attr, before.comment
+        ):
+            raise SystemExit(f'editor save changed attributes or comment for {before.filename}')
+        if before.filename != target and (after.date_time, after.extra) != (
+            before.date_time, before.extra
+        ):
+            raise SystemExit(f'editor save changed timestamps or extra fields for {before.filename}')
 "#,
         )
         .arg(fixture)
@@ -5714,6 +5729,7 @@ with zipfile.ZipFile(sys.argv[1]) as source, zipfile.ZipFile(sys.argv[2]) as sav
         "file": "workspace-editor-saved.zip",
         "sha256": file_sha256(&saved)?,
         "updated_entry": "Documents/Guide.txt",
+        "retained_entry_metadata_verified": true,
         "archive_unchanged": true,
         "verified_independently_with": "Python zipfile",
     }))
@@ -5744,8 +5760,16 @@ with zipfile.ZipFile(sys.argv[1]) as source, zipfile.ZipFile(sys.argv[2]) as sav
         raise SystemExit('saved copy differs from the intended rename and deletion')
     if saved.comment != source.comment or saved.testzip() is not None:
         raise SystemExit('saved copy failed archive comment or CRC verification')
-    if any(saved.read(new) != source.read(old) for old, new in zip(retained, expected)):
-        raise SystemExit('saved copy modified a retained payload')
+    for old, new in zip(retained, expected):
+        before, after = source.getinfo(old), saved.getinfo(new)
+        if saved.read(after) != source.read(before):
+            raise SystemExit(f'saved copy modified the payload for {old}')
+        if (after.date_time, after.create_system, after.external_attr, after.comment) != (
+            before.date_time, before.create_system, before.external_attr, before.comment
+        ):
+            raise SystemExit(f'saved copy changed metadata for {old}')
+        if old == new and after.extra != before.extra:
+            raise SystemExit(f'saved copy changed extra fields for {old}')
 "#,
         )
         .arg(fixture)
@@ -5756,6 +5780,7 @@ with zipfile.ZipFile(sys.argv[1]) as source, zipfile.ZipFile(sys.argv[2]) as sav
         "sha256": file_sha256(&saved)?,
         "removed_entry": "Photos/Color-study.png",
         "renamed_entry": {"from": "Documents/Guide.txt", "to": "Documents/Handbook.txt"},
+        "retained_entry_metadata_verified": true,
         "verified_independently_with": "Python zipfile",
     });
     Ok(())
