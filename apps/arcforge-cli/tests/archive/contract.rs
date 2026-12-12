@@ -480,11 +480,20 @@ fn interrupted(
     ready: impl Fn() -> bool,
     signal: rustix::process::Signal,
 ) -> Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"));
+    command.args(args).current_dir(folder);
+    interrupt_command(&mut command, ready, signal)
+}
+
+#[cfg(unix)]
+fn interrupt_command(
+    command: &mut Command,
+    ready: impl Fn() -> bool,
+    signal: rustix::process::Signal,
+) -> Output {
     use std::time::{Duration, Instant};
 
-    let mut child = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
-        .args(args)
-        .current_dir(folder)
+    let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -495,11 +504,15 @@ fn interrupted(
         if let Some(status) = child.try_wait().unwrap() {
             let output = child.wait_with_output().unwrap();
             panic!(
-                "{args:?} ended first: {status} {}",
+                "{command:?} ended first: {status} {}",
                 String::from_utf8_lossy(&output.stderr)
             );
         }
-        assert!(Instant::now() < deadline, "{args:?} never got under way");
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            child.wait().unwrap();
+            panic!("{command:?} never got under way");
+        }
         std::thread::sleep(Duration::from_millis(5));
     }
     rustix::process::kill_process(rustix::process::Pid::from_child(&child), signal).unwrap();
@@ -587,6 +600,68 @@ fn a_stopped_create_or_save_reports_what_it_kept() {
     assert_eq!(error["data"]["outcome"], "unchanged", "{error}");
     assert_eq!(fs::read(&archive).unwrap(), before);
     assert!(!staging(folder));
+}
+
+/// Ctrl+C during conversion's decoded spool reports a terminal JSON error,
+/// preserves the input, and leaves neither a private spool nor a destination.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn a_stopped_conversion_removes_its_spool_without_publishing() {
+    use std::io::Write as _;
+    use std::os::unix::process::ExitStatusExt as _;
+
+    use super::nested::{session_folders, work_folders};
+
+    let fixture = Fixture::new();
+    let folder = fixture.0.as_path();
+    let temporary = folder.join("tmp");
+    let destination = folder.join("out");
+    fs::create_dir(&temporary).unwrap();
+    fs::create_dir(&destination).unwrap();
+    let source = folder.join("large.bin.gz");
+    let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    let zeros = vec![0_u8; 1 << 20];
+    for _ in 0..128 {
+        gzip.write_all(&zeros).unwrap();
+    }
+    let original = gzip.finish().unwrap();
+    fs::write(&source, &original).unwrap();
+
+    let mut command = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"));
+    command
+        .args(["convert", "--json", "--to", "tar", "--output"])
+        .arg(destination.join("converted.tar"))
+        .arg(&source)
+        .env("TMPDIR", &temporary)
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_DISPLAY");
+    let output = interrupt_command(
+        &mut command,
+        || {
+            work_folders(&temporary).iter().any(|folder| {
+                fs::read_dir(folder)
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .any(|file| file.metadata().is_ok_and(|data| data.len() >= 1 << 20))
+            })
+        },
+        rustix::process::Signal::INT,
+    );
+    assert_eq!(
+        output.status.signal(),
+        Some(2),
+        "conversion did not end by SIGINT"
+    );
+    assert!(output.stdout.is_empty());
+    let error = envelopes_of_a_signal(&output, 130);
+    assert_eq!(error["data"]["error"]["kind"], "cancelled");
+    assert!(session_folders(&temporary).is_empty());
+    assert!(names_in(&destination).is_empty());
+    assert!(
+        fs::read(source).unwrap() == original,
+        "source archive changed"
+    );
 }
 
 /// A batch that a signal stops after it published some archives keeps

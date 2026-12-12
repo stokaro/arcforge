@@ -183,8 +183,7 @@ formats when the open archive has no staged changes. Choose a new
 filename in the system save panel, review the effects and resolved entry
 paths, then confirm. Cancel is the default when comments or encryption
 would be removed. The conversion runs as a cancellable background job
-and leaves the source open. ZIP output follows the selected ZIP write
-profile.
+and leaves the source open. ZIP output uses Deflate.
 
 The desktop worker retains the identity of the chosen directory
 through confirmation, password retries, and memory approval. If that
@@ -221,7 +220,7 @@ GUI and headless clients use the same outcomes.
 | Publish an archive edit or filename conversion | Current staged edits, verified save transaction and UTF-8-copy APIs; publish only a supported variant |
 | Create a new archive | `plan_new_archive_inputs` and `create_archive` stream confirmed disk inputs and publish a verified ZIP |
 | Preset management | Implemented as the `preset` command, with `--preset` and `--preset-file` for `create` and `extract`. See [presets](presets.md) |
-| Format conversion | Planned. Discovery and submission return that state without performing an archive operation |
+| Format conversion | `review_conversion` and `convert_archive` review and publish a new ZIP, 7z, or PAX TAR. See [Archive format conversion](#archive-format-conversion). |
 | Poll, cancel or subscribe | Proposed terminal/job facade with the current `CancellationToken`, report and progress types; the experiment exercises the shared core |
 
 ### Paths, selections and options
