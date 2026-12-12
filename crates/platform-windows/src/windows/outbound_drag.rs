@@ -51,6 +51,15 @@ use crate::OwnerWindow;
 const START_DRAG: u32 = WM_APP + 29;
 const PENDING: HRESULT = HRESULT(0x8000000a_u32 as i32);
 
+fn trace(message: std::fmt::Arguments<'_>) {
+    #[cfg(feature = "native-capture")]
+    if std::env::var_os("ARCFORGE_TRACE_EXPLORER_COPY").is_some() {
+        eprintln!("archive drag: {message}");
+    }
+    #[cfg(not(feature = "native-capture"))]
+    let _ = message;
+}
+
 type Prepare = Box<dyn FnOnce() -> Result<PreparedDrop, String> + Send>;
 type Cancel = Box<dyn Fn()>;
 type WantsFrame = Box<dyn Fn() -> bool>;
@@ -125,6 +134,7 @@ impl ArchiveDrag {
         {
             return None;
         }
+        trace(format_args!("installed source window"));
         Some(Self { window, state })
     }
 
@@ -146,6 +156,7 @@ impl ArchiveDrag {
         if !self.wants_outside_drag() {
             return false;
         }
+        trace(format_args!("queued native handoff"));
         self.state.pending.replace(Some(Job {
             prepare: Box::new(prepare),
             cancel: Box::new(cancel),
@@ -205,6 +216,10 @@ unsafe extern "system" fn window_message(
             }) = state.pending.take()
             {
                 state.active.set(true);
+                trace(format_args!(
+                    "received native handoff (primary {})",
+                    primary_down()
+                ));
                 let result = if primary_down() {
                     state.took_release.set(true);
                     // SAFETY: Release winit's capture on the window thread
@@ -270,13 +285,16 @@ struct Source(Rc<Cell<bool>>);
 impl IDropSource_Impl for Source_Impl {
     fn QueryContinueDrag(&self, escape: BOOL, _: MODIFIERKEYS_FLAGS) -> HRESULT {
         if escape.as_bool() {
+            trace(format_args!("canceled by OLE Escape"));
             DRAGDROP_S_CANCEL
         } else if primary_down() {
             S_OK
         } else if over_explorer() {
+            trace(format_args!("released over Explorer"));
             self.0.set(true);
             DRAGDROP_S_DROP
         } else {
+            trace(format_args!("released outside Explorer"));
             DRAGDROP_S_CANCEL
         }
     }
@@ -308,7 +326,12 @@ impl IDataObject_Impl for Offer_Impl {
     fn GetData(&self, format: *const FORMATETC) -> windows_core::Result<STGMEDIUM> {
         self.QueryGetData(format).ok()?;
         // SAFETY: QueryGetData checked this caller-owned input pointer.
-        if unsafe { (*format).cfFormat } == self.in_drag {
+        let kind = unsafe { (*format).cfFormat };
+        trace(format_args!(
+            "GetData format {kind}, released {}",
+            self.released.get()
+        ));
+        if kind == self.in_drag {
             return medium(&u32::from(!self.released.get()).to_le_bytes());
         }
         if !self.released.get() {
@@ -317,6 +340,11 @@ impl IDataObject_Impl for Offer_Impl {
         if self.prepared.borrow().is_none() {
             let prepare = self.prepare.take().ok_or(PENDING)?;
             let result = run_worker(self.owner, prepare, &*self.cancel, &*self.wants_frame);
+            trace(format_args!("staging ended, success {}", result.is_ok()));
+            #[cfg(feature = "native-capture")]
+            if let Err(error) = &result {
+                trace(format_args!("staging error: {error}"));
+            }
             self.prepared.replace(Some(result));
         }
         let prepared = self.prepared.borrow();
@@ -460,7 +488,12 @@ fn copy_to_explorer(
     let source: IDropSource = Source(released).into();
     let mut effect = DROPEFFECT_NONE;
     // SAFETY: The interfaces live through the modal loop, and effect is writable.
+    trace(format_args!("starting DoDragDrop"));
     let outcome = unsafe { DoDragDrop(&data, &source, DROPEFFECT_COPY, &raw mut effect) };
+    trace(format_args!(
+        "DoDragDrop returned {:#x}, effect {:#x}",
+        outcome.0, effect.0
+    ));
     let prepared = prepared.borrow();
     match prepared.as_ref() {
         Some(Ok(_)) if outcome == DRAGDROP_S_DROP && effect == DROPEFFECT_COPY => {

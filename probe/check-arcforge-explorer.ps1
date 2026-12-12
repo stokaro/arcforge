@@ -93,11 +93,15 @@ Set-Content -LiteralPath $archive -Stream Zone.Identifier -Value $zone -NoNewlin
 $original = (Get-FileHash -LiteralPath $archive).Hash
 $start = [Diagnostics.ProcessStartInfo]::new((Resolve-Path -LiteralPath $Application).Path)
 $start.UseShellExecute = $false
+$start.RedirectStandardOutput = $true
+$start.RedirectStandardError = $true
+$start.Environment['ARCFORGE_TRACE_EXPLORER_COPY'] = '1'
 $start.Environment['ARCFORGE_PORTABLE_HOME'] = $profile.FullName
 $start.Environment['TMP'] = $private.FullName
 $start.Environment['TEMP'] = $private.FullName
 $start.ArgumentList.Add($archive)
 $process = [Diagnostics.Process]::Start($start)
+$diagnostics = @($process.StandardOutput.ReadToEndAsync(), $process.StandardError.ReadToEndAsync())
 $explorer = [IntPtr]::Zero
 try {
     $source = Wait-For 'the ArcForge window' {
@@ -197,5 +201,9 @@ try {
     if (-not $process.HasExited) {
         $null = $process.CloseMainWindow()
         if (-not $process.WaitForExit(3000)) { $process.Kill() }
+    }
+    if ($process.WaitForExit(3000)) {
+        $diagnostics | ForEach-Object { $_.GetAwaiter().GetResult() } |
+            Tee-Object -FilePath (Join-Path $Output 'application.log')
     }
 }
