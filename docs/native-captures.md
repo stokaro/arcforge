@@ -1150,3 +1150,19 @@ build with MSVC on a disposable interactive desktop. This evidence covers
 Explorer's behavior with a synthetic source. Product integration, private
 staging lifetime, progress, and editor delivery remain part of
 [#540](https://github.com/stokaro/arcforge/issues/540).
+
+## Wayland drag origin experiment
+
+A Winit probe retained the serial, seat, and surface of the held primary
+button press. A release expired the unclaimed press, and a second claim
+of the active press returned nothing. The actual `wl_data_device.start_drag`
+request used the serial from `wl_pointer.button` on the same connection.
+Weston 13 canceled that drag on release without requesting content.
+[Compositor and protocol trace](https://github.com/stokaro/arcforge/actions/runs/49029871097/artifacts/16640900537)
+
+The [replay source](https://github.com/stokaro/arcforge/tree/68ed4196ad733c47e4142d570051130c151d30ed/probe)
+checks the active gesture in a nested Weston session on Ubuntu 24.04. It
+applies the probe to the pinned Winit revision `ad153ccb` in a disposable
+checkout. The trace verifies the origin of a Wayland drag for #540.
+Application delivery, file-manager behavior, and editor recovery are
+separate verification steps.
