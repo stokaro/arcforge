@@ -67,6 +67,8 @@ struct Observation {
 std::array<Observation, 3> observations;
 std::atomic<unsigned> trial_index{0};
 bool physical_files = false;
+bool worker_apartment = false;
+std::thread drag_worker;
 fs::path scratch;
 constexpr std::string_view zone = "[ZoneTransfer]\r\nZoneId=3\r\n";
 
@@ -329,24 +331,43 @@ public:
     }
 };
 
+void perform_drop(unsigned index) {
+    auto& current = observations.at(index);
+    auto* data = new FileOffer(current, staged_selection(index));
+    auto* drag = new DragSource(current);
+    data->SetAsyncMode(physical_files ? FALSE : TRUE);
+    DWORD effect = DROPEFFECT_NONE;
+    current.began = true;
+    current.result = DoDragDrop(data, drag, DROPEFFECT_COPY, &effect);
+    current.effect = effect;
+    data->Release();
+    drag->Release();
+    current.ended = true;
+}
+
 LRESULT CALLBACK source_window(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
     if (message == WM_LBUTTONDOWN) {
         const unsigned index = trial_index.load();
-        auto& current = observations.at(index);
-        if (current.began.exchange(true)) return 0;
-        auto* data = new FileOffer(current, staged_selection(index));
-        auto* drag = new DragSource(current);
-        // The marked-path control uses the filesystem copy path. Explorer
-        // can finish that copy without an EndOperation callback.
-        data->SetAsyncMode(physical_files ? FALSE : TRUE);
-        DWORD effect = DROPEFFECT_NONE;
-        current.result = DoDragDrop(data, drag, DROPEFFECT_COPY, &effect);
-        current.effect = effect;
-        data->Release();
-        drag->Release();
-        current.ended = true;
+        if (worker_apartment) {
+            if (drag_worker.joinable()) drag_worker.join();
+            ReleaseCapture();
+            drag_worker = std::thread([index] {
+                SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+                const HRESULT initialized = OleInitialize(nullptr);
+                if (FAILED(initialized)) {
+                    observations.at(index).result = initialized;
+                    observations.at(index).ended = true;
+                    return;
+                }
+                perform_drop(index);
+                OleUninitialize();
+            });
+        } else {
+            perform_drop(index);
+        }
         return 0;
     }
+    if (message == WM_APP + 1) return 713;
     if (message == WM_DESTROY) {
         PostQuitMessage(0);
         return 0;
@@ -490,6 +511,12 @@ void replay(HWND source, const fs::path& output, unsigned index) {
             describe_hit("drop point after dwell", search.match, destination, rect);
             throw std::runtime_error("Explorer lost the drop point while the button was held");
         }
+        if (worker_apartment) {
+            DWORD_PTR response = 0;
+            require(SendMessageTimeoutW(source, WM_APP + 1, 0, 0, SMTO_ABORTIFHUNG, 300, &response) != 0 &&
+                        response == 713, "The source UI did not respond during the held native drag");
+            std::cout << "verified source UI responsive during trial " << index + 1 << std::endl;
+        }
         require(fs::is_empty(target), "Explorer created output before release");
         require(!fs::exists(staged_selection(index)), "The source materialized files before release");
         if (cancel) {
@@ -537,10 +564,13 @@ void replay(HWND source, const fs::path& output, unsigned index) {
 
 int wmain(int argc, wchar_t** argv) {
     try {
-        require(argc == 3, "Pass an empty evidence directory and a transport name");
+        require(argc == 4, "Pass an empty evidence directory, transport, and apartment mode");
         const std::wstring_view transport = argv[2];
         require(transport == L"virtual" || transport == L"paths", "Choose virtual or paths");
         physical_files = transport == L"paths";
+        const std::wstring_view apartment = argv[3];
+        require(apartment == L"ui" || apartment == L"worker", "Choose ui or worker");
+        worker_apartment = apartment == L"worker";
         wchar_t hosted[40]{};
         wchar_t actions[16]{};
         require(GetEnvironmentVariableW(L"RUNNER_ENVIRONMENT", hosted, ARRAYSIZE(hosted)) > 0 &&
@@ -592,6 +622,7 @@ int wmain(int argc, wchar_t** argv) {
             DispatchMessageW(&message);
         }
         driver.join();
+        if (drag_worker.joinable()) drag_worker.join();
         OleUninitialize();
         return result.load();
     } catch (const std::exception& failure) {
