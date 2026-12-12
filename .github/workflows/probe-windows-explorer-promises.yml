@@ -23,6 +23,9 @@ jobs:
           - runner: windows-2025
             arch: x64
             transport: paths
+          - runner: windows-11-arm
+            arch: arm64
+            transport: paths
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 18
     env:
