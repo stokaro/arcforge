@@ -101,9 +101,18 @@ pub(super) struct CopyRecord {
     /// Time at which another application was given a dragged-out file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dragged_out_at: Option<u64>,
+    /// The original physical archive files, for safe cleanup after the drag.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dragged_source: Option<Vec<DraggedSourceFile>>,
     /// Left on disk for recovery or while another application may use it.
     #[serde(default)]
     pub retained: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub(super) struct DraggedSourceFile {
+    pub path: serde_json::Value,
+    pub stamp: Written,
 }
 
 /// Why a copy was not removed or moved.
@@ -341,6 +350,7 @@ impl Session {
             written,
             completion_binding: Some(completion_binding),
             dragged_out_at: None,
+            dragged_source: None,
             retained: false,
         };
         let bytes = serde_json::to_vec_pretty(&record).map_err(io::Error::other)?;
@@ -359,6 +369,62 @@ pub(super) fn observe(dir: &Dir, relative: &Path) -> io::Result<Written> {
         )?
         .into_std();
     observed_file(&file)
+}
+
+fn dragged_source_files(snapshot: &ArchiveSnapshot) -> Option<Vec<DraggedSourceFile>> {
+    // Implicit cleanup needs stamps for every original file. An archive
+    // inside another one cannot supply that list from its leaf snapshot.
+    if snapshot
+        .location
+        .as_ref()
+        .is_some_and(|location| location.is_nested())
+    {
+        return None;
+    }
+    let origin = &snapshot.origin.as_ref()?.source;
+    let volumes = snapshot.session.volume_files();
+    let mut paths = std::collections::BTreeSet::from([snapshot.path().to_owned()]);
+    paths.extend(origin.set_files());
+    paths.extend(volumes.iter().cloned());
+    let stamps = paths
+        .into_iter()
+        .map(|path| {
+            let stamp = archive_stamp(&path).ok()?;
+            stamp.identity.as_ref()?;
+            stamp.modified?;
+            Some(DraggedSourceFile {
+                path: crate::settings::encode_native_path(&path),
+                stamp,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    origin.check_unchanged().ok()?;
+    if !volumes.is_empty() {
+        snapshot
+            .session
+            .verify_metadata(
+                &crate::archive::ArchiveLimits::default(),
+                &CancellationToken::new(),
+            )
+            .ok()?;
+    }
+    Some(stamps)
+}
+
+fn archive_stamp(path: &Path) -> io::Result<Written> {
+    let file = crate::archive::source::open_for_reading(path, false)?;
+    observed_file(&file)
+}
+
+pub(super) fn dragged_source_unchanged(record: &CopyRecord) -> bool {
+    record.dragged_source.as_ref().is_some_and(|files| {
+        !files.is_empty()
+            && files.iter().all(|file| {
+                crate::settings::decode_native_path(&file.path)
+                    .and_then(|path| archive_stamp(&path).ok())
+                    .is_some_and(|current| current == file.stamp)
+            })
+    })
 }
 
 fn observed_file(file: &std::fs::File) -> io::Result<Written> {
@@ -490,10 +556,21 @@ impl TemporaryCopy {
 
     /// Persist the drag handoff before publishing the local path.
     /// The recovery scan leaves an unchanged copy in place during the grace period.
-    pub fn mark_dragged_out(&mut self) -> io::Result<()> {
-        let previous = self.details.record.dragged_out_at.replace(now_ms());
+    pub fn mark_dragged_out(&mut self, snapshot: &ArchiveSnapshot) -> io::Result<()> {
+        if snapshot.path() != self.source() || snapshot.metadata_revision != self.source_revision()
+        {
+            return Err(io::Error::other(
+                "the dragged copy belongs to a different archive",
+            ));
+        }
+        let previous_time = self.details.record.dragged_out_at.replace(now_ms());
+        let previous_source = std::mem::replace(
+            &mut self.details.record.dragged_source,
+            dragged_source_files(snapshot),
+        );
         if let Err(error) = self.write_record() {
-            self.details.record.dragged_out_at = previous;
+            self.details.record.dragged_out_at = previous_time;
+            self.details.record.dragged_source = previous_source;
             return Err(error);
         }
         self.mark_handed_off();
@@ -584,8 +661,8 @@ impl TemporaryCopy {
                 match self.retain_files() {
                     Ok(()) => Released::Retained,
                     Err(error) => Released::Unremoved(Unremoved {
-                        copy: self,
                         reason: RemoveFailure::of(&error),
+                        copy: self,
                     }),
                 }
             }
@@ -707,9 +784,13 @@ impl TemporaryCopy {
     }
 
     fn retain_files(&mut self) -> io::Result<()> {
-        self.details.record.retained = true;
+        let previous = std::mem::replace(&mut self.details.record.retained, true);
+        if let Err(error) = self.write_record() {
+            self.details.record.retained = previous;
+            return Err(error);
+        }
         self.finish();
-        self.write_record()
+        Ok(())
     }
 
     fn write_record(&self) -> io::Result<()> {

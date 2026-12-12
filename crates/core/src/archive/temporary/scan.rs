@@ -9,7 +9,8 @@ use cap_fs_ext::{DirExt as _, FollowSymlinks, OpenOptionsFollowExt as _};
 use cap_std::fs::{Dir, OpenOptions};
 
 use super::copy::{
-    CopyRecord, CopyState, DRAG_COPY_GRACE_MS, Naming, PAYLOAD_DIR, RECORD_FILE, compare, place_new,
+    CopyRecord, CopyState, DRAG_COPY_GRACE_MS, Naming, PAYLOAD_DIR, RECORD_FILE, compare,
+    dragged_source_unchanged, place_new,
 };
 use super::folder::FOLDER_PREFIX;
 use super::save::{self, Finding, FoundSave, Settled};
@@ -374,9 +375,11 @@ fn examine(
     let mut absent = Vec::new();
     let mut work_folders = 0;
     let mut grace_copies = Vec::new();
+    let mut expired_drag_copies = Vec::new();
     for (index, entry) in entries.enumerate() {
         if index >= limits.entries
-            || copies.len() + saves.len() + grace_copies.len() >= limits.copies
+            || copies.len() + saves.len() + grace_copies.len() + expired_drag_copies.len()
+                >= limits.copies
             || expired()
         {
             return Examined::Unexamined;
@@ -430,9 +433,15 @@ fn examine(
         match found_copy(&dir, directory, limits, hash_budget, expired) {
             Ok(CopyFinding::Recover(found)) => copies.push(found),
             Ok(CopyFinding::Grace) => grace_copies.push(directory.to_owned()),
+            Ok(CopyFinding::ExpiredDrag) => expired_drag_copies.push(directory.to_owned()),
             Ok(CopyFinding::Remove) => {}
             Err(()) => return Examined::Unexamined,
         }
+    }
+    // A recovery decision can be delayed while an editor continues writing.
+    // Clean expired copies only in the automatic scan, not from an old alert.
+    if !copies.is_empty() || !saves.is_empty() || work_folders > 0 {
+        grace_copies.extend(expired_drag_copies);
     }
     let Ok(root) = root.try_clone() else {
         return Examined::Unexamined;
@@ -458,6 +467,7 @@ fn examine(
 enum CopyFinding {
     Recover(FoundCopy),
     Grace,
+    ExpiredDrag,
     Remove,
 }
 
@@ -523,7 +533,13 @@ fn found_copy(
         Ok(CopyState::Unmodified) if within_drag_grace => return Ok(CopyFinding::Grace),
         Ok(CopyState::Unmodified) if !hash => FoundState::Unverified,
         Ok(CopyState::Unmodified) if source_missing || source.is_none() => FoundState::Unchanged,
-        // The archive still has it, and there is no grace period to honor.
+        Ok(CopyState::Unmodified) if record.dragged_out_at.is_some() => {
+            if dragged_source_unchanged(&record) {
+                return Ok(CopyFinding::ExpiredDrag);
+            }
+            FoundState::Unverified
+        }
+        // An ordinary editor copy can use the existing cleanup rules.
         Ok(CopyState::Unmodified) => return Ok(CopyFinding::Remove),
         Err(_) => FoundState::Unverified,
     };
@@ -682,32 +698,35 @@ impl AbandonedSession {
                 kept.push(record.clone());
             }
         }
-        if let Ok(entries) = dir.entries() {
-            for entry in entries.flatten() {
-                let name = entry.file_name();
-                if name == LOCK_FILE
-                    || name == MARKER_FILE
-                    || kept.iter().any(|record| name == record.as_str())
-                {
-                    continue;
+        let entries = dir
+            .entries()
+            .map_err(|error| format!("an abandoned session folder could not be read: {error}"))?;
+        for entry in entries {
+            let entry = entry
+                .map_err(|error| format!("an abandoned session item could not be read: {error}"))?;
+            let name = entry.file_name();
+            if name == LOCK_FILE
+                || name == MARKER_FILE
+                || kept.iter().any(|record| name == record.as_str())
+            {
+                continue;
+            }
+            let result = match dir.symlink_metadata(&name) {
+                Ok(metadata) if metadata.is_dir() && !private::is_link(&metadata) => {
+                    dir.remove_dir_all(&name)
                 }
-                let result = match dir.symlink_metadata(&name) {
-                    Ok(metadata) if metadata.is_dir() && !private::is_link(&metadata) => {
-                        dir.remove_dir_all(&name)
+                Ok(_) => dir.remove_file_or_symlink(&name),
+                Err(error) => Err(error),
+            };
+            if let Err(error) = result {
+                failed += 1;
+                reason.get_or_insert_with(|| {
+                    if private::locked(&error) {
+                        "another app has a file open".to_owned()
+                    } else {
+                        error.to_string()
                     }
-                    Ok(_) => dir.remove_file_or_symlink(&name),
-                    Err(error) => Err(error),
-                };
-                if let Err(error) = result {
-                    failed += 1;
-                    reason.get_or_insert_with(|| {
-                        if private::locked(&error) {
-                            "another app has a file open".to_owned()
-                        } else {
-                            error.to_string()
-                        }
-                    });
-                }
+                });
             }
         }
         if failed > 0 {
