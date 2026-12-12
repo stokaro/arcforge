@@ -154,36 +154,46 @@ impl Drop for RawConsole {
     }
 }
 
+/// What the console asks of the process.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ConsoleRequest {
+    /// Ctrl+C or Ctrl+Break: the user asks the command to stop.
+    Interrupt,
+    /// The console window closes, the user signs out or the system shuts
+    /// down: the system ends the process a few seconds later whatever it
+    /// does.
+    Close,
+}
+
 /// The function [`on_console_interrupt`] installed.
-static INTERRUPT: OnceLock<fn()> = OnceLock::new();
+static INTERRUPT: OnceLock<fn(ConsoleRequest)> = OnceLock::new();
 
 /// The console control handler: run the installed function for every event
 /// that asks the process to end.
 unsafe extern "system" fn console_event(event: u32) -> BOOL {
+    let request = match event {
+        CTRL_C_EVENT | CTRL_BREAK_EVENT => ConsoleRequest::Interrupt,
+        CTRL_CLOSE_EVENT | CTRL_LOGOFF_EVENT | CTRL_SHUTDOWN_EVENT => ConsoleRequest::Close,
+        _ => return 0,
+    };
     match INTERRUPT.get() {
-        Some(handler)
-            if matches!(
-                event,
-                CTRL_C_EVENT
-                    | CTRL_BREAK_EVENT
-                    | CTRL_CLOSE_EVENT
-                    | CTRL_LOGOFF_EVENT
-                    | CTRL_SHUTDOWN_EVENT
-            ) =>
-        {
-            handler();
+        Some(handler) => {
+            handler(request);
             1
         }
-        _ => 0,
+        None => 0,
     }
 }
 
 /// Run `handler`, on a thread the system starts, when the console asks the
 /// process to end: Ctrl+C, Ctrl+Break, closing its window, signing out or
-/// shutting down. `handler` is expected to end the process and must not
-/// panic. It can be installed once per process. While a [`RawConsole`] is
-/// open, Ctrl+C is read as a character instead.
-pub fn on_console_interrupt(handler: fn()) -> io::Result<()> {
+/// shutting down. When `handler` returns, the process goes on; the console
+/// delivers no other Ctrl+C or Ctrl+Break before it does. After a
+/// [`ConsoleRequest::Close`] the system ends the process soon after
+/// `handler` returns. `handler` must not panic. It can be installed once
+/// per process. While a [`RawConsole`] is open, Ctrl+C is read as a
+/// character instead.
+pub fn on_console_interrupt(handler: fn(ConsoleRequest)) -> io::Result<()> {
     INTERRUPT
         .set(handler)
         .map_err(|_| io::Error::from(io::ErrorKind::AlreadyExists))?;

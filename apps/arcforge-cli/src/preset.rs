@@ -25,7 +25,7 @@ use arcforge_core::settings::saved::{Saved, SavedError, SavedList};
 use arcforge_core::settings::{self, NameInUse, Settings, SettingsError};
 use serde_json::{Value, json};
 
-use super::{Output, json_output, usage_error};
+use super::{Output, error_output, json_output, usage_error};
 
 /// The preset options of create and extract.
 #[derive(Default)]
@@ -378,11 +378,7 @@ pub(super) fn system_password(id: &CredentialId) -> Option<ArchivePassword> {
     match find_password(system_store().as_ref(), id) {
         Ok(password) => Some(password),
         Err(reason) => {
-            let _ = writeln!(
-                io::stderr().lock(),
-                "arcforge-cli: {}",
-                escape_display(&reason)
-            );
+            super::envelope::note(&escape_display(&reason));
             None
         }
     }
@@ -513,19 +509,12 @@ pub(super) fn run(args: &[OsString]) -> Output {
     match result {
         Ok(output) => output,
         Err(Failure::Usage(message)) => usage_error(&message),
+        Err(Failure::Refused(message)) if json => {
+            error_output(4, json!({"error": {"kind": "preset", "message": message}}))
+        }
         Err(Failure::Refused(message)) => Output {
             code: 4,
-            text: if json {
-                format!(
-                    "{}\n",
-                    json!({"kind": "error", "data": {
-                        "exit_code": 4,
-                        "error": {"kind": "preset", "message": message},
-                    }})
-                )
-            } else {
-                format!("arcforge-cli: {}\n", display_path(Path::new(&message)))
-            },
+            text: format!("arcforge-cli: {}\n", display_path(Path::new(&message))),
         },
     }
 }
@@ -576,7 +565,7 @@ fn list(json: bool) -> Result<Output, Failure> {
             .iter()
             .map(|saved| item_json(&settings, saved))
             .collect();
-        return Ok(json_output(&json!({"kind": "presets", "data": items})));
+        return Ok(json_output(json!({"kind": "presets", "data": items})));
     }
     if presets.items().is_empty() {
         return Ok(text("There are no presets.\n".into()));
@@ -612,7 +601,7 @@ fn show(name: &str, json: bool) -> Result<Output, Failure> {
     let saved = find(&presets, name).map_err(refused)?;
     if json {
         return Ok(json_output(
-            &json!({"kind": "preset", "data": item_json(&settings, saved)}),
+            json!({"kind": "preset", "data": item_json(&settings, saved)}),
         ));
     }
     let preset = readable(saved).map_err(refused)?;
@@ -658,7 +647,7 @@ fn import(file: &Path, keep_names: bool, json: bool) -> Result<Output, Failure> 
             })
             .collect();
         return Ok(json_output(
-            &json!({"kind": "preset-import", "data": {"imported": items}}),
+            json!({"kind": "preset-import", "data": {"imported": items}}),
         ));
     }
     let mut lines = String::new();
@@ -786,7 +775,7 @@ fn id(settings: &Settings, name: &str) -> Result<String, Failure> {
 /// The changed preset, for a script, or a sentence.
 fn changed(json: bool, id: &str, name: &str, sentence: String) -> Output {
     if json {
-        json_output(&json!({"kind": "preset-change", "data": {"id": id, "name": name}}))
+        json_output(json!({"kind": "preset-change", "data": {"id": id, "name": name}}))
     } else {
         text(sentence)
     }
@@ -854,7 +843,7 @@ fn remove(names: &[String], json: bool) -> Result<Output, Failure> {
         }
     }
     if json {
-        return Ok(json_output(&json!({
+        return Ok(json_output(json!({
             "kind": "preset-remove",
             "data": {"removed": names, "warning": kept},
         })));
@@ -902,7 +891,7 @@ fn default(names: &[String], clear: bool, json: bool) -> Result<Output, Failure>
     let (settings, _) = load_settings().map_err(refused)?;
     let name = |kind| settings.default_preset(kind).map(|saved| saved.name);
     if json {
-        return Ok(json_output(&json!({
+        return Ok(json_output(json!({
             "kind": "preset-defaults",
             "data": {
                 "create": name(PresetKind::Create),

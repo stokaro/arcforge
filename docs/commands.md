@@ -9,6 +9,8 @@ ARCFORGE_UPDATE_COMMAND_DOCS=1 cargo test -p arcforge-ui-egui --lib commands_doc
 ARCFORGE_UPDATE_COMMAND_DOCS=1 cargo test -p arcforge-platform-macos --test form_window commands_document
 ```
 
+These are the desktop's commands; `arcforge-cli commands` lists the command-line program's, and [automation](automation.md#command-line-contract) has its contract.
+
 To look up a command by what it does, use **Help > Find a Command…** on Windows and Linux (Ctrl+Shift+P). It searches names, menus and common synonyms such as "unzip", and runs the command. On macOS the search field in the Help menu finds a command by its name.
 
 Some titles change with the state: Show Toolbar and Hide Toolbar, or Show Inspector and Hide Inspector. The tables show them as a new window without an archive has them. On Windows and Linux, **File > Move Archive To** also lists Documents, Desktop, Downloads and the folders you added to Files. [Why the shortcuts are what they are](reference/betterzip-6.md#settings-activity-and-find-a-command) records where they differ from Finder, File Explorer or BetterZip.

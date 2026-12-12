@@ -14,7 +14,7 @@ use arcforge_core::archive::{
 };
 
 use super::create::parse_size;
-use super::{Output, json_output, listing_csv};
+use super::{Output, error_output, json_output, listing_csv};
 
 /// The filter options as the command line has them.
 #[derive(Clone, Default)]
@@ -321,7 +321,7 @@ impl Affected {
         let count = self.selection.undecided().len();
         (count != 0).then(|| {
             format!(
-                "arcforge-cli: {} left out: the filter needs a value the archive does not have. --list-affected names {}.",
+                "{} left out: the filter needs a value the archive does not have. --list-affected names {}.",
                 counted(count, "entry was", "entries were"),
                 if count == 1 { "it" } else { "them" },
             )
@@ -449,7 +449,7 @@ impl Affected {
             .iter()
             .filter_map(|item| Some(row(entry(snapshot, &item.item)?, None, &item.missing)))
             .collect();
-        json_output(&serde_json::json!({
+        json_output(serde_json::json!({
             "kind": "affected",
             "data": {
                 "snapshot_id": snapshot.id,
@@ -482,7 +482,7 @@ fn counted(count: usize, one: &str, many: &str) -> String {
 pub(crate) fn nothing_taken(operation: &str, json: bool) -> Output {
     if operation == "delete" {
         return if json {
-            json_output(&serde_json::json!({"kind": "delete", "data": {"changed": false}}))
+            json_output(serde_json::json!({"kind": "delete", "data": {"changed": false}}))
         } else {
             Output {
                 code: 0,
@@ -490,20 +490,16 @@ pub(crate) fn nothing_taken(operation: &str, json: bool) -> Output {
             }
         };
     }
+    if json {
+        return error_output(
+            4,
+            serde_json::json!({"error": {"kind": "filter_takes_nothing"}}),
+        );
+    }
     Output {
         code: 4,
-        text: if json {
-            format!(
-                "{}\n",
-                serde_json::json!({"kind": "error", "data": {
-                    "exit_code": 4,
-                    "error": {"kind": "filter_takes_nothing"},
-                }})
-            )
-        } else {
-            format!(
-                "arcforge-cli: the filter takes no entries, so there is nothing to {operation}.\n"
-            )
-        },
+        text: format!(
+            "arcforge-cli: the filter takes no entries, so there is nothing to {operation}.\n"
+        ),
     }
 }

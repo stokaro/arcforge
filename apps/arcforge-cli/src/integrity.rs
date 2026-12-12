@@ -81,14 +81,6 @@ pub(crate) fn emit(stdout: &mut dyn Write, report: &str, code: u8, notes: String
     Output { code, text: notes }
 }
 
-fn json_text(value: &serde_json::Value) -> String {
-    match serde_json::to_string_pretty(value) {
-        Ok(text) => format!("{text}\n"),
-        // A Value of strings and numbers always serializes.
-        Err(error) => format!("{{\"kind\":\"error\",\"data\":{{\"error\":\"{error}\"}}}}\n"),
-    }
-}
-
 fn label(verdict: &EntryVerdict) -> &'static str {
     match verdict {
         EntryVerdict::Verified { .. } => "OK",
@@ -257,8 +249,11 @@ pub(crate) fn report(
                 "hash"
             }
         };
-        let text = json_text(&serde_json::json!({"kind": kind, "data": data}));
-        return emit(stdout, &text, code, String::new());
+        let document = crate::tagged_json(kind, data);
+        if document.code != 0 {
+            return document;
+        }
+        return emit(stdout, &document.text, code, String::new());
     }
     match mode {
         IntegrityMode::Test => {
@@ -383,13 +378,7 @@ pub(crate) fn check(
             key: "report",
             value: &report,
         };
-        let written = stream_json(
-            &Document {
-                data,
-                kind: "hash_check",
-            },
-            stdout,
-        );
+        let written = stream_json(&Document::new("hash_check", data), stdout);
         if let Some(error) = failed.into_inner() {
             return list_error(path, error, json);
         }
@@ -507,16 +496,14 @@ fn list_error(path: &Path, error: ChecksumCheckError, json: bool) -> Output {
         ChecksumCheckError::Archive(error) => return archive_error(error, json),
         ChecksumCheckError::List(error) => format!("--check {}: {error}", path.display()),
     };
-    let text = if json {
-        format!(
-            "{}\n",
-            serde_json::json!({"kind": "error", "data": {
-                "exit_code": 4,
-                "error": {"kind": "checksum_list", "detail": error},
-            }})
-        )
-    } else {
-        format!("arcforge-cli: {}\n", escape_display(&error))
-    };
-    Output { code: 4, text }
+    if json {
+        return crate::error_output(
+            4,
+            serde_json::json!({"error": {"kind": "checksum_list", "detail": error}}),
+        );
+    }
+    Output {
+        code: 4,
+        text: format!("arcforge-cli: {}\n", escape_display(&error)),
+    }
 }

@@ -408,20 +408,20 @@ fn ctrl_c_stops_an_export_and_leaves_no_stage_copy_or_session() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(output.stdout.is_empty());
-    // A cooperative cancellation reports JSON. If the two-second grace
-    // period expires under load, the signal handler exits without a report.
-    if !output.stderr.is_empty() {
-        let error: Value = serde_json::from_slice(&output.stderr).unwrap();
-        assert_eq!(error["data"]["error"]["kind"], "cancelled");
-        assert_eq!(error["data"]["exit_code"], 130);
-    }
+    // The command waits for the operation's own end, so it always reports.
+    let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(error["data"]["error"]["kind"], "cancelled");
+    assert_eq!(error["data"]["exit_code"], 130);
+    assert_eq!(error["schema_version"], 1);
     assert_eq!(fs::read_dir(&destination).unwrap().count(), 0);
     assert_eq!(session_folders(&temporary), Vec::<PathBuf>::new());
 }
 
 /// A command started with SIGINT ignored, as a shell without job control
-/// starts one in the background with `&`, keeps ignoring it; SIGTERM
-/// still stops it (#458). Only Linux can tell, from /proc.
+/// starts one in the background with `&`, keeps ignoring it, also a second
+/// one that would end a handled command at once; SIGTERM is still handled,
+/// and a second one ends the blocked command (#458, #57). Only Linux can
+/// tell, from /proc.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_command_started_with_sigint_ignored_keeps_ignoring_it() {
@@ -449,12 +449,20 @@ fn a_command_started_with_sigint_ignored_keeps_ignoring_it() {
     std::thread::sleep(Duration::from_secs(1));
     assert!(child.try_wait().unwrap().is_none());
     let pid = rustix::process::Pid::from_child(&child);
-    rustix::process::kill_process(pid, rustix::process::Signal::INT).unwrap();
-    // Past the two seconds a handled SIGINT allows.
-    std::thread::sleep(Duration::from_secs(3));
+    for _ in 0..2 {
+        rustix::process::kill_process(pid, rustix::process::Signal::INT).unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    std::thread::sleep(Duration::from_secs(1));
     assert!(
         child.try_wait().unwrap().is_none(),
         "the ignored SIGINT stopped the command"
+    );
+    rustix::process::kill_process(pid, rustix::process::Signal::TERM).unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "one SIGTERM ended a command whose operation had not returned"
     );
     rustix::process::kill_process(pid, rustix::process::Signal::TERM).unwrap();
     let output = child.wait_with_output().unwrap();
@@ -464,15 +472,19 @@ fn a_command_started_with_sigint_ignored_keeps_ignoring_it() {
 }
 
 /// An operation that does not stop by itself, here one waiting for a
-/// password on standard input, ends two seconds after the first Ctrl+C,
-/// and at once after a second one; either way by the signal, without a
-/// report and without a file (#458, #53).
+/// password on standard input: after the first Ctrl+C or SIGTERM the
+/// command waits for it, as it waits for any operation to report its true
+/// end, and a second signal ends it at once. After SIGHUP nobody is left to
+/// send one, so it ends two seconds later. Either way by the signal,
+/// without a report and without a file (#458, #53, #57).
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
-fn ctrl_c_ends_a_blocked_command_after_a_grace_period_or_a_second_ctrl_c() {
+fn a_blocked_command_waits_for_a_second_signal_or_ends_after_a_hang_up() {
     use std::os::unix::process::ExitStatusExt as _;
     use std::process::Stdio;
     use std::time::{Duration, Instant};
+
+    use rustix::process::Signal;
 
     let fixture = Fixture::new();
     // Start the binary once, so the system has read and checked it before
@@ -482,8 +494,15 @@ fn ctrl_c_ends_a_blocked_command_after_a_grace_period_or_a_second_ctrl_c() {
         .output()
         .unwrap();
     assert!(version.status.success());
-    for signals in [1, 2] {
-        let output_path = fixture.0.join(format!("blocked-{signals}.rar"));
+    for (index, (signals, ends_by)) in [
+        (&[Signal::INT, Signal::INT][..], 2),
+        (&[Signal::TERM, Signal::INT], 2),
+        (&[Signal::HUP], 1),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let output_path = fixture.0.join(format!("blocked-{index}.rar"));
         let mut child = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
             .arg("create")
             .arg(fixture.path())
@@ -503,29 +522,31 @@ fn ctrl_c_ends_a_blocked_command_after_a_grace_period_or_a_second_ctrl_c() {
         assert!(child.try_wait().unwrap().is_none());
         let pid = rustix::process::Pid::from_child(&child);
         let sent = Instant::now();
-        for _ in 0..signals {
-            rustix::process::kill_process(pid, rustix::process::Signal::INT).unwrap();
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        let output = child.wait_with_output().unwrap();
-        let waited = sent.elapsed();
-        drop(input);
-        assert_eq!(
-            output.status.signal(),
-            Some(2),
-            "{signals}: {}",
-            output.status
-        );
-        assert!(output.stdout.is_empty(), "{signals}");
-        assert!(output.stderr.is_empty(), "{signals}");
-        assert!(!output_path.exists(), "{signals}");
-        if signals == 1 {
-            assert!(waited >= Duration::from_millis(1900), "{waited:?}");
+        rustix::process::kill_process(pid, signals[0]).unwrap();
+        if let Some(&second) = signals.get(1) {
+            // Past the two seconds a hang-up allows: still waiting.
+            std::thread::sleep(Duration::from_millis(2500));
+            assert!(
+                child.try_wait().unwrap().is_none(),
+                "{signals:?}: one signal ended a command whose operation had not returned"
+            );
+            let again = Instant::now();
+            rustix::process::kill_process(pid, second).unwrap();
+            let output = child.wait_with_output().unwrap();
+            // At once, well before another grace period could pass.
+            assert!(again.elapsed() < Duration::from_millis(1500), "{signals:?}");
+            assert_eq!(output.status.signal(), Some(ends_by), "{signals:?}");
+            assert!(output.stdout.is_empty(), "{signals:?}");
+            assert!(output.stderr.is_empty(), "{signals:?}");
         } else {
-            // The second signal ends it at once: well before the two
-            // seconds the first one allows, which a handler that ignored
-            // the second signal would wait out.
-            assert!(waited < Duration::from_millis(1500), "{waited:?}");
+            let output = child.wait_with_output().unwrap();
+            let waited = sent.elapsed();
+            assert!(waited >= Duration::from_millis(1900), "{waited:?}");
+            assert_eq!(output.status.signal(), Some(ends_by), "{signals:?}");
+            assert!(output.stdout.is_empty(), "{signals:?}");
+            assert!(output.stderr.is_empty(), "{signals:?}");
         }
+        drop(input);
+        assert!(!output_path.exists(), "{signals:?}");
     }
 }

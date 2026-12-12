@@ -960,9 +960,9 @@ mod terminal {
         assert!(fs::read_dir(&out).unwrap().next().is_some());
     }
 
-    /// SIGTERM while the prompt waits: the prompt does not see it, so the
-    /// handler ends the process after its grace, and puts the terminal's
-    /// echo back first (#458).
+    /// SIGTERM while the prompt waits: the prompt does not see it and no
+    /// work has started, so the handler ends the process at once, and puts
+    /// the terminal's echo back first (#458, #57).
     #[test]
     fn sigterm_at_the_prompt_ends_the_command_with_the_terminal_restored() {
         use std::io::BufRead as _;
@@ -995,12 +995,15 @@ mod terminal {
         pty.wait_for("Password for “header_encrypted.rar”: ");
         let during = rustix::termios::tcgetattr(&pty.slave_guard).unwrap();
         assert!(!during.local_modes.contains(LocalModes::ECHO));
+        let sent = std::time::Instant::now();
         rustix::process::kill_process(
             rustix::process::Pid::from_raw(cli).unwrap(),
             rustix::process::Signal::TERM,
         )
         .unwrap();
         let ended = field("cli-ended ");
+        // At once: well before the two seconds a hang-up allows.
+        assert!(sent.elapsed() < std::time::Duration::from_millis(1500));
         let (signal, modes) = ended.split_once(' ').unwrap();
         assert_eq!(signal, "15", "{ended}");
         // The settings the prompt changes. The kernel may add a state bit

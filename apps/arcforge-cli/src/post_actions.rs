@@ -258,10 +258,7 @@ impl Actions {
             return;
         }
         let text = if self.json {
-            format!(
-                "{}\n",
-                json!({"kind": "post-actions", "data": self.plan_json(lines)})
-            )
+            super::envelope::json_line("post-actions", self.plan_json(lines))
         } else {
             plan_text(lines)
         };

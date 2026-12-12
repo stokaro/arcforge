@@ -1220,6 +1220,53 @@ fn validate_smoke_source(directory: &Path, original: &[u8]) -> Result<()> {
     }
 }
 
+/// The commands an unpacked CLI lists as implemented on this system: the
+/// shared catalog's and the program's own.
+fn smoke_implemented_commands() -> Vec<&'static str> {
+    let mut commands = vec![
+        "version",
+        "commands",
+        "doctor",
+        "formats",
+        "list",
+        "inventory",
+        "info",
+        "preview",
+        "extract",
+        "export-entry",
+        "delete",
+        "rename",
+        "move",
+        "copy",
+        "update",
+        "new-folder",
+        "comment",
+        "password",
+        "test",
+        "hash",
+        "export-listing",
+        "filename-preview",
+        "filename-profile",
+        "convert-filenames",
+        "create",
+        "portable-cleanup",
+        "check-volumes",
+        "rebuild-volumes",
+        "repair",
+        "split",
+        "join",
+        "preset",
+        "editor-saved",
+    ];
+    if cfg!(any(target_os = "linux", target_os = "macos")) {
+        commands.push("mc");
+    }
+    if cfg!(target_os = "macos") {
+        commands.push("quicklook");
+    }
+    commands
+}
+
 fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
     if index == 14 {
         return validate_smoke_csv(stdout);
@@ -1230,6 +1277,10 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
         }
     } else {
         let value: Value = serde_json::from_slice(stdout)?;
+        // The command-line contract's version (docs/automation.md).
+        if value["schema_version"] != 1 {
+            return Err("unpacked CLI wrote a JSON document without schema_version 1".into());
+        }
         if matches!(
             index,
             SMOKE_REFERENCE_SEVENZ_LIST..=SMOKE_REFERENCE_SEVENZ_EXTRACT
@@ -1240,34 +1291,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
             let commands = value["data"]
                 .as_array()
                 .ok_or("commands response has no array")?;
-            let implemented = [
-                "version",
-                "commands",
-                "doctor",
-                "formats",
-                "list",
-                "inventory",
-                "info",
-                "preview",
-                "extract",
-                "export-entry",
-                "delete",
-                "rename",
-                "move",
-                "copy",
-                "update",
-                "new-folder",
-                "comment",
-                "password",
-                "test",
-                "hash",
-                "export-listing",
-                "filename-preview",
-                "filename-profile",
-                "convert-filenames",
-                "create",
-                "portable-cleanup",
-            ];
+            let implemented = smoke_implemented_commands();
             let planned = ["convert"];
             let mut names = BTreeSet::new();
             if value["kind"] != "commands"
