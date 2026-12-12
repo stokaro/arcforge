@@ -246,11 +246,15 @@ private final class EditorReceiver: NSView {
 
     required init?(coder: NSCoder) { nil }
 
+    private func record(_ state: String) throws {
+        let phase = try String(contentsOf: output.appendingPathComponent("editor-phase"), encoding: .utf8)
+        try require(phase == "cancel" || phase == "drop", "Unknown editor fixture phase")
+        try state.write(to: output.appendingPathComponent(phase + "/editor-state"), atomically: true, encoding: .utf8)
+    }
+
     override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
         if sender.draggingPasteboard.availableType(from: [.fileURL]) == .fileURL {
-            try? "entered \(sender.draggingSequenceNumber)".write(
-                to: output.appendingPathComponent("editor-state"), atomically: true, encoding: .utf8
-            )
+            try? record("entered \(sender.draggingSequenceNumber)")
             return .copy
         }
         return []
@@ -279,14 +283,10 @@ private final class EditorReceiver: NSView {
             }
             try route.write(to: output.appendingPathComponent("editor-reading-api"), atomically: true, encoding: .utf8)
             try edited.write(to: file, options: .atomic)
-            try "replaced \(sender.draggingSequenceNumber)".write(
-                to: output.appendingPathComponent("editor-state"), atomically: true, encoding: .utf8
-            )
+            try record("replaced \(sender.draggingSequenceNumber)")
             return true
         } catch {
-            try? ("failed " + String(describing: error)).write(
-                to: output.appendingPathComponent("editor-state"), atomically: true, encoding: .utf8
-            )
+            try? record("failed " + String(describing: error))
             return false
         }
     }
@@ -416,14 +416,16 @@ private func capture(_ path: URL) throws {
         if usesEditor { return [] }
         return try FileManager.default.contentsOfDirectory(atPath: target.path).filter { $0 != ".DS_Store" }
     }
-    func editorState() -> String {
-        (try? String(contentsOf: root.appendingPathComponent("editor-state"), encoding: .utf8)) ?? ""
-    }
-    var lastEditorSequence: String?
     for cancel in [true, false] {
         let name = cancel ? "cancel" : "drop"
         let state = root.appendingPathComponent(name, isDirectory: true)
         try FileManager.default.createDirectory(at: state, withIntermediateDirectories: false)
+        if usesEditor {
+            try name.write(to: root.appendingPathComponent("editor-phase"), atomically: true, encoding: .utf8)
+        }
+        func editorState() -> String {
+            (try? String(contentsOf: state.appendingPathComponent("editor-state"), encoding: .utf8)) ?? ""
+        }
         func sourceState() -> String { (try? String(contentsOf: state.appendingPathComponent("source-state"), encoding: .utf8)) ?? "" }
         func writes() -> [String?] {
             ["file-write", "folder-write", "file-url-read"].map {
@@ -479,12 +481,8 @@ private func capture(_ path: URL) throws {
             heldAt = point
         }
         if usesEditor {
-            lastEditorSequence = try wait("The receiver did not accept this drag during hover") {
-                let current = editorState()
-                guard let sequence = current.split(separator: " ").last,
-                      current.hasPrefix("entered "), String(sequence) != lastEditorSequence
-                else { return nil as String? }
-                return String(sequence)
+            _ = try wait("The receiver did not accept this drag during hover") {
+                editorState().hasPrefix("entered ") ? true : nil
             }
         }
         if !cancel { try capture(root.appendingPathComponent("01-held-over-receiver.png")) }
@@ -510,7 +508,7 @@ private func capture(_ path: URL) throws {
             print("Canceled without requesting either promise")
         } else if usesEditor {
             _ = try wait("The editor did not complete its read and replace") {
-                editorState() == "replaced " + (lastEditorSequence ?? "") ? true : nil
+                editorState().hasPrefix("replaced ") ? true : nil
             }
             let privateFile = state.appendingPathComponent("Editor Copy/Guide.txt")
             let actual = try Data(contentsOf: privateFile)
