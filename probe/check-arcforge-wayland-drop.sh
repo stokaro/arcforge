@@ -4,6 +4,8 @@ set -euo pipefail
 
 application=$1
 output=$2
+mode=${3:-nautilus}
+[[ "$mode" == editor || "$mode" == nautilus ]]
 mkdir -p "$output"
 output=$(realpath "$output")
 export XDG_RUNTIME_DIR="$output/runtime" TMPDIR="$output/private"
@@ -72,16 +74,24 @@ with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as writer:
     writer.writestr(name, Path(fixture).read_bytes())
 PY
 cp "$archive" "$output/original-archive.zip"
-WAYLAND_DEBUG=client nautilus --new-window "$destination" \
-    > "$output/nautilus.log" 2> "$output/nautilus-protocol.log" &
+receiver_log="$output/receiver-protocol.log"
+if [[ "$mode" == editor ]]; then
+    target_title='Mousepad'
+    WAYLAND_DEBUG=client mousepad > "$output/receiver.log" 2> "$receiver_log" &
+else
+    WAYLAND_DEBUG=client nautilus --new-window "$destination" \
+        > "$output/receiver.log" 2> "$receiver_log" &
+fi
 receiver_pid=$!
 
 bounds() {
     swaymsg -t get_tree -r | jq -er --arg name "$1" '
-        recurse(.nodes[]?, .floating_nodes[]?) | select(.app_id != null and (.name | startswith($name))) |
+        recurse(.nodes[]?, .floating_nodes[]?) | select(.app_id != null and ((.name // "" | startswith($name)) or
+            ($name == "Mousepad" and ((.app_id | ascii_downcase | endswith("mousepad")) or
+            (.name // "" | endswith("Mousepad")))))) |
         .rect | select(.width > 0 and .height > 0) | [.x, .y, .width, .height] | @tsv'
 }
-wait_for 'the Nautilus folder' bounds "$target_title" >/dev/null
+wait_for 'the receiver window' bounds "$target_title" >/dev/null
 WAYLAND_DEBUG=client "$application" "$archive" > "$output/arcforge.log" 2> "$output/arcforge-protocol.log" &
 source_pid=$!
 wait_for 'the ArcForge window' bounds "$archive_title" >/dev/null
@@ -112,23 +122,32 @@ fresh_lines() {
     tail -n "+$2" "$1" | grep -E "$3" >/dev/null
 }
 
-visible_in_nautilus() {
-    /usr/bin/python3 - "$filename" <<'PY'
+accessibility_node() {
+    timeout 6s /usr/bin/python3 - "$@" <<'PY'
 import sys
 
 import pyatspi
 
 for application in pyatspi.Registry.getDesktop(0):
     try:
-        if application is None or "nautilus" not in application.name.lower():
+        if application is None or sys.argv[1] not in application.name.lower():
             continue
         pending = [application]
         while pending:
             node = pending.pop()
             if node is None:
                 continue
-            if node.name == sys.argv[1] and node.getState().contains(pyatspi.STATE_SHOWING):
-                sys.exit(0)
+            if node.getState().contains(pyatspi.STATE_SHOWING):
+                if sys.argv[2] == "text":
+                    try:
+                        if sys.argv[3] in node.queryText().getText(0, -1):
+                            sys.exit(0)
+                    except (NotImplementedError, AttributeError):
+                        pass
+                elif node.name == sys.argv[3]:
+                    if sys.argv[2] == "click" and not node.queryAction().doAction(0):
+                        sys.exit(1)
+                    sys.exit(0)
             pending.extend(node)
     except (RuntimeError, LookupError):
         continue
@@ -137,10 +156,12 @@ PY
 }
 
 matches=0
-for scene in accepted canceled accepted-again; do
+scenes=(accepted canceled accepted-again)
+if [[ "$mode" == editor ]]; then scenes=(editor); fi
+for scene in "${scenes[@]}"; do
     existing=$(private_copies)
     src_line=$(( $(wc -l < "$output/arcforge-protocol.log") + 1 ))
-    dst_line=$(( $(wc -l < "$output/nautilus-protocol.log") + 1 ))
+    dst_line=$(( $(wc -l < "$receiver_log") + 1 ))
     xdotool mousemove --sync "$start_x" "$start_y" mousedown 1
     for step in {1..15}; do
         xdotool mousemove --sync \
@@ -150,17 +171,39 @@ for scene in accepted canceled accepted-again; do
     done
     wait_for 'ArcForge beginning the native drag' fresh_lines "$output/arcforge-protocol.log" \
         "$src_line" 'wayland archive drag: offer '
-    wait_for 'Nautilus accepting the offered URI format' fresh_lines "$output/nautilus-protocol.log" \
+    wait_for 'the receiver accepting the offered URI format' fresh_lines "$receiver_log" \
         "$dst_line" 'wl_data_offer[@#][0-9]+\.accept\([^)]*"text/uri-list"\)'
     [[ $(private_copies) -eq "$existing" && ! -e "$destination/$filename" ]]
-    printf '%s: hovered in Nautilus without creating another private copy\n' "$scene"
+    printf '%s: hovered over the receiver without creating another private copy\n' "$scene"
     if [[ "$scene" == canceled ]]; then
         xdotool mousemove --sync "$gap_x" "$drop_y"
-        wait_for 'the pointer leaving Nautilus' fresh_lines "$output/nautilus-protocol.log" \
+        wait_for 'the pointer leaving Nautilus' fresh_lines "$receiver_log" \
             "$dst_line" 'wl_data_device[@#][0-9]+\.leave\('
     fi
     xdotool mouseup 1
-    if [[ "$scene" == canceled ]]; then
+    if [[ "$scene" == editor ]]; then
+        wait_for 'Mousepad opening the exact archive contents' \
+            accessibility_node mousepad text 'ArcForge synthetic fixture.'
+        wait_for 'the native transfer finishing' fresh_lines "$output/arcforge-protocol.log" \
+            "$src_line" 'wayland archive drag: finished Ok\(true\)'
+        [[ $(private_copies) -eq 1 ]]
+        private_file=$(find "$TMPDIR" -type f -name "$filename")
+        cmp "$output/fixture.txt" "$private_file"
+        grim "$output/editor-open.png"
+        swaymsg '[app_id="(?i).*mousepad"] focus' >/dev/null
+        xdotool mousemove --sync "$drop_x" "$drop_y" click 1
+        xdotool key --clearmodifiers ctrl+a
+        xdotool type --clearmodifiers 'Changed by Mousepad.'
+        xdotool key --clearmodifiers ctrl+s
+        wait_for 'Mousepad writing the edit into the private file' grep -Fxqs 'Changed by Mousepad.' "$private_file"
+        wait_for 'ArcForge asking to import the settled editor save' accessibility_node "" name "Update Archive"
+        grim "$output/editor-update.png"
+        accessibility_node "" click "Update Archive"
+        wait_for 'the archive showing a staged replacement' bounds "*$archive_title" >/dev/null
+        cmp "$output/original-archive.zip" "$archive"
+        printf '%s: Mousepad opened the exact archive bytes and the real save staged a replacement\n' "$scene"
+        break
+    elif [[ "$scene" == canceled ]]; then
         wait_for 'the compositor cancelling the transfer' fresh_lines "$output/arcforge-protocol.log" \
             "$src_line" 'wayland archive drag: finished Ok\(false\)'
         [[ $(private_copies) -eq "$existing" && ! -e "$destination/$filename" ]]
@@ -171,7 +214,7 @@ for scene in accepted canceled accepted-again; do
             "$src_line" 'wayland archive drag: finished Ok\(true\)'
         ((matches += 1))
         [[ $(private_copies) -eq "$matches" ]]
-        wait_for 'Nautilus showing the copied file' visible_in_nautilus
+        wait_for 'Nautilus showing the copied file' accessibility_node nautilus name "$filename"
         grim "$output/$scene.png"
         mv "$destination/$filename" "$output/$scene.txt"
         printf '%s: exact fixture bytes copied after release\n' "$scene"
