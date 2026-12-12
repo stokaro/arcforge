@@ -349,15 +349,41 @@ void replay(HWND source, const fs::path& output, unsigned index) {
     require(SetWindowPos(search.match, HWND_TOP, width / 3, 64, width * 2 / 3 - 25, height - 155, SWP_SHOWWINDOW) != FALSE,
             "Explorer could not be positioned on the desktop");
     RECT rect{};
-    require(GetWindowRect(search.match, &rect) != FALSE, "Explorer bounds were unavailable");
-    const POINT destination{rect.left + (rect.right - rect.left) * 3 / 4,
-                            rect.top + (rect.bottom - rect.top) * 3 / 4};
     RECT source_rect{};
-    require(GetClientRect(source, &source_rect) != FALSE, "Drag source bounds were unavailable");
-    POINT start{source_rect.right / 2, source_rect.bottom / 2};
-    require(ClientToScreen(source, &start) != FALSE, "Drag source screen location was unavailable");
-    wait_for([&] { return owns_point(source, start) && owns_point(search.match, destination); },
-             "The source and Explorer destination were not both visible");
+    POINT start{};
+    POINT destination{};
+    const auto describe_hit = [](const char* label, HWND window, POINT point, const RECT& bounds) {
+        const HWND hit = WindowFromPoint(point);
+        const HWND owner = GetAncestor(hit, GA_ROOT);
+        wchar_t kind[128]{};
+        wchar_t title[128]{};
+        GetClassNameW(owner, kind, ARRAYSIZE(kind));
+        GetWindowTextW(owner, title, ARRAYSIZE(title));
+        std::wcout << label << L" window=" << window << L" point=" << point.x << L"," << point.y
+                   << L" bounds=" << bounds.left << L"," << bounds.top << L"-" << bounds.right << L"," << bounds.bottom
+                   << L" hit=" << hit << L" root=" << owner << L" class=" << kind << L" title=" << title << std::endl;
+    };
+    try {
+        wait_for([&] {
+            if (!GetWindowRect(search.match, &rect) || !GetClientRect(source, &source_rect)) return false;
+            start = {source_rect.right / 2, source_rect.bottom / 2};
+            if (!ClientToScreen(source, &start) || !owns_point(source, start)) return false;
+            for (const int vertical : {3, 2}) {
+                for (const int horizontal : {3, 2}) {
+                    destination = {rect.left + (rect.right - rect.left) * horizontal / 4,
+                                   rect.top + (rect.bottom - rect.top) * vertical / 4};
+                    if (owns_point(search.match, destination)) return true;
+                }
+            }
+            return false;
+        }, "The source and Explorer destination were not both visible");
+    } catch (...) {
+        GetWindowRect(source, &source_rect);
+        GetWindowRect(search.match, &rect);
+        describe_hit("source", source, start, source_rect);
+        describe_hit("destination", search.match, destination, rect);
+        throw;
+    }
     trial_index = index;
     auto& observed = observations.at(index);
     require(SetCursorPos(start.x, start.y) != FALSE, "Could not reach the drag origin");
@@ -420,8 +446,9 @@ int wmain(int argc, wchar_t** argv) {
                 std::wstring_view(actions) == L"true", "This probe requires an isolated hosted desktop");
         const fs::path output = argv[1];
         require(fs::is_directory(output) && fs::is_empty(output), "Use a new empty evidence directory");
-        require(SUCCEEDED(OleInitialize(nullptr)), "Could not initialize OLE in the source apartment");
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        require(SUCCEEDED(OleInitialize(nullptr)), "Could not initialize OLE in the source apartment");
         const auto clipboard_format = [](const wchar_t* name) {
             const UINT value = RegisterClipboardFormatW(name);
             require(value > 0 && value <= 0xffff, "Could not register an Explorer clipboard format");
