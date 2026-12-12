@@ -1156,3 +1156,19 @@ The original ZIP matched byte for byte. See the
 Walking a held drag out of the window transfers event ownership to AppKit.
 ArcForge releases the egui gesture at that handoff so the source can start
 another drag after the native session ends.
+
+## Outbound File Explorer drops from ArcForge
+
+The [x64 replay](https://github.com/stokaro/arcforge/actions/runs/49031568625/artifacts/16641815104)
+used the debug ArcForge executable at `aa0c36f5` on Windows Server 2025
+build 26100. File Explorer accepted both copies in the same window and
+received the selected folder, nested bytes, empty directory, and exact
+`Zone.Identifier`. Escape and the held gestures left the destination and
+private staging empty. The source ZIP and its download mark were unchanged.
+
+An earlier [x64 trace](https://github.com/stokaro/arcforge/actions/runs/49030773033/artifacts/16640194874)
+showed a successful OLE Copy response with an empty destination, including
+with the staging directory kept alive for eight seconds. Passing the drive
+or UNC spelling of the same checked staging path restored actual copying.
+The adapter verifies both spellings on the worker before offering the paths
+to the Shell. See the [native screenshot and replay](../screenshots/windows-explorer-archive-drop/README.md).
