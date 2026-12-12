@@ -293,11 +293,23 @@ fn what_follows_a_new_archive_can_be_skipped_and_its_folder_changed() {
         add(settings, "Tidy", tidy(folder));
     });
     stage.review(LISTED);
-    stage.answer("Options…");
-    assert_eq!(stage.labels()[0], platform_case("Choose Destination…"));
-    stage.answer("Skip Actions Afterward");
+    option(&mut stage, "Skip Actions Afterward");
     assert!(stage.detail().contains("Nothing is done afterward."));
-    stage.answer("Create Archive");
+    option(&mut stage, "Choose Destination…");
+    assert!(matches!(
+        stage.workspace.native_picker_request,
+        Some(NativePickerPurpose::CreateDestination { separate: false })
+    ));
+    let elsewhere = stage.folder.path().join("Elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    let output = elsewhere.join("Field Notes.7z");
+    stage
+        .workspace
+        .creation_destination_picked(Some(output.clone()), None, &stage.context);
+    finish_job(&mut stage.workspace);
+    assert!(output.exists());
+    assert!(!stage.archives().join("Field Notes.7z").exists());
+    assert!(stage.source().join("notes.txt").exists());
     assert!(stage.workspace.document.is_some());
     assert!(stage.workspace.actions_ready.is_none());
 }
@@ -524,8 +536,10 @@ fn pick(stage: &mut Stage, name: &str, wanted: PanelFormat) {
 /// Choose `label` behind the review's Options….
 fn option(stage: &mut Stage, label: &str) {
     stage.answer("Options…");
+    let first_page = stage.labels();
     while !stage.labels().contains(&platform_case(label)) {
         stage.answer("More Options…");
+        assert_ne!(stage.labels(), first_page, "no {label:?} on any page");
     }
     stage.answer(label);
 }
