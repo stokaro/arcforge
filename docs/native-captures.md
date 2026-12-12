@@ -990,11 +990,12 @@ Scene 26 captures and cancels the real native Save As panel. Scene 27 separately
 CI exercises the row menu and a staged archive move using the OS pointer on
 the hosted macOS 26 ARM64 and Windows x64 and ARM64 desktops. The app builds
 from the CI checkout and opens a ZIP from `scripts/generate_archive_pointer_fixture.py`
-with ordinary startup. The macOS report accompanies the native-capture debug
-binary's build record, including its source revision and SHA-256. The macOS observer sends Core Graphics HID events,
-checks the AppKit popup and row outline, and chooses Preview on secondary
-button release. The Windows observer uses `SetCursorPos` and `SendInput` on
-an isolated Win32 desktop and waits for the popup after button release.
+with a native file drop into an empty window. The macOS report accompanies
+the native-capture debug binary's build record, including its source revision
+and SHA-256. The macOS observer sends Core Graphics HID events, checks the
+AppKit popup and row outline, and chooses Preview on secondary button release.
+The Windows observer uses `SetCursorPos` and `SendInput` on an isolated Win32
+desktop and waits for the popup after button release.
 
 Each observer checks detached Preview focus, a fresh primary selection after
 Escape, and the staged `Docs/Alpha.txt` move. The original ZIP must remain
@@ -1004,14 +1005,14 @@ fails. `archive-pointer/replay.json` and the composited PNGs are kept in the
 macOS native GUI and Windows native marquee artifacts. The replay needs a
 hosted interactive CI desktop with access to native input and screen capture.
 
-The Windows observer also drags a ZIP into the empty workspace from a
-separate WinForms process using the native shell file format and verifies
-that the target accepts Copy. After the row-move check, it undoes that move
-and drops a text file with a Unicode name. It verifies the owned Add and
-Replace review and compares the ZIP hash before and after staging. After
-explicit Save, Python checks that the ZIP contains exactly the original
-entries and dropped file and that every payload matches. The source text
-file remains byte-identical.
+The file source runs in a separate process. On macOS an AppKit dragging
+session offers a file URL. On Windows WinForms offers the shell file list.
+Both observers require the source to report Copy and the original workspace
+to open the ZIP. Each observer undoes the staged row move, then drops a text
+file with a Unicode name and verifies the owned Add and Replace review. The
+ZIP stays byte-identical while changes are staged. After explicit Save, the
+shared Python verifier checks the full list of ZIP members and their exact
+payloads. The dropped text file stays byte-identical.
 
 Both [Windows native replays](https://github.com/stokaro/arcforge/actions/runs/49004116690)
 passed at probe revision `0a6b1f75`, which adds a test workflow to the

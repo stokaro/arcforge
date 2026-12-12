@@ -629,24 +629,7 @@ try {
     $null = Wait-For 'the explicitly saved ZIP' {
         (Get-FileHash -LiteralPath $Archive).Hash -cne $initialHash
     }
-    & python -c @'
-from pathlib import Path
-from sys import argv
-from zipfile import ZipFile
-
-incoming = Path(argv[2])
-expected = {
-    name: f"ArcForge pointer fixture for {name}\n".encode()
-    for name in ("Alpha.txt", "Beta.txt", "Docs/Readme.txt")
-}
-expected[incoming.name] = incoming.read_bytes()
-with ZipFile(argv[1]) as archive:
-    if sorted(archive.namelist()) != sorted(expected):
-        raise SystemExit("Wrong ZIP members after the native drop")
-    for name, data in expected.items():
-        if archive.read(name) != data:
-            raise SystemExit(f"Payload changed for {name}")
-'@ $Archive $incoming
+    & python "$PSScriptRoot/generate_archive_pointer_fixture.py" $Archive --verify-added $incoming
     if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $incoming).Hash -cne $originalIncoming) {
         throw 'The independently examined ZIP or dropped input did not match.'
     }
