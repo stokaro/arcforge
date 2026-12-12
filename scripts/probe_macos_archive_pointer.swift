@@ -166,6 +166,10 @@ func foreground() -> Bool {
 
 func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) throws {
     try require(foreground(), "ArcForge lost foreground focus before input")
+    try postKey(code, flags)
+}
+
+func postKey(_ code: CGKeyCode, _ flags: CGEventFlags = []) throws {
     for down in [true, false] {
         guard let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down) else {
             throw Failure("Could not construct a Quartz keyboard event")
@@ -277,7 +281,12 @@ func dropFile(_ file: URL, onto workspace: CGRect, label: String) throws {
     try postPointer(.mouseMoved, at: point, button: .left)
     try postPointer(.leftMouseDown, at: point, button: .left)
     var held = true
-    defer { if held { try? postPointer(.leftMouseUp, at: destination, button: .left) } }
+    defer {
+        if held {
+            if events()?.contains("\nbegan\n") == true { try? postKey(53) } // Escape cancels the drag.
+            try? postPointer(.leftMouseUp, at: point, button: .left)
+        }
+    }
     _ = try awaitState("The AppKit fixture did not receive the primary press") {
         events() == "ready\npressed\n" ? true : nil
     }
@@ -586,8 +595,9 @@ do {
     try dropFile(incoming, onto: frame, label: "text")
     _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
     try acceptAddReview(in: window)
-    _ = try awaitState("The dropped file did not stage") {
-        namedRow(window, incoming.lastPathComponent) != nil ? true : nil
+    _ = try awaitState("The dropped file did not stage and mark the window edited") {
+        guard attribute(window, "AXEdited") as? Bool == true else { return nil as Bool? }
+        return namedRow(window, incoming.lastPathComponent) != nil ? true : nil
     }
     try require(try Data(contentsOf: fixture) == initial, "Staging the dropped file rewrote the ZIP")
     report["open_and_stage_kept_original_zip"] = true
@@ -595,10 +605,13 @@ do {
 
     stage = "independently read the saved ZIP"
     try key(1, .maskCommand) // Command+S.
-    _ = try awaitState("Save did not publish the staged file") {
-        guard let contents = try? Data(contentsOf: fixture) else { return nil as Bool? }
-        return contents != initial ? true : nil
+    _ = try awaitState("Save did not publish the file and restore a clean workspace") {
+        guard let contents = try? Data(contentsOf: fixture), contents != initial,
+              attribute(window, "AXEdited") as? Bool == false,
+              namedRow(window, incoming.lastPathComponent) != nil else { return nil as Bool? }
+        return true
     }
+    report["saved_workspace_is_clean"] = true
     let verifier = Process()
     verifier.executableURL = URL(fileURLWithPath: "/usr/bin/env")
     verifier.arguments = ["python3", arguments[3], fixture.path, "--verify-added", incoming.path]
