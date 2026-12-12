@@ -1,0 +1,112 @@
+name: Verify the delivered archive conversion packages for PR 829
+
+on:
+  push:
+    branches: [probe/829-packaged-conversion]
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  PACKAGE_RUN: 48985627671
+  PACKAGE_HEAD: a58f410d667f8b434e7d977ba9840971f4cfd01b
+  PACKAGE_SOURCE: b257c1621af562b33c4d5ba3343d79019c305c82
+
+jobs:
+  packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    outputs:
+      matrix: ${{ steps.ready.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Wait for the six original package artifacts
+        id: ready
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_route="repos/$GITHUB_REPOSITORY/actions/runs/$PACKAGE_RUN"
+          run="$(gh api "$run_route")"
+          jq -e --arg head "$PACKAGE_HEAD" \
+            '.head_sha == $head and .event == "pull_request"' <<<"$run" >/dev/null
+          mapfile -t required < <(jq -r '.targets[].target | "arcforge-" + .' release/targets.json)
+          test "${#required[@]}" -eq 6
+          while true; do
+            names="$(gh api "$run_route/artifacts" --paginate --jq \
+              '.artifacts[] | select(.expired == false) | .name')"
+            missing=()
+            for name in "${required[@]}"; do
+              if ! grep -Fxq "$name" <<<"$names"; then missing+=("$name"); fi
+            done
+            if (("${#missing[@]}" == 0)); then
+              echo "matrix=$(jq -c '{include: [.targets[] | {target, runner, archive}]}' release/targets.json)" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            if [[ "$(gh api "$run_route" --jq .status)" == "completed" ]]; then
+              printf 'Original CI completed without %s\n' "${missing[@]}"
+              exit 1
+            fi
+            sleep 30
+          done
+
+  convert:
+    needs: packages
+    name: Independent packaged conversion on ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.packages.outputs.matrix) }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+      PACKAGE_EXTENSION: ${{ matrix.archive }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the exact package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$PACKAGE_RUN" --repo "$GITHUB_REPOSITORY" \
+            --name "arcforge-$TARGET" --dir "$RUNNER_TEMP/archive-conversion-829/package"
+      - name: Prepare the independent 7-Zip reader
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            sudo apt-get update
+            sudo apt-get install -y 7zip
+          elif [[ "$RUNNER_OS" == macOS ]]; then
+            if [[ "$TARGET" == x86_64-apple-darwin ]] && ! arch -x86_64 /usr/bin/true; then
+              sudo softwareupdate --install-rosetta --agree-to-license
+            fi
+            command -v 7zz >/dev/null || brew install sevenzip
+          fi
+      - name: Convert the fixture and independently read its outputs
+        run: |
+          scratch="$RUNNER_TEMP/archive-conversion-829"
+          shopt -s nullglob
+          packages=("$scratch"/package/arcforge-*-"$TARGET"."$PACKAGE_EXTENSION")
+          test "${#packages[@]}" -eq 1
+          python=python3
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python=python
+            sevenzip="$(command -v 7z || printf '%s' 'C:/Program Files/7-Zip/7z.exe')"
+          else
+            sevenzip="$(command -v 7zz || command -v 7z)"
+          fi
+          "$python" -B scripts/probe_packaged_conversion_829.py \
+            --package "${packages[0]}" --target "$TARGET" --source "$PACKAGE_SOURCE" \
+            --seven-zip "$sevenzip" --report "$scratch/conversion-evidence.json"
+          cat "$scratch/conversion-evidence.json" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: conversion-evidence-${{ matrix.target }}
+          path: ${{ runner.temp }}/archive-conversion-829/conversion-evidence.json
+          if-no-files-found: error
+          retention-days: 14
