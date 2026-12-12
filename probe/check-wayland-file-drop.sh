@@ -60,6 +60,21 @@ window_center() {
         [(.x + .width / 2 | floor), (.y + .height / 2 | floor)] | @tsv'
 }
 
+if [[ "$mode" == nautilus ]]; then
+    target_title='ArcForge Drop Target'
+    destination="$output/$target_title"
+    mkdir "$destination"
+    receiver_protocol="$output/nautilus-protocol.log"
+    WAYLAND_DEBUG=client nautilus --new-window "$destination" \
+        > "$output/nautilus.log" 2> "$receiver_protocol" &
+    receiver_pid=$!
+    wait_for 'the Nautilus folder' window_center "$target_title" >/dev/null
+fi
+
+receiver_saw() {
+    tail -n "+$first_trace_line" "$receiver_protocol" | grep -E "$1" >/dev/null
+}
+
 printf 'ArcForge synthetic Wayland fixture\n' > "$output/fixture.txt"
 for case_name in accepted canceled accepted-again; do
     staged="$output/$case_name stage.txt"
@@ -67,21 +82,17 @@ for case_name in accepted canceled accepted-again; do
     source_log="$output/$case_name-source.log"
     receiver_log="$output/$case_name-receiver.log"
     uri=$(/usr/bin/python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).as_uri())' "$staged")
-    receiver_protocol="$output/$case_name-receiver-protocol.log"
     if [[ "$mode" == gtk ]]; then
+        receiver_protocol="$output/$case_name-receiver-protocol.log"
         target_title='ArcForge drag receiver'
         WAYLAND_DEBUG=client /usr/bin/python3 "$receiver" "$staged" "$received" \
             > "$receiver_log" 2> "$receiver_protocol" &
+        receiver_pid=$!
+        wait_for 'the GTK receiver window' window_center "$target_title" >/dev/null
     else
-        target_title="Archive Drop $case_name"
-        destination="$output/$target_title"
-        mkdir "$destination"
         received="$destination/${staged##*/}"
-        WAYLAND_DEBUG=client nautilus --new-window "$destination" \
-            > "$receiver_log" 2> "$receiver_protocol" &
+        first_trace_line=$(( $(wc -l < "$receiver_protocol") + 1 ))
     fi
-    receiver_pid=$!
-    wait_for 'the Wayland receiver window' window_center "$target_title" >/dev/null
     WAYLAND_DEBUG=client "$application" "$output/fixture.txt" "$staged" "$uri" \
         > "$source_log" 2> "$output/$case_name-source-protocol.log" &
     source_pid=$!
@@ -96,7 +107,7 @@ for case_name in accepted canceled accepted-again; do
         wait_for 'entry into the independent receiver' grep -qs '^target-enter$' "$receiver_log"
     else
         wait_for 'Nautilus accepting the offered URI format' \
-            grep -Eqs 'wl_data_offer[@#][0-9]+\.accept\([^)]*"text/uri-list"\)' "$receiver_protocol"
+            receiver_saw 'wl_data_offer[@#][0-9]+\.accept\([^)]*"text/uri-list"\)'
     fi
     [[ ! -e "$staged" && ! -e "$received" ]]
     printf '%s: receiver hovered, no staged file\n' "$case_name"
@@ -106,7 +117,7 @@ for case_name in accepted canceled accepted-again; do
             wait_for 'leaving the receiver before release' grep -qs '^target-leave$' "$receiver_log"
         else
             wait_for 'leaving Nautilus before release' \
-                grep -Eqs 'wl_data_device[@#][0-9]+\.leave\(' "$receiver_protocol"
+                receiver_saw 'wl_data_device[@#][0-9]+\.leave\('
         fi
     fi
     xdotool mouseup 1
