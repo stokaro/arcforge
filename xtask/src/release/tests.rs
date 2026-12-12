@@ -67,15 +67,22 @@ fn fixture_root(path: &Path) -> Result<()> {
     Ok(())
 }
 
+fn mac_fixture_code(name: &str, cpu: u32, variant: Variant) -> String {
+    format!(
+        "{name} for {cpu:#x};arcforge-build-variant={};",
+        variant.name()
+    )
+}
+
 /// A Mach-O fixture: the same code for a file and an architecture wherever
 /// it is, with a signature of its own per target.
-fn mac_executable(target: &str, path: &Path) -> Vec<u8> {
+fn mac_executable(target: &str, path: &Path, variant: Variant) -> Vec<u8> {
     use crate::package::macho::{CPU_ARM64, CPU_X86_64, fixtures};
     let name = path.file_name().unwrap().to_string_lossy();
     let image = |cpu: u32| {
         fixtures::signed(
             cpu,
-            format!("{name} for {cpu:#x}").as_bytes(),
+            mac_fixture_code(&name, cpu, variant).as_bytes(),
             format!("signature of {target}").as_bytes(),
         )
     };
@@ -86,14 +93,14 @@ fn mac_executable(target: &str, path: &Path) -> Vec<u8> {
     }
 }
 
-fn executable(target: &str, path: &Path) -> Vec<u8> {
-    if target.contains("apple") {
-        return mac_executable(target, path);
+fn variant_executable(target: &Target, path: &Path) -> Vec<u8> {
+    if target.target.contains("apple") {
+        return mac_executable(&target.target, path, target.variant);
     }
-    let arm = target.starts_with("aarch64");
+    let arm = target.target.starts_with("aarch64");
     // Long enough for a PE optional header up to NumberOfRvaAndSizes.
     let mut bytes = vec![0; 200];
-    if target.contains("linux") {
+    if target.target.contains("linux") {
         bytes[..6].copy_from_slice(b"\x7fELF\x02\x01");
         bytes[18..20].copy_from_slice(&(if arm { 183_u16 } else { 62_u16 }).to_le_bytes());
     } else {
@@ -108,15 +115,6 @@ fn executable(target: &str, path: &Path) -> Vec<u8> {
             3_u16
         };
         bytes[156..158].copy_from_slice(&subsystem.to_le_bytes());
-    }
-    bytes
-}
-
-/// An executable that names its build variant, as every macOS one does.
-fn variant_executable(target: &Target, path: &Path) -> Vec<u8> {
-    let mut bytes = executable(&target.target, path);
-    if target.target.contains("apple") {
-        bytes.extend(format!("arcforge-build-variant={};", target.variant.name()).bytes());
     }
     bytes
 }
@@ -2155,7 +2153,7 @@ fn the_universal_bundle_holds_the_code_and_files_of_its_parts() -> Result<()> {
     let [intel, arm] = [built(0)?, built(1)?];
 
     // Signed again: other signatures over the same code.
-    let code = |cpu: u32| format!("arcforge for {cpu:#x}").into_bytes();
+    let code = |cpu| mac_fixture_code("arcforge", cpu, Variant::Full).into_bytes();
     let sign = |cpu: u32, code: &[u8]| fixtures::signed(cpu, code, &[9; 500]);
     fs::write(
         &path,
