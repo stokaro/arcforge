@@ -1021,7 +1021,8 @@ and [Windows 11 ARM64 artifact](https://github.com/stokaro/arcforge/actions/runs
 each record a 96-DPI light desktop, an owned 385 × 284 Add and Replace
 dialog, Copy for both drops, and the independent ZIP payload comparison.
 
-The [macOS native replay](https://github.com/stokaro/arcforge/actions/runs/49007090184)
-passed at probe revision `580458983`. Its [macOS 26.7.3 ARM64 artifact](https://github.com/stokaro/arcforge/actions/runs/49007090184/artifacts/16631370349)
-records a 1× light desktop, an attached Add and Replace sheet, a native
-Copy callback for both drops, and the independent ZIP payload comparison.
+The [macOS native replay](https://github.com/stokaro/arcforge/actions/runs/49008763801)
+passed at probe revision `34ed11d69`. Its [macOS 26.7.3 ARM64 artifact](https://github.com/stokaro/arcforge/actions/runs/49008763801/artifacts/16631806647)
+records a 1× light desktop, an attached Add and Replace sheet, native Copy
+callbacks, the workspace's successful save status and the independent ZIP
+payload comparison.
