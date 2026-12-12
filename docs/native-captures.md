@@ -1012,3 +1012,10 @@ Replace review and compares the ZIP hash before and after staging. After
 explicit Save, Python checks that the ZIP contains exactly the original
 entries and dropped file and that every payload matches. The source text
 file remains byte-identical.
+
+Both [Windows native replays](https://github.com/stokaro/arcforge/actions/runs/49004116690)
+passed at probe revision `0a6b1f75`, which adds a test workflow to the
+implementation at `7d97fb33`. The [Windows Server 2025 x64 artifact](https://github.com/stokaro/arcforge/actions/runs/49004116690/artifacts/16629950638)
+and [Windows 11 ARM64 artifact](https://github.com/stokaro/arcforge/actions/runs/49004116690/artifacts/16628978785)
+each record a 96-DPI light desktop, an owned 385 × 284 Add and Replace
+dialog, Copy for both drops, and the independent ZIP payload comparison.
