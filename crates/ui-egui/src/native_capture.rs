@@ -246,6 +246,8 @@ pub enum Scene {
     EditorUpdate,
     /// Save As persisted the approved version, which the inspector previews.
     EditorSavedCopy,
+    EditorExtractReview,
+    EditorExtractReport,
     /// An archive inside another, chosen with Go > Open in place of scene
     /// 111's copy, while its entry is copied: the parent stays on screen
     /// with the status line and Stop (#54). The capture holds the copy
@@ -443,6 +445,8 @@ impl Scene {
         Self::EditorHandoff,
         Self::EditorUpdate,
         Self::EditorSavedCopy,
+        Self::EditorExtractReview,
+        Self::EditorExtractReport,
         Self::NestedOpenProgress,
         Self::NestedArchive,
         Self::NestedReturn,
@@ -558,6 +562,8 @@ impl Scene {
             Self::EditorHandoff => "109-editor-handoff",
             Self::EditorUpdate => "110-editor-update",
             Self::EditorSavedCopy => "111-editor-saved-copy",
+            Self::EditorExtractReview => "119-editor-extract-review",
+            Self::EditorExtractReport => "120-editor-extract-report",
             Self::NestedOpenProgress => "115-nested-open-progress",
             Self::NestedArchive => "116-nested-archive",
             Self::NestedReturn => "117-nested-archive-return",
@@ -616,6 +622,8 @@ impl Scene {
                 | Self::MemoryAlert
                 | Self::AppleDoubleReview
                 | Self::AppleDoubleReport
+                | Self::EditorExtractReview
+                | Self::EditorExtractReport
                 | Self::OpenFailure
                 | Self::TestFailure
                 | Self::WriteLimits
@@ -719,6 +727,11 @@ pub enum ReadyScene {
     EditorUpdate {
         snapshot_id: String,
         alert: ReadyInputAlert,
+    },
+    EditorExtraction {
+        snapshot_id: String,
+        alert: ReadyInputAlert,
+        report: Option<temporary::ReadyEditorExtractionReport>,
     },
     ScannedInfo(ReadyScannedInfo),
     TestFailure(ReadyTestFailure),
@@ -1923,6 +1936,9 @@ impl ArchiveWorkspace {
             Scene::EditorUpdate => return self.prepare_editor_update_capture(),
             Scene::EditorSavedCopy if !self.save_editor_capture(context, saved_copy)? => {
                 return Ok(None);
+            }
+            Scene::EditorExtractReview | Scene::EditorExtractReport => {
+                return self.prepare_editor_extraction(scene, context, saved_copy);
             }
             Scene::ArchiveSearchStatus | Scene::DecodedOpenStatus => {
                 return self.prepare_open_status_capture(scene, context, saved_copy);

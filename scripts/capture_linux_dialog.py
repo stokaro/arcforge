@@ -519,7 +519,8 @@ def capture(arguments):
         elif arguments.extract_with_metadata:
             cancellation = session.activate_alert_action(
                 window, observed, "Review Extraction Metadata",
-                "action-0:suggested:_Extract with Metadata", "e", "GTK Extract with Metadata")
+                "action-0:suggested:_Extract with Metadata", "e", "GTK Extract with Metadata",
+                default="action-0")
         elif arguments.extraction_report:
             cancellation = session.activate_alert_action(
                 window, observed, "Extraction complete", "dismiss:default:_Done",

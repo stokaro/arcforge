@@ -250,8 +250,8 @@ fn capture_checked(
         _ => None,
     }
     .map(|(action, label)| (action, super::os_case(std::env::consts::OS, label)));
-    let extract_metadata = scene == "98-appledouble-review";
-    let extraction_report = scene == "99-appledouble-report";
+    let extract_metadata = matches!(scene, "98-appledouble-review" | "119-editor-extract-review");
+    let extraction_report = matches!(scene, "99-appledouble-report" | "120-editor-extract-report");
     let buttons = alert_buttons(observed);
     let role = if password {
         "password-prompt"
@@ -548,6 +548,14 @@ fn alert_buttons(observed: &Value) -> Vec<String> {
     if let Some(actions) = observed["appledouble_report"]["actions"].as_array() {
         return listed(actions, "Done");
     }
+    if let Some(actions) = observed["editor_extraction"]["actions"].as_array() {
+        let dismiss = if observed["editor_extraction"]["question"] == "Extraction complete" {
+            "Done"
+        } else {
+            "Cancel"
+        };
+        return listed(actions, dismiss);
+    }
     if let Some(actions) = observed["add_review"]["actions"].as_array() {
         return listed(actions, "Cancel");
     }
@@ -599,6 +607,7 @@ fn alert_title(value: &Value, title: &str) -> bool {
                 || value["appledouble_review"]["question"] == title
                 || value["appledouble_report"]["question"] == title
                 || value["editor_update"]["question"] == title
+                || value["editor_extraction"]["question"] == title
                 || value["temporary_alert"]["question"] == title
                 || value["recovery_alert"]["question"] == title))
 }

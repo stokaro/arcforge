@@ -61,6 +61,10 @@ impl ArchiveWorkspace {
         if self.open_failure.is_some() {
             return Err(format!("{}: {}", scene.name(), self.status));
         }
+        // Let the preceding native extraction report dismiss before opening another ZIP.
+        if self.extraction.open {
+            return Ok(None);
+        }
         let fixture = saved_copy.with_file_name(NESTED_FIXTURE);
         match scene {
             Scene::NestedOpenProgress => self.prepare_nested_progress(context, &fixture),

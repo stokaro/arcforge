@@ -21,6 +21,7 @@ use arcforge_core::archive::temporary::{CopyOrigin, CopyState, ScanLimits, Sessi
 use super::{ArchiveWorkspace, DEMO_FIXTURE, ReadyScene, Scene, alert_kind};
 
 /// What scene 83 writes at the end of the copy, as an editor saving it.
+const EDITOR_SAVED_COPY: &str = "workspace-editor-saved.zip";
 const EDIT: &[u8] = b"\nEdited in another app.\n";
 /// The entry of scene 80's archive that scene 84's crashed session holds.
 const RECOVERED_ENTRY: &str = "Field Notes/Data/readings.csv";
@@ -70,6 +71,14 @@ pub struct CopyEdit {
     modified: SystemTime,
     /// Scene 10's other copy, which quitting removes.
     unchanged: PathBuf,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyEditorExtractionReport {
+    pub files_written: u64,
+    pub directories_created: u64,
+    pub modification_times_restored: u64,
+    pub permissions_restored: u64,
 }
 
 /// The original owned copy from scene 109, retained while the driver edits it.
@@ -157,7 +166,7 @@ impl ArchiveWorkspace {
             .document
             .as_ref()
             .ok_or("editor capture lost its ZIP")?;
-        let destination = saved_copy.with_file_name("workspace-editor-saved.zip");
+        let destination = saved_copy.with_file_name(EDITOR_SAVED_COPY);
         if document.snapshot.path() == destination {
             return Ok(true);
         }
@@ -169,6 +178,90 @@ impl ArchiveWorkspace {
         }
         self.start_save_as(destination, context);
         Ok(false)
+    }
+
+    /// Extract the ZIP that just received the editor's saved changes.
+    pub(super) fn prepare_editor_extraction(
+        &mut self,
+        scene: Scene,
+        context: &egui::Context,
+        saved_copy: &Path,
+    ) -> Result<Option<ReadyScene>, String> {
+        use crate::{ExtractionScope, ExtractionState, NativeAlertAnswer};
+        use arcforge_core::archive::ExtractionStatus;
+
+        if let Some(error) = &self.error {
+            return Err(format!("{}: {error}", scene.name()));
+        }
+        let document = self
+            .document
+            .as_ref()
+            .ok_or("editor extraction lost its ZIP")?;
+        if document.snapshot.path() != saved_copy.with_file_name(EDITOR_SAVED_COPY)
+            || document.edits.is_dirty()
+        {
+            return Err("editor extraction must keep the clean, saved ZIP open".into());
+        }
+        let snapshot_id = document.snapshot.id.clone();
+        if self.current.is_some() {
+            return Ok(None);
+        }
+        if scene == Scene::EditorExtractReview {
+            if !self.extraction.open {
+                let parent = saved_copy
+                    .parent()
+                    .ok_or("editor ZIP has no capture folder")?;
+                self.review_extraction_parent(ExtractionScope::All, parent.to_path_buf(), false);
+                self.start_extraction(context);
+                self.answer_extraction_metadata(NativeAlertAnswer::Action(1), context);
+                return Ok(None);
+            }
+            return Ok(self.capture_extraction_metadata_alert().map(|alert| {
+                ReadyScene::EditorExtraction {
+                    snapshot_id,
+                    alert: alert.into(),
+                    report: None,
+                }
+            }));
+        }
+        let ExtractionState::Finished(result) = &self.extraction.state else {
+            if !self.extraction.open
+                || (self.extraction.metadata_review.is_none()
+                    && matches!(self.extraction.state, ExtractionState::Editing))
+            {
+                return Err(
+                    "the native metadata review did not start editor ZIP extraction".into(),
+                );
+            }
+            return Ok(None);
+        };
+        let report = result.as_ref().map_err(ToString::to_string)?;
+        if report.status != ExtractionStatus::Completed
+            || !report.crc32_verified
+            || report.error.is_some()
+            || !report.skipped.is_empty()
+        {
+            return Err(format!(
+                "editor ZIP extraction did not complete: {:?}",
+                report.error
+            ));
+        }
+        let metadata = report
+            .metadata
+            .as_ref()
+            .ok_or("editor ZIP report omitted metadata")?;
+        Ok(self
+            .capture_extraction_report_alert()
+            .map(|alert| ReadyScene::EditorExtraction {
+                snapshot_id,
+                alert: alert.into(),
+                report: Some(ReadyEditorExtractionReport {
+                    files_written: report.files_written,
+                    directories_created: report.directories_created,
+                    modification_times_restored: metadata.modification_times_restored,
+                    permissions_restored: metadata.permissions_restored,
+                }),
+            }))
     }
 
     /// Scene 83 follows scene 80, whose archive is open and clean. The

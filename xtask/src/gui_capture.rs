@@ -171,8 +171,10 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("109-editor-handoff", Some("Documents/Guide.txt")),
     ("110-editor-update", None),
     ("111-editor-saved-copy", Some("Documents/Guide.txt")),
-    // Scenes 115 to 117 open the nested archive fixture in place of scene
-    // 111's saved copy, open the ZIP inside it and return.
+    ("119-editor-extract-review", None),
+    ("120-editor-extract-report", None),
+    // After extracting the editor's saved copy, open the nested archive
+    // fixture, open the ZIP inside it and return.
     ("115-nested-open-progress", None),
     ("116-nested-archive", None),
     ("117-nested-archive-return", None),
@@ -224,6 +226,8 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "83-changed-copy-question"
             | "84-recovery-alert"
             | "110-editor-update"
+            | "119-editor-extract-review"
+            | "120-editor-extract-report"
             | "89-new-rar-recovery-record"
             | "90-new-rar-recovery-volumes"
             | "91-rebuild-volumes-check"
@@ -267,12 +271,16 @@ pub(super) fn expected_theme(scene: &str) -> &'static str {
     }
 }
 const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
+const EDITOR_SAVED_COPY: &str = "workspace-editor-saved.zip";
+const EDITOR_EXTRACTED: &str = "workspace-editor-saved-extracted";
 const NEIGHBOR_TEMP_DIRECTORY: &str = "arcforge-open-capture-neighbor";
 const NEIGHBOR_TEMP_CONTENTS: &[u8] = b"Outside the ArcForge session";
 const TEMPORARY_HANDBOOK: &str = "entry/Documents/Handbook.txt";
 /// What scene 83 appends to a copy of Handbook.txt, as another app saving
 /// it would.
 const COPY_EDIT: &[u8] = b"\nEdited in another app.\n";
+/// A reproducible editor-save time, distinct from the original entry's DOS time.
+const EDITOR_SAVE_UTC_SECONDS: u64 = 1_782_986_706;
 /// The copy in the session scene 84 leaves, as a crashed process would.
 const RECOVERED_COPY: &str = "entry/Field Notes/Data/readings.csv";
 const CP850_FIXTURE: &str = "workspace-cp850.zip";
@@ -967,6 +975,11 @@ fn capture(
             }
             if *scene == "98-appledouble-review" {
                 storage_fixtures.verify_unwritten(&storage_directory)?;
+            }
+            if *scene == "119-editor-extract-review"
+                && directory.join(EDITOR_EXTRACTED).try_exists()?
+            {
+                return Err("editor ZIP extraction wrote output before native confirmation".into());
             }
             if temporary_scene(scene) {
                 recorded["temporary_copies"] =
@@ -1695,6 +1708,22 @@ fn capture(
                 evidence["editor_saved_copy"] = verify_editor_save(root, directory, &fixture)?;
                 // Add this only now so it cannot change the earlier Files captures.
                 evidence["nested_archive_fixture"] = nested::write_fixture(directory)?;
+            }
+            if matches!(
+                *scene,
+                "119-editor-extract-review" | "120-editor-extract-report"
+            ) {
+                let saved = read_json(&clients.join("111-editor-saved-copy.json"))?;
+                if saved["snapshot_id"] != observed["snapshot_id"]
+                    || evidence["editor_saved_copy"]["sha256"]
+                        != file_sha256(&directory.join(EDITOR_SAVED_COPY))?
+                    || file_sha256(&fixture)? != fixture_hash
+                {
+                    return Err("extraction lost the editor's saved ZIP or changed an input".into());
+                }
+            }
+            if *scene == "120-editor-extract-report" {
+                evidence["editor_extraction"] = verify_editor_extraction(root, directory)?;
             }
             if *scene == "115-nested-open-progress" {
                 // The copy's length is the entry's.
@@ -3315,7 +3344,12 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
     if scene == "110-editor-update" && alert["default_button"] != "Update Archive" {
         return Err("the editor sheet must default to Update Archive".into());
     }
-    if scene == "99-appledouble-report" && alert["default_button"] != "Done" {
+    if scene == "119-editor-extract-review" && alert["default_button"] != "Extract with Metadata" {
+        return Err("the editor extraction sheet must default to Extract with Metadata".into());
+    }
+    if matches!(scene, "99-appledouble-report" | "120-editor-extract-report")
+        && alert["default_button"] != "Done"
+    {
         return Err("the extraction report sheet must default to Done".into());
     }
     let answer = match scene {
@@ -3334,7 +3368,9 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
         "92-repair-result"
         | "98-appledouble-review"
         | "99-appledouble-report"
-        | "110-editor-update" => "button 0",
+        | "110-editor-update"
+        | "119-editor-extract-review"
+        | "120-editor-extract-report" => "button 0",
         _ => return Ok(()),
     };
     if alert["answer"] != answer {
@@ -3414,6 +3450,12 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     }
     if scene == "110-editor-update" {
         return validate_editor_update(value);
+    }
+    if matches!(
+        scene,
+        "119-editor-extract-review" | "120-editor-extract-report"
+    ) {
+        return validate_editor_extraction(value, scene);
     }
     if scene == "76-rar-save-review" {
         return validate_rar_edit_state(value, scene);
@@ -4792,6 +4834,37 @@ fn validate_password_state(value: &Value, scene: &str) -> Result<()> {
     }
 }
 
+fn validate_editor_extraction(value: &Value, scene: &str) -> Result<()> {
+    let record = &value["editor_extraction"];
+    let valid = if scene == "119-editor-extract-review" {
+        record["question"] == "Review Extraction Metadata"
+            && record["actions"][0] == "Extract with Metadata"
+            && record["default_button"] == "Extract with Metadata"
+            && record["files_written"].is_null()
+    } else {
+        let permissions = if value["os"] == "windows" { 0 } else { 14 };
+        record["question"] == "Extraction complete"
+            && record["actions"] == json!([case_of(value, "Copy Destination")])
+            && record["default_button"] == "Done"
+            && record["files_written"] == 9
+            && record["directories_created"] == 5
+            && record["modification_times_restored"] == 1
+            && record["permissions_restored"] == permissions
+    };
+    if valid
+        && value["snapshot_id"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+        && record["detail"]
+            .as_str()
+            .is_some_and(|detail| detail.contains(EDITOR_EXTRACTED))
+    {
+        Ok(())
+    } else {
+        Err(format!("invalid native editor extraction evidence for {scene}: {record}").into())
+    }
+}
+
 fn validate_editor_update(value: &Value) -> Result<()> {
     let update = &value["editor_update"];
     if value["archive_open"] == true
@@ -5683,14 +5756,20 @@ fn write_editor_save(temporary: &Path, observed: &Value, reader: Option<&Path>) 
         }
     }
     // This write happens in the driver process, outside the application.
-    let mut editor = OpenOptions::new().append(true).open(path)?;
+    let mut editor = OpenOptions::new().append(true).open(&path)?;
     editor.write_all(COPY_EDIT)?;
     editor.sync_all()?;
+    let modified = UNIX_EPOCH + Duration::from_secs(EDITOR_SAVE_UTC_SECONDS);
+    editor.set_modified(modified)?;
+    drop(editor);
+    if fs::metadata(path)?.modified()? != modified {
+        return Err("the external editor fixture did not retain its known save time".into());
+    }
     Ok(())
 }
 
 fn verify_editor_save(root: &Path, directory: &Path, fixture: &Path) -> Result<Value> {
-    let saved = directory.join("workspace-editor-saved.zip");
+    let saved = directory.join(EDITOR_SAVED_COPY);
     let mut verify = Command::new(if cfg!(windows) { "python" } else { "python3" });
     verify
         .current_dir(root)
@@ -5726,12 +5805,30 @@ with zipfile.ZipFile(sys.argv[1]) as source, zipfile.ZipFile(sys.argv[2]) as sav
         .arg(std::str::from_utf8(COPY_EDIT)?);
     crate::run(&mut verify)?;
     Ok(json!({
-        "file": "workspace-editor-saved.zip",
+        "file": EDITOR_SAVED_COPY,
         "sha256": file_sha256(&saved)?,
         "updated_entry": "Documents/Guide.txt",
         "retained_entry_metadata_verified": true,
         "archive_unchanged": true,
         "verified_independently_with": "Python zipfile",
+    }))
+}
+
+fn verify_editor_extraction(root: &Path, directory: &Path) -> Result<Value> {
+    let mut verify = Command::new(if cfg!(windows) { "python" } else { "python3" });
+    verify
+        .current_dir(root)
+        .arg("-c")
+        .arg(include_str!("gui_capture/verify_editor_extraction.py"))
+        .arg(directory.join(EDITOR_SAVED_COPY))
+        .arg(directory.join(EDITOR_EXTRACTED))
+        .arg(EDITOR_SAVE_UTC_SECONDS.to_string());
+    crate::run(&mut verify)?;
+    Ok(json!({
+        "directory": EDITOR_EXTRACTED,
+        "external_edit_utc_seconds": EDITOR_SAVE_UTC_SECONDS,
+        "verified_independently_with": "Python zipfile and filesystem",
+        "source_and_saved_zip_unchanged": true,
     }))
 }
 
@@ -5958,6 +6055,8 @@ fn mac_sheet_flag(scene: &str) -> Option<&'static str> {
             | "98-appledouble-review"
             | "99-appledouble-report"
             | "100-macos-metadata-choice"
+            | "119-editor-extract-review"
+            | "120-editor-extract-report"
     ) || new_archive_sheet_scene(scene)
     {
         Some("--sheet-region")
@@ -7842,8 +7941,91 @@ mod tests {
             [b"Guide".as_slice(), COPY_EDIT].concat()
         );
         assert_eq!(fs::read(&sibling).unwrap(), b"Guide");
+        assert_eq!(
+            fs::metadata(&file).unwrap().modified().unwrap(),
+            UNIX_EPOCH + Duration::from_secs(EDITOR_SAVE_UTC_SECONDS)
+        );
         assert!(write_editor_save(&temp, &observed, None).is_err());
         fs::remove_dir_all(&temp).unwrap();
+    }
+
+    #[test]
+    fn editor_extraction_requires_the_native_metadata_review_and_complete_report() {
+        let review_scene = "119-editor-extract-review";
+        let report_scene = "120-editor-extract-report";
+        let names: Vec<_> = SCENES.iter().map(|(name, _)| *name).collect();
+        let position = names.iter().position(|name| *name == review_scene).unwrap();
+        assert_eq!(
+            &names[position - 1..=position + 2],
+            [
+                "111-editor-saved-copy",
+                review_scene,
+                report_scene,
+                "115-nested-open-progress"
+            ]
+        );
+        assert!(alert_scene(review_scene) && alert_scene(report_scene));
+        assert_eq!(mac_sheet_flag(review_scene), Some("--sheet-region"));
+        assert_eq!(mac_sheet_flag(report_scene), Some("--sheet-region"));
+        assert!(
+            validate_sheet_buttons(
+                &json!({"default_button": "Extract with Metadata", "answer": "button 0"}),
+                review_scene
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_sheet_buttons(
+                &json!({"default_button": "Cancel", "answer": "button 0"}),
+                review_scene
+            )
+            .is_err()
+        );
+        for os in ["macos", "windows", "linux"] {
+            let review = json!({
+                "os": os,
+                "snapshot_id": "saved-editor",
+                "editor_extraction": {
+                    "question": "Review Extraction Metadata",
+                    "detail": "Destination\nworkspace-editor-saved-extracted",
+                    "actions": ["Extract with Metadata"],
+                    "default_button": "Extract with Metadata",
+                }
+            });
+            let report = json!({
+                "os": os,
+                "snapshot_id": "saved-editor",
+                "editor_extraction": {
+                    "question": "Extraction complete",
+                    "detail": "workspace-editor-saved-extracted",
+                    "actions": [os_case(os, "Copy Destination")],
+                    "default_button": "Done",
+                    "files_written": 9,
+                    "directories_created": 5,
+                    "modification_times_restored": 1,
+                    "permissions_restored": if os == "windows" { 0 } else { 14 },
+                }
+            });
+            assert!(validate_alert_state(&review, review_scene).is_ok(), "{os}");
+            assert!(validate_alert_state(&report, report_scene).is_ok(), "{os}");
+            assert!(validate_alert_state(&report, review_scene).is_err());
+            assert!(validate_alert_state(&review, report_scene).is_err());
+            for (field, invalid) in [
+                ("files_written", json!(8)),
+                ("directories_created", json!(0)),
+                ("modification_times_restored", json!(0)),
+                ("permissions_restored", json!(90)),
+                ("detail", json!("an unrelated destination")),
+                ("default_button", json!("Copy Destination")),
+            ] {
+                let mut changed = report.clone();
+                changed["editor_extraction"][field] = invalid;
+                assert!(
+                    validate_alert_state(&changed, report_scene).is_err(),
+                    "{field}"
+                );
+            }
+        }
     }
 
     #[test]
