@@ -1201,5 +1201,15 @@ bytes into the same folder after release. Leaving Nautilus and releasing
 canceled the middle trial without staging a file or writing any output.
 [Native Nautilus replay](https://github.com/stokaro/arcforge/actions/runs/49032359921/artifacts/16641512011)
 
-The source was a Winit probe. ArcForge workspace delivery, other file
-managers, and editor recovery remain to be verified for #540.
+The [ArcForge workspace replay](https://github.com/stokaro/arcforge/actions/runs/49035073759)
+then ran the application's debug executable at `d8727c10` on Ubuntu
+24.04 with the Winit change applied. The observer dragged the selected
+`Guide café.txt` row out of ArcForge into the same Nautilus folder twice.
+Both copies had the exact fixture bytes after release. Canceling the
+middle drag left the destination and the set of private copies unchanged.
+The source ZIP stayed byte for byte identical after all three gestures.
+[Workspace and compositor traces](https://github.com/stokaro/arcforge/actions/runs/49035073759/artifacts/16643026524)
+
+This replay exercises the opt-in workspace integration. It uses a regular
+file on Wayland. Folder delivery, other file managers, X11, editor delivery,
+and recovery remain in [#540](https://github.com/stokaro/arcforge/issues/540).
