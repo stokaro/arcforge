@@ -123,10 +123,28 @@ fn convert_to_target(
     let mut source = begin_stream(snapshot, &remaining(&limits.stream, started)?, cancel)?;
     source.preflight_entries(&mut review.entries.iter().map(|entry| entry.entry_id))?;
     let mark = source.download_mark()?;
-    let folder = process_session()
-        .map_err(|error| ArchiveError::Io(error.to_string()))?
-        .private_folder("conversion", Sensitivity::Sensitive)?;
-    check_needed(volume_space(folder.dir()), review.total_bytes.unwrap_or(0))?;
+    let session = process_session().map_err(|error| ArchiveError::Io(error.to_string()))?;
+    let folder = session.private_folder("conversion", Sensitivity::Sensitive)?;
+    let spool_error = |error| match error {
+        ArchiveError::InsufficientSpace {
+            available,
+            needed,
+            reserve,
+        } => ArchiveError::SpoolSpace {
+            folder: session
+                .path()
+                .parent()
+                .unwrap_or(session.path())
+                .to_string_lossy()
+                .into_owned(),
+            available,
+            needed,
+            reserve,
+        },
+        other => other,
+    };
+    check_needed(volume_space(folder.dir()), review.total_bytes.unwrap_or(0))
+        .map_err(spool_error)?;
     let mut staged = Vec::with_capacity(review.entries.len());
     for (index, planned) in review.entries.iter().enumerate() {
         cancel.check()?;
@@ -143,17 +161,19 @@ fn convert_to_target(
         } else {
             let mut file = spool_file(&folder, &leaf)?;
             let volume = file.try_clone()?;
-            let result = source.verify_entry(
-                planned.entry_id,
-                &mut SpaceGuard::new(&mut file, volume),
-                &mut |sample| {
-                    progress(ConversionProgress::Decoding {
-                        done: index as u64,
-                        total: review.entries.len() as u64,
-                        sample,
-                    })
-                },
-            )?;
+            let result = source
+                .verify_entry(
+                    planned.entry_id,
+                    &mut SpaceGuard::new(&mut file, volume),
+                    &mut |sample| {
+                        progress(ConversionProgress::Decoding {
+                            done: index as u64,
+                            total: review.entries.len() as u64,
+                            sample,
+                        })
+                    },
+                )
+                .map_err(spool_error)?;
             if result.entry_id != planned.entry_id
                 || planned
                     .size

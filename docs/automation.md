@@ -168,7 +168,8 @@ metadata that the target can retain and how its representation changes.
 
 ArcForge decodes the files in the source provider's stream order into
 private temporary storage bounded by the disk's free-space reserve and
-the requested stream limits. It checks the source again after reading
+the requested stream limits. If that volume runs low on space, the error
+names the temporary folder. ArcForge checks the source again after reading
 back the completed destination archive and then publishes the new file
 exclusively. Decoder memory probes, source streaming, writer readback, and
 the final source check share the requested archive read budget.

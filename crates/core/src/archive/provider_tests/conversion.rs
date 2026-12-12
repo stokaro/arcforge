@@ -120,7 +120,54 @@ fn conversion_refuses_a_spool_without_free_space() {
         &mut |_| {},
     )
     .unwrap_err();
-    assert!(matches!(error, ArchiveError::InsufficientSpace { .. }));
+    assert!(matches!(
+        error,
+        ArchiveError::SpoolSpace { folder, available: 0, needed: Some(16), .. }
+            if Path::new(&folder) == crate::archive::temporary::recovery_root().unwrap()
+    ));
+    assert!(!output.exists());
+    assert_eq!(fs::read(&source.path).unwrap(), original);
+}
+
+#[test]
+fn conversion_names_the_temporary_volume_when_space_runs_out_during_decoding() {
+    let cancel = CancellationToken::new();
+    let original = zip_fixture(
+        &[
+            EntryFixture::stored(b"a.txt", b"first file"),
+            EntryFixture::stored(b"b.txt", b"second file"),
+        ],
+        b"",
+    )
+    .bytes;
+    let source = TempArchive::new(&original);
+    let snapshot = open_archive(
+        &source.path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &cancel,
+    )
+    .unwrap();
+    let output = source.directory.join("interrupted.tar");
+    let _reset = test_space::set(u64::MAX);
+    let error = convert_archive(
+        &snapshot,
+        &output,
+        options(),
+        &ExtractionLimits::default(),
+        &cancel,
+        &mut |at| {
+            if matches!(at, ConversionProgress::Decoding { done: 0, .. }) {
+                test_space::replace(0);
+            }
+        },
+    )
+    .unwrap_err();
+    assert!(matches!(
+        error,
+        ArchiveError::SpoolSpace { folder, available: 0, needed: None, .. }
+            if Path::new(&folder) == crate::archive::temporary::recovery_root().unwrap()
+    ));
     assert!(!output.exists());
     assert_eq!(fs::read(&source.path).unwrap(), original);
 }
