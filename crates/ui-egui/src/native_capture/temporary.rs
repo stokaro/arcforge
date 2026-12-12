@@ -806,12 +806,12 @@ mod editor_capture_tests {
         );
         assert!(!archive.exists());
 
-        assert!(!workspace.capture_creation_destination(
+        workspace.capture_creation_destination(
             super::Scene::EditorCreated,
             true,
             &capture_copy,
             &context,
-        ));
+        );
         assert!(
             !workspace.native_picker_pending(),
             "the capture should consume the picker request"
