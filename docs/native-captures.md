@@ -359,6 +359,17 @@ macOS, "README - Copy.txt" on Windows, "README (copy).txt" on Linux). The
 validator requires that one staged copy, selected and drawn in the list with
 the added-item marker.
 
+## Archive conversion review
+
+Scene **119** opens the commented `workspace-demo.zip` and dispatches
+**File > Convert Archive…**. The capture supplies a new PAX TAR path to
+the regular Save panel completion handler. The real platform dialog
+shows the source, destination, comment loss, and Cancel as the default.
+The observer dismisses it through the system. The run verifies that the
+ZIP is unchanged and that no conversion output was written. It captures
+the review and cancellation only. The save panel, password and memory
+prompts, and confirmed output have separate workspace tests.
+
 ## Filename review, persistence and conversion scenes
 
 Scenes **19–28** extend the same bounded native process with the original generated mixed-codec fixture from `scripts/generate_filename_workflow_fixture.py`. They cover group preview, Escape Cancel, Apply with Remember, Reset, reopen, UTF-8 conversion preview, staged conversion with native-menu Undo/Redo on macOS and keyboard Undo/Redo on Windows/Linux, actual native conversion Save As, saved-copy validation and a blocked case-collision preview. The [filename acceptance manifest](filename-workflow-verification.md#native-interaction-evidence) defines each interaction and its scope. On macOS, the filename scenarios use the AppKit popup and button actions, and scenes 19, 24, and 28 also capture the attached review sheet by its window ID. Windows and Linux use the workspace controls, including Ctrl+Enter in scenes 16 and 18.

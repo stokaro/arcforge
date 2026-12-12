@@ -271,6 +271,15 @@ impl ArchiveWorkspace {
         }
     }
 
+    #[cfg(feature = "native-capture")]
+    pub(super) fn capture_conversion_alert(&self) -> Option<NativeAlert> {
+        self.conversion
+            .review
+            .as_ref()
+            .filter(|review| review.alert.is_some() && review.page.is_none())
+            .map(|review| review.native_alert(self.appearance, false))
+    }
+
     pub(super) fn answer_conversion_review(
         &mut self,
         answer: NativeAlertAnswer,
@@ -571,7 +580,7 @@ impl Review {
         }];
         if entries > 0 {
             actions.push(AlertAction {
-                label: "Review Entries…".into(),
+                label: super::new_archive::platform_case("Review Entries…").into(),
                 access_key: 'R',
             });
         }
@@ -606,12 +615,12 @@ impl Review {
             );
         }
         let mut actions = vec![AlertAction {
-            label: "Back to Review".into(),
+            label: super::new_archive::platform_case("Back to Review").into(),
             access_key: 'B',
         }];
         if self.pages() > 1 {
             actions.push(AlertAction {
-                label: "Next Entries".into(),
+                label: super::new_archive::platform_case("Next Entries").into(),
                 access_key: 'N',
             });
         }

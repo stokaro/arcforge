@@ -14115,7 +14115,10 @@ fn conversion_reviews_entries_and_comment_loss_before_writing_a_new_archive() {
         assert!(review.loses_data);
         assert!(review.detail.contains("Omit archive and entry comments."));
         assert!(review.detail.contains("TAR Archive (PAX)"));
-        assert_eq!(review.actions[1].label, "Review Entries…");
+        assert_eq!(
+            review.actions[1].label,
+            new_archive::platform_case("Review Entries…")
+        );
     }
     workspace.answer_conversion_review(lifecycle::NativeAlertAnswer::Action(1), &context);
     workspace.service_conversion_review(&NoNativeParent, &context);
@@ -14124,7 +14127,10 @@ fn conversion_reviews_entries_and_comment_loss_before_writing_a_new_archive() {
         let entries = alerts.last().unwrap();
         assert_eq!(entries.question, "Entries in the new archive");
         assert!(entries.detail.contains("[0]  note.txt"));
-        assert_eq!(entries.actions[0].label, "Back to Review");
+        assert_eq!(
+            entries.actions[0].label,
+            new_archive::platform_case("Back to Review")
+        );
     }
     workspace.answer_conversion_review(lifecycle::NativeAlertAnswer::Cancel, &context);
     assert!(!destination.exists());
