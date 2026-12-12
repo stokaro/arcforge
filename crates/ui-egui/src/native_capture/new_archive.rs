@@ -35,22 +35,9 @@ impl ArchiveWorkspace {
         context: &egui::Context,
     ) -> bool {
         let step = self.capture_creation_step();
-        if scene == Scene::EditorCreated {
-            // The input fixture and Save destination are supplied at the picker boundary.
-            // New Archive still plans, writes, verifies, and opens the ZIP through its worker.
-            if preparing && step == Some(CaptureStep::DeflateReview) {
-                self.capture_walk(&["Choose Destination…"], context);
-                if self.native_picker_request
-                    == Some(NativePickerPurpose::CreateDestination { separate: false })
-                {
-                    self.native_picker_request = None;
-                    self.capture_answer_panel(
-                        saved_copy.with_file_name(super::temporary::EDITOR_SOURCE),
-                        context,
-                    );
-                }
-            }
-            return false;
+        if scene == Scene::EditorCreated && preparing && step == Some(CaptureStep::DeflateReview) {
+            // The worker checks the ZIP settings before requesting the Save destination.
+            self.capture_walk(&["Choose Destination…"], context);
         }
         // Scene 55's Choose Destination opens the real save panel only in
         // scene 56, which captures it.
@@ -144,18 +131,21 @@ impl ArchiveWorkspace {
                 | Scene::NewArchiveCreated
                 | Scene::NewStreamReview
                 | Scene::NewStreamCreated
+                | Scene::EditorCreated
         ) || self.native_picker_request
             != Some(NativePickerPurpose::CreateDestination { separate: false })
             || self.native_picker.is_some()
             || self.current.is_some()
         {
-            return true;
+            // The editor workflow supplies both picker answers and uses the ordinary worker.
+            return scene != Scene::EditorCreated;
         }
         let file = match scene {
             _ if !preparing => return false,
             Scene::NewArchiveError => OCCUPIED_DESTINATION,
             Scene::NewArchiveCreated => CREATED_ARCHIVE,
             Scene::NewStreamCreated => CREATED_STREAM,
+            Scene::EditorCreated => super::temporary::EDITOR_SOURCE,
             _ => return false,
         };
         // The answer keeps the reviewed type, as Save does in the panel that

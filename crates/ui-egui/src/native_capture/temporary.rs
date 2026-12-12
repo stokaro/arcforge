@@ -776,6 +776,59 @@ mod editor_capture_tests {
     }
 
     #[test]
+    fn editor_creation_answers_the_destination_on_the_frame_after_preflight() {
+        let directory = tempfile::tempdir().unwrap();
+        let inputs = directory.path().join(super::EDITOR_INPUTS);
+        fs::create_dir_all(inputs.join("Documents")).unwrap();
+        fs::write(inputs.join("Documents/Guide.txt"), b"guide").unwrap();
+        fs::write(inputs.join("README.txt"), b"readme").unwrap();
+        let capture_copy = directory.path().join("capture.zip");
+        let archive = directory.path().join(super::EDITOR_SOURCE);
+        let context = egui::Context::default();
+        let mut workspace = super::ArchiveWorkspace::default();
+
+        assert!(
+            !workspace
+                .prepare_editor_creation(&context, &capture_copy)
+                .unwrap()
+        );
+        crate::tests::finish_job(&mut workspace);
+        assert!(!workspace.capture_creation_destination(
+            super::Scene::EditorCreated,
+            true,
+            &capture_copy,
+            &context,
+        ));
+        crate::tests::finish_job(&mut workspace);
+        assert!(
+            workspace.native_picker_pending(),
+            "ZIP preflight should ask for a destination"
+        );
+        assert!(!archive.exists());
+
+        assert!(!workspace.capture_creation_destination(
+            super::Scene::EditorCreated,
+            true,
+            &capture_copy,
+            &context,
+        ));
+        assert!(
+            !workspace.native_picker_pending(),
+            "the capture should consume the picker request"
+        );
+        crate::tests::finish_job(&mut workspace);
+        assert!(
+            workspace
+                .prepare_editor_creation(&context, &capture_copy)
+                .unwrap()
+        );
+        assert_eq!(
+            workspace.document.as_ref().unwrap().snapshot.path(),
+            archive
+        );
+    }
+
+    #[test]
     fn editor_capture_checks_the_saved_payload_before_restoring_its_copy() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("Guide.txt");
