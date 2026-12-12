@@ -13,7 +13,11 @@
 //! it outlines the destination folder instead of drawing an insertion line
 //! between rows, which would suggest an order that does not exist.
 
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(
+    target_os = "macos",
+    windows,
+    all(target_os = "linux", feature = "native-capture")
+))]
 #[path = "outbound_drag.rs"]
 pub(super) mod outbound;
 

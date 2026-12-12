@@ -376,6 +376,7 @@ dependencies = [
  "percent-encoding",
  "raw-window-handle",
  "tempfile",
+ "wayland-client",
  "x11rb",
  "zbus",
 ]

@@ -1,0 +1,67 @@
+name: Replay an ArcForge archive drag to Nautilus
+
+on:
+  push:
+    branches: [probe/arcforge-wayland-workspace]
+
+permissions:
+  contents: read
+
+jobs:
+  native-arcforge-wayland:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install native build and replay packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev \
+            libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri xvfb xauth xdotool sway nautilus grim
+          rustup toolchain install 1.100.1 --profile minimal
+      - name: Build the actual ArcForge app against the recorded Winit change
+        run: |
+          mkdir -p "$RUNNER_TEMP/arcforge-wayland"
+          git rev-parse HEAD > "$RUNNER_TEMP/arcforge-wayland/arcforge-source.txt"
+          git init "$RUNNER_TEMP/winit"
+          git -C "$RUNNER_TEMP/winit" remote add origin https://github.com/stokaro/winit.git
+          git -C "$RUNNER_TEMP/winit" fetch --depth 1 origin ad153ccb8e4ab720c310a4da98ea52c44b5214eb
+          git -C "$RUNNER_TEMP/winit" checkout --detach FETCH_HEAD
+          git -C "$RUNNER_TEMP/winit" rev-parse HEAD > "$RUNNER_TEMP/arcforge-wayland/winit-source.txt"
+          git -C "$RUNNER_TEMP/winit" apply --unidiff-zero "$GITHUB_WORKSPACE/probe/winit-wayland-drag-origin.patch"
+          python3 - "$RUNNER_TEMP/winit" <<'PY'
+          from pathlib import Path
+          import sys
+          workspace = Path("Cargo.toml")
+          contents = workspace.read_text()
+          pin = 'winit = { git = "https://github.com/stokaro/winit", rev = "ad153ccb8e4ab720c310a4da98ea52c44b5214eb" }'
+          assert contents.count(pin) == 1
+          workspace.write_text(contents.replace(pin, f'winit = {{ path = "{sys.argv[1]}" }}', 1))
+          PY
+          cargo +1.100.1 build -p arcforge --features native-capture
+      - name: Replay Copy, cancellation, and Copy in the same windows
+        run: |
+          set -o pipefail
+          dpkg-query -W sway nautilus libwayland-client0 > "$RUNNER_TEMP/arcforge-wayland/versions.txt"
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1280x850x24' \
+            bash probe/check-arcforge-wayland-drop.sh "$GITHUB_WORKSPACE/target/debug/arcforge" \
+            "$RUNNER_TEMP/arcforge-wayland/replay" | tee "$RUNNER_TEMP/arcforge-wayland/replay.txt"
+      - name: Upload the native traces
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arcforge-wayland-nautilus
+          path: |
+            ${{ runner.temp }}/arcforge-wayland/*.txt
+            ${{ runner.temp }}/arcforge-wayland/replay/*.log
+            ${{ runner.temp }}/arcforge-wayland/replay/*.txt
+            ${{ runner.temp }}/arcforge-wayland/replay/*.png
+            ${{ runner.temp }}/arcforge-wayland/replay/layout.json
+          if-no-files-found: warn
+          retention-days: 7
