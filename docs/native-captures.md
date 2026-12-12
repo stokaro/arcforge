@@ -1049,17 +1049,16 @@ and the
 The macOS 26 completion frame precedes Finder's visual refresh. Its disk
 output and copy-completion record verify delivery.
 
-The [editor comparison](https://github.com/stokaro/arcforge/actions/runs/49016036790)
-kept Finder delivery working with the mixed offer. The file-URL-only
+The [editor comparison](https://github.com/stokaro/arcforge/actions/runs/49016342320)
+also passed Finder delivery with the mixed offer. The file-URL-only
 receiver could see the mixed offer's type but could not read a URL on
 either macOS version. The control using only a lazy file URL delivered
 a usable copy to the editor on macOS 15, and the editor replaced that copy.
-The run returned an error for its final gesture assertion, but the
-[macOS 15 artifact](https://github.com/stokaro/arcforge/actions/runs/49016036790/artifacts/16634408724)
-records an ended Copy, the `NSURL` reading path, and the edited bytes.
-On macOS 26, the control materialized the private file while the button
-was still held, before the receiver's perform-drop method. The
-[macOS 26 artifact](https://github.com/stokaro/arcforge/actions/runs/49016036790/artifacts/16633749036)
+The [macOS 15 artifact](https://github.com/stokaro/arcforge/actions/runs/49016342320/artifacts/16634667455)
+records Copy, the `NSURL` reading path, and the edited bytes. On macOS 26,
+the control materialized the private file while the button was still held,
+before the receiver's perform-drop method. The
+[macOS 26 artifact](https://github.com/stokaro/arcforge/actions/runs/49016342320/artifacts/16634996861)
 records the main-thread URL callback and a file with the original fixture
 bytes in the canceled case. The lazy URL alone cannot enforce the
 no-write-before-drop rule on both tested systems.
