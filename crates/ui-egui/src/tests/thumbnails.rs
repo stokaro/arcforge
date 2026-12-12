@@ -19,10 +19,18 @@ fn pictures(
     workspace: &mut ArchiveWorkspace,
     context: &egui::Context,
     images: usize,
+    next_frame: &mut u32,
 ) -> std::collections::BTreeMap<EntryId, Option<[usize; 2]>> {
     let started = Instant::now();
-    for frame in 1.. {
-        native_workspace_frame(context, workspace, egui::vec2(1200.0, 800.0), frame, vec![]);
+    loop {
+        native_workspace_frame(
+            context,
+            workspace,
+            egui::vec2(1200.0, 800.0),
+            *next_frame,
+            vec![],
+        );
+        *next_frame += 1;
         let pictures = workspace.thumbnails.as_ref().unwrap().pictures();
         if pictures.len() == images {
             return pictures;
@@ -30,7 +38,6 @@ fn pictures(
         assert!(started.elapsed() < Duration::from_secs(20), "{pictures:?}");
         std::thread::sleep(Duration::from_millis(5));
     }
-    unreachable!()
 }
 
 #[test]
@@ -63,14 +70,15 @@ fn the_icons_view_shows_small_pictures_of_the_images_it_can_read() {
 
     workspace.dispatch_command(WorkspaceCommand::ViewIcons, &context);
     finish_job(&mut workspace);
-    let pictures = pictures(&mut workspace, &context, 4);
+    let mut next_frame = 1;
+    let pictures = pictures(&mut workspace, &context, 4, &mut next_frame);
     assert_eq!(pictures[&ids[0]], Some([48, 12]), "keeps the proportions");
     assert_eq!(pictures[&ids[1]], Some([8, 8]), "is not enlarged");
     assert_eq!(pictures[&ids[2]], None);
     assert_eq!(pictures[&ids[3]], None);
     assert!(!pictures.contains_key(&ids[4]));
 
-    // Another archive starts without the pictures of this one.
+    // The next archive has no cached pictures, but the window clock continues.
     let other = Fixture::new(b"other.txt");
     workspace.open(other.path.clone(), &context);
     finish_job(&mut workspace);
@@ -78,7 +86,7 @@ fn the_icons_view_shows_small_pictures_of_the_images_it_can_read() {
         &context,
         &mut workspace,
         egui::vec2(1200.0, 800.0),
-        1,
+        next_frame,
         vec![],
     );
     assert!(workspace.thumbnails.as_ref().unwrap().pictures().is_empty());

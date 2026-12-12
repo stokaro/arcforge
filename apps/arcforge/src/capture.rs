@@ -1042,6 +1042,9 @@ impl Session {
                     | Scene::AppleDoubleReview
                     | Scene::AppleDoubleReport
                     | Scene::EditorUpdate
+                    | Scene::EditorAddReview
+                    | Scene::EditorExtractReview
+                    | Scene::EditorExtractReport
                     | Scene::TestFailure => AlertAnswer::Button(0),
                     // A save review that replaces a file makes Cancel the
                     // default button, and Escape still has to choose it.
@@ -1759,7 +1762,7 @@ fn scene_metadata(
         }
         ReadyScene::AddPicker(add) => {
             value["archive_open"] = json!(true);
-            value["archive_name"] = json!("workspace-demo.zip");
+            value["archive_name"] = json!(add.archive_name);
             value["native_picker_pending"] = json!(true);
             value["native_picker_title"] = json!("Add Files");
             value["snapshot_id"] = json!(add.snapshot_id);
@@ -1941,8 +1944,9 @@ fn scene_metadata(
         }
         ReadyScene::Add(add) => {
             value["archive_open"] = json!(true);
-            value["archive_name"] = json!("workspace-demo.zip");
+            value["archive_name"] = json!(add.archive_name);
             value["snapshot_id"] = json!(add.snapshot_id);
+            value["source_metadata_revision"] = json!(add.source_metadata_revision);
             value["outline_rows"] = json!(add.rows);
             value["disk_input_staged"] = json!(add.staged);
             value["workspace_status"] = json!(add.status);
@@ -2099,6 +2103,28 @@ fn scene_metadata(
                 "default_button": alert.default_button,
             });
         }
+        ReadyScene::EditorExtraction {
+            snapshot_id,
+            alert,
+            report,
+        } => {
+            value["snapshot_id"] = json!(snapshot_id);
+            value["editor_extraction"] = json!({
+                "question": alert.question,
+                "detail": alert.detail,
+                "actions": alert.actions,
+                "default_button": alert.default_button,
+            });
+            if let Some(report) = report {
+                value["editor_extraction"]["files_written"] = json!(report.files_written);
+                value["editor_extraction"]["directories_created"] =
+                    json!(report.directories_created);
+                value["editor_extraction"]["modification_times_restored"] =
+                    json!(report.modification_times_restored);
+                value["editor_extraction"]["permissions_restored"] =
+                    json!(report.permissions_restored);
+            }
+        }
         ReadyScene::TemporaryAlert(alert) => {
             value["archive_open"] = json!(true);
             value["native_picker_pending"] = json!(false);
@@ -2157,6 +2183,7 @@ fn scene_metadata(
         ReadyScene::Editing(edit) => {
             value["archive_open"] = json!(true);
             value["snapshot_id"] = json!(edit.snapshot_id);
+            value["source_metadata_revision"] = json!(edit.source_metadata_revision);
             value["archive_name"] = json!(edit.archive_name);
             value["visible_entry_count"] = json!(edit.visible_entry_count);
             value["pending_deletions"] = json!(edit.pending_deletions);
@@ -2340,6 +2367,40 @@ mod tests {
         assert_eq!(value["snapshot_id"], "conversion-source");
         assert_eq!(value["conversion_review"]["default_button"], "Cancel");
         assert_eq!(value["conversion_review"]["actions"][0], "Convert");
+    }
+
+    #[test]
+    fn editor_staging_records_the_source_revision_and_revalidated_snapshot() {
+        use arcforge_ui_egui::native_capture::{ReadyAdd, ReadyEdit};
+
+        let add = ReadyScene::Add(ReadyAdd {
+            archive_name: "workspace-editor-source.zip".into(),
+            snapshot_id: "revalidated".into(),
+            source_metadata_revision: "original".into(),
+            rows: Vec::new(),
+            alert: None,
+            status: String::new(),
+            staged: false,
+        });
+        let edits = ReadyScene::Editing(ReadyEdit {
+            snapshot_id: "revalidated".into(),
+            source_metadata_revision: "original".into(),
+            archive_name: "workspace-editor-source.zip".into(),
+            visible_entry_count: 3,
+            pending_deletions: 1,
+            pending_renames: 1,
+            discard_prompt: false,
+            picker_pending: false,
+            error: None,
+            status: String::new(),
+            source_changed: false,
+        });
+        let context = egui::Context::default();
+        for (scene, ready) in [(Scene::EditorAddReview, add), (Scene::EditorEdits, edits)] {
+            let recorded = scene_metadata(scene, &ready, &context, None);
+            assert_eq!(recorded["snapshot_id"], "revalidated");
+            assert_eq!(recorded["source_metadata_revision"], "original");
+        }
     }
 
     #[test]

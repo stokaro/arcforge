@@ -38,9 +38,48 @@ an isolated session D-Bus and the GTK XDG FileChooser portal. It requests Mesa
 software OpenGL and selects GTK through a temporary `portals.conf`; it does not
 replace services or settings in the host login session. CI installs `xvfb`,
 `xauth`, `dbus-x11`, `openbox`, `xdg-desktop-portal`, `xdg-desktop-portal-gtk`,
-`libglib2.0-bin`, `python3-xlib`, `python3-pil` and `xdotool`. The session retains its service
-logs, portal configuration, observed FileChooser version and installed package
-versions under `linux-session/` in the evidence directory.
+`libglib2.0-bin`, `desktop-file-utils`, `shared-mime-info`, `python3-xlib`,
+`python3-pil`, `xdotool`, `python3-gi`, `gir1.2-gtk-4.0`, and `fonts-noto-cjk`.
+The session retains its service logs, portal configuration, observed
+FileChooser version and installed package versions under `linux-session/`
+in the evidence directory.
+
+In the isolated X11 session, the Linux ZIP association check starts the actual
+ArcForge executable through the shipped desktop entry and `gio open`. It sets
+ArcForge as the ZIP handler in a temporary XDG profile with a competing default,
+observes the archive title in the launched process's window, and checks the
+literal native path and original ZIP bytes. The profile restores its original
+default afterward. The run records `linux-zip-association.json` and the launch log.
+
+The same X11 session replays inbound file drops (#62) with an independent GTK
+drag source and XTEST pointer events. ArcForge opens the dropped ZIP in the
+running workspace. A second drop passes through the native Add and Replace
+review and stages the file without writing the ZIP. Ctrl+S writes the staged
+change, then Python's ZIP reader checks the exact two member names and payloads.
+The review image and replay report are under `linux-native-file-drop/`.
+
+The integrated ZIP workflow in [run 48985710056](https://github.com/stokaro/arcforge/actions/runs/48985710056)
+completed on the clean checkout `4f871424` in the [macOS 26 ARM64](https://github.com/stokaro/arcforge/actions/runs/48985710056/artifacts/16621408599),
+[Windows x64](https://github.com/stokaro/arcforge/actions/runs/48985710056/artifacts/16623750288),
+and [Linux x64 X11](https://github.com/stokaro/arcforge/actions/runs/48985710056/artifacts/16623475253)
+captures. Each saved ZIP was read independently and matched its extracted
+files. Undo restored `Documents/Old.txt`, the edited `Documents/Guide.txt`
+and renamed `Index.txt` matched their expected payloads, and both ZIP hashes
+stayed fixed during extraction. The completion dialogs report four files,
+one directory, and five restored modification times. The POSIX runs
+also restored five permission settings. The [Windows ARM64](https://github.com/stokaro/arcforge/actions/runs/48985710056/artifacts/16623980037)
+and [macOS x64](https://github.com/stokaro/arcforge/actions/runs/48985710056/artifacts/16625445104)
+captures verified the same payloads, timestamps, and ZIP hashes at
+`4f871424`. The macOS x64 capture ran on an `x86_64-apple-darwin` host
+and restored all five permission settings.
+The [Linux ARM64 capture](https://github.com/stokaro/arcforge/actions/runs/48989638459/artifacts/16624238241)
+passed at `de5a4708` after the Icons view test kept its frame clock
+across an archive change. Both Linux artifacts include the native inbound
+drag and ZIP association checks.
+
+The editor extraction replay in the listed historical artifacts uses scene
+numbers 119 and 120. New runs use 125 and 126 so the conversion review
+keeps its existing scene number 119.
 
 The X11 runtime also needs `libxkbcommon-x11-0` on Ubuntu. The general
 `libxkbcommon-dev` build dependency does not supply that dynamically loaded X11
@@ -178,9 +217,15 @@ macOS-specific.
 | `client/104-appledouble-orphan.png` (all OSes) | None | `__MACOSX/Notes/._lonely.txt`, which describes `Notes/lonely.txt`, an item the archive does not hold: Metadata for “lonely.txt”, then No matching item and that extraction treats the file as an ordinary file, then what the file holds. The readiness record requires the `missing` target and the No matching item line in view. |
 | `client/106-list-preparation.png` (all OSes) | None | The status line during a real open of `Large listing.zip`. After scene 104 the harness writes 40,000 stored entries with the shared test generator. A capture-only hold waits at a partial entry count so the window can paint the report with Stop available. The readiness check requires a running open, a count and percentage that agree, no document, and no error. Advancing cancels the worker and releases the hold. The driver verifies the fixture SHA-256 after exit. |
 | `client/118-decoded-open-status.png` (all OSes) | None | The status line during the open of a long `.tar.gz` (#564). After scene 104 the harness writes `Station Readings.tar.gz`: four CSV files of 5.8 MB each, in a TAR in gzip. The capture opens it in place of scene 106's canceled open and holds the worker after the first report with bytes decoded. The status line shows the bytes read of the file with their share, then the bytes decoded, which have no total and no share. The readiness check requires a running open, no document, no error, a share that matches the byte counts, and a decoded count without a percentage. The driver verifies the fixture SHA-256 after exit. |
-| `client/109-editor-handoff.png` (all OSes) | `Documents/Guide.txt` | ArcForge opens the demo ZIP again and hands a CRC-verified copy to the system's default application (#37). On Linux the capture's registered handler records the bytes it received. The driver checks the handoff and appends a known line to the owned temporary copy from outside the application process. |
+| `client/121-editor-created.png` (all OSes) | `Documents/Guide.txt` | New Archive plans the synthetic `Documents` folder and `README.txt` and publishes `workspace-editor-source.zip`. The driver supplies source and destination paths through the picker callbacks. The ordinary creation worker verifies the ZIP before opening it, and ArcForge renders a CRC-checked preview. Python independently checks the exact input hierarchy, bytes, UTC times, and POSIX modes where available. |
+| `client/109-editor-handoff.png` (all OSes) | `Documents/Guide.txt` | ArcForge keeps the ZIP created in scene 121 open and hands a CRC-verified copy to the system's default application (#37). On Linux the capture's registered handler records the bytes it received. The driver checks the handoff and appends a known line to the owned temporary copy from outside the application process. |
 | `110-editor-update-native-window.png` (all OSes) | None | The ordinary file watcher finds the settled edit and opens the platform's update question. The observer presses Update Archive on the owned native dialog. The driver requires the same archive snapshot as the handoff and an unchanged source ZIP. |
-| `client/111-editor-saved-copy.png` (all OSes) | `Documents/Guide.txt` | Save As writes the staged replacement to `workspace-editor-saved.zip` and the inspector previews the changed file. Python's ZIP reader checks CRCs, the archive comment, and all entry bytes, with only the intended file changed. The driver also verifies that the source ZIP keeps its original bytes. ArcForge stops the watch on the synthetic copy and restores it for the normal shutdown cleanup check. |
+| `122-editor-add-review-native-window.png` (all OSes) | None | The same document keeps the editor's staged replacement. The driver prepares `Agenda.txt` at the archive root and the native observer presses Stage Changes in the owned Add and Replace alert. |
+| `client/123-editor-edits.png` (all OSes) | None | ArcForge stages `README.txt` as `Index.txt` and marks `Documents/Old.txt` for deletion on the same document. |
+| `client/124-editor-undo.png` (all OSes) | None | The workspace Undo command restores `Documents/Old.txt` and leaves the rename, addition, and editor replacement staged. The source ZIP still has its original digest. |
+| `client/111-editor-saved-copy.png` (all OSes) | `Documents/Guide.txt` | Save As writes the staged changes to `workspace-editor-saved.zip` and the inspector previews the changed file. If the worker asks for a metadata review, the capture controller approves this destination through the same review handler. Python's ZIP reader checks the added file, renamed entry, restored deletion, CRCs, comments, entry attributes, and all entry bytes. It also checks that timestamps and extra fields remain intact for entries whose contents did not change. The driver also verifies that the source ZIP keeps its original bytes. ArcForge stops the watch on the synthetic copy and restores it for the normal shutdown cleanup check. |
+| `125-editor-extract-review-native-window.png` (all OSes) | None | With scene 111's saved ZIP open, the capture submits the normal extraction request for the entire archive and asks to restore metadata. The platform observer checks the owned preview and presses Extract with Metadata. The output folder must be absent while the preview is open. |
+| `126-editor-extract-report-native-window.png` (all OSes) | None | The platform observer checks the completed report and presses Done. An independent verifier compares the extracted hierarchy and every payload with the saved ZIP, checks the fixed editor, source and added-file UTC times against both the ZIP records and the extracted files, checks safe POSIX modes, and checks that both ZIPs have the same hashes as before extraction. It records the result in `capture-run.json`. |
 | `client/115-nested-open-progress.png` (all OSes) | `Releases/Field Notes 1.0.zip` | An archive inside another (#54). After scene 111 the harness writes `Project files.zip` with the `zip` crate: README.txt, Documents/Plan.txt and, in Releases, `Field Notes 1.0.zip` and `Field Notes 1.1.zip`, every entry stored with fixed times. The first inner ZIP holds About.txt, Notes/Readings.csv, Notes/Station log.txt and a 6 MiB Data/samples.bin. ArcForge opens the file in place of scene 111's clean copy, shows Releases, selects the first inner ZIP with its File tab and chooses Go > Open. A capture-only hold pauses the open after the copy's first report with some bytes copied, so the parent stays on screen while the status line reads Copying the archive to a private file… with the bytes copied of the entry's length, and Stop is available. The readiness record requires the parent at depth 0, the copy's length equal to the entry's, bytes between none and all, the path bar Project files.zip › Releases › Field Notes 1.0.zip and no error. |
 | `client/116-nested-archive.png` (all OSes) and `116-nested-archive-native-window.png` (macOS and Windows) | None | The next scene releases the hold, and the child opens in the same window. The capture shows its Notes folder with nothing selected and the Info tab. The macOS title is Field Notes 1.0.zip with the subtitle in Project files.zip › Releases; Windows composes Field Notes 1.0.zip - Project files.zip - ArcForge in the captured window, and Linux records the title with em dashes. The path bar reads Project files.zip › Releases › Field Notes 1.0.zip › Notes, Info's Inside row Project files.zip › Releases/Field Notes 1.0.zip and the read-only reason names the enclosing archive. The readiness record requires depth 1, a snapshot other than scene 115's, the two Notes rows, Back available and Forward not. |
 | `client/117-nested-archive-return.png` (all OSes) | `Releases/Field Notes 1.0.zip` | Back shows the child's root, and Back again returns to the parent: scene 115's own snapshot, in Releases, with the inner ZIP selected, in view and its File tab chosen again, as it was before the child opened. Forward would open the child again. The readiness record requires depth 0, the same snapshot ID as scene 115, Forward available and no running job. The driver checks the fixture's SHA-256 in scenes 115 to 117 and after the run. |
@@ -205,6 +250,9 @@ The capture parent gives the ArcForge child a dedicated temporary directory and 
 The harness cancels the inspected Save As panel and submits the collision and
 success destinations through the workspace's save controller. It verifies the
 new ZIP with Python's independent `zipfile` reader and checks the input SHA-256.
+For Save As and Save in place, the reader compares each retained entry's bytes,
+modification time, attributes, and comment. It also compares extra fields for
+entries whose names did not change.
 
 Listing export uses the normal command with an explicit archive scope and CSV
 format. There is no custom options dialog. After the worker prepares the listing,
@@ -911,6 +959,15 @@ the `arcforge-*` artifact pattern used to assemble release bundles. CI uploads
 available diagnostics on failure, but a missing mandatory scene fails its job.
 Unit tests and `--version` do not establish a native GUI capture.
 
+The workspace tests in `cargo xtask check` exercise an alert helper process
+that prints the Discard response and then terminates by signal. The GTK adapter
+must report failure even when stdout contains a valid action. The case covers
+ordinary and withdrawable alerts on Unix.
+
+The separate [scheduled ZIP64 stress run](zip64-verification.md#scheduled-stress)
+exercises materialized offsets and exact entry counts under a fixed runner
+budget. The ordinary native matrix retains its bounded package verification.
+
 The workflow retains the production renderer on each OS. Native macOS
 captures verify the Metal backend, and Windows and Linux captures use Glow.
 Runtime failures remain visible. Rendering evidence comes from an observed
@@ -946,3 +1003,12 @@ refuses event posting, the observer records a blocked replay and the check
 fails. `archive-pointer/replay.json` and the composited PNGs are kept in the
 macOS native GUI and Windows native marquee artifacts. The replay needs a
 hosted interactive CI desktop with access to native input and screen capture.
+
+The Windows observer also drags a ZIP into the empty workspace from a
+separate WinForms process using the native shell file format and verifies
+that the target accepts Copy. After the row-move check, it undoes that move
+and drops a text file with a Unicode name. It verifies the owned Add and
+Replace review and compares the ZIP hash before and after staging. After
+explicit Save, Python checks that the ZIP contains exactly the original
+entries and dropped file and that every payload matches. The source text
+file remains byte-identical.
