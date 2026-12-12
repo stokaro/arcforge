@@ -42,7 +42,7 @@ impl Change {
     }
 
     /// Stage the files and folders under `disk` at the archive's root.
-    fn from_disk(mut self, snapshot: &ArchiveSnapshot, sources: &[PathBuf]) -> Self {
+    fn with_disk_inputs(mut self, snapshot: &ArchiveSnapshot, sources: &[PathBuf]) -> Self {
         let plan = plan_inputs(
             snapshot,
             self.edits(),
@@ -156,6 +156,27 @@ fn bytes_of(source: &str) -> Vec<u8> {
 }
 
 #[test]
+fn a_7z_password_change_requires_provider_support() {
+    use crate::archive::PasswordChange;
+
+    let archive = sevenz_fixture(include_str!(
+        "../../../../../tests/fixtures/7zip-26.06-stored.hex"
+    ));
+    let before = fs::read(&archive.path).unwrap();
+    let source = archive.open();
+    let destination = archive.directory.join("changed.7z");
+    let mut change = Change::default();
+    change.files.password = Some(PasswordChange::Set(password("a new password")));
+
+    assert!(matches!(
+        change.save_to(&source, &destination),
+        Err(ArchiveError::Unsupported(_))
+    ));
+    assert!(!destination.exists());
+    assert_eq!(fs::read(&archive.path).unwrap(), before);
+}
+
+#[test]
 fn replacing_a_plain_member_of_a_mixed_7z_never_writes_new_plaintext() {
     // Official 7-Zip wrote one Copy member, then appended one AES member.
     let archive = sevenz_fixture(include_str!(
@@ -165,7 +186,7 @@ fn replacing_a_plain_member_of_a_mixed_7z_never_writes_new_plaintext() {
     let source = reopen(&archive.path, Some("arcforge-78")).unwrap();
     let disk = archive.directory.join("plain.txt");
     write_file(&disk, b"Replacement contents.", None);
-    let change = Change::default().from_disk(&source, &[disk]);
+    let change = Change::default().with_disk_inputs(&source, &[disk]);
     assert!(
         change
             .files
@@ -273,7 +294,7 @@ fn files_from_disk_are_added_and_replace_files_of_a_solid_block() {
     );
     write_file(&disk.join("new/blank.txt"), b"", None);
     let change = Change::default()
-        .from_disk(&source, &[disk.join("README.txt"), disk.join("new")])
+        .with_disk_inputs(&source, &[disk.join("README.txt"), disk.join("new")])
         .folder("Made/");
     assert_eq!(change.files.replaced.len(), 1);
     let destination = archive.directory.join("updated.7z");
@@ -327,7 +348,7 @@ fn an_encrypted_7z_keeps_its_encryption_and_new_files_take_its_password() {
 
     // A new file is encrypted with the archive's password, which it needs.
     let refused = archive.directory.join("refused.7z");
-    let add = Change::default().from_disk(&source, &[disk.join("Notes.txt")]);
+    let add = Change::default().with_disk_inputs(&source, &[disk.join("Notes.txt")]);
     assert!(matches!(
         add.save_to(&source, &refused),
         Err(ArchiveError::PasswordRequired { entry_id: None })
@@ -352,7 +373,7 @@ fn an_encrypted_7z_keeps_its_encryption_and_new_files_take_its_password() {
         .unwrap();
     let destination = archive.directory.join("added.7z");
     let saved = Change::default()
-        .from_disk(&source, &[disk.join("Notes.txt")])
+        .with_disk_inputs(&source, &[disk.join("Notes.txt")])
         .rename(id(&source, "Docs/Guide.txt"), "Docs/Manual.txt")
         .save_to(&source, &destination)
         .unwrap();
@@ -363,9 +384,9 @@ fn an_encrypted_7z_keeps_its_encryption_and_new_files_take_its_password() {
         .iter()
         .map(|entry| (entry.name.display.as_str(), entry.encrypted))
         .collect();
-    assert_eq!(encrypted["Notes.txt"], true);
-    assert_eq!(encrypted["Docs/Manual.txt"], true);
-    assert_eq!(encrypted["README.txt"], true);
+    assert!(encrypted["Notes.txt"]);
+    assert!(encrypted["Docs/Manual.txt"]);
+    assert!(encrypted["README.txt"]);
     reopened
         .unlock(&password(FIXTURE_PASSWORD), None, &cancel)
         .unwrap();
@@ -478,7 +499,7 @@ fn a_canceled_or_failed_save_leaves_the_source_and_no_stage() {
             None,
         );
         let change = Change::default()
-            .from_disk(&source, &[disk.join("README.txt")])
+            .with_disk_inputs(&source, &[disk.join("README.txt")])
             .rename(id(&source, "Docs/Guide.txt"), "Docs/Other.txt");
         let cancel = CancellationToken::new();
         let phase = match case {
