@@ -21,6 +21,7 @@ mod entry_views;
 mod extract_into;
 mod extraction_conflicts;
 mod extraction_form;
+mod extraction_job;
 mod extraction_metadata;
 mod extraction_progress;
 mod extraction_report;
@@ -155,10 +156,10 @@ use arcforge_core::archive::nesting::{FolderHistory, Levels, NestedEntry};
 use arcforge_core::archive::preset::proposed_extraction_folder;
 use arcforge_core::archive::{
     AppleDoubleChoice, ArchiveCapability, ArchiveEntry, ArchiveError, CancellationToken,
-    DownloadMarkOutcome, EntryAccess, EntryId, EntryKind, ExtractionOptions, ExtractionPhase,
-    ExtractionProgress, ExtractionReport, ExtractionSelection, ExtractionStatus, FilenameChoice,
-    FilenameEncoding, FilenamePolicy, ListingFormat, ListingScope, NameCandidateId, NameProvenance,
-    NameState, Placement, UpdateMode, escape_display,
+    EntryAccess, EntryId, EntryKind, ExtractionOptions, ExtractionPhase, ExtractionProgress,
+    ExtractionReport, ExtractionSelection, ExtractionStatus, FilenameChoice, FilenameEncoding,
+    FilenamePolicy, ListingFormat, ListingScope, NameCandidateId, NameProvenance, NameState,
+    Placement, UpdateMode, escape_display,
 };
 use display::format_bytes;
 use edits::EditAction;
@@ -544,6 +545,8 @@ struct ExtractionDialog {
     /// The review a job waits on with the decoder of a solid archive open.
     /// Its answer goes to that job.
     held: Option<held_extraction::Held>,
+    /// The queued job the sheet presents (#46), and its request's ticket.
+    job: Option<(arcforge_core::jobs::JobId, Ticket)>,
     /// The worker is checking the destination for the conflict list.
     checking: bool,
     /// A check to submit on the next frame, after the extraction found items
@@ -2829,6 +2832,9 @@ impl ArchiveWorkspace {
             WorkspaceCommand::CancelOperation if self.cleanup_review.is_some() => {
                 self.cancel_cleanup_review()
             }
+            WorkspaceCommand::CancelOperation if self.extraction_active() => {
+                self.cancel_extraction_job();
+            }
             WorkspaceCommand::CancelOperation if self.current.is_some() => self.cancel(),
             WorkspaceCommand::CancelOperation if self.can_stop_test() => {
                 self.request_test_cancel();
@@ -3732,6 +3738,8 @@ impl ArchiveWorkspace {
                 self.cancel_add_review();
             } else if self.cleanup_review.is_some() {
                 self.cancel_cleanup_review();
+            } else if self.extraction_active() {
+                self.cancel_extraction_job();
             } else if self.file_job_active() {
                 self.cancel();
             } else if self.extraction.open {
@@ -3934,13 +3942,6 @@ impl ArchiveWorkspace {
         let replies = match self.worker.as_mut().map(Worker::poll) {
             Some(Ok(replies)) => replies,
             Some(Err(error)) => {
-                if self.extraction_active() {
-                    self.extraction.state = ExtractionState::Interrupted(error.to_string());
-                    self.extraction.open = true;
-                    self.status =
-                        "Extraction worker stopped; inspect the destination for retained output."
-                            .into();
-                }
                 if self.saving.take().is_some() {
                     self.finish_save_review();
                     self.status = "Save worker stopped. Check the requested filename; your changes are still staged.".into();
@@ -4025,21 +4026,6 @@ impl ArchiveWorkspace {
         if self.current != Some(reply.ticket) {
             return false;
         }
-        if self.end_held_extraction(reply.ticket) {
-            // The review was closed, and the sheet says so already.
-            self.current = None;
-            self.blocks_selection = false;
-            return false;
-        }
-        let extracting = self.extraction_active();
-        let canceled_extraction_check = self.extraction.checking
-            && matches!(
-                self.extraction.state,
-                ExtractionState::Running {
-                    cancel_requested: true,
-                    ..
-                }
-            );
         let creating = self
             .new_archive
             .as_ref()
@@ -4072,11 +4058,6 @@ impl ArchiveWorkspace {
         }
         self.current = None;
         self.blocks_selection = false;
-        if canceled_extraction_check {
-            self.source_changed |= matches!(reply.result, Err(ArchiveError::SourceChanged));
-            self.cancel_extraction_review();
-            return false;
-        }
         let mut result = Some(reply.result);
         if self.apply_password_reply(reply.ticket, &mut result) {
             return false;
@@ -4092,9 +4073,7 @@ impl ArchiveWorkspace {
         // asks whether it may take it, after the window shows why it
         // stopped.
         let memory = memory_prompt::needed(&result).and_then(|(needed, limit)| {
-            let resume = if extracting {
-                password_prompt::Resume::Extract
-            } else if let Some(entry) = hash_entry {
+            let resume = if let Some(entry) = hash_entry {
                 password_prompt::Resume::HashEntry(entry)
             } else if testing {
                 password_prompt::Resume::Test
@@ -4315,33 +4294,8 @@ impl ArchiveWorkspace {
                         .is_some_and(|document| document.entry(copy.entry()).is_some());
                 self.temporary.adopt(copy, watch);
             }
-            Ok(Completed::Extraction(report)) => {
-                if matches!(report.error, Some(ArchiveError::SourceChanged)) {
-                    self.source_changed = true;
-                }
-                self.status = match &report.status {
-                    ExtractionStatus::Completed if matches!(report.download_mark, DownloadMarkOutcome::NotStored | DownloadMarkOutcome::LeftOut) => format!(
-                        "Extracted {} · {} · Without the download mark",
-                        counted(report.files_written, "file", "files"), format_bytes(report.bytes_written)
-                    ),
-                    ExtractionStatus::Completed => format!(
-                        "Extracted {} · {} · Source archive unchanged",
-                        counted(report.files_written, "file", "files"), format_bytes(report.bytes_written)
-                    ),
-                    ExtractionStatus::Cancelled if report.destination_created => "Extraction canceled; the new directory retains completed and partial output.".into(),
-                    ExtractionStatus::Cancelled => "Extraction canceled; files written before it remain in the folder.".into(),
-                    ExtractionStatus::Failed if report.destination_created => "Extraction failed; inspect the retained output in the new directory.".into(),
-                    ExtractionStatus::Failed => "Extraction failed; files written before the failure remain in the folder.".into(),
-                };
-                self.error = (!report.warnings.is_empty()).then(|| sentences(&report.warnings));
-                self.hold_extraction_actions();
-                self.extraction.open = true;
-                self.extraction.checking = false;
-                self.extraction.state = ExtractionState::Finished(Ok(Box::new(report)));
-            }
-            Ok(Completed::ExtractionPreview(preview)) => {
-                self.apply_extraction_preview(*preview);
-            }
+            // Extractions run as queued operations (#46).
+            Ok(Completed::Extraction(_) | Completed::ExtractionPreview(_)) => {}
             Err(error) if preparing_filenames || applying_filenames => {
                 self.source_changed |= error == ArchiveError::SourceChanged;
                 self.filename_review.prepared = None;
@@ -4385,33 +4339,6 @@ impl ArchiveWorkspace {
                 self.source_changed |= error == ArchiveError::SourceChanged;
                 self.status = "Listing preparation did not complete.".into();
                 self.error = Some(native_path::archive_error(&error));
-            }
-            Err(ArchiveError::OutputConflicts { .. })
-                if extracting
-                    && !self.extraction.checking
-                    && self.extraction.placement == Placement::ExistingDirectory =>
-            {
-                // Nothing was written. List the items in the way on the next
-                // frame, where a check can be submitted.
-                self.status = "Checking which items already exist…".into();
-                self.error = None;
-                self.extraction.open = true;
-                self.extraction.state = ExtractionState::Editing;
-                self.extraction.recheck = true;
-            }
-            Err(error) if extracting => {
-                if matches!(error, ArchiveError::SourceChanged) {
-                    self.source_changed = true;
-                }
-                self.extraction.checking = false;
-                self.status = match self.extraction.placement {
-                    Placement::NewDirectory => "Extraction did not create a destination directory.",
-                    Placement::ExistingDirectory => "Extraction wrote nothing to the folder.",
-                }
-                .into();
-                self.extraction.open = true;
-                self.extraction.state = ExtractionState::Finished(Err(error));
-                self.error = None;
             }
             Err(error) if saving => {
                 if error == ArchiveError::SourceChanged {
@@ -4836,12 +4763,6 @@ impl ArchiveWorkspace {
             self.cancel();
             return;
         }
-        // A job waiting on the review is a file operation too: it ends, and
-        // its result is awaited.
-        if self.extraction.held.is_some() {
-            self.release_held_extraction();
-            return;
-        }
         if let Some(worker) = &mut self.worker {
             worker.cancel();
         }
@@ -4918,17 +4839,6 @@ impl ArchiveWorkspace {
             }
             creation.cancel_requested = true;
             self.status = "Cancellation requested; waiting for the creation result…".into();
-            return;
-        }
-        if let ExtractionState::Running {
-            cancel_requested, ..
-        } = &mut self.extraction.state
-        {
-            if let Some(worker) = &mut self.worker {
-                worker.cancel();
-            }
-            *cancel_requested = true;
-            self.status = "Cancellation requested; waiting for the extraction result…".into();
             return;
         }
         if self.cancel_nested_open() {
@@ -5729,9 +5639,10 @@ impl ArchiveWorkspace {
         matches!(self.extraction.state, ExtractionState::Running { .. })
     }
 
+    /// Whether the worker runs a file operation. Extractions and tests run
+    /// as queued operations beside it (#46).
     fn file_job_active(&self) -> bool {
-        self.extraction_active()
-            || self.conversion.running.is_some()
+        self.conversion.running.is_some()
             || self.saving.is_some()
             || self.save_review.is_some()
             || self
@@ -5906,6 +5817,10 @@ impl ArchiveWorkspace {
         change: impl FnOnce(&mut arcforge_core::archive::preset::ExtractPreset),
     ) {
         if !self.can_open_extraction(scope) {
+            return;
+        }
+        // The running extraction goes on in the background (#46).
+        if self.extraction_active() && !self.detach_extraction() {
             return;
         }
         self.preset_left_out = None;
@@ -6235,39 +6150,7 @@ impl ArchiveWorkspace {
                     .into();
             return false;
         }
-        self.cancel_worker();
         let checking_metadata = check && request.options.preserve_metadata;
-        let task = if check {
-            Task::PreviewExtraction {
-                document,
-                selection: request.selection,
-                folders: request.folders,
-                destination: request.destination,
-                options: request.options,
-                filter: request.filter,
-                after: request.after,
-                #[cfg(feature = "native-capture")]
-                capture_checkpoint: self
-                    .capture_extraction_progress
-                    .as_ref()
-                    .and_then(|capture| {
-                        capture
-                            .checkpoint
-                            .pending()
-                            .then(|| Arc::clone(&capture.checkpoint))
-                    }),
-            }
-        } else {
-            Task::Extract {
-                document,
-                selection: request.selection,
-                folders: request.folders,
-                destination: request.destination,
-                options: request.options,
-                filter: request.filter,
-                after: request.after,
-            }
-        };
         let status = if checking_metadata {
             "Preparing the extraction review…"
         } else if check {
@@ -6275,14 +6158,53 @@ impl ArchiveWorkspace {
         } else {
             "Checking extraction names and destination…"
         };
-        let before = self.request;
-        self.submit(task, true, status, context);
-        // Only a new ticket means the worker took this request.
-        let submitted = self.current.is_some_and(|ticket| ticket.request != before);
-        if submitted {
-            self.begin_extraction_progress(check);
+        // It reads the archive and writes its outputs: another job that
+        // writes either, or reads an output, waits for it (#46). A single
+        // item that goes directly into an existing folder claims only its
+        // own name and the folder of macOS metadata beside it, so that two
+        // extractions into one folder run at once.
+        let mut claims = arcforge_core::jobs::Claims::default().read(document.source.path());
+        claims = match (&self.extraction.placement, &self.extraction.top_level) {
+            (Placement::ExistingDirectory, extract_into::TopLevel::One { name, .. }) => claims
+                .write(&request.destination.join(name))
+                .write(&request.destination.join("__MACOSX")),
+            _ => claims.write(&request.destination),
+        };
+        let label = nested::chain_label(&document.snapshot);
+        let operation = operations::Operation::Extract {
+            label: label.clone(),
+            request: Box::new(request),
+            check,
+            background: false,
+            #[cfg(feature = "native-capture")]
+            capture_checkpoint: self
+                .capture_extraction_progress
+                .as_ref()
+                .and_then(|capture| {
+                    capture
+                        .checkpoint
+                        .pending()
+                        .then(|| Arc::clone(&capture.checkpoint))
+                }),
+        };
+        match self.submit_operation(operation, &format!("Extract “{label}”"), claims, context) {
+            Ok((id, ticket)) => {
+                self.extraction.job = Some((id, ticket));
+                self.status =
+                    if self.operations.state(id) == Some(arcforge_core::jobs::JobState::Queued) {
+                        format!("The extraction of “{label}” waits for the operations before it.")
+                    } else {
+                        status.into()
+                    };
+                self.error = None;
+                self.begin_extraction_progress(check);
+                true
+            }
+            Err(reason) => {
+                self.error = Some(reason);
+                false
+            }
         }
-        submitted
     }
 
     /// Act on a button of the conflict list. Back returns to the options,
@@ -6426,32 +6348,6 @@ impl ArchiveWorkspace {
                 entries_total: sample.total_entries as usize,
                 bytes_done: sample.bytes_written,
             });
-            return;
-        }
-        if let ExtractionState::Running {
-            progress,
-            cancel_requested,
-        } = &mut self.extraction.state
-        {
-            if !*cancel_requested {
-                self.status = match sample.phase {
-                    ExtractionPhase::Checking => {
-                        "Checking extraction names and destination…".into()
-                    }
-                    ExtractionPhase::ReadingMetadata => format!(
-                        "Reading macOS metadata… {} of {} ._ files · {}",
-                        sample.completed_entries,
-                        sample.total_entries,
-                        format_bytes(sample.bytes_written)
-                    ),
-                    ExtractionPhase::Extracting => format!(
-                        "Extracting entries… {}",
-                        bytes_progress(sample.bytes_written, sample.total_bytes)
-                    ),
-                    ExtractionPhase::Finalizing => "Verifying extraction output…".into(),
-                };
-            }
-            *progress = Some(sample);
         }
     }
 
@@ -11723,7 +11619,7 @@ impl ArchiveWorkspace {
         if form_actions.start {
             self.start_extraction(context);
         }
-        if cancel {
+        if cancel && !self.cancel_extraction_job() {
             self.cancel();
         }
     }

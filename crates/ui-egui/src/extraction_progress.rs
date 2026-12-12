@@ -50,7 +50,7 @@ impl ArchiveWorkspace {
                 .native_extraction_progress()
                 .is_some_and(|view| view.can_cancel)
         {
-            self.cancel();
+            self.cancel_extraction_job();
             context.request_repaint();
         }
     }

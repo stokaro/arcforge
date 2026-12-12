@@ -14,7 +14,7 @@ use arcforge_core::jobs::{Claims, JobId, JobKind, JobOutcome, JobState, Progress
 
 use super::jobs::{Completed, PreparedDocument, Reply, Request, Task, Ticket};
 use super::queue::JobQueue;
-use super::{ArchiveWorkspace, format_bytes};
+use super::{ArchiveWorkspace, ExtractionRequest, format_bytes};
 
 /// What a job was started for.
 pub(super) enum Operation {
@@ -22,6 +22,17 @@ pub(super) enum Operation {
         document: Arc<PreparedDocument>,
         /// The archive's name, as the window shows it.
         label: String,
+    },
+    Extract {
+        label: String,
+        request: Box<ExtractionRequest>,
+        /// A check of the destination, which lists the items in the way
+        /// before anything is written.
+        check: bool,
+        /// The sheet no longer presents it.
+        background: bool,
+        #[cfg(feature = "native-capture")]
+        capture_checkpoint: Option<Arc<super::native_capture::DestinationCheck>>,
     },
 }
 
@@ -34,12 +45,59 @@ impl Operation {
                 document: Arc::clone(document),
                 hash_entry: None,
             },
+            Self::Extract {
+                request,
+                check: true,
+                #[cfg(feature = "native-capture")]
+                capture_checkpoint,
+                ..
+            } => {
+                let request = request.as_ref().clone();
+                Task::PreviewExtraction {
+                    document: request.document,
+                    selection: request.selection,
+                    folders: request.folders,
+                    destination: request.destination,
+                    options: request.options,
+                    filter: request.filter,
+                    after: request.after,
+                    #[cfg(feature = "native-capture")]
+                    capture_checkpoint: capture_checkpoint.clone(),
+                }
+            }
+            Self::Extract { request, .. } => {
+                let request = request.as_ref().clone();
+                Task::Extract {
+                    document: request.document,
+                    selection: request.selection,
+                    folders: request.folders,
+                    destination: request.destination,
+                    options: request.options,
+                    filter: request.filter,
+                    after: request.after,
+                }
+            }
         }
     }
 
     fn kind(&self) -> JobKind {
         match self {
             Self::Test { .. } => JobKind::Test,
+            Self::Extract { .. } => JobKind::Extract,
+        }
+    }
+
+    fn label(&self) -> &str {
+        match self {
+            Self::Test { label, .. } | Self::Extract { label, .. } => label,
+        }
+    }
+
+    /// The document it reads, which a memory question is about.
+    fn document(&self) -> &Arc<PreparedDocument> {
+        match self {
+            Self::Test { document, .. } => document,
+            Self::Extract { request, .. } => &request.document,
         }
     }
 }
@@ -85,6 +143,7 @@ impl Operations {
                 Operation::Test {
                     document: tested, ..
                 } => Arc::ptr_eq(tested, document).then_some(*id),
+                Operation::Extract { .. } => None,
             })
     }
 
@@ -98,10 +157,11 @@ impl Operations {
         queue
             .active()
             .map(|(scheduled, job)| {
-                let archive = match self.started.get(&scheduled.id) {
-                    Some((_, Operation::Test { label, .. })) => label.clone(),
-                    None => String::new(),
-                };
+                let archive = self
+                    .started
+                    .get(&scheduled.id)
+                    .map(|(_, operation)| operation.label().to_owned())
+                    .unwrap_or_default();
                 OperationRow {
                     id: scheduled.id,
                     kind: scheduled.kind,
@@ -113,6 +173,13 @@ impl Operations {
                 }
             })
             .collect()
+    }
+
+    /// The extraction of job `id` goes on without the sheet.
+    pub fn move_to_background(&mut self, id: JobId) {
+        if let Some((_, Operation::Extract { background, .. })) = self.started.get_mut(&id) {
+            *background = true;
+        }
     }
 
     /// The jobs that would conflict with `claims`.
@@ -132,7 +199,7 @@ impl ArchiveWorkspace {
         title: &str,
         claims: Claims,
         context: &egui::Context,
-    ) -> Result<JobId, String> {
+    ) -> Result<(JobId, Ticket), String> {
         let Some(request) = self.request.checked_add(1) else {
             return Err("Request limit reached; close and reopen the archive.".into());
         };
@@ -162,7 +229,7 @@ impl ArchiveWorkspace {
         }
         self.operations.started.insert(id, (ticket, operation));
         context.request_repaint();
-        Ok(id)
+        Ok((id, ticket))
     }
 
     /// Run job `id` again after its question was answered.
@@ -209,6 +276,9 @@ impl ArchiveWorkspace {
     /// Stop every job and say whether the window must wait for them. A job
     /// that waits for the user ends at once.
     pub(super) fn hold_for_operations(&mut self) -> bool {
+        if self.cancel_extraction_job() {
+            self.extraction.open = true;
+        }
         let waiting: Vec<JobId> = self
             .operations
             .started
@@ -230,8 +300,45 @@ impl ArchiveWorkspace {
         let Some(queue) = &mut self.operations.queue else {
             return;
         };
-        for (id, reply) in queue.poll() {
+        let replies = queue.poll();
+        // The extraction the sheet presents shows its progress and asks its
+        // questions there. The others' reports only feed their meters; a
+        // question that needs the sheet is dropped, which ends the job.
+        let ids: Vec<JobId> = self.operations.started.keys().copied().collect();
+        for id in ids {
+            let Some(report) = self
+                .operations
+                .queue
+                .as_mut()
+                .and_then(|queue| queue.take_report(id))
+            else {
+                continue;
+            };
+            let Some(ticket) = self
+                .extraction_ticket()
+                .filter(|_| self.presents_extraction(id))
+            else {
+                continue;
+            };
+            match report {
+                super::jobs::JobProgress::Extraction(sample) => {
+                    self.show_extraction_progress(sample);
+                }
+                super::jobs::JobProgress::ExtractionReview(request) => {
+                    self.receive_extraction_review(ticket, *request);
+                }
+                _ => {}
+            }
+        }
+        for (id, reply) in replies {
             self.apply_operation(id, reply);
+        }
+    }
+
+    /// The presented extraction's review was answered: its job goes on.
+    pub(super) fn extraction_answered(&mut self) {
+        if let (Some((id, _)), Some(queue)) = (self.extraction.job, &mut self.operations.queue) {
+            queue.answered(id);
         }
     }
 
@@ -239,15 +346,24 @@ impl ArchiveWorkspace {
         let Some((ticket, operation)) = self.operations.started.remove(&id) else {
             return;
         };
+        let presented = matches!(
+            operation,
+            Operation::Extract {
+                background: false,
+                ..
+            }
+        ) && self.presents_extraction(id);
+        let stopping = self.operation_stopping(id);
         // Work that stopped before decoding for memory asks whether it may
         // take it, and runs again with the same inputs if the user agrees.
         // The job keeps its place meanwhile. One question at a time: a
-        // second job that needs memory meanwhile ends with the reason.
-        if let Some((needed, limit)) = super::memory_prompt::needed(&reply.result)
+        // second job that needs memory meanwhile ends with the reason. The
+        // presented extraction asks as the sheet always did.
+        if !presented
+            && let Some((needed, limit)) = super::memory_prompt::needed(&reply.result)
             && !self.memory_prompt_on_screen()
         {
-            let Operation::Test { document, .. } = &operation;
-            let document = Arc::clone(document);
+            let document = Arc::clone(operation.document());
             self.operations.started.insert(id, (ticket, operation));
             if let Some(queue) = &mut self.operations.queue {
                 queue.waits(id);
@@ -261,12 +377,23 @@ impl ArchiveWorkspace {
             return;
         }
         let finished = self.activity.queued_finished(&reply);
-        let outcome = match operation {
-            Operation::Test { document, label } => {
-                self.finish_test_job(ticket, &document, &label, reply.result)
+        let (outcome, over) = match operation {
+            Operation::Test { document, label } => (
+                self.finish_test_job(ticket, &document, &label, reply.result),
+                true,
+            ),
+            Operation::Extract { .. } if presented => {
+                let outcome = outcome_of(&reply.result);
+                let over = self.apply_extraction_result(ticket, reply.result);
+                (if over { outcome } else { JobOutcome::Canceled }, over)
+            }
+            Operation::Extract { request, .. } => {
+                let outcome =
+                    self.finish_background_extraction(Some(&request), stopping, &reply.result);
+                (outcome, true)
             }
         };
-        if let Some(finished) = finished {
+        if over && let Some(finished) = finished {
             self.record_activity(finished);
         }
         if let Some(queue) = &mut self.operations.queue {
@@ -324,8 +451,10 @@ impl ArchiveWorkspace {
         let Some(queue) = &self.operations.queue else {
             return;
         };
+        let presented = self.extraction.job.map(|(id, _)| id);
         let lines: Vec<(JobId, JobState, String)> = queue
             .active()
+            .filter(|(scheduled, _)| Some(scheduled.id) != presented)
             .map(|(scheduled, job)| {
                 (
                     scheduled.id,
@@ -367,6 +496,20 @@ impl ArchiveWorkspace {
             }
         }
         ui.separator();
+    }
+}
+
+/// How a reply ends its job.
+fn outcome_of(result: &Result<Completed, ArchiveError>) -> JobOutcome {
+    match result {
+        Ok(Completed::Extraction(report)) => match report.status {
+            arcforge_core::archive::ExtractionStatus::Completed => JobOutcome::Completed,
+            arcforge_core::archive::ExtractionStatus::Cancelled => JobOutcome::Canceled,
+            arcforge_core::archive::ExtractionStatus::Failed => JobOutcome::Failed,
+        },
+        Ok(_) => JobOutcome::Completed,
+        Err(ArchiveError::Cancelled) => JobOutcome::Canceled,
+        Err(_) => JobOutcome::Failed,
     }
 }
 

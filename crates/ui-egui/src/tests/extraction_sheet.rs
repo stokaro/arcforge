@@ -326,8 +326,8 @@ fn canceling_an_extraction_preview_discards_a_queued_success() {
     let parent = folder(&fixture);
     let context = egui::Context::default();
     let mut workspace = open(&fixture);
-    let (worker, tasks, _replies) = Worker::test_channels();
-    workspace.worker = Some(worker);
+    // Extractions run as queued operations (#46).
+    let tasks = hold_jobs(&mut workspace);
     workspace.review_extraction_parent(ExtractionScope::All, parent.clone(), false);
     workspace.start_extraction(&context);
     workspace.answer_extraction_metadata(NativeAlertAnswer::Action(1), &context);
@@ -352,11 +352,12 @@ fn canceling_an_extraction_preview_discards_a_queued_success() {
     )
     .unwrap();
 
-    workspace.cancel();
-    workspace.apply(Reply {
+    workspace.cancel_extraction_job();
+    tasks.send(Reply {
         ticket: task.ticket,
         result: Ok(Completed::ExtractionPreview(Box::new(preview))),
     });
+    workspace.poll();
     assert!(workspace.extraction.metadata_review.is_none());
     assert!(workspace.extraction.request.is_none());
     assert!(matches!(
@@ -1693,7 +1694,9 @@ fn native_report(workspace: &mut ArchiveWorkspace, context: &egui::Context) -> V
 /// Run the job until it ends or waits on a review.
 fn until_held(workspace: &mut ArchiveWorkspace) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    while workspace.current.is_some() && workspace.extraction.held.is_none() {
+    while workspace.extraction.held.is_none()
+        && (workspace.current.is_some() || workspace.operations.busy())
+    {
         workspace.poll();
         assert!(std::time::Instant::now() < deadline, "{}", workspace.status);
         std::thread::sleep(std::time::Duration::from_millis(2));
@@ -1708,7 +1711,7 @@ fn a_solid_archive_goes_on_from_the_conflict_list_in_the_same_job() {
     let mut workspace = open(&fixture);
     review_into(&mut workspace, &out, &context);
     // The job holds what it decoded while the list waits for choices.
-    let job = workspace.current.expect("the job waits on the list");
+    let job = workspace.extraction.job.expect("the job waits on the list");
     assert!(workspace.extraction.held.is_some());
     assert!(!workspace.workspace_idle());
     assert!(workspace.can_run_extraction());
@@ -1737,7 +1740,11 @@ fn a_solid_archive_goes_on_from_the_conflict_list_in_the_same_job() {
 
     conflicts(&mut workspace).apply_to_all(ConflictChoice::KeepBoth);
     workspace.apply_conflict_step(ConflictStep::Extract, &context);
-    assert_eq!(workspace.current, Some(job), "no second job decodes again");
+    assert_eq!(
+        workspace.extraction.job,
+        Some(job),
+        "no second job decodes again"
+    );
     finish_job(&mut workspace);
     let report = report(&workspace);
     assert_eq!(report.status, ExtractionStatus::Completed);
@@ -1816,7 +1823,7 @@ fn quitting_at_a_held_conflict_list_waits_for_the_job_to_end() {
         workspace.hold_window_close(),
         "the job still holds its stage"
     );
-    assert!(workspace.current.is_some());
+    assert!(!workspace.operations.is_idle());
     assert!(workspace.hold_window_close(), "the job is still ending");
     finish_job(&mut workspace);
     assert!(workspace.extraction.held.is_none());
@@ -1840,11 +1847,11 @@ fn the_metadata_review_after_the_conflict_list_is_answered_by_the_same_job() {
     workspace.start_extraction(&context);
     workspace.answer_extraction_metadata(NativeAlertAnswer::Action(1), &context);
     until_held(&mut workspace);
-    let job = workspace.current.expect("the job waits on the list");
+    let job = workspace.extraction.job.expect("the job waits on the list");
     conflicts(&mut workspace).set(0, ConflictChoice::KeepBoth);
     workspace.extract_with_choices(&context);
     until_held(&mut workspace);
-    assert_eq!(workspace.current, Some(job));
+    assert_eq!(workspace.extraction.job, Some(job));
 
     let copied_name = keep_both_name("a", ".txt");
     let alert = workspace
@@ -1857,7 +1864,11 @@ fn the_metadata_review_after_the_conflict_list_is_answered_by_the_same_job() {
     let copied = out.join("Notes").join(copied_name);
     assert!(!copied.exists());
     workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), &context);
-    assert_eq!(workspace.current, Some(job), "no second job decodes again");
+    assert_eq!(
+        workspace.extraction.job,
+        Some(job),
+        "no second job decodes again"
+    );
     finish_job(&mut workspace);
     assert_eq!(report(&workspace).status, ExtractionStatus::Completed);
     assert_eq!(fs::read(copied).unwrap(), big);
@@ -1879,8 +1890,8 @@ fn an_extraction_stopped_for_memory_shows_no_report_beside_the_memory_alert() {
     let parent = folder(&fixture);
     let context = egui::Context::default();
     let mut workspace = open(&fixture);
-    let (worker, tasks, _replies) = Worker::test_channels();
-    workspace.worker = Some(worker);
+    // Extractions run as queued operations (#46).
+    let tasks = hold_jobs(&mut workspace);
     let alerts = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let recorded = alerts.clone();
     workspace.set_native_alerts(Box::new(move |alert, _| {
@@ -1891,13 +1902,14 @@ fn an_extraction_stopped_for_memory_shows_no_report_beside_the_memory_alert() {
     start_default_extraction(&mut workspace, &context);
     let task = tasks.try_recv().unwrap();
     assert!(matches!(task.task, Task::Extract { .. }));
-    workspace.apply(Reply {
+    tasks.send(Reply {
         ticket: task.ticket,
         result: Err(ArchiveError::MemoryNeeded {
             needed: 2 * GIB,
             limit: MemoryLimit::Available { bytes: GIB },
         }),
     });
+    workspace.poll();
     assert!(workspace.memory_prompt_on_screen());
     let text = frame(&mut workspace);
     assert!(!text.contains("Could not extract"), "{text}");
@@ -1929,8 +1941,8 @@ fn an_extraction_that_wrote_before_stopping_for_memory_reports_the_amount() {
     let parent = folder(&fixture);
     let context = egui::Context::default();
     let mut workspace = open(&fixture);
-    let (worker, tasks, _replies) = Worker::test_channels();
-    workspace.worker = Some(worker);
+    // Extractions run as queued operations (#46).
+    let tasks = hold_jobs(&mut workspace);
     let alerts = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let recorded = alerts.clone();
     workspace.set_native_alerts(Box::new(move |alert, _| {
@@ -1946,10 +1958,11 @@ fn an_extraction_that_wrote_before_stopping_for_memory_reports_the_amount() {
         needed: 2 * GIB,
         limit: MemoryLimit::Available { bytes: GIB },
     });
-    workspace.apply(Reply {
+    tasks.send(Reply {
         ticket: task.ticket,
         result: Ok(Completed::Extraction(partial)),
     });
+    workspace.poll();
     assert!(!workspace.memory_prompt_on_screen());
 
     workspace.service_native_picker(&NoNativeParent, &context);

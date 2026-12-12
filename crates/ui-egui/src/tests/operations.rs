@@ -594,3 +594,171 @@ fn the_activity_window_lists_a_running_test_first_and_stops_it() {
     assert_eq!(table.rows[0].cells[1], "Test");
     assert_ne!(table.rows[0].key, listed.key);
 }
+
+/// Extractions (#46) that the test runs or answers itself.
+mod extractions {
+    use super::*;
+    use crate::tests::{hold_jobs, start_default_extraction};
+
+    /// Fill the sheet to extract everything into `folder`: a new folder,
+    /// or an existing one.
+    fn extract_into(
+        workspace: &mut ArchiveWorkspace,
+        folder: &std::path::Path,
+        new: bool,
+        context: &egui::Context,
+    ) {
+        if new {
+            let parent = folder.parent().unwrap().to_path_buf();
+            workspace.review_extraction_parent(ExtractionScope::All, parent, false);
+            workspace.extraction.placement = Placement::NewDirectory;
+            workspace.extraction.name_input =
+                folder.file_name().unwrap().to_string_lossy().into_owned();
+            workspace.extraction.destination = folder.to_path_buf();
+        } else {
+            workspace.review_extraction_parent(ExtractionScope::All, folder.to_path_buf(), false);
+            workspace.extraction.placement = Placement::ExistingDirectory;
+        }
+        workspace.extraction.placement_chosen = true;
+        start_default_extraction(workspace, context);
+    }
+
+    fn logged_extractions(workspace: &ArchiveWorkspace) -> Vec<ActivityOutcome> {
+        workspace
+            .activity
+            .entries()
+            .iter()
+            .filter(|(_, entry)| entry.kind == ActivityKind::Extract)
+            .map(|(_, entry)| entry.outcome)
+            .collect()
+    }
+
+    #[test]
+    fn a_second_extraction_moves_the_first_to_the_background() {
+        let fixture = three_entries();
+        let context = egui::Context::default();
+        let mut workspace = opened_workspace(&fixture, &context);
+        let held = hold_jobs(&mut workspace);
+        let first_folder = fixture.directory.join("first");
+        extract_into(&mut workspace, &first_folder, true, &context);
+        let first = held.try_recv().expect("the first extraction started");
+        assert!(matches!(first.task, Task::Extract { .. }));
+        assert!(workspace.current.is_none(), "the worker stays free");
+        assert!(workspace.toolbar_state().can_extract_all);
+
+        // Extract again: the first goes on without the sheet.
+        workspace.close_extraction_sheet();
+        workspace.dispatch_command(WorkspaceCommand::ExtractAll, &context);
+        assert_eq!(
+            workspace.status,
+            "The extraction goes on in the background. Activity lists it."
+        );
+        assert!(matches!(
+            workspace.extraction.state,
+            ExtractionState::Editing
+        ));
+        workspace.native_picker_request = None;
+        let second_folder = fixture.directory.join("second");
+        extract_into(&mut workspace, &second_folder, true, &context);
+        let second = held.try_recv().expect("the second runs beside the first");
+        assert_eq!(workspace.operations.rows().len(), 2);
+
+        held.run(&first, &context);
+        workspace.poll();
+        assert!(
+            workspace.status.starts_with("Extracted 3 files"),
+            "{}",
+            workspace.status
+        );
+        assert!(
+            matches!(workspace.extraction.state, ExtractionState::Running { .. }),
+            "the sheet keeps the second"
+        );
+        held.run(&second, &context);
+        workspace.poll();
+        assert!(matches!(
+            &workspace.extraction.state,
+            ExtractionState::Finished(Ok(report)) if report.status == ExtractionStatus::Completed
+        ));
+        for folder in [&first_folder, &second_folder] {
+            assert_eq!(fs::read(folder.join("c.txt")).unwrap(), b"third file\n");
+        }
+        assert_eq!(
+            logged_extractions(&workspace),
+            [ActivityOutcome::Completed, ActivityOutcome::Completed]
+        );
+        assert!(workspace.operations.is_idle());
+    }
+
+    #[test]
+    fn extractions_into_one_folder_run_one_after_the_other() {
+        let fixture = three_entries();
+        let out = fixture.directory.join("out");
+        fs::create_dir(&out).unwrap();
+        let context = egui::Context::default();
+        let mut workspace = opened_workspace(&fixture, &context);
+        let held = hold_jobs(&mut workspace);
+        extract_into(&mut workspace, &out, false, &context);
+        let first = held.try_recv().expect("the first extraction started");
+
+        workspace.close_extraction_sheet();
+        workspace.dispatch_command(WorkspaceCommand::ExtractAll, &context);
+        workspace.native_picker_request = None;
+        extract_into(&mut workspace, &out, false, &context);
+        assert!(held.try_recv().is_err(), "the second waits for the folder");
+        assert_eq!(
+            workspace.status,
+            "The extraction of “fixture.zip” waits for the operations before it."
+        );
+
+        held.run(&first, &context);
+        workspace.poll();
+        let second = held.try_recv().expect("the second starts after the first");
+        assert!(matches!(second.task, Task::Extract { .. }));
+        held.send(Reply {
+            ticket: second.ticket,
+            result: Err(ArchiveError::Cancelled),
+        });
+        workspace.poll();
+        assert!(workspace.operations.is_idle());
+    }
+
+    #[test]
+    fn closing_the_window_stops_an_extraction_and_waits_for_it() {
+        let fixture = three_entries();
+        let context = egui::Context::default();
+        let mut workspace = opened_workspace(&fixture, &context);
+        let held = hold_jobs(&mut workspace);
+        extract_into(
+            &mut workspace,
+            &fixture.directory.join("out"),
+            true,
+            &context,
+        );
+        let request = held.try_recv().expect("the extraction started");
+        workspace.close_extraction_sheet();
+
+        assert!(workspace.hold_window_close());
+        assert!(request.cancel.is_cancelled(), "Stop reached the job");
+        assert!(
+            workspace.extraction.open,
+            "the sheet shows what the window waits for"
+        );
+        assert!(matches!(
+            workspace.extraction.state,
+            ExtractionState::Running {
+                cancel_requested: true,
+                ..
+            }
+        ));
+        held.send(Reply {
+            ticket: request.ticket,
+            result: Ok(Completed::Extraction(crate::tests::extraction_report(
+                ExtractionStatus::Cancelled,
+            ))),
+        });
+        workspace.poll();
+        assert!(!workspace.hold_window_close());
+        assert_eq!(logged_extractions(&workspace), [ActivityOutcome::Canceled]);
+    }
+}

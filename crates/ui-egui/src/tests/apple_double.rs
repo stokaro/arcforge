@@ -821,7 +821,6 @@ fn the_review_reports_reading_macos_metadata() {
 
     let mut workspace = ArchiveWorkspace {
         document: Some(fixture.document()),
-        current: Some(ticket),
         extraction: ExtractionDialog {
             open: true,
             state: ExtractionState::Running {
@@ -832,12 +831,10 @@ fn the_review_reports_reading_macos_metadata() {
         },
         ..Default::default()
     };
-    workspace.apply_progress(ProgressReply {
-        ticket,
-        progress: jobs::JobProgress::Extraction(ExtractionProgress {
-            bytes_written: 2048,
-            ..reading[0].clone()
-        }),
+    // The presented extraction's reports come from its queued job (#46).
+    workspace.show_extraction_progress(ExtractionProgress {
+        bytes_written: 2048,
+        ..reading[0].clone()
     });
     assert!(
         workspace.status.starts_with(&format!(

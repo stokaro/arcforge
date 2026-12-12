@@ -380,7 +380,7 @@ impl ArchiveWorkspace {
             label: name.clone(),
         };
         match self.submit_operation(operation, &title, claims, context) {
-            Ok(id) => {
+            Ok((id, _)) => {
                 self.testing.result = None;
                 self.error = None;
                 self.status = if self.operations.state(id) == Some(JobState::Queued) {

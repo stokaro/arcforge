@@ -28,6 +28,9 @@ use arcforge_core::jobs::{
 
 use super::jobs::{self, JobProgress, PreparedDocument, ProgressReply, Reply, Request, Task};
 
+/// The error of a job whose thread ended without a result.
+pub(super) const LOST: &str = "The operation stopped unexpectedly.";
+
 /// A job's reply, as its thread sends it.
 pub(super) type Ended = (JobId, Reply);
 
@@ -41,6 +44,8 @@ enum Runner {
 /// A job that has not ended.
 pub(super) struct Job {
     kind: JobKind,
+    #[cfg(test)]
+    ticket: super::jobs::Ticket,
     /// What it reads, to name the entry it works on.
     document: Option<Arc<PreparedDocument>>,
     /// The request, until the job starts.
@@ -55,6 +60,9 @@ pub(super) struct Job {
     /// Whether the meter has a sample of this run.
     measured: bool,
     view: Option<ProgressView>,
+    /// The latest report that the window has not taken: a sample, or a
+    /// question the job waits on.
+    report: Option<JobProgress>,
 }
 
 impl Job {
@@ -117,6 +125,8 @@ impl JobQueue {
             id,
             Job {
                 kind,
+                #[cfg(test)]
+                ticket: request.ticket,
                 document,
                 cancel: request.cancel.clone(),
                 request: Some(request),
@@ -126,6 +136,7 @@ impl JobQueue {
                 meter: ProgressMeter::new(Instant::now()),
                 measured: false,
                 view: None,
+                report: None,
             },
         );
         self.start_ready();
@@ -163,11 +174,7 @@ impl JobQueue {
                         // not wait for it forever.
                         let result =
                             catch_unwind(AssertUnwindSafe(|| jobs::complete(&request, &report)))
-                                .unwrap_or_else(|_| {
-                                    Err(ArchiveError::Io(
-                                        "The operation stopped unexpectedly.".into(),
-                                    ))
-                                });
+                                .unwrap_or_else(|_| Err(ArchiveError::Io(LOST.into())));
                         // The window may be gone; nothing waits then.
                         let _ = finished.send((id, Reply { ticket, result }));
                         context.request_repaint();
@@ -195,24 +202,56 @@ impl JobQueue {
     /// progress is measured.
     pub fn poll(&mut self) -> Vec<Ended> {
         let now = Instant::now();
-        for job in self.jobs.values_mut() {
+        for (id, job) in &mut self.jobs {
             let latest = job
                 .progress
                 .lock()
                 .ok()
                 .and_then(|mut latest| latest.take());
-            if let Some(reply) = latest
-                && let Some(sample) = sample(&reply.progress, job)
-            {
-                job.meter.record(now, sample);
-                job.measured = true;
+            if let Some(reply) = latest {
+                if let Some(sample) = sample(&reply.progress, job) {
+                    job.meter.record(now, sample);
+                    job.measured = true;
+                }
+                // The job waits for the review's answer, without its place.
+                if matches!(reply.progress, JobProgress::ExtractionReview(_))
+                    && self.scheduler.get(*id).map(|job| job.state) == Some(JobState::Running)
+                {
+                    let _ = self.scheduler.apply(*id, JobEvent::AskInput);
+                }
+                job.report = Some(reply.progress);
             }
             // The speed and time left change while no report comes.
             if job.measured {
                 job.view = Some(job.meter.view(now));
             }
         }
+        // A job that waits for an answer may have freed a place.
+        self.start_ready();
         self.finished.1.try_iter().collect()
+    }
+
+    /// Report `progress` for job `id`, as its thread would.
+    #[cfg(test)]
+    pub fn report(&self, id: JobId, progress: JobProgress) {
+        if let Some(job) = self.jobs.get(&id) {
+            *job.progress.lock().unwrap() = Some(ProgressReply {
+                ticket: job.ticket,
+                progress,
+            });
+        }
+    }
+
+    /// The report of job `id` that the window has not taken.
+    pub fn take_report(&mut self, id: JobId) -> Option<JobProgress> {
+        self.jobs.get_mut(&id)?.report.take()
+    }
+
+    /// Job `id` has the answer it waited for and goes on.
+    pub fn answered(&mut self, id: JobId) {
+        if self.state(id) == Some(JobState::WaitingForInput) {
+            let _ = self.scheduler.apply(id, JobEvent::Answered);
+        }
     }
 
     /// Run job `id` again with `request`, after the user answered the

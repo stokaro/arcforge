@@ -77,7 +77,7 @@ impl ArchiveWorkspace {
     pub(super) fn receive_extraction_review(&mut self, ticket: Ticket, request: Request) {
         // Anything else drops the request, and the job ends: a Cancel
         // requested before the review came is answered as a cancel.
-        if self.current != Some(ticket)
+        if self.extraction_ticket() != Some(ticket)
             || !matches!(
                 self.extraction.state,
                 ExtractionState::Running {
@@ -108,7 +108,9 @@ impl ArchiveWorkspace {
         else {
             return false;
         };
-        if self.current != Some(held.ticket) || !Arc::ptr_eq(document, &request.document) {
+        if self.extraction_ticket() != Some(held.ticket)
+            || !Arc::ptr_eq(document, &request.document)
+        {
             self.release_held_extraction();
             return false;
         }
@@ -125,6 +127,7 @@ impl ArchiveWorkspace {
         }
         // The job is an ordinary running extraction again.
         self.extraction.held = None;
+        self.extraction_answered();
         self.status = if checking_metadata {
             "Preparing the extraction review…"
         } else if check {
@@ -148,12 +151,9 @@ impl ArchiveWorkspace {
         if held.answer.take().is_none() {
             return;
         }
-        if self.current == Some(held.ticket) {
-            if let Some(worker) = &mut self.worker {
-                worker.cancel();
-            }
-        } else {
-            self.extraction.held = None;
+        match self.extraction.job {
+            Some((id, ticket)) if ticket == held.ticket => self.cancel_operation(id),
+            _ => self.extraction.held = None,
         }
     }
 

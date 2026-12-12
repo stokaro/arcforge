@@ -1125,6 +1125,7 @@ fn the_password_of_a_preset_comes_after_the_one_of_the_archive_and_before_the_pr
                 .workspace
                 .service_native_picker(&NoNativeParent, &stage.context);
             if stage.workspace.current.is_none()
+                && !stage.workspace.operations.busy()
                 && stage.workspace.password_prompt.is_none()
                 && stage.workspace.resume_after_unlock.is_none()
             {
