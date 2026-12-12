@@ -39,6 +39,7 @@ Some titles change with the state: Show Toolbar and Hide Toolbar, or Show Inspec
 | File › Extract with Preset | Edit Presets… |  |
 | File | Save | Command-S |
 | File | Save As… | Shift-Command-S |
+| File | Convert Archive… |  |
 | File | ZIP Write Limits… |  |
 | File | macOS Metadata in Archives… |  |
 | File | Rename… |  |
@@ -175,6 +176,7 @@ Some titles change with the state: Show Toolbar and Hide Toolbar, or Show Inspec
 | File › Move archive to | Edit places… |  |
 | File | Save | Ctrl+S |
 | File | Save as… | Ctrl+Shift+S |
+| File | Convert archive… |  |
 | File › Extract | Extract selected… |  |
 | File › Extract | Extract all… |  |
 | File › Extract with preset | Edit presets… |  |
@@ -297,6 +299,7 @@ Some titles change with the state: Show Toolbar and Hide Toolbar, or Show Inspec
 | File › Move Archive To | Edit Places… |  |
 | File | Save | Ctrl+S |
 | File | Save As… | Ctrl+Shift+S |
+| File | Convert Archive… |  |
 | File › Extract | Extract Selected… |  |
 | File › Extract | Extract All… |  |
 | File › Extract with Preset | Edit Presets… |  |
