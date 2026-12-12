@@ -1199,11 +1199,6 @@ impl ArchiveWorkspace {
         }
     }
 
-    /// Handle a reply that a password decides: the unlock's own, or a read
-    /// that found the session's password wrong. A wrong password is
-    /// forgotten, so the next read asks again instead of trying it; a
-    /// preview, which writes nothing, asks again at once. Returns whether
-    /// the reply was handled.
     /// As [`Self::apply_password_reply`], for the reply of a queued
     /// operation (#46). It replaces no request of the worker, so an unlock
     /// the worker still runs stays.
@@ -1222,6 +1217,11 @@ impl ArchiveWorkspace {
         applied
     }
 
+    /// Handle a reply that a password decides: the unlock's own, or a read
+    /// that found the session's password wrong. A wrong password is
+    /// forgotten, so the next read asks again instead of trying it; a
+    /// preview, which writes nothing, asks again at once. Returns whether
+    /// the reply was handled.
     pub(super) fn apply_password_reply(
         &mut self,
         ticket: super::jobs::Ticket,

@@ -417,13 +417,48 @@ fn stopping_a_test_that_waits_for_memory_ends_it_and_its_question() {
     // Stop in the status bar or in Activity. No thread runs the job, so
     // the queue answers for it.
     workspace.stop_operation(id);
-    assert!(!workspace.memory_prompt_on_screen(), "its question goes");
     workspace.poll();
     assert_eq!(workspace.operations.state(id), None, "the job ended");
-    assert!(held.nothing_started());
+    assert_eq!(logged_tests(&workspace), [ActivityOutcome::Canceled]);
+    // A native alert cannot be taken back: it stays until it is answered,
+    // and no second one opens over it. Continue then runs nothing.
+    assert!(workspace.memory_prompt_on_screen());
+    answers
+        .borrow_mut()
+        .take()
+        .expect("the question is still on screen")(NativeAlertAnswer::Action(0));
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert!(!workspace.memory_prompt_on_screen());
+    assert!(
+        held.nothing_started(),
+        "the stopped test does not run again"
+    );
     assert!(!workspace.hold_window_close());
     assert_eq!(logged_tests(&workspace), [ActivityOutcome::Canceled]);
     assert!(workspace.toolbar_state().can_test);
+}
+
+#[test]
+fn escape_closes_the_sheet_before_it_stops_the_test() {
+    let fixture = three_entries();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let held = hold_operations(&mut workspace, 2);
+    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+    let (_id, request) = held.next();
+    workspace.review_extraction_parent(ExtractionScope::All, fixture.directory.clone(), false);
+    assert!(workspace.extraction.open);
+    let size = egui::vec2(1100.0, 680.0);
+    let escape = || archive_key(egui::Key::Escape, egui::Modifiers::NONE);
+    native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    native_workspace_frame(&context, &mut workspace, size, 1, escape());
+    assert!(!workspace.extraction.open, "Escape closed the sheet");
+    assert!(!request.cancel.is_cancelled(), "and left the test running");
+    native_workspace_frame(&context, &mut workspace, size, 2, escape());
+    assert!(
+        request.cancel.is_cancelled(),
+        "with nothing else to close, Escape stops the test"
+    );
 }
 
 #[test]

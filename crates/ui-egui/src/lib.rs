@@ -3751,13 +3751,13 @@ impl ArchiveWorkspace {
                 self.cancel_extraction_job();
             } else if self.file_job_active() {
                 self.cancel();
-            } else if self.cancel_test_job() || self.cancel_conversion_job() {
             } else if self.extraction.open {
                 self.close_extraction_sheet();
             } else if self.show_open_path {
                 self.show_open_path = false;
             } else if self.current.is_some() {
                 self.cancel();
+            } else if self.cancel_test_job() || self.cancel_conversion_job() {
             }
         }
         #[cfg(windows)]

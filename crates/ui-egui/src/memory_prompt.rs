@@ -49,6 +49,10 @@ pub(super) struct MemoryPrompt {
     document: Arc<PreparedDocument>,
     resume: Resume,
     alert: Option<(NativeAlertFuture, Waker)>,
+    /// The job that asked ended while its alert was on screen. The alert
+    /// stays until the user answers it, so that no second one opens over
+    /// it, and the answer then changes nothing.
+    ended: bool,
 }
 
 /// The memory a job's result says it needs and the bound it passed, when
@@ -144,6 +148,7 @@ impl ArchiveWorkspace {
             document,
             resume,
             alert: None,
+            ended: false,
         };
         if self.memory_prompt.is_some() {
             self.memory_questions.push_back(prompt);
@@ -158,11 +163,17 @@ impl ArchiveWorkspace {
         self.memory_prompt.is_some() || !self.memory_questions.is_empty()
     }
 
-    /// Job `id` ended or stopped: its question, asked or waiting, goes.
+    /// Job `id` ended or stopped: its waiting question goes. One on screen
+    /// stays until it is answered, as a native alert cannot be taken back,
+    /// and its answer is then ignored.
     pub(super) fn forget_memory_question(&mut self, id: arcforge_core::jobs::JobId) {
         let of_job = |prompt: &MemoryPrompt| matches!(prompt.resume, Resume::Job(job) if job == id);
-        if self.memory_prompt.as_ref().is_some_and(of_job) {
-            self.memory_prompt = None;
+        if let Some(prompt) = self.memory_prompt.as_mut().filter(|prompt| of_job(prompt)) {
+            if prompt.alert.is_some() {
+                prompt.ended = true;
+            } else {
+                self.memory_prompt = None;
+            }
         }
         self.memory_questions.retain(|prompt| !of_job(prompt));
     }
@@ -201,6 +212,7 @@ impl ArchiveWorkspace {
             .is_some_and(|document| Arc::ptr_eq(document, &prompt.document))
         {
             if let Some(prompt) = self.memory_prompt.take()
+                && !prompt.ended
                 && let Resume::Job(id) = prompt.resume
             {
                 self.end_waiting_operation(
@@ -243,6 +255,9 @@ impl ArchiveWorkspace {
             return;
         };
         context.request_repaint();
+        if prompt.ended {
+            return;
+        }
         match answer {
             NativeAlertAnswer::Action(0) => {
                 // The agreement belongs to this document: its edits keep
