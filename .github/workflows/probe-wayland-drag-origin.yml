@@ -1,0 +1,51 @@
+name: Prove the Wayland drag origin on a live compositor
+
+on:
+  push:
+    branches: [probe/wayland-drag-origin]
+
+permissions:
+  contents: read
+
+jobs:
+  drag-origin:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install an isolated nested Wayland desktop
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends weston xvfb xauth xdotool libwayland-dev libxkbcommon-dev libx11-dev libxrandr-dev libxi-dev pkg-config
+          rustup toolchain install 1.100.1 --profile minimal
+      - name: Build the drag-origin probe on the pinned Winit fork
+        run: |
+          mkdir -p "$RUNNER_TEMP/wayland-drag-evidence"
+          git rev-parse HEAD > "$RUNNER_TEMP/wayland-drag-evidence/probe-source.txt"
+          git init "$RUNNER_TEMP/winit"
+          git -C "$RUNNER_TEMP/winit" remote add origin https://github.com/stokaro/winit.git
+          git -C "$RUNNER_TEMP/winit" fetch --depth 1 origin ad153ccb8e4ab720c310a4da98ea52c44b5214eb
+          git -C "$RUNNER_TEMP/winit" checkout --detach FETCH_HEAD
+          git -C "$RUNNER_TEMP/winit" rev-parse HEAD > "$RUNNER_TEMP/wayland-drag-evidence/winit-source.txt"
+          git -C "$RUNNER_TEMP/winit" apply "$GITHUB_WORKSPACE/probe/winit-wayland-drag-origin.patch"
+          cp Cargo.lock "$RUNNER_TEMP/winit/Cargo.lock"
+          cd "$RUNNER_TEMP/winit"
+          cargo +1.100.1 build --example arcforge_drag_origin
+      - name: Verify the press serial and compositor cancellation
+        run: |
+          dpkg-query -W weston xvfb > "$RUNNER_TEMP/wayland-drag-evidence/versions.txt"
+          xvfb-run -a -s '-screen 0 1280x800x24' bash probe/check-wayland-drag-origin.sh \
+            "$RUNNER_TEMP/winit/target/debug/examples/arcforge_drag_origin" "$RUNNER_TEMP/wayland-drag-evidence"
+      - name: Upload the native traces
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wayland-drag-origin
+          path: |
+            ${{ runner.temp }}/wayland-drag-evidence/*.txt
+            ${{ runner.temp }}/wayland-drag-evidence/*.log
+          if-no-files-found: warn
+          retention-days: 7

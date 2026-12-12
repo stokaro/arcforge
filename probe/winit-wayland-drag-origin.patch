@@ -1,0 +1,323 @@
+diff --git a/examples/arcforge_drag_origin.rs b/examples/arcforge_drag_origin.rs
+new file mode 100644
+index 00000000..9f1d91c3
+--- /dev/null
++++ b/examples/arcforge_drag_origin.rs
+@@ -0,0 +1,163 @@
++//! Verify one real Wayland implicit grab and one canceled data-device drag.
++
++use std::num::NonZeroU32;
++use std::sync::Arc;
++
++use softbuffer::{Context, Surface};
++use wayland_client::globals::{registry_queue_init, GlobalListContents};
++use wayland_client::protocol::{
++    wl_data_device, wl_data_device_manager, wl_data_offer, wl_data_source, wl_registry,
++};
++use wayland_client::{delegate_noop, event_created_child, Connection, Dispatch, QueueHandle};
++use winit::application::ApplicationHandler;
++use winit::event::{ElementState, MouseButton, WindowEvent};
++use winit::event_loop::{ActiveEventLoop, EventLoop};
++use winit::platform::wayland::{EventLoopBuilderExtWayland, WaylandDragOrigin, WindowExtWayland};
++use winit::window::{Fullscreen, Window, WindowId};
++
++fn main() -> Result<(), Box<dyn std::error::Error>> {
++    EventLoop::builder().with_wayland().build()?.run_app(&mut Probe::default())?;
++    Ok(())
++}
++
++#[derive(Default)]
++struct Probe {
++    surface: Option<Surface<Arc<Window>, Arc<Window>>>,
++    window: Option<Arc<Window>>,
++    released_once: bool,
++}
++
++impl ApplicationHandler for Probe {
++    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
++        let window = Arc::new(
++            event_loop
++                .create_window(
++                    Window::default_attributes()
++                        .with_title("Wayland drag origin probe")
++                        .with_decorations(false)
++                        .with_fullscreen(Some(Fullscreen::Borderless(None))),
++                )
++                .unwrap(),
++        );
++        assert!(window.claim_drag_origin().is_none());
++        let context = Context::new(window.clone()).unwrap();
++        self.surface = Some(Surface::new(&context, window.clone()).unwrap());
++        self.window = Some(window);
++    }
++
++    fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
++        let window = self.window.as_ref().unwrap();
++        match event {
++            WindowEvent::RedrawRequested => {
++                let size = window.inner_size();
++                let surface = self.surface.as_mut().unwrap();
++                surface
++                    .resize(
++                        NonZeroU32::new(size.width).unwrap(),
++                        NonZeroU32::new(size.height).unwrap(),
++                    )
++                    .unwrap();
++                let mut buffer = surface.buffer_mut().unwrap();
++                buffer.fill(0x0038506e);
++                buffer.present().unwrap();
++                println!("ready");
++            },
++            WindowEvent::MouseInput {
++                state: ElementState::Released,
++                button: MouseButton::Left,
++                ..
++            } => {
++                assert!(window.claim_drag_origin().is_none(), "a released press must expire");
++                self.released_once = true;
++                println!("expired-release");
++            },
++            WindowEvent::MouseInput {
++                state: ElementState::Pressed,
++                button: MouseButton::Left,
++                ..
++            } if self.released_once => {
++                let origin = window.claim_drag_origin().expect("active primary press");
++                assert!(window.claim_drag_origin().is_none(), "a press may only be claimed once");
++                start_cancelable_drag(origin);
++                event_loop.exit();
++            },
++            _ => {},
++        }
++    }
++}
++
++#[derive(Default)]
++struct OfferProbe {
++    canceled: bool,
++}
++
++fn start_cancelable_drag(origin: WaylandDragOrigin) {
++    let (globals, mut queue) = registry_queue_init::<OfferProbe>(&origin.connection).unwrap();
++    let handle = queue.handle();
++    let manager: wl_data_device_manager::WlDataDeviceManager =
++        globals.bind(&handle, 3..=3, ()).unwrap();
++    let device = manager.get_data_device(&origin.seat, &handle, ());
++    let source = manager.create_data_source(&handle, ());
++    source.offer("application/x-arcforge-drag-origin-check".into());
++    source.set_actions(wl_data_device_manager::DndAction::Copy);
++    device.start_drag(Some(&source), &origin.surface, None, origin.serial);
++    origin.connection.flush().unwrap();
++    println!("started-serial={}", origin.serial);
++    let mut probe = OfferProbe::default();
++    while !probe.canceled {
++        queue.blocking_dispatch(&mut probe).unwrap();
++    }
++    println!("cancelled-by-compositor");
++    source.destroy();
++    device.release();
++}
++
++impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for OfferProbe {
++    fn event(
++        _: &mut Self,
++        _: &wl_registry::WlRegistry,
++        _: wl_registry::Event,
++        _: &GlobalListContents,
++        _: &Connection,
++        _: &QueueHandle<Self>,
++    ) {
++    }
++}
++
++delegate_noop!(OfferProbe: ignore wl_data_device_manager::WlDataDeviceManager);
++delegate_noop!(OfferProbe: ignore wl_data_offer::WlDataOffer);
++
++impl Dispatch<wl_data_device::WlDataDevice, ()> for OfferProbe {
++    fn event(
++        _: &mut Self,
++        _: &wl_data_device::WlDataDevice,
++        _: wl_data_device::Event,
++        _: &(),
++        _: &Connection,
++        _: &QueueHandle<Self>,
++    ) {
++    }
++
++    event_created_child!(OfferProbe, wl_data_device::WlDataDevice, [
++        wl_data_device::EVT_DATA_OFFER_OPCODE => (wl_data_offer::WlDataOffer, ())
++    ]);
++}
++
++impl Dispatch<wl_data_source::WlDataSource, ()> for OfferProbe {
++    fn event(
++        state: &mut Self,
++        _: &wl_data_source::WlDataSource,
++        event: wl_data_source::Event,
++        _: &(),
++        _: &Connection,
++        _: &QueueHandle<Self>,
++    ) {
++        match event {
++            wl_data_source::Event::Cancelled => state.canceled = true,
++            wl_data_source::Event::Send { .. } => {
++                panic!("a canceled offer must not request content")
++            },
++            _ => {},
++        }
++    }
++}
+diff --git a/src/platform/wayland.rs b/src/platform/wayland.rs
+index 9c1a8e43..da386336 100644
+--- a/src/platform/wayland.rs
++++ b/src/platform/wayland.rs
+@@ -18,4 +18,9 @@ use std::ffi::c_void;
+ use std::ptr::NonNull;
+ 
++#[cfg(wayland_platform)]
++use wayland_client::protocol::{wl_seat::WlSeat, wl_surface::WlSurface};
++#[cfg(wayland_platform)]
++use wayland_client::Connection;
++
+ use crate::event_loop::{ActiveEventLoop, EventLoop, EventLoopBuilder};
+ use crate::monitor::MonitorHandle;
+@@ -76,4 +81,21 @@ impl<T> EventLoopBuilderExtWayland for EventLoopBuilder<T> {
+ }
+ 
++/// The Wayland objects and compositor serial required to start a data-device drag.
++///
++/// Use this on the event-loop thread for the originating button gesture. The data device
++/// must refer to the same seat and connection. The compositor can reject the request
++/// after the implicit pointer grab has ended.
++#[cfg(wayland_platform)]
++pub struct WaylandDragOrigin {
++    /// The connection associated with the seat and the origin surface.
++    pub connection: Connection,
++    /// The seat that delivered the primary button press.
++    pub seat: WlSeat,
++    /// The client-area surface that received the press.
++    pub surface: WlSurface,
++    /// The compositor's serial for the primary button press.
++    pub serial: u32,
++}
++
+ /// Additional methods on [`Window`] that are specific to Wayland.
+ ///
+@@ -82,4 +104,10 @@ pub trait WindowExtWayland {
+     /// Returns `xdg_toplevel` of the window or [`None`] if the window is X11 window.
+     fn xdg_toplevel(&self) -> Option<NonNull<c_void>>;
++
++    /// Claim the active primary-button press for an outbound Wayland data-device drag.
++    ///
++    /// A press can be claimed once. A release or loss of pointer focus invalidates it.
++    #[cfg(wayland_platform)]
++    fn claim_drag_origin(&self) -> Option<WaylandDragOrigin>;
+ }
+ 
+@@ -95,4 +123,13 @@ impl WindowExtWayland for Window {
+         }
+     }
++
++    #[cfg(wayland_platform)]
++    fn claim_drag_origin(&self) -> Option<WaylandDragOrigin> {
++        match &self.window {
++            #[cfg(x11_platform)]
++            crate::platform_impl::Window::X(_) => None,
++            crate::platform_impl::Window::Wayland(window) => window.claim_drag_origin(),
++        }
++    }
+ }
+ 
+diff --git a/src/platform_impl/linux/wayland/seat/pointer/mod.rs b/src/platform_impl/linux/wayland/seat/pointer/mod.rs
+index 3dcb00b2..c4681a84 100644
+--- a/src/platform_impl/linux/wayland/seat/pointer/mod.rs
++++ b/src/platform_impl/linux/wayland/seat/pointer/mod.rs
+@@ -140,4 +140,5 @@ impl PointerHandler for WinitState {
+                 },
+                 PointerEventKind::Leave { .. } => {
++                    window.clear_drag_press(seat);
+                     window.pointer_left(Arc::downgrade(themed_pointer));
+ 
+@@ -165,4 +166,10 @@ impl PointerHandler for WinitState {
+                         ElementState::Released
+                     };
++                    if button == MouseButton::Left {
++                        match state {
++                            ElementState::Pressed => window.drag_button_pressed(seat, serial),
++                            ElementState::Released => window.clear_drag_press(seat),
++                        }
++                    }
+                     self.events_sink.push_window_event(
+                         WindowEvent::MouseInput { device_id, state, button },
+diff --git a/src/platform_impl/linux/wayland/window/mod.rs b/src/platform_impl/linux/wayland/window/mod.rs
+index 6d29a5a5..388343f2 100644
+--- a/src/platform_impl/linux/wayland/window/mod.rs
++++ b/src/platform_impl/linux/wayland/window/mod.rs
+@@ -21,4 +21,5 @@ use crate::error::{ExternalError, NotSupportedError, OsError as RootOsError};
+ use crate::event::{Ime, WindowEvent};
+ use crate::event_loop::AsyncRequestSerial;
++use crate::platform::wayland::WaylandDragOrigin;
+ use crate::platform_impl::{
+     Fullscreen, MonitorHandle as PlatformMonitorHandle, OsError, PlatformIcon,
+@@ -236,4 +237,8 @@ impl Window {
+         NonNull::new(self.window.xdg_toplevel().id().as_ptr().cast())
+     }
++
++    pub(crate) fn claim_drag_origin(&self) -> Option<WaylandDragOrigin> {
++        self.window_state.lock().unwrap().claim_drag_origin()
++    }
+ }
+ 
+diff --git a/src/platform_impl/linux/wayland/window/state.rs b/src/platform_impl/linux/wayland/window/state.rs
+index 1ef7a065..8c6a6c48 100644
+--- a/src/platform_impl/linux/wayland/window/state.rs
++++ b/src/platform_impl/linux/wayland/window/state.rs
+@@ -34,4 +34,5 @@ use crate::cursor::CustomCursor as RootCustomCursor;
+ use crate::dpi::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize, Size};
+ use crate::error::{ExternalError, NotSupportedError};
++use crate::platform::wayland::WaylandDragOrigin;
+ use crate::platform_impl::wayland::logical_to_physical_rounded;
+ use crate::platform_impl::wayland::types::cursor::{CustomCursor, SelectedCursor};
+@@ -70,4 +71,7 @@ pub struct WindowState {
+     pub pointers: Vec<Weak<ThemedPointer<WinitPointerData>>>,
+ 
++    /// The unclaimed press that can start a data-device drag on the main surface.
++    drag_press: Option<(WlSeat, u32)>,
++
+     selected_cursor: SelectedCursor,
+ 
+@@ -207,4 +211,5 @@ impl WindowState {
+             pointer_constraints,
+             pointers: Default::default(),
++            drag_press: None,
+             queue_handle: queue_handle.clone(),
+             resizable: true,
+@@ -609,4 +614,28 @@ impl WindowState {
+     }
+ 
++    pub fn drag_button_pressed(&mut self, seat: &WlSeat, serial: u32) {
++        self.drag_press = Some((seat.clone(), serial));
++    }
++
++    pub fn clear_drag_press(&mut self, seat: &WlSeat) {
++        if self.drag_press.as_ref().is_some_and(|(owner, _)| owner == seat) {
++            self.drag_press = None;
++        }
++    }
++
++    pub fn claim_drag_origin(&mut self) -> Option<WaylandDragOrigin> {
++        let (seat, serial) = self.drag_press.take()?;
++        let surface = self.window.wl_surface();
++        if !seat.is_alive() || !surface.is_alive() {
++            return None;
++        }
++        Some(WaylandDragOrigin {
++            connection: self.connection.clone(),
++            seat,
++            surface: surface.clone(),
++            serial,
++        })
++    }
++
+     /// Register pointer on the top-level.
+     pub fn pointer_entered(&mut self, added: Weak<ThemedPointer<WinitPointerData>>) {
