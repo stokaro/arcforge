@@ -806,6 +806,7 @@ fn create_options(resolved: &CreatePreset) -> CreateOptions {
     CreateOptions {
         format: match format {
             PresetFormat::Zip => CreateFormat::Zip,
+            PresetFormat::Cab => CreateFormat::Cab,
             PresetFormat::SevenZip => CreateFormat::SevenZip(SevenZipWriteOptions {
                 level: narrow,
                 solid: resolved.solid.unwrap_or(false),

@@ -43,7 +43,7 @@ impl CabinetBytes for PartBytes {
 /// The file an open was given, every byte read from it counted.
 #[derive(Debug)]
 pub(super) struct HostBytes {
-    pub host: HostFile,
+    pub host: Arc<HostFile>,
     pub read: Arc<AtomicU64>,
 }
 
@@ -235,7 +235,7 @@ impl<'a> Ahead<'a> {
 }
 
 /// The bytes of the file an open was given, as a cabinet.
-pub(super) fn host_cabinet(host: HostFile, read: Arc<AtomicU64>, name: &str) -> CabinetFile {
+pub(super) fn host_cabinet(host: Arc<HostFile>, read: Arc<AtomicU64>, name: &str) -> CabinetFile {
     CabinetFile::new(Arc::new(HostBytes { host, read }), name)
 }
 

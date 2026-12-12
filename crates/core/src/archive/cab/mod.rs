@@ -34,6 +34,9 @@ pub(in crate::archive) mod decode;
 pub(in crate::archive) mod format;
 mod listing;
 mod session;
+mod write;
+pub use write::CAB_CREATE_POLICY;
+pub(super) use write::{check_creation, create_cabinet, new_destination};
 pub(in crate::archive) mod set;
 #[cfg(test)]
 mod tests;
@@ -91,19 +94,20 @@ fn variant() -> FormatCapabilities {
             ArchiveCapability::Preview,
             ArchiveCapability::Extract,
             ArchiveCapability::Test,
+            ArchiveCapability::Create,
             ArchiveCapability::Hash,
             ArchiveCapability::ReinterpretNames,
         ],
         preview_compression: codecs.clone(),
         extraction_compression: codecs,
-        write_compression: Vec::new(),
+        write_compression: vec!["stored".into()],
         write_encryption: Vec::new(),
         encrypted_content: false,
         encrypted_headers: false,
         multi_disk: true,
         solid_streams: true,
-        metadata_policies: vec![EXTRACT_POLICY],
-        write: false,
+        metadata_policies: vec![EXTRACT_POLICY, CAB_CREATE_POLICY],
+        write: true,
     }
 }
 
@@ -227,8 +231,26 @@ fn open(
     sidecars: Option<&SidecarAccess>,
     policy: &FilenamePolicy,
     limits: &ArchiveLimits,
-    (cancel, progress): (&CancellationToken, &OpenProgressSink),
+    control: (&CancellationToken, &OpenProgressSink),
 ) -> Result<OpenedArchive, ArchiveError> {
+    let (contents, metadata_revision, session) =
+        read_cabinet(source, sidecars, policy, limits, control)?;
+    Ok(OpenedArchive {
+        format: "cab".into(),
+        metadata_revision,
+        contents,
+        disabled: Vec::new(),
+        session: Arc::new(session),
+    })
+}
+
+fn read_cabinet(
+    source: ProviderSource,
+    sidecars: Option<&SidecarAccess>,
+    policy: &FilenamePolicy,
+    limits: &ArchiveLimits,
+    (cancel, progress): (&CancellationToken, &OpenProgressSink),
+) -> Result<(ArchiveContents, String, CabSession), ArchiveError> {
     let ProviderSource { path, file, meter } = source;
     let before = meter.total();
     let read = meter.counter();
@@ -255,7 +277,7 @@ fn open(
         }
         None => {
             let host = HostFile::from_open(path.clone(), file, None, true)?;
-            (host_cabinet(host, Arc::clone(&read), &name), None)
+            (host_cabinet(Arc::new(host), Arc::clone(&read), &name), None)
         }
     };
     let selected = Cabinet::read(selected, &cancelled)?;
@@ -317,18 +339,16 @@ fn open(
         entries: entries.len() as u64,
         ..OpenProgress::bytes(OpenPhase::Reading, opened_read, Some(opened_read))
     });
-    Ok(OpenedArchive {
-        format: "cab".into(),
-        metadata_revision: revision,
-        contents: ArchiveContents {
+    Ok((
+        ArchiveContents {
             entries,
             compressed_size,
             uncompressed_size,
             comment_hex: String::new(),
             warnings,
         },
-        disabled: Vec::new(),
-        session: Arc::new(CabSession {
+        revision,
+        CabSession {
             path,
             file: Mutex::new(marked),
             set,
@@ -338,8 +358,8 @@ fn open(
             checks,
             damage: (!damage.is_empty()).then(|| damage.join(" ")),
             unlisted: (!unlisted.is_empty()).then(|| unlisted.join("; ")),
-        }),
-    })
+        },
+    ))
 }
 
 /// A fingerprint of what the open read, to tell a changed set apart.

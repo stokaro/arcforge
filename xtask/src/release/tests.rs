@@ -1067,8 +1067,9 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
             "encrypted_content":false,
         }, {
             "name":"cab-rs",
-            "operations":["list","info","preview","reinterpret_names","extract","test","hash"],
-            "write":false,
+            "operations":["list","info","preview","reinterpret_names","create","extract","test","hash"],
+            "write":true,
+            "variants":[{"write_compression":["stored"]}],
             "encrypted_content":false,
         }],
     }});

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll, Waker};
 
+use arcforge_core::archive::cab::CAB_CREATE_POLICY;
 use arcforge_core::archive::preset::{
     CreateOutputs, CreatePreset, Destination, PasswordPolicy, PresetFormat, PresetSetting,
     ResolvedCreate,
@@ -353,6 +354,7 @@ const TAR_COMPRESSION: [Option<StreamFormat>; 8] = [
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum PanelFormat {
     Zip,
+    Cab,
     SevenZip,
     Rar,
     Tar(Option<StreamFormat>),
@@ -364,6 +366,7 @@ impl PanelFormat {
     fn of(format: CreateFormat) -> Self {
         match format {
             CreateFormat::Zip => Self::Zip,
+            CreateFormat::Cab => Self::Cab,
             CreateFormat::SevenZip(_) => Self::SevenZip,
             CreateFormat::Rar(_) => Self::Rar,
             CreateFormat::Tar(tar) => Self::Tar(tar.compression.map(|options| options.format)),
@@ -377,6 +380,7 @@ impl PanelFormat {
     pub(super) fn name(self) -> String {
         match self {
             Self::Zip => "ZIP archive".into(),
+            Self::Cab => "CAB archive".into(),
             Self::SevenZip => "7z archive".into(),
             Self::Rar => "RAR archive".into(),
             Self::Tar(None) => "TAR archive".into(),
@@ -389,6 +393,7 @@ impl PanelFormat {
     pub(super) fn extension(self) -> &'static str {
         match self {
             Self::Zip => "zip",
+            Self::Cab => "cab",
             Self::SevenZip => "7z",
             Self::Rar => "rar",
             Self::Tar(compression) => TarWriteOptions {
@@ -406,6 +411,7 @@ impl PanelFormat {
     fn default_format(self) -> CreateFormat {
         match self {
             Self::Zip => CreateFormat::Zip,
+            Self::Cab => CreateFormat::Cab,
             Self::SevenZip => {
                 CreateFormat::SevenZip(SevenZipWriteOptions::level(SEVENZ_DEFAULT_LEVEL))
             }
@@ -790,6 +796,7 @@ impl NewArchive {
                 },
             ),
             CreateFormat::SevenZip(sevenz) => (sevenz.summary(), "7z archive"),
+            CreateFormat::Cab => ("Store".into(), "CAB archive"),
             CreateFormat::Tar(tar) => (
                 tar.compression.map_or_else(
                     || "Not compressed".to_owned(),
@@ -913,6 +920,7 @@ impl NewArchive {
 fn first_step(format: PanelFormat) -> Option<Step> {
     match format {
         PanelFormat::Zip => Some(Step::Compression),
+        PanelFormat::Cab => None,
         PanelFormat::SevenZip => Some(Step::SevenZipCompression),
         PanelFormat::Rar => Some(Step::RarFormat),
         PanelFormat::Tar(compression) => Some(Step::TarFormat(compression)),
@@ -931,7 +939,12 @@ fn first_step(format: PanelFormat) -> Option<Step> {
 /// The types of New Archive's save panel: ZIP, 7z and RAR, the TARs, and
 /// for one file the single-file formats.
 fn panel_formats(single_file: bool) -> Vec<PanelFormat> {
-    let mut formats = vec![PanelFormat::Zip, PanelFormat::SevenZip, PanelFormat::Rar];
+    let mut formats = vec![
+        PanelFormat::Zip,
+        PanelFormat::SevenZip,
+        PanelFormat::Rar,
+        PanelFormat::Cab,
+    ];
     formats.extend(TAR_COMPRESSION.into_iter().map(PanelFormat::Tar));
     if single_file {
         formats.extend(STREAM_FORMATS.into_iter().map(PanelFormat::Stream));
@@ -955,11 +968,11 @@ fn save_formats(
             .map(|(index, format)| SaveFormat {
                 name: format.name(),
                 extension: format.extension().into(),
-                // ZIP, 7z and RAR; the TARs; one file on its own.
+                // ZIP, 7z, RAR, and CAB; the TARs; one file on its own.
                 separated: index > 0
                     && matches!(
                         (formats[index - 1], format),
-                        (PanelFormat::Rar, PanelFormat::Tar(_))
+                        (PanelFormat::Cab, PanelFormat::Tar(_))
                             | (PanelFormat::Tar(_), PanelFormat::Stream(_))
                     ),
             })
@@ -1037,6 +1050,7 @@ impl NewArchive {
     pub(super) fn output_name(&self) -> &'static str {
         match self.options.format {
             CreateFormat::Zip => "ZIP",
+            CreateFormat::Cab => "CAB archive",
             CreateFormat::Stream(stream) => stream.format.name(),
             CreateFormat::Rar(_) => "RAR archive",
             CreateFormat::SevenZip(_) => "7z archive",
@@ -1152,6 +1166,8 @@ impl NewArchive {
                 } else if sevenz.is_some() {
                     // Nor to a 7z archive.
                     let _ = write!(detail, "\nNo time or size limit · progress is shown and Stop cancels\n\n{}", SEVENZ_CREATE_POLICY.summary);
+                } else if self.options.format == CreateFormat::Cab {
+                    let _ = write!(detail, "\n\n{}", CAB_CREATE_POLICY.summary);
                 } else if let Some(tar) = tar {
                     // Nor to a TAR; each variant says what it holds.
                     let _ = write!(detail, "\nNo time or size limit · progress is shown and Stop cancels\n\n{}", tar.variant.create_policy().summary);
@@ -1241,6 +1257,7 @@ impl NewArchive {
                 } else {
                     match self.options.format {
                         CreateFormat::Zip => "Review New ZIP Archive",
+                        CreateFormat::Cab => "Review New CAB Archive",
                         CreateFormat::Stream(_) => "Review New Compressed File",
                         CreateFormat::Rar(_) => "Review New RAR Archive",
                         CreateFormat::SevenZip(_) => "Review New 7z Archive",
@@ -1265,6 +1282,7 @@ impl NewArchive {
                 detail.push_str("\n\nThe review shows the new settings before anything is written.");
                 let title = match self.options.format {
                     CreateFormat::Zip => "ZIP Options",
+                    CreateFormat::Cab => "CAB Options",
                     CreateFormat::Stream(_) => "Compression Options",
                     CreateFormat::Rar(_) => "RAR Options",
                     CreateFormat::SevenZip(_) => "7z Options",
@@ -2480,6 +2498,7 @@ impl ArchiveWorkspace {
                     CreateFormat::Tar(_) => "Checking TAR settings…",
                     CreateFormat::Stream(_) => "Checking compression settings…",
                     CreateFormat::Zip => "Checking ZIP settings…",
+                    CreateFormat::Cab => "Checking CAB inputs…",
                 };
                 self.submit(task, true, message, context);
                 if self.current.is_none() || self.current == previous {
@@ -2667,7 +2686,7 @@ impl ArchiveWorkspace {
         if let Some(creation) = &mut self.new_archive {
             let problem = if matches!(
                 creation.options.format,
-                CreateFormat::SevenZip(_) | CreateFormat::Tar(_)
+                CreateFormat::Cab | CreateFormat::SevenZip(_) | CreateFormat::Tar(_)
             ) {
                 native_path::archive_error(error)
             } else {
@@ -2734,14 +2753,17 @@ impl ArchiveWorkspace {
                 creation.panel_destination = Some(destination);
                 creation.problem = None;
                 match first_step(chosen) {
-                    Some(step) => creation.step = step,
+                    Some(step) => {
+                        creation.step = step;
+                        self.status = format!("Choose the settings of the {}.", chosen.name());
+                    }
                     None => {
                         creation.options.format = chosen.default_format();
                         creation.step = Step::Review;
                         self.settle_new_type(context);
+                        self.status = format!("Review the {}.", chosen.name());
                     }
                 }
-                self.status = format!("Choose the settings of the {}.", chosen.name());
                 return;
             }
         }
@@ -2791,6 +2813,7 @@ impl ArchiveWorkspace {
             CreateFormat::SevenZip(_) => "Creating 7z archive…",
             CreateFormat::Tar(_) => "Creating TAR archive…",
             CreateFormat::Zip => "Creating ZIP archive…",
+            CreateFormat::Cab => "Creating CAB archive…",
         };
         let previous = self.current;
         self.submit(
@@ -3766,18 +3789,19 @@ mod tests {
             .iter()
             .map(|format| (format.name.as_str(), format.extension.as_str()))
             .collect::<Vec<_>>();
-        assert_eq!(types.len(), 18);
+        assert_eq!(types.len(), 19);
         assert_eq!(
-            types[..5],
+            types[..6],
             [
                 ("ZIP archive", "zip"),
                 ("7z archive", "7z"),
                 ("RAR archive", "rar"),
+                ("CAB archive", "cab"),
                 ("TAR archive", "tar"),
                 ("TAR archive with gzip", "tar.gz"),
             ]
         );
-        assert_eq!(types[11..13], [("gzip file", "gz"), ("XZ file", "xz")]);
+        assert_eq!(types[12..14], [("gzip file", "gz"), ("XZ file", "xz")]);
         let separated = formats
             .formats
             .iter()
@@ -3785,7 +3809,7 @@ mod tests {
             .filter(|(_, format)| format.separated)
             .map(|(index, _)| index)
             .collect::<Vec<_>>();
-        assert_eq!(separated, [3, 11]);
+        assert_eq!(separated, [4, 12]);
 
         // The panel chose an XZ file and kept the name it was given; the
         // name gets the type's suffix, and XZ's levels follow, the default
@@ -3879,8 +3903,44 @@ mod tests {
         // Two files offer no single-file format, and the name the panel
         // chose comes back as a ZIP.
         let (_, name, _, formats) = creation.destination_request();
-        assert_eq!(formats.formats.len(), 11);
+        assert_eq!(formats.formats.len(), 12);
         assert_eq!(name, "notes.txt.zip");
+    }
+
+    #[test]
+    fn cab_selection_reviews_stored_files_without_a_compression_prompt() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = folder.path().join("notes.txt");
+        std::fs::write(&source, b"Field notes.\n").unwrap();
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        plan(&mut workspace, &context, vec![source]);
+        let destination = folder.path().join("Notes.cab");
+        choose_destination(&mut workspace, &context);
+        save_as_type(
+            &mut workspace,
+            destination.clone(),
+            PanelFormat::Cab,
+            &context,
+        );
+        finish_job(&mut workspace);
+
+        let review = shown(&workspace);
+        assert_eq!(review.question, platform_case("Review New CAB Archive"));
+        assert!(review.detail.contains("Store · CAB archive"));
+        assert_eq!(
+            names(&workspace),
+            cased(&["Choose Destination…", "Add More Inputs…"])
+        );
+
+        choose_destination(&mut workspace, &context);
+        save_as_reviewed(&mut workspace, destination.clone(), &context);
+        finish_job(&mut workspace);
+        assert!(workspace.error.is_none(), "{:?}", workspace.error);
+        let snapshot = &workspace.document.as_ref().unwrap().snapshot;
+        assert_eq!(snapshot.capabilities().format.id, "cab");
+        assert_eq!(snapshot.path(), destination);
+        assert_eq!(snapshot.entries.len(), 1);
     }
 
     #[test]

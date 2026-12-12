@@ -385,6 +385,25 @@ impl HostFile {
         &self.path
     }
 
+    /// Linking and removing the stage changes the file's change time.
+    /// Call this only on a verified publication after closing its stage.
+    pub(in crate::archive) fn refresh_published_stamp(&self) -> Result<(), ArchiveError> {
+        let current = SourceStamp::of(&self.file)?;
+        if self.file.metadata()?.len() != self.length
+            || current.modified() != self.stamp.get().modified()
+        {
+            return Err(ArchiveError::SourceChanged);
+        }
+        let named = open_for_reading(&self.path, false)?;
+        if Handle::from_file(named.try_clone()?)? != self.handle
+            || SourceStamp::of(&named)? != current
+        {
+            return Err(ArchiveError::SourceChanged);
+        }
+        self.stamp.refresh(current);
+        Ok(())
+    }
+
     /// Open the path again and check that it names the same, unchanged
     /// file; the new handle has a cursor of its own. A FIFO or a device put
     /// in its place is not waited on, and a link is not followed unless the

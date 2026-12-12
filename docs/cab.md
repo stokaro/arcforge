@@ -2,8 +2,9 @@
 
 ArcForge opens standalone Microsoft CAB files and cabinet sets for listing,
 preview, extraction, and integrity checks. The core includes the reader.
-External tools are used to generate and verify fixtures. ArcForge does not
-create or rewrite CAB files. InstallShield cabinets and MSI package contents
+External tools are used to generate and verify fixtures. ArcForge creates
+standalone cabinets with stored files and can read cabinet sets. Rewriting
+cabinets and creating sets are outside the creation subset. InstallShield cabinets and MSI package contents
 are tracked separately in [#105](https://github.com/stokaro/arcforge/issues/105)
 and [#90](https://github.com/stokaro/arcforge/issues/90).
 
@@ -28,6 +29,26 @@ lack a checksum as unverified. CAB has no checksum over decoded bytes.
 Authenticode signature presence is displayed when recognized. ArcForge
 does not authenticate the signer. File attributes and local MS-DOS timestamps
 are displayed and not applied to extracted files.
+
+## Create a standalone CAB
+
+Choose **CAB archive** in the New Archive save panel. The same format is available from the command line.
+
+    arcforge-cli create --format cab --output Documents.cab -- Documents
+
+CAB stores the paths of files as UTF-8. Their paths imply their parent
+folders. ArcForge accepts empty files and refuses empty folders before
+creating the output. It records representable modification times as local
+MS-DOS times with two-second precision. Disk permissions, ownership, and
+extended attributes are left on disk. The writer uses one folder with
+uncompressed blocks of at most 32 KiB and checks the cabinet's file count,
+folder size, and archive size limits.
+[Microsoft Cabinet File Format](https://download.microsoft.com/download/4/D/A/4DA14F27-B4EF-4170-A6E6-5B1EF85B1BAA/%5BMS-CAB%5D.pdf)
+
+ArcForge compares the staged cabinet's names, sizes, time fields, and
+decoded file contents with the planned inputs before publishing. A
+destination that already exists is preserved. Cancel stops the operation
+before publication and removes an unfinished stage.
 
 ## Reference corpus
 

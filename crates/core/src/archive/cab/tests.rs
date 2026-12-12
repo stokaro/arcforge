@@ -7,3 +7,4 @@ mod fixtures;
 mod malformed;
 mod sets;
 mod streams;
+mod writing;

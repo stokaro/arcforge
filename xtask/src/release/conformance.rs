@@ -1,7 +1,7 @@
 //! Packaged provider conformance (#43). From the unpacked bundle, with an
 //! empty `PATH`, the CLI lists, tests and extracts TAR, stream, RAR and AR
-//! archives that other programs wrote, creates every TAR, stream and RAR
-//! format it writes, and reads its own output back. With
+//! archives that other programs wrote. It creates TAR, stream, RAR, and CAB
+//! archives and reads its own output back. With
 //! `--conformance-evidence`, independent readers read the created archives
 //! too. The cases go into the native evidence `verify-release` checks.
 
@@ -107,7 +107,7 @@ pub(crate) struct Write {
     pub output: &'static str,
     /// The format the create report names.
     pub created: &'static str,
-    /// For the independent reader: `tar`, `stream` or `rar`.
+    /// Container name for the independent reader.
     pub container: &'static str,
     /// The stream layer, for streams and compressed TARs.
     pub compression: Option<&'static str>,
@@ -117,7 +117,7 @@ pub(crate) struct Write {
 /// Every TAR wrapper, stream and RAR version 5 the CLI writes. The earlier
 /// #43 branch (`fix/archive-keyboard-row-focus-41`, a5cbdc1f) checked all
 /// eight TAR wrappers; this table keeps that breadth.
-pub(crate) const WRITES: [Write; 16] = [
+pub(crate) const WRITES: [Write; 17] = [
     tar_write("tar", "packaged.tar", None, Check::Unverified),
     tar_write("tar.gz", "packaged.tar.gz", Some("gzip"), Check::Verified),
     tar_write("tar.zz", "packaged.tar.zz", Some("zlib"), Check::Verified),
@@ -150,6 +150,16 @@ pub(crate) const WRITES: [Write; 16] = [
         output: "packaged.rar",
         created: "rar5",
         container: "rar",
+        compression: None,
+        check: Check::Verified,
+    },
+    Write {
+        format: "cab",
+        provider: "cab-rs",
+        argument: "cab",
+        output: "packaged.cab",
+        created: "cab",
+        container: "cab",
         compression: None,
         check: Check::Verified,
     },
@@ -191,6 +201,10 @@ impl Write {
         self.container == "stream"
     }
 
+    fn single_input(&self) -> bool {
+        self.stream() || self.container == "cab"
+    }
+
     /// `packaged-inputs`, with the compression for a compressed TAR, like
     /// the manifest's `manifest-inputs` labels.
     fn label(&self) -> String {
@@ -207,7 +221,7 @@ impl Write {
 
 /// The disk input for the TAR and RAR writes.
 const WRITE_ROOT: &str = "Packaged";
-/// The disk input for the stream writes, and its member name.
+/// The disk input and member name for single-file write fixtures.
 const STREAM_INPUT: &str = "packaged-stream.txt";
 
 fn write_inputs() -> Vec<(String, Option<Vec<u8>>)> {
@@ -257,7 +271,7 @@ fn tree_of(inputs: &[(String, Option<Vec<u8>>)]) -> Tree {
 }
 
 fn expected_tree(write: &Write) -> Tree {
-    if write.stream() {
+    if write.single_input() {
         Tree::from([(STREAM_INPUT.to_owned(), Member::file(&stream_input()))])
     } else {
         tree_of(&write_inputs())
@@ -648,7 +662,7 @@ pub(crate) fn plan() -> Result<Vec<Planned>> {
             format: write.format.to_owned(),
             operation: "create",
             fixture: None,
-            input_sha256: if write.stream() {
+            input_sha256: if write.single_input() {
                 stream_digest.clone()
             } else {
                 archive_input.clone()
@@ -783,7 +797,7 @@ pub(crate) fn run(bundle: &Path, cli: &str) -> Result<Run> {
     write_disk_inputs(&work)?;
     for case in plan {
         let write = case.write.ok_or("a read case after the writes")?;
-        let input = if write.stream() {
+        let input = if write.single_input() {
             STREAM_INPUT
         } else {
             WRITE_ROOT

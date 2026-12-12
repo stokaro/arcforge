@@ -49,6 +49,8 @@ pub enum CreateFormat {
     Stream(StreamWriteOptions),
     /// A RAR archive (#83).
     Rar(RarWriteOptions),
+    /// One standalone cabinet with stored files (#86).
+    Cab,
     /// A standalone 7z archive (#78).
     SevenZip(SevenZipWriteOptions),
     /// A TAR, raw or inside a compressed stream (#79).
@@ -106,6 +108,7 @@ impl CreateFormat {
     pub const fn extension(self) -> &'static str {
         match self {
             Self::Zip => "zip",
+            Self::Cab => "cab",
             Self::Stream(options) => options.format.extension(),
             Self::Rar(_) => "rar",
             Self::SevenZip(_) => "7z",
@@ -247,6 +250,9 @@ pub fn check_creation_options(
         CreateFormat::Zip => {
             super::provider::check_zip_creation(inputs, options, encrypted, limits, cancel)
         }
+        CreateFormat::Cab => {
+            super::cab::check_creation(inputs, options.skip_problems, limits, cancel)
+        }
         CreateFormat::SevenZip(sevenz) => {
             super::sevenz::check_creation(inputs, sevenz, options.skip_problems, limits, cancel)
         }
@@ -290,6 +296,7 @@ pub fn check_creation(
     check_creation_options(inputs, options, encrypted, limits, cancel)?;
     match options.format {
         CreateFormat::Zip => super::provider::new_zip_destination(destination).map(|_| ()),
+        CreateFormat::Cab => super::cab::new_destination(destination).map(|_| ()),
         CreateFormat::Stream(_) => super::stream::new_stream_destination(destination).map(|_| ()),
         CreateFormat::Rar(rar) => super::rar::new_rar_destination(destination, &rar).map(|_| ()),
         CreateFormat::SevenZip(_) => super::sevenz::new_destination(destination).map(|_| ()),
@@ -353,6 +360,14 @@ pub fn create_archive_encrypted(
             destination,
             stream,
             options.skip_problems,
+            cancel,
+            progress,
+        ),
+        CreateFormat::Cab => super::cab::create_cabinet(
+            inputs,
+            destination,
+            options.skip_problems,
+            limits,
             cancel,
             progress,
         ),

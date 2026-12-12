@@ -249,7 +249,7 @@ Options:
   --text-file FILE           Read the new archive comment from a UTF-8 text file
   --clear                    Remove the archive comment
   --format FORMAT            Listing format: csv (default) or text (escaped TSV);
-                             create: zip (default), rar (RAR 5), rar4, tar, tar.gz
+                             create: zip (default), cab, 7z, rar (RAR 5), rar4, tar, tar.gz
                              (tgz), tar.bz2, tar.xz, tar.zst, tar.lz, tar.br, tar.zz,
                              gzip, zlib, bzip2, xz, zstd, brotli or lzip
   --tar-format NAME          create: ustar, pax (default) or gnu

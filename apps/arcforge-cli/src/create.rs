@@ -4,6 +4,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use arcforge_core::archive::cab::CAB_CREATE_POLICY;
 use arcforge_core::archive::post_action::{
     ArchivedInputs, PostActionOperation, PreparedPostActions, WrittenArchive,
 };
@@ -218,6 +219,7 @@ fn combined(request: &Request, output: &Path) -> Output {
         // data and a RAR archive keeps its own fields, so their policies say
         // what is kept instead.
         let policy = match request.options.format {
+            CreateFormat::Cab => Some(CAB_CREATE_POLICY),
             CreateFormat::Stream(_) => Some(STREAM_CREATE_POLICY),
             CreateFormat::Rar(_) => Some(RAR_CREATE_POLICY),
             CreateFormat::SevenZip(_) => Some(SEVENZ_CREATE_POLICY),
@@ -332,6 +334,12 @@ fn combined(request: &Request, output: &Path) -> Output {
         Ok(created) => {
             let report = created.report;
             let mut text = match request.options.format {
+                CreateFormat::Cab => format!(
+                    "Created {} with {} stored files ({} bytes).\n",
+                    escape_display(&report.destination),
+                    report.files,
+                    report.bytes_written,
+                ),
                 CreateFormat::Zip => format!(
                     "Created {} with {} files and {} folders ({} bytes).\n",
                     escape_display(&report.destination),
@@ -819,6 +827,15 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
                 }
             };
         }
+        Some(Requested::Cab) => {
+            if stored.is_some() || level.is_some() || size {
+                return Err("CAB stores files without compression. Omit --compression, --level, and --size.".into());
+            }
+            if matches!(output, Some(Destination::Separate(_))) {
+                return Err(SEPARATE_FORMATS.into());
+            }
+            options.format = CreateFormat::Cab;
+        }
         Some(Requested::SevenZip) => {
             if stored.is_some() || size {
                 return Err(
@@ -1066,6 +1083,7 @@ impl From<Requested> for PresetFormat {
     fn from(requested: Requested) -> Self {
         match requested {
             Requested::Zip => Self::Zip,
+            Requested::Cab => Self::Cab,
             Requested::Rar(version) => Self::Rar(version),
             Requested::SevenZip => Self::SevenZip,
             Requested::Stream(stream) => Self::Stream(stream),
@@ -1076,6 +1094,7 @@ impl From<Requested> for PresetFormat {
 
 enum Requested {
     Zip,
+    Cab,
     Rar(RarVersion),
     SevenZip,
     Stream(StreamFormat),
@@ -1112,12 +1131,13 @@ fn tar_format(text: &str) -> Option<Result<Option<StreamFormat>, String>> {
     })
 }
 
-/// `zip`, `7z`, `rar` (RAR 5), `rar4`, a TAR format, or a stream format
+/// `zip`, `cab`, `7z`, `rar` (RAR 5), `rar4`, a TAR format, or a stream format
 /// this build writes.
 fn create_format(text: Option<&str>) -> Result<Requested, String> {
     let text = text.unwrap_or_default();
     match text {
         "zip" => return Ok(Requested::Zip),
+        "cab" => return Ok(Requested::Cab),
         "7z" => return Ok(Requested::SevenZip),
         "rar" | "rar5" => return Ok(Requested::Rar(RarVersion::Rar5)),
         "rar4" => return Ok(Requested::Rar(RarVersion::Rar4)),
@@ -1140,7 +1160,7 @@ fn create_format(text: Option<&str>) -> Result<Requested, String> {
             format.label()
         )),
         None => Err(format!(
-            "--format must be zip, 7z, rar, rar4, tar, tar.gz, tar.bz2, tar.xz, tar.zst, tar.lz, tar.br, tar.zz, {}",
+            "--format must be zip, cab, 7z, rar, rar4, tar, tar.gz, tar.bz2, tar.xz, tar.zst, tar.lz, tar.br, tar.zz, {}",
             writable
                 .iter()
                 .map(|format| format.id())

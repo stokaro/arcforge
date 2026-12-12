@@ -829,8 +829,8 @@ Epic #6 row: CAB None/MSZIP/LZX/Quantum, cabinet sets. Provider: `cab-rs`. Micro
 | raw_extract | partial |  | Files through the shared placement and collision policy: a path outside the destination is refused, and two files of one name stay two entries, which an extraction to one folder refuses. Each folder is decoded once, in archive order. Attributes are shown and not applied. |
 | transformed_export | unsupported |  | ZIP stores each payload as a file; there is no decoded or converted representation to export. |
 | test | partial |  | Decodes every file and compares the checksum of every data block that records one; a file in blocks without a checksum is reported unverified. A cabinet records no checksum of decoded data. |
-| create | unsupported |  | Read only. |
-| rewrite | unsupported |  | Read only: a changed cabinet would lose its Authenticode signature, and an installer would no longer find it in its set. |
+| create | partial |  | Writes one cabinet with stored files. The staged file is checked against the selected inputs before publishing. Parent paths imply folders, and empty folders are refused. |
+| rewrite | unsupported |  | Rewriting is unavailable: a changed cabinet would lose its Authenticode signature, and an installer would no longer find it in its set. |
 | repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
 
 | Feature | Status | Issue | Note |
@@ -844,10 +844,10 @@ Epic #6 row: CAB None/MSZIP/LZX/Quantum, cabinet sets. Provider: `cab-rs`. Micro
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
-| stored | partial | unsupported |  | Blocks stored as they are. |
+| stored | partial | partial |  | Blocks stored as they are. |
 | mszip | partial | unsupported |  | Deflate blocks of at most 32 KiB, each with the 32 KiB of data before it as its history. |
 | lzx | partial | unsupported |  | Windows of 2^15 to 2^21 bytes, decoded by the lzxd crate; damaged data is reported, never a crash. |
-| quantum | unsupported | unsupported | #828 | Listed, and its files refused by name: no permissively licensed decoder or public description exists (#828). |
+| quantum | unsupported | unsupported | #828 | Listed, and its files refused by name: the candidate decoder still needs provenance and compatibility evidence (#828). |
 
 ## Pending formats
 

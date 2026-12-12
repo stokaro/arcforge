@@ -1442,8 +1442,8 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["providers"][4]["write"] != true
                 || value["data"]["providers"][4]["encrypted_content"] != false
                 // AR, CPIO and XAR archives, and the packages made of them,
-                // are read only (#85), as are Microsoft cabinets (#86).
-                || ["container-rs", "package-rs", "cab-rs"].iter().enumerate().any(|(index, name)| {
+                // are read only (#85).
+                || ["container-rs", "package-rs"].iter().enumerate().any(|(index, name)| {
                     let provider = &value["data"]["providers"][5 + index];
                     provider["name"] != *name
                         || provider["operations"]
@@ -1458,7 +1458,13 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                             ])
                         || provider["write"] != false
                         || provider["encrypted_content"] != false
-                }))
+                })
+                || value["data"]["providers"][7]["name"] != "cab-rs"
+                || value["data"]["providers"][7]["operations"]
+                    != json!(["list", "info", "preview", "reinterpret_names", "create", "extract", "test", "hash"])
+                || value["data"]["providers"][7]["write"] != true
+                || value["data"]["providers"][7]["variants"][0]["write_compression"] != json!(["stored"])
+                || value["data"]["providers"][7]["encrypted_content"] != false)
         {
             return Err("unpacked CLI violated the archive capability contract".into());
         } else if matches!(index, 4 | 10) {

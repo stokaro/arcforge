@@ -2120,6 +2120,8 @@ mod large_open;
 #[path = "archive/integrity.rs"]
 mod integrity;
 
+#[path = "archive/cab.rs"]
+mod cab;
 #[path = "archive/sevenz.rs"]
 mod sevenz;
 #[path = "archive/streams.rs"]
