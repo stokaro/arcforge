@@ -62,7 +62,7 @@ impl Request {
     /// `document`, with the plan of the preset in its `data`.
     fn json_output(&self, mut document: serde_json::Value) -> Output {
         preset::Plan::add_to(self.preset.as_ref(), &mut document);
-        json_output(&document)
+        json_output(document)
     }
 
     /// The plan of the preset, for the start of a dry run's text.

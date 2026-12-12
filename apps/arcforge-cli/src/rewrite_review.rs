@@ -57,7 +57,7 @@ pub(super) fn output(
     json: bool,
 ) -> Output {
     if json {
-        json_output(&serde_json::json!({"kind": "rewrite_metadata_preview", "data": preview}))
+        json_output(serde_json::json!({"kind": "rewrite_metadata_preview", "data": preview}))
     } else {
         Output {
             code: 0,

@@ -63,10 +63,11 @@ this change, 16c0170a, has the same code apart from one line of
   Only the completed document can replace the current one.
 - The CLI shows an open's progress on stderr when it is a terminal, after a
   quiet 300 ms (`apps/arcforge-cli/src/open_progress.rs:11`). Ctrl+C or
-  SIGTERM sets the shared flag; after a 2 s grace, or a second signal, the
-  handler removes private copies and ends the process with 130 or 143
-  (`apps/arcforge-cli/src/interrupt.rs:35,190-205`). A blocked call in the
-  CLI is therefore bounded by ending the process.
+  SIGTERM sets the shared flag, and the command waits for the open to
+  return; a second signal, or 2 s after SIGHUP, makes the handler remove
+  private copies and end the process with 130, 143 or 129
+  (`apps/arcforge-cli/src/interrupt.rs`). A blocked call in the CLI is
+  therefore bounded by a second Ctrl+C (#57).
 
 ## Coverage by provider and stage
 

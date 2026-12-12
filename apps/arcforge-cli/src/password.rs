@@ -282,7 +282,7 @@ mod terminal {
             raw.special_codes[SpecialCodeIndex::VTIME] = 0;
             // ISIG is off, so a signal sent from elsewhere, such as
             // SIGTERM, does not end the prompt; the handler ends the
-            // process after its grace and puts these settings back first.
+            // process at once and puts these settings back first.
             let restore = (terminal.try_clone()?, saved.clone());
             let hold = crate::interrupt::hold_terminal(move || {
                 let _ = tcsetattr(&restore.0, OptionalActions::Now, &restore.1);
