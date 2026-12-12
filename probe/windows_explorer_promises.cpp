@@ -438,7 +438,10 @@ void replay(HWND source, const fs::path& output, unsigned index) {
     const int height = GetSystemMetrics(SM_CYSCREEN);
     require(width >= 760 && height >= 550, "The hosted display is too small for a real drag");
     ShowWindow(search.match, SW_RESTORE);
-    require(SetWindowPos(search.match, HWND_TOP, width / 3, 64, width * 2 / 3 - 25, height - 155, SWP_SHOWWINDOW) != FALSE,
+    // Place the disposable target above runner bootstrap windows. The source
+    // is also topmost and its bounds do not overlap this target.
+    require(SetWindowPos(search.match, HWND_TOPMOST, width / 3, 64, width * 2 / 3 - 25, height - 155,
+                         SWP_SHOWWINDOW | SWP_NOACTIVATE) != FALSE,
             "Explorer could not be positioned on the desktop");
     RECT rect{};
     RECT source_rect{};
