@@ -141,7 +141,9 @@ for case_name in accepted canceled accepted-again; do
     fi
     wait "$source_pid"
     source_pid=
-    if [[ "$mode" == nautilus ]]; then nautilus --quit; else kill "$receiver_pid"; fi
-    wait "$receiver_pid" || true
-    receiver_pid=
+    if [[ "$mode" == gtk ]]; then
+        kill "$receiver_pid"
+        wait "$receiver_pid" || true
+        receiver_pid=
+    fi
 done
