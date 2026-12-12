@@ -1022,10 +1022,10 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
     let doctor = json!({"schema_version":1,"kind":"doctor", "data": {
         "application":{"name":"ArcForge","version":VERSION,"stage":SMOKE_STAGE},
         "ready_for_archive_operations":true,
-        "archive_provider_count":7,
+        "archive_provider_count":8,
         "supported_archive_formats":["zip","zip64","gzip","zlib","bzip2","xz","lzma-alone","zstd",
             "brotli","lzip","compress","rar","7z","tar-ustar","tar-pax","tar-gnu","ar","cpio","xar",
-            "deb","rpm","pkg"],
+            "deb","rpm","pkg","cab"],
         "providers":[{
             "operations":["list","info","preview","reinterpret_names","convert_filenames","create",
                 "extract","delete","rename","copy_entries","new_folder","edit_comment","change_password",
@@ -1045,9 +1045,10 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
             "encrypted_content":true,
         }, {
             "name":"sevenz-rust2",
-            "operations":["list","info","preview","create","extract","test","hash"],
-            "extraction_compression":["stored","lzma","lzma2"],
+            "operations":["list","info","preview","create","extract","delete","rename","new_folder","test","add_files","hash"],
+            "extraction_compression":["stored","lzma","lzma2","bzip2","deflate"],
             "write":true,
+            "encrypted_content":true,
         }, {
             "name":"tar-rs",
             "operations":["list","info","preview","reinterpret_names","create","extract","delete",
@@ -1061,6 +1062,11 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
             "encrypted_content":false,
         }, {
             "name":"package-rs",
+            "operations":["list","info","preview","reinterpret_names","extract","test","hash"],
+            "write":false,
+            "encrypted_content":false,
+        }, {
+            "name":"cab-rs",
             "operations":["list","info","preview","reinterpret_names","extract","test","hash"],
             "write":false,
             "encrypted_content":false,

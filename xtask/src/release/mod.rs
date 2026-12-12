@@ -1325,7 +1325,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["application"]["version"] != VERSION
                 || value["data"]["application"]["stage"] != SMOKE_STAGE
                 || value["data"]["ready_for_archive_operations"] != true
-                || value["data"]["archive_provider_count"] != 7
+                || value["data"]["archive_provider_count"] != 8
                 || value["data"]["supported_archive_formats"]
                     != json!([
                         "zip",
@@ -1349,7 +1349,8 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                         "xar",
                         "deb",
                         "rpm",
-                        "pkg"
+                        "pkg",
+                        "cab"
                     ])
                 || value["data"]["providers"][0]["operations"]
                     != json!([
@@ -1413,10 +1414,14 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["providers"][2]["encrypted_content"] != true
                 || value["data"]["providers"][3]["name"] != "sevenz-rust2"
                 || value["data"]["providers"][3]["operations"]
-                    != json!(["list", "info", "preview", "create", "extract", "test", "hash"])
+                    != json!([
+                        "list", "info", "preview", "create", "extract", "delete", "rename",
+                        "new_folder", "test", "add_files", "hash"
+                    ])
                 || value["data"]["providers"][3]["extraction_compression"]
-                    != json!(["stored", "lzma", "lzma2"])
+                    != json!(["stored", "lzma", "lzma2", "bzip2", "deflate"])
                 || value["data"]["providers"][3]["write"] != true
+                || value["data"]["providers"][3]["encrypted_content"] != true
                 // The TAR provider reads USTAR, PAX and GNU TAR, raw or inside
                 // a compressed stream, creates them and saves deletions and
                 // renames by copying the members it keeps (#79).
@@ -1437,8 +1442,8 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["providers"][4]["write"] != true
                 || value["data"]["providers"][4]["encrypted_content"] != false
                 // AR, CPIO and XAR archives, and the packages made of them,
-                // are read only (#85).
-                || ["container-rs", "package-rs"].iter().enumerate().any(|(index, name)| {
+                // are read only (#85), as are Microsoft cabinets (#86).
+                || ["container-rs", "package-rs", "cab-rs"].iter().enumerate().any(|(index, name)| {
                     let provider = &value["data"]["providers"][5 + index];
                     provider["name"] != *name
                         || provider["operations"]
