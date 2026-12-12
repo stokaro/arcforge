@@ -4,6 +4,7 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use block2::RcBlock;
 use objc2::rc::{Retained, Weak};
@@ -29,7 +30,7 @@ use objc2_app_kit::{
 #[cfg(feature = "native-capture")]
 use objc2_app_kit::{NSEventType, NSOpenPanel, NSSavePanel};
 use objc2_foundation::{
-    MainThreadMarker, NSArray, NSError, NSNotification, NSOSStatusErrorDomain, NSObject,
+    MainThreadMarker, NSArray, NSDate, NSError, NSNotification, NSOSStatusErrorDomain, NSObject,
     NSObjectProtocol, NSPoint, NSRect, NSRunLoop, NSRunLoopCommonModes, NSSize, NSString, NSTimer,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -456,6 +457,8 @@ enum Action {
     /// The same for Extract with Preset, above `EXTRACT_PRESET_TAG`.
     ExtractPreset,
     EditPresets,
+    ArchivePassword,
+    ConvertArchive,
 }
 
 /// The tags of the View > Sort By and View > Columns items for each
@@ -645,6 +648,8 @@ impl Action {
             97 => Self::EditPlaces,
             98 => Self::SelectByFilter,
             102 => Self::EditPresets,
+            103 => Self::ArchivePassword,
+            104 => Self::ConvertArchive,
             tag if preset(tag, CREATE_PRESET_TAG).is_some() => Self::CreatePreset,
             tag if preset(tag, EXTRACT_PRESET_TAG).is_some() => Self::ExtractPreset,
             tag if move_place(tag).is_some() => Self::MovePlace,
@@ -686,8 +691,10 @@ impl Action {
             // A copy-only provider answers Save with the Save panel.
             Self::Save => state.can_save || state.can_save_as,
             Self::SaveAs => state.can_save_as,
+            Self::ConvertArchive => state.can_convert_archive,
             Self::Reopen => state.can_reopen,
             Self::OpenAs => state.can_open_as,
+            Self::ArchivePassword => state.can_change_password,
             Self::ForgetPassword => state.can_forget_password,
             Self::ForgetAllPasswords => state.can_forget_all_passwords,
             Self::FilenameEncoding => state.can_filename_encoding,
@@ -788,8 +795,10 @@ impl Action {
             Self::Redo => Command::Redo,
             Self::Save => Command::Save,
             Self::SaveAs => Command::SaveAs,
+            Self::ConvertArchive => Command::ConvertArchive,
             Self::Reopen => Command::ReopenArchive,
             Self::OpenAs => Command::OpenAs,
+            Self::ArchivePassword => Command::ArchivePassword,
             Self::ForgetPassword => Command::ForgetRememberedPassword,
             Self::ForgetAllPasswords => Command::ForgetAllRememberedPasswords,
             Self::FilenameEncoding => Command::FilenameEncoding,
@@ -1839,23 +1848,34 @@ impl ShellTarget {
         menu
     }
 
-    /// List the saved presets above Edit Presets…. The item that leaves out
-    /// a preset is there only while one of them is the default.
+    /// List the saved presets above Edit Presets…, with a separator after
+    /// them. The item that leaves out a preset is there only while one of
+    /// them is the default.
     fn list_presets(&self, menu: &NSMenu, list: PresetList, state: &State) {
         let (action, base) = list.action();
         let presets = list.presets(state);
+        let mut listed = false;
         for item in menu.itemArray() {
             if preset(item.tag(), base).is_some() {
+                listed = true;
                 menu.removeItem(&item);
             }
         }
-        let first = menu.indexOfItemWithTag(Action::EditPresets as isize);
+        let edit = || menu.indexOfItemWithTag(Action::EditPresets as isize);
+        if listed {
+            // The separator after them.
+            menu.removeItemAtIndex(edit() - 1);
+        }
+        let first = edit();
         let none = presets.has_default.then_some((0, "No Preset"));
         let titles = presets.titles.iter().take(PRESETS).map(String::as_str);
         for ((offset, title), index) in (1..).zip(titles).chain(none).zip(first..) {
             let item = self.make_menu_item(title, "", action);
             item.setTag(base + offset);
             menu.insertItem_atIndex(&item, index);
+        }
+        if edit() > first {
+            menu.insertItem_atIndex(&NSMenuItem::separatorItem(self.mtm()), edit());
         }
     }
 
@@ -2239,8 +2259,10 @@ pub(crate) fn overflow_items(state: &State) -> Result<Vec<(String, bool, bool)>,
 }
 
 /// Whether the shell finds an overflow button in the default toolbar, for each
-/// width of a window that is never shown.
-pub(crate) fn overflow_button_found(widths: &[f64]) -> Result<Vec<bool>, String> {
+/// width of a window that is never shown. AppKit takes the button away in a
+/// later turn of the run loop, so each width has some time to give the answer
+/// that `expected` has for it.
+pub(crate) fn overflow_button_found(expected: &[(f64, bool)]) -> Result<Vec<bool>, String> {
     let mtm = MainThreadMarker::new().ok_or("windows are built on the main thread")?;
     let target = ShellTarget::new(mtm, || {});
     // SAFETY: The caller is on the main thread, and the window is not released
@@ -2261,13 +2283,21 @@ pub(crate) fn overflow_button_found(widths: &[f64]) -> Result<Vec<bool>, String>
     toolbar.setDisplayMode(NSToolbarDisplayMode::IconAndLabel);
     window.setToolbar(Some(&toolbar));
     let content = window.contentView().ok_or("the window has no content")?;
-    Ok(widths
+    Ok(expected
         .iter()
-        .map(|width| {
+        .map(|(width, expected)| {
             window.setContentSize(NSSize::new(*width, 500.0));
             window.layoutIfNeeded();
             window.displayIfNeeded();
-            overflow_button(&toolbar, &content).is_some()
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                let found = overflow_button(&toolbar, &content).is_some();
+                if found == *expected || Instant::now() >= deadline {
+                    break found;
+                }
+                NSRunLoop::currentRunLoop()
+                    .runUntilDate(&NSDate::dateWithTimeIntervalSinceNow(0.01));
+            }
         })
         .collect())
 }
@@ -2291,6 +2321,44 @@ pub(crate) fn move_menu_items(first: &State, then: &State) -> Result<Vec<(String
         .iter()
         .filter(|item| !item.isSeparatorItem())
         .map(|item| (item.title().to_string(), item.isEnabled()))
+        .collect())
+}
+
+/// What the two preset menus of the File menu and the toolbar's Extract menu
+/// have from the first preset on, after each of `states` in turn. A separator
+/// has no title and no command.
+pub(crate) fn preset_menu_items(states: &[State]) -> Result<Vec<crate::MenuCommands>, String> {
+    let mtm = MainThreadMarker::new().ok_or("menus are built on the main thread")?;
+    let target = ShellTarget::new(mtm, || {});
+    let _menu_bar = build_menus(&target);
+    // A toolbar of no window, with the items of the default one.
+    let toolbar = NSToolbar::initWithIdentifier(NSToolbar::alloc(mtm), &NSString::from_str("menu"));
+    toolbar.setDelegate(Some(ProtocolObject::from_ref(&*target)));
+    toolbar.insertItemWithItemIdentifier_atIndex(&NSString::from_str(ARCHIVE_GROUP), 0);
+    for state in states {
+        target.ivars().state.replace(state.clone());
+        target.update_preset_menus(&toolbar, state);
+    }
+    let in_file = target.ivars().preset_menus.borrow();
+    let mut menus: Vec<_> = in_file.iter().map(|(_, menu)| menu.clone()).collect();
+    menus.extend(toolbar_menus(&toolbar, Action::ExtractAll));
+    let command = |tag| {
+        let action = Action::from_tag(tag)?;
+        action.tagged_command(tag).or_else(|| action.command())
+    };
+    Ok(menus
+        .iter()
+        .map(|menu| {
+            let items = menu.itemArray();
+            let heading = items
+                .iter()
+                .position(|item| item.title().to_string() == "Extract with Preset");
+            items
+                .iter()
+                .skip(heading.map_or(0, |index| index + 1))
+                .map(|item| (item.title().to_string(), command(item.tag())))
+                .collect()
+        })
         .collect())
 }
 
@@ -2427,6 +2495,7 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     let save_as = target.add_menu_item(&file, "Save As…", "s", Action::SaveAs);
     save_as
         .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
+    target.add_menu_item(&file, "Convert Archive…", "", Action::ConvertArchive);
     target.add_menu_item(&file, "ZIP Write Limits…", "", Action::ZipWriteLimits);
     // What extracting a TAR from macOS tar does with its `._` members.
     target.add_menu_item(
@@ -2492,6 +2561,8 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     target.add_menu_item(&file, "Rebuild Volumes…", "", Action::RebuildVolumes);
     target.add_menu_item(&file, "Portable Cleanup…", "", Action::PortableCleanup);
     file.addItem(&NSMenuItem::separatorItem(mtm));
+    // The password of the open archive's files (#77).
+    target.add_menu_item(&file, "Set Password…", "", Action::ArchivePassword);
     // Passwords remembered in the login keychain (#49). Disabled, as
     // capabilities are, when the shell installed no keychain store.
     target.add_menu_item(

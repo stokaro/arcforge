@@ -40,7 +40,8 @@ pub(in crate::archive) enum Mutation {
         utf16: bool,
         count: usize,
     },
-    /// Recompute the header checks of `tar`, `7z` or `rar5`.
+    /// Recompute the header checks of `tar`, `7z`, `rar5` or `deb`, whose
+    /// stored members are TAR archives.
     Reseal(String),
 }
 
@@ -113,6 +114,7 @@ pub(super) fn apply(what: &str, mut bytes: Vec<u8>, mutations: &[Mutation]) -> V
                 "tar" => reseal_tar(what, &mut bytes),
                 "7z" => reseal_7z(what, &mut bytes),
                 "rar5" => reseal_rar5(what, &mut bytes),
+                "deb" => reseal_deb(what, &mut bytes),
                 other => panic!("{what}: cannot reseal {other}"),
             },
         }
@@ -160,6 +162,25 @@ fn reseal_tar(what: &str, bytes: &mut [u8]) {
         at += 512 + size.div_ceil(512) * 512;
     }
     assert!(headers > 0, "{what}: no TAR header to reseal");
+}
+
+/// Every TAR member of an `ar` archive gets its checksums again.
+fn reseal_deb(what: &str, bytes: &mut [u8]) {
+    let mut at = 8;
+    while at + 60 <= bytes.len() {
+        let field = |range: std::ops::Range<usize>| {
+            String::from_utf8_lossy(&bytes[range]).trim().to_owned()
+        };
+        let name = field(at..at + 16);
+        let size: usize = field(at + 48..at + 58)
+            .parse()
+            .unwrap_or_else(|_| panic!("{what}: no ar member at {at}"));
+        let data = at + 60;
+        if name.trim_end_matches('/').ends_with(".tar") {
+            reseal_tar(what, &mut bytes[data..data + size]);
+        }
+        at = data + size.next_multiple_of(2);
+    }
 }
 
 fn tar_number(field: &[u8]) -> usize {

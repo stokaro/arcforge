@@ -73,17 +73,30 @@ fn recycle_here(path: &Path) -> Result<Option<PathBuf>, String> {
             Ok(!operation.GetAnyOperationsAborted()?.as_bool())
         }
     })();
-    let seen = seen.take();
+    let done = done.map_err(|error| describe(&error));
+    result(seen.take(), done, || {
+        std::fs::symlink_metadata(path).is_ok()
+    })
+}
+
+/// What the operation did, from what its sink saw and how it ended.
+fn result(
+    seen: Seen,
+    done: Result<bool, String>,
+    still_there: impl FnOnce() -> bool,
+) -> Result<Option<PathBuf>, String> {
     if seen.refused {
         return Err(
             "Windows would delete it for good, because the Recycle Bin of its volume does not take it"
                 .into(),
         );
     }
-    match done {
-        Ok(true) if seen.recycled => Ok(seen.location),
-        Ok(_) => Err("Windows did not move it to the Recycle Bin".into()),
-        Err(error) => Err(describe(&error)),
+    if seen.without_place && !still_there() {
+        return Err("Windows deleted it for good instead of moving it to the Recycle Bin".into());
+    }
+    match done? {
+        true if seen.recycled => Ok(seen.location),
+        _ => Err("Windows did not move it to the Recycle Bin".into()),
     }
 }
 
@@ -112,6 +125,9 @@ fn describe(error: &windows_core::Error) -> String {
 struct Seen {
     refused: bool,
     recycled: bool,
+    /// Windows reported success without an item in the Recycle Bin. That is
+    /// how it reports an item that it deleted for good.
+    without_place: bool,
     location: Option<PathBuf>,
 }
 
@@ -139,7 +155,8 @@ impl IFileOperationProgressSink_Impl for Sink_Impl {
         recycled: Ref<IShellItem>,
     ) -> ComResult<()> {
         let mut seen = self.0.borrow_mut();
-        seen.recycled = result.is_ok();
+        seen.recycled = result.is_ok() && recycled.is_some();
+        seen.without_place = result.is_ok() && recycled.is_none();
         if let Some(item) = recycled.as_ref() {
             // SAFETY: The item is live for this call. The returned text ends
             // with a zero and is freed once, after it was copied.

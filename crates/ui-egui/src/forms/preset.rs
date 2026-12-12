@@ -8,7 +8,9 @@
 use std::path::{Path, PathBuf};
 
 use arcforge_core::BuildVariant;
-use arcforge_core::archive::post_action::{PostActionPlan, ProgramAction, SourceAction};
+use arcforge_core::archive::post_action::{
+    PostActionPlan, ProgramAction, SourceAction, display_path,
+};
 use arcforge_core::archive::preset::{
     CreateOutputs, CreatePreset, CreateRequest, DestinationPolicy, ExtractPreset, ExtractRequest,
     PasswordPolicy, Preset, PresetFormat, PresetKind, PresetLevel, PresetProblem, PresetSetting,
@@ -18,7 +20,9 @@ use arcforge_core::archive::rar::{
     RAR_RECOVERY_RECORDS, RAR_RECOVERY_VOLUMES, RAR_VOLUME_SIZES, RarRecoveryVolumes, RarVersion,
 };
 use arcforge_core::archive::tar::TarVariant;
-use arcforge_core::archive::{AppleDoubleChoice, FilterRules, Placement, escape_display};
+use arcforge_core::archive::{
+    AppleDoubleChoice, FilterRules, Placement, escape_display, password_formats,
+};
 use arcforge_core::settings::saved::Saved;
 use arcforge_form::{Control, Form, FormEvent, Page, Row, Table, TableRow};
 
@@ -97,6 +101,14 @@ impl State {
             page: 0,
             program: None,
             refused: None,
+        }
+    }
+
+    /// At the page Afterward, which is the last one.
+    pub(in crate::forms) fn at_afterward(id: String) -> Self {
+        Self {
+            page: usize::MAX,
+            ..Self::new(id)
         }
     }
 
@@ -309,6 +321,8 @@ fn set_format(values: &mut CreatePreset, format: Option<PresetFormat>) {
     }
     if !takes(PresetSetting::Password) {
         values.password = None;
+    }
+    if !takes(PresetSetting::EncryptNames) {
         values.encrypt_names = None;
     }
     if values.outputs == Some(CreateOutputs::Each) && !format.writes_each() {
@@ -389,6 +403,7 @@ impl ArchiveWorkspace {
         };
         Some(Form {
             title: format!("Preset “{}”", escape_display(&item.name)),
+            subtitle: escape_display(&item.name),
             page: state.page.min(sections.len() - 1),
             pages: sections
                 .into_iter()
@@ -598,10 +613,10 @@ impl ArchiveWorkspace {
         };
         let takes = format.is_none_or(|format| format.takes(PresetSetting::Password));
         let detail = match (takes, store) {
-            (false, _) => {
-                "ArcForge encrypts only RAR archives. Choose RAR on the Format page first."
-                    .to_owned()
-            }
+            (false, _) => format!(
+                "ArcForge encrypts only {} archives. Choose one of them on the Format page first.",
+                password_formats()
+            ),
             (true, Some(store)) => format!(
                 "The password itself is never in the preset. A remembered one is in {}.",
                 store.name()
@@ -650,13 +665,18 @@ impl ArchiveWorkspace {
                 wrap: Preset::Create,
                 problems: values.problems,
             };
+            let hides = format.is_some_and(|format| format.takes(PresetSetting::EncryptNames));
             let mut names = create.on_off(
                 key::ENCRYPT_NAMES,
                 PresetSetting::EncryptNames,
-                "Without the password nobody can list the files.",
+                if takes && !hides {
+                    "A ZIP archive cannot hide the names of its files. Choose RAR on the Format page for that."
+                } else {
+                    "Without the password nobody can list the files."
+                },
                 |values| &mut values.encrypt_names,
             );
-            names.row.enabled = takes || create.values.encrypt_names == Some(true);
+            names.row.enabled = hides || create.values.encrypt_names == Some(true);
             lines.push(names);
         }
         lines
@@ -809,7 +829,7 @@ impl ArchiveWorkspace {
                             key,
                             cells: vec![
                                 program_name(&program.program),
-                                escape_display(&arguments::text(&program.arguments)),
+                                display_path(Path::new(&arguments::text(&program.arguments))),
                             ],
                             detail: native_path::bounded(&program.program),
                             enabled: true,
@@ -899,9 +919,9 @@ impl ArchiveWorkspace {
     /// the user changed them here. Those of an imported preset do not become
     /// approved by a change.
     pub(super) fn keep_preset(&mut self, item: Saved<Preset>, context: &egui::Context) {
-        let approved = self
-            .presets
-            .get(&item.id)
+        let old = self.presets.get(&item.id).cloned();
+        let approved = old
+            .as_ref()
             .is_none_or(|old| self.stored.preset_programs_approved(old));
         self.change_presets(
             PresetChange::Put {
@@ -911,6 +931,9 @@ impl ArchiveWorkspace {
             },
             context,
         );
+        if let Some(old) = old {
+            self.forget_replaced_password(&old);
+        }
     }
 
     fn change_preset(&mut self, change: impl FnOnce(&mut Preset), context: &egui::Context) {
@@ -1147,18 +1170,20 @@ impl ArchiveWorkspace {
         self.keep_preset(item, context);
     }
 
-    /// The password the user typed is in the store under `policy`.
+    /// The password the user typed is in the store under `password`. A
+    /// preset that is gone by now has no use for it.
     pub(super) fn preset_password_kept(
         &mut self,
         id: &str,
-        policy: PasswordPolicy,
+        password: arcforge_core::archive::credentials::CredentialId,
         context: &egui::Context,
     ) {
-        let Some(mut item) = self.presets.get(id).cloned() else {
-            return;
-        };
-        if let Ok(preset) = &mut item.value {
-            set_password(preset, policy);
+        let mut item = self.presets.get(id).cloned();
+        match item.as_mut().map(|item| &mut item.value) {
+            Some(Ok(preset)) => set_password(preset, PasswordPolicy::Stored(password)),
+            _ => return self.forget_preset_password(password),
+        }
+        if let Some(item) = item {
             self.keep_preset(item, context);
         }
     }

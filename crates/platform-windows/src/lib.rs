@@ -67,8 +67,8 @@ pub struct Alert {
     /// The consequence, shown under the question.
     pub content: String,
     /// The buttons from left to right, before Cancel. An `&` before a letter
-    /// makes it the access key. A question has at least one; a report made
-    /// by [`show_report`] has none.
+    /// makes it the access key. A question has at least one; a report can
+    /// have none.
     pub buttons: Vec<String>,
     /// The label of the Cancel button every alert ends with. Escape and the
     /// close box choose it too. ArcForge passes its own label, so the
@@ -608,13 +608,12 @@ pub fn show_alert(
     owner: Option<OwnerWindow>,
     close_requested: Option<&std::sync::atomic::AtomicBool>,
 ) -> Answer {
-    if alert.buttons.is_empty()
-        || alert.cancel.is_empty()
+    if alert.cancel.is_empty()
         || alert
             .default_button
             .is_some_and(|index| index >= alert.buttons.len())
     {
-        return Answer::Unavailable("the alert has no buttons or no valid default".into());
+        return Answer::Unavailable("the alert has no Cancel button or no valid default".into());
     }
     #[cfg(windows)]
     {
@@ -1065,13 +1064,6 @@ mod tests {
         ));
         alert.default_button = Some(0);
         alert.cancel.clear();
-        assert!(matches!(
-            show_alert(&alert, None, None),
-            Answer::Unavailable(_)
-        ));
-        alert.cancel = "Cancel".into();
-        alert.buttons.clear();
-        alert.default_button = None;
         assert!(matches!(
             show_alert(&alert, None, None),
             Answer::Unavailable(_)

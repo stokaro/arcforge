@@ -17,7 +17,7 @@ The plan shows each value with its origin before the work starts: `option`, `pre
 
 Three rules follow from that:
 
-- The options of a format belong to the preset's format. `--format 7z` beside a preset for RAR drops the preset's level, volume size and recovery data, because they were chosen for RAR. It does not drop the preset's password: 7z archives are written without one, so the create is refused.
+- The options of a format belong to the preset's format. `--format 7z` beside a preset for RAR drops the preset's level, volume size and recovery data, because they were chosen for RAR. It does not drop the preset's password: 7z archives are written without one, so the create is refused. With `--format zip` the password stays and encrypts the files, but a preset that also encrypts the names is refused, because a ZIP archive cannot hide them.
 - A filter is one value. A filter given for the operation replaces the preset's. The same goes for the actions afterward. `--entry` beside a preset with a filter is refused, as it is beside `--include`.
 - A path given for the operation replaces the preset's destination, and whether one archive is made or one for each item.
 
@@ -27,12 +27,12 @@ Three rules follow from that:
 
 A preset fills in what the window would otherwise ask. Everything can still be changed there, and nothing is written before you start the operation:
 
-- **A new archive** asks for the files as always. Its review then names the preset, the filter, the place of the new archive and what follows. With a folder in the preset the review has **Create Archive** in place of **Choose Destination…**, which moves into **Options…**. If the name is taken, the save panel asks for another one. **Skip Actions Afterward** in **Options…** leaves the actions out this once.
-- **An extraction** opens its window with the folder and the choices of the preset, and names the preset, the filter and what follows. The choices are gone with that extraction: the next one starts with what you chose before. A preset that says whether times and permissions are restored answers the question about metadata.
+- **A new archive** asks for the files as always. Its review then names the preset, the filter, the place of the new archive and what follows. With a folder in the preset the review has **Create Archive** in place of **Choose Destination…**, which moves into **Options…**. If the name is taken, the save panel asks for another one. **Skip Actions Afterward** in **Options…** leaves the actions out this once. A type that is written without a password does not drop the one the preset wants: the review says so, and nothing is written until you choose ZIP or RAR again or **No Password** in **Options…**. ZIP keeps the password for the files only; when the preset also encrypts the names, the review asks for RAR or for **Encrypt Files…** in **Options…**, **Password…**.
+- **An extraction** opens its window with the folder and the choices of the preset, and names the preset, the filter and what follows. The choices are gone with that extraction: the next one starts with what you chose before. A preset that says whether times and permissions are restored answers the question about metadata. Entries that stay out because the filter needs a value the archive does not have are counted in the result. **Extract…** in [Select by Filter](filters.md#in-the-window) leaves out the filter of the default preset and uses its other choices, so it extracts what you saw in the list.
 
 One preset of each kind can be the default, on its page in Settings or with `arcforge-cli preset default`. **New Archive…**, **Extract All…** and **Extract Selected…** start with it, and **No Preset** in the menus starts without it.
 
-A preset that cannot be used, or whose programs nobody has allowed on this computer, starts nothing. Its window opens and says what is wrong. A default preset like that is left out, and the window of the operation says so.
+A preset that cannot be used, or whose programs nobody has allowed on this computer, starts nothing. Its window opens and says what is wrong, at the page **Afterward** when its programs wait for you to allow them. A default preset like that is left out, and the window of the operation says so.
 
 Settings > Presets makes, edits, duplicates, removes, imports and exports them.
 
@@ -42,10 +42,12 @@ Settings > Presets makes, edits, duplicates, removes, imports and exports them.
 arcforge-cli create ~/Reports --preset Release --dry-run
 arcforge-cli create ~/Reports --preset Release --level 5 --output reports.rar
 arcforge-cli extract archive.zip --preset Inbox
-arcforge-cli create ~/Reports --preset-file release.json --output reports.zip
+arcforge-cli create ~/Reports --preset-file release.json --output reports.rar
 ```
 
-`--preset-file` uses a preset from an exported file without saving it. Add `--preset NAME` when the file has several. Names are compared without regard to case in the settings, and exactly in a file.
+`--preset-file` uses a preset from an exported file without saving it. Add `--preset NAME` when the file has several. Names are compared without regard to case in the settings, and exactly in a file. A name that the file has twice is refused.
+
+The name after `--output` does not choose the format: with a preset for RAR, `reports.zip` would be a RAR archive with the wrong suffix, and its volumes `reports.zip.part01.rar`. `create` prints a warning when the name has the suffix of another format, with `--json` in `data.warnings`, and goes on. A name without a suffix, or with one that no format has, is fine.
 
 The command line uses a preset only when it is named. The default presets are for the desktop's windows; a script must not change when someone chooses another one there. A command without a preset reads no settings at all, and works as it did before presets existed.
 
@@ -67,6 +69,8 @@ Each takes `--json`, except `export`, which writes JSON already. A `preset` comm
 
 The settings are in `settings.json` in ArcForge's folder of the user's configuration. `ARCFORGE_PORTABLE_HOME` names another folder, for the desktop and the command line alike.
 
+The file has at most 1 MiB. Versions of ArcForge before presets and saved filters refuse one of more than 64 KiB and start with the defaults, so keep the file small if you use such a version on the same computer. A file that is damaged, also one where `presets` or `filters` is not a list, is named in the error and is not written over.
+
 ## What is checked before the work
 
 The plan is checked before anything is written, and every problem is named with its setting and what to do about it: a format this build does not write, a level or size out of range, an option the format does not have, a password for a format written without one, a choice for existing items that cannot apply, a folder that is gone or is not a full path on this system, macOS metadata that only macOS can apply, rules that are not valid, and a system without a credential store for a preset that needs one.
@@ -79,9 +83,9 @@ A preset never holds a password. It says one of three things:
 | --- | --- | --- |
 | `{"use": "none"}` | No password | The preset brings none. The desktop asks for an encrypted archive as usual; the command line exits with 15 |
 | `{"use": "ask"}` | Ask for a new one, typed twice | Ask when the archive needs one |
-| `{"use": "stored", "id": "…"}` | Use the one in the system's credential store | Try it once, then ask. The desktop tries a password remembered for this archive first |
+| `{"use": "stored", "id": "…"}` | Use the one in the system's credential store | Try it once, then ask. The desktop tries a password remembered for this archive first, and this one if there is none or the archive refuses it. For an archive inside another one it asks at once |
 
-The `id` is 32 random hexadecimal digits that name an item in the [credential store](architecture.md#remembered-passwords). It says nothing about the password. On another computer, or after the item was deleted, the password is not there and is asked for.
+The `id` is 32 random hexadecimal digits that name an item in the [credential store](architecture.md#remembered-passwords). It says nothing about the password. On another computer, or after the item was deleted, the password is not there and is asked for. ArcForge deletes the item when no preset refers to it any more: after another choice for the password, a format without one, or the removal of the preset.
 
 Nobody can be asked without a terminal. A create then fails and names `--password-stdin`, which replaces the password of any preset. An extraction goes on, and exits with 15 if the archive needs a password.
 
@@ -174,7 +178,7 @@ For `create`:
 | `recovery_volumes` | RAR 5 volume sets: `{"count": N}` or `{"percent": N}` |
 | `outputs` | `one` archive, or one for `each` selected item |
 | `gitignore` | Leave out `.git` and what `.gitignore` files name |
-| `encrypt_names` | Encrypt the list of names too |
+| `encrypt_names` | RAR: encrypt the list of names too. A ZIP archive cannot |
 
 For `extract`:
 
@@ -196,5 +200,6 @@ A new archive from one item takes the item's name and the suffix of the format, 
 ## Not in a preset yet
 
 - Rules that rename files. ArcForge renames one item at a time, so there is nothing for a preset to repeat.
-- Passwords of ZIP, 7z and TAR archives, which ArcForge does not write.
+- Passwords of 7z and TAR archives, which ArcForge does not write.
+- The compression methods of ZIP beyond Stored and Deflate, which ArcForge reads but does not write.
 - Choices for one path of one extraction, skipping inputs with problems, the limits of a single command and the encoding of names. They depend on the archive or the inputs at hand.

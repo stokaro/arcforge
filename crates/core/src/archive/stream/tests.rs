@@ -2103,14 +2103,14 @@ fn separate_streams_have_no_write_limits_and_match_their_plan() {
         stream_options(StreamFormat::Xz, false),
         CreateOptions::default(),
         CreateOptions {
-            format: CreateFormat::SevenZip(SevenZipWriteOptions { level: 5 }),
+            format: CreateFormat::SevenZip(SevenZipWriteOptions::level(5)),
             ..CreateOptions::default()
         },
     ] {
-        let result = check_create_batch_options(&plan, &options, &zip_limits, &cancel);
+        let result = check_create_batch_options(&plan, &options, false, &zip_limits, &cancel);
         assert!(
             matches!(result, Err(ArchiveError::Unsupported(_))),
-            "{options:?}: {result:?}"
+            "options from a different format should be rejected"
         );
     }
     // Only a folder leaves nothing to write.
@@ -2120,15 +2120,17 @@ fn separate_streams_have_no_write_limits_and_match_their_plan() {
     let result = check_create_batch_options(
         &folders,
         &stream_options(StreamFormat::Gzip, true),
+        false,
         &StreamLimits::user_started(),
         &cancel,
     );
-    match result {
-        Err(ArchiveError::Unsupported(text)) => {
-            assert!(text.starts_with("choose at least one file"), "{text}");
-        }
-        other => panic!("{other:?}"),
-    }
+    assert!(
+        matches!(
+            result,
+            Err(ArchiveError::Unsupported(text)) if text.starts_with("choose at least one file")
+        ),
+        "a folders-only selection should be rejected as having no files"
+    );
 }
 
 #[test]

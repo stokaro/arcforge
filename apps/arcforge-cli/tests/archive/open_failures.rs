@@ -39,9 +39,9 @@ fn each_kind_of_file_that_does_not_open_has_its_own_error_and_exit_code() {
             json!({"kind": "not_archive", "content": "a PDF document"}),
         ),
         (
-            write("photos.zip", b"MSCF\0\0\0\0more"),
+            write("photos.zip", b"\x60\xea\x26\0more"),
             7,
-            json!({"kind": "unsupported_format", "format": "Microsoft Cabinet"}),
+            json!({"kind": "unsupported_format", "format": "ARJ"}),
         ),
         (
             write("photos.rar", b"Rar!\x1a\x07\x01\x00more"),

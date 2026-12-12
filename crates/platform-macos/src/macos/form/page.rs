@@ -43,8 +43,10 @@ const WIDE_SHARE: f64 = 0.65;
 /// that takes the rest of the page.
 const LIST_HEIGHT: f64 = 200.0;
 /// The same for a list with few rows.
-const SHORT_LIST_HEIGHT: f64 = 120.0;
-const LEAST_PANE: f64 = 220.0;
+const SHORT_LIST_HEIGHT: f64 = 122.0;
+/// The last list with its title and buttons gets smaller than this only with
+/// the page. The notes of the rows above it take up to three lines.
+const LEAST_PANE: f64 = 170.0;
 
 /// The views of the page on screen.
 pub(super) struct Shown {
@@ -711,6 +713,8 @@ impl ControlView {
                     );
                     button.setTarget(Some(host));
                     button.setAction(Some(sel!(formChoose:)));
+                    // The end of a path says more than its middle.
+                    button.setLineBreakMode(NSLineBreakMode::ByTruncatingMiddle);
                     Self::Choice {
                         button,
                         options: RefCell::new(Vec::new()),

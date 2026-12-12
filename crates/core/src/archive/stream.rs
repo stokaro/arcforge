@@ -34,7 +34,7 @@ mod provider;
 mod tests;
 
 pub use decode::{DecodeBudget, Decoded, StreamFacts, decode, read_facts};
-pub(super) use decode::{GzipFields, StreamHeader, declared_memory};
+pub(super) use decode::{GzipFields, StreamHeader, declared_memory, lzma_lc_lp, lzma_memory};
 pub(super) use encode::{
     CompressWriter, KeptHeader, MAX_KEPT_DICTIONARY, check_write_options, create_stream_at,
     gzip_extra_flags, new_stream_destination, write_gzip_header, xz_check_type,
@@ -158,6 +158,15 @@ impl StreamFormat {
             Self::Compress => &["taz"],
             Self::Zlib | Self::LzmaAlone | Self::Brotli | Self::Lzip => &[],
         }
+    }
+
+    /// The format whose files end in `suffix`, also as a short TAR suffix.
+    pub(crate) fn of_suffix(suffix: &str) -> Option<Self> {
+        let suffix = suffix.to_ascii_lowercase();
+        Self::ALL.into_iter().find(|format| {
+            let mut own = format.suffixes().iter().chain(format.tar_suffixes());
+            own.any(|own| *own == suffix)
+        })
     }
 
     /// The codec in the format's support record.

@@ -461,7 +461,7 @@ pub(super) struct ResetSettingsDialog {
 fn reset_settings_alert(appearance: Appearance) -> NativeAlert {
     NativeAlert {
         question: "Reset ArcForge settings?".into(),
-        detail: "This removes everything you chose in Settings, the saved filters and presets, the panes, the view and the folders in Files. The activity log, your archives and settings of newer versions stay.".into(),
+        detail: "This removes everything you chose in Settings, the saved filters, the presets and their remembered passwords, the panes, the view and the folders in Files. The activity log, your archives and settings of newer versions stay.".into(),
         details: None,
         actions: vec![AlertAction {
             label: "Reset Settings".into(),
@@ -815,7 +815,10 @@ impl ArchiveWorkspace {
             self.load_activity(ActivityRetention::default(), context);
         }
         self.save_setting(Change::ResetOwned, context);
-        self.presets = self.stored.presets();
+        let presets = std::mem::replace(&mut self.presets, self.stored.presets());
+        for preset in presets.items() {
+            self.forget_replaced_password(preset);
+        }
         if reorder {
             self.filter(context);
         }

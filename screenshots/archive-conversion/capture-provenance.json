@@ -1,0 +1,87 @@
+{
+  "source_commit": "4b8c18b5ef8751241295a2ceaaed0df8a41742c0",
+  "pull_request_head": "1f3c5d12f1a80ab8329d5b5302133d8066a83f75",
+  "source_tree": "1b75a5671831beadd7db95731f45acc4507b606d",
+  "workflow_run": 48992403731,
+  "workflow_attempt": 1,
+  "fixture": {
+    "filename": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e"
+  },
+  "captures": [
+    {
+      "file": "macos-26-aarch64-apple-darwin/01-review.png",
+      "scene": "119-archive-conversion-review",
+      "artifact_id": 16625470360,
+      "target": "aarch64-apple-darwin",
+      "system": "macOS 26.7.2 (25G332), GitHub-hosted desktop session",
+      "capture": "AppKit sheet",
+      "image_sha256": "9ad44cb61d7429534d9051ae89a7c5eb1081d6620c4da0eba3bb0840dea0029e",
+      "pixel_dimensions": [
+        448,
+        464
+      ],
+      "pixels_per_point": 1.0,
+      "theme": "light",
+      "default_button": "Cancel",
+      "dismissed_with": "Escape",
+      "source_unchanged_and_no_output": true
+    },
+    {
+      "file": "x86_64-pc-windows-msvc/01-review.png",
+      "scene": "119-archive-conversion-review",
+      "artifact_id": 16626150631,
+      "target": "x86_64-pc-windows-msvc",
+      "system": "Windows Server 2025 (10.0.26100.33828), GitHub-hosted desktop session",
+      "capture": "TaskDialogIndirect",
+      "image_sha256": "9f58996a1a227cf514e655de5b85f2116d51fe412a64fae4256104cfcbe53a93",
+      "pixel_dimensions": [
+        477,
+        434
+      ],
+      "pixels_per_point": 1.0,
+      "theme": "light",
+      "default_button": "Cancel",
+      "dismissed_with": "Native Cancel button (TDM_CLICK_BUTTON)",
+      "source_unchanged_and_no_output": true
+    },
+    {
+      "file": "x86_64-unknown-linux-gnu/01-review.png",
+      "scene": "119-archive-conversion-review",
+      "artifact_id": 16624914909,
+      "target": "x86_64-unknown-linux-gnu",
+      "system": "Ubuntu 24.04, Xvfb X11 and Openbox",
+      "capture": "GTK helper window",
+      "image_sha256": "fc68a50b256f949eee087325e81fb2869de417ce49cebb185ddcd903be258f5a",
+      "pixel_dimensions": [
+        465,
+        527
+      ],
+      "pixels_per_point": 1.0,
+      "theme": "light",
+      "default_button": "Cancel",
+      "dismissed_with": "Window manager close (WM_DELETE_WINDOW)",
+      "source_unchanged_and_no_output": true
+    }
+  ],
+  "additional_replays": [
+    {
+      "scene": "119-archive-conversion-review",
+      "artifact_id": 16625704006,
+      "target": "aarch64-unknown-linux-gnu",
+      "system": "Ubuntu 24.04, Xvfb X11 and Openbox",
+      "capture": "GTK helper window",
+      "image_sha256": "338bafa1f9d957dc26359e90e8fb8bf1406411d4a133273dae283c55299fd907",
+      "pixel_dimensions": [
+        465,
+        527
+      ],
+      "pixels_per_point": 1.0,
+      "theme": "light",
+      "default_button": "Cancel",
+      "dismissed_with": "Window manager close (WM_DELETE_WINDOW)",
+      "source_unchanged_and_no_output": true
+    }
+  ]
+}

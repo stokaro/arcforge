@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use arcforge_core::archive::{
     ArchiveEdits, ArchiveError, ArchiveSnapshot, CopyPlan, EditReport, EntryId, InputPlan,
-    NewFolders, PasswordStatus, PathPlan, Renames, StagedFiles, StagedInput, Utf8Conversion,
-    Utf8Conversions,
+    NewFolders, PasswordChange, PasswordStatus, PathPlan, Renames, StagedFiles, StagedInput,
+    Utf8Conversion, Utf8Conversions,
 };
 
 use super::file_access::Need;
@@ -54,6 +54,8 @@ pub(super) enum EditAction {
     PortableCleanup(String),
     /// Stage a replacement archive comment; an empty string removes it.
     Comment(String),
+    /// Stage a new password for every file, or none (#77).
+    Password(PasswordChange),
     Undo,
     Redo,
     /// Rebind the staged edits to the file on disk when its metadata revision
@@ -154,6 +156,10 @@ enum ChangeBatch {
     Comment {
         before: Option<Arc<str>>,
         after: Option<Arc<str>>,
+    },
+    Password {
+        before: Option<PasswordChange>,
+        after: Option<PasswordChange>,
     },
     /// Only the staged new folders or files change.
     Folders,
@@ -421,6 +427,21 @@ impl EditHistory {
         });
     }
 
+    /// Stage a password change as one undo step; `None` keeps the
+    /// archive's password.
+    pub fn set_password(&mut self, after: Option<PasswordChange>) {
+        let before = self.files.password.clone();
+        if before == after {
+            return;
+        }
+        self.record(EditBatch {
+            change: ChangeBatch::Password { before, after },
+            folders: None,
+            files: None,
+            bytes: size_of::<ChangeBatch>(),
+        });
+    }
+
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
     }
@@ -647,6 +668,10 @@ impl EditHistory {
                 self.archive_comment = if forward { after } else { before }.clone();
                 None
             }
+            ChangeBatch::Password { before, after } => {
+                self.files.password = if forward { after } else { before }.clone();
+                None
+            }
             ChangeBatch::Folders => None,
         }
     }
@@ -704,6 +729,9 @@ fn saved_status(name: &str, report: &EditReport) -> String {
     }
     if report.archive_comment_changed {
         status.push_str(" · archive comment changed");
+    }
+    if let Some(encryption) = &report.encryption {
+        status.push_str(&format!(" · {}", encryption.summary()));
     }
     status
 }

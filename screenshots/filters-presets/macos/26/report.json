@@ -1,0 +1,2057 @@
+{
+  "backing_scale" : 2,
+  "display_points" : [
+    1480,
+    960
+  ],
+  "failures" : [
+
+  ],
+  "input" : "Quartz keyboard events. AXPress only where a step says so.",
+  "os" : "Version 26.7.2 (Build 25G332)",
+  "source_commit" : "3fe9ba91ade28050fd51fd932401a59aae247842",
+  "steps" : [
+    {
+      "appearance" : "light",
+      "focus" : {
+        "role" : "none"
+      },
+      "focused_window" : "Field notes.zip",
+      "keys" : "Control-F2, Right, Down, the arrow keys",
+      "part" : "Select by Filter",
+      "step" : "opened Edit"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.1",
+        "name" : "Filter",
+        "role" : "AXPopUpButton",
+        "value" : "New Filter"
+      },
+      "focused_window" : "Select by Filter",
+      "keys" : "",
+      "part" : "Select by Filter",
+      "step" : "captured 02-filter-new-light.png",
+      "window_points" : [
+        640,
+        772
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.7",
+        "name" : "Value",
+        "role" : "AXTextField",
+        "value" : "harbor"
+      },
+      "focused_window" : "Select by Filter",
+      "keys" : "letters",
+      "lines_before" : 0,
+      "part" : "Select by Filter",
+      "seen" : [
+        {
+          "focus" : "row.7",
+          "keys" : "harbr",
+          "lines" : 0,
+          "text" : "harbr"
+        },
+        {
+          "focus" : "row.7",
+          "keys" : "Left, o",
+          "lines" : 8,
+          "text" : "harbor"
+        },
+        {
+          "focus" : "row.7",
+          "keys" : "x",
+          "lines" : 0,
+          "text" : "harboxr"
+        },
+        {
+          "focus" : "row.7",
+          "keys" : "Backspace",
+          "lines" : 8,
+          "text" : "harbor"
+        }
+      ],
+      "step" : "typed a value"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.7",
+        "name" : "Value",
+        "role" : "AXTextField",
+        "value" : "harbor"
+      },
+      "focused_window" : "Select by Filter",
+      "keys" : "",
+      "part" : "Select by Filter",
+      "step" : "captured 03-filter-typed-light.png",
+      "window_points" : [
+        640,
+        772
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.1",
+        "name" : "Filter",
+        "role" : "AXPopUpButton",
+        "value" : "Photos without previews"
+      },
+      "focused_window" : "Select by Filter",
+      "keys" : "Tab, Space, the arrow keys, Return",
+      "part" : "Select by Filter",
+      "step" : "chose Photos without previews"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.1",
+        "name" : "Filter",
+        "role" : "AXPopUpButton",
+        "value" : "Photos without previews"
+      },
+      "focused_window" : "Select by Filter",
+      "keys" : "",
+      "part" : "Select by Filter",
+      "step" : "captured 04-filter-saved-light.png",
+      "window_points" : [
+        640,
+        772
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.7",
+        "name" : "Value",
+        "role" : "AXTextField",
+        "value" : "Photos/Day 1/**"
+      },
+      "focused_window" : "Select by Filter",
+      "keys" : "",
+      "part" : "Select by Filter",
+      "step" : "captured 05-filter-changed-light.png",
+      "window_points" : [
+        640,
+        772
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.4",
+        "name" : "Rules",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "    Path matches pattern “Photos/**”"
+          ]
+        ]
+      },
+      "focused_window" : "Select by Filter",
+      "keys" : "Space on Start Over",
+      "part" : "Select by Filter",
+      "step" : "took the change back",
+      "text" : "Photos/**"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.1",
+        "name" : "Filter",
+        "role" : "AXPopUpButton",
+        "value" : "New Filter"
+      },
+      "focused_window" : "Select by Filter",
+      "keys" : "Tab, Space, the arrow keys, Return",
+      "part" : "Select by Filter",
+      "step" : "chose New Filter"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.7",
+        "name" : "Value",
+        "role" : "AXTextField",
+        "value" : "nothing like it"
+      },
+      "focused_window" : "Select by Filter",
+      "keys" : "",
+      "part" : "Select by Filter",
+      "step" : "captured 06-filter-takes-nothing-light.png",
+      "window_points" : [
+        640,
+        772
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.1",
+        "name" : "Filter",
+        "role" : "AXPopUpButton",
+        "value" : "Photos without previews"
+      },
+      "focused_window" : "Select by Filter",
+      "keys" : "Tab, Space, the arrow keys, Return",
+      "part" : "Select by Filter",
+      "step" : "chose Photos without previews"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "",
+        "name" : "Harbor 1.raw",
+        "role" : "AXRow"
+      },
+      "focused_window" : "Field notes.zip",
+      "keys" : "",
+      "part" : "Select by Filter",
+      "sheets" : [
+
+      ],
+      "step" : "captured 07-filter-selected-light.png",
+      "title" : "Field notes.zip",
+      "window_points" : [
+        1280,
+        800
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Filters"
+          ]
+        ]
+      },
+      "focused_window" : "Filters",
+      "keys" : "the arrow keys",
+      "part" : "Settings",
+      "step" : "selected Filters"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.90",
+        "name" : "Saved filters",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Photos without previews",
+            "Path matches pattern “Photos/**”; but not: Name matches pattern “*.jpg” or Name is “.DS_Store”"
+          ]
+        ]
+      },
+      "focused_window" : "Filters",
+      "keys" : "the arrow keys",
+      "part" : "Settings",
+      "step" : "selected Photos without previews"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.90",
+        "name" : "Saved filters",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Photos without previews",
+            "Path matches pattern “Photos/**”; but not: Name matches pattern “*.jpg” or Name is “.DS_Store”"
+          ]
+        ]
+      },
+      "focused_window" : "Filters",
+      "keys" : "",
+      "part" : "Settings",
+      "step" : "captured 08-settings-filters-light.png",
+      "window_points" : [
+        800,
+        540
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Presets"
+          ]
+        ]
+      },
+      "focused_window" : "Presets",
+      "keys" : "the arrow keys",
+      "part" : "Settings",
+      "step" : "selected Presets"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.100",
+        "name" : "Presets",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Notes for the Server",
+            "7z, /Users/runner/Field Work light/Shelf, Everything but what 1 rule takes, Run “/Users/runner/Field Work light/Tools/Copy to server” with the archive's path, for at most 10 minutes. Move the added files and folders to “/Users/runner/Field Work light/Done”, only after the archive was compared with them."
+          ]
+        ]
+      },
+      "focused_window" : "Presets",
+      "keys" : "the arrow keys",
+      "part" : "Settings",
+      "step" : "selected Notes for the Server"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.100",
+        "name" : "Presets",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Notes for the Server",
+            "7z, /Users/runner/Field Work light/Shelf, Everything but what 1 rule takes, Run “/Users/runner/Field Work light/Tools/Copy to server” with the archive's path, for at most 10 minutes. Move the added files and folders to “/Users/runner/Field Work light/Done”, only after the archive was compared with them."
+          ]
+        ]
+      },
+      "focused_window" : "Presets",
+      "keys" : "",
+      "part" : "Settings",
+      "step" : "captured 09-settings-presets-light.png",
+      "window_points" : [
+        800,
+        540
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "General"
+          ]
+        ]
+      },
+      "focused_window" : "General – Notes for the Server",
+      "keys" : "",
+      "part" : "Settings",
+      "step" : "captured 10-preset-general-light.png",
+      "window_points" : [
+        800,
+        540
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Format"
+          ]
+        ]
+      },
+      "focused_window" : "Format – Notes for the Server",
+      "keys" : "the arrow keys",
+      "part" : "Settings",
+      "step" : "selected Format"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Format"
+          ]
+        ]
+      },
+      "focused_window" : "Format – Notes for the Server",
+      "keys" : "",
+      "part" : "Settings",
+      "step" : "captured 11-preset-format-light.png",
+      "window_points" : [
+        800,
+        540
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Files"
+          ]
+        ]
+      },
+      "focused_window" : "Files – Notes for the Server",
+      "keys" : "the arrow keys",
+      "part" : "Settings",
+      "step" : "selected Files"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Files"
+          ]
+        ]
+      },
+      "focused_window" : "Files – Notes for the Server",
+      "keys" : "",
+      "part" : "Settings",
+      "step" : "captured 12-preset-files-light.png",
+      "window_points" : [
+        800,
+        540
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Afterward"
+          ]
+        ]
+      },
+      "focused_window" : "Afterward – Notes for the Server",
+      "keys" : "the arrow keys",
+      "part" : "Settings",
+      "step" : "selected Afterward"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Afterward"
+          ]
+        ]
+      },
+      "focused_window" : "Afterward – Notes for the Server",
+      "keys" : "",
+      "part" : "Settings",
+      "step" : "captured 13-preset-programs-to-allow-light.png",
+      "window_points" : [
+        800,
+        540
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "ArcForgePreset",
+        "name" : "Afterward – Notes for the Server",
+        "role" : "AXWindow"
+      },
+      "focused_window" : "Afterward – Notes for the Server",
+      "keys" : "Space",
+      "part" : "Settings",
+      "step" : "allowed the programs"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.40",
+        "name" : "Programs to run",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Copy to server",
+            "{archive}"
+          ]
+        ]
+      },
+      "focused_window" : "Afterward – Notes for the Server",
+      "keys" : "the arrow keys",
+      "part" : "Settings",
+      "step" : "selected Copy to server"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.40",
+        "name" : "Programs to run",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Copy to server",
+            "{archive}"
+          ]
+        ]
+      },
+      "focused_window" : "Afterward – Notes for the Server",
+      "keys" : "",
+      "part" : "Settings",
+      "step" : "captured 14-preset-afterward-light.png",
+      "window_points" : [
+        800,
+        540
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "",
+        "name" : "Harbor 1.raw",
+        "role" : "AXRow"
+      },
+      "focused_window" : "Field notes.zip",
+      "items" : [
+        "Unpack and file away",
+        "-",
+        "Edit Presets…"
+      ],
+      "keys" : "Control-F2, Right, Down, the arrow keys",
+      "part" : "extraction",
+      "step" : "captured 15-extract-with-preset-light.png"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "",
+        "name" : "Scope",
+        "role" : "AXPopUpButton",
+        "value" : "All Entries (15)"
+      },
+      "focused_window" : "",
+      "keys" : "",
+      "part" : "extraction",
+      "sheets" : [
+        {
+          "buttons" : [
+            "Choose…",
+            "Cancel",
+            "Continue…"
+          ],
+          "texts" : [
+            "Extract Archive",
+            "Scope",
+            "Where",
+            "/Users/runner/Field Work light/Inbox",
+            "Placement",
+            "Folder name",
+            "If a file exists",
+            "If a folder exists",
+            "Preset “Unpack and file away”. Afterward: Move the archive “Field notes.zip” to “/Users/runner/Field Work light/Done”, only if everything in it was extracted. Ask reviews existing items before writing. If extraction is interrupted, files written before it stay in the destination."
+          ]
+        }
+      ],
+      "step" : "captured 16-extraction-form-light.png",
+      "title" : "Field notes.zip",
+      "window_points" : [
+        1280,
+        800
+      ]
+    },
+    {
+      "appearance" : "light",
+      "buttons" : [
+        "Extract with Metadata",
+        "Cancel"
+      ],
+      "focus" : {
+        "identifier" : "action-button-2",
+        "name" : "Cancel",
+        "role" : "AXButton"
+      },
+      "focused_window" : "",
+      "keys" : "Return",
+      "part" : "extraction",
+      "step" : "answered a question",
+      "texts" : [
+        "Review Extraction Metadata",
+        "Destination\n/Users/runner/Field Work light/Inbox\n\nRestore 0 modification times and apply 14 permission settings. ArcForge checks the destination again before writing.\n\nSupported times and permissions can be restored. Archive comments and extended metadata stay in the ZIP.",
+        "Notes/Day 1.txt\nArchive time zone unknown · Set permissions to 0644\n\nPhotos/Day 1/Harbor 1.jpg\nArchive time zone unknown · Set permissions to 0644\n\nPhotos/Day 1/Harbor 1.raw\nArchive time zone unknown · Set permissions to 0644\n\nNotes/Day 2.txt\nArchive time zone unknown · Set permissions to 0644\n\nPhotos/Day 2/Harbor 2.jpg\nArchive time zone unknown · Set permissions to 0644\n\nPhotos/Day 2/Harbor 2.raw\nArchive time zone unknown · Set permissions to 0644\n\nNotes/Day 3.txt\nArchive time zone unknown · Set permissions to 0644\n\nPhotos/Day 3/Harbor 3.jpg\nArchive time zone unknown · Set permissions to 0644\n\nPhotos/Day 3/Harbor 3.raw\nArchive time zone unknown · Set permissions to 0644\n\nNotes/Day 4.txt\nArchive time zone unknown · Set permissions to 0644\n\nPhotos/Day 4/Harbor 4.jpg\nArchive time zone unknown · Set permissions to 0644\n\nPhotos/Day 4/Harbor 4.raw\nArchive time zone unknown · Set permissions to 0644\n\nPhotos/.DS_Store\nArchive time zone unknown · Set permissions to 0644\n\nDrafts\nArchive time zone unknown · Set permissions to 0755"
+      ]
+    },
+    {
+      "appearance" : "light",
+      "buttons" : [
+        "Done",
+        "Copy Destination"
+      ],
+      "focus" : {
+        "identifier" : "action-button-2",
+        "name" : "Copy Destination",
+        "role" : "AXButton"
+      },
+      "focused_window" : "",
+      "keys" : "Return",
+      "part" : "extraction",
+      "step" : "answered a question",
+      "texts" : [
+        "Extraction complete",
+        "/Users/runner/Field Work light/Inbox\n13 files · 7 directories · 492.3 KiB\n15 of 15 planned entries completed\n1 skipped · 0 modification times restored · 14 permission settings applied\nThe source archive is unchanged."
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "action-button-1",
+        "name" : "OK",
+        "role" : "AXButton"
+      },
+      "focused_window" : "",
+      "keys" : "",
+      "part" : "extraction",
+      "sheets" : [
+        {
+          "buttons" : [
+            "Details",
+            "OK"
+          ],
+          "texts" : [
+            "Extracted “Field notes.zip”, but one action after it was not done.",
+            "“Field notes.zip” was kept: “Plan.txt” was skipped."
+          ]
+        }
+      ],
+      "step" : "captured 17-archive-stays-light.png",
+      "title" : "Field notes.zip",
+      "window_points" : [
+        1280,
+        800
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "",
+        "name" : "Harbor 1.raw",
+        "role" : "AXRow"
+      },
+      "focused_window" : "Field notes.zip",
+      "items" : [
+        "Notes for the Server",
+        "Small parts (Default)",
+        "No Preset",
+        "-",
+        "Edit Presets…"
+      ],
+      "keys" : "Control-F2, Right, Down, the arrow keys",
+      "part" : "creation",
+      "step" : "captured 18-new-archive-with-preset-light.png"
+    },
+    {
+      "appearance" : "light",
+      "buttons" : [
+        "Add Files…",
+        "Add Folders…",
+        "Review Contents…",
+        "Cancel"
+      ],
+      "focus" : {
+        "identifier" : "action-button-2",
+        "name" : "Cancel",
+        "role" : "AXButton"
+      },
+      "focused_window" : "",
+      "keys" : "Return",
+      "part" : "creation",
+      "step" : "asked for the files",
+      "texts" : [
+        "New Archive",
+        "0 items selected. Add files or folders, then review the archive contents.\nPreset “Notes for the Server” · LZMA2 level 5 · 7z archive"
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "action-button-2",
+        "name" : "Cancel",
+        "role" : "AXButton"
+      },
+      "focused_window" : "",
+      "keys" : "",
+      "part" : "creation",
+      "sheets" : [
+        {
+          "buttons" : [
+            "Add Files…",
+            "Add Folders…",
+            "Review Contents…",
+            "Cancel"
+          ],
+          "texts" : [
+            "New Archive",
+            "0 items selected. Add files or folders, then review the archive contents.\nPreset “Notes for the Server” · LZMA2 level 5 · 7z archive"
+          ]
+        }
+      ],
+      "step" : "captured 19-choose-items-light.png",
+      "title" : "Field notes.zip",
+      "window_points" : [
+        1280,
+        800
+      ]
+    },
+    {
+      "appearance" : "light",
+      "buttons" : [
+        "Add Files…",
+        "Add Folders…",
+        "Review Contents…",
+        "Cancel"
+      ],
+      "focus" : {
+        "identifier" : "action-button-2",
+        "name" : "Cancel",
+        "role" : "AXButton"
+      },
+      "focused_window" : "",
+      "keys" : "Command-Shift-G, the path, Return, Return",
+      "part" : "creation",
+      "step" : "chose the files",
+      "texts" : [
+        "New Archive",
+        "1 item selected. Add files or folders, then review the archive contents.\nPreset “Notes for the Server” · LZMA2 level 5 · 7z archive"
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "action-button-2",
+        "name" : "Cancel",
+        "role" : "AXButton"
+      },
+      "focused_window" : "",
+      "keys" : "",
+      "part" : "creation",
+      "sheets" : [
+        {
+          "buttons" : [
+            "Create Archive",
+            "Add More Inputs…",
+            "Options…",
+            "Cancel"
+          ],
+          "texts" : [
+            "Review New 7z Archive",
+            "1 entry · 540 B · LZMA2 level 5 · 7z archive\nEncryption is unavailable.\n\nPreset “Notes for the Server”\nFilter: Everything but what 1 rule takes.\nSaved as “Summary.txt.7z” in “/Users/runner/Field Work light/Shelf”.\nAfterward: Run “/Users/runner/Field Work light/Tools/Copy to server” with the archive's path, for at most 10 minutes. Move “Summary.txt” to “/Users/runner/Field Work light/Done”, only after the archive was compared with it.\nNo time or size limit · progress is shown and Stop cancels\n\nStore regular files, folders, and representable modification times.",
+            "Summary.txt"
+          ]
+        }
+      ],
+      "step" : "captured 20-creation-review-light.png",
+      "title" : "Field notes.zip",
+      "window_points" : [
+        1280,
+        800
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "action-button-2",
+        "name" : "Try Again",
+        "role" : "AXButton"
+      },
+      "focused_window" : "",
+      "keys" : "",
+      "part" : "creation",
+      "sheets" : [
+        {
+          "buttons" : [
+            "Details",
+            "Try Again",
+            "OK"
+          ],
+          "texts" : [
+            "Created “Summary.txt.7z”, but 2 actions after it were not done.",
+            "“Copy to server” did not succeed: it ended with exit code 1.\nIts last output:\nThe server is not connected.\n\nThe sources were kept: “/Users/runner/Field Work light/Tools/Copy to server” runs before it and did not succeed.\n\nTry Again does only what was not done."
+          ]
+        }
+      ],
+      "step" : "captured 21-action-failed-light.png",
+      "title" : "Summary.txt.7z",
+      "window_points" : [
+        1280,
+        800
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "",
+        "name" : "Archive contents",
+        "role" : "AXOutline",
+        "selected" : [
+
+        ]
+      },
+      "focused_window" : "Summary.txt.7z",
+      "keys" : "",
+      "part" : "creation",
+      "sheets" : [
+
+      ],
+      "step" : "captured 22-actions-done-light.png",
+      "title" : "Summary.txt.7z",
+      "window_points" : [
+        1280,
+        800
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "",
+        "name" : "Archive contents",
+        "role" : "AXOutline",
+        "selected" : [
+
+        ]
+      },
+      "focused_window" : "Summary.txt.7z",
+      "keys" : "Tab, Space",
+      "part" : "creation",
+      "server" : [
+        "Summary.txt.7z"
+      ],
+      "shelf" : [
+        "Summary.txt.7z"
+      ],
+      "step" : "tried again"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.1",
+        "name" : "Activity",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "2026-12-11 17:38",
+            "Afterward",
+            "Summary.txt.7z",
+            "Created “Summary.txt.7z”, then ran “Copy to server” and moved “Summary.txt” to “Done”."
+          ]
+        ]
+      },
+      "focused_window" : "Activity",
+      "keys" : "Option-Command-0",
+      "lines" : [
+        [
+          "2026-12-11 17:38",
+          "Afterward",
+          "Summary.txt.7z",
+          "Created “Summary.txt.7z”, then ran “Copy to server” and moved “Summary.txt” to “Done”."
+        ],
+        [
+          "2026-12-11 17:38",
+          "Afterward",
+          "Summary.txt.7z",
+          "Created “Summary.txt.7z”, but 2 actions after it were not done."
+        ],
+        [
+          "2026-12-11 17:38",
+          "New Archive",
+          "Summary.txt.7z",
+          "Created Summary.txt.7z · 1 entry · 146 B"
+        ],
+        [
+          "2026-12-11 17:38",
+          "Afterward",
+          "Field notes.zip",
+          "Extracted “Field notes.zip”, but one action after it was not done."
+        ],
+        [
+          "2026-12-11 17:38",
+          "Extract",
+          "Field notes.zip",
+          "Extracted 13 files · 492.3 KiB · Source archive unchanged"
+        ]
+      ],
+      "part" : "Activity",
+      "step" : "opened Activity"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.1",
+        "name" : "Activity",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "2026-12-11 17:38",
+            "Afterward",
+            "Summary.txt.7z",
+            "Created “Summary.txt.7z”, then ran “Copy to server” and moved “Summary.txt” to “Done”."
+          ]
+        ]
+      },
+      "focused_window" : "Activity",
+      "keys" : "Up, Down",
+      "part" : "Activity",
+      "step" : "selected Afterward · Completed"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.1",
+        "name" : "Activity",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "2026-12-11 17:38",
+            "Afterward",
+            "Summary.txt.7z",
+            "Created “Summary.txt.7z”, then ran “Copy to server” and moved “Summary.txt” to “Done”."
+          ]
+        ]
+      },
+      "focused_window" : "Activity",
+      "keys" : "",
+      "part" : "Activity",
+      "step" : "captured 23-activity-afterward-light.png",
+      "window_points" : [
+        720,
+        512
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.1",
+        "name" : "Activity",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "2026-12-11 17:38",
+            "Afterward",
+            "Summary.txt.7z",
+            "Created “Summary.txt.7z”, but 2 actions after it were not done."
+          ]
+        ]
+      },
+      "focused_window" : "Activity",
+      "keys" : "Up, Down",
+      "part" : "Activity",
+      "step" : "selected Afterward · Failed"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.1",
+        "name" : "Activity",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "2026-12-11 17:38",
+            "Afterward",
+            "Summary.txt.7z",
+            "Created “Summary.txt.7z”, but 2 actions after it were not done."
+          ]
+        ]
+      },
+      "focused_window" : "Activity",
+      "keys" : "",
+      "part" : "Activity",
+      "step" : "captured 24-activity-afterward-failed-light.png",
+      "window_points" : [
+        720,
+        512
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "role" : "none"
+      },
+      "focused_window" : "Field notes.zip",
+      "keys" : "Control-F2, Right, Down, the arrow keys",
+      "part" : "Select by Filter",
+      "step" : "opened Edit"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "row.1",
+        "name" : "Filter",
+        "role" : "AXPopUpButton",
+        "value" : "New Filter"
+      },
+      "focused_window" : "Select by Filter",
+      "keys" : "",
+      "part" : "Select by Filter",
+      "step" : "captured 02-filter-new-dark.png",
+      "window_points" : [
+        640,
+        772
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "row.7",
+        "name" : "Value",
+        "role" : "AXTextField",
+        "value" : "harbor"
+      },
+      "focused_window" : "Select by Filter",
+      "keys" : "letters",
+      "lines_before" : 0,
+      "part" : "Select by Filter",
+      "seen" : [
+        {
+          "focus" : "row.7",
+          "keys" : "harbr",
+          "lines" : 0,
+          "text" : "harbr"
+        },
+        {
+          "focus" : "row.7",
+          "keys" : "Left, o",
+          "lines" : 8,
+          "text" : "harbor"
+        },
+        {
+          "focus" : "row.7",
+          "keys" : "x",
+          "lines" : 0,
+          "text" : "harboxr"
+        },
+        {
+          "focus" : "row.7",
+          "keys" : "Backspace",
+          "lines" : 8,
+          "text" : "harbor"
+        }
+      ],
+      "step" : "typed a value"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "row.7",
+        "name" : "Value",
+        "role" : "AXTextField",
+        "value" : "harbor"
+      },
+      "focused_window" : "Select by Filter",
+      "keys" : "",
+      "part" : "Select by Filter",
+      "step" : "captured 03-filter-typed-dark.png",
+      "window_points" : [
+        640,
+        772
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "row.1",
+        "name" : "Filter",
+        "role" : "AXPopUpButton",
+        "value" : "Photos without previews"
+      },
+      "focused_window" : "Select by Filter",
+      "keys" : "Tab, Space, the arrow keys, Return",
+      "part" : "Select by Filter",
+      "step" : "chose Photos without previews"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "row.1",
+        "name" : "Filter",
+        "role" : "AXPopUpButton",
+        "value" : "Photos without previews"
+      },
+      "focused_window" : "Select by Filter",
+      "keys" : "",
+      "part" : "Select by Filter",
+      "step" : "captured 04-filter-saved-dark.png",
+      "window_points" : [
+        640,
+        772
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "row.7",
+        "name" : "Value",
+        "role" : "AXTextField",
+        "value" : "Photos/Day 1/**"
+      },
+      "focused_window" : "Select by Filter",
+      "keys" : "",
+      "part" : "Select by Filter",
+      "step" : "captured 05-filter-changed-dark.png",
+      "window_points" : [
+        640,
+        772
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "row.4",
+        "name" : "Rules",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "    Path matches pattern “Photos/**”"
+          ]
+        ]
+      },
+      "focused_window" : "Select by Filter",
+      "keys" : "Space on Start Over",
+      "part" : "Select by Filter",
+      "step" : "took the change back",
+      "text" : "Photos/**"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "row.1",
+        "name" : "Filter",
+        "role" : "AXPopUpButton",
+        "value" : "New Filter"
+      },
+      "focused_window" : "Select by Filter",
+      "keys" : "Tab, Space, the arrow keys, Return",
+      "part" : "Select by Filter",
+      "step" : "chose New Filter"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "row.7",
+        "name" : "Value",
+        "role" : "AXTextField",
+        "value" : "nothing like it"
+      },
+      "focused_window" : "Select by Filter",
+      "keys" : "",
+      "part" : "Select by Filter",
+      "step" : "captured 06-filter-takes-nothing-dark.png",
+      "window_points" : [
+        640,
+        772
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "row.1",
+        "name" : "Filter",
+        "role" : "AXPopUpButton",
+        "value" : "Photos without previews"
+      },
+      "focused_window" : "Select by Filter",
+      "keys" : "Tab, Space, the arrow keys, Return",
+      "part" : "Select by Filter",
+      "step" : "chose Photos without previews"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "",
+        "name" : "Harbor 1.raw",
+        "role" : "AXRow"
+      },
+      "focused_window" : "Field notes.zip",
+      "keys" : "",
+      "part" : "Select by Filter",
+      "sheets" : [
+
+      ],
+      "step" : "captured 07-filter-selected-dark.png",
+      "title" : "Field notes.zip",
+      "window_points" : [
+        1280,
+        800
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Filters"
+          ]
+        ]
+      },
+      "focused_window" : "Filters",
+      "keys" : "the arrow keys",
+      "part" : "Settings",
+      "step" : "selected Filters"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "row.90",
+        "name" : "Saved filters",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Photos without previews",
+            "Path matches pattern “Photos/**”; but not: Name matches pattern “*.jpg” or Name is “.DS_Store”"
+          ]
+        ]
+      },
+      "focused_window" : "Filters",
+      "keys" : "the arrow keys",
+      "part" : "Settings",
+      "step" : "selected Photos without previews"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "row.90",
+        "name" : "Saved filters",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Photos without previews",
+            "Path matches pattern “Photos/**”; but not: Name matches pattern “*.jpg” or Name is “.DS_Store”"
+          ]
+        ]
+      },
+      "focused_window" : "Filters",
+      "keys" : "",
+      "part" : "Settings",
+      "step" : "captured 08-settings-filters-dark.png",
+      "window_points" : [
+        800,
+        540
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Presets"
+          ]
+        ]
+      },
+      "focused_window" : "Presets",
+      "keys" : "the arrow keys",
+      "part" : "Settings",
+      "step" : "selected Presets"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "row.100",
+        "name" : "Presets",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Notes for the Server",
+            "7z, /Users/runner/Field Work dark/Shelf, Everything but what 1 rule takes, Run “/Users/runner/Field Work dark/Tools/Copy to server” with the archive's path, for at most 10 minutes. Move the added files and folders to “/Users/runner/Field Work dark/Done”, only after the archive was compared with them."
+          ]
+        ]
+      },
+      "focused_window" : "Presets",
+      "keys" : "the arrow keys",
+      "part" : "Settings",
+      "step" : "selected Notes for the Server"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "row.100",
+        "name" : "Presets",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Notes for the Server",
+            "7z, /Users/runner/Field Work dark/Shelf, Everything but what 1 rule takes, Run “/Users/runner/Field Work dark/Tools/Copy to server” with the archive's path, for at most 10 minutes. Move the added files and folders to “/Users/runner/Field Work dark/Done”, only after the archive was compared with them."
+          ]
+        ]
+      },
+      "focused_window" : "Presets",
+      "keys" : "",
+      "part" : "Settings",
+      "step" : "captured 09-settings-presets-dark.png",
+      "window_points" : [
+        800,
+        540
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "General"
+          ]
+        ]
+      },
+      "focused_window" : "General – Notes for the Server",
+      "keys" : "",
+      "part" : "Settings",
+      "step" : "captured 10-preset-general-dark.png",
+      "window_points" : [
+        800,
+        540
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Format"
+          ]
+        ]
+      },
+      "focused_window" : "Format – Notes for the Server",
+      "keys" : "the arrow keys",
+      "part" : "Settings",
+      "step" : "selected Format"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Format"
+          ]
+        ]
+      },
+      "focused_window" : "Format – Notes for the Server",
+      "keys" : "",
+      "part" : "Settings",
+      "step" : "captured 11-preset-format-dark.png",
+      "window_points" : [
+        800,
+        540
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Files"
+          ]
+        ]
+      },
+      "focused_window" : "Files – Notes for the Server",
+      "keys" : "the arrow keys",
+      "part" : "Settings",
+      "step" : "selected Files"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Files"
+          ]
+        ]
+      },
+      "focused_window" : "Files – Notes for the Server",
+      "keys" : "",
+      "part" : "Settings",
+      "step" : "captured 12-preset-files-dark.png",
+      "window_points" : [
+        800,
+        540
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Afterward"
+          ]
+        ]
+      },
+      "focused_window" : "Afterward – Notes for the Server",
+      "keys" : "the arrow keys",
+      "part" : "Settings",
+      "step" : "selected Afterward"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Afterward"
+          ]
+        ]
+      },
+      "focused_window" : "Afterward – Notes for the Server",
+      "keys" : "",
+      "part" : "Settings",
+      "step" : "captured 13-preset-programs-to-allow-dark.png",
+      "window_points" : [
+        800,
+        540
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "ArcForgePreset",
+        "name" : "Afterward – Notes for the Server",
+        "role" : "AXWindow"
+      },
+      "focused_window" : "Afterward – Notes for the Server",
+      "keys" : "Space",
+      "part" : "Settings",
+      "step" : "allowed the programs"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "row.40",
+        "name" : "Programs to run",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Copy to server",
+            "{archive}"
+          ]
+        ]
+      },
+      "focused_window" : "Afterward – Notes for the Server",
+      "keys" : "the arrow keys",
+      "part" : "Settings",
+      "step" : "selected Copy to server"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "row.40",
+        "name" : "Programs to run",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Copy to server",
+            "{archive}"
+          ]
+        ]
+      },
+      "focused_window" : "Afterward – Notes for the Server",
+      "keys" : "",
+      "part" : "Settings",
+      "step" : "captured 14-preset-afterward-dark.png",
+      "window_points" : [
+        800,
+        540
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "",
+        "name" : "Harbor 1.raw",
+        "role" : "AXRow"
+      },
+      "focused_window" : "Field notes.zip",
+      "items" : [
+        "Unpack and file away",
+        "-",
+        "Edit Presets…"
+      ],
+      "keys" : "Control-F2, Right, Down, the arrow keys",
+      "part" : "extraction",
+      "step" : "captured 15-extract-with-preset-dark.png"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "",
+        "name" : "Scope",
+        "role" : "AXPopUpButton",
+        "value" : "All Entries (15)"
+      },
+      "focused_window" : "",
+      "keys" : "",
+      "part" : "extraction",
+      "sheets" : [
+        {
+          "buttons" : [
+            "Choose…",
+            "Cancel",
+            "Continue…"
+          ],
+          "texts" : [
+            "Extract Archive",
+            "Scope",
+            "Where",
+            "/Users/runner/Field Work dark/Inbox",
+            "Placement",
+            "Folder name",
+            "If a file exists",
+            "If a folder exists",
+            "Preset “Unpack and file away”. Afterward: Move the archive “Field notes.zip” to “/Users/runner/Field Work dark/Done”, only if everything in it was extracted. Ask reviews existing items before writing. If extraction is interrupted, files written before it stay in the destination."
+          ]
+        }
+      ],
+      "step" : "captured 16-extraction-form-dark.png",
+      "title" : "Field notes.zip",
+      "window_points" : [
+        1280,
+        800
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "buttons" : [
+        "Extract with Metadata",
+        "Cancel"
+      ],
+      "focus" : {
+        "identifier" : "action-button-2",
+        "name" : "Cancel",
+        "role" : "AXButton"
+      },
+      "focused_window" : "",
+      "keys" : "Return",
+      "part" : "extraction",
+      "step" : "answered a question",
+      "texts" : [
+        "Review Extraction Metadata",
+        "Destination\n/Users/runner/Field Work dark/Inbox\n\nRestore 0 modification times and apply 14 permission settings. ArcForge checks the destination again before writing.\n\nSupported times and permissions can be restored. Archive comments and extended metadata stay in the ZIP.",
+        "Notes/Day 1.txt\nArchive time zone unknown · Set permissions to 0644\n\nPhotos/Day 1/Harbor 1.jpg\nArchive time zone unknown · Set permissions to 0644\n\nPhotos/Day 1/Harbor 1.raw\nArchive time zone unknown · Set permissions to 0644\n\nNotes/Day 2.txt\nArchive time zone unknown · Set permissions to 0644\n\nPhotos/Day 2/Harbor 2.jpg\nArchive time zone unknown · Set permissions to 0644\n\nPhotos/Day 2/Harbor 2.raw\nArchive time zone unknown · Set permissions to 0644\n\nNotes/Day 3.txt\nArchive time zone unknown · Set permissions to 0644\n\nPhotos/Day 3/Harbor 3.jpg\nArchive time zone unknown · Set permissions to 0644\n\nPhotos/Day 3/Harbor 3.raw\nArchive time zone unknown · Set permissions to 0644\n\nNotes/Day 4.txt\nArchive time zone unknown · Set permissions to 0644\n\nPhotos/Day 4/Harbor 4.jpg\nArchive time zone unknown · Set permissions to 0644\n\nPhotos/Day 4/Harbor 4.raw\nArchive time zone unknown · Set permissions to 0644\n\nPhotos/.DS_Store\nArchive time zone unknown · Set permissions to 0644\n\nDrafts\nArchive time zone unknown · Set permissions to 0755"
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "buttons" : [
+        "Done",
+        "Copy Destination"
+      ],
+      "focus" : {
+        "identifier" : "action-button-2",
+        "name" : "Copy Destination",
+        "role" : "AXButton"
+      },
+      "focused_window" : "",
+      "keys" : "Return",
+      "part" : "extraction",
+      "step" : "answered a question",
+      "texts" : [
+        "Extraction complete",
+        "/Users/runner/Field Work dark/Inbox\n13 files · 7 directories · 492.3 KiB\n15 of 15 planned entries completed\n1 skipped · 0 modification times restored · 14 permission settings applied\nThe source archive is unchanged."
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "action-button-1",
+        "name" : "OK",
+        "role" : "AXButton"
+      },
+      "focused_window" : "",
+      "keys" : "",
+      "part" : "extraction",
+      "sheets" : [
+        {
+          "buttons" : [
+            "Details",
+            "OK"
+          ],
+          "texts" : [
+            "Extracted “Field notes.zip”, but one action after it was not done.",
+            "“Field notes.zip” was kept: “Plan.txt” was skipped."
+          ]
+        }
+      ],
+      "step" : "captured 17-archive-stays-dark.png",
+      "title" : "Field notes.zip",
+      "window_points" : [
+        1280,
+        800
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "",
+        "name" : "Harbor 1.raw",
+        "role" : "AXRow"
+      },
+      "focused_window" : "Field notes.zip",
+      "items" : [
+        "Notes for the Server",
+        "Small parts (Default)",
+        "No Preset",
+        "-",
+        "Edit Presets…"
+      ],
+      "keys" : "Control-F2, Right, Down, the arrow keys",
+      "part" : "creation",
+      "step" : "captured 18-new-archive-with-preset-dark.png"
+    },
+    {
+      "appearance" : "dark",
+      "buttons" : [
+        "Add Files…",
+        "Add Folders…",
+        "Review Contents…",
+        "Cancel"
+      ],
+      "focus" : {
+        "identifier" : "action-button-2",
+        "name" : "Cancel",
+        "role" : "AXButton"
+      },
+      "focused_window" : "",
+      "keys" : "Return",
+      "part" : "creation",
+      "step" : "asked for the files",
+      "texts" : [
+        "New Archive",
+        "0 items selected. Add files or folders, then review the archive contents.\nPreset “Notes for the Server” · LZMA2 level 5 · 7z archive"
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "action-button-2",
+        "name" : "Cancel",
+        "role" : "AXButton"
+      },
+      "focused_window" : "",
+      "keys" : "",
+      "part" : "creation",
+      "sheets" : [
+        {
+          "buttons" : [
+            "Add Files…",
+            "Add Folders…",
+            "Review Contents…",
+            "Cancel"
+          ],
+          "texts" : [
+            "New Archive",
+            "0 items selected. Add files or folders, then review the archive contents.\nPreset “Notes for the Server” · LZMA2 level 5 · 7z archive"
+          ]
+        }
+      ],
+      "step" : "captured 19-choose-items-dark.png",
+      "title" : "Field notes.zip",
+      "window_points" : [
+        1280,
+        800
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "buttons" : [
+        "Add Files…",
+        "Add Folders…",
+        "Review Contents…",
+        "Cancel"
+      ],
+      "focus" : {
+        "identifier" : "action-button-2",
+        "name" : "Cancel",
+        "role" : "AXButton"
+      },
+      "focused_window" : "",
+      "keys" : "Command-Shift-G, the path, Return, Return",
+      "part" : "creation",
+      "step" : "chose the files",
+      "texts" : [
+        "New Archive",
+        "1 item selected. Add files or folders, then review the archive contents.\nPreset “Notes for the Server” · LZMA2 level 5 · 7z archive"
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "action-button-2",
+        "name" : "Cancel",
+        "role" : "AXButton"
+      },
+      "focused_window" : "",
+      "keys" : "",
+      "part" : "creation",
+      "sheets" : [
+        {
+          "buttons" : [
+            "Create Archive",
+            "Add More Inputs…",
+            "Options…",
+            "Cancel"
+          ],
+          "texts" : [
+            "Review New 7z Archive",
+            "1 entry · 540 B · LZMA2 level 5 · 7z archive\nEncryption is unavailable.\n\nPreset “Notes for the Server”\nFilter: Everything but what 1 rule takes.\nSaved as “Summary.txt.7z” in “/Users/runner/Field Work dark/Shelf”.\nAfterward: Run “/Users/runner/Field Work dark/Tools/Copy to server” with the archive's path, for at most 10 minutes. Move “Summary.txt” to “/Users/runner/Field Work dark/Done”, only after the archive was compared with it.\nNo time or size limit · progress is shown and Stop cancels\n\nStore regular files, folders, and representable modification times.",
+            "Summary.txt"
+          ]
+        }
+      ],
+      "step" : "captured 20-creation-review-dark.png",
+      "title" : "Field notes.zip",
+      "window_points" : [
+        1280,
+        800
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "action-button-2",
+        "name" : "Try Again",
+        "role" : "AXButton"
+      },
+      "focused_window" : "",
+      "keys" : "",
+      "part" : "creation",
+      "sheets" : [
+        {
+          "buttons" : [
+            "Details",
+            "Try Again",
+            "OK"
+          ],
+          "texts" : [
+            "Created “Summary.txt.7z”, but 2 actions after it were not done.",
+            "“Copy to server” did not succeed: it ended with exit code 1.\nIts last output:\nThe server is not connected.\n\nThe sources were kept: “/Users/runner/Field Work dark/Tools/Copy to server” runs before it and did not succeed.\n\nTry Again does only what was not done."
+          ]
+        }
+      ],
+      "step" : "captured 21-action-failed-dark.png",
+      "title" : "Summary.txt.7z",
+      "window_points" : [
+        1280,
+        800
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "",
+        "name" : "Archive contents",
+        "role" : "AXOutline",
+        "selected" : [
+
+        ]
+      },
+      "focused_window" : "Summary.txt.7z",
+      "keys" : "",
+      "part" : "creation",
+      "sheets" : [
+
+      ],
+      "step" : "captured 22-actions-done-dark.png",
+      "title" : "Summary.txt.7z",
+      "window_points" : [
+        1280,
+        800
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "",
+        "name" : "Archive contents",
+        "role" : "AXOutline",
+        "selected" : [
+
+        ]
+      },
+      "focused_window" : "Summary.txt.7z",
+      "keys" : "Tab, Space",
+      "part" : "creation",
+      "server" : [
+        "Summary.txt.7z"
+      ],
+      "shelf" : [
+        "Summary.txt.7z"
+      ],
+      "step" : "tried again"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "row.1",
+        "name" : "Activity",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "2026-12-11 17:41",
+            "Afterward",
+            "Summary.txt.7z",
+            "Created “Summary.txt.7z”, then ran “Copy to server” and moved “Summary.txt” to “Done”."
+          ]
+        ]
+      },
+      "focused_window" : "Activity",
+      "keys" : "Option-Command-0",
+      "lines" : [
+        [
+          "2026-12-11 17:41",
+          "Afterward",
+          "Summary.txt.7z",
+          "Created “Summary.txt.7z”, then ran “Copy to server” and moved “Summary.txt” to “Done”."
+        ],
+        [
+          "2026-12-11 17:41",
+          "Afterward",
+          "Summary.txt.7z",
+          "Created “Summary.txt.7z”, but 2 actions after it were not done."
+        ],
+        [
+          "2026-12-11 17:41",
+          "New Archive",
+          "Summary.txt.7z",
+          "Created Summary.txt.7z · 1 entry · 146 B"
+        ],
+        [
+          "2026-12-11 17:41",
+          "Afterward",
+          "Field notes.zip",
+          "Extracted “Field notes.zip”, but one action after it was not done."
+        ],
+        [
+          "2026-12-11 17:41",
+          "Extract",
+          "Field notes.zip",
+          "Extracted 13 files · 492.3 KiB · Source archive unchanged"
+        ]
+      ],
+      "part" : "Activity",
+      "step" : "opened Activity"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "row.1",
+        "name" : "Activity",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "2026-12-11 17:41",
+            "Afterward",
+            "Summary.txt.7z",
+            "Created “Summary.txt.7z”, then ran “Copy to server” and moved “Summary.txt” to “Done”."
+          ]
+        ]
+      },
+      "focused_window" : "Activity",
+      "keys" : "Up, Down",
+      "part" : "Activity",
+      "step" : "selected Afterward · Completed"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "row.1",
+        "name" : "Activity",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "2026-12-11 17:41",
+            "Afterward",
+            "Summary.txt.7z",
+            "Created “Summary.txt.7z”, then ran “Copy to server” and moved “Summary.txt” to “Done”."
+          ]
+        ]
+      },
+      "focused_window" : "Activity",
+      "keys" : "",
+      "part" : "Activity",
+      "step" : "captured 23-activity-afterward-dark.png",
+      "window_points" : [
+        720,
+        512
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "row.1",
+        "name" : "Activity",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "2026-12-11 17:41",
+            "Afterward",
+            "Summary.txt.7z",
+            "Created “Summary.txt.7z”, but 2 actions after it were not done."
+          ]
+        ]
+      },
+      "focused_window" : "Activity",
+      "keys" : "Up, Down",
+      "part" : "Activity",
+      "step" : "selected Afterward · Failed"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "row.1",
+        "name" : "Activity",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "2026-12-11 17:41",
+            "Afterward",
+            "Summary.txt.7z",
+            "Created “Summary.txt.7z”, but 2 actions after it were not done."
+          ]
+        ]
+      },
+      "focused_window" : "Activity",
+      "keys" : "",
+      "part" : "Activity",
+      "step" : "captured 24-activity-afterward-failed-dark.png",
+      "window_points" : [
+        720,
+        512
+      ]
+    }
+  ],
+  "unnamed_controls" : {
+    "02-filter-new-dark" : [
+
+    ],
+    "02-filter-new-light" : [
+
+    ],
+    "03-filter-typed-dark" : [
+
+    ],
+    "03-filter-typed-light" : [
+
+    ],
+    "04-filter-saved-dark" : [
+
+    ],
+    "04-filter-saved-light" : [
+
+    ],
+    "05-filter-changed-dark" : [
+
+    ],
+    "05-filter-changed-light" : [
+
+    ],
+    "06-filter-takes-nothing-dark" : [
+
+    ],
+    "06-filter-takes-nothing-light" : [
+
+    ],
+    "08-settings-filters-dark" : [
+
+    ],
+    "08-settings-filters-light" : [
+
+    ],
+    "09-settings-presets-dark" : [
+
+    ],
+    "09-settings-presets-light" : [
+
+    ],
+    "10-preset-general-dark" : [
+
+    ],
+    "10-preset-general-light" : [
+
+    ],
+    "11-preset-format-dark" : [
+
+    ],
+    "11-preset-format-light" : [
+
+    ],
+    "12-preset-files-dark" : [
+
+    ],
+    "12-preset-files-light" : [
+
+    ],
+    "13-preset-programs-to-allow-dark" : [
+
+    ],
+    "13-preset-programs-to-allow-light" : [
+
+    ],
+    "14-preset-afterward-dark" : [
+
+    ],
+    "14-preset-afterward-light" : [
+
+    ],
+    "23-activity-afterward-dark" : [
+
+    ],
+    "23-activity-afterward-light" : [
+
+    ],
+    "24-activity-afterward-failed-dark" : [
+
+    ],
+    "24-activity-afterward-failed-light" : [
+
+    ]
+  }
+}

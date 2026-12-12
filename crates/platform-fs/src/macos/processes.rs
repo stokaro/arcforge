@@ -1,5 +1,6 @@
 //! The processes of this Mac, to end a program together with everything it
-//! started. This module has no AppKit dependencies.
+//! started, and what this process ignores. This module has no AppKit
+//! dependencies.
 
 use std::ffi::{c_int, c_void};
 
@@ -31,7 +32,23 @@ struct BsdInfo {
 
 const _: () = assert!(size_of::<BsdInfo>() == 136);
 
+/// `SIG_IGN` of `<sys/signal.h>`.
+const SIG_IGN: usize = 1;
+
+/// `struct sigaction` of `<sys/signal.h>`.
+#[repr(C)]
+#[derive(Default)]
+struct SignalAction {
+    /// A function pointer, or one of the small numbers such as `SIG_IGN`.
+    handler: usize,
+    mask: u32,
+    flags: c_int,
+}
+
+const _: () = assert!(size_of::<SignalAction>() == 16);
+
 unsafe extern "C" {
+    fn sigaction(signal: c_int, new: *const SignalAction, old: *mut SignalAction) -> c_int;
     fn proc_listallpids(buffer: *mut c_void, size: c_int) -> c_int;
     fn proc_pidinfo(
         id: c_int,
@@ -57,6 +74,15 @@ pub struct RunningProcess {
 /// waits for its parent is left out.
 pub fn running_processes() -> Vec<RunningProcess> {
     ids().into_iter().filter_map(process).collect()
+}
+
+/// Whether this process ignores `signal`, as after `nohup` for `SIGHUP`.
+pub fn signal_is_ignored(signal: i32) -> bool {
+    let mut action = SignalAction::default();
+    // SAFETY: Without a new action the call only reads the current one into
+    // `action`, which is writable and has the layout it fills.
+    let read = unsafe { sigaction(signal, std::ptr::null(), &raw mut action) };
+    read == 0 && action.handler == SIG_IGN
 }
 
 fn ids() -> Vec<c_int> {
@@ -95,6 +121,16 @@ fn process(id: c_int) -> Option<RunningProcess> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The Rust runtime ignores `SIGPIPE` and leaves `SIGUSR1` alone.
+    #[test]
+    fn an_ignored_signal_is_told_from_one_with_its_default() {
+        const SIGPIPE: i32 = 13;
+        const SIGUSR1: i32 = 30;
+        assert!(signal_is_ignored(SIGPIPE));
+        assert!(!signal_is_ignored(SIGUSR1));
+        assert!(!signal_is_ignored(-1));
+    }
 
     #[test]
     fn this_process_is_listed_with_its_parent_and_a_start_time() {

@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use arcforge_core::archive::credentials::{
     CredentialId, CredentialKey, RememberedPasswords, StoreError, system_store,
 };
-use arcforge_core::archive::post_action::{ProgramAction, SourceAction};
+use arcforge_core::archive::post_action::{ProgramAction, SourceAction, display_path};
 use arcforge_core::archive::preset::{
     CreatePreset, CreateRequest, ExtractPreset, ExtractRequest, Origin, PasswordPolicy, Preset,
     PresetError, PresetFile, PresetKind, PresetProblem, ResolvedCreate, ResolvedExtract,
@@ -25,7 +25,7 @@ use arcforge_core::settings::saved::{Saved, SavedError, SavedList};
 use arcforge_core::settings::{self, NameInUse, Settings, SettingsError};
 use serde_json::{Value, json};
 
-use super::{Output, json_output, usage_error};
+use super::{Output, error_output, json_output, usage_error};
 
 /// The preset options of create and extract.
 #[derive(Default)]
@@ -99,14 +99,24 @@ impl PresetArguments {
 
 /// The preset of `file`, or the one with `name` when it has several.
 fn from_file(file: &Path, name: Option<&str>) -> Result<(String, Preset), String> {
-    let shown = escape_display(&file.to_string_lossy());
+    let shown = display_path(file);
     let read = PresetFile::read(file).map_err(|error| format!("{shown}: {error}"))?;
     let mut presets = read.presets;
     let found = match name {
-        Some(name) => presets
-            .iter()
-            .position(|preset| preset.name == name)
-            .ok_or_else(|| format!("{shown} has no preset named “{name}”"))?,
+        Some(name) => {
+            let mut named = (0..)
+                .zip(&presets)
+                .filter(|(_, preset)| preset.name == name);
+            let (found, _) = named
+                .next()
+                .ok_or_else(|| format!("{shown} has no preset named “{name}”"))?;
+            if named.next().is_some() {
+                return Err(format!(
+                    "{shown} has more than one preset named “{name}”; give each a name of its own"
+                ));
+            }
+            found
+        }
         None if presets.len() == 1 => 0,
         None => {
             return Err(format!(
@@ -265,7 +275,7 @@ impl Loaded {
                 text,
                 "  {}: {} ({})",
                 value.setting.label(),
-                escape_display(&value.text),
+                value.text,
                 match value.from {
                     Origin::Option => "option",
                     Origin::Preset => "preset",
@@ -278,7 +288,7 @@ impl Loaded {
             let _ = writeln!(
                 text,
                 "  Not approved on this computer, and not run without --allow-programs: {}",
-                escape_display(&program_names(unapproved))
+                display_path(Path::new(&program_names(unapproved)))
             );
         }
         text
@@ -368,11 +378,7 @@ pub(super) fn system_password(id: &CredentialId) -> Option<ArchivePassword> {
     match find_password(system_store().as_ref(), id) {
         Ok(password) => Some(password),
         Err(reason) => {
-            let _ = writeln!(
-                io::stderr().lock(),
-                "arcforge-cli: {}",
-                escape_display(&reason)
-            );
+            super::envelope::note(&escape_display(&reason));
             None
         }
     }
@@ -503,19 +509,12 @@ pub(super) fn run(args: &[OsString]) -> Output {
     match result {
         Ok(output) => output,
         Err(Failure::Usage(message)) => usage_error(&message),
+        Err(Failure::Refused(message)) if json => {
+            error_output(4, json!({"error": {"kind": "preset", "message": message}}))
+        }
         Err(Failure::Refused(message)) => Output {
             code: 4,
-            text: if json {
-                format!(
-                    "{}\n",
-                    json!({"kind": "error", "data": {
-                        "exit_code": 4,
-                        "error": {"kind": "preset", "message": message},
-                    }})
-                )
-            } else {
-                format!("arcforge-cli: {}\n", escape_display(&message))
-            },
+            text: format!("arcforge-cli: {}\n", display_path(Path::new(&message))),
         },
     }
 }
@@ -566,7 +565,7 @@ fn list(json: bool) -> Result<Output, Failure> {
             .iter()
             .map(|saved| item_json(&settings, saved))
             .collect();
-        return Ok(json_output(&json!({"kind": "presets", "data": items})));
+        return Ok(json_output(json!({"kind": "presets", "data": items})));
     }
     if presets.items().is_empty() {
         return Ok(text("There are no presets.\n".into()));
@@ -602,7 +601,7 @@ fn show(name: &str, json: bool) -> Result<Output, Failure> {
     let saved = find(&presets, name).map_err(refused)?;
     if json {
         return Ok(json_output(
-            &json!({"kind": "preset", "data": item_json(&settings, saved)}),
+            json!({"kind": "preset", "data": item_json(&settings, saved)}),
         ));
     }
     let preset = readable(saved).map_err(refused)?;
@@ -617,12 +616,7 @@ fn show(name: &str, json: bool) -> Result<Output, Failure> {
         }
     );
     for value in preset.summary() {
-        let _ = writeln!(
-            lines,
-            "  {}: {}",
-            value.setting.label(),
-            escape_display(&value.text)
-        );
+        let _ = writeln!(lines, "  {}: {}", value.setting.label(), value.text);
     }
     if !settings.preset_programs_approved(saved) {
         lines.push_str("Its programs are not approved on this computer.\n");
@@ -653,7 +647,7 @@ fn import(file: &Path, keep_names: bool, json: bool) -> Result<Output, Failure> 
             })
             .collect();
         return Ok(json_output(
-            &json!({"kind": "preset-import", "data": {"imported": items}}),
+            json!({"kind": "preset-import", "data": {"imported": items}}),
         ));
     }
     let mut lines = String::new();
@@ -669,7 +663,7 @@ fn import(file: &Path, keep_names: bool, json: bool) -> Result<Output, Failure> 
             )
         };
         for line in attention(&named.preset) {
-            let _ = writeln!(lines, "  {}", escape_display(&line));
+            let _ = writeln!(lines, "  {}", display_path(Path::new(&line)));
         }
     }
     Ok(text(lines))
@@ -731,7 +725,7 @@ fn export(names: &[String], output: Option<&Path>, json: bool) -> Result<Output,
     let Some(output) = output else {
         return Ok(text(file));
     };
-    let shown = escape_display(&output.to_string_lossy());
+    let shown = display_path(output);
     std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -781,7 +775,7 @@ fn id(settings: &Settings, name: &str) -> Result<String, Failure> {
 /// The changed preset, for a script, or a sentence.
 fn changed(json: bool, id: &str, name: &str, sentence: String) -> Output {
     if json {
-        json_output(&json!({"kind": "preset-change", "data": {"id": id, "name": name}}))
+        json_output(json!({"kind": "preset-change", "data": {"id": id, "name": name}}))
     } else {
         text(sentence)
     }
@@ -849,7 +843,7 @@ fn remove(names: &[String], json: bool) -> Result<Output, Failure> {
         }
     }
     if json {
-        return Ok(json_output(&json!({
+        return Ok(json_output(json!({
             "kind": "preset-remove",
             "data": {"removed": names, "warning": kept},
         })));
@@ -897,7 +891,7 @@ fn default(names: &[String], clear: bool, json: bool) -> Result<Output, Failure>
     let (settings, _) = load_settings().map_err(refused)?;
     let name = |kind| settings.default_preset(kind).map(|saved| saved.name);
     if json {
-        return Ok(json_output(&json!({
+        return Ok(json_output(json!({
             "kind": "preset-defaults",
             "data": {
                 "create": name(PresetKind::Create),

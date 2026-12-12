@@ -1,7 +1,7 @@
 //! Packaged provider conformance (#43). From the unpacked bundle, with an
-//! empty `PATH`, the CLI lists, tests and extracts TAR, stream and RAR
-//! archives that other programs wrote, creates every TAR, stream and RAR
-//! format it writes, and reads its own output back. With
+//! empty `PATH`, the CLI lists, tests and extracts TAR, stream, RAR,
+//! package, and CAB archives that other programs wrote. It creates TAR, stream, RAR, and CAB
+//! archives and reads its own output back. With
 //! `--conformance-evidence`, independent readers read the created archives
 //! too. The cases go into the native evidence `verify-release` checks.
 
@@ -20,7 +20,7 @@ pub(crate) const SCHEMA: &str = "arcforge.packaged-conformance";
 pub(crate) const SCHEMA_VERSION: u64 = 1;
 /// The folder inside the unpacked bundle where the cases run.
 const WORK: &str = "conformance";
-/// `test` exits 11 when nothing in the archive checks the data.
+/// `test` exits 11 when some or all of the entries are unverified.
 const UNVERIFIED_EXIT: i32 = 11;
 /// The class of the optional workflow artifact with the created archives.
 pub(crate) const WRITE_EVIDENCE_CLASS: &str = "native-packaged-write-conformance";
@@ -35,6 +35,10 @@ const RAR5_PATH: &str = "tests/fixtures/rar-field-notes.hex";
 const RAR5_HEX: &str = include_str!("../../../tests/fixtures/rar-field-notes.hex");
 const RAR7_PATH: &str = "tests/fixtures/rar-v70-solid.hex";
 const RAR7_HEX: &str = include_str!("../../../tests/fixtures/rar-v70-solid.hex");
+const PACKAGE_CORPUS_PATH: &str = "tests/fixtures/package-corpus.txt";
+const PACKAGE_CORPUS: &str = include_str!("../../../tests/fixtures/package-corpus.txt");
+const CAB_CORPUS_PATH: &str = "tests/fixtures/cab-corpus.txt";
+const CAB_CORPUS: &str = include_str!("../../../tests/fixtures/cab-corpus.txt");
 
 /// What an archive member must be after extraction.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -75,21 +79,43 @@ impl Check {
 pub(crate) struct Reference {
     /// The name it gets in the work folder; streams name their member.
     pub name: String,
-    /// The fixture's label in case ids, as in the provider conformance
-    /// manifest (tests/fixtures/conformance-manifest.json).
+    /// The fixture's label in case ids.
     pub label: String,
-    /// The committed fixture it comes from, `path#row`.
+    /// The committed fixture for the file opened, `path#row`.
     pub source: String,
     pub bytes: Vec<u8>,
+    sidecars: Vec<(String, Vec<u8>)>,
     pub provider: &'static str,
     pub format: String,
-    /// The program that wrote it, with its version, as the provider
-    /// conformance manifest names it; filled in by [`references`].
+    /// The program that wrote it, with its version.
     pub creator: String,
     pub tree: Tree,
+    /// Also listed and tested, but not written by the regular-file extraction case.
+    unextracted: BTreeMap<String, &'static str>,
     pub check: Check,
     /// Streams do not record their size; the listing shows none.
     pub sizes_listed: bool,
+}
+
+impl Reference {
+    fn inputs(&self) -> impl Iterator<Item = (&str, &[u8])> {
+        std::iter::once((self.name.as_str(), self.bytes.as_slice())).chain(
+            self.sidecars
+                .iter()
+                .map(|(name, bytes)| (name.as_str(), bytes.as_slice())),
+        )
+    }
+
+    fn input_sha256(&self) -> String {
+        if self.sidecars.is_empty() {
+            return sha256(&self.bytes);
+        }
+        let inputs = self
+            .inputs()
+            .map(|(name, bytes)| (name.to_owned(), Member::file(bytes)))
+            .collect();
+        tree_digest(&inputs)
+    }
 }
 
 /// A format the packaged CLI writes.
@@ -102,7 +128,7 @@ pub(crate) struct Write {
     pub output: &'static str,
     /// The format the create report names.
     pub created: &'static str,
-    /// For the independent reader: `tar`, `stream` or `rar`.
+    /// Container name for the independent reader.
     pub container: &'static str,
     /// The stream layer, for streams and compressed TARs.
     pub compression: Option<&'static str>,
@@ -112,7 +138,7 @@ pub(crate) struct Write {
 /// Every TAR wrapper, stream and RAR version 5 the CLI writes. The earlier
 /// #43 branch (`fix/archive-keyboard-row-focus-41`, a5cbdc1f) checked all
 /// eight TAR wrappers; this table keeps that breadth.
-pub(crate) const WRITES: [Write; 16] = [
+pub(crate) const WRITES: [Write; 17] = [
     tar_write("tar", "packaged.tar", None, Check::Unverified),
     tar_write("tar.gz", "packaged.tar.gz", Some("gzip"), Check::Verified),
     tar_write("tar.zz", "packaged.tar.zz", Some("zlib"), Check::Verified),
@@ -145,6 +171,16 @@ pub(crate) const WRITES: [Write; 16] = [
         output: "packaged.rar",
         created: "rar5",
         container: "rar",
+        compression: None,
+        check: Check::Verified,
+    },
+    Write {
+        format: "cab",
+        provider: "cab-rs",
+        argument: "cab",
+        output: "packaged.cab",
+        created: "cab",
+        container: "cab",
         compression: None,
         check: Check::Verified,
     },
@@ -186,6 +222,10 @@ impl Write {
         self.container == "stream"
     }
 
+    fn single_input(&self) -> bool {
+        self.stream() || self.container == "cab"
+    }
+
     /// `packaged-inputs`, with the compression for a compressed TAR, like
     /// the manifest's `manifest-inputs` labels.
     fn label(&self) -> String {
@@ -202,7 +242,7 @@ impl Write {
 
 /// The disk input for the TAR and RAR writes.
 const WRITE_ROOT: &str = "Packaged";
-/// The disk input for the stream writes, and its member name.
+/// The disk input and member name for single-file write fixtures.
 const STREAM_INPUT: &str = "packaged-stream.txt";
 
 fn write_inputs() -> Vec<(String, Option<Vec<u8>>)> {
@@ -252,7 +292,7 @@ fn tree_of(inputs: &[(String, Option<Vec<u8>>)]) -> Tree {
 }
 
 fn expected_tree(write: &Write) -> Tree {
-    if write.stream() {
+    if write.single_input() {
         Tree::from([(STREAM_INPUT.to_owned(), Member::file(&stream_input()))])
     } else {
         tree_of(&write_inputs())
@@ -324,10 +364,12 @@ fn tar_references() -> Result<Vec<Reference>> {
                 label: (*name).to_owned(),
                 source: format!("{TAR_CORPUS_PATH}#{name}"),
                 bytes: decode_hex(hex)?,
+                sidecars: Vec::new(),
                 provider: "tar-rs",
                 format: (*format).to_owned(),
                 creator: String::new(),
                 tree: tree.clone(),
+                unextracted: BTreeMap::new(),
                 // Only the compressed TAR carries a check of its data.
                 check: if name.ends_with(".tar") {
                     Check::Unverified
@@ -390,6 +432,7 @@ fn stream_references() -> Result<Vec<Reference>> {
             Ok(Reference {
                 source: format!("{STREAM_CORPUS_PATH}#{row}"),
                 bytes: decode_hex(hex)?,
+                sidecars: Vec::new(),
                 provider: "stream-rs",
                 format: format.to_owned(),
                 label: row.rsplit('/').next().unwrap_or(row).to_owned(),
@@ -401,6 +444,7 @@ fn stream_references() -> Result<Vec<Reference>> {
                         sha256: digest.to_owned(),
                     },
                 )]),
+                unextracted: BTreeMap::new(),
                 check,
                 sizes_listed: false,
                 name,
@@ -462,10 +506,12 @@ fn rar_references() -> Result<Vec<Reference>> {
             label: "rar-6.24-field-notes".into(),
             source: RAR5_PATH.into(),
             bytes: decode_hex(RAR5_HEX)?,
+            sidecars: Vec::new(),
             provider: "rars",
             format: "rar".into(),
             creator: String::new(),
             tree: notes,
+            unextracted: BTreeMap::new(),
             check: Check::Verified,
             sizes_listed: true,
         },
@@ -474,29 +520,199 @@ fn rar_references() -> Result<Vec<Reference>> {
             label: "rar-7.23-solid".into(),
             source: RAR7_PATH.into(),
             bytes: decode_hex(RAR7_HEX)?,
+            sidecars: Vec::new(),
             provider: "rars",
             format: "rar".into(),
             creator: String::new(),
             tree: solid,
+            unextracted: BTreeMap::new(),
             check: Check::Verified,
             sizes_listed: true,
         },
     ])
 }
 
+/// Read fixtures and independent member expectations already pinned by
+/// the provider conformance manifest.
+fn corpus_references(fixtures: &[Value], source_path: &str, data: &str) -> Result<Vec<Reference>> {
+    let source_prefix = format!("{source_path}#");
+    let corpus = corpus(data);
+    fixtures
+        .iter()
+        .filter_map(|fixture| {
+            let source = fixture["source"].as_str()?;
+            Some((fixture, source, source.strip_prefix(&source_prefix)?))
+        })
+        .map(|(fixture, source, row)| {
+            let field = |key: &str| {
+                fixture[key]
+                    .as_str()
+                    .ok_or_else(|| format!("{source}: fixture has no {key}"))
+            };
+            let format = field("format")?;
+            let label = field("id")?
+                .strip_prefix(&format!("{format}/"))
+                .ok_or_else(|| format!("{source}: fixture id does not match {format}"))?;
+            let hex = corpus
+                .rows
+                .iter()
+                .find(|fields| fields.first() == Some(&row))
+                .and_then(|fields| fields.last().copied())
+                .ok_or_else(|| format!("{source}: no such fixture row"))?;
+            let provider = match field("provider")? {
+                "container-rs" => "container-rs",
+                "package-rs" => "package-rs",
+                "cab-rs" => "cab-rs",
+                provider => return Err(format!("{source}: unexpected provider {provider}").into()),
+            };
+            let check = match field("test")? {
+                "verified" => Check::Verified,
+                "unverified" => Check::Unverified,
+                outcome => return Err(format!("{source}: unexpected test result {outcome}").into()),
+            };
+            let mut tree = Tree::new();
+            let mut unextracted = BTreeMap::new();
+            let entries = fixture["entries"]
+                .as_array()
+                .ok_or_else(|| format!("{source}: fixture has no entries"))?;
+            for entry in entries {
+                let path = entry["path"]
+                    .as_str()
+                    .ok_or_else(|| format!("{source}: entry has no path"))?;
+                let member = match entry["kind"].as_str() {
+                    Some("file") => Member::File {
+                        size: entry["size"]
+                            .as_u64()
+                            .ok_or_else(|| format!("{source}: {path} has no size"))?,
+                        sha256: entry["sha256"]
+                            .as_str()
+                            .ok_or_else(|| format!("{source}: {path} has no digest"))?
+                            .to_owned(),
+                    },
+                    Some("directory") => Member::Directory,
+                    Some("symlink") => {
+                        unextracted.insert(path.to_owned(), "symlink");
+                        continue;
+                    }
+                    Some("special") => {
+                        unextracted.insert(path.to_owned(), "special");
+                        continue;
+                    }
+                    _ => return Err(format!("{source}: unexpected kind for {path}").into()),
+                };
+                if tree.insert(path.to_owned(), member).is_some() {
+                    return Err(format!("{source}: {path} is listed twice").into());
+                }
+            }
+            Ok(Reference {
+                name: field("name")?.to_owned(),
+                label: label.to_owned(),
+                source: source.to_owned(),
+                bytes: decode_hex(hex)?,
+                sidecars: Vec::new(),
+                provider,
+                format: format.to_owned(),
+                creator: String::new(),
+                tree,
+                unextracted,
+                check,
+                sizes_listed: true,
+            })
+        })
+        .collect()
+}
+
+/// The core's manifest fixtures contain one file each. The native package
+/// cases also open MakeCab sets from the second volume. The corpus records
+/// the member digests for the whole set under its first volume name.
+fn cabinet_set_references() -> Result<Vec<Reference>> {
+    let corpus = corpus(CAB_CORPUS);
+    let version = corpus
+        .comments
+        .iter()
+        .find_map(|line| line.strip_prefix("tool windows makecab.exe "))
+        .ok_or("the CAB corpus does not name its MakeCab version")?;
+    [
+        ("stored-set", "none-set", 2),
+        ("mszip-set", "mszip-set", 3),
+        ("lzx-set", "lzx-set", 3),
+    ]
+    .into_iter()
+    .map(|(label, stem, count)| {
+        let mut parts = Vec::new();
+        for part in 1..=count {
+            let name = format!("{stem}{part}.cab");
+            let row = corpus
+                .rows
+                .iter()
+                .find(|row| row.first() == Some(&name.as_str()))
+                .ok_or_else(|| format!("{CAB_CORPUS_PATH}: no fixture {name}"))?;
+            let [_, hex] = row.as_slice() else {
+                return Err(format!("{CAB_CORPUS_PATH}: malformed row {name}").into());
+            };
+            parts.push((name, decode_hex(hex)?));
+        }
+        let (name, bytes) = parts.remove(1);
+        let prefix = format!("expect {stem}1.cab ");
+        let mut tree = Tree::new();
+        for member in corpus
+            .comments
+            .iter()
+            .filter_map(|line| line.strip_prefix(&prefix))
+        {
+            let fields: Vec<_> = member.splitn(3, ' ').collect();
+            let [size, digest, path] = fields.as_slice() else {
+                return Err(format!("{CAB_CORPUS_PATH}: malformed expectation {member}").into());
+            };
+            let path: String = serde_json::from_str(path)?;
+            let file = Member::File {
+                size: size.parse()?,
+                sha256: (*digest).to_owned(),
+            };
+            if tree.insert(path.clone(), file).is_some() {
+                return Err(format!("{CAB_CORPUS_PATH}: {path} occurs twice in {stem}").into());
+            }
+        }
+        if tree.is_empty() {
+            return Err(format!("{CAB_CORPUS_PATH}: no expected files for {stem}").into());
+        }
+        Ok(Reference {
+            source: format!("{CAB_CORPUS_PATH}#{name}"),
+            name,
+            label: label.to_owned(),
+            bytes,
+            sidecars: parts,
+            provider: "cab-rs",
+            format: "cab".to_owned(),
+            creator: format!("Windows MakeCab {version}"),
+            tree,
+            unextracted: BTreeMap::new(),
+            check: Check::Verified,
+            sizes_listed: true,
+        })
+    })
+    .collect()
+}
+
 pub(crate) fn references() -> Result<Vec<Reference>> {
     let mut references = tar_references()?;
     references.extend(stream_references()?);
     references.extend(rar_references()?);
-    // Every packaged read is a fixture of the provider conformance
-    // manifest: same bytes, and the creator as the manifest names it.
     let manifest: Value = serde_json::from_str(MANIFEST)?;
+    let fixtures = manifest["fixtures"]
+        .as_array()
+        .ok_or_else(|| format!("{MANIFEST_PATH} has no fixtures"))?;
+    references.extend(corpus_references(
+        fixtures,
+        PACKAGE_CORPUS_PATH,
+        PACKAGE_CORPUS,
+    )?);
+    references.extend(corpus_references(fixtures, CAB_CORPUS_PATH, CAB_CORPUS)?);
+    // Each packaged read uses the same bytes and creator as the manifest.
     for reference in &mut references {
         let id = format!("{}/{}", reference.format, reference.label);
-        let entry = manifest["fixtures"]
-            .as_array()
-            .into_iter()
-            .flatten()
+        let entry = fixtures
+            .iter()
             .find(|entry| entry["id"] == id.as_str())
             .ok_or_else(|| format!("{MANIFEST_PATH} has no fixture {id}"))?;
         if entry["input_sha256"] != sha256(&reference.bytes).as_str() {
@@ -514,6 +730,7 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
         };
         reference.creator = format!("{name} {version}");
     }
+    references.extend(cabinet_set_references()?);
     Ok(references)
 }
 
@@ -559,7 +776,7 @@ impl Planned {
 pub(crate) fn plan() -> Result<Vec<Planned>> {
     let mut cases = Vec::new();
     for reference in references()? {
-        let input = sha256(&reference.bytes);
+        let input = reference.input_sha256();
         for operation in READ_OPERATIONS {
             cases.push(Planned {
                 id: format!("{}/{}/{operation}", reference.format, reference.label),
@@ -586,7 +803,7 @@ pub(crate) fn plan() -> Result<Vec<Planned>> {
             format: write.format.to_owned(),
             operation: "create",
             fixture: None,
-            input_sha256: if write.stream() {
+            input_sha256: if write.single_input() {
                 stream_digest.clone()
             } else {
                 archive_input.clone()
@@ -678,19 +895,21 @@ pub(crate) fn run(bundle: &Path, cli: &str) -> Result<Run> {
     let planned = plan()?;
     let mut plan = planned.iter();
     for reference in references()? {
-        let path = work.join(&reference.name);
-        fs::write(&path, &reference.bytes)?;
-        let input = sha256(&reference.bytes);
+        for (name, bytes) in reference.inputs() {
+            fs::write(work.join(name), bytes)?;
+        }
         let context = |operation: &str| {
             format!(
                 "{} ({}, made by {}): packaged {operation}",
                 reference.label, reference.source, reference.creator
             )
         };
+        let mut listed = BTreeMap::new();
+        let mut file_ids: Vec<String> = Vec::new();
         for operation in READ_OPERATIONS {
             let case = plan.next().ok_or("conformance plan ended early")?;
             let destination = format!("x-{}", case_slug(&case.id));
-            let arguments: Vec<&str> = match operation {
+            let mut arguments = match operation {
                 "list" => vec!["list", &reference.name, "--json"],
                 "test" => vec!["test", &reference.name, "--json"],
                 _ => vec![
@@ -698,30 +917,68 @@ pub(crate) fn run(bundle: &Path, cli: &str) -> Result<Run> {
                     &reference.name,
                     "--output",
                     &destination,
+                    "--apple-double",
+                    "keep",
                     "--json",
                 ],
             };
+            if operation == "raw_extract" && !reference.unextracted.is_empty() {
+                if file_ids.is_empty() {
+                    return Err(
+                        format!("{}: no regular files to extract", context(operation)).into(),
+                    );
+                }
+                // Compare regular file bytes without a symlink privilege
+                // requirement or any attempt to create a device or FIFO.
+                for id in &file_ids {
+                    arguments.extend(["--entry", id.as_str()]);
+                }
+            }
             let output = runner
                 .run(&arguments, case.exit_code)
                 .map_err(|error| format!("{}: {error}", context(operation)))?;
+            let record = case_record(case, &arguments, &output, &reference.creator);
             let value: Value = serde_json::from_slice(&output.stdout)?;
             match operation {
-                "list" => check_listing(&value, &reference.tree, reference.sizes_listed),
-                "test" => check_test(&value, &reference.tree, reference.check),
-                _ => check_extraction(&value, &work.join(&destination), &reference.tree),
+                "list" => check_listing(
+                    &value,
+                    &reference.tree,
+                    &reference.unextracted,
+                    reference.sizes_listed,
+                )
+                .map(|entries| {
+                    listed = entries;
+                    if !reference.unextracted.is_empty() {
+                        file_ids = listed
+                            .iter()
+                            .filter(|(_, name)| {
+                                matches!(reference.tree.get(*name), Some(Member::File { .. }))
+                            })
+                            .map(|(id, _)| id.to_string())
+                            .collect();
+                    }
+                }),
+                "test" => check_test(&value, &listed, reference.check),
+                _ => check_extraction(
+                    &value,
+                    &work.join(&destination),
+                    &with_parent_directories(&reference.tree),
+                ),
             }
             .map_err(|error| format!("{}: {error}", context(operation)))?;
-            if sha256(&super::read_small(&path, reference.bytes.len() as u64)?) != input {
-                return Err(format!("{}: the fixture changed", context(operation)).into());
+            for (name, bytes) in reference.inputs() {
+                if super::read_small(&work.join(name), bytes.len() as u64)?.as_slice() != bytes {
+                    return Err(format!("{}: fixture {name} changed", context(operation)).into());
+                }
             }
-            cases.push(case_record(case, &arguments, &output, &reference.creator));
+            cases.push(record);
         }
     }
     let mut created = Vec::new();
     write_disk_inputs(&work)?;
     for case in plan {
         let write = case.write.ok_or("a read case after the writes")?;
-        let input = if write.stream() {
+        let input = if write.single_input() {
             STREAM_INPUT
         } else {
             WRITE_ROOT
@@ -748,6 +1005,7 @@ pub(crate) fn run(bundle: &Path, cli: &str) -> Result<Run> {
         // The CLI reads its own archive back. This is not independent
         // evidence; the readers of --conformance-evidence are.
         let destination = format!("x-{}", case_slug(&case.id));
+        let mut listed = BTreeMap::new();
         for (operation, arguments, expected) in [
             ("list", vec!["list", write.output, "--json"], 0),
             (
@@ -766,8 +1024,9 @@ pub(crate) fn run(bundle: &Path, cli: &str) -> Result<Run> {
                 .map_err(|error| format!("{context}, then {operation}: {error}"))?;
             let value: Value = serde_json::from_slice(&read.stdout)?;
             match operation {
-                "list" => check_listing(&value, &tree, !write.stream()),
-                "test" => check_test(&value, &tree, write.check),
+                "list" => check_listing(&value, &tree, &BTreeMap::new(), !write.stream())
+                    .map(|entries| listed = entries),
+                "test" => check_test(&value, &listed, write.check),
                 _ => check_extraction(&value, &work.join(&destination), &tree),
             }
             .map_err(|error| format!("{context}, then {operation}: {error}"))?;
@@ -832,57 +1091,79 @@ fn normalized(name: &str) -> &str {
     name.strip_suffix('/').unwrap_or(name)
 }
 
-pub(crate) fn check_listing(value: &Value, tree: &Tree, sizes: bool) -> Result<()> {
+fn check_listing(
+    value: &Value,
+    tree: &Tree,
+    unextracted: &BTreeMap<String, &'static str>,
+    sizes: bool,
+) -> Result<BTreeMap<u64, String>> {
     let entries = value["data"]["entries"]
         .as_array()
         .filter(|_| value["kind"] == "list")
         .ok_or("the listing has no entries")?;
-    let mut listed = BTreeMap::new();
-    for entry in entries {
-        let name = entry["name"]["display"]
-            .as_str()
-            .ok_or("an entry has no display name")?;
-        let kind = entry["kind"].as_str().unwrap_or("");
-        if listed
-            .insert(normalized(name).to_owned(), (kind, entry["size"].as_u64()))
-            .is_some()
-        {
-            return Err(format!("{name} is listed twice").into());
-        }
-    }
-    let expected: BTreeMap<_, _> = tree
-        .iter()
-        .map(|(path, member)| match member {
-            Member::Directory => (path.clone(), ("directory", Some(0))),
-            Member::File { size, .. } => (path.clone(), ("file", Some(*size))),
-        })
-        .collect();
-    let comparable =
-        |items: &BTreeMap<String, (&str, Option<u64>)>| -> Vec<(String, String, Option<u64>)> {
-            items
-                .iter()
-                .map(|(path, (kind, size))| {
-                    let size = if sizes && *kind == "file" {
-                        *size
-                    } else {
-                        None
-                    };
-                    (path.clone(), (*kind).to_owned(), size)
-                })
-                .collect()
-        };
-    if comparable(&listed) != comparable(&expected) {
+    if entries.len() != tree.len() + unextracted.len() {
         return Err(format!(
-            "listed {:?}, expected {:?}",
-            comparable(&listed),
-            comparable(&expected)
+            "listed {} entries, expected {}",
+            entries.len(),
+            tree.len() + unextracted.len()
         )
         .into());
     }
-    Ok(())
+    let mut by_id = BTreeMap::new();
+    let mut seen_names = BTreeSet::new();
+    let mut listed = BTreeMap::new();
+    for entry in entries {
+        let id = entry["id"].as_u64().ok_or("an entry has no id")?;
+        if by_id.insert(id, entry).is_some() {
+            return Err(format!("entry id {id} is listed twice").into());
+        }
+    }
+    for (id, entry) in by_id.iter() {
+        let name = normalized(
+            entry["name"]["display"]
+                .as_str()
+                .ok_or("an entry has no name")?,
+        );
+        if !seen_names.insert(name) {
+            return Err(format!("{name} is listed twice").into());
+        }
+        let (kind, expected_size) = match tree.get(name) {
+            Some(Member::Directory) => ("directory", None),
+            Some(Member::File { size, .. }) => ("file", Some(*size)),
+            None => (
+                *unextracted
+                    .get(name)
+                    .ok_or_else(|| format!("unexpected entry {name}"))?,
+                None,
+            ),
+        };
+        if entry["kind"] != kind {
+            return Err(format!("{name}: listed kind {}, expected {kind}", entry["kind"]).into());
+        }
+        if let Some(expected_size) = expected_size.filter(|_| sizes) {
+            let listed_size = if entry["link"]["type"] == "hard_link" {
+                // A hard-link header records no payload of its own.
+                entry["link"]["source"]
+                    .as_u64()
+                    .and_then(|source| by_id.get(&source))
+                    .filter(|source| source["kind"] == "file")
+                    .and_then(|source| source["size"].as_u64())
+            } else {
+                entry["size"].as_u64()
+            };
+            if listed_size != Some(expected_size) {
+                return Err(format!(
+                    "{name}: listed size {listed_size:?}, expected {expected_size}"
+                )
+                .into());
+            }
+        }
+        listed.insert(*id, name.to_owned());
+    }
+    Ok(listed)
 }
 
-pub(crate) fn check_test(value: &Value, tree: &Tree, check: Check) -> Result<()> {
+fn check_test(value: &Value, listed: &BTreeMap<u64, String>, check: Check) -> Result<()> {
     let report = &value["data"]["report"];
     let entries = report["entries"]
         .as_array()
@@ -895,22 +1176,50 @@ pub(crate) fn check_test(value: &Value, tree: &Tree, check: Check) -> Result<()>
         || report["whole_archive"] != true
         || report["outcome"] != outcome
         || report["damaged"] != 0
-        || entries.len() != tree.len()
-        || entries
-            .iter()
-            .any(|entry| !results.iter().any(|result| entry["result"] == *result))
+        || entries.len() != listed.len()
     {
         return Err(format!(
             "test did not report {outcome} for all {} entries",
-            tree.len()
+            listed.len()
         )
         .into());
+    }
+    let mut seen = BTreeSet::new();
+    for entry in entries {
+        let id = entry["entry_id"]
+            .as_u64()
+            .ok_or("a tested entry has no id")?;
+        let name = entry["name"].as_str().ok_or("a tested entry has no name")?;
+        if !seen.insert(id)
+            || listed.get(&id).map(String::as_str) != Some(normalized(name))
+            || !results.iter().any(|result| entry["result"] == *result)
+        {
+            return Err(format!("unexpected test result for entry {id} ({name})").into());
+        }
     }
     Ok(())
 }
 
-pub(crate) fn check_extraction(value: &Value, destination: &Path, tree: &Tree) -> Result<()> {
+fn with_parent_directories(tree: &Tree) -> Tree {
+    let mut result = tree.clone();
+    for path in tree.keys() {
+        let mut remaining = path.as_str();
+        while let Some((parent, _)) = remaining.rsplit_once('/') {
+            result.entry(parent.to_owned()).or_insert(Member::Directory);
+            remaining = parent;
+        }
+    }
+    result
+}
+
+fn check_extraction(value: &Value, destination: &Path, tree: &Tree) -> Result<()> {
     let report = &value["data"]["report"];
+    let written = report["files_written"]
+        .as_u64()
+        .ok_or("missing files written")?;
+    let links = report["links_created"]
+        .as_u64()
+        .ok_or("missing links created")?;
     let files: Vec<_> = tree
         .values()
         .filter_map(|member| match member {
@@ -920,8 +1229,10 @@ pub(crate) fn check_extraction(value: &Value, destination: &Path, tree: &Tree) -
         .collect();
     if value["kind"] != "extract"
         || report["status"] != "completed"
-        || report["files_written"] != files.len()
-        || report["bytes_written"] != files.iter().sum::<u64>()
+        || written.checked_add(links) != Some(files.len() as u64)
+        // The filesystem may make a hard link or copy its bytes. The
+        // tree check below compares the bytes at both paths either way.
+        || (links == 0 && report["bytes_written"] != files.iter().sum::<u64>())
         || !report["error"].is_null()
         || !report["incomplete"].is_null()
     {

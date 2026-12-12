@@ -1,24 +1,34 @@
-//! Stopping a command on Ctrl+C, SIGTERM or a console request to end,
-//! without leaving a stage or a private copy behind (#53, #458).
+//! Stopping a command on Ctrl+C, SIGTERM, the end of its terminal or a
+//! console request to end, without leaving a stage, a private copy or a
+//! program of a post-action behind (#53, #458).
 //!
 //! A command the user runs has no time limit, so a signal is how it is
-//! stopped. The first Ctrl+C or SIGTERM (on Windows: Ctrl+C, Ctrl+Break,
-//! closing the console window, signing out or shutting down) sets the flag
-//! that every token from [`cancellation`] shares. The running operation
+//! stopped. The first Ctrl+C, SIGTERM or SIGHUP, which the end of the
+//! terminal sends (on Windows: Ctrl+C, Ctrl+Break, closing the console
+//! window, signing out or shutting down) sets the flag that every token from [`cancellation`] shares. The running operation
 //! stops at its next check, removes its private stage, publishes nothing
 //! and returns Cancelled. The command then writes its message, [`finish`]
 //! removes the private copies that an `--inner` entry or a window of a
 //! larger file needed and the process's temporary session (#39), and
 //! [`end_if_interrupted`] ends the process the way the signal would have:
-//! on Unix by the signal itself, which a shell reports as 130 for Ctrl+C
-//! and 143 for SIGTERM, and on Windows with exit code 130.
+//! on Unix usually by the signal itself, which a shell reports as 130 for
+//! Ctrl+C, 143 for SIGTERM and 129 for SIGHUP. Linux PID 1 exits with those
+//! same numeric codes. On Windows the process exits with code 130.
 //!
-//! A second signal, or an operation that has not returned within
-//! [`GRACE`] (one blocked in a system call, or one that does not check
-//! the flag), makes the handler remove the copies and the session itself
-//! and end the process at once. What a process killed outright leaves is
-//! offered for deletion by the desktop's next start.
+//! After Ctrl+C or SIGTERM (on Windows: Ctrl+C or Ctrl+Break) the command
+//! waits for the operation's true end, however long that takes, so that
+//! what it reports is what happened (#57). A second signal makes the
+//! handler end the programs that run, remove the copies and the session
+//! itself and end the process at once; a person at the terminal is told so
+//! when the stop takes longer than [`NOTE_AFTER`]. After SIGHUP, or when the
+//! console closes, the user signs out or the system shuts down, nobody is
+//! left to send a second signal, so an operation that has not returned
+//! within [`GRACE`] (one blocked in a system call, or one that does not
+//! check the flag) is ended the same way, and so is a password prompt at
+//! once, before any work started. What a process killed outright leaves
+//! is offered for deletion by the desktop's next start.
 
+use std::io::{IsTerminal as _, Write as _};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
@@ -31,9 +41,13 @@ use arcforge_core::archive::temporary::end_process_session;
 /// process that SIGINT ended.
 const INTERRUPTED_EXIT: u8 = 130;
 
-/// How long the running operation has, after the first signal, to stop by
-/// itself before the handler ends the process.
+/// How long the running operation has to stop by itself, after a signal
+/// that no second one can follow, before the handler ends the process.
 const GRACE: Duration = Duration::from_secs(2);
+
+/// How long a stop may take before the terminal is told how to end the
+/// command at once.
+const NOTE_AFTER: Duration = Duration::from_secs(1);
 
 /// What the handler and the command share once [`install`] ran.
 struct Interrupt {
@@ -46,6 +60,9 @@ struct Interrupt {
     /// The command has returned and [`finish`] is cleaning up, so the
     /// handler leaves the ending to it unless another signal comes.
     finishing: AtomicBool,
+    /// Whether a slow stop is explained on standard error, when that is a
+    /// terminal. Off with `--json`, whose standard error holds documents.
+    tell: AtomicBool,
 }
 
 static INTERRUPT: OnceLock<Interrupt> = OnceLock::new();
@@ -55,6 +72,7 @@ fn shared() -> &'static Interrupt {
         cancel: Arc::default(),
         signal: Arc::default(),
         finishing: AtomicBool::new(false),
+        tell: AtomicBool::new(true),
     })
 }
 
@@ -92,8 +110,8 @@ pub fn finish() {
 
 /// The exit status a cancelled command reports, which is the status the
 /// shell sees when the process then ends by the signal: 128 plus its
-/// number, so 130 for Ctrl+C and 143 for SIGTERM on Unix, and 130 on
-/// Windows. 130 when no signal came.
+/// number, so 130 for Ctrl+C, 143 for SIGTERM and 129 for SIGHUP on Unix,
+/// and 130 on Windows. 130 when no signal came.
 pub(crate) fn cancelled_exit() -> u8 {
     let signal = INTERRUPT
         .get()
@@ -102,6 +120,38 @@ pub(crate) fn cancelled_exit() -> u8 {
         Ok(number @ 1..=127) => 128 + number,
         _ => INTERRUPTED_EXIT,
     }
+}
+
+/// The status of a command that ends with `code`: after a signal the
+/// process ends by it, whatever the command reports, so the signal's.
+pub(crate) fn exit_status(code: u8) -> u8 {
+    let signalled = INTERRUPT
+        .get()
+        .is_some_and(|shared| shared.signal.load(Ordering::Acquire) != 0);
+    if signalled { cancelled_exit() } else { code }
+}
+
+/// Tell a person at the terminal, `after` this long unless the command is
+/// finishing by then, that it is stopping and how to end it at once. On a
+/// thread of its own: standard error may be held, and the handler must
+/// stay free for the second signal.
+fn tell_the_terminal(after: Duration) {
+    if !shared().tell.load(Ordering::Acquire) {
+        return;
+    }
+    let _ = std::thread::Builder::new()
+        .name("arcforge-stopping".into())
+        .spawn(move || {
+            std::thread::sleep(after);
+            if shared().finishing.load(Ordering::Acquire) {
+                return;
+            }
+            let mut stderr = std::io::stderr().lock();
+            if stderr.is_terminal() {
+                let _ = stderr
+                    .write_all(b"\narcforge-cli: stopping; press Ctrl+C again to end at once.\n");
+            }
+        });
 }
 
 /// After the command has written its output, end the process the way the
@@ -141,8 +191,20 @@ impl Drop for TerminalHold {
     }
 }
 
-/// Restore the terminal and remove private copies, the session, and on Unix
-/// listing stages before ending the process. Hold the cleanup guards until exit.
+/// Whether a password prompt waits for the person. Nothing has started
+/// then that could stop by itself, and the prompt does not see the flag,
+/// so a signal ends the process at once.
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+fn prompting() -> bool {
+    TERMINAL
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .is_some()
+}
+
+/// Restore the terminal, end the programs of post-actions, and remove private
+/// copies, the session, and on Unix listing stages before ending the process.
+/// Hold the cleanup guards until exit.
 fn end_now() -> ! {
     if let Some(restore) = TERMINAL
         .lock()
@@ -151,34 +213,43 @@ fn end_now() -> ! {
     {
         restore();
     }
+    arcforge_core::archive::post_action::end_running_programs();
     #[cfg(unix)]
     let _listings = arcforge_core::archive::remove_active_listing_stages();
     let _held = remove_session();
     end_by(shared().signal.load(Ordering::Acquire))
 }
 
-/// End the process as `signal` would have: on Unix by the signal itself,
-/// else with exit status 128 plus its number.
+/// End the process as `signal` would have: on Unix by the signal itself
+/// where possible, otherwise with exit status 128 plus its number.
 fn end_by(signal: usize) -> ! {
     let signal = i32::try_from(signal).unwrap_or(2);
+    // Linux ignores the default terminating action for a namespace's init
+    // process. Restoring it and raising the signal would fall through to abort.
+    #[cfg(target_os = "linux")]
+    if std::process::id() == 1 {
+        std::process::exit(128 + signal);
+    }
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     let _ = signal_hook::low_level::emulate_default_handler(signal);
     std::process::exit(128 + signal)
 }
 
 /// Install the handler. Without it the process still ends on the signal;
-/// it only cannot stop the operation or remove its copies first.
+/// it only cannot stop the operation or remove its copies first. `tell`:
+/// whether a slow stop is explained at the terminal.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub fn install() {
+pub fn install(tell: bool) {
     use std::io::{ErrorKind, Read as _};
     use std::os::unix::net::UnixStream;
 
-    use signal_hook::consts::{SIGINT, SIGTERM};
+    use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 
     let Ok((mut wake, writer)) = UnixStream::pair() else {
         return;
     };
     let shared = shared();
+    shared.tell.store(tell, Ordering::Release);
     // The thread is running before any handler replaces the default
     // action, so a signal always ends the process.
     let started = std::thread::Builder::new()
@@ -188,21 +259,32 @@ pub fn install() {
             if !matches!(wake.read(&mut byte), Ok(1)) {
                 return;
             }
-            // The signal handler has set the flag. The operation has GRACE
-            // to return, and the command then ends the process itself.
-            let _ = wake.set_read_timeout(Some(GRACE));
+            // The signal handler has set the flag, and the command ends the
+            // process itself once the operation returns. After SIGHUP it
+            // has GRACE to; after SIGINT or SIGTERM it takes what it needs.
+            if prompting() {
+                end_now();
+            }
+            let first = shared.signal.load(Ordering::Acquire);
+            let hung_up = first == usize::try_from(SIGHUP).unwrap_or_default();
+            let interrupted = first == usize::try_from(SIGINT).unwrap_or_default();
+            let _ = wake.set_read_timeout(Some(if hung_up { GRACE } else { NOTE_AFTER }));
             loop {
                 match wake.read(&mut byte) {
                     Err(error) if error.kind() == ErrorKind::Interrupted => {}
                     Err(error)
-                        if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut)
-                            && shared.finishing.load(Ordering::Acquire) =>
+                        if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) =>
                     {
-                        // The command is ending; another signal still
-                        // ends the process at once.
+                        if hung_up && !shared.finishing.load(Ordering::Acquire) {
+                            end_now();
+                        }
+                        if interrupted && !shared.finishing.load(Ordering::Acquire) {
+                            tell_the_terminal(Duration::ZERO);
+                        }
+                        // Another signal still ends the process at once.
                         let _ = wake.set_read_timeout(None);
                     }
-                    // Another signal, or the grace period is over.
+                    // Another signal.
                     _ => end_now(),
                 }
             }
@@ -213,8 +295,8 @@ pub fn install() {
     let mut registered = Vec::new();
     // A signal ignored at startup stays ignored, as for a command that a
     // shell without job control starts in the background with `&`, which
-    // the terminal's Ctrl+C is not meant to stop.
-    for signal in [SIGINT, SIGTERM]
+    // the terminal's Ctrl+C is not meant to stop, and for one under `nohup`.
+    for signal in [SIGINT, SIGTERM, SIGHUP]
         .into_iter()
         .filter(|&signal| !ignored_at_start(signal))
     {
@@ -245,9 +327,7 @@ pub fn install() {
 }
 
 /// Whether `signal` was ignored when the process started. Linux lists the
-/// ignored signals in `/proc/self/status`. macOS has no way to ask without
-/// unsafe code, which the command line does not use, so there the handler
-/// takes the signal even when it was ignored, a known limitation.
+/// ignored signals in `/proc/self/status`.
 #[cfg(target_os = "linux")]
 fn ignored_at_start(signal: i32) -> bool {
     let Ok(status) = std::fs::read_to_string("/proc/self/status") else {
@@ -267,36 +347,48 @@ fn ignored_at_start(signal: i32) -> bool {
 }
 
 #[cfg(target_os = "macos")]
-fn ignored_at_start(_signal: i32) -> bool {
-    false
+fn ignored_at_start(signal: i32) -> bool {
+    arcforge_platform_fs::signal_is_ignored(signal)
 }
 
 #[cfg(windows)]
-pub fn install() {
-    shared();
+pub fn install(tell: bool) {
+    shared().tell.store(tell, Ordering::Release);
     let _ = arcforge_platform_fs::on_console_interrupt(console_interrupt);
 }
 
-/// The console handler. The system runs it on a new thread for each
-/// request to end, so a second Ctrl+C finds the first one waiting.
+/// The console handler, which the system runs on a thread of its own. The
+/// console delivers no other Ctrl+C or Ctrl+Break while the handler of one
+/// runs, so the first returns at once: the command ends the process once
+/// the operation has returned, and a second request ends it at once. When
+/// the console closes, the user signs out or the system shuts down, the
+/// system ends the process soon after the handler returns, so the
+/// operation has GRACE and the handler then removes what it can.
 #[cfg(windows)]
-fn console_interrupt() {
+fn console_interrupt(request: arcforge_platform_fs::ConsoleRequest) {
     use std::time::Instant;
 
     const SIGINT: usize = 2;
     let shared = shared();
     shared.cancel.store(true, Ordering::Release);
-    if shared.signal.swap(SIGINT, Ordering::AcqRel) == 0 {
-        let deadline = Instant::now() + GRACE;
-        while Instant::now() < deadline || shared.finishing.load(Ordering::Acquire) {
-            std::thread::sleep(Duration::from_millis(20));
-        }
+    let first = shared.signal.swap(SIGINT, Ordering::AcqRel) == 0;
+    let closing = request == arcforge_platform_fs::ConsoleRequest::Close;
+    if prompting() || (!first && !closing) {
+        end_now();
+    }
+    if !closing {
+        tell_the_terminal(NOTE_AFTER);
+        return;
+    }
+    let started = Instant::now();
+    while started.elapsed() < GRACE || shared.finishing.load(Ordering::Acquire) {
+        std::thread::sleep(Duration::from_millis(20));
     }
     end_now();
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-pub fn install() {}
+pub fn install(_tell: bool) {}
 
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests {
@@ -329,11 +421,11 @@ mod tests {
             ],
             &mut Vec::new(),
         );
-        assert_eq!(result.code, 0, "{}", result.text);
+        assert_eq!(result.code, 0, "could not create the interrupt-test ZIP");
     }
 
     fn interrupt_nested_export(root: &Path, blocked: bool) {
-        super::install();
+        super::install(false);
         let cancel = super::cancellation();
         let budget = TraversalBudget::new(TraversalLimits::default(), &cancel);
         let policy = FilenamePolicy::default();
@@ -382,9 +474,9 @@ mod tests {
     }
 
     #[test]
-    fn blocked_listing_stops_by_sigint_without_leaving_its_stage() {
+    fn blocked_listing_stops_by_a_second_sigint_without_leaving_its_stage() {
         check_interrupted_listing(
-            "interrupt::tests::blocked_listing_stops_by_sigint_without_leaving_its_stage",
+            "interrupt::tests::blocked_listing_stops_by_a_second_sigint_without_leaving_its_stage",
             true,
         );
     }
@@ -452,8 +544,17 @@ mod tests {
                         .any(|folder| folder.path().join("inner.zip").is_file())
                 })
         });
+        let mut waited_for = None;
         if staged {
             kill_process(Pid::from_child(&child), Signal::INT).unwrap();
+            if blocked {
+                // A blocked operation never returns: the command waits
+                // for it, past the grace a hang-up gives, until a second
+                // Ctrl+C ends it at once.
+                std::thread::sleep(super::GRACE + Duration::from_millis(500));
+                waited_for = Some(child.try_wait().unwrap().is_none());
+                kill_process(Pid::from_child(&child), Signal::INT).unwrap();
+            }
         } else {
             let _ = child.kill();
         }
@@ -475,6 +576,11 @@ mod tests {
         assert!(inner_copy, "the process did not open a private inner ZIP");
         assert_eq!(output.status.signal(), Some(2), "{}", output.status);
         if blocked {
+            assert_eq!(
+                waited_for,
+                Some(true),
+                "one Ctrl+C ended a command whose operation had not returned"
+            );
             assert!(
                 output.stderr.is_empty(),
                 "the blocked command must not report an outcome"

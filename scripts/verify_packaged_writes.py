@@ -2,7 +2,7 @@
 """Read the archives the packaged CLI wrote with independent readers (#43).
 
 `cargo xtask verify-package --conformance-evidence DIR` copies each TAR,
-stream and RAR archive the unpacked CLI created into DIR and names them in
+stream, RAR and CAB archive the unpacked CLI created into DIR and names them in
 a request file. This script reads every one with a program that shares no
 code with ArcForge's pure-Rust backends and reports each member's kind,
 size and SHA-256. It does not judge the result: xtask compares the members
@@ -17,6 +17,7 @@ Readers, in order of preference:
 - Zstandard: CPython 3.14's compression.zstd, Node.js zlib, or the zstd
   program.
 - Brotli: Node.js zlib, or the brotli program.
+- CAB: 7-Zip, found as 7zz, 7z or the Windows installation.
 - RAR: the official UnRAR named by ARCFORGE_UNRAR, or unrar on PATH when
   the variable is not set.
 
@@ -34,6 +35,7 @@ import json
 import lzma
 import os
 import platform
+import re
 import shutil
 import struct
 import subprocess
@@ -211,29 +213,52 @@ def rar_members(path):
         if result.returncode != 0:
             raise ValueError(f"UnRAR exited {result.returncode}: "
                              f"{(result.stdout + result.stderr).decode(errors='replace').strip()}")
-        members = []
-        for top, directories, files in os.walk(output):
-            for name in directories + files:
-                full = os.path.join(top, name)
-                relative = os.path.relpath(full, output).replace(os.sep, "/")
-                if os.path.islink(full):
-                    members.append({"path": relative, "kind": "other"})
-                elif os.path.isdir(full):
-                    members.append({"path": relative, "kind": "directory"})
-                else:
-                    with open(full, "rb") as handle:
-                        payload = bounded(handle.read(LIMIT + 1))
-                    members.append({"path": relative, "kind": "file", "size": len(payload),
-                                    "sha256": digest(payload)})
-    return banner, members
+        return banner, extracted_members(output)
+
+
+def extracted_members(output):
+    members = []
+    for top, directories, files in os.walk(output):
+        for name in directories + files:
+            full = os.path.join(top, name)
+            relative = os.path.relpath(full, output).replace(os.sep, "/")
+            if os.path.islink(full):
+                members.append({"path": relative, "kind": "other"})
+            elif os.path.isdir(full):
+                members.append({"path": relative, "kind": "directory"})
+            else:
+                with open(full, "rb") as handle:
+                    payload = bounded(handle.read(LIMIT + 1))
+                members.append({"path": relative, "kind": "file", "size": len(payload),
+                                "sha256": digest(payload)})
+    return members
+
+
+def cab_members(path):
+    seven_zip = shutil.which("7zz") or shutil.which("7z")
+    if not seven_zip and os.name == "nt":
+        candidate = os.path.join(os.environ.get("ProgramFiles", ""), "7-Zip", "7z.exe")
+        if os.path.isfile(candidate):
+            seven_zip = candidate
+    if not seven_zip:
+        raise Unavailable("7-Zip is unavailable")
+    version = next((line for line in subprocess.check_output(
+        [seven_zip, "i"], stdin=subprocess.DEVNULL, timeout=TIMEOUT
+    ).decode(errors="replace").splitlines() if line.startswith("7-Zip")), "7-Zip")
+    with tempfile.TemporaryDirectory() as output:
+        subprocess.run([seven_zip, "x", "-y", "-o" + output, path],
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                       stdin=subprocess.DEVNULL, timeout=TIMEOUT, check=True)
+        return version, extracted_members(output)
 
 
 def read(directory, request):
     path = os.path.join(directory, request["file"])
     container, compression = request["container"], request.get("compression")
     if container == "rar":
-        reader, members = rar_members(path)
-        return reader, members
+        return rar_members(path)
+    if container == "cab":
+        return cab_members(path)
     with open(path, "rb") as handle:
         data = handle.read(LIMIT + 1)
     bounded(data)
@@ -263,8 +288,13 @@ def main():
         result = {"file": request["file"]}
         try:
             reader, members = read(arguments.directory, request)
-            result.update(outcome="read", reader=reader, version=platform.python_version(),
-                          members=members)
+            version = platform.python_version()
+            if request["container"] == "cab":
+                number = re.match(r"7-Zip(?: \([^)]+\))? (\d+(?:\.\d+)+)\b", reader)
+                if number is None:
+                    raise ValueError(f"unrecognized 7-Zip version banner: {reader!r}")
+                version = number.group(1)
+            result.update(outcome="read", reader=reader, version=version, members=members)
         except Unavailable as error:
             result.update(outcome="unavailable", reason=str(error))
         except Exception as error:  # the reader's own words are the evidence

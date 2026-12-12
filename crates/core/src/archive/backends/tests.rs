@@ -7,6 +7,8 @@ use crate::archive::{
     create_archive, open_archive, plan_new_archive_inputs,
 };
 
+use crate::archive::zip_method_corpus as corpus;
+
 fn corpus_row(name: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/stream-corpus.txt");
     std::fs::read_to_string(path)
@@ -93,6 +95,38 @@ fn the_known_answers_are_the_corpus_rows_reference_tools_wrote() {
     )
     .unwrap();
     assert!(corpus.contains(&format!("# payload text {TEXT_SIZE} {TEXT_SHA256}")));
+}
+
+/// The entries of the two methods only ZIP has are 7-Zip's, and every other
+/// codec a ZIP entry can have comes from a checked library too.
+#[test]
+fn every_codec_of_a_zip_has_a_checked_library() {
+    let archive = corpus::corpus("7zip-plain.zip");
+    for (name, hex, sha256) in [
+        ("deflate64.txt", DEFLATE64, DEFLATE64_SHA256),
+        ("ppmd.txt", PPMD, PPMD_SHA256),
+    ] {
+        let data = decode_hex(hex);
+        assert!(
+            archive.windows(data.len()).any(|window| window == data),
+            "{name}"
+        );
+        assert_eq!(
+            format!("{:x}", Sha256::digest(corpus::payload(name))),
+            sha256,
+            "{name}"
+        );
+    }
+    let zip = crate::archive::support::format_record("zip").unwrap();
+    for codec in zip.codecs.iter().filter(|codec| codec.id != "stored") {
+        assert!(
+            BACKENDS
+                .iter()
+                .any(|backend| backend.codecs.contains(&codec.id)),
+            "{}",
+            codec.id
+        );
+    }
 }
 
 /// Each codec a stream or TAR record offers comes from a checked library,
@@ -196,7 +230,10 @@ fn a_failed_backend_is_reported_per_format_and_by_doctor() {
         assert_eq!(tar.unavailable_codecs[0].codec, "zstd");
     }
     assert!(format("gzip").unavailable_here.is_empty());
-    assert!(format("zip").unavailable_codecs.is_empty());
+    // ZIP entries can be Zstandard too.
+    assert!(format("zip").unavailable_here.is_empty());
+    assert_eq!(format("zip").unavailable_codecs.len(), 1);
+    assert_eq!(format("zip").unavailable_codecs[0].codec, "zstd");
     let json = serde_json::to_value(&report).unwrap();
     let ruzstd = json["backends"]
         .as_array()

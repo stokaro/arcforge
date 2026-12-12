@@ -84,7 +84,7 @@ pub(super) fn texts(page: &Page, accept: Option<u16>) -> Vec<RowTexts> {
             Value::Heading => {}
             Value::Button { title } => items.push(keyed(title)),
             Value::Table(table) => {
-                items.push(keyed(&row.label));
+                items.push(keyed(title_and_count(&row.label).0));
                 items.extend(shown_buttons(table, accept).map(|button| keyed(&button.title)));
             }
             _ => items.push(keyed(&row.label)),
@@ -107,7 +107,7 @@ pub(super) fn texts(page: &Page, accept: Option<u16>) -> Vec<RowTexts> {
                 ..RowTexts::default()
             },
             Value::Table(table) => RowTexts {
-                label: next(),
+                label: next() + &title_and_count(&row.label).1.replace('&', "&&"),
                 buttons: shown_buttons(table, accept).map(|_| next()).collect(),
                 ..RowTexts::default()
             },
@@ -117,6 +117,13 @@ pub(super) fn texts(page: &Page, accept: Option<u16>) -> Vec<RowTexts> {
             },
         })
         .collect()
+}
+
+/// A list's label without its count, as in "Affected entries: 8 files", and
+/// the rest. The count changes while the user works, so the access key must
+/// not be in it.
+fn title_and_count(label: &str) -> (&str, &str) {
+    label.split_at(label.find(": ").unwrap_or(label.len()))
 }
 
 fn keyed(title: &str) -> MenuItem {

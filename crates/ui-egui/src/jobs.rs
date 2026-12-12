@@ -10,22 +10,22 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use arcforge_core::access::{Access, Grant};
 use arcforge_core::archive::{
-    ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchivePassword,
+    ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveItem, ArchiveLimits, ArchivePassword,
     ArchiveProperties, ArchiveSnapshot, CancellationToken, CreateBatchProgress, CreateFormat,
     CreateOptions, CreateProgress, CreateReport, CreatedArchiveBatch, DecoderMemory, EditReport,
     EntryId, EntryPreviewPayload, ExtractionLimits, ExtractionOptions, ExtractionPhase,
     ExtractionPreview, ExtractionProgress, ExtractionReport, ExtractionSelection, ExtractionStatus,
     FilenamePolicy, InputLimits, InputPlan, InputRequest, IntegrityMode, ListingFormat,
     ListingLimits, ListingReport, ListingRequest, ModifiedTime, NameProvenance, NameResolution,
-    NameState, NewFolders, OpenPhase, OpenProgress, OpenProgressSink, PlanSummary, RenameTarget,
-    ReviewPoint, Reviewed, SaveTarget, StagedFiles, StreamLimits, WorkPhase, WorkProgress,
-    WorkProgressSink, archive_properties, check_create_batch_options, check_creation_options,
-    check_staged_files, create_archive_batch, export_listing_with_progress,
-    extract_archive_reviewed, plan_copy, plan_create_batch, plan_filtered_archive_inputs,
-    plan_inputs, plan_move, plan_new_folder, plan_portable_cleanup_with_progress,
-    plan_rename_with_edits, preview_entry_payload, project_names, reinterpret,
-    revalidate_archive_with_progress, save_archive_reviewed_with_progress, test_archive,
-    validate_archive_comment,
+    NameState, NewFolders, OpenPhase, OpenProgress, OpenProgressSink, PasswordChange, PlanSummary,
+    RenameTarget, ReviewPoint, Reviewed, SaveTarget, StagedFiles, StreamLimits, WorkPhase,
+    WorkProgress, WorkProgressSink, archive_properties, check_create_batch_options,
+    check_creation_options, check_staged_files, create_archive_batch_encrypted,
+    export_listing_with_progress, extract_archive_reviewed, plan_copy, plan_create_batch,
+    plan_filtered_archive_inputs, plan_inputs, plan_move, plan_new_folder,
+    plan_portable_cleanup_with_progress, plan_rename_with_edits, preview_entry_payload,
+    project_names, reinterpret, revalidate_archive_with_progress,
+    save_archive_reviewed_with_progress, test_archive, validate_archive_comment,
 };
 
 use super::RowKey;
@@ -1173,6 +1173,8 @@ pub(super) enum SaveDestination {
 }
 
 pub(super) enum Task {
+    ReviewConversion(super::conversion::Request),
+    ConvertArchive(super::conversion::Request),
     PlanCleanup {
         document: Arc<PreparedDocument>,
     },
@@ -1285,6 +1287,8 @@ pub(super) enum Task {
         expanded: BTreeSet<String>,
         /// Show only the rows the next save changes.
         changed_only: bool,
+        /// Find the rows of what a filter takes (#47).
+        select: Option<Arc<super::filter_preview::Preview>>,
     },
     Preview {
         document: Arc<PreparedDocument>,
@@ -1368,6 +1372,9 @@ impl Task {
         }
         let mut paths: Vec<&Path> = Vec::new();
         match self {
+            Self::ReviewConversion(request) | Self::ConvertArchive(request) => {
+                paths.push(&request.destination);
+            }
             Self::PlanCreation { sources, .. } | Self::PlanInputs { sources, .. } => {
                 paths.extend(sources.iter().map(PathBuf::as_path));
             }
@@ -1451,6 +1458,7 @@ pub(super) enum OpenAs {
 }
 
 pub(super) enum Completed {
+    Conversion(Box<super::conversion::Completed>),
     CleanupPlanned(arcforge_core::archive::PortableCleanupPlan),
     CreationPlanned(
         CreationPlan,
@@ -1500,6 +1508,7 @@ pub(super) enum Completed {
         mode: ViewMode,
         expanded: BTreeSet<String>,
         changed_only: bool,
+        marked: Option<super::filter_preview::Marked>,
     },
     Preview(PreparedPreview),
     /// The editor copy was saved again before the approved version was pinned.
@@ -1610,6 +1619,7 @@ pub(super) struct ProgressReply {
 }
 
 pub(super) enum JobProgress {
+    Conversion(arcforge_core::archive::ConversionProgress),
     Extraction(ExtractionProgress),
     Creation(CreateProgress),
     CreationBatch(CreateBatchProgress),
@@ -1942,7 +1952,8 @@ fn reporter(
     })
 }
 
-/// Run a job and sort the rows it built. The job has access to its files
+/// Run a job, sort the rows it built and find those of a filter in them.
+/// The job has access to its files
 /// until it and its cleanup end, and a document it made has access to its
 /// archive from then on.
 fn complete(
@@ -1970,6 +1981,15 @@ fn complete(
         && request.order.active()
     {
         sort_completed(completed, &request.task, request.order, &request.cancel);
+    }
+    // The first row to select is known once the rows are in order.
+    if let Ok(Completed::Filter { rows, marked, .. }) = &mut result
+        && let Task::Filter {
+            select: Some(taken),
+            ..
+        } = &request.task
+    {
+        *marked = taken.mark(rows, &request.cancel);
     }
     result
 }
@@ -2064,6 +2084,8 @@ impl Worker {
                 | Task::PreviewExtraction { .. }
                 | Task::Save { .. }
                 | Task::Create { .. }
+                | Task::ReviewConversion(_)
+                | Task::ConvertArchive(_)
                 | Task::OpenFile { .. }
                 | Task::Integrity { .. }
                 | Task::Recovery(_)
@@ -2272,6 +2294,14 @@ pub(super) fn execute(
     check_cancel(&request.cancel)?;
     let write_limits = request.zip_write_profile.limits();
     let result = match &request.task {
+        Task::ReviewConversion(conversion) => {
+            return super::conversion::review(conversion, &write_limits, &request.cancel)
+                .map(|report| Completed::Conversion(Box::new(report)));
+        }
+        Task::ConvertArchive(conversion) => {
+            return super::conversion::write(conversion, &write_limits, &request.cancel, progress)
+                .map(|report| Completed::Conversion(Box::new(report)));
+        }
         // The user asked for the review and can stop it: it has no entry,
         // read or time limit.
         Task::PlanCleanup { document } => plan_portable_cleanup_with_progress(
@@ -2340,9 +2370,13 @@ pub(super) fn execute(
                     creation_limits,
                     &request.cancel,
                 ),
-                CreationPlan::Separate(batch) => {
-                    check_create_batch_options(batch, options, creation_limits, &request.cancel)
-                }
+                CreationPlan::Separate(batch) => check_create_batch_options(
+                    batch,
+                    options,
+                    *encrypted,
+                    creation_limits,
+                    &request.cancel,
+                ),
             }?;
             Ok(Completed::CreationChecked)
         }
@@ -2367,10 +2401,11 @@ pub(super) fn execute(
                         .as_ref()
                         .map(|after| after.before_each(batch, destination))
                         .transpose()?;
-                    let created = create_archive_batch(
+                    let created = create_archive_batch_encrypted(
                         batch,
                         destination,
                         options,
+                        encryption.as_deref(),
                         creation_limits,
                         &request.cancel,
                         &mut |sample| progress(JobProgress::CreationBatch(sample)),
@@ -2604,6 +2639,7 @@ pub(super) fn execute(
             mode,
             expanded,
             changed_only,
+            select: _,
         } => {
             let changed_only = *changed_only && document.has_row_changes();
             let rows = document.view_rows_with(
@@ -2621,6 +2657,7 @@ pub(super) fn execute(
                 folder: folder.clone(),
                 mode: *mode,
                 expanded: expanded.clone(),
+                marked: None,
             })
         }
         Task::Preview {
@@ -2865,6 +2902,24 @@ pub(super) fn execute(
                         comment.clone(),
                         document.properties.comment.text.as_deref(),
                     );
+                    None
+                }
+                EditAction::Password(change) => {
+                    document
+                        .snapshot
+                        .require(ArchiveCapability::ChangePassword)?;
+                    let encrypted = document.snapshot.names_encrypted()
+                        || document
+                            .snapshot
+                            .entries
+                            .iter()
+                            .any(|entry| entry.encrypted && !entry.is_directory);
+                    // Removing a password the archive does not have takes
+                    // back a staged one.
+                    edits.set_password(match change {
+                        PasswordChange::Remove if !encrypted => None,
+                        change => Some(change.clone()),
+                    });
                     None
                 }
                 EditAction::Undo => edits.undo(),
@@ -3141,7 +3196,7 @@ impl ExtractionJob<'_> {
             ..
         } = *self;
         let selection = exact_selection(document, self.selection, self.folders, &request.cancel)?;
-        let selection = filtered_selection(document, selection, self.filter, request)?;
+        let (selection, undecided) = filtered_selection(document, selection, self.filter, request)?;
         let actions = after
             .map(|after| after.before_extracting(&document.snapshot, destination))
             .transpose()?;
@@ -3179,11 +3234,18 @@ impl ExtractionJob<'_> {
         }
         result.map(|outcome| match outcome {
             Reviewed::Preview(preview) => Completed::ExtractionPreview(Box::new(preview)),
-            Reviewed::Extracted(report) => {
+            Reviewed::Extracted(mut report) => {
                 if let (Some(after), Some(actions)) = (after, actions)
                     && report.status == ExtractionStatus::Completed
                 {
                     after.leave(actions.after_extraction(&document.snapshot, &report));
+                }
+                // As the command line says it.
+                if undecided != 0 {
+                    report.warnings.push(format!(
+                        "{} left out: the filter needs a value the archive does not have.",
+                        super::filter_selection::many(undecided, "entry was", "entries were")
+                    ));
                 }
                 Completed::Extraction(report)
             }
@@ -3191,26 +3253,27 @@ impl ExtractionJob<'_> {
     }
 }
 
-/// Of `selection` what the rules take.
+/// Of `selection` what the rules take, and how many entries stay out only
+/// because the archive does not have a value the rules need.
 fn filtered_selection(
     document: &PreparedDocument,
     selection: ExtractionSelection,
     rules: Option<&arcforge_core::archive::FilterRules>,
     request: &Request,
-) -> Result<ExtractionSelection, ArchiveError> {
+) -> Result<(ExtractionSelection, usize), ArchiveError> {
     let Some(rules) = rules else {
-        return Ok(selection);
+        return Ok((selection, 0));
     };
     let program = super::preset_use::compile(rules)?;
-    let taken = arcforge_core::archive::filter_archive(
+    let found = arcforge_core::archive::filter_archive(
         &program,
         &document.source,
         document.edits.changes(),
         &arcforge_core::archive::FilterClock::system(),
         0,
         &request.cancel,
-    )?
-    .entries(&arcforge_core::archive::FilterScope::new(
+    )?;
+    let taken = found.entries(&arcforge_core::archive::FilterScope::new(
         &document.source,
         0,
     ))?;
@@ -3220,14 +3283,20 @@ fn filtered_selection(
             Some(ids.into_iter().collect())
         }
     };
-    let entries: Vec<EntryId> = taken
-        .into_iter()
-        .filter(|id| chosen.as_ref().is_none_or(|chosen| chosen.contains(id)))
-        .collect();
+    let is_chosen = |id: &EntryId| chosen.as_ref().is_none_or(|chosen| chosen.contains(id));
+    let entries: Vec<EntryId> = taken.into_iter().filter(is_chosen).collect();
     if entries.is_empty() {
         return Err(ArchiveError::FilterTakesNothing);
     }
-    Ok(ExtractionSelection::ExactEntries(entries))
+    let undecided = found
+        .undecided()
+        .iter()
+        .filter(|left_out| match &left_out.item {
+            ArchiveItem::Entry(id) => is_chosen(id),
+            _ => false,
+        })
+        .count();
+    Ok((ExtractionSelection::ExactEntries(entries), undecided))
 }
 
 /// An extraction's limits, with the memory the user agreed `document`'s

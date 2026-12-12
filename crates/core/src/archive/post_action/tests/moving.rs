@@ -297,6 +297,302 @@ fn a_copy_that_changed_since_keeps_the_source() {
     assert!(!paths[1].exists());
 }
 
+/// Take `sources` together the way between volumes, and call `at` for each
+/// event.
+fn copy_over(
+    folder: &Folder,
+    sources: &[Source],
+    cancel: &CancellationToken,
+    at: &mut dyn FnMut(PostActionWork),
+) -> Vec<SourceOutcome> {
+    let done = folder.at("done");
+    if !done.exists() {
+        fs::create_dir(&done).unwrap();
+    }
+    move_by(
+        sources,
+        &MoveFolder::open(&done).unwrap(),
+        &mut Work::new(cancel, at),
+        other_volume,
+    )
+}
+
+/// The only item in `done`, which has a hidden name until it is complete.
+fn unfinished_copy(folder: &Folder) -> Option<PathBuf> {
+    let entry = fs::read_dir(folder.at("done")).ok()?.next()?;
+    Some(entry.unwrap().path())
+}
+
+/// The removal of a folder starts with a check of all of it. A file that
+/// changes after its own check, while another one is compared, must stay.
+#[cfg(unix)]
+#[test]
+fn a_file_that_changes_after_its_check_is_not_removed() {
+    use std::io::Write;
+    use std::os::unix::fs::PermissionsExt;
+    let folder = Folder::new();
+    let first = folder.write("in/Project/a.txt", b"compared last");
+    let last = folder.write("in/Project/z.log", b"one line\n");
+    let sources = compared(&folder, &[folder.at("in/Project")]);
+    // New permissions alone: the file is compared again by its content.
+    fs::set_permissions(&first, fs::Permissions::from_mode(0o600)).unwrap();
+    let mut log = fs::File::options().append(true).open(&last).unwrap();
+    let mut added = false;
+    let outcome = copy_over(&folder, &sources, &CancellationToken::new(), &mut |work| {
+        if let PostActionWork::Comparing { path, .. } = work
+            && path.to_string_lossy().contains(".arcforge-removing-")
+            && !added
+        {
+            added = true;
+            log.write_all(b"another line\n").unwrap();
+        }
+    });
+    assert!(added);
+    let SourceOutcome::Kept {
+        reason,
+        detail,
+        copy: Some(_),
+        unfinished_copy: None,
+    } = &outcome[0]
+    else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(*reason, KeptReason::Changed, "{detail}");
+    assert!(detail.contains("z.log” has changed"), "{detail}");
+    assert_eq!(fs::read(&last).unwrap(), b"one line\nanother line\n");
+    assert_eq!(fs::read(&first).unwrap(), b"compared last");
+}
+
+/// Something of another program in the unfinished copy stays, and then the
+/// report says where the copy is.
+#[test]
+fn an_unfinished_copy_that_cannot_be_removed_is_reported() {
+    let folder = Folder::new();
+    let paths = folder.inputs();
+    let sources = compared(&folder, &paths[..1]);
+    let before = census(&folder.at("in"));
+    let cancel = CancellationToken::new();
+    let mut copy = None;
+    let outcome = copy_over(&folder, &sources, &cancel, &mut |work| {
+        if copy.is_none() && matches!(work, PostActionWork::Copying { .. }) {
+            copy = unfinished_copy(&folder);
+            fs::write(copy.as_ref().unwrap().join("foreign"), b"not ours").unwrap();
+            cancel.cancel();
+        }
+    });
+    let copy = copy.unwrap();
+    assert!(copy.join("foreign").exists());
+    let SourceOutcome::Kept {
+        reason,
+        copy: complete,
+        unfinished_copy,
+        ..
+    } = &outcome[0]
+    else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(*reason, KeptReason::Cancelled);
+    assert_eq!((complete, unfinished_copy), (&None, &Some(copy)));
+    assert_eq!(census(&folder.at("in")), before);
+}
+
+#[cfg(target_os = "macos")]
+fn set_locked(path: &Path, locked: bool) {
+    let flag = if locked { "uchg" } else { "nouchg" };
+    let set = std::process::Command::new("/usr/bin/chflags")
+        .arg(flag)
+        .arg(path)
+        .status()
+        .unwrap();
+    assert!(set.success());
+}
+
+/// A locked file can be copied but neither removed nor, as its copy is
+/// locked too, taken back.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_locked_file_stays_and_leaves_no_copy() {
+    for name in ["in/letter.txt", "in/Project/notes.txt", "in/Project"] {
+        let folder = Folder::new();
+        let paths = folder.inputs();
+        let at = usize::from(name == "in/letter.txt");
+        let sources = compared(&folder, &paths[at..=at]);
+        let before = census(&folder.at("in"));
+        set_locked(&folder.at(name), true);
+        let outcome = copy_over(&folder, &sources, &CancellationToken::new(), &mut |_| {});
+        set_locked(&folder.at(name), false);
+        let left = census(&folder.at("done"));
+        for path in left.keys() {
+            set_locked(&folder.at("done").join(path), false);
+        }
+        let SourceOutcome::Kept {
+            detail, copy: None, ..
+        } = &outcome[0]
+        else {
+            panic!("{outcome:?}");
+        };
+        assert!(detail.contains("is locked"), "{detail}");
+        assert!(left.is_empty(), "{left:?}");
+        assert_eq!(census(&folder.at("in")), before);
+    }
+}
+
+/// The lock comes while the file is copied, so the copy gets it too.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_copy_that_got_a_lock_is_removed() {
+    let folder = Folder::new();
+    let paths = folder.inputs();
+    let sources = compared(&folder, &paths[1..]);
+    let before = census(&folder.at("in"));
+    let cancel = CancellationToken::new();
+    let outcome = copy_over(&folder, &sources, &cancel, &mut |work| {
+        if matches!(work, PostActionWork::Comparing { .. })
+            && let Some(copy) = unfinished_copy(&folder)
+        {
+            set_locked(&copy, true);
+            cancel.cancel();
+        }
+    });
+    let left = census(&folder.at("done"));
+    for path in left.keys() {
+        set_locked(&folder.at("done").join(path), false);
+    }
+    assert!(
+        matches!(
+            &outcome[0],
+            SourceOutcome::Kept {
+                reason: KeptReason::Cancelled,
+                ..
+            }
+        ),
+        "{outcome:?}"
+    );
+    assert!(left.is_empty(), "{left:?}");
+    assert_eq!(census(&folder.at("in")), before);
+}
+
+/// The tags and comments that Linux desktops keep are values of the user.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn tags_and_comments_move_to_another_volume_too() {
+    use rustix::fs::{XattrFlags, getxattr, setxattr};
+    let folder = Folder::new();
+    let paths = folder.inputs();
+    let names = ["user.xdg.tags", "user.xdg.comment", "user.xdg.origin.url"];
+    for path in [&folder.at("in/Project"), &folder.at("in/letter.txt")] {
+        for name in names {
+            match setxattr(path, name, name.as_bytes(), XattrFlags::empty()) {
+                Ok(()) => {}
+                Err(rustix::io::Errno::NOTSUP) => return,
+                Err(error) => panic!("{error}"),
+            }
+        }
+    }
+    let sources = compared(&folder, &paths);
+    let outcome = copy_over(&folder, &sources, &CancellationToken::new(), &mut |_| {});
+    assert!(outcome.iter().all(|outcome| !outcome.kept()), "{outcome:?}");
+    for item in ["done/Project", "done/letter.txt"] {
+        for name in names {
+            let mut value = [0; 64];
+            let length = getxattr(folder.at(item), name, &mut value);
+            assert_eq!(length, Ok(name.len()), "{item} {name}");
+            assert_eq!(&value[..name.len()], name.as_bytes());
+        }
+    }
+}
+
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn the_creation_time_moves_too() {
+    #[cfg(target_os = "macos")]
+    use std::os::macos::fs::FileTimesExt;
+    #[cfg(windows)]
+    use std::os::windows::fs::FileTimesExt;
+    use std::time::{Duration, SystemTime};
+    let folder = Folder::new();
+    folder.write("in/old/note.txt", b"from another year");
+    let created = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+    let modified = created + Duration::from_secs(60);
+    for name in ["in/old/note.txt", "in/old"] {
+        let mut options = fs::File::options();
+        #[cfg(target_os = "macos")]
+        options.read(true);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            // FILE_WRITE_ATTRIBUTES, and the flag that opens a folder.
+            options.access_mode(0x0100).custom_flags(0x0200_0000);
+        }
+        let times = fs::FileTimes::new()
+            .set_modified(modified)
+            .set_created(created);
+        let item = options.open(folder.at(name)).unwrap();
+        item.set_times(times).unwrap();
+    }
+    let outcome = copy_over(
+        &folder,
+        &compared(&folder, &[folder.at("in/old")]),
+        &CancellationToken::new(),
+        &mut |_| {},
+    );
+    assert!(!outcome[0].kept(), "{outcome:?}");
+    for name in ["done/old/note.txt", "done/old"] {
+        let copy = fs::metadata(folder.at(name)).unwrap();
+        assert_eq!(copy.created().unwrap(), created, "{name}");
+        assert_eq!(copy.modified().unwrap(), modified, "{name}");
+    }
+}
+
+/// Windows removes a read-only file only when it is asked to.
+#[cfg(windows)]
+#[test]
+fn a_read_only_file_moves_to_another_volume() {
+    let folder = Folder::new();
+    let paths = folder.inputs();
+    let before = census(&folder.at("in"));
+    for name in ["in/letter.txt", "in/Project/notes.txt", "in/Project"] {
+        let mut permissions = fs::metadata(folder.at(name)).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(folder.at(name), permissions).unwrap();
+    }
+    let sources = compared(&folder, &paths);
+    let outcome = copy_over(&folder, &sources, &CancellationToken::new(), &mut |_| {});
+    let kept: Vec<_> = outcome.iter().filter(|outcome| outcome.kept()).collect();
+    assert!(kept.is_empty(), "{kept:?}");
+    assert!(census(&folder.at("in")).is_empty());
+    assert_eq!(census(&folder.at("done")), before);
+    for name in ["letter.txt", "Project/notes.txt", "Project"] {
+        let copy = folder.at("done").join(name);
+        let mut permissions = fs::metadata(&copy).unwrap().permissions();
+        assert!(permissions.readonly(), "{name}");
+        #[allow(clippy::permissions_set_readonly_false)]
+        permissions.set_readonly(false);
+        fs::set_permissions(&copy, permissions).unwrap();
+    }
+}
+
+/// The same for a copy that did not get complete.
+#[cfg(windows)]
+#[test]
+fn a_stopped_copy_of_a_read_only_file_is_removed() {
+    let folder = Folder::new();
+    let paths = folder.inputs();
+    let mut permissions = fs::metadata(&paths[1]).unwrap().permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(&paths[1], permissions).unwrap();
+    let sources = compared(&folder, &paths[1..]);
+    let cancel = CancellationToken::new();
+    let outcome = copy_over(&folder, &sources, &cancel, &mut |work| {
+        if matches!(work, PostActionWork::Comparing { .. }) {
+            cancel.cancel();
+        }
+    });
+    assert!(outcome[0].kept(), "{outcome:?}");
+    assert!(census(&folder.at("done")).is_empty());
+    assert!(paths[1].exists());
+}
+
 #[cfg(unix)]
 #[test]
 fn a_source_that_cannot_be_removed_is_not_copied() {
@@ -323,7 +619,7 @@ fn a_source_that_cannot_be_removed_is_not_copied() {
         assert!(
             matches!(
                 &outcome[0],
-                SourceOutcome::Kept { reason: KeptReason::Refused, copy: None, detail }
+                SourceOutcome::Kept { reason: KeptReason::Refused, copy: None, unfinished_copy: None, detail }
                     if detail.contains("nothing can be moved out of")
             ),
             "{outcome:?}"

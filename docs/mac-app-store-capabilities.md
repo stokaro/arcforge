@@ -10,15 +10,17 @@ ArcForge asks for the files and folders an operation needs and keeps the folders
 for later runs. [How it works](architecture.md#file-access-in-the-app-sandbox).
 The system integrations are [#635](https://github.com/stokaro/arcforge/issues/635).
 
-"Seen" in the tables means the packaged application did it on GitHub's Apple
-silicon runners with macOS 15.8.3 and 26.7.3, signed ad hoc with the entitlements
-below (RUNLINK), and in disposable virtual machines with
-macOS 15.7.7 and 26.6.2. Both versions did the same everywhere. A driver worked
-in the application through the accessibility interface and compared the files
-before and after; its report and the pictures of the panels are in
-[the screenshots](../screenshots/mac-app-store-access/README.md). "Test tool"
-means that a small program with the application's entitlements did it, and not
-ArcForge. "Not tried" is an open question.
+"Seen" in the tables records observations of the packaged application signed
+ad hoc with the entitlements below. Earlier runs used disposable macOS 15.7.7
+and 26.6.2 virtual machines. The [hosted diagnostic run](https://github.com/stokaro/arcforge/actions/runs/48869208576)
+used source `998df49d` on Apple silicon with macOS 15.8.3 and 26.7.3. On both
+runners a failed save preserved the source, reopening offered recovery, and a
+retry wrote the renamed entry. Canceling the folder grant left the source and
+destination unchanged. Allow advanced to Review Extraction Metadata, where the
+diagnostic stopped. The [macOS 15 report](https://github.com/stokaro/arcforge/actions/runs/48869208576/artifacts/16566669964)
+and [macOS 26 report](https://github.com/stokaro/arcforge/actions/runs/48869208576/artifacts/16568480745)
+contain the reports and panel captures. "Test tool" refers to a separate program
+with the application's entitlements. "Not tried" is an open question.
 
 The full variant does everything in the tables without a question, also after
 these changes: it never asks for access, and its paths, discovery of folders and

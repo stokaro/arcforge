@@ -51,14 +51,21 @@ pub(super) enum Attempt {
     },
 }
 
-/// Try `readers` in order on `path`. The first one that reads or refuses
-/// decides; unavailable ones are skipped and their reasons kept.
-pub(super) fn read_with(readers: &[String], path: &Path, scratch: &Path) -> Attempt {
+/// Try `readers` in order on `path`, which `password` encrypts. The first
+/// one that reads or refuses decides; unavailable ones are skipped and their
+/// reasons kept.
+pub(super) fn read_with(
+    readers: &[String],
+    path: &Path,
+    password: Option<&str>,
+    scratch: &Path,
+) -> Attempt {
     let mut missing = Vec::new();
     for reader in readers {
         let attempt = match reader.split_once(':') {
-            Some(("python", module)) => python_reader(module, path),
-            Some(("tool", program)) => tool_reader(program, path, scratch),
+            // CPython's zipfile reads no AES.
+            Some(("python", module)) if password.is_none() => python_reader(module, path),
+            Some(("tool", program)) => tool_reader(program, path, password, scratch),
             _ => panic!("unknown reader {reader}"),
         };
         match attempt {
@@ -359,7 +366,7 @@ fn label(program: &str) -> &str {
 
 /// `tool:<program>`: a stream decoder, or 7-Zip or UnRAR extracting into
 /// `scratch`.
-fn tool_reader(program: &str, path: &Path, scratch: &Path) -> Attempt {
+fn tool_reader(program: &str, path: &Path, password: Option<&str>, scratch: &Path) -> Attempt {
     let Some((executable, version)) = tool(program) else {
         return Attempt::Unavailable(match program {
             "unrar" => format!("{UNRAR_VARIABLE} names no UnRAR"),
@@ -410,6 +417,8 @@ fn tool_reader(program: &str, path: &Path, scratch: &Path) -> Attempt {
             let output_dir = scratch.join("7-zip");
             let output = Command::new(&executable)
                 .args(["x", "-y", "-bd", "-bso0"])
+                // An empty one answers a password prompt with none.
+                .arg(format!("-p{}", password.unwrap_or_default()))
                 .arg(format!("-o{}", output_dir.display()))
                 .arg(path)
                 .output()
@@ -433,7 +442,8 @@ fn tool_reader(program: &str, path: &Path, scratch: &Path) -> Attempt {
             // `-p-` answers a password prompt with none, and the trailing
             // separator marks the destination as a folder.
             let output = Command::new(&executable)
-                .args(["x", "-idq", "-y", "-p-"])
+                .args(["x", "-idq", "-y"])
+                .arg(format!("-p{}", password.unwrap_or("-")))
                 .arg(path)
                 .arg(output_dir.join(""))
                 .output()

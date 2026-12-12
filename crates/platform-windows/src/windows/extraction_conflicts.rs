@@ -204,6 +204,7 @@ unsafe extern "system" fn dialog_proc(
                 if !initialize(dialog, state) {
                     EndDialog(dialog, -2);
                 }
+                super::form::dark_dialog::dress(dialog);
                 // Initialization put keyboard focus on the list.
                 0
             }

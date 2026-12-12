@@ -706,16 +706,22 @@ fn new_rar5_archives_store_checksums_in_the_form_rar_does() {
 }
 
 #[test]
-fn only_rar_is_written_with_a_password() {
-    use super::super::{CreateOptions, NewArchiveEncryption, create_archive_encrypted};
+fn a_format_without_encryption_takes_no_password() {
+    use super::super::tar::TarWriteOptions;
+    use super::super::{
+        CreateFormat, CreateOptions, NewArchiveEncryption, create_archive_encrypted,
+    };
     use super::tests::{plan, sample_folder};
 
     let scratch = Scratch::new();
     let (root, _) = sample_folder(&scratch, false);
     let error = create_archive_encrypted(
         &plan(&[root]),
-        &scratch.0.join("secret.zip"),
-        &CreateOptions::default(),
+        &scratch.0.join("secret.tar"),
+        &CreateOptions {
+            format: CreateFormat::Tar(TarWriteOptions::default()),
+            ..CreateOptions::default()
+        },
         Some(&NewArchiveEncryption {
             password: password(SENTINEL),
             encrypt_names: false,
@@ -726,5 +732,5 @@ fn only_rar_is_written_with_a_password() {
     )
     .unwrap_err();
     assert!(matches!(error, ArchiveError::Unsupported(_)), "{error:?}");
-    assert!(!scratch.0.join("secret.zip").exists());
+    assert!(!scratch.0.join("secret.tar").exists());
 }

@@ -1,0 +1,765 @@
+{
+  "status": "captured",
+  "stage": "done",
+  "appearance": "light",
+  "input": "SendInput keyboard events",
+  "focus": "Microsoft Active Accessibility in the Win32 windows, UI Automation in the archive window",
+  "product": {
+    "application_sha256": "b16b916abff08ef08b458519c3991b7f3ca3a588335d7cc4a972926ca38d6c58",
+    "driver_commit": "faaa006773e447449941feabea200d84b036f2c5",
+    "product_commit": null
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.33828",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261207.335.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "steps": [
+    {
+      "step": "open Select by filter",
+      "keys": [
+        "Alt+E",
+        "Down",
+        "Enter"
+      ],
+      "focus": {
+        "class": "ComboBox",
+        "role": "combo box",
+        "name": "Filter",
+        "value": "New filter"
+      }
+    },
+    {
+      "step": "type a value: harbr",
+      "keys": [
+        "harbr"
+      ],
+      "focus": {
+        "class": "Edit",
+        "role": "editable text",
+        "name": "Value",
+        "value": "harbr"
+      },
+      "observed": [
+        "Affected entries: finding them…",
+        "Affected entries: none"
+      ]
+    },
+    {
+      "step": "type a value: Left, o",
+      "keys": [
+        "Left, o"
+      ],
+      "focus": {
+        "class": "Edit",
+        "role": "editable text",
+        "name": "Value",
+        "value": "harbor"
+      },
+      "observed": [
+        "Affected entries: finding them…",
+        "Affected entries: 8 files, 478.5 KiB"
+      ]
+    },
+    {
+      "step": "type a value: x",
+      "keys": [
+        "x"
+      ],
+      "focus": {
+        "class": "Edit",
+        "role": "editable text",
+        "name": "Value",
+        "value": "harboxr"
+      },
+      "observed": [
+        "Affected entries: finding them…",
+        "Affected entries: none"
+      ]
+    },
+    {
+      "step": "type a value: Backspace",
+      "keys": [
+        "Backspace"
+      ],
+      "focus": {
+        "class": "Edit",
+        "role": "editable text",
+        "name": "Value",
+        "value": "harbor"
+      },
+      "observed": [
+        "Affected entries: finding them…",
+        "Affected entries: 8 files, 478.5 KiB"
+      ]
+    },
+    {
+      "step": "choose Photos without previews",
+      "keys": [
+        "Tab",
+        "Home",
+        "Down"
+      ],
+      "focus": {
+        "class": "ComboBox",
+        "role": "combo box",
+        "name": "Filter",
+        "value": "Photos without previews"
+      }
+    },
+    {
+      "step": "type a value: Ctrl+A, Photos/Day 1/**",
+      "keys": [
+        "Ctrl+A, Photos/Day 1/**"
+      ],
+      "focus": {
+        "class": "Edit",
+        "role": "editable text",
+        "name": "Value",
+        "value": "Photos/Day 1/**"
+      },
+      "observed": [
+        "Affected entries: finding them…",
+        "Affected entries: 1 file, 39.1 KiB"
+      ]
+    },
+    {
+      "step": "choose New filter",
+      "keys": [
+        "Tab",
+        "Home",
+        "Down"
+      ],
+      "focus": {
+        "class": "ComboBox",
+        "role": "combo box",
+        "name": "Filter",
+        "value": "New filter"
+      }
+    },
+    {
+      "step": "type a value: Ctrl+A, nothing like it",
+      "keys": [
+        "Ctrl+A, nothing like it"
+      ],
+      "focus": {
+        "class": "Edit",
+        "role": "editable text",
+        "name": "Value",
+        "value": "nothing like it"
+      },
+      "observed": [
+        "Affected entries: finding them…",
+        "Affected entries: none"
+      ]
+    },
+    {
+      "step": "choose Photos without previews",
+      "keys": [
+        "Tab",
+        "Home",
+        "Down"
+      ],
+      "focus": {
+        "class": "ComboBox",
+        "role": "combo box",
+        "name": "Filter",
+        "value": "Photos without previews"
+      }
+    },
+    {
+      "step": "select the entries",
+      "keys": [
+        "Tab",
+        "Space"
+      ],
+      "focus": {
+        "name": "Harbor 1.raw",
+        "control_type": "TreeItem",
+        "automation_id": "",
+        "value": null,
+        "selected": true,
+        "keyboard_focus": true
+      }
+    },
+    {
+      "step": "select ^Filters$",
+      "keys": [
+        "Home",
+        "Down"
+      ],
+      "focus": {
+        "class": "SysListView32",
+        "role": "list",
+        "name": "Pages",
+        "item": "Filters"
+      }
+    },
+    {
+      "step": "select ^Photos without previews",
+      "keys": [
+        "Home",
+        "Down"
+      ],
+      "focus": {
+        "class": "SysListView32",
+        "role": "list",
+        "name": "Saved filters",
+        "item": "Photos without previews"
+      }
+    },
+    {
+      "step": "select ^Presets$",
+      "keys": [
+        "Home",
+        "Down"
+      ],
+      "focus": {
+        "class": "SysListView32",
+        "role": "list",
+        "name": "Pages",
+        "item": "Presets"
+      }
+    },
+    {
+      "step": "select ^Notes for the Server",
+      "keys": [
+        "Home",
+        "Down"
+      ],
+      "focus": {
+        "class": "SysListView32",
+        "role": "list",
+        "name": "Presets",
+        "item": "Notes for the Server"
+      }
+    },
+    {
+      "step": "select ^Format$",
+      "keys": [
+        "Home",
+        "Down"
+      ],
+      "focus": {
+        "class": "SysListView32",
+        "role": "list",
+        "name": "Pages",
+        "item": "Format"
+      }
+    },
+    {
+      "step": "select ^Files$",
+      "keys": [
+        "Home",
+        "Down"
+      ],
+      "focus": {
+        "class": "SysListView32",
+        "role": "list",
+        "name": "Pages",
+        "item": "Files"
+      }
+    },
+    {
+      "step": "select ^Afterward$",
+      "keys": [
+        "Home",
+        "Down"
+      ],
+      "focus": {
+        "class": "SysListView32",
+        "role": "list",
+        "name": "Pages",
+        "item": "Afterward"
+      }
+    },
+    {
+      "step": "select powershell",
+      "keys": [
+        "Home",
+        "Down"
+      ],
+      "focus": {
+        "class": "SysListView32",
+        "role": "list",
+        "name": "Programs to run",
+        "item": "powershell.exe"
+      }
+    },
+    {
+      "step": "close the preset",
+      "keys": [
+        "Escape"
+      ],
+      "focus": {
+        "class": "SysListView32",
+        "role": "list",
+        "name": "Pages",
+        "item": "Presets"
+      }
+    },
+    {
+      "step": "go to Unpack and file away in Extract with preset",
+      "keys": [
+        "Alt+F",
+        "Down",
+        "Right",
+        "Down"
+      ],
+      "focus": null,
+      "observed": [
+        "[Unpack and file away] Edit presets",
+        "New archive New archive with preset Open archive Open recent Open by path -Open as Close archive -Revert to saved Rename archive Move archive to -Save -Save as Extract [Extract with preset] Test archive -Repair archive -Rebuild volumes Export listing Add folder Add files Update from disk New folder Portable cleanup Filename encoding Convert filenames to UTF-8 ZIP write limits macOS metadata in archives Forget remembered password Forget all remembered passwords Settings -Cancel operation Exit"
+      ]
+    },
+    {
+      "step": "the extraction form",
+      "keys": [
+        "Enter"
+      ],
+      "focus": {
+        "class": "ComboBox",
+        "role": "combo box",
+        "name": "Scope",
+        "value": "All entries (15)"
+      },
+      "observed": [
+        "Extract archive",
+        "&Scope",
+        "All entries (15)",
+        "Destination",
+        "D:\\Work-light\\Inbox",
+        "&Choose…",
+        "&Placement",
+        "Directly in “Inbox”",
+        "Folder &name",
+        "Field notes-extracted",
+        "Leave out the archive’s &folders",
+        "Leave out &empty folders",
+        "If a f&ile exists",
+        "Skip",
+        "If a folder e&xists",
+        "Merge",
+        "Preset “Unpack and file away”. Afterward: Move the archive “Field notes.zip” to “D:\\Work-light\\Done”, only if everything in it was extracted. Ask reviews existing items before writing. If extraction is interrupted, files written before it stay in the destination.",
+        "Show extraction &limits",
+        "Continue…",
+        "Cancel",
+        "Scope",
+        "Choose…",
+        "Placement",
+        "Folder name",
+        "Leave out the archive’s folders",
+        "Leave out empty folders",
+        "If a file exists",
+        "If a folder exists",
+        "Show extraction limits"
+      ]
+    },
+    {
+      "step": "the times of the files",
+      "keys": [
+        "Enter"
+      ],
+      "focus": {
+        "class": "Button",
+        "role": "push button",
+        "name": "Extract with Metadata"
+      },
+      "observed": [
+        "&Extract with Metadata",
+        "&Next Page",
+        "Cancel",
+        "Review Extraction Metadata",
+        "Destination\nD:\\Work-light\\Inbox\n\nRestore 0 modification times and apply 0 permission settings. ArcForge checks the destination again before writing.\n\nSupported times can be restored. The destination supplies permissions. Archive comments and extended metadata stay in the ZIP.\n\nPage 1 of 4\n\nNotes/Day 1.txt\nArchive time zone unknown · Archive permissions unknown\n\nPhotos/Day 1/Harbor 1.jpg\nArchive time zone unknown · Archive permissions unknown\n\nPhotos/Day 1/Harbor 1.raw\nArchive time zone unknown · Archive permissions unknown\n\nNotes/Day 2.txt\nArchive time zone unknown · Archive permissions unknown",
+        "Extract with Metadata",
+        "Next Page"
+      ]
+    },
+    {
+      "step": "answer a question",
+      "keys": [
+        "Enter"
+      ],
+      "focus": {
+        "class": "Button",
+        "role": "push button",
+        "name": "Done"
+      },
+      "observed": [
+        "ArcForge",
+        "&Copy destination Done Extraction complete D:\\Work-light\\Inbox\n13 files · 7 directories · 492.3 KiB\n15 of 15 planned entries completed\n1 skipped · 0 modification times restored · 0 permission settings applied\nThe source archive is unchanged. Copy destination"
+      ]
+    },
+    {
+      "step": "the archive stays",
+      "keys": [
+        "Enter"
+      ],
+      "focus": {
+        "class": "Button",
+        "role": "push button",
+        "name": "OK"
+      },
+      "observed": [
+        "OK",
+        "MainInstructionIcon",
+        "Extracted “Field notes.zip”, but one action after it was not done.",
+        "“Field notes.zip” was kept: “Plan.txt” was skipped.",
+        "See details"
+      ]
+    },
+    {
+      "step": "go to Notes for the Server in New archive with preset",
+      "keys": [
+        "Alt+F",
+        "Down",
+        "Right",
+        "Down"
+      ],
+      "focus": null,
+      "observed": [
+        "[Notes for the Server] Small parts (default) No preset Edit presets",
+        "New archive [New archive with preset] Open archive Open recent Open by path -Open as Close archive -Revert to saved Rename archive Move archive to -Save -Save as Extract Extract with preset Test archive -Repair archive -Rebuild volumes Export listing Add folder Add files Update from disk New folder Portable cleanup Filename encoding Convert filenames to UTF-8 ZIP write limits macOS metadata in archives Forget remembered password Forget all remembered passwords Settings -Cancel operation Exit"
+      ]
+    },
+    {
+      "step": "the new archive",
+      "keys": [
+        "Enter"
+      ],
+      "focus": {
+        "class": "Button",
+        "role": "push button",
+        "name": "Add files…"
+      },
+      "observed": [
+        "Add &files…",
+        "Add f&olders…",
+        "&Review contents…",
+        "Cancel",
+        "New archive",
+        "0 items selected. Add files or folders, then review the archive contents.\nPreset “Notes for the Server” · LZMA2 level 5 · 7z archive",
+        "Add files…",
+        "Add folders…",
+        "Review contents…"
+      ]
+    },
+    {
+      "step": "the review",
+      "keys": [
+        "Enter"
+      ],
+      "focus": {
+        "class": "Button",
+        "role": "push button",
+        "name": "Create archive"
+      },
+      "observed": [
+        "&Create archive",
+        "Add &more inputs…",
+        "&Options…",
+        "Cancel",
+        "Review new 7z archive",
+        "1 entry · 540 B · LZMA2 level 5 · 7z archive\nEncryption is unavailable.\n\nPreset “Notes for the Server”\nFilter: Everything but what 1 rule takes.\nSaved as “Summary.txt.7z” in “D:\\Work-light\\Shelf”.\nAfterward: Run “C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe” with “-NoProfile”, “-ExecutionPolicy”, “Bypass”, “-File”, “D:\\Work-light\\Tools\\Copy to server.ps1” and the archive's path, for at most 10 minutes. Move “Summary.txt” to “D:\\Work-light\\Done”, only after the archive was compared with it.\nNo time or size limit · progress is shown and Stop cancels\n\nStore regular files, folders, and representable modification times.\n\nSummary.txt",
+        "Create archive",
+        "Add more inputs…",
+        "Options…"
+      ]
+    },
+    {
+      "step": "the program failed",
+      "keys": [
+        "Enter"
+      ],
+      "focus": {
+        "class": "Button",
+        "role": "push button",
+        "name": "OK"
+      },
+      "observed": [
+        "&Try again",
+        "OK",
+        "MainInstructionIcon",
+        "Created “Summary.txt.7z”, but 2 actions after it were not done.",
+        "“powershell.exe” did not succeed: it ended with exit code 1.\nIts last output:\nThe server is not connected.\n\nThe sources were kept: “C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe” runs before it and did not succeed.\n\nTry again does only what was not done.",
+        "See details",
+        "Try again"
+      ]
+    },
+    {
+      "step": "try again",
+      "keys": [
+        "Tab",
+        "Enter"
+      ],
+      "focus": {
+        "name": "Archive contents",
+        "control_type": "Tree",
+        "automation_id": "",
+        "value": null,
+        "selected": null,
+        "keyboard_focus": true
+      },
+      "observed": [
+        "the server has Summary.txt.7z"
+      ]
+    },
+    {
+      "step": "select Afterward.*Completed",
+      "keys": [
+        "Home",
+        "Down"
+      ],
+      "focus": {
+        "class": "SysListView32",
+        "role": "list",
+        "name": "Activity",
+        "item": "2026-12-11 18:11"
+      },
+      "observed": [
+        "Afterward · Completed\r\nStarted: 2026-12-11 18:11:28\r\nDuration: 0.3 s\r\nDestination: D:\\Work-light\\Shelf\\Summary.txt.7z\r\nResult: Created “Summary.txt.7z”, then ran “powershell.exe” and moved “Summary.txt” to “Done”.\r\n\r\nDone: Run “C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe”.\r\nDone: Move the sources to “D:\\Work-light\\Done”.\r\n“D:\\Work-light\\Reports\\Summary.txt” is now “D:\\Work-light\\Done\\Summary.txt”.\r\n"
+      ]
+    },
+    {
+      "step": "select Afterward.*Failed",
+      "keys": [
+        "Home",
+        "Down"
+      ],
+      "focus": {
+        "class": "SysListView32",
+        "role": "list",
+        "name": "Activity",
+        "item": "2026-12-11 18:11"
+      },
+      "observed": [
+        "Afterward · Failed\r\nStarted: 2026-12-11 18:11:23\r\nDuration: 2.4 s\r\nDestination: D:\\Work-light\\Shelf\\Summary.txt.7z\r\nResult: Created “Summary.txt.7z”, but 2 actions after it were not done.\r\n\r\nNot done: Run “C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe”: it ended with exit code 1.\r\nNot started: Move the sources to “D:\\Work-light\\Done”: “C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe” runs before it and did not succeed.\r\n"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "name": "01-edit-menu.png",
+      "pixels": [
+        982,
+        641
+      ],
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96
+    },
+    {
+      "name": "02-filter-new.png",
+      "pixels": [
+        615,
+        713
+      ],
+      "title": "Select by filter",
+      "dpi": 96
+    },
+    {
+      "name": "03-filter-typed.png",
+      "pixels": [
+        615,
+        713
+      ],
+      "title": "Select by filter",
+      "dpi": 96
+    },
+    {
+      "name": "04-filter-saved.png",
+      "pixels": [
+        615,
+        713
+      ],
+      "title": "Select by filter",
+      "dpi": 96
+    },
+    {
+      "name": "05-filter-changed.png",
+      "pixels": [
+        615,
+        713
+      ],
+      "title": "Select by filter",
+      "dpi": 96
+    },
+    {
+      "name": "06-filter-takes-nothing.png",
+      "pixels": [
+        615,
+        713
+      ],
+      "title": "Select by filter",
+      "dpi": 96
+    },
+    {
+      "name": "07-filter-selected.png",
+      "pixels": [
+        982,
+        641
+      ],
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96
+    },
+    {
+      "name": "08-settings-filters.png",
+      "pixels": [
+        755,
+        538
+      ],
+      "title": "ArcForge Settings",
+      "dpi": 96
+    },
+    {
+      "name": "09-settings-presets.png",
+      "pixels": [
+        755,
+        538
+      ],
+      "title": "ArcForge Settings",
+      "dpi": 96
+    },
+    {
+      "name": "10-preset-general.png",
+      "pixels": [
+        755,
+        538
+      ],
+      "title": "Preset “Notes for the Server”",
+      "dpi": 96
+    },
+    {
+      "name": "11-preset-format.png",
+      "pixels": [
+        755,
+        538
+      ],
+      "title": "Preset “Notes for the Server”",
+      "dpi": 96
+    },
+    {
+      "name": "12-preset-files.png",
+      "pixels": [
+        755,
+        538
+      ],
+      "title": "Preset “Notes for the Server”",
+      "dpi": 96
+    },
+    {
+      "name": "13-preset-programs-to-allow.png",
+      "pixels": [
+        755,
+        538
+      ],
+      "title": "Preset “Notes for the Server”",
+      "dpi": 96
+    },
+    {
+      "name": "14-preset-afterward.png",
+      "pixels": [
+        755,
+        538
+      ],
+      "title": "Preset “Notes for the Server”",
+      "dpi": 96
+    },
+    {
+      "name": "15-extract-with-preset.png",
+      "pixels": [
+        982,
+        746
+      ],
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96
+    },
+    {
+      "name": "16-extraction-form.png",
+      "pixels": [
+        601,
+        475
+      ],
+      "title": "Extract archive",
+      "dpi": 96
+    },
+    {
+      "name": "17-archive-stays.png",
+      "pixels": [
+        352,
+        180
+      ],
+      "title": "ArcForge",
+      "dpi": 96
+    },
+    {
+      "name": "18-new-archive-with-preset.png",
+      "pixels": [
+        982,
+        746
+      ],
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96
+    },
+    {
+      "name": "19-choose-items.png",
+      "pixels": [
+        477,
+        164
+      ],
+      "title": "ArcForge",
+      "dpi": 96
+    },
+    {
+      "name": "20-creation-review.png",
+      "pixels": [
+        503,
+        359
+      ],
+      "title": "ArcForge",
+      "dpi": 96
+    },
+    {
+      "name": "21-action-failed.png",
+      "pixels": [
+        423,
+        300
+      ],
+      "title": "ArcForge",
+      "dpi": 96
+    },
+    {
+      "name": "22-actions-done.png",
+      "pixels": [
+        982,
+        641
+      ],
+      "title": "Summary.txt.7z - ArcForge",
+      "dpi": 96
+    },
+    {
+      "name": "23-activity-afterward.png",
+      "pixels": [
+        825,
+        557
+      ],
+      "title": "Activity",
+      "dpi": 96
+    },
+    {
+      "name": "24-activity-afterward-failed.png",
+      "pixels": [
+        825,
+        557
+      ],
+      "title": "Activity",
+      "dpi": 96
+    }
+  ]
+}

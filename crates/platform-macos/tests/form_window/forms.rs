@@ -89,6 +89,7 @@ pub(crate) fn settings() -> Form {
     quarantine.enabled = false;
     Form {
         title: "ArcForge Settings".into(),
+        subtitle: String::new(),
         search_hint: "Search settings".into(),
         page: 0,
         accept: None,
@@ -344,6 +345,7 @@ pub(crate) fn activity(count: u32) -> Form {
     });
     Form {
         title: "Activity".into(),
+        subtitle: String::new(),
         search_hint: "Search activity".into(),
         page: 0,
         accept: None,

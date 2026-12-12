@@ -468,16 +468,17 @@ pub fn overflow_items(state: &State) -> Result<Vec<(String, bool, bool)>, String
 }
 
 /// Whether the shell finds an overflow button in the default toolbar, for each
-/// width of a window that is never shown. For a test, on the main thread.
+/// width of a window that is never shown. Each width has some seconds to give
+/// the answer in `expected`. For a test, on the main thread.
 #[doc(hidden)]
-pub fn overflow_button_found(widths: &[f64]) -> Result<Vec<bool>, String> {
+pub fn overflow_button_found(expected: &[(f64, bool)]) -> Result<Vec<bool>, String> {
     #[cfg(target_os = "macos")]
     {
-        macos::overflow_button_found(widths)
+        macos::overflow_button_found(expected)
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = widths;
+        let _ = expected;
         Err("AppKit toolbars are only on macOS".into())
     }
 }
@@ -493,6 +494,26 @@ pub fn move_menu_items(first: &State, then: &State) -> Result<Vec<(String, bool)
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (first, then);
+        Err("AppKit menus are only on macOS".into())
+    }
+}
+
+/// The titles of a menu and what each item does.
+#[doc(hidden)]
+pub type MenuCommands = Vec<(String, Option<Command>)>;
+
+/// The presets and what follows them in File > New Archive with Preset, File >
+/// Extract with Preset and the toolbar's Extract menu, after each of `states`
+/// in turn. For a test, on the main thread.
+#[doc(hidden)]
+pub fn preset_menu_items(states: &[State]) -> Result<Vec<MenuCommands>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::preset_menu_items(states)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = states;
         Err("AppKit menus are only on macOS".into())
     }
 }
@@ -799,8 +820,12 @@ pub enum Command {
     NewArchive,
     OpenArchive,
     OpenByPath,
+    ConvertArchive,
     /// File > Open As…: open the archive file another way (#53).
     OpenAs,
+    /// File > Set Password…: a new password for the open archive's files,
+    /// or none (#77).
+    ArchivePassword,
     /// File > Forget Remembered Password (#49).
     ForgetRememberedPassword,
     /// File > Forget All Remembered Passwords… (#49).
@@ -1041,10 +1066,13 @@ pub struct State {
     /// Save over the opened archive without a panel.
     pub can_save: bool,
     pub can_save_as: bool,
+    pub can_convert_archive: bool,
     /// Reopen the current archive from disk (asks before discarding edits).
     pub can_reopen: bool,
     /// The archive file can be read another way, and nothing is staged.
     pub can_open_as: bool,
+    /// The open archive's provider changes the password of its files.
+    pub can_change_password: bool,
     /// The keychain holds a password ArcForge may remember for the open
     /// archive, and one archive is open.
     pub can_forget_password: bool,
@@ -1154,8 +1182,10 @@ impl Default for State {
             can_redo: false,
             can_save: false,
             can_save_as: false,
+            can_convert_archive: false,
             can_reopen: false,
             can_open_as: false,
+            can_change_password: false,
             can_forget_password: false,
             can_forget_all_passwords: false,
             can_filename_encoding: false,

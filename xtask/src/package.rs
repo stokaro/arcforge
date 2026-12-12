@@ -18,6 +18,7 @@ pub(crate) mod msi;
 pub(crate) mod quicklook;
 #[cfg(test)]
 mod tests;
+pub(crate) mod universal;
 
 pub fn run(root: &Path, options: &Options) -> Result<()> {
     crate::notices::run(root)?;
@@ -26,12 +27,19 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         Some(target) => target.clone(),
         None => host_target(root)?,
     };
-    let delivery = &manifest.target(&target)?.for_variant(options.variant())?;
+    let delivery = manifest.target(&target)?;
+    if delivery.is_universal() {
+        return Err(format!(
+            "{target} is merged from the bundles of both macOS targets: package those, then run cargo xtask package-universal"
+        )
+        .into());
+    }
+    let delivery = &delivery.for_variant(options.variant())?;
     let dist = delivery.variant.delivery_directory(root);
     if options.sign_macos && !target.ends_with("-apple-darwin") {
         return Err("--sign-macos packaging requires a macOS target".into());
     }
-    crate::release::remove_if_present(&dist.join(delivery.evidence_filename()))?;
+    crate::release::remove_if_present(&dist.join(delivery.evidence_filename(&target)))?;
     if let Some(evidence) = delivery.installer_evidence_filename() {
         crate::release::remove_if_present(&dist.join(evidence))?;
     }
@@ -182,8 +190,9 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
     let check = || -> Result<()> {
         crate::variant::verify_bundle(&staging, delivery)?;
         crate::release::backends::check_components(&staging, delivery)?;
-        if execution(&host_target(root)?, &target).is_some() {
-            crate::release::backends::probe(root, &staging, delivery)?;
+        let host = host_target(root)?;
+        if execution(&host, &target).is_some() {
+            crate::release::backends::probe(root, &staging, delivery, &host)?;
         }
         Ok(())
     };
@@ -206,19 +215,7 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
     }
 
     fs::create_dir_all(&dist)?;
-    let extension = delivery.archive.as_str();
-    let archive = dist.join(delivery.filename());
-    let temporary_archive = archive.with_extension(format!("{extension}.partial"));
-    if extension == "tar.gz" {
-        write_tar(&staging, &stem, &temporary_archive)?;
-    } else {
-        write_zip(&staging, &stem, &temporary_archive)?;
-    }
-    if archive.exists() {
-        fs::remove_file(&archive)?;
-    }
-    fs::rename(&temporary_archive, &archive)?;
-    write_checksum(&archive)?;
+    write_archive(&staging, delivery, &dist)?;
     if let Some(installer) = delivery.installer_filename() {
         let output = dist.join(installer);
         msi::build(
@@ -242,6 +239,24 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Write the bundle's archive from its staging folder, complete or not at
+/// all, with its checksum file.
+fn write_archive(staging: &Path, delivery: &crate::release::Target, dist: &Path) -> Result<()> {
+    let extension = delivery.archive.as_str();
+    let archive = dist.join(delivery.filename());
+    let temporary_archive = archive.with_extension(format!("{extension}.partial"));
+    if extension == "tar.gz" {
+        write_tar(staging, &delivery.stem(), &temporary_archive)?;
+    } else {
+        write_zip(staging, &delivery.stem(), &temporary_archive)?;
+    }
+    if archive.exists() {
+        fs::remove_file(&archive)?;
+    }
+    fs::rename(&temporary_archive, &archive)?;
+    write_checksum(&archive)
 }
 
 /// Write `<file>.sha256` in the `sha256sum` format beside a release asset.
@@ -370,7 +385,10 @@ impl Execution {
 pub(crate) const ROSETTA: &str = "rosetta-2";
 
 pub(crate) fn execution(host: &str, target: &str) -> Option<Execution> {
-    if host == target {
+    // The universal bundle runs natively on either kind of Mac. Whether an
+    // x86_64 host is an Intel Mac and not Rosetta 2 is checked separately
+    // (release::universal::machine).
+    if host == target || target == crate::release::UNIVERSAL && host.ends_with("-apple-darwin") {
         return Some(Execution::Native);
     }
     let translated = host == "aarch64-apple-darwin"
@@ -520,6 +538,9 @@ pub(crate) fn hash_file(path: &Path) -> Result<String> {
 }
 
 pub(crate) fn verify_binary(path: &Path, target: &str) -> Result<()> {
+    if target.contains("apple") {
+        return macho::verify_architectures(path, target);
+    }
     let mut file = File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let mut header = [0_u8; 64];
     file.read_exact(&mut header)?;
@@ -529,14 +550,6 @@ pub(crate) fn verify_binary(path: &Path, target: &str) -> Result<()> {
             && header[4] == 2
             && header[5] == 1
             && u16::from_le_bytes([header[18], header[19]]) == if arm { 183 } else { 62 }
-    } else if target.contains("apple") {
-        header[..4] == [0xcf, 0xfa, 0xed, 0xfe]
-            && u32::from_le_bytes([header[4], header[5], header[6], header[7]])
-                == if arm {
-                    macho::CPU_ARM64
-                } else {
-                    macho::CPU_X86_64
-                }
     } else {
         let offset = u32::from_le_bytes([header[60], header[61], header[62], header[63]]);
         file.seek(SeekFrom::Start(u64::from(offset)))?;
@@ -720,7 +733,19 @@ pub(crate) fn verify_complete(path: &Path, target: &str) -> Result<()> {
             .map(|(sections, programs)| sections.max(programs))
             .ok_or_else(|| format!("{} has an invalid ELF header", path.display()))?
     } else if target.contains("apple") {
-        macho::MachO::read(path)?.extent
+        for (slice, image) in macho::MachO::read_all(path)? {
+            if image.extent > slice.size {
+                return Err(format!(
+                    "{} is truncated: its {} headers place data up to byte {}, but the code has {} bytes",
+                    path.display(),
+                    macho::architecture(slice.cpu)?.1,
+                    image.extent,
+                    slice.size
+                )
+                .into());
+            }
+        }
+        return Ok(());
     } else {
         PeImage::parse(&read_image(path)?)
             .and_then(|image| image.extent())
@@ -790,14 +815,19 @@ pub(crate) fn verify_static_runtime(bytes: &[u8], path: &Path) -> Result<()> {
 /// toolbar appearance.
 const MINIMUM_GUI_SDK_MAJOR: u32 = 26;
 
-/// Hold a macOS executable to the published minimum: the linker recorded
-/// exactly that deployment target, and it loads only libraries in macOS's
-/// own locations, nothing a user would have to install. That a system
-/// framework exists on the minimum release is the audit's job (see
-/// docs/decisions/macos-dmg.md). The GUI must also be linked against a
-/// current SDK.
+/// Hold a macOS executable, each slice of a universal one, to the published
+/// minimum: the linker recorded exactly that deployment target, and it loads
+/// only libraries in macOS's own locations, nothing a user would have to
+/// install. That a system framework exists on the minimum release is the
+/// audit's job (see docs/decisions/macos-dmg.md). The GUI must also be
+/// linked against a current SDK.
 pub(crate) fn verify_macos_executable(path: &Path, minimum: &str, gui: bool) -> Result<()> {
-    let macho = macho::MachO::read(path)?;
+    macho::MachO::read_all(path)?
+        .iter()
+        .try_for_each(|(_, image)| verify_macos_image(path, image, minimum, gui))
+}
+
+fn verify_macos_image(path: &Path, macho: &macho::MachO, minimum: &str, gui: bool) -> Result<()> {
     let expected =
         macho::Version::parse(minimum).ok_or_else(|| format!("invalid minimum macOS {minimum}"))?;
     let (Some(deployment), Some(sdk)) = (macho.minimum, macho.sdk) else {

@@ -3,7 +3,8 @@
 use std::path::Path;
 
 use arcforge_platform_macos::{
-    State, menu_bar_items, move_menu_items, overflow_button_found, overflow_items,
+    Command, PresetTitles, State, menu_bar_items, move_menu_items, overflow_button_found,
+    overflow_items, preset_menu_items,
 };
 use objc2::MainThreadMarker;
 
@@ -14,6 +15,7 @@ pub(crate) const TESTS: &[Test] = &[
     ("no_two_items_share_a_shortcut", shortcuts),
     ("commands_document_lists_the_menu_bar", document),
     ("the_move_menu_lists_the_folders_the_user_added", places),
+    ("the_preset_menus_list_the_saved_presets", presets),
     ("the_overflow_menu_enables_what_the_toolbar_does", overflow),
     (
         "the_overflow_button_is_told_from_the_menus_of_items",
@@ -76,6 +78,55 @@ fn places(_: MainThreadMarker) {
     );
 }
 
+/// A menu without presets has no separator, and the lists do not grow when
+/// the presets change (#48, #797).
+fn presets(_: MainThreadMarker) {
+    let state = |create: (&[&str], bool), extract: (&[&str], bool)| {
+        let titles = |(titles, has_default): (&[&str], bool)| PresetTitles {
+            titles: titles.iter().map(|title| (*title).to_owned()).collect(),
+            has_default,
+        };
+        State {
+            create_presets: titles(create),
+            extract_presets: titles(extract),
+            ..State::default()
+        }
+    };
+    let item = |title: &str, command| (title.to_owned(), command);
+    let edit = item("Edit Presets…", Some(Command::EditPresets));
+    let separator = item("", None);
+    let none = state((&[], false), (&[], false));
+    let some = state((&["Photos"], false), (&["Notes", "Scans"], true));
+
+    let only_edit = vec![edit.clone()];
+    assert_eq!(
+        preset_menu_items(std::slice::from_ref(&none)).unwrap(),
+        [only_edit.clone(), only_edit.clone(), only_edit.clone()]
+    );
+
+    let create = vec![
+        item("Photos", Some(Command::NewArchiveWith(Some(0)))),
+        separator.clone(),
+        edit.clone(),
+    ];
+    let extract = vec![
+        item("Notes", Some(Command::ExtractWith(Some(0)))),
+        item("Scans", Some(Command::ExtractWith(Some(1)))),
+        item("No Preset", Some(Command::ExtractWith(None))),
+        separator,
+        edit,
+    ];
+    let more = state((&["Old", "Older"], true), (&["Old"], false));
+    assert_eq!(
+        preset_menu_items(&[more, some.clone()]).unwrap(),
+        [create, extract.clone(), extract]
+    );
+    assert_eq!(
+        preset_menu_items(&[some, none]).unwrap(),
+        [only_edit.clone(), only_edit.clone(), only_edit]
+    );
+}
+
 fn overflow(_: MainThreadMarker) {
     let state = State {
         can_test: true,
@@ -93,8 +144,9 @@ fn overflow(_: MainThreadMarker) {
 /// Extract and Move are pop-up buttons too, also in the wide toolbar, and must
 /// not be taken for the overflow button (#781).
 fn overflow_button(_: MainThreadMarker) {
-    let found = overflow_button_found(&[1600.0, 700.0, 1600.0]).unwrap();
-    assert_eq!(found, [false, true, false]);
+    let widths = [(1600.0, false), (700.0, true), (1600.0, false)];
+    let found = overflow_button_found(&widths).unwrap();
+    assert_eq!(found, widths.map(|(_, found)| found));
 }
 
 fn document(_: MainThreadMarker) {

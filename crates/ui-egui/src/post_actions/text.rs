@@ -5,8 +5,9 @@ use std::path::Path;
 
 use arcforge_core::archive::escape_display;
 use arcforge_core::archive::post_action::{
-    FILE_MANAGER, PostActionOperation, PostActionStep, PostActionWork, PostActions, ProgramReport,
-    SourceAction, SourceOutcome, SourceReport, StepOutcome, StepReport, TRASH, display_path,
+    FILE_MANAGER, KeptReason, PostActionOperation, PostActionStep, PostActionWork, PostActions,
+    ProgramReport, SourceAction, SourceOutcome, SourceReport, StepOutcome, StepReport, TRASH,
+    display_path,
 };
 
 use crate::counted;
@@ -125,21 +126,49 @@ pub(super) fn failure(actions: &PostActions) -> String {
     format!("{}, but {what} not done.", operation(actions))
 }
 
-/// The status line after the user stopped the actions.
+/// The status line after the user stopped the actions, and the first line of
+/// the alert when something is left to look at.
 pub(super) fn stopped(actions: &PostActions) -> String {
     let sources = actions
         .report()
         .step(PostActionStep::Sources)
         .is_some_and(|step| step.outcome != StepOutcome::Succeeded);
-    format!(
-        "{}. You stopped the actions after it.{}",
-        operation(actions),
-        if sources {
-            " What was not moved is where it was."
+    let operation = operation(actions);
+    if actions.is_refused() {
+        let moved = if sources {
+            ", and nothing was moved"
         } else {
             ""
-        }
-    )
+        };
+        return format!("{operation} before you stopped it. No action after it ran{moved}.");
+    }
+    let rest = match for_attention(actions) {
+        0 if sources => " What was not moved is where it was.".into(),
+        0 => String::new(),
+        more => format!(
+            " {} your attention.",
+            counted(more, "item needs", "items need")
+        ),
+    };
+    format!("{operation}. You stopped the actions after it.{rest}")
+}
+
+/// How many sources have more to say than that the user stopped: each could
+/// not go for another reason, or has a copy that is left.
+pub(super) fn for_attention(actions: &PostActions) -> u64 {
+    let step = actions.report().step(PostActionStep::Sources);
+    step.map_or(0, |step| {
+        step.sources
+            .iter()
+            .filter(|source| needs_attention(source))
+            .count() as u64
+    })
+}
+
+fn needs_attention(source: &SourceReport) -> bool {
+    matches!(&source.outcome,
+        SourceOutcome::Kept { reason, copy, unfinished_copy, .. }
+            if *reason != KeptReason::Cancelled || copy.is_some() || unfinished_copy.is_some())
 }
 
 /// Why each action that was not done was not, for the alert.
@@ -208,8 +237,10 @@ fn problem(actions: &PostActions, step: &StepReport) -> Option<String> {
 fn sources(actions: &PostActions, sources: &[SourceReport]) -> String {
     let mut lines = Vec::new();
     let mut more = 0;
-    for source in sources {
-        if let SourceOutcome::Kept { .. } = source.outcome {
+    let (first, rest): (Vec<_>, Vec<_>) =
+        sources.iter().partition(|source| needs_attention(source));
+    for source in first.into_iter().chain(rest) {
+        if source.outcome.kept() {
             if lines.len() < SOURCES {
                 lines.push(source_line(source, name));
             } else {
@@ -240,10 +271,18 @@ fn source_line(source: &SourceReport, show: impl Fn(&Path) -> String) -> String 
     match &source.outcome {
         SourceOutcome::Trashed { .. } => format!("{path} is in {TRASH}."),
         SourceOutcome::Moved { destination, .. } => format!("{path} is now {}.", full(destination)),
-        SourceOutcome::Kept { detail, copy, .. } => {
+        SourceOutcome::Kept {
+            detail,
+            copy,
+            unfinished_copy,
+            ..
+        } => {
             let mut line = because(&format!("{path} was kept"), detail);
             if let Some(copy) = copy {
                 line.push_str(&format!(" A complete copy is at {}.", full(copy)));
+            }
+            if let Some(copy) = unfinished_copy {
+                line.push_str(&format!(" An unfinished copy is still at {}.", full(copy)));
             }
             line
         }

@@ -543,14 +543,14 @@ fn create_refuses_rar_options_it_cannot_honor_before_writing() {
             vec!["--format", "rar", "--level", "best"],
             "--level must be an integer or smallest",
         ),
-        (vec!["--solid"], "--solid applies to RAR only"),
+        (vec!["--solid"], "--solid applies to RAR and 7z only"),
         (
             vec!["--format", "rar", "--level", "0", "--solid"],
             "--solid needs --level 1 to 5",
         ),
         (
             vec!["--format", "gzip", "--solid"],
-            "--solid applies to RAR only",
+            "--solid applies to RAR and 7z only",
         ),
         (
             vec!["--format", "rar4", "--compression", "stored"],

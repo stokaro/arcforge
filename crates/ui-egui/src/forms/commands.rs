@@ -48,6 +48,7 @@ const SYNONYMS: &[(&str, &str)] = &[
     ("inspector", "info details preview"),
     ("encoding", "charset codepage names"),
     ("password", "forget keychain keyring"),
+    ("set password", "encrypt protect lock aes decrypt"),
     ("files pane", "sidebar favorites tree"),
     ("revert", "reload reopen discard"),
     ("activity", "log history transcript"),

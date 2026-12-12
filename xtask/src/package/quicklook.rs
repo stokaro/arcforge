@@ -39,10 +39,12 @@ const APP_STORE_ENTITLEMENTS: [(&str, &str); 3] = [
         include_str!("../../../release/app-store/arcforge-cli.entitlements"),
     ),
 ];
-/// Every type of a format the core opens by path. The first eleven are
+/// Every type of a format the core opens by path. The first fifteen are
 /// declared by macOS itself (checked with `mdls -name kMDItemContentType`
-/// on macOS 27.2); the app imports the rest, see [`IMPORTED_TYPES`].
-pub(crate) const CONTENT_TYPES: [&str; 18] = [
+/// on macOS 27.2); the app imports the rest, see [`IMPORTED_TYPES`]. A
+/// static library, `.a`, has no type in macOS, and ArcForge does not give
+/// it one: it opens by content from the open panel.
+pub(crate) const CONTENT_TYPES: [&str; 24] = [
     "public.zip-archive",
     "com.pkware.zip-archive",
     "org.7-zip.7-zip-archive",
@@ -54,6 +56,10 @@ pub(crate) const CONTENT_TYPES: [&str; 18] = [
     "org.tukaani.xz-archive",
     "org.tukaani.tar-xz-archive",
     "public.z-archive",
+    "public.cpio-archive",
+    "com.apple.bom-compressed-cpio",
+    "com.apple.xar-archive",
+    "com.apple.installer-package-archive",
     "com.rarlab.rar-archive",
     "com.facebook.zst-archive",
     "com.facebook.tar-zst-archive",
@@ -61,6 +67,8 @@ pub(crate) const CONTENT_TYPES: [&str; 18] = [
     "org.nongnu.lzip-archive",
     "org.tukaani.lzma-archive",
     "net.zlib.zlib-archive",
+    "com.redhat.rpm-archive",
+    "org.debian.deb-archive",
 ];
 
 /// Types macOS 27.2 does not declare: their extensions get a dynamic type,
@@ -68,8 +76,10 @@ pub(crate) const CONTENT_TYPES: [&str; 18] = [
 /// stay owned by their formats. RAR, Zstandard and Brotli use the
 /// identifiers other archive apps import. Neither `.taz` nor `.tlz` is
 /// declared: `.tar.Z` and `.tar.lz` take the type of their last suffix.
+/// The RPM and Debian package types are the identifiers other archive apps
+/// import.
 /// (identifier, description, extensions, MIME type)
-pub(crate) const IMPORTED_TYPES: [(&str, &str, &[&str], Option<&str>); 7] = [
+pub(crate) const IMPORTED_TYPES: [(&str, &str, &[&str], Option<&str>); 9] = [
     (
         "com.rarlab.rar-archive",
         "RAR Archive",
@@ -102,6 +112,18 @@ pub(crate) const IMPORTED_TYPES: [(&str, &str, &[&str], Option<&str>); 7] = [
         Some("application/x-lzma"),
     ),
     ("net.zlib.zlib-archive", "Zlib Archive", &["zz"], None),
+    (
+        "com.redhat.rpm-archive",
+        "RPM Package",
+        &["rpm"],
+        Some("application/x-rpm"),
+    ),
+    (
+        "org.debian.deb-archive",
+        "Debian Package",
+        &["deb"],
+        Some("application/vnd.debian.binary-package"),
+    ),
 ];
 
 /// The app's `CFBundleDocumentTypes` entry: ArcForge opens every type it
@@ -292,9 +314,9 @@ pub(crate) fn inspect(directory: &Path, target: &crate::release::Target) -> Resu
     crate::package::verify_packaged_binary(&contents.join("MacOS").join(EXECUTABLE), target)
 }
 
-/// Verify the signatures of the app and the code nested in it, and that each
-/// carries exactly the entitlements of its variant. The full app and CLI
-/// have none, so no sandbox; every extension needs the App Sandbox.
+/// Verify the signatures and the committed entitlements of every architecture
+/// of the app, its CLI, and its Quick Look extension. `codesign --verify`
+/// checks all slices, but `--display` reads only the selected one.
 pub(crate) fn verify_signatures(directory: &Path, target: &crate::release::Target) -> Result<()> {
     codesign(&[
         "--verify".as_ref(),
@@ -309,9 +331,12 @@ pub(crate) fn verify_signatures(directory: &Path, target: &crate::release::Targe
         "--verbose=2".as_ref(),
         directory.join(APPEX).as_os_str(),
     ])?;
-    for (code, committed) in committed_entitlements(target.variant) {
-        let signed = signed_entitlements(&directory.join(code))?;
-        check_entitlements(target.variant, code, &signed, committed)?;
+    for &cpu in super::macho::cpus(&target.target) {
+        let architecture = super::macho::architecture(cpu)?.1;
+        for (code, committed) in committed_entitlements(target.variant) {
+            let signed = signed_entitlements(&directory.join(code), architecture)?;
+            check_entitlements(target.variant, code, &signed, committed)?;
+        }
     }
     Ok(())
 }
@@ -327,14 +352,15 @@ fn committed_entitlements(variant: Variant) -> [(&'static str, &'static str); 3]
 }
 
 /// The entitlements in the signature of `code`, empty for none.
-fn signed_entitlements(code: &Path) -> Result<String> {
+fn signed_entitlements(code: &Path, architecture: &str) -> Result<String> {
     let output = Command::new("codesign")
-        .args(["--display", "--entitlements", "-", "--xml"])
+        .args(["--display", "--architecture", architecture])
+        .args(["--entitlements", "-", "--xml"])
         .arg(code)
         .output()?;
     if !output.status.success() {
         return Err(format!(
-            "codesign could not read the entitlements of {}: {}",
+            "codesign could not read the {architecture} entitlements of {}: {}",
             code.display(),
             String::from_utf8_lossy(&output.stderr).trim()
         )

@@ -332,3 +332,36 @@ fn a_pop_up_button_reports_its_purpose_as_name_and_its_choice_as_value() {
         assert_eq!(node.is_expanded(), Some(false), "{os:?}");
     }
 }
+
+/// A path that does not fit loses its middle: its end names the folder, which
+/// tells one destination from another (#793). Screen readers get all of it.
+#[test]
+fn a_long_value_loses_its_middle() {
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    configure_style(&context);
+    let path = "/home/denis/Documents/Projects/Field work of this year/Archive shelf";
+    let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+        crate::row_menu::popup_button(ui, true, "Destination", path, Some(270.0));
+    });
+    output.textures_delta.clear();
+    popup_button(&output, "Destination", path);
+    let painted: Vec<_> = output
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) => Some(&text.galley),
+            _ => None,
+        })
+        .collect();
+    let [shown] = painted[..] else {
+        panic!("one text: {painted:?}")
+    };
+    let text = shown.text();
+    assert!(text.starts_with("/home/"), "{text}");
+    assert!(
+        text.contains('…') && text.ends_with("/Archive shelf"),
+        "{text}"
+    );
+    assert!(!shown.elided, "the button cut it once more: {text}");
+}

@@ -161,23 +161,30 @@ fn a_damaged_archive_keeps_every_input() {
 
 #[test]
 fn an_archive_that_is_gone_or_replaced_keeps_every_input() {
-    for gone in [true, false] {
-        let folder = Folder::new();
-        let host = FakeHost::new(&folder);
-        let sources = folder.inputs();
-        let before = census(&folder.at("in"));
-        let mut actions = create(&folder, &host, &trash_plan(), &sources);
-        let archive = folder.at("out/new.zip");
-        if gone {
-            fs::remove_file(&archive).unwrap();
-        } else {
-            replace(&archive);
+    for (name, format) in every_format() {
+        for gone in [true, false] {
+            let folder = Folder::new();
+            let host = FakeHost::new(&folder);
+            let sources = inputs_of(&folder, &format);
+            let before = census(&folder.at("in"));
+            let options = CreateOptions {
+                format,
+                ..CreateOptions::default()
+            };
+            let plan = trash_plan();
+            let mut actions = create_with(&folder, &host, &plan, &sources, &name, &options, None);
+            let archive = folder.at("out").join(&name);
+            if gone {
+                fs::remove_file(&archive).unwrap();
+            } else {
+                replace(&archive);
+            }
+            let report = run(&mut actions, &host);
+            for source in &sources {
+                assert_eq!(kept(&report, source).0, KeptReason::NotVerified, "{name}");
+            }
+            assert_eq!(census(&folder.at("in")), before, "{name}");
         }
-        let report = run(&mut actions, &host);
-        for source in &sources {
-            assert_eq!(kept(&report, source).0, KeptReason::NotVerified);
-        }
-        assert_eq!(census(&folder.at("in")), before);
     }
 }
 

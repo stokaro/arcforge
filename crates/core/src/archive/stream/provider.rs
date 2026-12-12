@@ -6,12 +6,13 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Instant, SystemTime};
 
+use same_file::Handle;
 use sha2::{Digest, Sha256};
 
 use super::super::registry::{
     ArchiveContents, ArchiveProvider, ArchiveSession, OpenedArchive, ProviderSource,
 };
-use super::super::source::ReadMeter;
+use super::super::source::{ReadMeter, open_regular};
 use super::super::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream, CancellationToken,
     DownloadMark, EntryAccess, EntryChecksum, EntryFacts, EntryId, EntryKind, EntryStream,
@@ -54,6 +55,7 @@ fn variant(format: StreamFormat) -> FormatCapabilities {
         write_compression: if format.writes() { codec } else { Vec::new() },
         encrypted_content: false,
         multi_disk: false,
+        write_encryption: Vec::new(),
         encrypted_headers: false,
         solid_streams: false,
         metadata_policies,
@@ -175,6 +177,7 @@ impl ArchiveProvider for StreamProvider {
             meter,
         } = source;
         let stamp = Stamp::of(&file)?;
+        let identity = Handle::from_file(file.try_clone()?)?;
         let mut head = Vec::new();
         (&mut file).take(HEAD_BYTES).read_to_end(&mut head)?;
         meter.add(head.len() as u64);
@@ -284,6 +287,7 @@ impl ArchiveProvider for StreamProvider {
             session: Arc::new(StreamSession {
                 path,
                 file: Mutex::new(file),
+                identity,
                 stamp,
                 facts,
                 opened_read,
@@ -368,6 +372,7 @@ impl Seek for Counted<'_> {
 struct StreamSession {
     path: PathBuf,
     file: Mutex<File>,
+    identity: Handle,
     stamp: Stamp,
     facts: StreamFacts,
     /// Bytes of the file the open read.
@@ -385,7 +390,11 @@ impl StreamSession {
     /// Zstandard frame when it starts: from the walk over every one's
     /// headers, done once, or, where the walk cannot follow the stream,
     /// the first member's from the facts.
-    fn memory_needed(&self, budget: &DecodeBudget<'_>) -> Result<Option<u64>, ArchiveError> {
+    fn memory_needed(
+        &self,
+        budget: &DecodeBudget<'_>,
+        bytes_read: &mut u64,
+    ) -> Result<Option<u64>, ArchiveError> {
         let mut cached = self
             .declared_memory
             .lock()
@@ -395,8 +404,12 @@ impl StreamSession {
             None => {
                 let mut file = self.file.lock().unwrap_or_else(PoisonError::into_inner);
                 self.check_unchanged(&file)?;
-                let declared =
-                    super::decode::declared_memory(self.facts.format, &mut *file, budget);
+                let declared = super::decode::declared_memory(
+                    self.facts.format,
+                    &mut *file,
+                    budget,
+                    bytes_read,
+                );
                 self.check_unchanged(&file)?;
                 let declared = declared?;
                 *cached = Some(declared);
@@ -408,8 +421,15 @@ impl StreamSession {
             .or(self.facts.decoder_memory))
     }
 
-    fn check_unchanged(&self, file: &File) -> Result<(), ArchiveError> {
-        if Stamp::of(file)? == self.stamp {
+    /// The held file is as it was opened, and the path still names it.
+    /// Whoever moves or deletes the archive by its path afterward gets the
+    /// file that was read.
+    fn check_unchanged(&self, held: &File) -> Result<(), ArchiveError> {
+        let named = open_regular(&self.path).map_err(|_| ArchiveError::SourceChanged)?;
+        if Stamp::of(held)? == self.stamp
+            && Stamp::of(&named)? == self.stamp
+            && Handle::from_file(named).map_err(|_| ArchiveError::SourceChanged)? == self.identity
+        {
             Ok(())
         } else {
             Err(ArchiveError::SourceChanged)
@@ -508,6 +528,13 @@ impl StreamSession {
 impl ArchiveSession for StreamSession {
     fn bytes_read_opening(&self) -> Option<u64> {
         Some(self.opened_read)
+    }
+
+    fn has_format_header_comment(&self) -> bool {
+        self.facts
+            .stored_comment
+            .as_ref()
+            .is_some_and(|comment| !comment.is_empty())
     }
 
     fn metadata_properties(&self, entry: Option<EntryId>) -> ProviderMetadataProperties {
@@ -781,7 +808,11 @@ impl EntryStream for StreamEntries<'_> {
                     memory: self.limits.decoder_memory,
                     recorded_size: self.session.facts.size,
                 };
-                if let Some(needed) = self.session.memory_needed(&budget)? {
+                let mut read = 0;
+                let needed = self.session.memory_needed(&budget, &mut read);
+                self.budget = self.budget.saturating_sub(read);
+                self.totals.bytes_read = self.limits.max_read_bytes - self.budget;
+                if let Some(needed) = needed? {
                     self.limits.decoder_memory.check(needed)?;
                 }
             }

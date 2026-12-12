@@ -5,26 +5,38 @@ use std::ptr::{null, null_mut};
 use std::sync::{Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
-use windows_sys::Win32::Foundation::{HWND, RECT};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
+use windows_sys::Win32::Graphics::Gdi::{GetBkColor, GetDC, GetTextColor, ReleaseDC};
+use windows_sys::Win32::UI::Controls::{IsThemeActive, TDM_CLICK_BUTTON};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     IsWindowEnabled, VK_DOWN, VK_ESCAPE, VK_RETURN, VK_TAB,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BN_CLICKED, CB_GETCURSEL, CB_SHOWDROPDOWN, CreateWindowExW, DM_GETDEFID, DestroyWindow,
-    GUITHREADINFO, GW_ENABLEDPOPUP, GetDlgItem, GetGUIThreadInfo, GetWindow, GetWindowRect,
-    GetWindowThreadProcessId, IDCANCEL, IDOK, PostMessageW, SendMessageW, SetForegroundWindow,
-    WM_CLOSE, WM_COMMAND, WM_KEYDOWN, WM_NEXTDLGCTL, WS_OVERLAPPED,
+    EnumChildWindows, GUITHREADINFO, GW_ENABLEDPOPUP, GetClassNameW, GetDlgItem, GetGUIThreadInfo,
+    GetWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IDCANCEL, IDOK,
+    PostMessageW, SendMessageW, SetForegroundWindow, WM_CLOSE, WM_COMMAND, WM_CTLCOLORBTN,
+    WM_CTLCOLORDLG, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_KEYDOWN,
+    WM_NEXTDLGCTL, WS_OVERLAPPED,
 };
 
 use super::extraction_conflicts::{
     self as conflicts, ExtractionConflictChange, ExtractionConflictChoice, ExtractionConflictEvent,
     ExtractionConflictForm, ExtractionConflictRow, ExtractionConflictUpdate,
 };
-use super::extraction_form::{self as form, ExtractionForm};
+use super::extraction_form::{self as form, ExtractionForm, ExtractionPolicyControl};
 use super::extraction_progress::{
     self as progress, ExtractionProgressEvent, ExtractionProgressForm,
 };
-use crate::OwnerWindow;
+use super::form::{
+    dark,
+    tests::{bitmap, picture},
+};
+use super::open_path::open_path;
+use crate::{
+    Alert, AlertIcon, Answer, NewPasswordControls, OwnerWindow, PasswordPrompt, ask_password,
+    show_alert,
+};
 
 const LIMIT: Duration = Duration::from_secs(10);
 
@@ -422,4 +434,228 @@ fn extract_comes_before_cancel_in_the_conflict_list() {
             assert_eq!(focused(dialog), cancel, "Tab skips Cancel after Extract");
         },
     );
+}
+
+/// The labels of the push buttons in a task dialog.
+fn task_dialog_buttons(dialog: HWND) -> Vec<String> {
+    unsafe extern "system" fn collect(window: HWND, found: LPARAM) -> i32 {
+        let mut class = [0; 32];
+        let mut label = [0; 64];
+        // SAFETY: The buffers state their sizes, and `found` is the vector
+        // that EnumChildWindows was given below.
+        unsafe {
+            let class_length = GetClassNameW(window, class.as_mut_ptr(), 32);
+            let length = GetWindowTextW(window, label.as_mut_ptr(), 64);
+            if String::from_utf16_lossy(&class[..class_length as usize]) == "Button" {
+                let found = &mut *(found as *mut Vec<String>);
+                found.push(String::from_utf16_lossy(&label[..length as usize]));
+            }
+        }
+        1
+    }
+    let mut found = Vec::new();
+    // SAFETY: The callback runs before this call returns, so the vector lives.
+    unsafe { EnumChildWindows(dialog, Some(collect), &raw mut found as LPARAM) };
+    found
+}
+
+/// A report has nothing to choose, such as why an archive was not moved after
+/// its extraction (#802).
+#[test]
+fn a_report_opens_with_ok_as_its_only_button() {
+    let report = Alert {
+        caption: "ArcForge".into(),
+        instruction: "Extracted “report.zip”, but one action after it was not done.".into(),
+        content: "“report.zip” was kept: “Plan.txt” was skipped.".into(),
+        buttons: Vec::new(),
+        cancel: "OK".into(),
+        default_button: None,
+        icon: AlertIcon::Warning,
+        details: None,
+    };
+    let mut answer = None;
+    with_dialog(
+        |owner| answer = Some(show_alert(&report, Some(owner), None)),
+        |dialog| {
+            until("the button", || !task_dialog_buttons(dialog).is_empty());
+            assert_eq!(task_dialog_buttons(dialog), ["OK"]);
+            send(dialog, TDM_CLICK_BUTTON as u32, IDCANCEL as usize);
+        },
+    );
+    assert_eq!(answer, Some(Answer::Cancel));
+}
+
+/// Open each dialog that is made from a template, in the dark or the light
+/// appearance.
+fn each_dialog(look: bool, drive: impl Fn(&str, HWND) + Sync) {
+    let drive = &drive;
+    // A dialog ends with its sender, or when it is told to close.
+    let shown = |name: &str, open: Box<dyn Send>, show: &dyn Fn(OwnerWindow)| {
+        with_dialog(
+            |owner| {
+                dark::set(look);
+                show(owner);
+                dark::set(false);
+            },
+            move |dialog| {
+                let _open = open;
+                drive(name, dialog);
+            },
+        );
+    };
+    let policy = |key, label| ExtractionPolicyControl {
+        key,
+        label,
+        choices: vec!["Ask", "Skip", "Replace"],
+        selected: 1,
+    };
+    let options = ExtractionForm {
+        revision: 0,
+        heading: "Extract archive".into(),
+        destination: "C:\\Archive".into(),
+        destination_name: "Archive".into(),
+        selected: 0,
+        total: 15,
+        all: true,
+        new_folder: false,
+        folder_name: "guide".into(),
+        flatten: true,
+        skip_empty: false,
+        policies: vec![
+            policy(0, "If a &file exists"),
+            policy(1, "If a fol&der exists"),
+        ],
+        note: "Ask reviews existing items before writing.".into(),
+        limits: "No limits".into(),
+        action: "Extract",
+        can_continue: true,
+    };
+    let progress = ExtractionProgressForm {
+        heading: "Extracting",
+        destination: "C:\\Archive".into(),
+        phase: "Writing files",
+        fraction: Some(500),
+        counts: Some("5 of 10 files".into()),
+        item: Some("guide.txt".into()),
+        notice: "",
+        can_cancel: true,
+    };
+    let (open, updates) = mpsc::channel();
+    let updates = std::cell::Cell::new(Some(updates));
+    shown("options", Box::new(open), &|owner| {
+        let updates = updates.take().unwrap();
+        form::show_extraction_form(owner, options.clone(), updates, |_| true).unwrap();
+    });
+    let (open, updates) = mpsc::channel();
+    let updates = std::cell::Cell::new(Some(updates));
+    shown("conflicts", Box::new(open), &|owner| {
+        let updates = updates.take().unwrap();
+        conflicts::show_extraction_conflicts(owner, one_conflict(), updates, |_| true).unwrap();
+    });
+    let (open, updates) = mpsc::channel();
+    let updates = std::cell::Cell::new(Some(updates));
+    shown("progress", Box::new(open), &|owner| {
+        let updates = updates.take().unwrap();
+        progress::show_extraction_progress(owner, progress.clone(), updates, |_| true).unwrap();
+    });
+    shown("path", Box::new(()), &|owner| {
+        open_path(owner, "C:\\Archive\\guide.zip".as_ref()).unwrap();
+    });
+    shown("password", Box::new(()), &|owner| {
+        ask_password(
+            Some(owner),
+            &PasswordPrompt {
+                title: "ArcForge",
+                heading: "Choose a password for “guide.rar”.",
+                detail: "ArcForge cannot recover it.",
+                field: "Password",
+                confirm: Some("Repeat"),
+                accept: "OK",
+                cancel: "Cancel",
+                close_requested: None,
+                remember: Some(("Remember in Credential Manager", true)),
+                new_password: Some(NewPasswordControls {
+                    suggest: "Suggest",
+                    reveal: "Show password",
+                    matching: "The passwords match.",
+                    differing: "The passwords differ.",
+                    make_suggestion: Box::new(|_| false),
+                }),
+            },
+        );
+    });
+}
+
+/// The dialogs take part in the dark appearance of the window that opens
+/// them (#804).
+#[test]
+fn the_dialogs_are_dark_when_the_windows_are() {
+    // The colors that `dialog` gives to a control which asks with `message`.
+    fn colors(dialog: HWND, message: u32) -> [u32; 2] {
+        // SAFETY: Both threads are in this process, so the DC is valid in
+        // both, and it is released.
+        unsafe {
+            let dc = GetDC(dialog);
+            SendMessageW(dialog, message, dc as usize, dialog as isize);
+            let colors = [GetTextColor(dc), GetBkColor(dc)];
+            ReleaseDC(dialog, dc);
+            colors
+        }
+    }
+    // How bright the part of the progress bar is that is not done yet.
+    fn rest(dialog: HWND) -> u8 {
+        let place = |window| {
+            let mut place = RECT::default();
+            // SAFETY: Reads the place of a window of this test.
+            assert_ne!(unsafe { GetWindowRect(window, &raw mut place) }, 0);
+            place
+        };
+        // SAFETY: The dialog is open, and the number is that of its bar.
+        let bar = place(unsafe { GetDlgItem(dialog, i32::from(progress::PROGRESS)) });
+        let all = place(dialog);
+        // A BMP starts at the lowest line, after a header of 54 bytes.
+        let row = all.bottom - 1 - (bar.top + bar.bottom) / 2;
+        let at = 54 + 4 * (row * (all.right - all.left) + bar.right - 8 - all.left) as usize;
+        *bitmap(dialog as OwnerWindow)[at..at + 3]
+            .iter()
+            .max()
+            .unwrap()
+    }
+    // SAFETY: Reads a setting. Windows Server Core has no themes.
+    let themes = unsafe { IsThemeActive() } != 0;
+    let plain = [WM_CTLCOLORDLG, WM_CTLCOLORSTATIC, WM_CTLCOLORBTN];
+    let fields = [WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX];
+    each_dialog(true, |name, dialog| {
+        for message in plain {
+            assert_eq!(colors(dialog, message), [dark::TEXT, dark::BACK], "{name}");
+        }
+        for message in fields {
+            assert_eq!(colors(dialog, message), [dark::TEXT, dark::FIELD], "{name}");
+        }
+        if themes && name == "progress" {
+            assert!(rest(dialog) < 0x60, "{}", rest(dialog));
+        }
+    });
+    each_dialog(false, |name, dialog| {
+        for message in plain.into_iter().chain(fields) {
+            assert_ne!(colors(dialog, message)[0], dark::TEXT, "{name}");
+        }
+        if themes && name == "progress" {
+            assert!(rest(dialog) > 0xa0, "{}", rest(dialog));
+        }
+    });
+}
+
+/// Draw the dialogs into files, as `form_pictures` does with the windows.
+#[test]
+#[ignore = "writes pictures into the folder in ARCFORGE_FORM_PICTURES"]
+fn dialog_pictures() {
+    let folder = std::env::var_os("ARCFORGE_FORM_PICTURES").expect("ARCFORGE_FORM_PICTURES");
+    let folder = std::path::PathBuf::from(folder);
+    for (look, end) in [(false, ""), (true, "-dark")] {
+        each_dialog(look, |name, dialog| {
+            let file = folder.join(format!("dialog-{name}{end}.bmp"));
+            picture(dialog as OwnerWindow, &file);
+        });
+    }
 }
