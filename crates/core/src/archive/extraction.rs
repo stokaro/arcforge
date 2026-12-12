@@ -1500,6 +1500,11 @@ fn is_device_or_fifo(entry: &ArchiveEntry) -> bool {
 }
 
 pub(super) fn portable_collision_key(path: &str) -> String {
+    // Decomposition leaves ASCII unchanged, and default folding only
+    // lowercases its uppercase letters.
+    if path.is_ascii() {
+        return path.to_ascii_lowercase();
+    }
     path.nfd().default_case_fold().nfd().collect()
 }
 
