@@ -501,6 +501,17 @@ void replay(HWND source, HWND explorer, const fs::path& target, const fs::path& 
                    << L" bounds=" << bounds.left << L"," << bounds.top << L"-" << bounds.right << L"," << bounds.bottom
                    << L" hit=" << hit << L" root=" << owner << L" class=" << kind << L" title=" << title << std::endl;
     };
+    const auto find_destination = [&] {
+        // Favor the right side of the file area, outside the centered Start menu.
+        for (const int vertical : {2, 3}) {
+            for (const int horizontal : {9, 8, 7}) {
+                destination = {rect.left + (rect.right - rect.left) * horizontal / 10,
+                               rect.top + (rect.bottom - rect.top) * vertical / 5};
+                if (owns_point(explorer, destination)) return true;
+            }
+        }
+        return false;
+    };
     HWND dismissed_intro = nullptr;
     try {
         wait_for([&] {
@@ -522,15 +533,7 @@ void replay(HWND source, HWND explorer, const fs::path& target, const fs::path& 
                 }
                 return false;
             }
-            // The upper part of the folder is above the hosted Start menu.
-            for (const int vertical : {2, 3}) {
-                for (const int horizontal : {3, 2}) {
-                    destination = {rect.left + (rect.right - rect.left) * horizontal / 4,
-                                   rect.top + (rect.bottom - rect.top) * vertical / 5};
-                    if (owns_point(explorer, destination)) return true;
-                }
-            }
-            return false;
+            return find_destination();
         }, "The source and Explorer destination were not both visible");
     } catch (...) {
         GetWindowRect(source, &source_rect);
@@ -556,7 +559,13 @@ void replay(HWND source, HWND explorer, const fs::path& target, const fs::path& 
         std::this_thread::sleep_for(750ms);
         if (!owns_point(explorer, destination)) {
             describe_hit("drop point after dwell", explorer, destination, rect);
-            throw std::runtime_error("Explorer lost the drop point while the button was held");
+            require(find_destination(), "The Explorer file area was covered during the held drag");
+            // Recover at another visible part of the same Explorer window.
+            // Never release over the overlay or credit Copy feedback from it.
+            observed.copy_feedback = false;
+            require(SetCursorPos(destination.x, destination.y) != FALSE, "Could not reach the exposed Explorer area");
+            wait_for([&] { return observed.copy_feedback.load() && owns_point(explorer, destination); },
+                     "Explorer did not regain the held Copy offer");
         }
         require(fs::is_empty(target), "Explorer created output before release");
         require(!fs::exists(staged_selection(index)), "The source materialized files before release");
