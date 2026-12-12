@@ -2,16 +2,21 @@
 //! uses one bounded decoder cursor so consecutive solid members cost one pass.
 
 mod create;
+mod rewrite;
 mod stream;
 
 pub use create::{SEVENZ_CREATE_POLICY, SEVENZ_DEFAULT_LEVEL, SEVENZ_LEVELS, SevenZipWriteOptions};
 pub(super) use create::{check_creation, create_archive, new_destination};
+#[cfg(test)]
+pub(in crate::archive) use rewrite::before_next_publish;
+pub use rewrite::{SEVENZ_REWRITE_POLICY, SEVENZ_UPDATE_POLICY};
 
 use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
 use same_file::Handle;
@@ -21,17 +26,22 @@ use sha2::{Digest, Sha256};
 use super::provider::{BudgetReader, StagingZip};
 use super::source::SourceWindow;
 use super::{
-    ArchiveCapability, ArchiveContents, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveProvider,
-    CancellationToken, DecoderMemory, EntryChecksum, EntryFacts, EntryId, EntryKind,
-    FilenamePolicy, FormatCapabilities, MetadataAction, MetadataField, MetadataOperation,
-    MetadataPolicy, MetadataRule, MetadataRuleGroup, MetadataScope, ModifiedTime, NameProvenance,
-    NameResolution, NameState, OpenPhase, OpenProgress, OpenProgressSink, OpenedArchive,
-    ProviderDescriptor, ProviderSource,
+    ArchiveCapability, ArchiveContents, ArchiveEntry, ArchiveError, ArchiveLimits, ArchivePassword,
+    ArchiveProvider, CancellationToken, DecoderMemory, EntryChecksum, EntryFacts, EntryId,
+    EntryKind, FilenamePolicy, FormatCapabilities, MetadataAction, MetadataField,
+    MetadataOperation, MetadataPolicy, MetadataRule, MetadataRuleGroup, MetadataScope,
+    ModifiedTime, NameProvenance, NameResolution, NameState, OpenPhase, OpenProgress,
+    OpenProgressSink, OpenedArchive, PasswordEvidence, ProviderDescriptor, ProviderSource,
 };
 
 pub(super) const PROVIDER: &str = "sevenz-rust2";
 pub(super) const VERSION: &str = "0.27.0";
-const CODECS: &[&str] = &["stored", "lzma", "lzma2"];
+/// The methods ArcForge decodes. Each is read through ArcForge's own chain
+/// of decoders, with at most one AES-256 layer below it and one
+/// length-preserving filter above it.
+const CODECS: &[&str] = &["stored", "lzma", "lzma2", "bzip2", "deflate"];
+/// The methods ArcForge writes: decoding a method never implies writing it.
+const WRITE_CODECS: &[&str] = &["stored", "lzma2"];
 const HEADER_BYTES: u64 = 32;
 // The metadata parser allocates record arrays in proportion to the decoded
 // header. This is the allowance of limits with a metadata budget, as in
@@ -82,16 +92,31 @@ impl ArchiveProvider for SevenZipProvider {
                     ArchiveCapability::Test,
                     ArchiveCapability::Hash,
                     ArchiveCapability::Create,
+                    ArchiveCapability::Delete,
+                    ArchiveCapability::Rename,
+                    ArchiveCapability::NewFolder,
+                    ArchiveCapability::AddFiles,
+                    ArchiveCapability::SaveCopy,
+                    ArchiveCapability::ReplaceArchive,
                 ],
                 preview_compression: codecs.clone(),
                 extraction_compression: codecs,
-                write_compression: vec!["stored".into(), "lzma2".into()],
-                encrypted_content: false,
-                write_encryption: Vec::new(),
-                encrypted_headers: false,
+                write_compression: WRITE_CODECS
+                    .iter()
+                    .map(|codec| (*codec).to_owned())
+                    .collect(),
+                encrypted_content: true,
+                write_encryption: vec!["aes-256".into()],
+                encrypted_headers: true,
                 multi_disk: false,
                 solid_streams: true,
-                metadata_policies: vec![EXTRACT, EXTRACT_WITH_METADATA, SEVENZ_CREATE_POLICY],
+                metadata_policies: vec![
+                    EXTRACT,
+                    EXTRACT_WITH_METADATA,
+                    SEVENZ_CREATE_POLICY,
+                    SEVENZ_UPDATE_POLICY,
+                    SEVENZ_REWRITE_POLICY,
+                ],
                 write: true,
             }],
         }
@@ -111,7 +136,7 @@ impl ArchiveProvider for SevenZipProvider {
         policy: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
-        password: Option<&super::ArchivePassword>,
+        password: Option<&ArchivePassword>,
     ) -> Result<OpenedArchive, ArchiveError> {
         let progress = OpenProgressSink::default();
         self.open_with_progress(source, policy, limits, cancel, password, &progress)
@@ -123,15 +148,21 @@ impl ArchiveProvider for SevenZipProvider {
         _policy: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
-        _password: Option<&super::ArchivePassword>,
+        password: Option<&ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<OpenedArchive, ArchiveError> {
-        let (contents, session, _) = open_source(source, None, limits, cancel, progress)?;
+        let (mut contents, session, _) =
+            open_source(source, None, limits, cancel, password, progress)?;
+        if let Some(reason) = session.edit_blocker() {
+            contents
+                .warnings
+                .push(format!("Editing is turned off: {reason}."));
+        }
         Ok(OpenedArchive {
             format: "7z".into(),
             metadata_revision: format!("{:x}", session.metadata.revision),
             contents,
-            disabled: Vec::new(),
+            disabled: session.disabled(),
             session: Arc::new(session),
         })
     }
@@ -171,12 +202,14 @@ impl Binding<'_> {
 
 /// Read the archive's header and build its listing. `progress` receives
 /// the header bytes read, then the entries listed; cancellation is checked
-/// between reads and between entries.
+/// between reads and between entries. `password` opens encrypted headers,
+/// and the session keeps it for encrypted entries.
 fn open_source(
     source: ProviderSource,
     stage: Option<&StagingZip<'_>>,
     limits: &ArchiveLimits,
     cancel: &CancellationToken,
+    password: Option<&ArchivePassword>,
     progress: &OpenProgressSink,
 ) -> Result<(ArchiveContents, Session, u64), ArchiveError> {
     let ProviderSource { path, file, meter } = source;
@@ -191,7 +224,9 @@ fn open_source(
         limits,
         cancel,
     );
-    let (archive, metadata) = read_header_with_progress(&mut reader, limits, progress)?;
+    let key = password.map(header_password).transpose()?;
+    let (archive, metadata) =
+        read_header_with_progress(&mut reader, limits, key.as_ref(), progress)?;
     let entry_limit = limits.max_entries;
     if archive.files.len() as u64 > entry_limit {
         return Err(ArchiveError::LimitExceeded("7z entry count".into()));
@@ -230,6 +265,12 @@ fn open_source(
         total.saturating_add(2 * (file.name.encode_utf16().count() as u64 + 1))
     });
     let header_bytes = names.max(metadata.size);
+    let encrypted_blocks = blocks.iter().any(BlockLayout::encrypted);
+    // A password is kept when something needs it: the headers it opened,
+    // or encrypted entries it may open.
+    let kept = password
+        .filter(|_| metadata.encrypted || encrypted_blocks)
+        .map(ArchivePassword::share);
     Ok((
         ArchiveContents {
             entries,
@@ -248,9 +289,19 @@ fn open_source(
             metadata,
             header_bytes,
             opened_read: reader.bytes_read(),
+            encrypted_blocks,
+            password: Mutex::new(kept),
+            password_checked: AtomicBool::new(false),
         },
         reader.bytes_read(),
     ))
+}
+
+/// The password as 7z derives its keys from it: the text in UTF-16LE.
+fn header_password(password: &ArchivePassword) -> Result<Password, ArchiveError> {
+    std::str::from_utf8(password.expose())
+        .map(Password::new)
+        .map_err(|_| ArchiveError::Unsupported("a 7z password must be UTF-8 text".into()))
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -275,6 +326,8 @@ struct Header {
     data_end: u64,
     /// The size of the next header as stored, encoded or not.
     size: u64,
+    /// The header is encrypted, so the password opened it.
+    encrypted: bool,
 }
 
 /// Hash the actual bytes consumed by metadata parsing, including the packed
@@ -406,8 +459,9 @@ impl Seek for HeaderReader<'_> {
 fn read_header(
     reader: &mut BudgetReader,
     limits: &ArchiveLimits,
+    password: Option<&Password>,
 ) -> Result<(Archive, Header), ArchiveError> {
-    read_header_with_progress(reader, limits, &OpenProgressSink::default())
+    read_header_with_progress(reader, limits, password, &OpenProgressSink::default())
 }
 
 /// What the header, raw and decoded, and its decoder may take under
@@ -434,10 +488,43 @@ fn header_memory_kib(memory: DecoderMemory) -> usize {
     usize::try_from(memory.allowance() / 1024).unwrap_or(usize::MAX)
 }
 
-/// [`read_header`], reporting the header bytes read to `progress`.
+/// [`read_header`], reporting the header bytes read to `progress`. The
+/// header is read without a password first; an encrypted one stops that
+/// read at its AES coder, before anything is decrypted, and is read again
+/// with `password`: none is `PasswordRequired`, and one it does not decode
+/// with is `WrongPassword`. 7z keeps no check value for a password, so a
+/// damaged encrypted header gives the same answer.
 fn read_header_with_progress(
     reader: &mut BudgetReader,
     limits: &ArchiveLimits,
+    password: Option<&Password>,
+    progress: &OpenProgressSink,
+) -> Result<(Archive, Header), ArchiveError> {
+    match read_header_once(reader, limits, None, progress) {
+        Err(ArchiveError::PasswordRequired { .. }) => {}
+        result => return result,
+    }
+    let Some(password) = password else {
+        return Err(ArchiveError::PasswordRequired { entry_id: None });
+    };
+    read_header_once(reader, limits, Some(password), progress).map_err(|error| match error {
+        error @ (ArchiveError::Cancelled
+        | ArchiveError::LimitExceeded(_)
+        | ArchiveError::MemoryNeeded { .. }
+        | ArchiveError::SourceChanged
+        | ArchiveError::Io(_)) => error,
+        _ => ArchiveError::WrongPassword {
+            entry_id: None,
+            evidence: PasswordEvidence::Checksum,
+        },
+    })
+}
+
+/// One read of the header, with `password` for an encrypted one.
+fn read_header_once(
+    reader: &mut BudgetReader,
+    limits: &ArchiveLimits,
+    password: Option<&Password>,
     progress: &OpenProgressSink,
 ) -> Result<(Archive, Header), ArchiveError> {
     let source_len = reader.seek(SeekFrom::End(0))?;
@@ -501,6 +588,7 @@ fn read_header_with_progress(
     };
     hashed.digest.update(source_len.to_le_bytes());
     hashed.digest.update(signature);
+    hashed.digest.update([u8::from(password.is_some())]);
     // A reference empty 7z has no next header. There is nothing to parse.
     let archive = if header_size == 0 {
         if data_end != HEADER_BYTES || u32_field(&signature[28..32]) != 0 {
@@ -508,7 +596,8 @@ fn read_header_with_progress(
         }
         Archive::default()
     } else {
-        Archive::read_with_memory_limit(&mut hashed, &Password::empty(), decoder_memory)
+        let empty = Password::empty();
+        Archive::read_with_memory_limit(&mut hashed, password.unwrap_or(&empty), decoder_memory)
             .map_err(|error| header_memory_error(error, memory))?
     };
     hashed.input.check()?;
@@ -518,6 +607,7 @@ fn read_header_with_progress(
             revision: hashed.digest.finalize(),
             data_end,
             size: header_size,
+            encrypted: password.is_some(),
         },
     ))
 }
@@ -580,7 +670,7 @@ fn header_error(error: sevenz_rust2::Error) -> ArchiveError {
     match error {
         Error::Io(error, _) => decoder_error(error),
         Error::MaxMemLimited { .. } => ArchiveError::LimitExceeded("7z header memory".into()),
-        Error::PasswordRequired => unsupported("encrypted 7z headers"),
+        Error::PasswordRequired => ArchiveError::PasswordRequired { entry_id: None },
         error @ (Error::UnsupportedCompressionMethod(_)
         | Error::UnsupportedVersion { .. }
         | Error::ExternalUnsupported
@@ -621,11 +711,13 @@ fn u64_field(bytes: &[u8]) -> u64 {
     u64::from_le_bytes(bytes.try_into().expect("fixed 7z field"))
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Method {
     Stored,
     Lzma { dictionary: u32, properties: u8 },
     Lzma2 { dictionary: u32 },
+    Bzip2,
+    Deflate,
 }
 
 impl Method {
@@ -648,11 +740,24 @@ impl Method {
             (EncoderMethod::ID_LZMA2, [40]) => Self::Lzma2 {
                 dictionary: u32::MAX,
             },
-            (EncoderMethod::ID_AES256_SHA256, _) => return Err(unsupported("encrypted entries")),
-            (EncoderMethod::ID_LZMA | EncoderMethod::ID_LZMA2 | EncoderMethod::ID_COPY, _) => {
+            (EncoderMethod::ID_BZIP2, []) => Self::Bzip2,
+            (EncoderMethod::ID_DEFLATE, []) => Self::Deflate,
+            (
+                EncoderMethod::ID_LZMA
+                | EncoderMethod::ID_LZMA2
+                | EncoderMethod::ID_COPY
+                | EncoderMethod::ID_BZIP2
+                | EncoderMethod::ID_DEFLATE,
+                _,
+            ) => {
                 return Err(invalid("invalid compression properties"));
             }
-            _ => return Err(unsupported("compression method")),
+            (id, _) => {
+                return Err(unsupported(&format!(
+                    "the {} compression method",
+                    method_name(id)
+                )));
+            }
         };
         Ok(method)
     }
@@ -677,6 +782,11 @@ impl Method {
             }
             // LZMA2 keeps lc + lp at most 4.
             Self::Lzma2 { dictionary } => u64::from(window(dictionary, size)) + literals(4) + STATE,
+            // A block of up to 900,000 bytes, kept as four bytes for each,
+            // and the decoder's tables, as libbzip2 counts it (3,700 KiB).
+            Self::Bzip2 => 3_700 * 1024,
+            // The 32 KiB window and the decoder's state.
+            Self::Deflate => 64 * 1024,
         }
     }
 
@@ -685,44 +795,116 @@ impl Method {
             Self::Stored => "stored",
             Self::Lzma { .. } => "lzma",
             Self::Lzma2 { .. } => "lzma2",
+            Self::Bzip2 => "bzip2",
+            Self::Deflate => "deflate",
         }
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+/// The name 7-Zip gives a coder's method, for a refusal; the ID in hex for
+/// one it does not know.
+fn method_name(id: &[u8]) -> String {
+    const NAMES: &[(&[u8], &str)] = &[
+        (EncoderMethod::ID_PPMD, "PPMd"),
+        (EncoderMethod::ID_DEFLATE64, "Deflate64"),
+        (EncoderMethod::ID_BCJ2, "BCJ2"),
+        (EncoderMethod::ID_ZSTD, "Zstandard"),
+        (EncoderMethod::ID_BROTLI, "Brotli"),
+        (EncoderMethod::ID_LZ4, "LZ4"),
+        (EncoderMethod::ID_LZS, "LZ5"),
+        (EncoderMethod::ID_LIZARD, "Lizard"),
+        (EncoderMethod::ID_AES256_SHA256, "7zAES"),
+        (EncoderMethod::ID_COPY, "Copy"),
+        (EncoderMethod::ID_LZMA, "LZMA"),
+        (EncoderMethod::ID_LZMA2, "LZMA2"),
+        (EncoderMethod::ID_BZIP2, "BZip2"),
+        (EncoderMethod::ID_DEFLATE, "Deflate"),
+    ];
+    NAMES.iter().find(|(known, _)| *known == id).map_or_else(
+        || {
+            let hex: String = id.iter().map(|byte| format!("{byte:02X}")).collect();
+            format!("unknown ({hex})")
+        },
+        |(_, name)| (*name).to_owned(),
+    )
+}
+
+/// A length-preserving filter after the compression method. The BCJ
+/// filters use the default starting offset, the only one 7-Zip writes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Filter {
     X86,
+    Arm,
+    ArmThumb,
     Arm64,
+    PowerPc,
+    Sparc,
+    Ia64,
+    RiscV,
     Delta { distance: u16 },
 }
 
 impl Filter {
     fn of(coder: &Coder) -> Result<Self, ArchiveError> {
-        match (coder.encoder_method_id(), coder.properties()) {
-            (EncoderMethod::ID_BCJ_X86, []) => Ok(Self::X86),
-            (EncoderMethod::ID_BCJ_ARM64, []) => Ok(Self::Arm64),
-            (EncoderMethod::ID_DELTA, [distance]) => Ok(Self::Delta {
+        let bcj = match coder.encoder_method_id() {
+            EncoderMethod::ID_BCJ_X86 => Some(Self::X86),
+            EncoderMethod::ID_BCJ_ARM => Some(Self::Arm),
+            EncoderMethod::ID_BCJ_ARM_THUMB => Some(Self::ArmThumb),
+            EncoderMethod::ID_BCJ_ARM64 => Some(Self::Arm64),
+            EncoderMethod::ID_BCJ_PPC => Some(Self::PowerPc),
+            EncoderMethod::ID_BCJ_SPARC => Some(Self::Sparc),
+            EncoderMethod::ID_BCJ_IA64 => Some(Self::Ia64),
+            EncoderMethod::ID_BCJ_RISCV => Some(Self::RiscV),
+            _ => None,
+        };
+        match (bcj, coder.encoder_method_id(), coder.properties()) {
+            (Some(filter), _, []) => Ok(filter),
+            // A starting offset other than 0, which 7-Zip does not write.
+            (Some(filter), _, _) => {
+                Err(unsupported(&format!("{} filter properties", filter.name())))
+            }
+            (None, EncoderMethod::ID_DELTA, [distance]) => Ok(Self::Delta {
                 distance: u16::from(*distance) + 1,
             }),
-            (EncoderMethod::ID_BCJ_X86 | EncoderMethod::ID_BCJ_ARM64, _) => {
-                Err(unsupported("BCJ filter properties"))
-            }
-            (EncoderMethod::ID_DELTA, _) => Err(invalid("invalid Delta filter properties")),
-            _ => Err(unsupported("filter method")),
+            (None, EncoderMethod::ID_DELTA, _) => Err(invalid("invalid Delta filter properties")),
+            (None, id, _) => Err(unsupported(&format!(
+                "the {} filter or method after the compression method",
+                method_name(id)
+            ))),
         }
     }
 
     fn name(self) -> &'static str {
         match self {
             Self::X86 => "BCJ x86",
+            Self::Arm => "BCJ ARM",
+            Self::ArmThumb => "BCJ ARM Thumb",
             Self::Arm64 => "BCJ ARM64",
+            Self::PowerPc => "BCJ PowerPC",
+            Self::Sparc => "BCJ SPARC",
+            Self::Ia64 => "BCJ IA-64",
+            Self::RiscV => "BCJ RISC-V",
             Self::Delta { .. } => "Delta",
         }
     }
+
+    fn is_bcj(self) -> bool {
+        !matches!(self, Self::Delta { .. })
+    }
 }
 
-#[derive(Clone, Copy, Debug)]
+/// The AES-256 layer of an encrypted block: the coder's properties, which
+/// hold the salt, the IV and the key derivation's work, and the size of the
+/// data it decrypts, the compressed stream without its padding.
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct Encryption {
+    properties: Vec<u8>,
+    size: u64,
+}
+
+#[derive(Clone, Debug)]
 struct BlockDecoderSpec {
+    encryption: Option<Encryption>,
     method: Method,
     filter: Option<Filter>,
 }
@@ -730,19 +912,10 @@ struct BlockDecoderSpec {
 impl BlockDecoderSpec {
     // Called only for a block with one packed stream. The parser requires one
     // output per coder and unique bind pairs. Follow that graph rather than
-    // assuming the on-disk coder list is in decoding order.
-    fn of(block: &Block) -> Result<Self, ArchiveError> {
-        if block
-            .coders
-            .iter()
-            .any(|coder| coder.encoder_method_id() == EncoderMethod::ID_AES256_SHA256)
-        {
-            return Err(unsupported("encrypted entries"));
-        }
+    // assuming the on-disk coder list is in decoding order: from the packed
+    // stream, an optional AES-256 layer, the method, and an optional filter.
+    fn of(block: &Block, packed_size: u64) -> Result<Self, ArchiveError> {
         let count = block.coders.len();
-        if !(1..=2).contains(&count) {
-            return Err(unsupported("more than one filter in a compression block"));
-        }
         if block
             .coders
             .iter()
@@ -752,23 +925,53 @@ impl BlockDecoderSpec {
                 "compression and filter coders must have one input stream",
             ));
         }
-        let mut chain = block.ordered_coder_iter();
-        let (first, coder) = chain
+        let chain: Vec<(usize, &Coder)> = block.ordered_coder_iter().collect();
+        if chain.len() != count {
+            return Err(invalid("disconnected compression filter chain"));
+        }
+        let mut chain = chain.into_iter().peekable();
+        let encryption = match chain
+            .next_if(|(_, coder)| coder.encoder_method_id() == EncoderMethod::ID_AES256_SHA256)
+        {
+            Some((index, coder)) => {
+                let size = block.get_unpack_size_at_index(index);
+                // AES works in blocks of 16 bytes, so the packed stream is
+                // the decrypted data padded to the next multiple of 16.
+                if packed_size % 16 != 0 || size > packed_size || packed_size - size >= 16 {
+                    return Err(invalid("encrypted block sizes do not match"));
+                }
+                Some(Encryption {
+                    properties: coder.properties().to_vec(),
+                    size,
+                })
+            }
+            None => None,
+        };
+        let (_, coder) = chain
             .next()
             .ok_or_else(|| invalid("missing packed coder"))?;
         let method = Method::of(coder)?;
-        let filter = if count == 2 {
-            let (second, coder) = chain
-                .next()
-                .ok_or_else(|| invalid("disconnected compression filter"))?;
-            if first == second {
-                return Err(invalid("invalid compression filter chain"));
-            }
-            Some(Filter::of(coder)?)
-        } else {
-            None
-        };
-        Ok(Self { method, filter })
+        let filter = chain
+            .next()
+            .map(|(_, coder)| Filter::of(coder))
+            .transpose()?;
+        if chain.next().is_some() {
+            return Err(unsupported("more than one filter in a compression block"));
+        }
+        Ok(Self {
+            encryption,
+            method,
+            filter,
+        })
+    }
+
+    /// The index of the coder whose output is not decoded data: the AES
+    /// layer's, which is the compressed stream.
+    fn encrypted_index(block: &Block) -> Option<usize> {
+        block
+            .coders
+            .iter()
+            .position(|coder| coder.encoder_method_id() == EncoderMethod::ID_AES256_SHA256)
     }
 }
 
@@ -781,6 +984,14 @@ struct BlockLayout {
     size: u64,
     decoder: Result<BlockDecoderSpec, ArchiveError>,
     crc: Option<u32>,
+    /// An AES-256 coder encrypts the block's data.
+    encrypted: bool,
+}
+
+impl BlockLayout {
+    fn encrypted(&self) -> bool {
+        self.encrypted
+    }
 }
 
 fn layout(archive: &Archive, data_end: u64) -> Result<Vec<BlockLayout>, ArchiveError> {
@@ -843,12 +1054,16 @@ fn layout(archive: &Archive, data_end: u64) -> Result<Vec<BlockLayout>, ArchiveE
                 .try_fold(0_u64, |total, file| total.checked_add(file.size))
                 .ok_or_else(|| invalid("block entry sizes overflow"))?;
             let decoder = if packed.len() == 1 {
-                BlockDecoderSpec::of(block)
+                BlockDecoderSpec::of(block, packed_size)
             } else {
-                Err(unsupported("multi-stream blocks"))
+                Err(multi_stream(block))
             };
+            // Every coder but AES puts out the block's data: the method
+            // and a length-preserving filter.
+            let encrypted_index = BlockDecoderSpec::encrypted_index(block);
             if decoder.is_ok()
                 && (0..block.coders.len())
+                    .filter(|&index| Some(index) != encrypted_index)
                     .any(|index| size != block.get_unpack_size_at_index(index))
             {
                 return Err(invalid("entry sizes do not fill their compression block"));
@@ -861,9 +1076,24 @@ fn layout(archive: &Archive, data_end: u64) -> Result<Vec<BlockLayout>, ArchiveE
                 size,
                 decoder,
                 crc: block.has_crc.then_some(block.crc as u32),
+                encrypted: encrypted_index.is_some(),
             })
         })
         .collect()
+}
+
+/// Why a block of more than one packed stream is not read: BCJ2, which
+/// splits x86 code into four streams, by name.
+fn multi_stream(block: &Block) -> ArchiveError {
+    if block
+        .coders
+        .iter()
+        .any(|coder| coder.encoder_method_id() == EncoderMethod::ID_BCJ2)
+    {
+        unsupported("the BCJ2 filter, which splits a block into four streams")
+    } else {
+        unsupported("multi-stream blocks")
+    }
 }
 
 fn kind(record: &SevenZipEntry) -> EntryKind {
@@ -979,9 +1209,42 @@ struct Session {
     /// Bytes of the file the open read: the header a preview reads again,
     /// and what a script's read limit is charged for the open.
     opened_read: u64,
+    /// An AES-256 coder encrypts at least one block.
+    encrypted_blocks: bool,
+    /// The password for encrypted headers or entries, when one was given.
+    password: Mutex<Option<ArchivePassword>>,
+    /// An encrypted block decoded with the password and matched its CRC.
+    password_checked: AtomicBool,
 }
 
 impl Session {
+    /// The password the session keeps, if any.
+    fn password(&self) -> Option<ArchivePassword> {
+        self.password
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map(ArchivePassword::share)
+    }
+
+    /// The key text for the encrypted headers, which every recheck of the
+    /// header needs.
+    fn header_key(&self) -> Result<Option<Password>, ArchiveError> {
+        if !self.metadata.encrypted {
+            return Ok(None);
+        }
+        let password = self
+            .password()
+            .ok_or(ArchiveError::PasswordRequired { entry_id: None })?;
+        header_password(&password).map(Some)
+    }
+
+    /// Note that a decoded encrypted block matched its CRC, which proves the
+    /// password.
+    fn password_proven(&self) {
+        self.password_checked.store(true, Ordering::Relaxed);
+    }
+
     /// Whether rechecking the header, as each preview does, keeps to the
     /// entry count and the header allowance of `limits`: what an open under
     /// them would accept.
@@ -1006,7 +1269,8 @@ impl Session {
         if !unchanged(reader.one_file()?)? {
             return Err(ArchiveError::SourceChanged);
         }
-        match read_header(reader, &self.limits) {
+        let key = self.header_key()?;
+        match read_header(reader, &self.limits, key.as_ref()) {
             Ok((_, header)) if header == self.metadata && unchanged(reader.one_file()?)? => Ok(()),
             Err(
                 error @ (ArchiveError::Cancelled

@@ -82,7 +82,11 @@ Usage: arcforge-cli <command> [arguments]
                              Brotli or lzip stream
   create FILE... --separate-into DIR --format FORMAT [--level N]
                              Compress each selected file into a stream of its own
-  create [PATH...] --output 7Z --format 7z [--level N]
+  create [PATH...] --output 7Z --format 7z [--level N] [--solid]
+         [--ask-password | --password-stdin] [--encrypt-names]
+                             Create a 7z archive, LZMA2 or stored, with solid blocks of
+                             up to 256 MiB when asked, and encrypted with AES-256 when a
+                             password is given
   create [PATH...] --output TAR --format tar|tar.gz|tar.xz|... [--tar-format ustar|pax|gnu]
          [--level N]         Create a TAR (PAX by default), raw or compressed
   create [PATH...] --output RAR --format rar|rar4 [--level N|smallest] [--solid]
@@ -123,13 +127,13 @@ Usage: arcforge-cli <command> [arguments]
   copy ZIP (--entry ID | --folder PATH)... --to FOLDER (--output ZIP | --in-place)
                              Copy files and folders inside the archive
   edits with --dry-run       Preview archive fields and filesystem metadata for the chosen destination
-  new-folder ZIP --name NAME [--parent FOLDER] (--output ZIP | --in-place)
+  new-folder ARCHIVE --name NAME [--parent FOLDER] (--output PATH | --in-place)
   comment ARCHIVE (--text TEXT | --text-file FILE | --clear) (--output PATH | --in-place)
   password ZIP (--ask-new-password | --new-password-stdin | --remove-password)
          [--ask-password | --password-stdin] (--output PATH | --in-place)
                              Encrypt every file with AES-256 under a new password, or
                              remove the password
-  update ZIP PATH... [--to FOLDER] [--mode MODE] (--output ZIP | --in-place | --dry-run)
+  update ARCHIVE PATH... [--to FOLDER] [--mode MODE] (--output PATH | --in-place | --dry-run)
                              Add or replace files and folders from disk, or synchronize
   test ARCHIVE [--entry ID]...  Read all or selected entries and report each one
   hash ARCHIVE [--entry ID]...  Print a sha256sum list of all or selected files' contents
@@ -253,7 +257,8 @@ Options:
                              1-9; xz, lzip 0-6; zstd 1; brotli 0-11; RAR 0 (store)
                              to 5 (default 3); RAR 5 also smallest, smaller than 5
                              and several times slower
-  --solid                    create: compress RAR files as one stream
+  --solid                    create: compress RAR files as one stream, or 7z files in
+                             solid blocks
   --volume-size SIZE         create: write a RAR volume set whose volumes hold at
                              most SIZE bytes (k, m, g as rar -v; KiB, MiB, GiB)
   --comment-encoding NAME    Explicit entry-comment codec for UTF-8 conversion
@@ -301,7 +306,7 @@ Options:
                              or the second one when --password-stdin takes the first
                              for the password the archive has now (password)
   --remove-password          Write every file without encryption (password)
-  --encrypt-names            create: encrypt the list of entries too (RAR)
+  --encrypt-names            create: encrypt the list of entries too (RAR, 7z)
   --open-as INTERPRETATION   Read the file as this interpretation: an ID such as zip@4096
                              from info or an error, a format such as gzip, or a format
                              family such as tar for tar-pax@0. For a file named as a
@@ -384,6 +389,9 @@ An encrypted ZIP is saved with its password too. Files that stay keep their
 encryption byte for byte, and files added to it are encrypted with AES-256 and the
 same password. create and password write AES-256 only, never the weak ZipCrypto,
 which is read. The names in a ZIP are never encrypted.
+A 7z save copies blocks whose entries all stay. A block that loses or replaces
+a file is decoded, checked and encoded again. An encrypted 7z stays encrypted
+and uses the archive's password for new files.
 Test reads every selected entry to its end and checks its size and CRC32; it goes on
 past damaged entries. hash digests uncompressed file contents, not the ZIP file; use
 sha256sum on the ZIP itself for that. A digest identifies bytes, not who made them.

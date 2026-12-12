@@ -210,6 +210,7 @@ fn variant(format: PackageFormat) -> FormatCapabilities {
         preview_compression: codecs.clone(),
         extraction_compression: codecs,
         write_compression: Vec::new(),
+        write_encryption: Vec::new(),
         encrypted_content: false,
         multi_disk: false,
         encrypted_headers: false,
@@ -396,7 +397,12 @@ fn open(
         skips,
         apple_double,
         warnings: built_warnings,
-    } = model::build(&contents, format.later_replaces(), policy, (cancel, progress))?;
+    } = model::build(
+        &contents,
+        format.later_replaces(),
+        policy,
+        (cancel, progress),
+    )?;
     let mut revision = Sha256::new();
     revision.update(format.id());
     revision.update(stamp.length.to_le_bytes());

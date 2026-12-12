@@ -121,7 +121,11 @@ impl CabinetFile {
     }
 
     /// Fill `buffer` from `offset`, or fail when the cabinet ends first.
-    pub(in crate::archive) fn read_exact_at(&self, offset: u64, buffer: &mut [u8]) -> Result<(), ArchiveError> {
+    pub(in crate::archive) fn read_exact_at(
+        &self,
+        offset: u64,
+        buffer: &mut [u8],
+    ) -> Result<(), ArchiveError> {
         let mut filled = 0;
         while filled < buffer.len() {
             let at = offset

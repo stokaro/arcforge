@@ -563,6 +563,14 @@ const fn offered(
     }
 }
 
+/// `record`, backed by `evidence`.
+const fn with_evidence(record: OperationRecord, evidence: &'static Evidence) -> OperationRecord {
+    OperationRecord {
+        evidence: Some(evidence),
+        ..record
+    }
+}
+
 const fn not_offered(
     operation: O,
     status: S,
@@ -824,16 +832,64 @@ const fn cab_codec(
     }
 }
 
-const fn sevenz_codec(id: &'static str, encode: S) -> CodecRecord {
+const fn sevenz_codec(id: &'static str, encode: S, note: &'static str) -> CodecRecord {
     CodecRecord {
         id,
         decode: S::Partial,
         encode,
-        evidence: None,
-        pending: &[78],
-        note: "One packed stream and up to one supported filter during decoding. LZMA and LZMA2 dictionaries are bounded.",
+        evidence: Some(&SEVENZ_EVIDENCE),
+        pending: &[],
+        note,
     }
 }
+
+const SEVENZ_WRITTEN: &str = "Read with up to one BCJ or Delta filter and AES-256. Create writes it, solid or not, encrypted or not, and a save writes it for a block it codes again, keeping the block's filter; 7-Zip reads the output back. Dictionaries are bounded by the memory available.";
+const SEVENZ_READ_ONLY: &str = "Read only, with up to one BCJ or Delta filter and AES-256. A save copies a block in it as it is coded, and codes one it must split again as LZMA2.";
+
+/// The 7z methods, filters and encryption, against archives 7-Zip wrote,
+/// and ArcForge's own 7z output read back by 7-Zip (#78).
+const SEVENZ_EVIDENCE: Evidence = Evidence {
+    id: "7z",
+    fixtures: &[
+        "tests/fixtures/7zip-26.06-solid.hex",
+        "tests/fixtures/7zip-26.06-independent.hex",
+        "tests/fixtures/7zip-26.06-stored.hex",
+        "tests/fixtures/7zip-26.06-bcj-x86.hex",
+        "tests/fixtures/7zip-26.06-bcj-arm64.hex",
+        "tests/fixtures/7zip-26.06-delta4.hex",
+        "tests/fixtures/7zip-26.06-bcj2.hex",
+        "tests/fixtures/7zip-26.04-bcj-arm.hex",
+        "tests/fixtures/7zip-26.04-bcj-armt.hex",
+        "tests/fixtures/7zip-26.04-bcj-ppc.hex",
+        "tests/fixtures/7zip-26.04-bcj-sparc.hex",
+        "tests/fixtures/7zip-26.04-bcj-ia64.hex",
+        "tests/fixtures/7zip-26.04-bcj-riscv.hex",
+        "tests/fixtures/7zip-26.04-bzip2.hex",
+        "tests/fixtures/7zip-26.04-deflate.hex",
+        "tests/fixtures/7zip-26.04-deflate64.hex",
+        "tests/fixtures/7zip-26.04-ppmd.hex",
+        "tests/fixtures/7zip-26.04-lzma-solid.hex",
+        "tests/fixtures/7zip-26.04-aes-content.hex",
+        "tests/fixtures/7zip-26.04-aes-headers.hex",
+        "tests/fixtures/7zip-26.04-aes-bcj.hex",
+    ],
+    tests: &[
+        "crates/core/src/archive/provider_tests/sevenz_codecs.rs::every_filter_and_method_7zip_writes_and_arcforge_reads_extracts_to_its_source",
+        "crates/core/src/archive/provider_tests/sevenz_codecs.rs::a_method_arcforge_does_not_decode_is_named_and_the_listing_stays",
+        "crates/core/src/archive/provider_tests/sevenz_codecs.rs::encrypted_content_lists_without_a_password_and_reads_with_the_right_one",
+        "crates/core/src/archive/provider_tests/sevenz_codecs.rs::an_encrypted_header_needs_the_password_to_list_and_a_wrong_one_is_named",
+        "crates/core/src/archive/provider_tests/sevenz_codecs.rs::an_encrypted_bcj_block_decrypts_then_filters",
+        "crates/core/src/archive/provider_tests/sevenz_codecs.rs::created_7z_archives_round_trip_in_every_mode",
+        "crates/core/src/archive/provider_tests/sevenz_edits.rs::a_solid_block_that_loses_a_file_is_coded_again_with_the_rest",
+        "crates/core/src/archive/provider_tests/sevenz_edits.rs::a_block_that_keeps_its_files_is_copied_as_it_is_coded",
+        "crates/core/src/archive/provider_tests/sevenz_edits.rs::files_from_disk_are_added_and_replace_files_of_a_solid_block",
+        "crates/core/src/archive/provider_tests/sevenz_edits.rs::an_encrypted_7z_keeps_its_encryption_and_new_files_take_its_password",
+        "crates/core/src/archive/provider_tests/sevenz_edits.rs::an_encrypted_header_stays_encrypted_after_a_save",
+        "crates/core/src/archive/provider_tests/sevenz_edits.rs::a_header_record_arcforge_does_not_keep_turns_editing_off",
+        "crates/core/src/archive/provider_tests/sevenz_edits.rs::a_canceled_or_failed_save_leaves_the_source_and_no_stage",
+    ],
+    cases: &["7z/"],
+};
 
 const TAR_CREATE_USTAR: OperationRecord = offered(
     O::Create,
@@ -1030,6 +1086,7 @@ macro_rules! package {
             id: $format.id(),
             label: $format.label(),
             matrix_row: MATRIX_ROWS[8],
+            further_matrix_rows: &[],
             aliases: $aliases,
             extensions: $extensions,
             provider: Some($provider),
@@ -1273,25 +1330,28 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::List,
                 S::Partial,
                 SEVENZ_PROVIDER,
-                "Plain and compressed headers with supported, unencrypted header codecs. An archive you open can have any number of entries; only the decoder is limited, to 128 MiB of memory. Opening shows its progress and stops on Cancel. A preview in the background reads headers up to 2 MiB.",
+                "Plain, compressed and AES-256 encrypted headers. An encrypted header needs the password, and one that does not decrypt it is reported as wrong. An archive you open can have any number of entries; only the decoder is limited, to the memory available. Opening shows its progress and stops on Cancel. A preview in the background reads headers up to 2 MiB.",
             ),
             offered(
                 O::Metadata,
                 S::Partial,
                 SEVENZ_PROVIDER,
-                "Names, types, sizes, modification times, member CRCs, and supported filters. Solid blocks share packed bytes.",
+                "Names, types, sizes, modification times, member CRCs, methods, filters and encryption. Solid blocks share packed bytes.",
             ),
-            offered(
-                O::ReadStream,
-                S::Partial,
-                SEVENZ_PROVIDER,
-                "Stored, LZMA, and LZMA2 can decode one BCJ x86, BCJ ARM64, or Delta filter. Preview checks the member CRC and bounds the output, solid prefix, and filter lookahead; an automatic preview whose prefix, lookahead, packed bytes or header are over its budget waits for Load Preview.",
+            with_evidence(
+                offered(
+                    O::ReadStream,
+                    S::Partial,
+                    SEVENZ_PROVIDER,
+                    "Copy, LZMA, LZMA2, BZip2 and Deflate, each with up to one BCJ (x86, ARM, ARM Thumb, ARM64, PowerPC, SPARC, IA-64, RISC-V) or Delta filter, in one packed stream, AES-256 encrypted or not. PPMd, Deflate64, BCJ2 and other methods are listed and named when a read needs them. Preview checks the member CRC and bounds the output, solid prefix, and filter lookahead; an automatic preview whose prefix, lookahead, packed bytes or header are over its budget waits for Load Preview.",
+                ),
+                &SEVENZ_EVIDENCE,
             ),
             offered(
                 O::RawExtract,
                 S::Partial,
                 SEVENZ_PROVIDER,
-                "Extract files and directories through shared placement. Solid reads decode through the selected entries without writing the prefix.",
+                "Extract files and directories through shared placement. Solid reads decode through the selected entries without writing the prefix. A file the password does not decrypt fails its CRC and is reported as Wrong password.",
             ),
             not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
             offered(
@@ -1300,39 +1360,54 @@ pub const RECORDS: &[FormatRecord] = &[
                 SEVENZ_PROVIDER,
                 "Checks entry sizes, recorded CRCs, and completed compression blocks.",
             ),
-            offered(
-                O::Create,
-                S::Partial,
-                SEVENZ_PROVIDER,
-                "Creates unencrypted, non-solid 7z archives with Store or LZMA2 and verifies each output before publication, with progress and Stop and no entry, size or time limit unless the caller sets one; the stage keeps the free-space reserve of its volume.",
+            with_evidence(
+                offered(
+                    O::Create,
+                    S::Partial,
+                    SEVENZ_PROVIDER,
+                    "Creates 7z archives with Store or LZMA2, one block for each file or solid blocks of up to 256 MiB, encrypted with AES-256 and with encrypted names when asked, and verifies each output before publication, with progress and Stop and no entry, size or time limit unless the caller sets one; the stage keeps the free-space reserve of its volume.",
+                ),
+                &SEVENZ_EVIDENCE,
             ),
-            not_offered(
-                O::Rewrite,
-                S::Planned,
-                &[78],
-                "Rewriting requires a preservation contract for blocks and metadata.",
+            with_evidence(
+                offered(
+                    O::Rewrite,
+                    S::Partial,
+                    SEVENZ_PROVIDER,
+                    "Delete, rename, new folders, and files added or replaced from disk, saved as a new file or in place. A block whose files all stay is copied as it is coded, also when it is encrypted or in a method ArcForge does not decode; a block that loses or replaces a file is decoded, checked and coded again, Copy as Copy and every other method as LZMA2, keeping its filter and encryption. New files are encrypted with the archive's password when anything in it is, and the header stays encrypted when it was. Splitting a block ArcForge does not decode, and an archive with header records it does not keep, are refused before anything is written. Changing the password is #823.",
+                ),
+                &SEVENZ_EVIDENCE,
             ),
             not_offered(O::Repair, S::Unsupported, &[], REPAIR),
         ],
         features: &[
-            feature(
-                F::ContentEncryption,
-                S::Planned,
-                &[78],
-                "Encrypted payloads are refused.",
-            ),
-            feature(
-                F::HeaderEncryption,
-                S::Planned,
-                &[78],
-                "Encrypted headers are refused.",
-            ),
-            feature(
-                F::SolidStreams,
-                S::Partial,
-                &[78],
-                "Supports one packed stream and retains decoder and filter state across members.",
-            ),
+            FeatureRecord {
+                evidence: Some(&SEVENZ_EVIDENCE),
+                ..feature(
+                    F::ContentEncryption,
+                    S::Partial,
+                    &[823],
+                    "AES-256 with the archive's one password: read, written on create and kept by a save. 7z has no password check value, so a wrong password shows as a CRC mismatch, reported as Wrong password. Changing the password is #823.",
+                )
+            },
+            FeatureRecord {
+                evidence: Some(&SEVENZ_EVIDENCE),
+                ..feature(
+                    F::HeaderEncryption,
+                    S::Partial,
+                    &[823],
+                    "An encrypted header is read with the password, written on create when the names are to be encrypted, and kept by a save.",
+                )
+            },
+            FeatureRecord {
+                evidence: Some(&SEVENZ_EVIDENCE),
+                ..feature(
+                    F::SolidStreams,
+                    S::Partial,
+                    &[],
+                    "Reads solid blocks of one packed stream, keeping decoder and filter state across members; creates solid blocks of up to 256 MiB; a save codes a block again only when it loses or replaces a file.",
+                )
+            },
             feature(
                 F::Volumes,
                 S::Unsupported,
@@ -1343,30 +1418,32 @@ pub const RECORDS: &[FormatRecord] = &[
                 F::Comments,
                 S::Unsupported,
                 &[],
-                "Comments are not exposed.",
+                "7z has no archive comment. A header with entry comments, which some writers add as a file property, lists, and is not edited, as a save would lose them.",
             ),
             feature(
                 F::MetadataPreservation,
                 S::Partial,
                 &[],
-                "The explicit metadata option restores recorded UTC modification times on verified outputs. AppleDouble files (._name) follow the macOS metadata choice of docs/apple-double.md.",
+                "The explicit metadata option restores recorded UTC modification times on verified outputs. A save keeps every entry's names, times, attributes and anti-item flag. AppleDouble files (._name) follow the macOS metadata choice of docs/apple-double.md.",
             ),
         ],
         codecs: &[
-            sevenz_codec("stored", S::Partial),
-            sevenz_codec("lzma", S::Planned),
-            sevenz_codec("lzma2", S::Partial),
+            sevenz_codec("stored", S::Partial, SEVENZ_WRITTEN),
+            sevenz_codec("lzma", S::Unsupported, SEVENZ_READ_ONLY),
+            sevenz_codec("lzma2", S::Partial, SEVENZ_WRITTEN),
+            sevenz_codec("bzip2", S::Unsupported, SEVENZ_READ_ONLY),
+            sevenz_codec("deflate", S::Unsupported, SEVENZ_READ_ONLY),
         ],
-        pending: &[78],
-        boundary: "Built into the shared Rust engine. See [7z support](sevenz.md) for reproduction and limits.",
+        pending: &[823],
+        boundary: "Built into the shared Rust engine. See [7z support](sevenz.md) for the method and filter matrix, reproduction and limits.",
     },
     pending(
         "7z-volumes-sfx",
         "Writing 7z volumes and self-extracting archives",
         4,
         &["7z.001", "7z sfx"],
-        &[78, 120],
-        "A 7z split into volumes opens from any part, and `arcforge-cli split` writes one from a 7z (see the 7z record, #84); New Archive does not offer 7z volumes (#78). Creating an SFX is an explicit output mode with stub provenance; rewriting arbitrary executables stays disabled.",
+        &[120],
+        "A 7z split into volumes opens from any part, and `arcforge-cli split` writes one from a 7z (see the 7z record, #84); New Archive does not offer 7z volumes. Creating an SFX is an explicit output mode with stub provenance (#120); ordinary 7z output is never presented as one, and rewriting arbitrary executables stays disabled.",
     ),
     tar!(
         TarVariant::Ustar,
@@ -1740,6 +1817,7 @@ pub const RECORDS: &[FormatRecord] = &[
         id: "cab",
         label: "Microsoft Cabinet",
         matrix_row: MATRIX_ROWS[9],
+        further_matrix_rows: &[],
         aliases: &[],
         extensions: &["cab"],
         provider: Some(CAB_PROVIDER),
@@ -1781,12 +1859,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 CAB_PROVIDER,
                 "Decodes every file and compares the checksum of every data block that records one; a file in blocks without a checksum is reported unverified. A cabinet records no checksum of decoded data.",
             ),
-            not_offered(
-                O::Create,
-                S::Unsupported,
-                &[],
-                "Read only.",
-            ),
+            not_offered(O::Create, S::Unsupported, &[], "Read only."),
             not_offered(
                 O::Rewrite,
                 S::Unsupported,
@@ -1796,8 +1869,18 @@ pub const RECORDS: &[FormatRecord] = &[
             not_offered(O::Repair, S::Unsupported, &[], REPAIR),
         ],
         features: &[
-            feature(F::ContentEncryption, S::Unsupported, &[], "The format has no encryption."),
-            feature(F::HeaderEncryption, S::Unsupported, &[], "The format has no encryption."),
+            feature(
+                F::ContentEncryption,
+                S::Unsupported,
+                &[],
+                "The format has no encryption.",
+            ),
+            feature(
+                F::HeaderEncryption,
+                S::Unsupported,
+                &[],
+                "The format has no encryption.",
+            ),
             feature(
                 F::SolidStreams,
                 S::Partial,
@@ -1810,7 +1893,12 @@ pub const RECORDS: &[FormatRecord] = &[
                 &[],
                 "A cabinet set opens from any of its cabinets: the others are found through the names each cabinet records, in the same folder, or chosen with Choose File… or `--sidecar`, and a missing cabinet or one of another set, place or method is named. A file that continues across cabinets reads as one.",
             ),
-            feature(F::Comments, S::Unsupported, &[], "The format has no comments."),
+            feature(
+                F::Comments,
+                S::Unsupported,
+                &[],
+                "The format has no comments.",
+            ),
             feature(
                 F::MetadataPreservation,
                 S::Partial,
@@ -1819,7 +1907,13 @@ pub const RECORDS: &[FormatRecord] = &[
             ),
         ],
         codecs: &[
-            cab_codec("stored", S::Partial, S::Unsupported, &[], "Blocks stored as they are."),
+            cab_codec(
+                "stored",
+                S::Partial,
+                S::Unsupported,
+                &[],
+                "Blocks stored as they are.",
+            ),
             cab_codec(
                 "mszip",
                 S::Partial,

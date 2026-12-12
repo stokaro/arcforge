@@ -17,7 +17,7 @@ use super::super::source::{
 use super::super::{ArchiveError, CancellationToken};
 use super::bytes::part_cabinet;
 use super::format::{
-    BOTH, BLOCK_SIZE, Cabinet, FROM_PREVIOUS, FileRecord, MAX_PACKED, Method, Piece, TO_NEXT,
+    BLOCK_SIZE, BOTH, Cabinet, FROM_PREVIOUS, FileRecord, MAX_PACKED, Method, Piece, TO_NEXT,
 };
 
 /// A data block of a folder: the parts it is stored in, which are
@@ -178,7 +178,10 @@ fn continuation_problem(previous: &Cabinet, next: &Cabinet) -> Option<String> {
                 )
             });
     }
-    let (began, goes_on) = (previous.folders.last()?.method, next.folders.first()?.method);
+    let (began, goes_on) = (
+        previous.folders.last()?.method,
+        next.folders.first()?.method,
+    );
     if began != goes_on {
         return Some(format!(
             "“{}” continues a folder of “{}” with {}, and the folder began with {}",
@@ -280,7 +283,8 @@ impl CabinetSet {
                         .iter()
                         .any(|file| matches!(file.folder, TO_NEXT | BOTH));
                     if let (Some(next), true) = (&cabinet.header.next, continued) {
-                        folder.end = Some(format!("the rest of the folder is in “{}”", next.name()));
+                        folder.end =
+                            Some(format!("the rest of the folder is in “{}”", next.name()));
                     }
                 }
             }

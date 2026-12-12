@@ -19,7 +19,9 @@ serde_json.workspace = true
 # "aes-crypto" only reads and writes AES; the other ZIP methods are decoded by
 # the crates below, under the decoder memory rule.
 zip = { workspace = true, features = ["aes-crypto", "deflate-flate2"] }
-sevenz-rust2 = { workspace = true, features = ["compress"] }
+# "aes256" decrypts encrypted 7z headers and writes encrypted archives; the
+# content decoder is ArcForge's own chain around its AES reader.
+sevenz-rust2 = { workspace = true, features = ["compress", "aes256"] }
 flate2.workspace = true
 crc32fast.workspace = true
 bzip2.workspace = true

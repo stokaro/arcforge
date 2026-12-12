@@ -774,8 +774,8 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
     if tar_format.is_some() && !matches!(format, Some(Requested::Tar(_))) {
         return Err("--tar-format applies to TAR formats only (--format tar, tar.gz, ...)".into());
     }
-    if solid && !matches!(format, Some(Requested::Rar(_))) {
-        return Err("--solid applies to RAR only".into());
+    if solid && !matches!(format, Some(Requested::Rar(_) | Requested::SevenZip)) {
+        return Err("--solid applies to RAR and 7z only".into());
     }
     if volume_size.is_some() && !matches!(format, Some(Requested::Rar(_))) {
         return Err("--volume-size writes RAR volume sets only (--format rar or rar4)".into());
@@ -835,7 +835,7 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
                     .filter(|level| SEVENZ_LEVELS.contains(level))
                     .ok_or_else(|| "7z --level must be an integer from 0 to 9".to_owned())?,
             };
-            options.format = CreateFormat::SevenZip(SevenZipWriteOptions { level });
+            options.format = CreateFormat::SevenZip(SevenZipWriteOptions { level, solid });
         }
         Some(Requested::Rar(version)) => {
             if stored.is_some() || size {

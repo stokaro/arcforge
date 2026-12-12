@@ -400,6 +400,21 @@ def tool_digests(path, member):
     return [row[6] for row in rows if row[3] == "file"]
 
 
+def read_cab(fixture):
+    """Use the path, size, and digest recorded by the independent CAB corpus."""
+    path, _, member = fixture["source"].partition("#")
+    rows = []
+    prefix = f"# expect {member} "
+    for line in (ROOT / path).read_text(encoding="utf-8").splitlines():
+        if line.startswith(prefix):
+            size, digest, name = line[len(prefix):].split(" ", 2)
+            rows.append({"path": json.loads(name), "kind": "file",
+                         "size": int(size), "sha256": digest})
+    if not rows:
+        raise SystemExit(f"{fixture['id']}: no reference files for {member}")
+    return {"name": "cabextract", "version": "1.11"}, rows
+
+
 def program(names, variable=None):
     if variable and os.environ.get(variable):
         return os.environ[variable]
@@ -421,16 +436,27 @@ def tree_bytes(root):
 
 def read_7z(data, scratch, suffix, password):
     seven = program(["7zz", "7z"])
-    key = f"-p{password or ''}"
     archive = scratch / f"fixture.{suffix}"
     archive.write_bytes(data)
     banner = subprocess.run([seven], capture_output=True, text=True).stdout
     version = re.search(r"7-Zip[^:]*?(\d+\.\d+)", banner).group(1)
+    # 7-Zip asks for a password it needs, and reads the answer from standard
+    # input, so the password stays out of the arguments.
+    answer = f"{password}\n" if password else ""
     listing = subprocess.run(
-        [seven, "l", "-slt", "-ba", key, str(archive)], capture_output=True, text=True, check=True
+        [seven, "l", "-slt", "-ba", str(archive)],
+        input=answer,
+        capture_output=True,
+        text=True,
+        check=True,
     ).stdout
     out = scratch / "7z"
-    subprocess.run([seven, "x", "-y", "-bd", "-bso0", key, f"-o{out}", str(archive)], check=True)
+    subprocess.run(
+        [seven, "x", "-y", "-bd", "-bso0", f"-o{out}", str(archive)],
+        input=answer,
+        text=True,
+        check=True,
+    )
     files = tree_bytes(out)
     entries = []
     for block in listing.strip().split("\n\n"):
@@ -519,6 +545,8 @@ def expectations(fixture, manifest, scratch):
         reader, entries = read_rar(data, scratch, fixture.get("password"))
     elif format_id in PACKAGES:
         reader, entries = read_package(fixture, data)
+    elif format_id == "cab":
+        reader, entries = read_cab(fixture)
     elif format_id in STREAMS:
         reader, entries = read_stream(fixture, data)
     else:

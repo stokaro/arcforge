@@ -360,6 +360,7 @@ pub fn create_archive_encrypted(
             inputs,
             destination,
             sevenz,
+            encryption,
             options.skip_problems,
             limits,
             cancel,

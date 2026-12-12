@@ -18,7 +18,10 @@ use super::fixtures::{Folder, fixture, open, write_set};
 fn open_choosing(path: &Path, chosen: &[(&str, &Path)]) -> Result<ArchiveSnapshot, ArchiveError> {
     let mut policy = SidecarPolicy::siblings_of(path);
     for (name, file) in chosen {
-        policy.approve(&SidecarReference::Stored((*name).into()), file.to_path_buf());
+        policy.approve(
+            &SidecarReference::Stored((*name).into()),
+            file.to_path_buf(),
+        );
     }
     let limits = ArchiveLimits::default();
     let cancel = CancellationToken::new();
@@ -110,7 +113,12 @@ fn a_wrong_cabinet_is_refused_with_its_name() {
 /// cabinet that names itself is a cycle.
 #[test]
 fn neighbor_names_that_leave_the_folder_are_refused() {
-    for next in ["../next.cab", "sub/next.cab", "/tmp/next.cab", "C:\\next.cab"] {
+    for next in [
+        "../next.cab",
+        "sub/next.cab",
+        "/tmp/next.cab",
+        "C:\\next.cab",
+    ] {
         let folder = Folder::new();
         let mut first = spec(vec![file("a.txt", b"first")]);
         first.next = Some(next);
@@ -171,7 +179,11 @@ fn blocks_cut_across_cabinets_are_joined() {
     write_cut_set(
         &folder,
         &data,
-        [&[(10_000, 0)], &[(22_768, 32_768), (3_000, 0)], &[(4_232, 7_232)]],
+        [
+            &[(10_000, 0)],
+            &[(22_768, 32_768), (3_000, 0)],
+            &[(4_232, 7_232)],
+        ],
     );
     for name in ["s1.cab", "s2.cab", "s3.cab"] {
         let snapshot = open(&folder.0.join(name)).unwrap();
@@ -197,7 +209,11 @@ fn cut_blocks_that_do_not_add_up_are_damage() {
     write_cut_set(
         &folder,
         &data,
-        [&[(10_000, 0)], &[(22_768, 30_000), (3_000, 0)], &[(4_232, 7_232)]],
+        [
+            &[(10_000, 0)],
+            &[(22_768, 30_000), (3_000, 0)],
+            &[(4_232, 7_232)],
+        ],
     );
     let snapshot = open(&folder.0.join("s1.cab")).unwrap();
     let warning = &snapshot.entries[0].warnings[0];

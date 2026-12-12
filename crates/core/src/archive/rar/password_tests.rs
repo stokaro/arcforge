@@ -707,7 +707,7 @@ fn new_rar5_archives_store_checksums_in_the_form_rar_does() {
 
 #[test]
 fn a_format_without_encryption_takes_no_password() {
-    use super::super::sevenz::SevenZipWriteOptions;
+    use super::super::tar::TarWriteOptions;
     use super::super::{
         CreateFormat, CreateOptions, NewArchiveEncryption, create_archive_encrypted,
     };
@@ -717,9 +717,9 @@ fn a_format_without_encryption_takes_no_password() {
     let (root, _) = sample_folder(&scratch, false);
     let error = create_archive_encrypted(
         &plan(&[root]),
-        &scratch.0.join("secret.7z"),
+        &scratch.0.join("secret.tar"),
         &CreateOptions {
-            format: CreateFormat::SevenZip(SevenZipWriteOptions { level: 1 }),
+            format: CreateFormat::Tar(TarWriteOptions::default()),
             ..CreateOptions::default()
         },
         Some(&NewArchiveEncryption {
@@ -732,5 +732,5 @@ fn a_format_without_encryption_takes_no_password() {
     )
     .unwrap_err();
     assert!(matches!(error, ArchiveError::Unsupported(_)), "{error:?}");
-    assert!(!scratch.0.join("secret.7z").exists());
+    assert!(!scratch.0.join("secret.tar").exists());
 }

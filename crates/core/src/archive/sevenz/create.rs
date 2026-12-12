@@ -1,57 +1,90 @@
 //! Create and verify standalone 7z archives in a private destination stage.
+//!
+//! Files go one to a block, or into solid blocks of up to
+//! [`SOLID_BLOCK_BYTES`] each. With a password, every block is encrypted
+//! with AES-256, the key derived as 7-Zip derives it, with 2^19 rounds of
+//! SHA-256, one random salt for the archive and a random IV for each block;
+//! the header is encrypted too when the names are to be hidden.
 
+use std::cell::Cell;
 use std::io::{self, Read};
 use std::ops::RangeInclusive;
 use std::path::Path;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
 use same_file::Handle;
 use serde::Serialize;
-use sevenz_rust2::encoder_options::Lzma2Options;
-use sevenz_rust2::{ArchiveEntry, ArchiveWriter, EncoderConfiguration, EncoderMethod, NtTime};
+use sevenz_rust2::encoder_options::{AesEncoderOptions, Lzma2Options};
+use sevenz_rust2::{
+    ArchiveEntry, ArchiveWriter, EncoderConfiguration, EncoderMethod, NtTime, Password,
+    SourceReader,
+};
 
 use super::super::destination::DestinationParent;
 use super::super::free_space::SpaceChecked;
 use super::super::provider::{StagingZip, VerifiedFile, check_zip_destination, verify_directory};
 use super::super::registry::snapshot_id;
 use super::super::{
-    ArchiveCapabilities, ArchiveSnapshot, CreatePhase, CreateProgress, CreateReport,
-    CreatedArchive, InputAction, NewArchiveInputs, OpenProgressSink, StagedInput, StreamLimits,
+    ArchiveCapabilities, ArchivePassword, ArchiveSnapshot, CreatePhase, CreateProgress,
+    CreateReport, CreatedArchive, InputAction, NewArchiveEncryption, NewArchiveInputs,
+    OpenProgressSink, StagedInput, StreamLimits,
 };
 use super::{
     ArchiveError, ArchiveLimits, ArchiveProvider, Binding, CancellationToken, FilenamePolicy,
     MetadataAction, MetadataField, MetadataOperation, MetadataPolicy, MetadataRule,
-    MetadataRuleGroup, MetadataScope, ProviderSource, SevenZipProvider, header_error, open_source,
+    MetadataRuleGroup, MetadataScope, ProviderSource, SevenZipProvider, header_error,
+    header_password, open_source,
 };
 
 pub const SEVENZ_LEVELS: RangeInclusive<u8> = 0..=9;
 pub const SEVENZ_DEFAULT_LEVEL: u8 = 5;
+/// The most file data a solid block of a new archive holds. Reading a file
+/// decodes the files before it in its block, so a bound keeps one file's
+/// extraction from decoding the whole archive.
+pub const SOLID_BLOCK_BYTES: u64 = 256 * 1024 * 1024;
+/// The SHA-256 rounds of the key derivation, as a power of two: 7-Zip's.
+const AES_CYCLES_POWER: u8 = 19;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub struct SevenZipWriteOptions {
     /// Level 0 stores files. Levels 1 through 9 use LZMA2.
     pub level: u8,
+    /// Code the files together in solid blocks of up to
+    /// [`SOLID_BLOCK_BYTES`], rather than one block for each file.
+    pub solid: bool,
 }
 
 impl Default for SevenZipWriteOptions {
     fn default() -> Self {
-        Self {
-            level: SEVENZ_DEFAULT_LEVEL,
-        }
+        Self::level(SEVENZ_DEFAULT_LEVEL)
     }
 }
 
 impl SevenZipWriteOptions {
-    pub fn summary(self) -> String {
-        if self.level == 0 {
-            "Store".into()
-        } else {
-            format!("LZMA2 level {}", self.level)
+    /// Non-solid at `level`.
+    pub const fn level(level: u8) -> Self {
+        Self {
+            level,
+            solid: false,
         }
     }
 
-    fn encoder(self, size: u64) -> EncoderConfiguration {
+    pub fn summary(self) -> String {
+        let method = if self.level == 0 {
+            "Store".into()
+        } else {
+            format!("LZMA2 level {}", self.level)
+        };
+        if self.solid {
+            format!("{method}, solid")
+        } else {
+            method
+        }
+    }
+
+    pub(super) fn encoder(self, size: u64) -> EncoderConfiguration {
         if self.level == 0 {
             return EncoderConfiguration::new(EncoderMethod::COPY);
         }
@@ -65,6 +98,84 @@ impl SevenZipWriteOptions {
         options.set_dictionary_size(dictionary);
         options.into()
     }
+}
+
+/// The AES-256 layer of new 7z blocks: the password as 7z derives keys
+/// from it, and the archive's salt. Each block gets a random IV, so no two
+/// blocks, nor the header, share one under the same key.
+pub(super) struct BlockEncryption {
+    password: Password,
+    salt: [u8; 16],
+}
+
+impl BlockEncryption {
+    pub(super) fn new(password: &ArchivePassword) -> Result<Self, ArchiveError> {
+        if password.expose().is_empty() {
+            return Err(ArchiveError::Unsupported(
+                "a 7z password cannot be empty".into(),
+            ));
+        }
+        let mut salt = [0; 16];
+        getrandom::fill(&mut salt).map_err(random_error)?;
+        Ok(Self {
+            password: header_password(password)?,
+            salt,
+        })
+    }
+
+    /// The AES coder for one more block, with a fresh IV.
+    pub(super) fn coder(&self) -> Result<EncoderConfiguration, ArchiveError> {
+        let mut iv = [0; 16];
+        getrandom::fill(&mut iv).map_err(random_error)?;
+        Ok(AesEncoderOptions {
+            password: self.password.clone(),
+            iv,
+            salt: self.salt,
+            num_cycles_power: AES_CYCLES_POWER,
+        }
+        .into())
+    }
+
+    /// The coders of a block: AES-256 first when `encryption` is given,
+    /// over the `method`, over an optional `filter`.
+    pub(super) fn methods(
+        encryption: Option<&Self>,
+        method: EncoderConfiguration,
+        filter: Option<EncoderConfiguration>,
+    ) -> Result<Vec<EncoderConfiguration>, ArchiveError> {
+        let mut methods = Vec::with_capacity(3);
+        if let Some(encryption) = encryption {
+            methods.push(encryption.coder()?);
+        }
+        methods.push(method);
+        methods.extend(filter);
+        Ok(methods)
+    }
+
+    /// Have `writer` encrypt the header it writes when `names` is set:
+    /// it takes the AES coder from the last coders set, so they get a new
+    /// IV for it.
+    pub(super) fn header<W: io::Write + io::Seek>(
+        encryption: Option<&Self>,
+        names: bool,
+        writer: &mut ArchiveWriter<W>,
+    ) -> Result<(), ArchiveError> {
+        match encryption.filter(|_| names) {
+            Some(encryption) => {
+                writer.set_content_methods(vec![
+                    encryption.coder()?,
+                    EncoderConfiguration::new(EncoderMethod::LZMA),
+                ]);
+                writer.set_encrypt_header(true);
+            }
+            None => writer.set_encrypt_header(false),
+        }
+        Ok(())
+    }
+}
+
+fn random_error(error: getrandom::Error) -> ArchiveError {
+    ArchiveError::Io(format!("no random bytes for the 7z key: {error}"))
 }
 
 pub const SEVENZ_CREATE_POLICY: MetadataPolicy = MetadataPolicy::new(
@@ -157,10 +268,12 @@ pub(in crate::archive) fn check_creation(
     limits.decoder_memory.check(header_bytes)
 }
 
+#[allow(clippy::too_many_arguments)] // The creation's call, with the password apart from the options.
 pub(in crate::archive) fn create_archive(
     inputs: &NewArchiveInputs,
     destination: &Path,
     options: &SevenZipWriteOptions,
+    encryption: Option<&NewArchiveEncryption>,
     skip_problems: bool,
     limits: &StreamLimits,
     cancel: &CancellationToken,
@@ -179,6 +292,9 @@ pub(in crate::archive) fn create_archive(
         remaining_time().map(|_| ())
     };
     check_creation(inputs, options, skip_problems, limits, cancel)?;
+    let blocks = encryption
+        .map(|encryption| BlockEncryption::new(&encryption.password))
+        .transpose()?;
     control()?;
     let target = new_destination(destination)?;
     let stage = StagingZip::new(&target)?;
@@ -188,72 +304,112 @@ pub(in crate::archive) fn create_archive(
     let mut writer =
         ArchiveWriter::new(SpaceChecked::new(file.into_std())).map_err(header_error)?;
     let summary = inputs.preview().summary();
-    let mut sample = CreateProgress {
+    let sample = Cell::new(CreateProgress {
         phase: CreatePhase::Writing,
         entries_done: 0,
         entries_total: summary.added as u64,
         bytes_done: 0,
         bytes_total: summary.bytes,
+    });
+    let progress = std::cell::RefCell::new(progress);
+    let report = || (progress.borrow_mut())(sample.get());
+    let last_reported = Cell::new(0_u64);
+    let report_bytes = |count: usize| {
+        let mut current = sample.get();
+        current.bytes_done += count as u64;
+        sample.set(current);
+        if current.bytes_done - last_reported.get() >= 1024 * 1024 {
+            report();
+            last_reported.set(current.bytes_done);
+        }
     };
-    let mut checksums = Vec::with_capacity(summary.added);
+    let entry_done = || {
+        let mut current = sample.get();
+        current.entries_done += 1;
+        sample.set(current);
+        report();
+    };
+    // The entries in the order they are written, with the CRC-32 each
+    // file had as it was read.
+    let mut written: Vec<(&str, &StagedInput, Option<u32>)> = Vec::with_capacity(summary.added);
+    let mut pending = Solid::default();
     let mut folders = 0;
-    progress(sample);
+    report();
     for (name, input) in inputs.staged() {
         control()?;
-        let mut entry = if input.directory {
-            ArchiveEntry::new_directory(name.trim_end_matches('/'))
-        } else {
-            ArchiveEntry::new_file(name)
-        };
-        if let Some(time) = modification_time(input) {
-            entry.has_last_modified_date = true;
-            entry.last_modified_date = time;
-        }
-        let expected = if input.directory {
-            folders += 1;
-            verify_directory(input)?;
+        if input.directory || input.size == 0 {
+            let mut entry = new_entry(name, input);
+            if input.directory {
+                folders += 1;
+                verify_directory(input)?;
+            } else {
+                // Still empty, and still the file staged.
+                VerifiedFile::open(input)?.read(input, &mut [0])?;
+            }
+            entry.has_stream = false;
             writer
                 .push_archive_entry::<io::Empty>(entry, None)
                 .map_err(header_error)?;
-            None
-        } else {
+            written.push((name, input, None));
+            entry_done();
+            continue;
+        }
+        if !options.solid {
+            writer.set_content_methods(BlockEncryption::methods(
+                blocks.as_ref(),
+                options.encoder(input.size),
+                None,
+            )?);
             let mut file = VerifiedFile::open(input)?;
-            if input.size == 0 {
-                file.read(input, &mut [0])?;
-                writer
-                    .push_archive_entry::<io::Empty>(entry, None)
-                    .map_err(header_error)?;
-                None
-            } else {
-                writer.set_content_methods(vec![options.encoder(input.size)]);
-                let mut last_reported = sample.bytes_done;
-                let report_bytes = |count: usize| {
-                    sample.bytes_done += count as u64;
-                    if sample.bytes_done - last_reported >= 1024 * 1024 {
-                        progress(sample);
-                        last_reported = sample.bytes_done;
-                    }
-                };
-                let source = InputReader {
-                    file: &mut file,
-                    input,
+            let source = InputReader {
+                file: &mut file,
+                input,
+                control: &control,
+                report_bytes: &report_bytes,
+            };
+            writer
+                .push_archive_entry(new_entry(name, input), Some(source))
+                .map_err(header_error)?;
+            let crc = file
+                .crc32()
+                .ok_or_else(|| mismatch("input did not reach its verified end"))?;
+            written.push((name, input, Some(crc)));
+            entry_done();
+            continue;
+        }
+        if pending.bytes > 0 && pending.bytes.saturating_add(input.size) > SOLID_BLOCK_BYTES {
+            pending.push(
+                &mut writer,
+                options,
+                blocks.as_ref(),
+                &mut written,
+                Feedback {
                     control: &control,
-                    report_bytes,
-                };
-                writer
-                    .push_archive_entry(entry, Some(source))
-                    .map_err(header_error)?;
-                Some(
-                    file.crc32()
-                        .ok_or_else(|| mismatch("input did not reach its verified end"))?,
-                )
-            }
-        };
-        checksums.push(expected);
-        sample.entries_done += 1;
-        progress(sample);
+                    report_bytes: &report_bytes,
+                    entry_done: &entry_done,
+                },
+            )?;
+        }
+        pending.bytes = pending.bytes.saturating_add(input.size);
+        pending.files.push((name, input));
     }
+    pending.push(
+        &mut writer,
+        options,
+        blocks.as_ref(),
+        &mut written,
+        Feedback {
+            control: &control,
+            report_bytes: &report_bytes,
+            entry_done: &entry_done,
+        },
+    )?;
     control()?;
+    BlockEncryption::header(
+        blocks.as_ref(),
+        encryption.is_some_and(|encryption| encryption.encrypt_names),
+        &mut writer,
+    )?;
     let file = writer.finish()?.finish()?;
     crate::durable::sync_all(&file)?;
     let bytes_written = file.metadata()?.len();
@@ -266,6 +422,7 @@ pub(in crate::archive) fn create_archive(
     let archive_limits = ArchiveLimits {
         max_read_bytes: limits.max_read_bytes,
         operation_timeout: remaining_time()?,
+        decoder_memory: limits.decoder_memory,
         ..ArchiveLimits::user_started()
     };
     let (contents, mut session, metadata_reads) = open_source(
@@ -273,53 +430,62 @@ pub(in crate::archive) fn create_archive(
         Some(&stage),
         &archive_limits,
         cancel,
+        encryption.map(|encryption| &encryption.password),
         &OpenProgressSink::default(),
     )?;
     if session.identity != identity {
         return Err(ArchiveError::DestinationChanged);
     }
-    if session.archive.files.len() != checksums.len() {
-        return Err(mismatch("entry count"));
+    if session.archive.files.len() != written.len()
+        || session.metadata.encrypted
+            != encryption.is_some_and(|encryption| encryption.encrypt_names)
+    {
+        return Err(mismatch("entry count or header encryption"));
     }
 
-    sample.phase = CreatePhase::Verifying;
-    sample.entries_done = 0;
-    sample.bytes_done = 0;
-    progress(sample);
+    let mut current = sample.get();
+    current.phase = CreatePhase::Verifying;
+    current.entries_done = 0;
+    current.bytes_done = 0;
+    sample.set(current);
+    report();
     let policy = FilenamePolicy::default();
     let verification_limits = StreamLimits {
         max_read_bytes: limits.max_read_bytes - metadata_reads,
         operation_timeout: remaining_time()?,
         ..limits.clone()
     };
-    let mut stream = session.stream_for(Binding::Stage(&stage), &verification_limits, cancel)?;
-    for (index, ((name, input), checksum)) in inputs.staged().zip(checksums).enumerate() {
+    let mut stream =
+        session.stream_for(Binding::Stage(&stage), &verification_limits, None, cancel)?;
+    for (index, (name, input, checksum)) in written.iter().enumerate() {
         control()?;
         let entry = &session.archive.files[index];
         if entry.name != name.trim_end_matches('/')
             || entry.is_directory != input.directory
             || entry.size != input.size
-            || entry.has_crc.then_some(entry.crc as u32) != checksum
+            || entry.has_crc.then_some(entry.crc as u32) != *checksum
             || entry
                 .has_last_modified_date
                 .then_some(entry.last_modified_date)
                 != modification_time(input)
+            || session.archive.is_file_encrypted(index) != (blocks.is_some() && entry.has_stream)
         {
             return Err(mismatch(
-                "entry name, type, size, checksum or modification time",
+                "entry name, type, size, checksum, modification time or encryption",
             ));
         }
         if !input.directory {
-            let output = stream.copy_entry(index as u64, &mut io::sink(), &mut |written| {
-                sample.bytes_done = written.total_bytes_written;
-                progress(sample);
+            let output = stream.copy_entry(index as u64, &mut io::sink(), &mut |at| {
+                let mut current = sample.get();
+                current.bytes_done = at.total_bytes_written;
+                sample.set(current);
+                report();
             })?;
             if !output.crc32_verified || output.bytes_written != input.size {
                 return Err(mismatch("decoded entry data"));
             }
         }
-        sample.entries_done += 1;
-        progress(sample);
+        entry_done();
     }
     stream.finish()?;
 
@@ -328,8 +494,10 @@ pub(in crate::archive) fn create_archive(
     session.limits = ArchiveLimits::user_started();
     let descriptor = SevenZipProvider.descriptor();
     let capabilities = ArchiveCapabilities::new(&descriptor, descriptor.variants[0].clone());
-    sample.phase = CreatePhase::Publishing;
-    progress(sample);
+    let mut current = sample.get();
+    current.phase = CreatePhase::Publishing;
+    sample.set(current);
+    report();
     control()?;
     let staged_file = stage.open_file()?;
     if Handle::from_file(staged_file.try_clone()?)? != identity
@@ -375,6 +543,123 @@ pub(in crate::archive) fn create_archive(
     })
 }
 
+/// A new entry for `input`, with its modification time where 7z can
+/// represent it.
+fn new_entry(name: &str, input: &StagedInput) -> ArchiveEntry {
+    let mut entry = if input.directory {
+        ArchiveEntry::new_directory(name.trim_end_matches('/'))
+    } else {
+        ArchiveEntry::new_file(name)
+    };
+    if let Some(time) = modification_time(input) {
+        entry.has_last_modified_date = true;
+        entry.last_modified_date = time;
+    }
+    entry
+}
+
+/// What a write reports to and checks between reads.
+#[derive(Clone, Copy)]
+struct Feedback<'a> {
+    control: &'a dyn Fn() -> Result<(), ArchiveError>,
+    report_bytes: &'a dyn Fn(usize),
+    entry_done: &'a dyn Fn(),
+}
+
+/// The files of the next solid block, in order.
+#[derive(Default)]
+struct Solid<'i> {
+    files: Vec<(&'i str, &'i StagedInput)>,
+    bytes: u64,
+}
+
+impl<'i> Solid<'i> {
+    /// Write the files as one block and empty the batch.
+    fn push<W: io::Write + io::Seek>(
+        &mut self,
+        writer: &mut ArchiveWriter<W>,
+        options: &SevenZipWriteOptions,
+        encryption: Option<&BlockEncryption>,
+        written: &mut Vec<(&'i str, &'i StagedInput, Option<u32>)>,
+        feedback: Feedback<'_>,
+    ) -> Result<(), ArchiveError> {
+        if self.files.is_empty() {
+            return Ok(());
+        }
+        writer.set_content_methods(BlockEncryption::methods(
+            encryption,
+            options.encoder(self.bytes),
+            None,
+        )?);
+        let files = std::mem::take(&mut self.files);
+        self.bytes = 0;
+        let checksums: Vec<Rc<Cell<Option<u32>>>> =
+            files.iter().map(|_| Rc::new(Cell::new(None))).collect();
+        let entries = files
+            .iter()
+            .map(|(name, input)| new_entry(name, input))
+            .collect();
+        let readers = files
+            .iter()
+            .zip(&checksums)
+            .map(|(&(_, input), checksum)| {
+                SourceReader::new(LazyInput {
+                    input,
+                    file: None,
+                    ended: false,
+                    checksum: Rc::clone(checksum),
+                    feedback,
+                })
+            })
+            .collect();
+        writer
+            .push_archive_entries(entries, readers)
+            .map_err(header_error)?;
+        for ((name, input), checksum) in files.into_iter().zip(checksums) {
+            let crc = checksum
+                .get()
+                .ok_or_else(|| mismatch("input did not reach its verified end"))?;
+            written.push((name, input, Some(crc)));
+            (feedback.entry_done)();
+        }
+        Ok(())
+    }
+}
+
+/// A staged file in a solid block, opened when the writer reaches it so a
+/// block of many files does not hold them all open. Its CRC-32, read in
+/// order to its checked end, goes to `checksum`.
+struct LazyInput<'a> {
+    input: &'a StagedInput,
+    file: Option<VerifiedFile>,
+    ended: bool,
+    checksum: Rc<Cell<Option<u32>>>,
+    feedback: Feedback<'a>,
+}
+
+impl Read for LazyInput<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        if self.ended {
+            return Ok(0);
+        }
+        (self.feedback.control)().map_err(io::Error::other)?;
+        let file = match &mut self.file {
+            Some(file) => file,
+            None => self
+                .file
+                .insert(VerifiedFile::open(self.input).map_err(io::Error::other)?),
+        };
+        let count = file.read(self.input, buffer).map_err(io::Error::other)?;
+        if count == 0 && !buffer.is_empty() {
+            self.checksum.set(file.crc32());
+            self.file = None;
+            self.ended = true;
+        }
+        (self.feedback.report_bytes)(count);
+        Ok(count)
+    }
+}
+
 fn modification_time(input: &StagedInput) -> Option<NtTime> {
     input.modified.and_then(|time| time.try_into().ok())
 }
@@ -383,14 +668,14 @@ fn mismatch(field: &str) -> ArchiveError {
     ArchiveError::InvalidArchive(format!("the staged 7z failed verification ({field})"))
 }
 
-struct InputReader<'a, F> {
+struct InputReader<'a> {
     file: &'a mut VerifiedFile,
     input: &'a StagedInput,
     control: &'a dyn Fn() -> Result<(), ArchiveError>,
-    report_bytes: F,
+    report_bytes: &'a dyn Fn(usize),
 }
 
-impl<F: FnMut(usize)> Read for InputReader<'_, F> {
+impl Read for InputReader<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         (self.control)().map_err(io::Error::other)?;
         let count = self

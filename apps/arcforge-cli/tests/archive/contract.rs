@@ -395,22 +395,22 @@ fn a_failed_write_to_standard_output_is_exit_code_1() {
 fn a_format_without_a_provider_fails_as_unsupported_and_is_not_offered() {
     let fixture = Fixture::new();
     let folder = fixture.0.as_path();
-    fs::write(folder.join("bundle.xar"), b"xar!\x00\x1c\x00\x01header").unwrap();
-    let output = run(folder, &["list", "--json", "bundle.xar"]);
+    fs::write(folder.join("bundle.cab"), b"ISc(\x04\x02\0\x01rest").unwrap();
+    let output = run(folder, &["list", "--json", "bundle.cab"]);
     assert_eq!(output.status.code(), Some(7));
     assert!(output.stdout.is_empty());
-    let error = envelopes(&output, "xar").unwrap();
+    let error = envelopes(&output, "installshield").unwrap();
     assert_eq!(error["data"]["open_failure"]["kind"], "unsupported_format");
-    assert_eq!(error["data"]["open_failure"]["format"], "XAR");
+    assert_eq!(error["data"]["open_failure"]["format"], "InstallShield");
 
     let formats = success(run(folder, &["formats", "--json"]));
-    let xar = formats["data"]["formats"]
+    let installer = formats["data"]["formats"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|record| record["id"] == "xar")
+        .find(|record| record["id"] == "installshield")
         .unwrap();
-    assert_eq!(xar["summary"], "planned", "{xar}");
+    assert_eq!(installer["summary"], "planned", "{installer}");
 }
 
 /// The command lines of `--help`, by name.

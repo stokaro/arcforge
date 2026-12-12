@@ -97,6 +97,7 @@ fn variant() -> FormatCapabilities {
         preview_compression: codecs.clone(),
         extraction_compression: codecs,
         write_compression: Vec::new(),
+        write_encryption: Vec::new(),
         encrypted_content: false,
         encrypted_headers: false,
         multi_disk: true,
@@ -140,7 +141,13 @@ impl ArchiveProvider for CabProvider {
         // A cabinet has no encryption.
         _password: Option<&super::ArchivePassword>,
     ) -> Result<OpenedArchive, ArchiveError> {
-        open(source, None, policy, limits, (cancel, &OpenProgressSink::default()))
+        open(
+            source,
+            None,
+            policy,
+            limits,
+            (cancel, &OpenProgressSink::default()),
+        )
     }
 
     fn open_with_progress(
@@ -197,7 +204,10 @@ impl Charges<'_> {
                     .iter()
                     .map(|folder| 48 + 16 * folder.pieces.len() as u64),
             )
-            .fold(cabinet.header.reserve.len() as u64 + 512, u64::saturating_add);
+            .fold(
+                cabinet.header.reserve.len() as u64 + 512,
+                u64::saturating_add,
+            );
         let metadata = self.metadata.get().saturating_add(records);
         if metadata > self.limits.max_metadata_bytes {
             return Err(ArchiveError::LimitExceeded("cabinet metadata bytes".into()));
@@ -235,7 +245,11 @@ fn open(
     let cancelled = || cancel.check();
     let (selected, parts) = match sidecars {
         Some(access) => {
-            let parts = Parts::new(Arc::clone(&access.resolver), Arc::clone(&read), &access.budget);
+            let parts = Parts::new(
+                Arc::clone(&access.resolver),
+                Arc::clone(&read),
+                &access.budget,
+            );
             let selected = parts.push_selected(&path, file)?;
             (part_cabinet(selected, &name), Some((parts, access)))
         }
@@ -457,7 +471,11 @@ fn checks(set: &CabinetSet) -> Vec<String> {
         },
         "A block checksum covers the data as stored: a cabinet records no checksum of a file's decoded data.".to_owned(),
     ];
-    if set.cabinets.iter().any(|cabinet| cabinet.signature.is_some()) {
+    if set
+        .cabinets
+        .iter()
+        .any(|cabinet| cabinet.signature.is_some())
+    {
         checks.push(
             "The Authenticode signature is present and not checked: neither opening nor testing says who signed the cabinet."
                 .to_owned(),
@@ -468,7 +486,9 @@ fn checks(set: &CabinetSet) -> Vec<String> {
         .iter()
         .any(|folder| matches!(folder.method, Method::Quantum { .. } | Method::Unknown(_)))
     {
-        checks.push("Files in a folder whose method ArcForge does not decode are not read.".to_owned());
+        checks.push(
+            "Files in a folder whose method ArcForge does not decode are not read.".to_owned(),
+        );
     }
     checks
 }

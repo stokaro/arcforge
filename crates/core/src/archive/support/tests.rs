@@ -1094,7 +1094,7 @@ fn the_report_is_versioned_and_states_every_status_meaning() {
         .unwrap();
     assert_eq!(seven["summary"], "partial");
     assert_eq!(seven["provider"], "sevenz-rust2");
-    assert_eq!(seven["pending"], serde_json::json!([78]));
+    assert_eq!(seven["pending"], serde_json::json!([823]));
 }
 
 #[test]

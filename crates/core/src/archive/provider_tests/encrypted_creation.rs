@@ -129,7 +129,10 @@ fn a_zip_cannot_hide_names_and_other_formats_take_no_password() {
         ..CreateOptions::default()
     };
     let other = create(&tar, false);
-    assert!(other.contains("only into ZIP and RAR archives"), "{other}");
+    assert!(
+        other.contains("only into ZIP, RAR and 7z archives"),
+        "{other}"
+    );
     assert!(!destination.exists());
     assert!(CreateFormat::Zip.encrypts() && !CreateFormat::Zip.encrypts_names());
 }

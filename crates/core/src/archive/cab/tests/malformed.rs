@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use super::super::super::{
     ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, EntryVerdict,
-    ExtractionLimits, ExtractionSelection, IntegrityMode, StreamLimits, TestOutcome, TestReport, extract_archive,
-    preview_entry, test_archive,
+    ExtractionLimits, ExtractionSelection, IntegrityMode, StreamLimits, TestOutcome, TestReport,
+    extract_archive, preview_entry, test_archive,
 };
 use super::super::bytes::{CabinetFile, MemoryBytes};
 use super::super::format::Cabinet;
@@ -85,7 +85,10 @@ fn cabinets_cut_anywhere_fail_or_list_what_is_there() {
     for (_, bytes) in fixtures() {
         let length = bytes.len();
         let step = (length / 48).max(1);
-        for cut in (0..length).step_by(step).chain(length.saturating_sub(8)..length) {
+        for cut in (0..length)
+            .step_by(step)
+            .chain(length.saturating_sub(8)..length)
+        {
             exercise(&folder, &bytes[..cut]);
         }
     }
@@ -261,7 +264,10 @@ fn record_counts_and_offsets_are_checked() {
     };
     for (bytes, reason) in [
         (set(8, &20_u32.to_le_bytes()), "less than the header"),
-        (set(16, &9_000_u32.to_le_bytes()), "file records are said to start"),
+        (
+            set(16, &9_000_u32.to_le_bytes()),
+            "file records are said to start",
+        ),
         (set(28, &500_u16.to_le_bytes()), "records go past its end"),
         (set(26, &0_u16.to_le_bytes()), "the cabinet has 0"),
         (good[..20].to_vec(), "shorter than a cabinet header"),
@@ -298,7 +304,10 @@ fn files_past_their_folder_are_listed_and_refused() {
     assert_eq!(snapshot.entries.len(), 2);
     for entry in &snapshot.entries {
         assert!(
-            entry.warnings.iter().any(|warning| warning.contains("holds 4 bytes")),
+            entry
+                .warnings
+                .iter()
+                .any(|warning| warning.contains("holds 4 bytes")),
             "{:?}",
             entry.warnings
         );

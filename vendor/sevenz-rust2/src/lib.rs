@@ -66,6 +66,8 @@ use std::{
 
 pub use archive::*;
 pub use block::*;
+#[cfg(feature = "aes256")]
+pub use encryption::Aes256Sha256Decoder;
 pub use encryption::Password;
 pub use error::Error;
 pub use reader::{ArchiveReader, BlockDecoder, EntryDecision};

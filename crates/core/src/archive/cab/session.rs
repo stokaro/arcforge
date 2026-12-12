@@ -15,9 +15,8 @@ use super::super::registry::{ArchiveSession, EntryAccess};
 use super::super::source::Parts;
 use super::super::{
     ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream, CancellationToken, DownloadMark,
-    EntryId, EntryStream, FilenamePolicy, FormatDetail, OpenPhase, OpenProgress,
-    OpenProgressSink, ProviderMetadataProperties, StreamLimits, StreamProgress, StreamTotals,
-    StreamedEntry,
+    EntryId, EntryStream, FilenamePolicy, FormatDetail, OpenPhase, OpenProgress, OpenProgressSink,
+    ProviderMetadataProperties, StreamLimits, StreamProgress, StreamTotals, StreamedEntry,
 };
 use super::decode::FolderReader;
 use super::format::Method;
@@ -291,8 +290,8 @@ impl ArchiveSession for CabSession {
             .iter()
             .map(|piece| u64::from(piece.piece.packed))
             .sum();
-        let compressed = (u128::from(file.end()) * u128::from(packed))
-            .div_ceil(u128::from(folder.size.max(1)));
+        let compressed =
+            (u128::from(file.end()) * u128::from(packed)).div_ceil(u128::from(folder.size.max(1)));
         u64::from(file.record.offset) <= limits.max_preview_bytes
             && compressed <= u128::from(limits.max_read_bytes)
             && limits
@@ -357,7 +356,10 @@ impl ArchiveSession for CabSession {
 
     fn check_entry(&self, _access: EntryAccess, id: EntryId) -> Result<(), ArchiveError> {
         let file = self.file(id)?;
-        match (&file.problem, self.set.folders[file.folder].method.unsupported()) {
+        match (
+            &file.problem,
+            self.set.folders[file.folder].method.unsupported(),
+        ) {
             (Some(problem), Some(_)) => Err(ArchiveError::Unsupported(problem.clone())),
             _ => Ok(()),
         }

@@ -406,9 +406,9 @@ impl PanelFormat {
     fn default_format(self) -> CreateFormat {
         match self {
             Self::Zip => CreateFormat::Zip,
-            Self::SevenZip => CreateFormat::SevenZip(SevenZipWriteOptions {
-                level: SEVENZ_DEFAULT_LEVEL,
-            }),
+            Self::SevenZip => {
+                CreateFormat::SevenZip(SevenZipWriteOptions::level(SEVENZ_DEFAULT_LEVEL))
+            }
             Self::Rar => CreateFormat::Rar(RarWriteOptions::default()),
             Self::Tar(compression) => CreateFormat::Tar(TarWriteOptions {
                 variant: TarVariant::Pax,
@@ -711,7 +711,7 @@ impl NewArchive {
                 )
             } else {
                 format!(
-                    "A ZIP archive cannot hide the names of its files. Choose RAR as the type in {destination}, or {files_only} in Options…, Password… to leave them readable."
+                    "A ZIP archive cannot hide the names of its files. Choose RAR or 7z as the type in {destination}, or {files_only} in Options…, Password… to leave them readable."
                 )
             })
         } else {
@@ -2324,7 +2324,10 @@ impl ArchiveWorkspace {
                 creation.step = Step::Review;
             }
             Choice::SevenZipLevel(level) => {
-                creation.options.format = CreateFormat::SevenZip(SevenZipWriteOptions { level });
+                // A preset's solid blocks stay.
+                let solid = creation.sevenz().is_some_and(|sevenz| sevenz.solid);
+                creation.options.format =
+                    CreateFormat::SevenZip(SevenZipWriteOptions { level, solid });
                 creation.problem = None;
                 creation.step = Step::Review;
             }

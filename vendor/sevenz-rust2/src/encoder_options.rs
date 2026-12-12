@@ -402,7 +402,8 @@ impl AesEncoderOptions {
             password,
             iv,
             salt,
-            num_cycles_power: 8,
+            // 7-Zip's own work factor: 2^19 rounds of SHA-256 per key.
+            num_cycles_power: 19,
         }
     }
 

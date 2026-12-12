@@ -1104,6 +1104,26 @@ SHA-256: `98181e7249d0c01737645ec982499ce99a0f07eb8f7d625b8840d799d10dbc01`.
 
 [Full notice](#notice-98181e7249d0c01737645ec982499ce99a0f07eb8f7d625b8840d799d10dbc01).
 
+## block-padding@0.4.2
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/RustCrypto/utils>.
+
+Manifest authors (not a substituted copyright notice): RustCrypto Developers.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5`.
+
+[Full notice](#notice-a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `98181e7249d0c01737645ec982499ce99a0f07eb8f7d625b8840d799d10dbc01`.
+
+[Full notice](#notice-98181e7249d0c01737645ec982499ce99a0f07eb8f7d625b8840d799d10dbc01).
+
 ## block2@0.5.1
 
 Declared license: `MIT`.
@@ -1539,6 +1559,26 @@ Manifest authors (not a substituted copyright notice): Simon Sapin <simon.sapin@
 SHA-256: `9a1284e016a7770f3c033a108662a94490419796001b422f5c6738c9ebf486d7`.
 
 [Full notice](#notice-9a1284e016a7770f3c033a108662a94490419796001b422f5c6738c9ebf486d7).
+
+## cbc@0.2.1
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/RustCrypto/block-modes>.
+
+Manifest authors (not a substituted copyright notice): RustCrypto Developers.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5`.
+
+[Full notice](#notice-a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `63af4bea227c94d021e99427f6ca3a4b8efddadcca93ab6130f708cf6138cf68`.
+
+[Full notice](#notice-63af4bea227c94d021e99427f6ca3a4b8efddadcca93ab6130f708cf6138cf68).
 
 ## cc@1.12.0
 
@@ -5151,6 +5191,26 @@ Upstream: <https://github.com/hasenbanck/lzma-rust2/>.
 SHA-256: `43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1`.
 
 [Full notice](#notice-43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1).
+
+## lzxd@0.2.7
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/Lonami/lzxd>.
+
+Manifest authors (not a substituted copyright notice): Lonami Exo <totufals@hotmail.com>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4`.
+
+[Full notice](#notice-c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `c7a1dcbf839b1dfb72f24e1de12ab55f789db2c61d894ca9aa8b5f595490d9ca`.
+
+[Full notice](#notice-c7a1dcbf839b1dfb72f24e1de12ab55f789db2c61d894ca9aa8b5f595490d9ca).
 
 ## maybe-owned@0.3.4
 
@@ -18855,6 +18915,37 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 END OF TERMS AND CONDITIONS
 ````
 
+## Notice 63af4bea227c94d021e99427f6ca3a4b8efddadcca93ab6130f708cf6138cf68
+
+````text
+Copyright (c) 2018-2022 RustCrypto Developers
+Copyright (c) 2018 Artyom Pavlov
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+````
+
 ## Notice 644d05561bc2dc5993f19d6602894315d925744d854a0413876e203f86c35830
 
 ````text
@@ -29253,6 +29344,32 @@ DEALINGS IN THE SOFTWARE.
 
     SPDX-License-Identifier: MIT
   </copyright>
+````
+
+## Notice c7a1dcbf839b1dfb72f24e1de12ab55f789db2c61d894ca9aa8b5f595490d9ca
+
+````text
+MIT License
+
+Copyright (c) 2020 Lonami <gh@lonami.dev>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ````
 
 ## Notice c8c6324cf2f0f076e3ed5dea4a21f00bd4dd6fce44f72b110bc52e7fe06f6e1e

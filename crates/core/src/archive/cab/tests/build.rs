@@ -65,7 +65,11 @@ fn name_field(name: Option<&str>, out: &mut Vec<u8>) {
 }
 
 pub(super) fn build(spec: &Spec) -> Vec<u8> {
-    let data: Vec<u8> = spec.files.iter().flat_map(|file| file.data.clone()).collect();
+    let data: Vec<u8> = spec
+        .files
+        .iter()
+        .flat_map(|file| file.data.clone())
+        .collect();
     let mut header = Vec::new();
     let mut flags = 0_u16;
     if spec.previous.is_some() {

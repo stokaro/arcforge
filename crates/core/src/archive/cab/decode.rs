@@ -234,7 +234,8 @@ impl<'a> FolderReader<'a> {
             let reserve = usize::from(cabinet.header.data_reserve);
             let data_at = piece.piece.at + 8 + reserve as u64;
             let start = self.stored.len();
-            self.stored.resize(start + usize::from(piece.piece.packed), 0);
+            self.stored
+                .resize(start + usize::from(piece.piece.packed), 0);
             cabinet
                 .file
                 .read_exact_at(data_at, &mut self.stored[start..])?;

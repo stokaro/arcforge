@@ -2,8 +2,8 @@
 //! the folders, the files and the data blocks. Every count, length and
 //! offset is checked against the cabinet's length before it is used.
 
-use super::bytes::{Ahead, CabinetFile};
 use super::super::ArchiveError;
+use super::bytes::{Ahead, CabinetFile};
 
 pub(in crate::archive) const SIGNATURE: &[u8; 4] = b"MSCF";
 const HEADER: usize = 36;
@@ -40,9 +40,14 @@ pub(in crate::archive) const NAME_IS_UTF8: u16 = 0x80;
 pub(in crate::archive) enum Method {
     Stored,
     Mszip,
-    Quantum { level: u8, window: u8 },
+    Quantum {
+        level: u8,
+        window: u8,
+    },
     /// `window` is the power of two of the window's size.
-    Lzx { window: u8 },
+    Lzx {
+        window: u8,
+    },
     Unknown(u16),
 }
 
@@ -252,7 +257,9 @@ impl Cabinet {
         file.read_exact_at(0, &mut fixed)
             .map_err(|_| invalid("the file is shorter than a cabinet header".into()))?;
         if !is_cabinet(&fixed) {
-            return Err(invalid("the file does not start with a cabinet signature".into()));
+            return Err(invalid(
+                "the file does not start with a cabinet signature".into(),
+            ));
         }
         let length = u32_at(&fixed, 8);
         let files_at = u32_at(&fixed, 16);
@@ -287,7 +294,11 @@ impl Cabinet {
                     "the header reserve declares {header_reserve} bytes, more than the {MAX_HEADER_RESERVE} MS-CAB allows"
                 )));
             }
-            (ahead.take(header_reserve)?.to_vec(), folder_reserve, data_reserve)
+            (
+                ahead.take(header_reserve)?.to_vec(),
+                folder_reserve,
+                data_reserve,
+            )
         } else {
             (Vec::new(), 0, 0)
         };
@@ -420,7 +431,10 @@ impl Cabinet {
     ) -> Result<(), ArchiveError> {
         let mut order: Vec<usize> = (0..self.folders.len()).collect();
         order.sort_by_key(|&index| self.folders[index].data_at);
-        let mut taken: Vec<(u64, u64)> = records.into_iter().filter(|(start, end)| start < end).collect();
+        let mut taken: Vec<(u64, u64)> = records
+            .into_iter()
+            .filter(|(start, end)| start < end)
+            .collect();
         let last = self.folders.len().checked_sub(1);
         let continues = self.header.next.is_some();
         let reserve = u64::from(self.header.data_reserve);
@@ -526,7 +540,8 @@ pub(in crate::archive) fn dos_time(date: u16, time: u16) -> (Option<i64>, Option
     let hour = (time >> 11) as u8;
     let minute = ((time >> 5) & 0x3f) as u8;
     let second = ((time & 0x1f) * 2) as u8;
-    let Some(seconds) = super::super::provider::civil_seconds(year, month, day, hour, minute, second)
+    let Some(seconds) =
+        super::super::provider::civil_seconds(year, month, day, hour, minute, second)
     else {
         return (None, None);
     };

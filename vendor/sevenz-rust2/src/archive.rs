@@ -57,6 +57,12 @@ pub struct Archive {
     pub stream_map: StreamMap,
     /// Whether this is a solid archive (better compression, slower random access).
     pub is_solid: bool,
+    /// ArcForge: the IDs of the header properties this reader skipped, in
+    /// the order it met them: `K_ARCHIVE_PROPERTIES` (0x02) for archive
+    /// properties, and the ID of each file property other than kDummy
+    /// (0x19, padding) that it does not interpret, such as kComment (0x16).
+    /// A writer that copies the archive's records cannot keep them.
+    pub skipped_properties: Vec<u8>,
 }
 
 impl Archive {

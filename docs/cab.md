@@ -1,0 +1,49 @@
+# Microsoft Cabinet archives
+
+ArcForge opens standalone Microsoft CAB files and cabinet sets for listing,
+preview, extraction, and integrity checks. The core includes the reader.
+External tools are used to generate and verify fixtures. ArcForge does not
+create or rewrite CAB files. InstallShield cabinets and MSI package contents
+are tracked separately in [#105](https://github.com/stokaro/arcforge/issues/105)
+and [#90](https://github.com/stokaro/arcforge/issues/90).
+
+| Folder compression | Read support |
+| --- | --- |
+| Stored | Reads the blocks covering the selected file. |
+| MSZIP | Reads Deflate blocks with up to 32 KiB of prior folder data as history. |
+| LZX | Reads folders with 32 KiB to 2 MiB windows through the bundled Rust decoder. |
+| Quantum | Lists the members and reports unsupported compression when reading their data. Decoder evaluation is tracked in [#828](https://github.com/stokaro/arcforge/issues/828). |
+
+Open any cabinet in a set. ArcForge uses the recorded names to find its
+neighbors, or asks for the missing part through the shared sidecar picker.
+It checks set identity, cabinet order, and the continued folder before using a
+part. Extraction decodes each selected compressed folder in order and passes
+the output through the shared destination and collision checks.
+Two entries with the same path remain distinct in the listing. Extracting
+both to that path is refused.
+
+ArcForge checks cabinet counts and ranges against file lengths. It compares
+each data-block checksum that the cabinet stores and marks files whose blocks
+lack a checksum as unverified. CAB has no checksum over decoded bytes.
+Authenticode signature presence is displayed when recognized. ArcForge
+does not authenticate the signer. File attributes and local MS-DOS timestamps
+are displayed and not applied to extracted files.
+
+## Reference corpus
+
+The [checked-in corpus](../tests/fixtures/cab-corpus.txt) records the source
+and reference tool versions and the expected paths, sizes, and SHA-256
+digests. Windows Server 2022 MakeCab wrote the stored, MSZIP, LZX and set
+fixtures. The corpus also includes GCab 1.6 and LCab 1.0b12-8 output.
+The comparison script reads the files with cabextract 1.11, 7-Zip 25.01 and
+Windows Expand where it supports the cabinet. The Rust tests read these
+fixtures without reference utilities on PATH.
+
+Run the fixture generator in Windows and Debian environments. For the Debian
+phase use GCab, LCab, cabextract, and 7-Zip. The commands for each phase are
+recorded in [the Python generator](../scripts/generate_cab_fixtures.py) and
+[the Windows generator](../scripts/generate_cab_fixtures.ps1).
+
+Run the CAB tests with the pinned Rust toolchain.
+
+    cargo test --locked -p arcforge-core --lib archive::cab::

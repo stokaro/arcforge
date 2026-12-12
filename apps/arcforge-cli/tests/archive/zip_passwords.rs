@@ -190,7 +190,7 @@ fn a_zip_is_created_changed_and_unlocked_with_passwords_from_standard_input() {
     let names = create(&["--output", &path, "--encrypt-names"], 2);
     assert!(names.contains("cannot hide the names"), "{names}");
     let tar = create(&["--output", &path, "--format", "tar"], 2);
-    assert!(tar.contains("only into ZIP and RAR archives"), "{tar}");
+    assert!(tar.contains("only into ZIP, RAR and 7z archives"), "{tar}");
 
     let tested = |path: &Path, password: &str| {
         let report = run(

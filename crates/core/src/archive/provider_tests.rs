@@ -47,6 +47,8 @@ mod recovery;
 mod replacement;
 mod rewrite_metadata;
 mod sevenz;
+mod sevenz_codecs;
+mod sevenz_edits;
 mod split_zip;
 pub(super) mod user_started;
 mod user_started_work;
