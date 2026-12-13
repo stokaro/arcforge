@@ -61,6 +61,8 @@ jobs:
           Move-Item -LiteralPath $bundle -Destination (Join-Path $target 'debug')
           Copy-Item -LiteralPath (Join-Path $target 'debug/BUILD-INFO.json') -Destination "$env:RUNNER_TEMP/package-build-info.json"
           "$hash  arcforge-0.1.0-dev-$env:TARGET.zip" | Set-Content -LiteralPath "$env:RUNNER_TEMP/package.sha256"
+      - name: Prepare the disposable desktop renderer
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
       - name: Read and operate both native menus on the isolated desktop
         run: ./scripts/run_windows_native_desktop.ps1 -Check NarratorReading -Output "$env:RUNNER_TEMP/narrator-popups"
       - name: Retain the native focus and Narrator speech record
@@ -74,3 +76,6 @@ jobs:
             ${{ runner.temp }}/narrator-popups/*.log
             ${{ runner.temp }}/package-build-info.json
           retention-days: 7
+      - name: Remove the disposable desktop renderer
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
