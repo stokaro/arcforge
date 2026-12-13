@@ -27,6 +27,7 @@ without an X server:
 
 import csv
 import ctypes
+import gzip
 import hashlib
 import json
 import os
@@ -195,6 +196,9 @@ class Replay:
         env = {**os.environ, "ARCFORGE_PORTABLE_HOME": str(self.home)}
         if wayland:
             env.pop("DISPLAY", None)
+            # The protocol trace shows what the compositor offered and what
+            # ArcForge answered; finish() keeps its data device lines.
+            env["WAYLAND_DEBUG"] = "1"
         log = (self.output / f"arcforge-{archive.stem}-{len(self.processes)}.log").open("wb")
         process = subprocess.Popen([str(self.application), str(archive)], env=env, stdout=log, stderr=subprocess.STDOUT)
         self.processes.append(process)
@@ -205,7 +209,10 @@ class Replay:
         if arguments[0] != "--select":
             arguments = ("--new-window", *arguments)
         log = (self.output / f"nautilus-{len(self.processes)}.log").open("wb")
-        process = subprocess.Popen(["nautilus", *arguments], stdout=log, stderr=subprocess.STDOUT)
+        env = dict(os.environ)
+        if self.session != "x11":
+            env["WAYLAND_DEBUG"] = "1"
+        process = subprocess.Popen(["nautilus", *arguments], env=env, stdout=log, stderr=subprocess.STDOUT)
         self.processes.append(process)
         return process
 
@@ -244,6 +251,15 @@ class Replay:
     def finish(self):
         for process in reversed(self.processes):
             self.stop(process)
+        for log in sorted([*self.output.glob("arcforge-*.log"), *self.output.glob("nautilus-*.log")]):
+            with log.open("rb") as raw:
+                data = [line for line in raw if b"wl_data_" in line]
+            if data:
+                (self.output / f"{log.stem}-data-device.txt").write_bytes(b"".join(data))
+            if log.stat().st_size > 1 << 20:
+                with log.open("rb") as raw, gzip.open(f"{log}.gz", "wb") as packed:
+                    shutil.copyfileobj(raw, packed)
+                log.unlink()
         subprocess.run(["nautilus", "--quit"], timeout=10, check=False,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if not self.report["problems"]:
@@ -266,6 +282,18 @@ class Replay:
     def activate(self, window):
         subprocess.run(["xdotool", "windowactivate", "--sync", window], timeout=10, check=False)
         time.sleep(0.6)
+
+    def focus_view(self, window):
+        """Activate a Files window and click an empty part of its file view:
+        activation alone left the view without the keyboard."""
+        self.activate(window)
+        shape = subprocess.run(["xdotool", "getwindowgeometry", "--shell", window],
+                               capture_output=True, text=True, timeout=5).stdout
+        values = dict(line.split("=", 1) for line in shape.split())
+        x, y = int(values["X"]), int(values["Y"])
+        width, height = int(values["WIDTH"]), int(values["HEIGHT"])
+        Pointer().click((x + width * 3 // 4, y + height * 3 // 4))
+        time.sleep(0.4)
 
     def archive_window(self, archive):
         return wait(f"the window of {archive.name}", lambda: self.window(archive.name))
@@ -302,7 +330,7 @@ class Replay:
         # keyboard, which Ctrl+C needs.
         self.files(str(self.shelf))
         files = wait("the Files window of Shelf", lambda: self.window("Shelf"))
-        self.activate(files)
+        self.focus_view(files)
         copied = lambda: [uri for uri in self.clipboard_files() if uri.endswith("/Outside.txt")]
         # Until Files has listed the folder, Select All and Ctrl+C find
         # nothing, so they are pressed again.
@@ -315,7 +343,7 @@ class Replay:
             try:
                 return wait("Files to put Outside.txt on the clipboard", copied, 3)
             except AssertionError:
-                self.activate(files)
+                self.focus_view(files)
         raise AssertionError(f"Files put no Outside.txt on the clipboard; it offers {self.targets()}")
 
     def x11_paste_from_files(self):
@@ -467,6 +495,14 @@ class Replay:
         wait("ArcForge on the right half", tiled, 40)
         wait("Files on the left half",
              lambda: self.locate("Outside", (0, self.top, self.width // 2, self.height)), 20)
+        right = (self.width // 2, self.top, self.width, self.height)
+        row = self.locate("target.txt", right)
+        status = wait("the status bar of ArcForge", lambda: self.locate("visible", right))
+        # Below the row, inside the list, and on the status bar's text,
+        # which takes a click without selecting a row.
+        self.list_point = (row[0], (row[1] + status[1]) // 2)
+        self.status_point = status
+        self.report["points"] = {"row": row, "list": self.list_point, "status": status}
         self.frame("wayland-windows")
         return app
 
@@ -506,11 +542,10 @@ class Replay:
         return (0, self.top, self.width // 2, self.height)
 
     def over_arcforge(self):
-        return (self.width * 3 // 4, self.height // 2)
+        return self.list_point
 
     def status_bar(self):
-        """A point of ArcForge that takes a click without selecting a row."""
-        return (self.width * 3 // 4, self.height - self.height // 22)
+        return self.status_point
 
     def rest(self):
         return (self.width - 10, self.height - 10)
