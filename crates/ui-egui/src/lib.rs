@@ -53,7 +53,7 @@ pub use moving::outbound::ArchiveDragRequest;
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 pub use moving::outbound::ArchiveDragWork;
 #[cfg(target_os = "linux")]
-pub use moving::outbound::{WaylandArchiveDragRequest, WaylandArchiveFiles};
+pub use moving::outbound::{DropFeedback, LinuxArchiveDragRequest, LinuxArchiveFiles};
 #[cfg(windows)]
 pub use moving::outbound::{WindowsArchiveDragRequest, WindowsArchiveDrop};
 mod native_path;
@@ -3485,6 +3485,16 @@ impl ArchiveWorkspace {
     pub fn show(&mut self, ui: &mut egui::Ui) {
         #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
         self.update_archive_drag();
+        // X11 gives the key to this window while the button is held, so
+        // Escape cancels the drag here, before it writes anything.
+        #[cfg(target_os = "linux")]
+        if let Some(cursor) = self.archive_drag_cursor() {
+            ui.ctx().set_cursor_icon(cursor);
+            if ui.input_mut(|input| keys::consume(input, egui::Modifiers::NONE, egui::Key::Escape))
+            {
+                self.cancel_pending_archive_drags();
+            }
+        }
         self.native_archive_path_bounds = None;
         self.native_files_controls = None;
         self.native_preview_control = None;

@@ -47,16 +47,42 @@ pub struct WindowsArchiveDragRequest {
 }
 
 #[cfg(target_os = "linux")]
-pub struct WaylandArchiveFiles {
+pub struct LinuxArchiveFiles {
     pub paths: Vec<std::path::PathBuf>,
     pub hand_off: Box<dyn FnOnce() -> Result<(), String> + Send>,
 }
 
+/// The paths a Linux drag hands over, named before anything is written,
+/// and the work that writes them there.
 #[cfg(target_os = "linux")]
-pub struct WaylandArchiveDragRequest {
-    pub prepare: Box<dyn FnOnce() -> Result<WaylandArchiveFiles, String> + Send>,
+pub struct LinuxPlannedFiles {
+    pub paths: Vec<std::path::PathBuf>,
+    /// Write the files at `paths`. Only a drop calls it.
+    pub write: Box<dyn FnOnce() -> Result<LinuxArchiveFiles, String> + Send>,
+}
+
+/// A drag to another Linux client, over Wayland or X11.
+#[cfg(target_os = "linux")]
+pub struct LinuxArchiveDragRequest {
+    /// Name the paths without writing: an X11 file manager such as Thunar
+    /// asks for the list while the button is held, and refuses the drop
+    /// until it has one.
+    pub plan: Box<dyn FnOnce() -> Result<LinuxPlannedFiles, String> + Send>,
     pub canceled: Box<dyn Fn() -> bool + Send>,
+    /// What the cursor shows. X11 has no drag image or cursor of its own,
+    /// so the source sets the window's cursor; a Wayland compositor draws
+    /// its own and never calls this.
+    pub feedback: Box<dyn Fn(DropFeedback) + Send>,
     pub complete: Box<dyn FnOnce(Result<bool, String>) + Send>,
+}
+
+/// Whether the window under the pointer takes the dragged files.
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DropFeedback {
+    Copy,
+    Refused,
+    Ended,
 }
 
 pub struct ArchiveDragWork {
@@ -74,6 +100,9 @@ struct Progress {
     handed_off: Vec<TemporaryCopy>,
     #[cfg(target_os = "linux")]
     handoff_warnings: Vec<String>,
+    /// The cursor an X11 drag asks for while the button is held.
+    #[cfg(target_os = "linux")]
+    cursor: Option<egui::CursorIcon>,
 }
 
 struct PromiseOutcome {
@@ -290,10 +319,10 @@ impl ArchiveWorkspace {
     }
 
     #[cfg(target_os = "linux")]
-    pub fn prepare_wayland_archive_drag(
+    pub fn prepare_linux_archive_drag(
         &mut self,
         context: &egui::Context,
-    ) -> Option<(WaylandArchiveDragRequest, ArchiveDragWork)> {
+    ) -> Option<(LinuxArchiveDragRequest, ArchiveDragWork)> {
         let selections = self.drag_selection(context)?;
         let document = Arc::clone(self.document.as_ref()?);
         let session = self.temporary.session().ok()?;
@@ -306,92 +335,161 @@ impl ArchiveWorkspace {
         let checks = work.cancel.clone();
         let progress = work.state.clone();
         let results = work.state.clone();
+        let pointing = work.state.clone();
         let repaint = context.clone();
         let finished = context.clone();
-        let prepare = move || {
-            if let Ok(mut state) = progress.lock() {
-                state.writing = true;
+        let cursor_repaint = context.clone();
+        let feedback = move |feedback: DropFeedback| {
+            if let Ok(mut state) = pointing.lock() {
+                state.cursor = match feedback {
+                    DropFeedback::Copy => Some(egui::CursorIcon::Copy),
+                    DropFeedback::Refused => Some(egui::CursorIcon::NoDrop),
+                    DropFeedback::Ended => None,
+                };
             }
-            repaint.request_repaint();
+            cursor_repaint.request_repaint();
+        };
+        let plan = move || {
+            // Folders go to one private folder, each in a numbered slot;
+            // files to copies of their own.
             let staging = selections
                 .iter()
                 .any(|(_, selection)| selection.directory)
-                .then(|| session.private_folder("archive-drop", Sensitivity::Sensitive))
-                .transpose()
-                .map_err(|error| error.to_string())?;
+                .then(|| session.reserve());
             let mut paths = Vec::with_capacity(selections.len());
-            let mut copies = Vec::new();
-            let mut warnings = Vec::new();
+            let mut files = Vec::new();
             for (index, (name, selection)) in selections.iter().enumerate() {
-                if cancel_write.is_cancelled() {
-                    return Err(native_path::archive_error(&ArchiveError::Cancelled));
-                }
                 if selection.directory {
                     let staging = staging
                         .as_ref()
                         .expect("directory selections have a staging folder");
-                    let slot = index.to_string();
-                    staging
-                        .dir()
-                        .create_dir(&slot)
-                        .map_err(|error| error.to_string())?;
-                    let path = staging.path().join(slot).join(name);
-                    let outcome = write_promise(
-                        &document,
-                        selection,
-                        &path,
-                        &cancel_write,
-                        &mut |current| {
-                            if let Ok(mut state) = progress.lock() {
-                                state.current = Some(current);
-                            }
-                            repaint.request_repaint();
-                        },
-                    )?;
-                    outcome.delivery?;
-                    warnings.extend(outcome.warning);
-                    paths.push(path);
+                    paths.push(
+                        session
+                            .planned_folder(staging)
+                            .join(index.to_string())
+                            .join(name),
+                    );
                 } else {
                     let entry = selection
                         .entry
                         .ok_or("A selected file has no archive entry.")?;
-                    let copy = crate::open_file::prepare(
-                        &session,
-                        &document.snapshot,
-                        entry,
-                        origin,
-                        &cancel_write,
-                    )
-                    .map_err(|error| drop_error(&error))?;
-                    paths.push(copy.path().to_owned());
-                    copies.push(copy);
+                    let reserved = session.reserve();
+                    paths.push(
+                        crate::open_file::planned(
+                            &session,
+                            &reserved,
+                            &document.snapshot,
+                            entry,
+                            &cancel_write,
+                        )
+                        .map_err(|error| drop_error(&error))?,
+                    );
+                    files.push((reserved, entry));
                 }
             }
-            Ok(WaylandArchiveFiles {
-                paths,
-                hand_off: Box::new(move || {
-                    let mut copies = copies;
-                    let recorded = copies
-                        .iter_mut()
-                        .try_for_each(|copy| copy.mark_dragged_out(&document.snapshot));
-                    let retained = match (recorded, staging) {
-                        (Ok(()), Some(staging)) => staging.keep_after_handoff(),
-                        (result, _) => result,
-                    };
-                    if let Err(error) = retained {
-                        for copy in copies {
-                            let _ = copy.remove();
-                        }
-                        return Err(format!("The temporary copy could not be recorded: {error}"));
+            let planned = paths.clone();
+            let write = move || {
+                if let Ok(mut state) = progress.lock() {
+                    state.writing = true;
+                }
+                repaint.request_repaint();
+                let staging = staging
+                    .map(|reserved| {
+                        session.private_folder_in(reserved, "archive-drop", Sensitivity::Sensitive)
+                    })
+                    .transpose()
+                    .map_err(|error| error.to_string())?;
+                let mut files = files.into_iter();
+                let mut paths = Vec::with_capacity(selections.len());
+                let mut copies = Vec::new();
+                let mut warnings = Vec::new();
+                for (index, (name, selection)) in selections.iter().enumerate() {
+                    if cancel_write.is_cancelled() {
+                        return Err(native_path::archive_error(&ArchiveError::Cancelled));
                     }
-                    let mut state = progress.lock().map_err(|_| {
-                        "The workspace could not register the dropped files".to_owned()
-                    })?;
-                    state.handed_off.extend(copies);
-                    state.handoff_warnings = warnings;
-                    repaint.request_repaint();
-                    Ok(())
-                }),
+                    if selection.directory {
+                        let staging = staging
+                            .as_ref()
+                            .expect("directory selections have a staging folder");
+                        let slot = index.to_string();
+                        staging
+                            .dir()
+                            .create_dir(&slot)
+                            .map_err(|error| error.to_string())?;
+                        let path = staging.path().join(slot).join(name);
+                        let outcome = write_promise(
+                            &document,
+                            selection,
+                            &path,
+                            &cancel_write,
+                            &mut |current| {
+                                if let Ok(mut state) = progress.lock() {
+                                    state.current = Some(current);
+                                }
+                                repaint.request_repaint();
+                            },
+                        )?;
+                        outcome.delivery?;
+                        warnings.extend(outcome.warning);
+                        paths.push(path);
+                    } else {
+                        let (reserved, entry) = files
+                            .next()
+                            .expect("every selected file has a reserved copy");
+                        let copy = crate::open_file::prepare_in(
+                            &session,
+                            reserved,
+                            &document.snapshot,
+                            entry,
+                            origin,
+                            &cancel_write,
+                        )
+                        .map_err(|error| drop_error(&error))?;
+                        paths.push(copy.path().to_owned());
+                        copies.push(copy);
+                    }
+                }
+                // A receiver may already hold the planned list.
+                if paths != planned {
+                    for copy in copies {
+                        let _ = copy.remove();
+                    }
+                    return Err(
+                        "The dropped files were not written where they were promised.".into(),
+                    );
+                }
+                Ok(LinuxArchiveFiles {
+                    paths,
+                    hand_off: Box::new(move || {
+                        let mut copies = copies;
+                        let recorded = copies
+                            .iter_mut()
+                            .try_for_each(|copy| copy.mark_dragged_out(&document.snapshot));
+                        let retained = match (recorded, staging) {
+                            (Ok(()), Some(staging)) => staging.keep_after_handoff(),
+                            (result, _) => result,
+                        };
+                        if let Err(error) = retained {
+                            for copy in copies {
+                                let _ = copy.remove();
+                            }
+                            return Err(format!(
+                                "The temporary copy could not be recorded: {error}"
+                            ));
+                        }
+                        let mut state = progress.lock().map_err(|_| {
+                            "The workspace could not register the dropped files".to_owned()
+                        })?;
+                        state.handed_off.extend(copies);
+                        state.handoff_warnings = warnings;
+                        repaint.request_repaint();
+                        Ok(())
+                    }),
+                })
+            };
+            Ok(LinuxPlannedFiles {
+                paths,
+                write: Box::new(write),
             })
         };
         let complete = move |result: Result<bool, String>| {
@@ -409,9 +507,10 @@ impl ArchiveWorkspace {
             finished.request_repaint();
         };
         Some((
-            WaylandArchiveDragRequest {
-                prepare: Box::new(prepare),
+            LinuxArchiveDragRequest {
+                plan: Box::new(plan),
                 canceled: Box::new(move || checks.is_cancelled()),
+                feedback: Box::new(feedback),
                 complete: Box::new(complete),
             },
             work,
@@ -422,6 +521,14 @@ impl ArchiveWorkspace {
         egui::DragAndDrop::clear_payload(context);
         context.stop_dragging();
         self.archive_drags.push(work);
+    }
+
+    /// The cursor an X11 drag asks for, while the button is held.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn archive_drag_cursor(&self) -> Option<egui::CursorIcon> {
+        self.archive_drags
+            .iter()
+            .find_map(|work| work.state.lock().ok().and_then(|state| state.cursor))
     }
 
     pub(crate) fn archive_drag_writing(&self) -> bool {

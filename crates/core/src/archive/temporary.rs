@@ -73,7 +73,7 @@ pub use scan::{
     AbandonedSession, FoundCopy, FoundState, Recovered, RecoveredEditorEdit, RecoveryScan,
     ScanLimits, StaleSpools,
 };
-pub use session::{Session, SessionError, in_recovery_root, plain_path, recovery_root};
+pub use session::{Reserved, Session, SessionError, in_recovery_root, plain_path, recovery_root};
 pub use transfer::{
     Imported, ImportedTicket, Moved, Outgoing, Ticket, TicketState, clipboard_key, import,
 };

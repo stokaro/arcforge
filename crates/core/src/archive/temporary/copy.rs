@@ -11,7 +11,7 @@ use cap_std::fs::{Dir, OpenOptions};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
-use super::session::{Session, write_atomic};
+use super::session::{COPY_PREFIX, Reserved, Session, write_atomic};
 use super::{RECORD_FORMAT, hex, now_ms, private};
 use crate::archive::destination::DestinationParent;
 use crate::archive::extraction::plan_with_apple_double;
@@ -219,6 +219,41 @@ impl fmt::Debug for TemporaryCopy {
     }
 }
 
+/// The options a copy of `entry` is extracted with, and its archive path.
+fn plan_copy(
+    snapshot: &ArchiveSnapshot,
+    entry: EntryId,
+    cancel: &CancellationToken,
+) -> Result<(ExtractionOptions, PathBuf), ArchiveError> {
+    let selection = ExtractionSelection::ExactEntries(vec![entry]);
+    // An AppleDouble file opened in another app is that file, its exact
+    // bytes, whatever extraction would do with the metadata it holds.
+    let options = ExtractionOptions {
+        apple_double: if snapshot.apple_double_member(entry).is_some() {
+            AppleDoubleChoice::Keep
+        } else {
+            AppleDoubleChoice::default()
+        },
+        ..ExtractionOptions::default()
+    };
+    let plan = plan_with_apple_double(
+        snapshot,
+        &selection,
+        options.apple_double,
+        &ExtractionLimits::default(),
+        cancel,
+    )?;
+    let [planned] = plan.entries.as_slice() else {
+        return Err(ArchiveError::EntryNotFound(entry));
+    };
+    if planned.kind != EntryKind::File {
+        return Err(ArchiveError::Unsupported(
+            "only regular files can be opened in another app".into(),
+        ));
+    }
+    Ok((options, PathBuf::from(&planned.path)))
+}
+
 impl Session {
     /// Extract the regular file `entry` of `snapshot` into a new copy
     /// folder of this session. `check` sees the entry's archive path before
@@ -235,29 +270,42 @@ impl Session {
         cancel: &CancellationToken,
         check: impl FnOnce(&Path) -> Result<(), ArchiveError>,
     ) -> Result<(TemporaryCopy, DownloadMarkOutcome), ArchiveError> {
+        self.copy_entry_in(self.reserve(), snapshot, entry, origin, cancel, check)
+    }
+
+    /// Where [`Session::copy_entry_in`] puts `entry` for `reserved`,
+    /// found without writing anything. `check` sees the archive path as
+    /// in [`Session::copy_entry`].
+    pub fn planned_copy(
+        &self,
+        reserved: &Reserved,
+        snapshot: &ArchiveSnapshot,
+        entry: EntryId,
+        cancel: &CancellationToken,
+        check: impl FnOnce(&Path) -> Result<(), ArchiveError>,
+    ) -> Result<PathBuf, ArchiveError> {
+        let (_, archive_path) = plan_copy(snapshot, entry, cancel)?;
+        check(&archive_path)?;
+        Ok(self
+            .path()
+            .join(format!("{COPY_PREFIX}{}", reserved.0))
+            .join(PAYLOAD_DIR)
+            .join(archive_path))
+    }
+
+    /// [`Session::copy_entry`] at the path a reservation named.
+    pub fn copy_entry_in(
+        self: &Arc<Self>,
+        reserved: Reserved,
+        snapshot: &ArchiveSnapshot,
+        entry: EntryId,
+        origin: CopyOrigin,
+        cancel: &CancellationToken,
+        check: impl FnOnce(&Path) -> Result<(), ArchiveError>,
+    ) -> Result<(TemporaryCopy, DownloadMarkOutcome), ArchiveError> {
         let selection = ExtractionSelection::ExactEntries(vec![entry]);
         let limits = ExtractionLimits::default();
-        // An AppleDouble file opened in another app is that file, its exact
-        // bytes, whatever extraction would do with the metadata it holds.
-        let options = ExtractionOptions {
-            apple_double: if snapshot.apple_double_member(entry).is_some() {
-                AppleDoubleChoice::Keep
-            } else {
-                AppleDoubleChoice::default()
-            },
-            ..ExtractionOptions::default()
-        };
-        let plan =
-            plan_with_apple_double(snapshot, &selection, options.apple_double, &limits, cancel)?;
-        let [planned] = plan.entries.as_slice() else {
-            return Err(ArchiveError::EntryNotFound(entry));
-        };
-        if planned.kind != EntryKind::File {
-            return Err(ArchiveError::Unsupported(
-                "only regular files can be opened in another app".into(),
-            ));
-        }
-        let archive_path = PathBuf::from(&planned.path);
+        let (options, archive_path) = plan_copy(snapshot, entry, cancel)?;
         check(&archive_path)?;
         let listed = snapshot
             .entry(entry)
@@ -268,7 +316,7 @@ impl Session {
             listed.encrypted || snapshot.names_encrypted() || snapshot.inside_encrypted_layer();
         let name = (!sensitive).then(|| listed.name.display.clone());
 
-        let directory = self.next_copy_name();
+        let directory = format!("{COPY_PREFIX}{}", reserved.0);
         let (parent, folder) = self.create_folder(&directory)?;
         let destination = self.path().join(&directory).join(PAYLOAD_DIR);
         let outcome = extract_archive_with(

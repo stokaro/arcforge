@@ -10,7 +10,7 @@ use cap_std::fs::Dir;
 use serde::{Deserialize, Serialize};
 
 use super::copy::Sensitivity;
-use super::session::{Session, SessionError, write_atomic};
+use super::session::{Reserved, Session, SessionError, write_atomic};
 use super::{RECORD_FORMAT, now_ms};
 
 pub(super) const FOLDER_PREFIX: &str = "work-";
@@ -111,6 +111,21 @@ impl Session {
         purpose: &str,
         sensitivity: Sensitivity,
     ) -> io::Result<PrivateFolder> {
+        self.private_folder_in(self.reserve(), purpose, sensitivity)
+    }
+
+    /// Where [`Session::private_folder_in`] creates the folder of `reserved`.
+    pub fn planned_folder(&self, reserved: &Reserved) -> PathBuf {
+        self.path().join(format!("{FOLDER_PREFIX}{}", reserved.0))
+    }
+
+    /// [`Session::private_folder`] at the path a reservation named.
+    pub fn private_folder_in(
+        self: &Arc<Self>,
+        reserved: Reserved,
+        purpose: &str,
+        sensitivity: Sensitivity,
+    ) -> io::Result<PrivateFolder> {
         if purpose.is_empty()
             || purpose.len() > 32
             || !purpose
@@ -122,7 +137,7 @@ impl Session {
                 "a private folder's purpose is a short lowercase word",
             ));
         }
-        let name = format!("{FOLDER_PREFIX}{}", self.next_number());
+        let name = format!("{FOLDER_PREFIX}{}", reserved.0);
         let (parent, dir) = self.create_folder(&name)?;
         let record = FolderRecord {
             format: RECORD_FORMAT,

@@ -728,6 +728,8 @@ pub(crate) struct NativeShell {
     archive_drag: Option<arcforge_platform_windows::ArchiveDrag>,
     #[cfg(target_os = "linux")]
     wayland_archive_drag: Option<arcforge_platform_linux::wayland_drag::ArchiveDrag>,
+    #[cfg(target_os = "linux")]
+    x11_archive_drag: Option<arcforge_platform_linux::x11_drag::ArchiveDrag>,
     // The native panel closes before its URL is released during teardown.
     #[cfg(target_os = "macos")]
     quick_look_image: Option<std::sync::Arc<arcforge_ui_egui::QuickLookImage>>,
@@ -895,11 +897,14 @@ impl NativeShell {
         #[cfg(target_os = "linux")]
         {
             use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-            workspace.set_native_archive_drag_attached(
-                frame
-                    .window_handle()
-                    .is_ok_and(|handle| matches!(handle.as_raw(), RawWindowHandle::Wayland(_))),
-            );
+            workspace.set_native_archive_drag_attached(frame.window_handle().is_ok_and(|handle| {
+                matches!(
+                    handle.as_raw(),
+                    RawWindowHandle::Wayland(_)
+                        | RawWindowHandle::Xlib(_)
+                        | RawWindowHandle::Xcb(_)
+                )
+            }));
         }
         #[cfg(target_os = "macos")]
         {
@@ -1473,7 +1478,7 @@ impl NativeShell {
             }
         }
         #[cfg(target_os = "linux")]
-        self.start_wayland_archive_drag(workspace, context, frame);
+        self.start_linux_archive_drag(workspace, context, frame);
         #[cfg(windows)]
         self.present_windows_open_path(workspace, context, frame);
         #[cfg(windows)]
@@ -1559,6 +1564,101 @@ impl NativeShell {
         }
     }
 
+    /// Start a native drag once the pointer leaves the window with the
+    /// button held: the gesture inside the window moves entries.
+    #[cfg(target_os = "linux")]
+    fn start_linux_archive_drag(
+        &mut self,
+        workspace: &mut ArchiveWorkspace,
+        context: &eframe::egui::Context,
+        frame: &eframe::Frame,
+    ) {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+        let outside = context.input(|input| {
+            input.pointer.primary_down()
+                && input
+                    .pointer
+                    .latest_pos()
+                    .is_some_and(|point| !input.viewport_rect().contains(point))
+        });
+        if !outside {
+            return;
+        }
+        let window = match frame.window_handle().map(|handle| handle.as_raw()) {
+            Ok(RawWindowHandle::Xlib(handle)) => u32::try_from(handle.window).ok(),
+            Ok(RawWindowHandle::Xcb(handle)) => Some(handle.window.get()),
+            _ => None,
+        };
+        match window {
+            Some(window) => self.start_x11_archive_drag(workspace, context, window),
+            None => self.start_wayland_archive_drag(workspace, context, frame),
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn start_x11_archive_drag(
+        &mut self,
+        workspace: &mut ArchiveWorkspace,
+        context: &eframe::egui::Context,
+        window: u32,
+    ) {
+        use arcforge_platform_linux::x11_drag::{
+            ArchiveDrag, Feedback, PlannedFiles, PreparedFiles, Request,
+        };
+        use arcforge_ui_egui::DropFeedback;
+
+        let Some((request, work)) = workspace.prepare_linux_archive_drag(context) else {
+            return;
+        };
+        if self.x11_archive_drag.is_none() {
+            match ArchiveDrag::spawn() {
+                Ok(worker) => self.x11_archive_drag = Some(worker),
+                Err(error) => {
+                    (request.complete)(Err(error.to_string()));
+                    return;
+                }
+            }
+        }
+        let arcforge_ui_egui::LinuxArchiveDragRequest {
+            plan,
+            canceled,
+            feedback,
+            complete,
+        } = request;
+        let worker = self.x11_archive_drag.as_ref().unwrap();
+        if worker.start(Request {
+            window,
+            plan: Box::new(move || {
+                plan().map(|planned| {
+                    let write = planned.write;
+                    PlannedFiles {
+                        paths: planned.paths,
+                        write: Box::new(move || {
+                            write().map(|files| PreparedFiles {
+                                paths: files.paths,
+                                hand_off: files.hand_off,
+                            })
+                        }),
+                    }
+                })
+            }),
+            canceled,
+            feedback: Box::new(move |shown| {
+                feedback(match shown {
+                    Feedback::Copy => DropFeedback::Copy,
+                    Feedback::Refused => DropFeedback::Refused,
+                    Feedback::Ended => DropFeedback::Ended,
+                });
+            }),
+            complete,
+        }) {
+            workspace.native_archive_drag_started(work, context);
+        } else {
+            self.x11_archive_drag = None;
+        }
+    }
+
     #[cfg(target_os = "linux")]
     fn start_wayland_archive_drag(
         &mut self,
@@ -1577,17 +1677,7 @@ impl NativeShell {
             return;
         };
         let display = display.display.as_ptr() as usize;
-        let outside = context.input(|input| {
-            input.pointer.primary_down()
-                && input
-                    .pointer
-                    .latest_pos()
-                    .is_some_and(|point| !input.viewport_rect().contains(point))
-        });
-        if !outside {
-            return;
-        }
-        let Some((request, work)) = workspace.prepare_wayland_archive_drag(context) else {
+        let Some((request, work)) = workspace.prepare_linux_archive_drag(context) else {
             return;
         };
         let Some(origin) = frame
@@ -1608,11 +1698,15 @@ impl NativeShell {
                 }
             };
         }
-        let arcforge_ui_egui::WaylandArchiveDragRequest {
-            prepare,
+        // The compositor draws the drag's feedback.
+        let arcforge_ui_egui::LinuxArchiveDragRequest {
+            plan,
             canceled,
+            feedback: _,
             complete,
         } = request;
+        // Wayland asks for the files only after the drop.
+        let prepare = move || plan().and_then(|planned| (planned.write)());
         let worker = self.wayland_archive_drag.as_ref().unwrap();
         let trace = cfg!(feature = "native-capture")
             && std::env::var_os("ARCFORGE_PROBE_WAYLAND_DRAG").is_some();
