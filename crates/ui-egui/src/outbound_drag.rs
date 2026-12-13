@@ -270,8 +270,14 @@ impl ArchiveWorkspace {
         self.archive_drags.iter().any(ArchiveDragWork::writing)
     }
 
+    pub(crate) fn can_stop_archive_drag(&self) -> bool {
+        self.archive_drags
+            .iter()
+            .any(|work| work.writing() && !work.cancel.is_cancelled())
+    }
+
     pub(crate) fn stop_archive_drag(&self) -> bool {
-        if self.archive_drag_writing() {
+        if self.can_stop_archive_drag() {
             self.cancel_pending_archive_drags();
             true
         } else {
@@ -488,6 +494,21 @@ fn drop_error(error: &ArchiveError) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_stop_command_cancels_the_native_archive_drag() {
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        let work = ArchiveDragWork::new();
+        let cancel = work.cancel.clone();
+        work.state.lock().unwrap().writing = true;
+        workspace.native_archive_drag_started(work, &context);
+
+        assert!(workspace.toolbar_state().can_cancel);
+        workspace.dispatch_command(crate::WorkspaceCommand::CancelOperation, &context);
+        assert!(cancel.is_cancelled());
+        assert!(!workspace.toolbar_state().can_cancel);
+    }
 
     #[test]
     fn multi_item_archive_drag_retains_failures_and_waits_for_a_writer_on_close() {

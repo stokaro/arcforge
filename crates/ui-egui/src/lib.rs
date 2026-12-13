@@ -1717,6 +1717,7 @@ impl ArchiveWorkspace {
             can_clear_selection: self.selection_count() != 0 && !self.blocks_selection && idle,
             can_select_by_filter: has_archive && self.can_open_settings(),
             can_cancel: self.can_stop_presented_operation()
+                || self.can_stop_archive_drag()
                 || (self.add_review.is_some() && !self.add_confirmation_open())
                 || self
                     .cleanup_review
@@ -2923,6 +2924,8 @@ impl ArchiveWorkspace {
             WorkspaceCommand::CancelOperation if self.cleanup_review.is_some() => {
                 self.cancel_cleanup_review()
             }
+            #[cfg(any(target_os = "macos", windows))]
+            WorkspaceCommand::CancelOperation if self.stop_archive_drag() => {}
             WorkspaceCommand::CancelOperation if self.extraction_active() => {
                 self.cancel_extraction_job();
             }
@@ -7896,6 +7899,11 @@ impl ArchiveWorkspace {
 
     #[cfg(not(any(target_os = "macos", windows)))]
     fn archive_drag_writing(&self) -> bool {
+        false
+    }
+
+    #[cfg(not(any(target_os = "macos", windows)))]
+    fn can_stop_archive_drag(&self) -> bool {
         false
     }
 
