@@ -10,8 +10,15 @@
 //    first keeps its rows while the paste is only staged, and Cancel in the
 //    second window's review stages nothing. Once the second window saves,
 //    the first stages the removal, and its own save writes it.
+//    The free edition has no Cut of rows (docs/decisions/build-variants.md):
+//    there Command-X puts nothing on the clipboard, and Command-C goes
+//    between the windows instead, with the same reviews and no removal.
 // 4. An archive ArcForge cannot change (a TAR) refuses the paste and stays
 //    unchanged.
+// 5. A quit from outside asks about a minimized window's staged changes.
+//
+// The edition comes from the bundle's BUILD-INFO.json. ArcForge Unpacker
+// Free has no Copy or Paste of rows, so the check refuses it.
 //
 // Usage: check_macos_file_transfer ARCFORGE_APP NEW_DIRECTORY
 // Run it only on a disposable hosted runner: it types on the real desktop,
@@ -96,6 +103,12 @@ try expect(AXIsProcessTrusted() && CGPreflightPostEventAccess(), "Accessibility 
 try expect(CommandLine.arguments.count == 3, "Pass ArcForge.app and a new directory")
 
 let app = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+let buildInfo = app.appendingPathComponent("Contents/Resources/BUILD-INFO.json")
+let variant = (try? JSONSerialization.jsonObject(with: Data(contentsOf: buildInfo)) as? [String: Any])?["variant"] as? String
+try expect(variant != nil, "\(buildInfo.path) names no variant")
+try expect(variant != "unpacker-free", "ArcForge Unpacker Free has no Copy or Paste of rows")
+/// The full and App Store editions move entries; the free one does not.
+let moves = variant != "free"
 let output = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true).resolvingSymlinksInPath()
 let fileManager = FileManager.default
 try fileManager.createDirectory(at: output, withIntermediateDirectories: true)
@@ -436,31 +449,51 @@ step("ArcForge copies a folder and Finder pastes it") {
     return ["clipboard": offered.map(\.path), "pasted": try run("/usr/bin/find", [pasted.path]).split(separator: "\n").count]
 }
 
-step("A cut moves between ArcForge windows only after the save") {
+step(moves ? "A cut moves between ArcForge windows only after the save"
+     : "Cut does nothing and a copy goes between ArcForge windows") {
     let original = digest(move)
     let source = try Window(move)
     defer { source.quit() }
     try source.activate()
+    NSPasteboard.general.clearContents()
     key(keyA, .maskCommand)
     key(keyX, .maskCommand)
     let other = try Window(target)
     defer { other.quit() }
+    if !moves {
+        // The free edition has no Cut of rows: nothing to prepare.
+        try other.activate()
+        pause(3)
+        try require(pasteboardFiles().isEmpty, "Cut put \(pasteboardFiles()) on the clipboard")
+        try require(!source.staged(), "Cut staged a change in the source")
+        try source.activate()
+        key(keyC, .maskCommand)
+    }
     // The first window has lost the focus: it prepares the files.
     try other.activate()
-    _ = try awaitState("the cut files are not on the clipboard") {
+    _ = try awaitState("the \(moves ? "cut" : "copied") files are not on the clipboard") {
         pasteboardFiles().contains { $0.lastPathComponent == "notes.txt" } ? true : nil
     }
     key(keyV, .maskCommand)
     try finishReview(other, accept: false, "Cancel")
     try require(!other.staged(), "Cancel staged the paste")
     key(keyV, .maskCommand)
-    try finishReview(other, accept: true, "Paste")
+    try finishReview(other, accept: true, moves ? "Move" : "Copy")
     _ = try awaitState("the paste was not staged") { other.staged() ? true : nil }
     pause(2)
     try require(!source.staged(), "the source staged the removal before the target saved")
     try require(digest(move) == original, "Move.zip changed")
     try save(other, "Target save")
     try require(try members(target).contains("notes.txt"), "Target.zip lacks notes.txt")
+    guard moves else {
+        // A copy removes nothing.
+        pause(2)
+        try require(!source.staged(), "the source staged a change after a copy")
+        try require(digest(move) == original, "Move.zip changed after a copy")
+        try source.activate()
+        frame("copy-source-unchanged")
+        return ["target": try members(target), "source": try members(move)]
+    }
     _ = try awaitState("the source did not stage the removal") { source.staged() ? true : nil }
     try source.activate()
     frame("cut-removal-staged")
@@ -522,6 +555,7 @@ step("Quit from outside asks about a minimized window's changes") {
 let report: [String: Any] = [
     "check": "Copy and paste between ArcForge, Finder and a second ArcForge window",
     "macos": ProcessInfo.processInfo.operatingSystemVersionString,
+    "variant": variant ?? "",
     "steps": steps,
     "frames": frames,
     "killed": killed,
