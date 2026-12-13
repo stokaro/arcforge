@@ -86,6 +86,17 @@ The independent ZIP and filesystem checks passed, and both archive hashes
 stayed fixed during extraction. The capture driver simulates the edit by
 writing to the temporary copy after the native handoff.
 
+The macOS 26 hosted job now selects TextEdit for scene 109. To replay this
+mode on a macOS desktop with Accessibility and Quartz input access, set
+`ARCFORGE_CAPTURE_TEXTEDIT=1` for `cargo xtask gui-capture`. The observer
+identifies the temporary document by its accessibility URL and verifies its
+original text and keyboard focus before it enters the edit and presses
+Command-S. It requires the saved bytes and replacement file identity before
+closing the fixture document. The extraction verifier uses the timestamp
+of the native save and checks it against the ZIP and extracted file.
+`editor_edit` in the capture manifest identifies the observed method.
+The remaining hosts retain the driver-written edit.
+
 The X11 runtime also needs `libxkbcommon-x11-0` on Ubuntu. The general
 `libxkbcommon-dev` build dependency does not supply that dynamically loaded X11
 library; a successful headless build or `--version` check cannot detect its absence.

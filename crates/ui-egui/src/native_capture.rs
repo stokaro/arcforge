@@ -2368,20 +2368,35 @@ impl ArchiveWorkspace {
                     .collect()
             })
             .unwrap_or_default();
+        let textedit = matches!(scene, Scene::EditorHandoff | Scene::EditorSavedCopy)
+            && cfg!(target_os = "macos")
+            && std::env::var("ARCFORGE_CAPTURE_TEXTEDIT").as_deref() == Ok("1");
         if scene == Scene::EditorSavedCopy {
             let editor = self
                 .capture_editor_copy
                 .as_mut()
                 .ok_or("editor capture lost the handed-off copy")?;
             self.temporary.stop_capture_editor_watch(editor.path());
-            editor.finish(&preview.preview.bytes)?;
+            editor.finish(&preview.preview.bytes, textedit)?;
         }
         let opened_copy_bytes = if scene == Scene::EditorHandoff {
             let path = self.temporary.copies().iter().find(|copy| {
                 copy.source() == document.snapshot.path() && copy.path().ends_with("Guide.txt")
             });
             let Some(copy) = path else {
-                self.open_file_in(entry.id, super::open_file::OpenTarget::DefaultApp, context);
+                use super::open_file::OpenTarget;
+                let target = if textedit {
+                    OpenTarget::Application(super::open_with::Application {
+                        id: "/System/Applications/TextEdit.app".into(),
+                        name: "TextEdit".into(),
+                        default: false,
+                        #[cfg(windows)]
+                        windows_icon: None,
+                    })
+                } else {
+                    OpenTarget::DefaultApp
+                };
+                self.open_file_in(entry.id, target, context);
                 return Ok(None);
             };
             if self.capture_editor_copy.is_none() {

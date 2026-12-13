@@ -10,7 +10,7 @@
 //! quits; after scene 84 it deletes the session it left through the same
 //! discard the alert's Discard runs.
 
-use std::fs::{File, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -88,7 +88,7 @@ pub struct EditorCaptureCopy {
     path: PathBuf,
     bytes: Vec<u8>,
     modified: SystemTime,
-    restored: bool,
+    cleaned_up: bool,
 }
 
 impl EditorCaptureCopy {
@@ -109,7 +109,7 @@ impl EditorCaptureCopy {
             path: path.to_owned(),
             bytes,
             modified,
-            restored: false,
+            cleaned_up: false,
         })
     }
 
@@ -117,17 +117,38 @@ impl EditorCaptureCopy {
         &self.path
     }
 
-    pub(super) fn finish(&mut self, saved: &[u8]) -> Result<(), String> {
+    pub(super) fn finish(&mut self, saved: &[u8], replaced: bool) -> Result<(), String> {
         if saved.strip_prefix(self.bytes.as_slice()) != Some(EDIT) {
             return Err("the saved archive does not hold the external edit".into());
         }
-        // Restore only the synthetic working copy so normal shutdown can
-        // remove it. The saved archive is still available to the verifier.
-        if !self.restored {
+        if self.cleaned_up {
+            return Ok(());
+        }
+        if replaced {
+            // The real editor replaced the fixture's file identity. After the
+            // editor closed and Save As succeeded, clean up the synthetic
+            // copy only while its payload still matches the archived bytes.
+            let metadata = fs::symlink_metadata(&self.path)
+                .map_err(|error| format!("could not inspect the synthetic editor copy: {error}"))?;
+            if !metadata.is_file() || metadata.len() != saved.len() as u64 {
+                return Err("the synthetic editor copy changed after saving the ZIP".into());
+            }
+            let mut current = Vec::new();
+            File::open(&self.path)
+                .and_then(|file| file.take(saved.len() as u64 + 1).read_to_end(&mut current))
+                .map_err(|error| format!("could not check the synthetic editor copy: {error}"))?;
+            if current != saved {
+                return Err("the synthetic editor copy changed after saving the ZIP".into());
+            }
+            fs::remove_file(&self.path)
+                .map_err(|error| format!("could not remove the synthetic editor copy: {error}"))?;
+        } else {
+            // The simulated edit keeps the identity, so restore it and let
+            // the usual unchanged-copy cleanup remove it at shutdown.
             restore_copy(&self.path, &self.bytes, self.modified)
                 .map_err(|error| format!("could not restore the synthetic editor copy: {error}"))?;
-            self.restored = true;
         }
+        self.cleaned_up = true;
         Ok(())
     }
 }
@@ -923,13 +944,35 @@ mod editor_capture_tests {
         let mut copy = EditorCaptureCopy::record(&path, original).unwrap();
         append(&path).unwrap();
         let updated = [original.as_slice(), EDIT].concat();
-        assert!(copy.finish(original).is_err());
+        assert!(copy.finish(original, false).is_err());
         assert_eq!(fs::read(&path).unwrap(), updated);
-        copy.finish(&updated).unwrap();
+        copy.finish(&updated, false).unwrap();
         assert_eq!(fs::read(&path).unwrap(), original);
         assert_eq!(
             fs::metadata(&path).unwrap().modified().unwrap(),
             original_time
         );
+    }
+
+    #[test]
+    fn editor_capture_removes_only_the_archived_replacement_after_a_real_save() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("Guide.txt");
+        let replacement = directory.path().join("replacement.txt");
+        let original = b"An original file.";
+        let updated = [original.as_slice(), EDIT].concat();
+        fs::write(&path, original).unwrap();
+        let mut copy = EditorCaptureCopy::record(&path, original).unwrap();
+        let another_edit = vec![b'!'; updated.len()];
+        fs::write(&replacement, &another_edit).unwrap();
+        fs::rename(&replacement, &path).unwrap();
+
+        assert!(copy.finish(&updated, true).is_err());
+        assert_eq!(fs::read(&path).unwrap(), another_edit);
+
+        fs::write(&path, &updated).unwrap();
+        copy.finish(&updated, true).unwrap();
+        assert!(!path.exists());
+        copy.finish(&updated, true).unwrap();
     }
 }

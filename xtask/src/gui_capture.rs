@@ -947,6 +947,7 @@ fn capture(
         "original_content": true,
     });
     let mac_helper = prepare_mac_helper(root, directory);
+    let textedit_helper = prepare_textedit_helper(root, directory)?;
     evidence["display_configuration"] = configure_mac_display(&mac_helper, directory);
     let clients = directory.join("client");
     let stdout = directory.join("app.stdout.log");
@@ -1760,8 +1761,19 @@ fn capture(
                 {
                     return Err("editor handoff replaced the newly created ZIP".into());
                 }
-                let reader = cfg!(target_os = "linux").then(|| directory.join("opened-guide.txt"));
-                write_editor_save(&temporary, &observed, reader.as_deref())?;
+                evidence["editor_edit"] = if let Some(helper) = &textedit_helper {
+                    let path = editor_copy_path(&temporary, &observed)?;
+                    replay_textedit(helper, directory, &path, &observed, child.0.id())?
+                } else {
+                    let reader =
+                        cfg!(target_os = "linux").then(|| directory.join("opened-guide.txt"));
+                    write_editor_save(&temporary, &observed, reader.as_deref())?;
+                    json!({
+                        "method": "capture-driver-write",
+                        "modification_utc_seconds": EDITOR_SAVE_UTC_SECONDS,
+                        "linux_handler_read_verified": reader.is_some(),
+                    })
+                };
             }
             if *scene == "110-editor-update" {
                 let handoff = read_json(&clients.join("109-editor-handoff.json"))?;
@@ -1807,7 +1819,11 @@ fn capture(
                 }
             }
             if *scene == "126-editor-extract-report" {
-                evidence["editor_extraction"] = verify_editor_extraction(root, directory)?;
+                let edited_utc = evidence["editor_edit"]["modification_utc_seconds"]
+                    .as_u64()
+                    .ok_or("the editor save did not report a modification time")?;
+                evidence["editor_extraction"] =
+                    verify_editor_extraction(root, directory, edited_utc)?;
             }
             if *scene == "115-nested-open-progress" {
                 // The copy's length is the entry's.
@@ -5929,7 +5945,67 @@ fn agenda_cli_json(command: &mut Command, kind: &str) -> Result<Value> {
     Ok(result)
 }
 
-fn write_editor_save(temporary: &Path, observed: &Value, reader: Option<&Path>) -> Result<()> {
+fn prepare_textedit_helper(root: &Path, directory: &Path) -> Result<Option<PathBuf>> {
+    if !cfg!(target_os = "macos")
+        || std::env::var("ARCFORGE_CAPTURE_TEXTEDIT").as_deref() != Ok("1")
+    {
+        return Ok(None);
+    }
+    let helper = directory.join("replay-textedit");
+    logged_command(
+        Command::new("xcrun")
+            .arg("swiftc")
+            .arg(root.join("scripts/replay_macos_textedit_save.swift"))
+            .arg("-o")
+            .arg(&helper),
+        directory,
+        "textedit-helper-build",
+        Duration::from_secs(60),
+    )?;
+    Ok(Some(helper))
+}
+
+fn replay_textedit(
+    helper: &Path,
+    directory: &Path,
+    path: &Path,
+    observed: &Value,
+    workspace_pid: u32,
+) -> Result<Value> {
+    let mut command = Command::new(helper);
+    command
+        .arg(path)
+        .arg(std::str::from_utf8(COPY_EDIT)?)
+        .arg(workspace_pid.to_string());
+    logged_command(
+        &mut command,
+        directory,
+        "textedit-save",
+        Duration::from_secs(30),
+    )?;
+    let mut report = read_json(&directory.join("textedit-save.stdout.log"))?;
+    let expected_size = observed["opened_copy_bytes"]
+        .as_u64()
+        .and_then(|size| size.checked_add(COPY_EDIT.len() as u64))
+        .ok_or("the editor handoff did not report its copy size")?;
+    let saved = fs::symlink_metadata(path)?;
+    if report["status"] != "saved"
+        || report["native_document_path_matched"] != true
+        || report["replacement_observed"] != true
+        || report["saved_bytes"] != expected_size
+        || !saved.is_file()
+        || saved.len() != expected_size
+    {
+        return Err(
+            "TextEdit did not replace the exact handed-off document with its saved bytes".into(),
+        );
+    }
+    report["modification_utc_seconds"] =
+        json!(saved.modified()?.duration_since(UNIX_EPOCH)?.as_secs());
+    Ok(report)
+}
+
+fn editor_copy_path(temporary: &Path, observed: &Value) -> Result<PathBuf> {
     let copies = temporary_open_copies(temporary)?;
     let mut guide = copies
         .iter()
@@ -5944,6 +6020,11 @@ fn write_editor_save(temporary: &Path, observed: &Value, reader: Option<&Path>) 
     if guide.next().is_some() {
         return Err("the editor handoff produced more than one matching Guide.txt".into());
     }
+    Ok(path)
+}
+
+fn write_editor_save(temporary: &Path, observed: &Value, reader: Option<&Path>) -> Result<()> {
+    let path = editor_copy_path(temporary, observed)?;
     if let Some(marker) = reader {
         let expected = fs::read(&path)?;
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -6032,19 +6113,19 @@ fn editor_fixture_command(root: &Path) -> Command {
     verify
 }
 
-fn verify_editor_extraction(root: &Path, directory: &Path) -> Result<Value> {
+fn verify_editor_extraction(root: &Path, directory: &Path, edited_utc: u64) -> Result<Value> {
     crate::run(
         editor_fixture_command(root)
             .arg("extracted")
             .arg(directory.join(EDITOR_SAVED_COPY))
             .arg(directory.join(EDITOR_EXTRACTED))
             .arg(EDITOR_INPUT_UTC_SECONDS.to_string())
-            .arg(EDITOR_SAVE_UTC_SECONDS.to_string())
+            .arg(edited_utc.to_string())
             .arg(AGENDA_UTC_SECONDS.to_string()),
     )?;
     Ok(json!({
         "directory": EDITOR_EXTRACTED,
-        "external_edit_utc_seconds": EDITOR_SAVE_UTC_SECONDS,
+        "external_edit_utc_seconds": edited_utc,
         "verified_independently_with": "Python zipfile and filesystem",
         "source_and_saved_zip_unchanged": true,
     }))
