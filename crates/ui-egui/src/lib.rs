@@ -947,6 +947,8 @@ pub struct ArchiveWorkspace {
     quick_look_phase: quick_look::Phase,
     #[cfg(target_os = "macos")]
     quick_look_anchor: Option<(EntryId, egui::Rect)>,
+    #[cfg(target_os = "macos")]
+    native_pdf_preview_control: Option<(egui::Rect, bool)>,
     native_startup_controls: [Option<egui::Rect>; 2],
     native_stops: native_stops::NativeStops,
     native_filename_review_attached: bool,
@@ -1435,6 +1437,8 @@ impl ArchiveWorkspace {
             quick_look_phase: quick_look::Phase::default(),
             #[cfg(target_os = "macos")]
             quick_look_anchor: None,
+            #[cfg(target_os = "macos")]
+            native_pdf_preview_control: None,
             native_startup_controls: [None; 2],
             native_stops: native_stops::NativeStops::default(),
             native_filename_review_attached: false,
@@ -5564,6 +5568,10 @@ impl ArchiveWorkspace {
     }
 
     fn show_preview_window(&mut self, context: &egui::Context) {
+        #[cfg(target_os = "macos")]
+        {
+            self.native_pdf_preview_control = None;
+        }
         let Some((generation, entry_id)) = self.preview_window else {
             return;
         };
@@ -5683,14 +5691,10 @@ impl ArchiveWorkspace {
         if self.native_toolbar_attached
             && self.range_preview.as_ref().is_some_and(|page| page.pdf)
             && document.snapshot.supports_quick_look_pdf(entry)
-            && ui
-                .add_enabled(
-                    !loading && self.toolbar_state().can_preview,
-                    egui::Button::new("Open in Quick Look"),
-                )
-                .clicked()
         {
-            self.load_quick_look_pdf(document, entry, ui.ctx());
+            let (_, bounds) = ui.allocate_space(egui::vec2(160.0, 27.0));
+            self.native_pdf_preview_control =
+                Some((bounds, !loading && self.toolbar_state().can_preview));
         }
         if let Some(page) = &self.range_preview {
             let requested_image =
@@ -5783,6 +5787,20 @@ impl ArchiveWorkspace {
                 self.preview_all_text_selected = false;
                 self.load_range_page(document.clone(), entry, source, offset, ui.ctx());
             }
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn native_pdf_preview_control(&self) -> Option<(egui::Rect, bool)> {
+        self.native_pdf_preview_control
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn open_pdf_in_quick_look(&mut self, context: &egui::Context) {
+        if let Some((_, entry)) = self.preview_window
+            && let Some(document) = self.document.clone()
+        {
+            self.load_quick_look_pdf(&document, entry, context);
         }
     }
 

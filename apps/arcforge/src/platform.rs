@@ -1084,6 +1084,9 @@ impl NativeShell {
                                 workspace.answer_native_extraction_form(serial, action, context);
                             }
                         }
+                        arcforge_platform_macos::Command::OpenPdfInQuickLook => {
+                            workspace.open_pdf_in_quick_look(context);
+                        }
                         arcforge_platform_macos::Command::ContextMenuChoice(choice) => {
                             workspace.answer_context_menu(choice, context);
                         }
@@ -1427,6 +1430,11 @@ impl NativeShell {
                         .map(|point| f64::from(point * zoom))
                 };
                 shell.update_preview_window_title(workspace.preview_window_title());
+                shell.update_pdf_preview_control(
+                    workspace
+                        .native_pdf_preview_control()
+                        .map(|(rect, enabled)| (overlay_bounds(rect), enabled)),
+                );
                 if let Some(preview) = workspace.native_quick_look() {
                     let file = preview.file;
                     let anchor = preview.anchor.map(overlay_bounds);
@@ -2351,6 +2359,7 @@ fn workspace_command(
     use arcforge_ui_egui::{Column, FilterStart, HelpItem, WorkspaceCommand as Workspace};
     Some(match command {
         Native::ContextMenuChoice(_)
+        | Native::OpenPdfInQuickLook
         | Native::OpenPathAnswered { .. }
         | Native::FilenameReview(_)
         | Native::ExtractionForm { .. }

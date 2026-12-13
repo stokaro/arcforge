@@ -1308,6 +1308,14 @@ define_class!(
             self.enqueue(Command::OpenPreviewWindow);
         }
 
+        // SAFETY: Installed only on the PDF preview window's button.
+        #[unsafe(method(openPdfInQuickLook:))]
+        fn open_pdf_in_quick_look(&self, sender: &NSButton) {
+            if sender.window().is_some_and(|window| window.isKeyWindow()) {
+                self.enqueue(Command::OpenPdfInQuickLook);
+            }
+        }
+
         // SAFETY: Installed only on the NSPathControl created in attach.
         #[unsafe(method(openArchivePath:))]
         fn open_archive_path(&self, sender: &NSControl) {
@@ -3122,6 +3130,7 @@ pub struct NativeShell {
     render_view: Retained<NSView>,
     inspector_tabs: Retained<NSControl>,
     inspector_preview: Retained<NSButton>,
+    pdf_quick_look: Retained<NSButton>,
     startup_buttons: [Retained<NSButton>; 2],
     previous_inspector_tab: Cell<u8>,
     files_search: Retained<NSSearchField>,
@@ -3346,6 +3355,14 @@ impl NativeShell {
             let identifier = NSString::from_str("ArcForge.InspectorPreview");
             let _: () = msg_send![&*inspector_preview, setAccessibilityIdentifier: &*identifier];
         }
+        let pdf_quick_look = NSButton::new(mtm);
+        pdf_quick_look.setTitle(&NSString::from_str("Open in Quick Look"));
+        pdf_quick_look.setBezelStyle(NSBezelStyle::Push);
+        // SAFETY: The shell retains the target and the selector accepts NSButton.
+        unsafe {
+            pdf_quick_look.setTarget(Some(&*target));
+            pdf_quick_look.setAction(Some(sel!(openPdfInQuickLook:)));
+        }
         let startup_buttons = [
             target.startup_button("Open Archive…", "ArcForge.StartupOpenArchive", Action::Open),
             target.startup_button(
@@ -3536,6 +3553,7 @@ impl NativeShell {
             render_view,
             inspector_tabs,
             inspector_preview,
+            pdf_quick_look,
             startup_buttons,
             previous_inspector_tab: Cell::new(0),
             files_search,
@@ -3797,6 +3815,35 @@ impl NativeShell {
 
     pub fn update_preview_window_title(&self, title: Option<String>) {
         *self.target.ivars().preview_window_title.borrow_mut() = title;
+    }
+
+    /// Place the Quick Look action in the separate preview window's content area.
+    pub fn update_pdf_preview_control(&self, placement: Option<([f64; 4], bool)>) {
+        let button = &self.pdf_quick_look;
+        let title = self.target.ivars().preview_window_title.borrow();
+        let preview = title.as_ref().and_then(|title| {
+            let app = NSApplication::sharedApplication(self.window.mtm());
+            app.windows()
+                .iter()
+                .find(|window| window.isVisible() && window.title().to_string() == *title)
+                .and_then(|window| window.contentView())
+        });
+        let (Some(([x, y, width, height], enabled)), Some(view)) = (placement, preview) else {
+            button.removeFromSuperview();
+            return;
+        };
+        if !button.isDescendantOf(&view) {
+            button.removeFromSuperview();
+            view.addSubview(button);
+        }
+        let bounds = view.bounds();
+        let y = if view.isFlipped() {
+            y
+        } else {
+            bounds.size.height - y - height
+        };
+        button.setFrame(NSRect::new(NSPoint::new(x, y), NSSize::new(width, height)));
+        button.setEnabled(enabled);
     }
 
     pub fn update_startup_controls(&self, placements: [Option<[f64; 4]>; 2], enabled: bool) {
@@ -5107,6 +5154,7 @@ impl Drop for NativeShell {
         self.archive_path.removeFromSuperview();
         self.inspector_tabs.removeFromSuperview();
         self.inspector_preview.removeFromSuperview();
+        self.pdf_quick_look.removeFromSuperview();
         for button in &self.startup_buttons {
             button.removeFromSuperview();
         }

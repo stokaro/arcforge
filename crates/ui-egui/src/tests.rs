@@ -4389,19 +4389,21 @@ fn the_preview_window_offers_quick_look_for_a_large_pdf() {
     configure_style(&context);
     let size = egui::vec2(1280.0, 800.0);
     native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
-    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
-    let (button, _) = painted_text_rect(&output, "Open in Quick Look")
+    native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let (button, enabled) = workspace
+        .native_pdf_preview_control()
         .expect("a large PDF should offer the system renderer");
+    assert!(button.is_positive() && enabled);
     let real_worker = workspace.worker.take();
     let (worker, requests, _replies) = Worker::test_channels();
     workspace.worker = Some(worker);
-    click_workspace(
-        &context,
-        &mut workspace,
-        size,
-        button.center(),
-        egui::PointerButton::Primary,
-        3,
+    workspace.open_pdf_in_quick_look(&context);
+    native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
+    assert_eq!(
+        workspace
+            .native_pdf_preview_control()
+            .map(|(_, enabled)| enabled),
+        Some(false)
     );
     let canceled = requests
         .try_recv()
@@ -4417,16 +4419,7 @@ fn the_preview_window_offers_quick_look_for_a_large_pdf() {
     assert!(workspace.range_preview.is_some());
 
     workspace.worker = real_worker;
-    let output = native_workspace_frame(&context, &mut workspace, size, 6, vec![]);
-    let (button, _) = painted_text_rect(&output, "Open in Quick Look").unwrap();
-    click_workspace(
-        &context,
-        &mut workspace,
-        size,
-        button.center(),
-        egui::PointerButton::Primary,
-        7,
-    );
+    workspace.open_pdf_in_quick_look(&context);
     finish_job(&mut workspace);
     let presentation = workspace
         .native_quick_look()
