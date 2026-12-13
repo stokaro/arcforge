@@ -96,6 +96,19 @@ let fileManager = FileManager.default
 try fileManager.createDirectory(at: output, withIntermediateDirectories: true)
 var steps: [[String: Any]] = []
 var failures: [String] = []
+var frames: [String] = []
+
+/// The whole screen, with the native sheets, Finder and both windows.
+func frame(_ name: String) {
+    let file = output.appendingPathComponent("\(name).png")
+    let capture = Process()
+    capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+    capture.arguments = ["-x", file.path]
+    if (try? capture.run()) != nil {
+        capture.waitUntilExit()
+        if capture.terminationStatus == 0 { frames.append(file.lastPathComponent) }
+    }
+}
 
 func run(_ tool: String, _ arguments: [String], in directory: URL? = nil) throws -> String {
     let process = Process()
@@ -237,6 +250,7 @@ func showInFinder(_ folder: URL) throws {
 func finishReview(_ window: Window, accept: Bool, _ title: String) throws {
     _ = try awaitState("\(title): no review appeared") { window.sheet() }
     pause(0.5)
+    frame("\(title.lowercased())-review")
     key(accept ? keyReturn : keyEscape)
     _ = try awaitState("\(title): the review stays open", timeout: 10) { window.sheet() == nil ? true : nil }
 }
@@ -303,6 +317,8 @@ step("ArcForge copies a folder and Finder pastes it") {
         digest(pasted.appendingPathComponent("Images/logo.png")) == Data("logo\n".utf8) ? true : nil
     }
     try require(digest(pasted.appendingPathComponent("guide.txt")) == Data("guide\n".utf8), "guide.txt differs")
+    pause(0.8)
+    frame("pasted-in-finder")
     return ["clipboard": offered.map(\.path), "pasted": try run("/usr/bin/find", [pasted.path]).split(separator: "\n").count]
 }
 
@@ -332,6 +348,8 @@ step("A cut moves between ArcForge windows only after the save") {
     try save(other, "Target save")
     try require(try members(target).contains("notes.txt"), "Target.zip lacks notes.txt")
     _ = try awaitState("the source did not stage the removal") { source.staged() ? true : nil }
+    try source.activate()
+    frame("cut-removal-staged")
     try require(digest(move) == original, "Move.zip changed before its own save")
     try save(source, "Source save")
     let left = try members(move)
@@ -350,6 +368,7 @@ step("An archive that cannot be changed refuses the paste") {
     pause(2)
     try require(window.sheet() == nil && !window.staged(), "the TAR took the paste")
     try require(digest(locked) == original, "Locked.tar changed")
+    frame("tar-refuses-paste")
     return [:]
 }
 
@@ -357,6 +376,7 @@ let report: [String: Any] = [
     "check": "Copy and paste between ArcForge, Finder and a second ArcForge window",
     "macos": ProcessInfo.processInfo.operatingSystemVersionString,
     "steps": steps,
+    "frames": frames,
     "failures": failures,
     "result": failures.isEmpty ? "passed" : "failed",
 ]

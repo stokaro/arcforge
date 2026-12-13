@@ -106,6 +106,13 @@ $report = [ordered]@{
     product = Get-ProductIdentity $Application
     desktop = Get-DesktopIdentity
     steps = [Collections.Generic.List[object]]::new()
+    frames = [Collections.Generic.List[object]]::new()
+}
+
+# The window with its owned dialogs, as the screen shows it.
+function Save-Frame([IntPtr]$Window, [string]$Name) {
+    $size = [ArcForgeDesktop]::Capture($Window, [ArcForgeDesktop]::ProcessOf($Window), (Join-Path $Output "$Name.png"))
+    $report.frames.Add([ordered]@{ name = "$Name.png"; pixels = $size; title = [ArcForgeDesktop]::Title($Window) })
 }
 
 $explorer = (New-Item -ItemType Directory -Path (Join-Path $work 'Explorer')).FullName
@@ -174,6 +181,7 @@ function Complete-Review($Instance, [bool]$Accept, [string]$Title) {
         [ArcForgeDesktop]::GetForegroundWindow() -eq $dialog
     } | Out-Null
     Start-Sleep -Milliseconds 400
+    Save-Frame $Instance.Window "$($Title.ToLowerInvariant())-review"
     Send-Chord $Instance.App.Id ($(if ($Accept) { 'Enter' } else { 'Escape' }))
     Wait-For "$Title review to close" { -not (Get-Review $Instance) } 10 | Out-Null
 }
@@ -253,7 +261,7 @@ try {
             Send-To $window 'Ctrl+C'
             Start-Sleep -Milliseconds 1500
             if (@([ArcForgeClipboardFiles]::Files()).Count -ne 0) { throw 'Files went on the clipboard before Explorer came to the front.' }
-            $null = Show-Explorer $inbox
+            $inboxWindow = Show-Explorer $inbox
             $offered = Wait-For 'ArcForge to put the files on the clipboard' {
                 $files = [ArcForgeClipboardFiles]::Files()
                 if ($files -and $files.Count -gt 0) { , $files }
@@ -266,6 +274,8 @@ try {
                 (Test-Path -LiteralPath $logo) -and ([IO.File]::ReadAllText($logo) -eq "logo`n")
             } 30 | Out-Null
             if ([IO.File]::ReadAllText((Join-Path $pasted 'guide.txt')) -ne "guide`n") { throw 'guide.txt differs.' }
+            Start-Sleep -Milliseconds 800
+            Save-Frame $inboxWindow 'pasted-in-explorer'
             [ordered]@{ clipboard = $offered; history_excluded = [ArcForgeClipboardFiles]::ExcludedFromHistory() }
         } finally { Stop-ArcForge $window }
     }
@@ -296,6 +306,8 @@ try {
             Save-Archive $other 'Target save'
             if ((Get-Entries $target) -notcontains 'notes.txt') { throw 'Target.zip lacks notes.txt.' }
             Wait-For 'the source to stage the removal' { Test-Staged $source } 30 | Out-Null
+            Show-Window $source
+            Save-Frame $source.Window 'cut-removal-staged'
             if ((Get-FileHash -LiteralPath $move).Hash -ne $original) { throw 'Move.zip changed before its own save.' }
             Save-Archive $source 'Source save'
             $left = @(Get-Entries $move)
@@ -319,6 +331,7 @@ try {
             Start-Sleep -Seconds 2
             if ((Get-Review $window) -or (Test-Staged $window)) { throw 'The TAR took the paste.' }
             if ((Get-FileHash -LiteralPath $locked).Hash -ne $original) { throw 'Locked.tar changed.' }
+            Save-Frame $window.Window 'tar-refuses-paste'
             [ordered]@{ title = [ArcForgeDesktop]::Title($window.Window) }
         } finally { Stop-ArcForge $window }
     }
