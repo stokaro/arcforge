@@ -1584,6 +1584,19 @@ fn the_nested_capture_scenes_hold_the_copy_open_the_child_and_return() {
     );
     assert!(copies_named("Field Notes 1.0").is_empty());
     assert_eq!(fs::read(&fixture).unwrap(), bytes);
+
+    let staged = ready(&mut workspace, Scene::NestedStaged);
+    assert_eq!(staged.snapshot_id, progress.snapshot_id);
+    assert!(staged.staged_inner && workspace.has_unsaved_changes());
+    assert!(fixture.with_file_name("Field Notes edited.zip").is_file());
+    assert!(!fixture.with_file_name("Project files edited.zip").exists());
+    assert_eq!(fs::read(&fixture).unwrap(), bytes);
+    let published = ready(&mut workspace, Scene::NestedParentSaved);
+    assert_eq!(published.title, "Project files edited.zip");
+    assert_ne!(published.snapshot_id, progress.snapshot_id);
+    assert!(!published.staged_inner && !workspace.has_unsaved_changes());
+    assert!(fixture.with_file_name("Project files edited.zip").is_file());
+    assert_eq!(fs::read(&fixture).unwrap(), bytes);
 }
 
 /// Stop on an archive that is being copied out of its parent leaves the copy

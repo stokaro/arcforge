@@ -1,7 +1,8 @@
 //! Scenes 115 to 117: an archive inside another opens in the same window
 //! (#54). Scene 115 holds the copy of the entry while it runs, scene 116
 //! shows the child in one of its folders with its path and Info, and scene
-//! 117 shows the parent again after Back, with the entry selected.
+//! 117 shows the parent again after Back, with the entry selected. Scenes
+//! 130 and 131 show the staged replacement and the separately saved parent.
 
 use std::path::Path;
 
@@ -14,6 +15,8 @@ const RELEASES: &str = "Releases/";
 const INNER_ENTRY: &str = "Releases/Field Notes 1.0.zip";
 /// The child's folder scene 116 shows.
 const INNER_FOLDER: &str = "Notes/";
+const CHILD_COPY: &str = "Field Notes edited.zip";
+const PARENT_COPY: &str = "Project files edited.zip";
 
 /// What scenes 115 to 117 show of the window and its levels.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -36,6 +39,7 @@ pub struct ReadyNested {
     pub inside: Option<String>,
     pub read_only: Option<String>,
     pub can_edit: bool,
+    pub staged_inner: bool,
     pub status: String,
     /// A job is running, with Stop shown.
     pub opening: bool,
@@ -67,10 +71,19 @@ impl ArchiveWorkspace {
             return Ok(None);
         }
         let fixture = saved_copy.with_file_name(NESTED_FIXTURE);
+        if matches!(scene, Scene::NestedStaged | Scene::NestedParentSaved)
+            && self.save_review.is_some()
+        {
+            self.answer_save_review(crate::lifecycle::NativeAlertAnswer::Action(0), context);
+            return Ok(None);
+        }
         match scene {
             Scene::NestedOpenProgress => self.prepare_nested_progress(context, &fixture),
             Scene::NestedArchive => self.prepare_nested_child(context, &fixture),
-            _ => self.prepare_nested_return(context, &fixture),
+            Scene::NestedReturn => self.prepare_nested_return(context, &fixture),
+            Scene::NestedStaged => self.prepare_nested_staged(context, &fixture),
+            Scene::NestedParentSaved => self.prepare_nested_parent_save(context, &fixture),
+            _ => unreachable!("not a nested archive scene"),
         }
     }
 
@@ -154,8 +167,7 @@ impl ArchiveWorkspace {
     }
 
     /// Scene 116: the copy goes on and the child opens; it shows its Notes
-    /// folder with nothing selected and Info, which says where it is and
-    /// why it is read-only.
+    /// folder with nothing selected and Info, which says where it is.
     fn prepare_nested_child(
         &mut self,
         context: &egui::Context,
@@ -231,6 +243,80 @@ impl ArchiveWorkspace {
         self.ready_nested(fixture, None)
     }
 
+    fn prepare_nested_staged(
+        &mut self,
+        context: &egui::Context,
+        fixture: &Path,
+    ) -> Result<Option<ReadyScene>, String> {
+        if self.current.is_some() {
+            return Ok(None);
+        }
+        let document = self.document.as_ref().ok_or("no nested archive is shown")?;
+        if self.levels.is_nested() {
+            if document.edits.is_dirty() {
+                self.dispatch_command(WorkspaceCommand::Save, context);
+                if self.native_picker_request.take() != Some(crate::NativePickerPurpose::SaveAs) {
+                    return Err("child Save did not request the destination panel".into());
+                }
+                self.start_save_as(fixture.with_file_name(CHILD_COPY), context);
+            } else {
+                let entry = document
+                    .snapshot
+                    .entries
+                    .iter()
+                    .find(|entry| entry.name.display == "Notes/Station log.txt")
+                    .ok_or("the nested fixture lacks its station log")?
+                    .id;
+                self.edit(
+                    crate::edits::EditAction::Rename {
+                        key: crate::RowKey::Entry(entry),
+                        name: "Survey log.txt".into(),
+                    },
+                    context,
+                );
+            }
+            return Ok(None);
+        }
+        if !document.edits.is_dirty() {
+            self.dispatch_command(WorkspaceCommand::GoForward, context);
+            return Ok(None);
+        }
+        if self.capture_row_center(INNER_ENTRY).is_none() {
+            return Ok(None);
+        }
+        self.ready_nested(fixture, None)
+    }
+
+    fn prepare_nested_parent_save(
+        &mut self,
+        context: &egui::Context,
+        fixture: &Path,
+    ) -> Result<Option<ReadyScene>, String> {
+        if self.current.is_some() {
+            return Ok(None);
+        }
+        let output = fixture.with_file_name(PARENT_COPY);
+        let document = self
+            .document
+            .as_ref()
+            .ok_or("the parent archive is missing")?;
+        if document.snapshot.path() == output {
+            if self.capture_rows.is_empty() {
+                return Ok(None);
+            }
+            return self.ready_nested(&output, None);
+        }
+        if !document.edits.is_dirty() || self.levels.is_nested() {
+            return Err("the parent archive has no staged child replacement".into());
+        }
+        self.dispatch_command(WorkspaceCommand::SaveAs, context);
+        if self.native_picker_request.take() != Some(crate::NativePickerPurpose::SaveAs) {
+            return Err("parent Save As did not request the destination panel".into());
+        }
+        self.start_save_as(output, context);
+        Ok(None)
+    }
+
     fn ready_nested(
         &self,
         fixture: &Path,
@@ -259,7 +345,11 @@ impl ArchiveWorkspace {
                 .filter(|location| location.is_nested())
                 .map(|location| location.nesting_path(" › ")),
             read_only: document.snapshot.capabilities().read_only.clone(),
-            can_edit: self.toolbar_state().can_add,
+            can_edit: state.can_add,
+            staged_inner: document.snapshot.entries.iter().any(|entry| {
+                entry.name.display == INNER_ENTRY
+                    && document.edits.files().replaced.contains_key(&entry.id)
+            }),
             status: self.status.clone(),
             opening: self.current.is_some(),
             copied,

@@ -2012,6 +2012,7 @@ fn scene_metadata(
                 "inside": nested.inside,
                 "read_only": nested.read_only,
                 "can_edit": nested.can_edit,
+                "staged_inner": nested.staged_inner,
                 "copied": nested.copied.map(|(copied, total)| json!({
                     "bytes": copied,
                     "total_bytes": total,
@@ -2611,6 +2612,7 @@ mod tests {
             inside: Some("Project files.zip › Releases/Field Notes 1.0.zip".into()),
             read_only: Some("This archive is inside another.".into()),
             can_edit: false,
+            staged_inner: false,
             status: "Opened Field Notes 1.0.zip · Read-only".into(),
             opening: false,
             copied: None,

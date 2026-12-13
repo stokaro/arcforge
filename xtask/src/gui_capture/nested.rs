@@ -1,8 +1,8 @@
 //! Scenes 115 to 117 (#54): an archive inside another opens in the same
 //! window, its copy shows progress, and Back returns to the parent with
-//! the entry selected.
+//! the entry selected. Scenes 130 and 131 show staging and separate Save As.
 
-use std::io::{Cursor, Write};
+use std::io::{Cursor, Read, Seek, Write};
 use std::path::Path;
 
 use serde_json::{Value, json};
@@ -14,13 +14,17 @@ use crate::Result;
 pub(super) const NESTED_FIXTURE: &str = "Project files.zip";
 const INNER_ENTRY: &str = "Releases/Field Notes 1.0.zip";
 const INNER_NAME: &str = "Field Notes 1.0.zip";
+const CHILD_COPY: &str = "Field Notes edited.zip";
+const PARENT_COPY: &str = "Project files edited.zip";
 /// The stored file that makes the inner ZIP long enough for its copy to
 /// report part way.
 const SAMPLES_BYTES: usize = 6 * 1024 * 1024;
-pub(super) const SCENES: [&str; 3] = [
+pub(super) const SCENES: [&str; 5] = [
     "115-nested-open-progress",
     "116-nested-archive",
     "117-nested-archive-return",
+    "130-nested-child-staged",
+    "131-nested-parent-saved",
 ];
 
 /// Write `NESTED_FIXTURE` and return its record.
@@ -42,6 +46,48 @@ pub(super) fn verify_fixture(directory: &Path, record: &Value) -> Result<()> {
         return Err("native capture changed the nested archive fixture".into());
     }
     Ok(())
+}
+
+/// Check the child copy and the enclosing copy with the fixture's
+/// independent ZIP reader. The enclosing source is checked separately.
+pub(super) fn verify_saved_copies(directory: &Path, parent_saved: bool) -> Result<Value> {
+    fn member<R: Read + Seek>(archive: &mut zip::ZipArchive<R>, name: &str) -> Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        archive.by_name(name)?.read_to_end(&mut bytes)?;
+        Ok(bytes)
+    }
+
+    let child_path = directory.join(CHILD_COPY);
+    let parent_path = directory.join(PARENT_COPY);
+    let mut original = zip::ZipArchive::new(std::fs::File::open(directory.join(NESTED_FIXTURE))?)?;
+    let original_child = member(&mut original, INNER_ENTRY)?;
+    let mut previous = zip::ZipArchive::new(Cursor::new(original_child))?;
+    let mut edited = zip::ZipArchive::new(std::fs::File::open(&child_path)?)?;
+    if member(&mut previous, "Notes/Station log.txt")?
+        != member(&mut edited, "Notes/Survey log.txt")?
+        || edited.by_name("Notes/Station log.txt").is_ok()
+        || member(&mut previous, "Notes/Readings.csv")?
+            != member(&mut edited, "Notes/Readings.csv")?
+    {
+        return Err(
+            "the saved child did not preserve the renamed log and its neighboring entry".into(),
+        );
+    }
+    let mut record = json!({ "child": CHILD_COPY, "child_sha256": file_sha256(&child_path)? });
+    if parent_saved {
+        let mut parent = zip::ZipArchive::new(std::fs::File::open(&parent_path)?)?;
+        if member(&mut parent, INNER_ENTRY)? != std::fs::read(&child_path)?
+            || member(&mut parent, "Releases/Field Notes 1.1.zip")?
+                != member(&mut original, "Releases/Field Notes 1.1.zip")?
+        {
+            return Err("the saved parent did not replace just the selected child".into());
+        }
+        record["parent"] = json!(PARENT_COPY);
+        record["parent_sha256"] = json!(file_sha256(&parent_path)?);
+    } else if parent_path.exists() {
+        return Err("saving the child also published the enclosing archive".into());
+    }
+    Ok(record)
 }
 
 /// The outer ZIP and the length of the inner ZIP it stores: a README and
@@ -113,7 +159,12 @@ fn window_title(names: &[&str]) -> String {
 pub(super) fn validate_state(value: &Value, scene: &str, entry_bytes: Option<u64>) -> Result<()> {
     let nested = &value["nested"];
     let common = value["archive_open"] == true
-        && value["archive_name"] == NESTED_FIXTURE
+        && value["archive_name"]
+            == if scene == "131-nested-parent-saved" {
+                PARENT_COPY
+            } else {
+                NESTED_FIXTURE
+            }
         && value["snapshot_id"]
             .as_str()
             .is_some_and(|id| !id.is_empty())
@@ -175,6 +226,21 @@ pub(super) fn validate_state(value: &Value, scene: &str, entry_bytes: Option<u64
                     && rows(&["Notes/Readings.csv", "Notes/Station log.txt"])
             }
             "117-nested-archive-return" => parent(true) && value["open_running"] == false,
+            "130-nested-child-staged" => {
+                nested["depth"] == 0
+                    && nested["staged_inner"] == true
+                    && nested["folder"] == "Releases/"
+                    && value["selected_entry_name"] == INNER_ENTRY
+                    && value["open_running"] == false
+                    && rows(&[INNER_ENTRY, "Releases/Field Notes 1.1.zip"])
+            }
+            "131-nested-parent-saved" => {
+                nested["depth"] == 0
+                    && nested["title"] == PARENT_COPY
+                    && nested["staged_inner"] == false
+                    && value["open_running"] == false
+                    && rows(&["Releases/"])
+            }
             _ => false,
         };
     if valid {
@@ -197,6 +263,12 @@ pub(super) fn validate_sequence(scene: &str, observed: &Value, progress: &Value)
         }
         "117-nested-archive-return" if !same => {
             Err("Back did not return to the parent's own snapshot".into())
+        }
+        "130-nested-child-staged" if !same => {
+            Err("staging the child did not restore the parent's snapshot".into())
+        }
+        "131-nested-parent-saved" if same => {
+            Err("saving the parent did not install the new snapshot".into())
         }
         _ => Ok(()),
     }
@@ -256,6 +328,13 @@ mod tests {
                 nested["inside"] = json!("Project files.zip › Releases/Field Notes 1.0.zip");
                 nested["can_edit"] = json!(true);
                 nested["can_go_forward"] = json!(false);
+            }
+            "130-nested-child-staged" => value["nested"]["staged_inner"] = json!(true),
+            "131-nested-parent-saved" => {
+                value["archive_name"] = json!(PARENT_COPY);
+                value["visible_rows"] = json!(["Releases/"]);
+                value["nested"]["title"] = json!(PARENT_COPY);
+                value["nested"]["staged_inner"] = json!(false);
             }
             _ => {}
         }
@@ -331,6 +410,16 @@ mod tests {
                 json!("Field Notes 1.0.zip"),
             ),
             ("116-nested-archive", "/nested/can_edit", json!(false)),
+            (
+                "130-nested-child-staged",
+                "/nested/staged_inner",
+                json!(false),
+            ),
+            (
+                "131-nested-parent-saved",
+                "/nested/staged_inner",
+                json!(true),
+            ),
             ("116-nested-archive", "/nested/inside", json!(null)),
             ("116-nested-archive", "/inspector_tab", json!(0)),
             (
