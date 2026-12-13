@@ -2506,7 +2506,7 @@ fn edit_in_app(workspace: &mut ArchiveWorkspace, context: &egui::Context, path: 
     show_editor_offer(workspace, context);
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn apps_are_offered_files_that_hold_at_most_128_mib_together() {
     use crate::moving::outbound::{APP_DRAG_LIMIT, within_app_limit};
@@ -2540,6 +2540,47 @@ fn a_dragged_folder_goes_only_to_finder() {
     assert!(requests.iter().any(|request| request.directory));
     // One folder keeps every item from apps, so none gets a partial drop.
     assert!(requests.iter().all(|request| request.open.is_none()));
+}
+
+/// A Wayland receiver that asks for the list during motion gets files
+/// written then only when they fit the limit that apps get on macOS; a
+/// folder waits for the drop.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_linux_drag_writes_early_only_files_within_the_app_limit() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"A/notes.txt", b"first"), (b"small.txt", b"second")]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    workspace.set_native_archive_drag_attached(true);
+    let small = workspace
+        .document
+        .as_ref()
+        .unwrap()
+        .snapshot
+        .entries
+        .iter()
+        .find(|entry| entry.name.display == "small.txt")
+        .unwrap()
+        .id;
+    workspace.selected_entries = std::collections::BTreeSet::from([small]);
+    let payload = workspace.drag_payload(&RowKey::Entry(small), 1).unwrap();
+    egui::DragAndDrop::set_payload(&context, payload);
+    let (request, _work) = workspace.prepare_linux_archive_drag(&context).unwrap();
+    assert!(request.early);
+
+    // A folder in the selection keeps every item for the drop.
+    workspace.set_native_archive_drag_attached(true);
+    workspace.select_all_visible(&context);
+    let key = workspace.selected_keys()[0].clone();
+    let payload = workspace.drag_payload(&key, 0).unwrap();
+    egui::DragAndDrop::set_payload(&context, payload);
+    let (request, _work) = workspace.prepare_linux_archive_drag(&context).unwrap();
+    assert!(!request.early);
 }
 
 /// Apps are offered a TAR's file, which a raw TAR reads on its own, but

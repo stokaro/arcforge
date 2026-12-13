@@ -35,6 +35,9 @@ pub struct Request {
     pub prepare: Box<dyn FnOnce() -> Result<PreparedFiles, String> + Send>,
     pub canceled: Box<dyn Fn() -> bool + Send>,
     pub complete: Box<dyn FnOnce(Result<bool, String>) + Send>,
+    /// Write the files for a receiver that asks for the list during
+    /// motion, rather than only after the drop.
+    pub early: bool,
 }
 
 /// The worker reuses the event queue and registry for successive drags. Winit
@@ -114,6 +117,7 @@ fn deliver(
         canceled,
         complete,
         trace,
+        early,
     } = request;
     if canceled() {
         complete(Ok(false));
@@ -129,7 +133,7 @@ fn deliver(
     if trace {
         eprintln!("wayland archive drag: offer {}", origin.serial);
     }
-    let result = run_offer(&mut offer, prepare, &*canceled, |offer| {
+    let result = run_offer(&mut offer, prepare, early, &*canceled, |offer| {
         queue.flush().map_err(|err| err.to_string())?;
         queue
             .dispatch_pending(offer)
@@ -145,28 +149,48 @@ fn deliver(
     complete(result);
 }
 
+/// Answer the receiver's requests for the file list. Most receivers ask
+/// after the drop. A GTK 3 receiver such as Thunar asks while the pointer is
+/// over it and refuses the drop until it has the list, and the compositor
+/// delivers the drop without waiting for the source, so the files must exist
+/// before the list names them. With `early`, such a request makes the files
+/// be written then; they are kept only if the drop finishes, and removed
+/// otherwise when the result is dropped.
 fn run_offer(
     offer: &mut Offer,
     prepare: Box<dyn FnOnce() -> Result<PreparedFiles, String> + Send>,
+    mut early: bool,
     canceled: &dyn Fn() -> bool,
     mut dispatch_pending: impl FnMut(&mut Offer) -> Result<(), String>,
 ) -> Result<bool, String> {
     let started = Instant::now();
     let mut prepare = Some(prepare);
     let mut staged = None;
+    // Written but not yet kept: the hand-off keeps them, dropping removes them.
+    let mut pending: Option<Box<dyn FnOnce() -> Result<(), String> + Send>> = None;
+    let mut early_error = None;
     let mut payload = None;
     let mut delivered = false;
     while !canceled() {
         dispatch_pending(offer)?;
         if let Some(result) = offer.finished {
-            return Ok(result && delivered);
+            let taken = result && delivered;
+            if taken && let Some(hand_off) = pending.take() {
+                hand_off()?;
+            }
+            return Ok(taken);
         }
         if started.elapsed() > TRANSFER_LIMIT {
             return Err("File transfer did not finish in the compositor".into());
         }
         // A physical release alone does not establish that the receiver
         // accepted the file format and the Copy operation.
-        if offer.released && offer.accepts_uri && offer.copy_action && !offer.requests.is_empty() {
+        let dropped = offer.released && offer.accepts_uri && offer.copy_action;
+        let asked_early = early && !offer.released;
+        if (dropped || asked_early) && !offer.requests.is_empty() {
+            if dropped && let Some(error) = early_error.take() {
+                return Err(error);
+            }
             if let Some(prepare) = prepare.take() {
                 staged = Some(prepare());
                 // Extraction can take long enough for the compositor to cancel.
@@ -174,17 +198,34 @@ fn run_offer(
                 continue;
             }
             if let Some(files) = staged.take() {
-                let files = files?;
-                let mut uris = String::new();
-                for path in &files.paths {
-                    uris.push_str(&crate::file_uri(path)?);
-                    uris.push_str("\r\n");
+                match files {
+                    Ok(files) => {
+                        let mut uris = String::new();
+                        for path in &files.paths {
+                            uris.push_str(&crate::file_uri(path)?);
+                            uris.push_str("\r\n");
+                        }
+                        payload = Some(uris);
+                        pending = Some(files.hand_off);
+                    }
+                    // Reported only if the drop goes on; the receiver's read
+                    // ends without a list, so it refuses the drop.
+                    Err(error) if !dropped => {
+                        early_error = Some(error);
+                        early = false;
+                        offer.requests.clear();
+                        continue;
+                    }
+                    Err(error) => return Err(error),
                 }
+            }
+            if dropped && let Some(hand_off) = pending.take() {
                 if canceled() {
                     return Ok(false);
                 }
-                (files.hand_off)()?;
-                payload = Some(uris);
+                // Keep the copies before a receiver can read a path after
+                // the drop.
+                hand_off()?;
             }
             if let Some(uris) = &payload {
                 for fd in std::mem::take(&mut offer.requests) {
@@ -312,6 +353,7 @@ mod tests {
                     hand_off: Box::new(|| panic!("a canceled offer retained the staged files")),
                 })
             }),
+            false,
             &|| false,
             |state| {
                 if prepared.load(Ordering::Relaxed) {
@@ -329,5 +371,212 @@ mod tests {
         );
         assert_eq!(result, Ok(false));
         assert!(prepared.load(Ordering::Relaxed));
+    }
+
+    /// Files whose hand-off and removal the test can see, as the
+    /// workspace's copies are kept by the hand-off and removed when dropped.
+    struct Copies {
+        handed: Arc<AtomicBool>,
+        removed: Arc<AtomicBool>,
+    }
+
+    impl Drop for Copies {
+        fn drop(&mut self) {
+            if !self.handed.load(Ordering::Relaxed) {
+                self.removed.store(true, Ordering::Relaxed);
+            }
+        }
+    }
+
+    struct Scene {
+        _server: UnixStream,
+        connection: Connection,
+        source: wl_data_source::WlDataSource,
+        offer: Offer,
+        reader: UnixStream,
+        prepared: Arc<AtomicBool>,
+        handed: Arc<AtomicBool>,
+        removed: Arc<AtomicBool>,
+    }
+
+    /// A receiver that asked for the list while the pointer is over it,
+    /// before any release.
+    fn asked_during_motion() -> Scene {
+        let (display_pipe, server) = UnixStream::pair().unwrap();
+        let connection = Connection::from_socket(display_pipe).unwrap();
+        let source = wl_data_source::WlDataSource::inert(connection.backend().downgrade());
+        let mut offer = Offer::new(source.clone());
+        let (writer, reader) = UnixStream::pair().unwrap();
+        offer.requests.push(writer.into());
+        Scene {
+            _server: server,
+            connection,
+            source,
+            offer,
+            reader,
+            prepared: Arc::new(AtomicBool::new(false)),
+            handed: Arc::new(AtomicBool::new(false)),
+            removed: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    fn prepare(scene: &Scene) -> Box<dyn FnOnce() -> Result<PreparedFiles, String> + Send> {
+        let prepared = Arc::clone(&scene.prepared);
+        let copies = Copies {
+            handed: Arc::clone(&scene.handed),
+            removed: Arc::clone(&scene.removed),
+        };
+        Box::new(move || {
+            prepared.store(true, Ordering::Relaxed);
+            Ok(PreparedFiles {
+                paths: vec![PathBuf::from("/private/copy-1/entry/Notes.txt")],
+                hand_off: Box::new(move || {
+                    copies.handed.store(true, Ordering::Relaxed);
+                    drop(copies);
+                    Ok(())
+                }),
+            })
+        })
+    }
+
+    fn send(scene: &Scene, state: &mut Offer, event: wl_data_source::Event) {
+        let queue = scene.connection.new_event_queue();
+        Offer::event(
+            state,
+            &scene.source,
+            event,
+            &(),
+            &scene.connection,
+            &queue.handle(),
+        );
+    }
+
+    fn received(reader: &mut UnixStream) -> String {
+        use std::io::Read;
+        reader.set_nonblocking(true).unwrap();
+        let mut text = String::new();
+        let _ = reader.read_to_string(&mut text);
+        text
+    }
+
+    // Thunar on Wayland asks during motion and refuses the drop until it has
+    // the list; the files must exist before the list names them.
+    #[test]
+    fn a_receiver_that_asks_during_motion_gets_written_files_kept_after_its_drop() {
+        let mut scene = asked_during_motion();
+        let files = prepare(&scene);
+        let mut reader = scene.reader.try_clone().unwrap();
+        let mut offer = std::mem::replace(&mut scene.offer, Offer::new(scene.source.clone()));
+        let mut list = String::new();
+        let result = run_offer(&mut offer, files, true, &|| false, |state| {
+            if list.is_empty() {
+                list = received(&mut reader);
+                if !list.is_empty() {
+                    assert!(
+                        !scene.handed.load(Ordering::Relaxed),
+                        "handed off before the drop"
+                    );
+                    let uri = wl_data_source::Event::Target {
+                        mime_type: Some(URI_LIST.into()),
+                    };
+                    send(&scene, state, uri);
+                    let copy = WEnum::Value(wl_data_device_manager::DndAction::Copy);
+                    send(
+                        &scene,
+                        state,
+                        wl_data_source::Event::Action { dnd_action: copy },
+                    );
+                    send(&scene, state, wl_data_source::Event::DndDropPerformed);
+                    send(&scene, state, wl_data_source::Event::DndFinished);
+                }
+            }
+            Ok(())
+        });
+        assert_eq!(result, Ok(true));
+        assert_eq!(list, "file:///private/copy-1/entry/Notes.txt\r\n");
+        assert!(scene.handed.load(Ordering::Relaxed));
+        assert!(!scene.removed.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn files_written_during_motion_are_removed_when_the_drag_is_canceled() {
+        let mut scene = asked_during_motion();
+        let files = prepare(&scene);
+        let mut reader = scene.reader.try_clone().unwrap();
+        let mut offer = std::mem::replace(&mut scene.offer, Offer::new(scene.source.clone()));
+        let result = run_offer(&mut offer, files, true, &|| false, |state| {
+            if !received(&mut reader).is_empty() {
+                send(&scene, state, wl_data_source::Event::Cancelled);
+            }
+            Ok(())
+        });
+        assert_eq!(result, Ok(false));
+        assert!(scene.prepared.load(Ordering::Relaxed));
+        assert!(!scene.handed.load(Ordering::Relaxed));
+        assert!(scene.removed.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn a_selection_not_written_early_waits_for_the_drop() {
+        let mut scene = asked_during_motion();
+        let files = prepare(&scene);
+        let mut offer = std::mem::replace(&mut scene.offer, Offer::new(scene.source.clone()));
+        let mut rounds = 0;
+        let result = run_offer(&mut offer, files, false, &|| false, |state| {
+            rounds += 1;
+            if rounds == 20 {
+                send(&scene, state, wl_data_source::Event::Cancelled);
+            }
+            Ok(())
+        });
+        assert_eq!(result, Ok(false));
+        assert!(!scene.prepared.load(Ordering::Relaxed));
+        assert!(received(&mut scene.reader).is_empty());
+    }
+
+    // A failure to write early is reported only if the drop goes on.
+    #[test]
+    fn a_failure_to_write_during_motion_is_reported_only_after_a_drop() {
+        for dropped in [false, true] {
+            let mut scene = asked_during_motion();
+            let mut offer = std::mem::replace(&mut scene.offer, Offer::new(scene.source.clone()));
+            let mut reader = scene.reader.try_clone().unwrap();
+            let mut closed = false;
+            let result = run_offer(
+                &mut offer,
+                Box::new(|| Err("Enter the archive's password first.".into())),
+                true,
+                &|| false,
+                |state| {
+                    // The receiver's read ends without a list.
+                    if !closed && state.requests.is_empty() && received(&mut reader).is_empty() {
+                        closed = true;
+                        if dropped {
+                            let uri = wl_data_source::Event::Target {
+                                mime_type: Some(URI_LIST.into()),
+                            };
+                            send(&scene, state, uri);
+                            let copy = WEnum::Value(wl_data_device_manager::DndAction::Copy);
+                            send(
+                                &scene,
+                                state,
+                                wl_data_source::Event::Action { dnd_action: copy },
+                            );
+                            send(&scene, state, wl_data_source::Event::DndDropPerformed);
+                            let (writer, _) = UnixStream::pair().unwrap();
+                            state.requests.push(writer.into());
+                        } else {
+                            send(&scene, state, wl_data_source::Event::Cancelled);
+                        }
+                    }
+                    Ok(())
+                },
+            );
+            if dropped {
+                assert_eq!(result, Err("Enter the archive's password first.".into()));
+            } else {
+                assert_eq!(result, Ok(false));
+            }
+        }
     }
 }

@@ -18,7 +18,7 @@ use arcforge_core::archive::{
     ArchiveError, ExtractionLimits, ExtractionStatus, PromisedExtraction, extract_promised,
 };
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 use arcforge_core::archive::ArchiveLimits;
 
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
@@ -55,13 +55,16 @@ pub struct ArchiveDragRequest {
 #[cfg(target_os = "macos")]
 pub type PromiseClaim = Arc<dyn Fn() + Send + Sync>;
 
-/// The most a macOS drag offers apps and the Dock as files. AppKit asks for
-/// a file URL on the main thread and waits for the answer, and receivers
-/// such as Finder and the Dock ask while the pointer is only passing over
-/// them, so the copy is written then, with the window waiting and no Stop.
-/// A larger selection, or one with a folder, goes only to Finder, which
-/// takes the promise and extracts with progress and Stop.
-#[cfg(target_os = "macos")]
+/// The most a drag writes for a receiver that asks while the pointer is only
+/// passing over it. On macOS, AppKit asks for a file URL on the main thread
+/// and waits for the answer, and Finder and the Dock ask during the hold,
+/// so the copy is written then, with the window waiting and no Stop. A
+/// larger selection, or one with a folder, goes only to Finder, which takes
+/// the promise and extracts with progress and Stop. On Wayland, a GTK 3
+/// receiver such as Thunar asks for the file list during motion and refuses
+/// the drop until it has it, while the compositor delivers the drop without
+/// waiting for the source; such a selection is written when it asks.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub const APP_DRAG_LIMIT: u64 = 128 * 1024 * 1024;
 
 /// What ends a macOS drag: whether the receiver took it.
@@ -119,6 +122,10 @@ pub struct LinuxArchiveDragRequest {
     /// its own and never calls this.
     pub feedback: Box<dyn Fn(DropFeedback) + Send>,
     pub complete: Box<dyn FnOnce(Result<bool, String>) + Send>,
+    /// Whether the files may be written before the drop, for a Wayland
+    /// receiver that asks for the list while the pointer is over it: only
+    /// files within [`APP_DRAG_LIMIT`], as a macOS drag offers apps.
+    pub early: bool,
 }
 
 /// Whether the window under the pointer takes the dragged files.
@@ -585,6 +592,7 @@ impl ArchiveWorkspace {
             }
             cursor_repaint.request_repaint();
         };
+        let early = offers_apps(&document, &selections);
         let copies = AppCopyPlan {
             document,
             selections,
@@ -615,6 +623,7 @@ impl ArchiveWorkspace {
                 canceled: Box::new(move || checks.is_cancelled()),
                 feedback: Box::new(feedback),
                 complete: Box::new(complete),
+                early,
             },
             work,
         ))
@@ -737,7 +746,7 @@ impl ArchiveWorkspace {
 /// together. A link, whose data is another entry's, is left out, and so is
 /// a file whose reading decodes more than that first, as the files before
 /// it in a solid archive or a compressed TAR.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn offers_apps(document: &PreparedDocument, selections: &[(String, Selection)]) -> bool {
     let limits = ArchiveLimits {
         max_preview_bytes: APP_DRAG_LIMIT,
@@ -755,7 +764,7 @@ fn offers_apps(document: &PreparedDocument, selections: &[(String, Selection)]) 
 
 /// Whether every item is a file, given as `Some(size)`, and the files hold
 /// at most [`APP_DRAG_LIMIT`] bytes together.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) fn within_app_limit(sizes: impl IntoIterator<Item = Option<u64>>) -> bool {
     let mut total = 0_u64;
     sizes.into_iter().all(|size| {
