@@ -135,6 +135,21 @@ entry checksum. All three cancellations returned in 19–34 µs after requesting
 cancellation at 8 MiB of selected-entry output. The private spool and
 session were removed in all six 7z runs.
 
+## Gzip with an unknown decoded length
+
+The standalone gzip fixture opens with an unknown decoded length, which
+stays unknown in each progress callback. The first page arrived in
+50–56 ms in three completed macOS ARM64 runs, after 64 KiB of output.
+The stream verified its gzip checksum and found the actual 96 MiB length
+at completion, in 829–832 ms. Peak process RSS was 28.1 MiB. In three
+cancellation runs the copy stopped at 8 MiB of output and returned
+within 570 µs of the cancellation request. The private spool and session
+were removed in all six runs.
+
+The user-visible progress for an entry in this state can show bytes
+prepared while the reader learns the length. The missing initial size
+does not prevent the worker from providing a pending first page.
+
 ## Reproduce
 
 
@@ -160,8 +175,8 @@ process memory report.
 
 ## Remaining experiments
 
-- Measure the PDF adapter and high-resolution raster paths. Check
-  late and unknown-length sources with an explicit viewer request.
+- Measure the PDF adapter and high-resolution raster paths. Replay the
+  late and unknown-length sources through the actual viewer.
 - Drive the visible preparation and cancellation UI, including a blocked
   source, a view change, source replacement, and an asynchronous Quick
   Look read. Check decoder shutdown and private-file lifetime independently.

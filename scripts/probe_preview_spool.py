@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import platform
 import re
+import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -36,6 +37,15 @@ def write_blocks(path, count):
 def zip_entry(destination, source, method):
     with zipfile.ZipFile(destination, "w", compression=method, compresslevel=1) as archive:
         archive.write(source, "Preview.txt")
+
+
+def gzip_entry(destination, source):
+    with (
+        source.open("rb") as stream,
+        destination.open("wb") as raw,
+        gzip.GzipFile(filename=source.name, fileobj=raw, mode="wb", mtime=0) as compressed,
+    ):
+        shutil.copyfileobj(stream, compressed, length=MIB)
 
 
 def tar_entries(destination, entries):
@@ -129,7 +139,9 @@ def main():
             late_tar = scratch / "late.tar.gz"
             write_blocks(earlier, 64)
             tar_entries(late_tar, [(earlier, "Earlier.txt"), (payload, "Preview.txt")])
-            inputs.append(late_tar)
+            unknown_gzip = scratch / "Preview.txt.gz"
+            gzip_entry(unknown_gzip, payload)
+            inputs.extend((late_tar, unknown_gzip))
             if args.arcforge_cli:
                 late_sevenz = scratch / "late.7z"
                 solid_sevenz(args.arcforge_cli.resolve(strict=True), late_sevenz, (earlier, payload))
@@ -164,7 +176,6 @@ def main():
             "range_guards": guards,
             "results": results,
         }, indent=2))
-
 
 
 if __name__ == "__main__":

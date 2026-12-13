@@ -41,6 +41,12 @@ fn preview_spool_yields_a_pending_page_and_cleans_up() {
         .iter()
         .find(|entry| entry.kind == EntryKind::File && entry.name.display == "Preview.txt")
         .expect("synthetic Preview.txt entry");
+    let unknown_size = source
+        .file_name()
+        .is_some_and(|name| name == "Preview.txt.gz");
+    if unknown_size {
+        assert_eq!(member.recorded_size(), None);
+    }
     let session = Session::start(&scratch.join("sessions")).unwrap();
     let folder = session
         .private_folder("preview-research", Sensitivity::Sensitive)
@@ -75,6 +81,12 @@ fn preview_spool_yields_a_pending_page_and_cleans_up() {
     let mut sample = [0; WINDOW];
     let result = stream.copy_entry(member.id, &mut sink, &mut |progress| {
         let written = progress.entry_bytes_written;
+        if unknown_size {
+            assert_eq!(
+                progress.entry_size, 0,
+                "unknown total stays unknown during decode"
+            );
+        }
         materialized_bytes = written;
         discarded_bytes = progress.bytes_discarded;
         if written >= WINDOW as u64 && first_page.is_none() {
@@ -144,6 +156,7 @@ fn preview_spool_yields_a_pending_page_and_cleans_up() {
         json!({
             "open_ms": open_time.as_millis(),
             "archive_open_bytes_read": snapshot.bytes_read_opening(),
+            "recorded_payload_bytes": member.recorded_size(),
             "first_page_us": first_time.as_micros(),
             "first_page_state": "pending",
             "first_page_decoded_bytes": first_output,
