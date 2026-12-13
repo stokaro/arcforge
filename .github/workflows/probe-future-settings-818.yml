@@ -43,7 +43,8 @@ jobs:
         shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgtk-4-dev libadwaita-1-dev libxkbcommon-dev libxkbcommon-x11-0 libegl-mesa0 libgl1 xvfb xauth xdotool openbox python3-pyatspi python3-xlib at-spi2-core imagemagick tesseract-ocr dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk zenity
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libadwaita-1-dev libxkbcommon-dev libxkbcommon-x11-0 libegl-mesa0 libgl1 xvfb xauth xdotool x11-utils openbox python3-pyatspi python3-xlib at-spi2-core imagemagick tesseract-ocr dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk zenity
+          command -v xprop
       - name: Capture the notices on Linux
         if: runner.os == 'Linux'
         shell: bash
