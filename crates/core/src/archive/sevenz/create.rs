@@ -303,7 +303,7 @@ pub(in crate::archive) fn create_guarded(
                 verify_directory(input)?;
             } else {
                 // Still empty, and still the file staged.
-                VerifiedFile::open(input)?.read(input, &mut [0])?;
+                VerifiedFile::open(input)?.read(input, &mut [0], &control)?;
             }
             entry.has_stream = false;
             writer
@@ -607,7 +607,9 @@ impl Read for LazyInput<'_> {
                 .file
                 .insert(VerifiedFile::open(self.input).map_err(io::Error::other)?),
         };
-        let count = file.read(self.input, buffer).map_err(io::Error::other)?;
+        let count = file
+            .read(self.input, buffer, &self.feedback.control)
+            .map_err(io::Error::other)?;
         if count == 0 && !buffer.is_empty() {
             self.checksum.set(file.crc32());
             self.file = None;
@@ -638,7 +640,7 @@ impl Read for InputReader<'_> {
         (self.control)().map_err(io::Error::other)?;
         let count = self
             .file
-            .read(self.input, buffer)
+            .read(self.input, buffer, &self.control)
             .map_err(io::Error::other)?;
         (self.report_bytes)(count);
         Ok(count)

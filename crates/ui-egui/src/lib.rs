@@ -4377,7 +4377,13 @@ impl ArchiveWorkspace {
             }
             Ok(Completed::Saved { report, path, view }) => {
                 let moved = self.report_saved_transfers();
+                let before = self.document.clone();
                 self.apply_save(report, &path, view);
+                if let Some((before, saved)) = before.zip(self.document.clone()) {
+                    self.temporary
+                        .editors
+                        .follow_save(self.document_token, &before, &saved);
+                }
                 if let Some(moved) = moved {
                     self.status = format!("{} {moved}", self.status);
                 }

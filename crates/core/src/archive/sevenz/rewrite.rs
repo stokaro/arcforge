@@ -1284,7 +1284,7 @@ fn write(
                     .finish()?;
                 written.expected.extend(expected);
                 for (record, index, renamed, staged) in empty {
-                    VerifiedFile::open(staged)?.read(staged, &mut [0])?;
+                    VerifiedFile::open(staged)?.read(staged, &mut [0], &|| cancel.check())?;
                     writer
                         .push_archive_entry::<io::Empty>(record.clone(), None)
                         .map_err(header_error)?;
@@ -1388,7 +1388,7 @@ fn push_disk<W: io::Write + io::Seek>(
     if !record.has_stream {
         if !staged.directory {
             // Still empty, and still the file staged.
-            VerifiedFile::open(staged)?.read(staged, &mut [0])?;
+            VerifiedFile::open(staged)?.read(staged, &mut [0], &|| cancel.check())?;
         }
         writer
             .push_archive_entry::<io::Empty>(record.clone(), None)
@@ -1502,7 +1502,9 @@ impl Read for DiskFile<'_> {
                 .file
                 .insert(VerifiedFile::open(self.staged).map_err(io::Error::other)?),
         };
-        let read = file.read(self.staged, output).map_err(io::Error::other)?;
+        let read = file
+            .read(self.staged, output, &|| self.cancel.check())
+            .map_err(io::Error::other)?;
         if read == 0 {
             self.checksum.set(file.crc32());
             self.file = None;

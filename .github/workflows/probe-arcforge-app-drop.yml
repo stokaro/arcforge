@@ -5,7 +5,7 @@ on:
     - cron: '48 4 * * 1'
   workflow_dispatch:
   push:
-    branches: [feat/540-drag-out]
+    branches: [feat/540-follow-up]
 
 permissions:
   contents: read
@@ -17,7 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: [macos-15, macos-26]
-    name: Drop an archive file on TextEdit's Dock icon (${{ matrix.runner }})
+    name: Drop an archive file on TextEdit (${{ matrix.runner }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
     defaults:
@@ -39,7 +39,7 @@ jobs:
           save-if: false
       - name: Build ArcForge
         run: cargo build --locked --target "$TARGET" -p arcforge --features native-capture
-      - name: Drop on the Dock, edit in TextEdit and update the archive
+      - name: Drop on an app window and on TextEdit's Dock icon, edit there and update the archive
         run: |
           set -euo pipefail
           output="$RUNNER_TEMP/arcforge-dock-evidence"
@@ -58,9 +58,35 @@ jobs:
               archive.writestr('Other.txt', 'outside the selection\n')
           PY
           xcrun swiftc scripts/replay_macos_textedit_save.swift -o "$RUNNER_TEMP/replay-textedit"
+          # The receiver takes drops on its window. It is an app bundle that
+          # opens any file, so it would record a Dock drop sent to it.
+          receiver="$RUNNER_TEMP/File URL Receiver.app"
+          mkdir -p "$receiver/Contents/MacOS"
+          xcrun swiftc -warnings-as-errors scripts/probe_macos_url_receiver.swift -o "$receiver/Contents/MacOS/url-receiver"
+          cat > "$receiver/Contents/Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleIdentifier</key><string>com.stokaro.arcforge.probe.url-receiver</string>
+            <key>CFBundleName</key><string>File URL Receiver</string>
+            <key>CFBundleExecutable</key><string>url-receiver</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>1.0</string>
+            <key>CFBundleDocumentTypes</key><array><dict>
+              <key>CFBundleTypeRole</key><string>Viewer</string>
+              <key>LSHandlerRank</key><string>Alternate</string>
+              <key>LSItemContentTypes</key><array><string>public.data</string></array>
+            </dict></array>
+          </dict></plist>
+          PLIST
+          /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$receiver"
           xcrun swiftc -parse-as-library -warnings-as-errors scripts/probe_macos_archive_app_drop.swift -o "$RUNNER_TEMP/replay-arcforge-dock"
+          set +e
           "$RUNNER_TEMP/replay-arcforge-dock" "$GITHUB_WORKSPACE/target/$TARGET/debug/arcforge" \
-            "$output/App Drop.zip" "$original" "$RUNNER_TEMP/replay-textedit" "$output" 2>&1 | tee "$output/replay.log"
+            "$output/App Drop.zip" "$original" "$RUNNER_TEMP/replay-textedit" "$receiver" "$output" 2>&1 | tee "$output/replay.log"
+          status=${PIPESTATUS[0]}
+          cp "$RUNNER_TEMP/received-urls.json" "$output/" 2>/dev/null || true
+          exit "$status"
       - name: Upload the replay evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

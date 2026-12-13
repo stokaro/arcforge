@@ -35,5 +35,5 @@ Finder gestures.
 The Finder pass covers one regular file and a folder with a nested file and
 an empty directory. Core regressions also cover occupied names and a replaced
 output folder. See the [File Explorer replay](../windows-explorer-archive-drop/README.md)
-for Windows. Linux workspace drops and delivery to editors or the Dock
-remain open under [#540](https://github.com/stokaro/arcforge/issues/540).
+for Windows, and [drops onto apps](../archive-app-drop/README.md) for
+delivery to editors and the Dock.

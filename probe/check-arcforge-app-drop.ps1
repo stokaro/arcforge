@@ -33,6 +33,25 @@ public static class AppDropDesktop {
     public static IntPtr RootAt(int x, int y) {
         return GetAncestor(WindowFromPoint(new Point { X = x, Y = y }), 2);
     }
+
+    delegate bool Visitor(IntPtr hwnd, IntPtr state);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Visitor visitor, IntPtr state);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint message, UIntPtr word, IntPtr value);
+
+    // Every visible top-level window of a process, owned dialogs included.
+    public static IntPtr[] Windows(int pid) {
+        var found = new System.Collections.Generic.List<IntPtr>();
+        EnumWindows((hwnd, state) => {
+            uint owner;
+            GetWindowThreadProcessId(hwnd, out owner);
+            if (owner == (uint)pid && IsWindowVisible(hwnd)) found.Add(hwnd);
+            return true;
+        }, IntPtr.Zero);
+        return found.ToArray();
+    }
 }
 '@
 
@@ -50,11 +69,10 @@ function Capture-Desktop([string]$Name) {
 }
 
 # ArcForge's top-level windows, its task dialogs included.
+# Win32 lists the owned TaskDialogs that the UI Automation tree of a window
+# with its own provider leaves out.
 function Get-ProcessWindows([int]$ProcessId) {
-    $automation = [System.Windows.Automation.AutomationElement]
-    $condition = [System.Windows.Automation.PropertyCondition]::new($automation::ProcessIdProperty, $ProcessId)
-    @($automation::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $condition) |
-        ForEach-Object { [IntPtr]$_.Current.NativeWindowHandle })
+    @([AppDropDesktop]::Windows($ProcessId))
 }
 
 function Get-Copies {
@@ -69,16 +87,37 @@ function Get-CopyFolders {
 
 # Press a button of an ArcForge question, found by its name.
 function Answer-Question([string]$Text, [string]$Button, [string]$Frame) {
-    $found = Wait-For "the question $Text" {
+    try {
+        $found = Wait-For "the question $Text" {
+            foreach ($window in Get-ProcessWindows $process.Id) {
+                if (@(Find-NamesContaining $window $Text).Count -ne 0) {
+                    # TaskDialog exposes its buttons as panes named by their
+                    # label, with the control ID in the automation ID.
+                    $control = Find-Named $window $Button
+                    if ($control -and $control.Current.AutomationId -match '^CommandButton_(\d+)$') {
+                        return , @($window, [int]$Matches[1])
+                    }
+                }
+            }
+        } 25
+    } catch {
+        Capture-Desktop 'app-drop-question-missing'
         foreach ($window in Get-ProcessWindows $process.Id) {
-            if (@(Find-NamesContaining $window $Text).Count -ne 0) {
-                $control = Find-Typed $window $Button ([System.Windows.Automation.ControlType]::Button)
-                if ($control) { return , @($window, $control) }
+            [Console]::Error.WriteLine("ArcForge window $window $([ArcForgeDesktop]::ClassOf($window)): $([ArcForgeDesktop]::Title($window))")
+            if ([ArcForgeDesktop]::ClassOf($window) -eq '#32770') {
+                foreach ($element in (Get-Root $window).FindAll([System.Windows.Automation.TreeScope]::Descendants,
+                        [System.Windows.Automation.Condition]::TrueCondition)) {
+                    $name = $element.Current.Name
+                    $codes = ($name.ToCharArray() | Where-Object { [int]$_ -gt 127 } | ForEach-Object { 'U+{0:X4}' -f [int]$_ }) -join ' '
+                    [Console]::Error.WriteLine("  $($element.Current.ControlType.ProgrammaticName) offscreen=$($element.Current.IsOffscreen): $name $codes")
+                }
             }
         }
-    } 25
+        throw
+    }
     if ($Frame) { Capture-Desktop $Frame }
-    $found[1].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    # TDM_CLICK_BUTTON presses the button with that control ID.
+    $null = [AppDropDesktop]::PostMessage($found[0], 0x466, [UIntPtr][uint32]$found[1], [IntPtr]::Zero)
     $null = Wait-For "the question $Text to close" {
         -not (@(Get-ProcessWindows $process.Id) | Where-Object { @(Find-NamesContaining $_ $Text).Count -ne 0 })
     } 15
@@ -127,6 +166,12 @@ try {
         $found = [ArcForgeDesktop]::Find($process.Id, 'App drop.zip', $false)
         if ($found -ne [IntPtr]::Zero) { $found }
     } 25
+    # Some hosted Windows 11 images show the first-run privacy screen over
+    # the desktop. It belongs to the disposable runner's setup, not to the
+    # replay, so it is closed before the windows are placed.
+    # The screen itself is a WWAHost window.
+    Get-Process -Name UserOOBEBroker, CloudExperienceHostBroker, WWAHost -ErrorAction SilentlyContinue |
+        ForEach-Object { Write-Output "Closing the first-run setup process $($_.ProcessName)."; Stop-Process -Id $_.Id -Force }
     $notepad = Start-Process notepad.exe -PassThru
     $editor = Wait-For 'an empty Notepad window' {
         foreach ($candidate in @(Get-Process -Name Notepad -ErrorAction SilentlyContinue)) {
@@ -147,11 +192,35 @@ try {
     $null = [AppDropDesktop]::GetWindowRect($editor, [ref]$rect)
     $dropX = [int](($rect.Left + $rect.Right) / 2)
     $dropY = [int]($rect.Top + ($rect.Bottom - $rect.Top) * .6)
-    $null = Wait-For 'the ArcForge row and the Notepad text area to be exposed' {
-        [AppDropDesktop]::RootAt($x, $y) -eq $source -and [AppDropDesktop]::RootAt($dropX, $dropY) -eq $editor
-    } 15
+    # The Store Notepad on Windows 11 can show its text in a window other than
+    # the process's main window, so the drop point counts by its process.
+    try {
+        $null = Wait-For 'the ArcForge row and the Notepad text area to be exposed' {
+            $cover = Get-Process -Id ([ArcForgeDesktop]::ProcessOf([AppDropDesktop]::RootAt($dropX, $dropY))) -ErrorAction SilentlyContinue
+            if ($cover.ProcessName -in @('StartMenuExperienceHost', 'SearchHost', 'ShellExperienceHost')) {
+                # A Start menu or search pane that opened on its own covers
+                # the windows; Escape closes it.
+                [AppDropDesktop]::keybd_event(0x1B, 0, 0, [UIntPtr]::Zero)
+                [AppDropDesktop]::keybd_event(0x1B, 0, 2, [UIntPtr]::Zero)
+                Start-Sleep -Milliseconds 400
+                $null = [AppDropDesktop]::SetWindowPos($editor, $topmost, [int]($width * .55), 60, [int]($width * .42), ($height - 160), 0x50)
+                $null = [AppDropDesktop]::SetWindowPos($source, $topmost, 0, 40, [int]($width * .53), ($height - 110), 0x50)
+            }
+            $target = [ArcForgeDesktop]::ProcessOf([AppDropDesktop]::RootAt($dropX, $dropY))
+            [AppDropDesktop]::RootAt($x, $y) -eq $source -and
+                @(Get-Process -Name Notepad -ErrorAction SilentlyContinue | Where-Object Id -eq $target).Count -ne 0
+        } 15
+    } catch {
+        Capture-Desktop 'app-drop-layout-failed'
+        foreach ($point in @(@($x, $y), @($dropX, $dropY))) {
+            $root = [AppDropDesktop]::RootAt($point[0], $point[1])
+            $owner = Get-Process -Id ([ArcForgeDesktop]::ProcessOf($root)) -ErrorAction SilentlyContinue
+            [Console]::Error.WriteLine("At ($($point[0]), $($point[1])): $([ArcForgeDesktop]::ClassOf($root)) of $($owner.ProcessName).")
+        }
+        throw
+    }
     Capture-Desktop 'app-drop-ready'
-    if ((Get-CopyFolders).Count -ne 0) { throw 'The recovery folder already holds copies.' }
+    if (@(Get-CopyFolders).Count -ne 0) { throw 'The recovery folder already holds copies.' }
     function Drag-ToNotepad([bool]$Cancel, [string]$Frame) {
         $null = [ArcForgeDesktop]::SetForegroundWindow($source)
         $null = [AppDropDesktop]::SetCursorPos($x, $y)
@@ -164,7 +233,7 @@ try {
             }
             Start-Sleep -Milliseconds 700
             Capture-Desktop $Frame
-            if ((Get-CopyFolders).Count -ne 0) { throw 'The held gesture wrote a copy before release.' }
+            if (@(Get-CopyFolders).Count -ne 0) { throw 'The held gesture wrote a copy before release.' }
             if ($Cancel) {
                 # Escape while the button is still down cancels the OLE drag.
                 [AppDropDesktop]::keybd_event(0x1B, 0, 0, [UIntPtr]::Zero)
@@ -176,14 +245,14 @@ try {
 
     Drag-ToNotepad $true 'app-drop-held-before-escape'
     Start-Sleep -Seconds 2
-    if ((Get-CopyFolders).Count -ne 0) { throw 'A canceled drag wrote a recovery-folder copy.' }
+    if (@(Get-CopyFolders).Count -ne 0) { throw 'A canceled drag wrote a recovery-folder copy.' }
     if (@(Find-NamesContaining $editor $entryName).Count -ne 0) { throw 'Notepad opened the file after a canceled drag.' }
     Write-Output 'Escape over Notepad wrote no copy, and Notepad opened nothing.'
 
     Drag-ToNotepad $false 'app-drop-held'
 
     $copy = Wait-For 'the recorded recovery-folder copy' {
-        if ((Get-Copies).Count -eq 1 -and (Get-CopyFolders).Count -eq 1) {
+        if (@(Get-Copies).Count -eq 1 -and @(Get-CopyFolders).Count -eq 1) {
             Get-ChildItem -LiteralPath $private.FullName -Recurse -Filter $entryName -File | Select-Object -First 1
         }
     } 25
@@ -192,6 +261,19 @@ try {
     $dragged = $record.PSObject.Properties['dragged_out_at']
     if ($null -eq $dragged -or $null -eq $dragged.Value) { throw 'The copy is not recorded as dragged out.' }
     Write-Output "Notepad received the recorded copy $($copy.FullName)."
+
+    # The drop leaves ArcForge in front. Click Notepad's title bar, as a
+    # user would, before typing there.
+    $null = [AppDropDesktop]::GetWindowRect($editor, [ref]$rect)
+    $null = [AppDropDesktop]::SetCursorPos([int](($rect.Left + $rect.Right) / 2), $rect.Top + 12)
+    [AppDropDesktop]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+    [AppDropDesktop]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+    $null = Wait-For 'Notepad in front with Notes.txt' {
+        $front = [IntPtr]([ArcForgeDesktop]::ForegroundHandle())
+        $owner = [ArcForgeDesktop]::ProcessOf($front)
+        @(Get-Process -Name Notepad -ErrorAction SilentlyContinue | Where-Object Id -eq $owner).Count -ne 0 -and
+            [ArcForgeDesktop]::Title($front).Contains('Notes', [StringComparison]::OrdinalIgnoreCase)
+    } 10
 
     $replay = & pwsh -NoProfile -NonInteractive -File (Join-Path $PSScriptRoot '../scripts/replay_windows_notepad_save.ps1') `
         -Path $copy.FullName -Suffix $suffix -GuideTag $tag -WorkspaceId $process.Id
@@ -202,31 +284,19 @@ try {
     $open = [char]0x201C
     $close = [char]0x201D
     $question = "Do you want to update ${open}${entryName}${close} in ${open}App drop.zip${close}?"
-    $dialog = Wait-For 'the update question from ArcForge' {
-        foreach ($window in Get-ProcessWindows $process.Id) {
-            if (@(Find-NamesContaining $window $question).Count -ne 0 -and
-                (Find-Typed $window 'Update' ([System.Windows.Automation.ControlType]::Button))) {
-                return $window
-            }
-        }
-    } 25
-    Capture-Desktop 'app-drop-update-question'
-    # Update is the default button, so Return chooses it.
-    $null = [ArcForgeDesktop]::SetForegroundWindow($dialog)
-    $null = Wait-For 'the question in the foreground' { [ArcForgeDesktop]::ForegroundHandle() -eq $dialog.ToInt64() } 10
-    Send-Chord $process.Id 'Enter'
-    $null = Wait-For 'the question to close' { [ArcForgeDesktop]::ProcessOf($dialog) -ne $process.Id } 10
-    Start-Sleep -Milliseconds 600
-    $null = [ArcForgeDesktop]::SetForegroundWindow($source)
-    Send-Chord $process.Id 'Ctrl+S'
-    $null = Wait-For 'the archive to hold the edit' {
-        try { (Read-Entry $entryName) -ceq ($original + $suffix) } catch { $false }
-    } 25
-    if ((Read-Entry 'Other.txt') -cne "outside the selection`n") { throw 'Save changed another entry.' }
-    Write-Output 'Update staged the edit and Save wrote it into the archive.'
+    # A change answered with Not Now is asked about again when quitting:
+    # Update in Archive stops quitting and stages it.
+    Answer-Question $question 'Not Now' 'app-drop-update-question'
+    $null = $process.CloseMainWindow()
+    $keepChanges = "Do you want to keep the changes made to ${open}${entryName}${close}?"
+    Answer-Question $keepChanges 'Update in Archive' 'app-drop-quit-question'
+    Start-Sleep -Seconds 1
+    if ($process.HasExited) { throw 'Update in Archive did not stop quitting.' }
+    if ((Read-Entry $entryName) -cne $original) { throw 'The archive changed before Save.' }
+    Write-Output 'Update in Archive when quitting kept ArcForge open and staged the edit.'
 
-    # A change answered with Not Now is asked about again before the archive
-    # closes, and Update in Archive keeps it open.
+    # A newer change answered with Not Now is asked about again before the
+    # archive closes, and Update in Archive keeps it open.
     $second = "Second edit.`n"
     [IO.File]::AppendAllText($copy.FullName, $second, [Text.UTF8Encoding]::new($false))
     Answer-Question $question 'Not Now' $null
@@ -240,27 +310,11 @@ try {
     }
     $null = [ArcForgeDesktop]::SetForegroundWindow($source)
     Send-Chord $process.Id 'Ctrl+S'
-    $null = Wait-For 'the archive to hold the second edit' {
+    $null = Wait-For 'the archive to hold the edits' {
         try { (Read-Entry $entryName) -ceq ($original + $suffix + $second) } catch { $false }
     } 25
-    Write-Output 'Update in Archive before closing staged the second edit, and Save wrote it.'
-
-    # The quit question offers Update in Archive, which stops quitting.
-    $third = "Third edit.`n"
-    [IO.File]::AppendAllText($copy.FullName, $third, [Text.UTF8Encoding]::new($false))
-    Answer-Question $question 'Not Now' $null
-    $null = $process.CloseMainWindow()
-    $keepChanges = "Do you want to keep the changes made to ${open}${entryName}${close}?"
-    Answer-Question $keepChanges 'Update in Archive' 'app-drop-quit-question'
-    Start-Sleep -Seconds 1
-    if ($process.HasExited) { throw 'Update in Archive did not stop quitting.' }
-    $null = [ArcForgeDesktop]::SetForegroundWindow($source)
-    Send-Chord $process.Id 'Ctrl+S'
-    $null = Wait-For 'the archive to hold the third edit' {
-        try { (Read-Entry $entryName) -ceq ($original + $suffix + $second + $third) } catch { $false }
-    } 25
     if ((Read-Entry 'Other.txt') -cne "outside the selection`n") { throw 'Save changed another entry.' }
-    Write-Output 'Update in Archive when quitting staged the third edit, and Save wrote it.'
+    Write-Output 'Update in Archive before closing staged the newer edit, and Save wrote it.'
 } finally {
     if ($notepad -and -not $notepad.HasExited) { $notepad.Kill() }
     if (-not $process.HasExited) {

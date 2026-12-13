@@ -323,6 +323,7 @@ fn read_input(
 ) -> Result<(Sha256Digest, InputStamp), Kept> {
     let failed = |error| kept_by(error, KeptReason::Changed, path);
     let mut file = VerifiedFile::open(input).map_err(failed)?;
+    let cancel = work.cancel();
     let mut stamp = input.stamp;
     stamp.change_time = file.change_time();
     let mut hasher = Sha256::new();
@@ -330,7 +331,9 @@ fn read_input(
     let mut done = 0;
     loop {
         work.check()?;
-        let count = file.read(input, &mut buffer).map_err(failed)?;
+        let count = file
+            .read(input, &mut buffer, &|| cancel.check())
+            .map_err(failed)?;
         if count == 0 {
             return Ok((hasher.finalize().into(), stamp));
         }

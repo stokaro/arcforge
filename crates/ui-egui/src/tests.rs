@@ -1340,7 +1340,13 @@ fn aborting_a_save_withdraws_its_dialog_and_a_late_approval_cannot_publish() {
 #[test]
 fn canceling_native_metadata_review_during_close_keeps_the_archive_and_edits() {
     let fixture = Fixture::new(b"unused.txt");
-    let original = stored_zip_records(&[(b"notes.txt", b"old", 0)], Some((1000, 0o100644)));
+    // The replacement writes a new modification time but has no access
+    // time to replace the old one with.
+    let original = stored_zip_records_with_access(
+        &[(b"notes.txt", b"old", 0)],
+        Some((1000, 0o100644)),
+        Some(2000),
+    );
     fs::write(&fixture.path, &original).unwrap();
     let input = fixture.directory.join("notes.txt");
     fs::write(&input, b"replacement").unwrap();
@@ -3413,6 +3419,15 @@ fn stored_zip_records(
     entries: &[(&[u8], &[u8], u16)],
     utc_and_mode: Option<(u32, u32)>,
 ) -> Vec<u8> {
+    stored_zip_records_with_access(entries, utc_and_mode, None)
+}
+
+/// With `access`, each extended timestamp also holds an access time.
+fn stored_zip_records_with_access(
+    entries: &[(&[u8], &[u8], u16)],
+    utc_and_mode: Option<(u32, u32)>,
+    access: Option<u32>,
+) -> Vec<u8> {
     fn u16le(output: &mut Vec<u8>, value: u16) {
         output.extend(value.to_le_bytes());
     }
@@ -3424,9 +3439,12 @@ fn stored_zip_records(
     let mut extra = Vec::new();
     if let Some((seconds, _)) = utc_and_mode {
         u16le(&mut extra, 0x5455);
-        u16le(&mut extra, 5);
-        extra.push(1);
+        u16le(&mut extra, if access.is_some() { 9 } else { 5 });
+        extra.push(if access.is_some() { 3 } else { 1 });
         u32le(&mut extra, seconds);
+        if let Some(access) = access {
+            u32le(&mut extra, access);
+        }
     }
     let extra_size = u16::try_from(extra.len()).expect("small extra field");
     let made_by = if utc_and_mode.is_some() { 0x0314 } else { 20 };

@@ -3,9 +3,10 @@
 //! Adding a file does not copy it. The save opens it again without following
 //! a link, and writes it only while it is the file that was staged, with the
 //! same length, modification time and permissions before and after reading.
-//! A mismatch stops the save before it publishes. The filesystem change
-//! stamp must stay the same while the file is read whenever it is available.
-//! Windows denies competing write handles during the stream.
+//! A mismatch stops the save before it publishes. Where the filesystem has
+//! a change stamp, a file whose stamp moved while it was read is read again
+//! and must give the same bytes, with a steady stamp. Windows denies
+//! competing write handles during the stream.
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -253,9 +254,7 @@ pub(super) fn write_file<W: Write + Seek>(
             data.compressed = sealed.finish(input.size)?;
         }
     }
-    if check_unchanged(&file, input)?.change_time != opened {
-        return Err(changed(input));
-    }
+    check_read_unchanged(&mut file, input, opened, data.crc32, &check_control)?;
     let end = checked_write_end(data_start, data.compressed)?;
     let finished = local_header(data)?;
     if finished.len() != placeholder.len() {
@@ -361,10 +360,9 @@ pub(in crate::archive) fn copy_verified(
     sink: impl FnMut(&[u8]) -> io::Result<()>,
 ) -> Result<u32, ArchiveError> {
     let (mut file, opened) = open_input(input)?;
-    let crc32 = read_all(&mut file, input, &|| cancel.check(), sink)?;
-    if check_unchanged(&file, input)?.change_time != opened {
-        return Err(changed(input));
-    }
+    let check_control = || cancel.check();
+    let crc32 = read_all(&mut file, input, &check_control, sink)?;
+    check_read_unchanged(&mut file, input, opened, Some(crc32), &check_control)?;
     Ok(crc32)
 }
 
@@ -427,11 +425,14 @@ impl VerifiedFile {
 
     /// Read the next bytes into `buffer`. At the end, which must come at
     /// exactly the staged length, the file is checked again as
-    /// [`copy_verified`] checks it, and 0 is returned.
+    /// [`copy_verified`] checks it, and 0 is returned. That check may read
+    /// the whole file once more; `check_control` is called for every chunk
+    /// of it.
     pub(in crate::archive) fn read(
         &mut self,
         input: &StagedInput,
         buffer: &mut [u8],
+        check_control: &impl Fn() -> Result<(), ArchiveError>,
     ) -> Result<usize, ArchiveError> {
         if self.ended || buffer.is_empty() {
             return Ok(0);
@@ -453,15 +454,13 @@ impl VerifiedFile {
             return Err(changed(input));
         }
         if count == 0 {
-            if self.read != input.size
-                || check_unchanged(&self.file, input)?.change_time != self.opened
-            {
+            if self.read != input.size {
                 return Err(changed(input));
             }
+            let crc32 = self.whole.then(|| self.hasher.clone().finalize());
+            check_read_unchanged(&mut self.file, input, self.opened, crc32, check_control)?;
             self.ended = true;
-            if self.whole {
-                self.finished = Some(self.hasher.clone().finalize());
-            }
+            self.finished = crc32;
             return Ok(0);
         }
         if self.whole {
@@ -513,6 +512,39 @@ fn check_unchanged(file: &File, input: &StagedInput) -> Result<InputStamp, Archi
         return Err(changed(input));
     }
     Ok(stamp)
+}
+
+/// Check `file` again once it was read whole: the bytes it gave have the
+/// CRC-32 `crc32`, or are unknown when it was read after a seek. Its change
+/// time must be `opened`, the one it had when it was opened.
+///
+/// A hard link to the file made or removed elsewhere moves the change time
+/// too. Pasting files that another ArcForge window or process extracted
+/// links them, and that window removes its own links when it closes,
+/// possibly while the pasted file is saved. Such a change leaves the bytes
+/// as they were, so the file is read again: it is kept only when it gives
+/// the same bytes and its change time stays the same during that read.
+fn check_read_unchanged(
+    file: &mut File,
+    input: &StagedInput,
+    opened: Option<(i64, i64)>,
+    crc32: Option<u32>,
+    check_control: &impl Fn() -> Result<(), ArchiveError>,
+) -> Result<(), ArchiveError> {
+    let now = check_unchanged(file, input)?.change_time;
+    if now == opened {
+        return Ok(());
+    }
+    let Some(crc32) = crc32 else {
+        return Err(changed(input));
+    };
+    file.seek(SeekFrom::Start(0))
+        .map_err(|error| unreadable(input, &error))?;
+    let again = read_all(file, input, check_control, |_| Ok(()))?;
+    if again != crc32 || check_unchanged(file, input)?.change_time != now {
+        return Err(changed(input));
+    }
+    Ok(())
 }
 
 /// Read the whole file into `sink` and return its CRC-32. The file must
@@ -606,6 +638,9 @@ fn changed(input: &StagedInput) -> ArchiveError {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use std::path::PathBuf;
+
     use super::*;
 
     #[test]
@@ -632,6 +667,234 @@ mod tests {
                 "{error}"
             );
         }
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    /// A new directory with `input.bin` holding `data`.
+    #[cfg(unix)]
+    fn input_file(name: &str, data: &[u8]) -> (PathBuf, PathBuf) {
+        let directory =
+            std::env::temp_dir().join(format!("arcforge-added-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("input.bin");
+        std::fs::write(&path, data).unwrap();
+        (directory, path)
+    }
+
+    #[cfg(unix)]
+    fn change_time(path: &Path) -> (i64, i64) {
+        use std::os::unix::fs::MetadataExt;
+        let metadata = std::fs::metadata(path).unwrap();
+        (metadata.ctime(), metadata.ctime_nsec())
+    }
+
+    /// Remove `other`, a hard link to `path`, until the change time of
+    /// `path` differs from `before`: it moves with the clock's granularity.
+    #[cfg(unix)]
+    fn unlink_until_moved(path: &Path, other: &Path, before: (i64, i64)) {
+        loop {
+            std::fs::remove_file(other).unwrap();
+            if change_time(path) != before {
+                return;
+            }
+            std::fs::hard_link(path, other).unwrap();
+        }
+    }
+
+    /// Bytes that Deflate cannot make smaller.
+    #[cfg(unix)]
+    fn noise(len: usize) -> Vec<u8> {
+        let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+        (0..len)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                (state >> 24) as u8
+            })
+            .collect()
+    }
+
+    /// Write `data` as a ZIP entry while another link to its file goes.
+    #[cfg(unix)]
+    fn write_while_unlinked(name: &str, data: &[u8]) -> WrittenData {
+        let (directory, path) = input_file(name, data);
+        let other = directory.join("other.bin");
+        std::fs::hard_link(&path, &other).unwrap();
+        let input = StagedInput::new_for_test(path.clone());
+        let staged = input.stamp.change_time.unwrap();
+        let unlinked = std::cell::Cell::new(false);
+        let header = LocalFields {
+            stored: false,
+            flags: 0,
+            dos_time: 0,
+            dos_date: 0,
+            name: b"input.bin",
+            extra: &[],
+        };
+        let mut writer = io::Cursor::new(Vec::new());
+        let (written, _) = write_file(&mut writer, 0, &header, &input, None, || {
+            if !unlinked.replace(true) {
+                unlink_until_moved(&path, &other, staged);
+            }
+            Ok(())
+        })
+        .unwrap();
+        assert!(unlinked.get());
+        assert_eq!(written.crc32, Some(crc32fast::hash(data)));
+        std::fs::remove_dir_all(&directory).unwrap();
+        written
+    }
+
+    // The case of the failed Linux CI run: a ZIP save of a pasted file.
+    #[cfg(unix)]
+    #[test]
+    fn a_zip_entry_is_written_when_another_link_goes_while_it_is_read() {
+        let deflated = write_while_unlinked("zip-deflated", &[7_u8; 300_000]);
+        assert_eq!(deflated.method, DEFLATED);
+        let stored = write_while_unlinked("zip-stored", &noise(300_000));
+        assert_eq!(stored.method, STORED);
+        write_while_unlinked("zip-empty", &[]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_verified_file_whose_other_link_goes_between_reads_is_kept() {
+        let data = noise(300_000);
+        let (directory, path) = input_file("verified", &data);
+        let other = directory.join("other.bin");
+        std::fs::hard_link(&path, &other).unwrap();
+        let input = StagedInput::new_for_test(path.clone());
+        let staged = input.stamp.change_time.unwrap();
+        let mut file = VerifiedFile::open(&input).unwrap();
+        let mut buffer = vec![0_u8; 64 * 1024];
+        let control = || Ok(());
+        assert!(file.read(&input, &mut buffer, &control).unwrap() > 0);
+        unlink_until_moved(&path, &other, staged);
+        while file.read(&input, &mut buffer, &control).unwrap() != 0 {}
+        assert_eq!(file.crc32(), Some(crc32fast::hash(&data)));
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    /// Open `path`, staged with two more links, read it whole and remove the
+    /// first link, so that its change time moved since it was opened.
+    #[cfg(unix)]
+    fn read_and_move(name: &str) -> (PathBuf, StagedInput, File, Option<(i64, i64)>, u32) {
+        let data = vec![3_u8; 300_000];
+        let (directory, path) = input_file(name, &data);
+        for link in ["first.bin", "second.bin"] {
+            std::fs::hard_link(&path, directory.join(link)).unwrap();
+        }
+        let input = StagedInput::new_for_test(path.clone());
+        let (mut file, opened) = open_input(&input).unwrap();
+        let crc32 = read_all(&mut file, &input, &|| Ok(()), |_| Ok(())).unwrap();
+        unlink_until_moved(&path, &directory.join("first.bin"), opened.unwrap());
+        (directory, input, file, opened, crc32)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_change_time_that_moves_again_during_the_second_read_is_refused() {
+        let (directory, input, mut file, opened, crc32) = read_and_move("moved-twice");
+        let path = directory.join("input.bin");
+        let second = directory.join("second.bin");
+        let moved = change_time(&path);
+        let unlinked = std::cell::Cell::new(false);
+        let error = check_read_unchanged(&mut file, &input, opened, Some(crc32), &|| {
+            if !unlinked.replace(true) {
+                unlink_until_moved(&path, &second, moved);
+            }
+            Ok(())
+        })
+        .unwrap_err();
+        assert!(unlinked.get());
+        assert!(
+            matches!(&error, ArchiveError::InputUnavailable { reason, .. } if reason.starts_with("changed after it was added")),
+            "{error}"
+        );
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_second_read_stops_when_canceled_and_needs_a_whole_first_read() {
+        let (directory, input, mut file, opened, crc32) = read_and_move("moved-canceled");
+        let error = check_read_unchanged(&mut file, &input, opened, Some(crc32), &|| {
+            Err(ArchiveError::Cancelled)
+        })
+        .unwrap_err();
+        assert!(matches!(error, ArchiveError::Cancelled), "{error}");
+        // A read after a seek gave no CRC-32 to compare.
+        let error = check_read_unchanged(&mut file, &input, opened, None, &|| Ok(())).unwrap_err();
+        assert!(
+            matches!(&error, ArchiveError::InputUnavailable { reason, .. } if reason.starts_with("changed after it was added")),
+            "{error}"
+        );
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    // Another window pastes the files of a copy as hard links and the
+    // window they came from removes its own when it closes, maybe while
+    // the pasted file is saved.
+    #[cfg(unix)]
+    #[test]
+    fn another_link_removed_while_the_file_is_read_leaves_it_unchanged() {
+        let data: Vec<u8> = (0..300_000_u32).map(|value| value as u8).collect();
+        let (directory, path) = input_file("unlinked", &data);
+        let other = directory.join("other.bin");
+        std::fs::hard_link(&path, &other).unwrap();
+        let input = StagedInput::new_for_test(path.clone());
+        let staged = input.stamp.change_time.unwrap();
+        let mut unlinked = false;
+        let mut copied = Vec::new();
+        let crc32 = copy_verified(&input, &CancellationToken::new(), |chunk| {
+            if !unlinked {
+                unlinked = true;
+                unlink_until_moved(&path, &other, staged);
+            }
+            copied.extend_from_slice(chunk);
+            Ok(())
+        })
+        .unwrap();
+        assert!(unlinked);
+        assert_eq!(copied, data);
+        assert_eq!(crc32, crc32fast::hash(&data));
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_rewrite_that_keeps_length_and_time_while_the_file_is_read_is_refused() {
+        let data = vec![1_u8; 300_000];
+        let (directory, path) = input_file("rewritten", &data);
+        let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
+        let input = StagedInput::new_for_test(path.clone());
+        let staged = input.stamp.change_time.unwrap();
+        let mut rewritten = false;
+        let result = copy_verified(&input, &CancellationToken::new(), |_| {
+            if !rewritten {
+                rewritten = true;
+                let mut byte = 2_u8;
+                loop {
+                    let file = std::fs::OpenOptions::new().write(true).open(&path)?;
+                    (&file).write_all(&vec![byte; data.len()])?;
+                    file.set_modified(modified)?;
+                    drop(file);
+                    if change_time(&path) != staged {
+                        break;
+                    }
+                    byte = byte.wrapping_add(1).max(2);
+                }
+            }
+            Ok(())
+        });
+        assert!(rewritten);
+        let error = result.unwrap_err();
+        assert!(
+            matches!(&error, ArchiveError::InputUnavailable { reason, .. } if reason.starts_with("changed after it was added")),
+            "{error}"
+        );
         std::fs::remove_dir_all(&directory).unwrap();
     }
 }
