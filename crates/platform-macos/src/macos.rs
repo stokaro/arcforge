@@ -1411,9 +1411,9 @@ define_class!(
             }
         }
 
-        // SAFETY: Only the progress sheet's NSButton sends this selector.
-        #[unsafe(method(cancelExtractionProgress:))]
-        fn cancel_extraction_progress(&self, sender: &NSButton) {
+        // SAFETY: Only the progress sheet's NSButtons send this selector.
+        #[unsafe(method(extractionProgressButton:))]
+        fn run_extraction_progress_button(&self, sender: &NSButton) {
             if let Some(command) = self.ivars().extraction_progress.get().and_then(|sheet| sheet.pressed(sender)) {
                 self.enqueue(command);
             }
@@ -4070,6 +4070,15 @@ impl NativeShell {
             .extraction_progress
             .get()
             .is_some_and(|sheet| sheet.capture_cancel(window_number))
+    }
+
+    #[cfg(feature = "native-capture")]
+    pub fn capture_background_extraction_progress(&self, window_number: isize) -> bool {
+        self.target
+            .ivars()
+            .extraction_progress
+            .get()
+            .is_some_and(|sheet| sheet.capture_background(window_number))
     }
 
     pub fn update_filename_review(&self, form: Option<FilenameReviewForm<'_>>) {

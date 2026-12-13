@@ -33,6 +33,16 @@ The local default directory is `target/native-gui/<target>`. CI writes to a fres
 the Rust cache: even an empty restored directory would correctly fail the helper's
 create-new check. The artifact upload reads the same per-run location.
 
+The background extraction replay holds the running ZIP extraction after its
+first write and captures scene `127-extract-writing-progress`. It activates the
+identified AppKit or Win32 control on macOS and Windows. On Linux the X11
+observer verifies the transient GTK window, the ArcForge owner, and the
+helper PID. It captures the actual dialog and activates the GTK mnemonic for
+**Continue in Background**. Scene `120-two-operations`
+requires the same job in the operation list, a newly started Test Archive job,
+and an available Open command. The observer also compares the source ZIP to its
+original bytes. The next scene cancels the held jobs through the queue.
+
 On Linux, use the session wrapper to start Xvfb, a real Openbox window manager,
 an isolated session D-Bus and the GTK XDG FileChooser portal. It requests Mesa
 software OpenGL and selects GTK through a temporary `portals.conf`; it does not
@@ -501,22 +511,20 @@ until the workspace's cancellation token is set. macOS captures the owned
 AppKit progress sheet and invokes its Cancel button after the snapshot.
 Windows checks the owned HWND, progress-bar class, and disabled archive owner,
 then captures the window and invokes its Cancel extraction button. Linux
-captures the workspace progress form and uses its cancellation command.
+captures the owned GTK progress window and sends the window close request to Cancel.
 Scene 113 requires the same archive and extraction stage, confirmation from
 the worker that it received cancellation, and an untouched destination and
 ZIP. The workspace closes the returned options before taking the second
 image.
 
-Scene 120 runs after scene 113 (#46). It extracts the whole demo archive
-into a new folder under `operations` beside the fixture, moves that
-extraction to the background as extracting again does, and starts Test
-Archive. A gate of the capture build holds each job before it reads, until
-its cancellation token is set, so both stay running with no measured
-progress. The validator requires **2 Operations…** in the status bar, the
-lines `Extract “workspace-demo.zip” · Running…` and `Test
-“workspace-demo.zip” · Running…`, the status line of the test and a free
-window worker. Scene 37 stops both jobs and waits until they have ended
-before it starts.
+Scenes 127 and 120 run after scene 113 (#46, #834). The ZIP extraction
+writes its first file into a new folder under `operations` beside the
+fixture. The capture then holds it at that progress sample. The observer
+activates **Continue in Background**, and the replay starts Test Archive.
+Scene 120 requires **2 Operations…**, the same running extraction and its
+progress, a separate running test, and an available Open command. The source
+ZIP must remain byte-identical. Scene 37 stops both jobs and waits for them
+to end before it starts.
 
 Scene 37 selects the moved `Documents/README.txt`, chooses Copy, selects
 `Documents` and chooses Paste. `Documents` already holds

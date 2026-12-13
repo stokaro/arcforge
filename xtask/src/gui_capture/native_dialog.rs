@@ -172,6 +172,7 @@ pub(super) fn windows_extraction_conflict_capture<'a>(
 pub(super) fn capture_windows_extraction_progress(
     root: &Path,
     directory: &Path,
+    scene: &str,
     app_pid: u32,
     observed: &Value,
 ) -> Result<Value> {
@@ -184,7 +185,13 @@ pub(super) fn capture_windows_extraction_progress(
         .as_u64()
         .filter(|id| *id != 0 && *id != window)
         .ok_or("the native Windows extraction progress owner is unavailable")?;
-    let stem = "112-extract-progress-native-window";
+    let background = scene == "127-extract-writing-progress";
+    let buttons: Vec<String> = if background {
+        vec!["Continue in background".into(), "Cancel extraction".into()]
+    } else {
+        vec!["Cancel extraction".into()]
+    };
+    let stem = format!("{scene}-native-window");
     let png = directory.join(format!("{stem}.png"));
     let mut command = Command::new("pwsh");
     command
@@ -192,13 +199,16 @@ pub(super) fn capture_windows_extraction_progress(
         .arg(root.join("scripts/capture_windows_dialog.ps1"))
         .args(["-AppProcessId", &app_pid.to_string()])
         .args(["-Title", "Extract archive", "-Kind", "extraction-progress"])
-        .args(["-Buttons", "Cancel extraction"])
+        .args(["-Buttons", &buttons.join("|")])
         .args(["-ExpectedWindow", &window.to_string()])
         .args(["-ExpectedOwner", &owner.to_string()])
         .arg("-Output")
         .arg(&png)
         .current_dir(root);
-    logged_command(&mut command, directory, stem, Duration::from_secs(31))?;
+    if background {
+        command.arg("-ContinueInBackground");
+    }
+    logged_command(&mut command, directory, &stem, Duration::from_secs(31))?;
     let mut report = read_json(&directory.join(format!("{stem}.stdout.log")))?;
     validate_report(
         &report,
@@ -207,11 +217,70 @@ pub(super) fn capture_windows_extraction_progress(
         native_png_dimensions(&png, false)?,
         "windows",
         "extraction-progress",
-        &["Cancel extraction".to_owned()],
+        &buttons,
     )?;
     if report["window_id"] != window || report["parent_window_id"] != owner {
         return Err(
-            "the observer did not cancel the identified Windows extraction progress window".into(),
+            "the observer did not act on the identified Windows extraction progress window".into(),
+        );
+    }
+    report["png"] = json!(format!("{stem}.png"));
+    report["sha256"] = json!(file_sha256(&png)?);
+    Ok(report)
+}
+
+pub(super) fn capture_linux_extraction_progress(
+    root: &Path,
+    directory: &Path,
+    scene: &str,
+    app_pid: u32,
+    observed: &Value,
+) -> Result<Value> {
+    let helper_pid = observed["linux_extraction_progress_pid"]
+        .as_u64()
+        .filter(|&pid| pid != 0 && pid != u64::from(app_pid))
+        .ok_or("the GTK extraction progress helper is unavailable")?;
+    let background = scene == "127-extract-writing-progress";
+    let action = if background { "background" } else { "cancel" };
+    let method = if background {
+        "GTK Continue in Background"
+    } else {
+        "WM_DELETE_WINDOW"
+    };
+    let stem = format!("{scene}-native-window");
+    let png = directory.join(format!("{stem}.png"));
+    let mut command = Command::new("python3");
+    command
+        .arg(root.join("scripts/capture_linux_dialog.py"))
+        .args([
+            "--app-pid",
+            &app_pid.to_string(),
+            "--title",
+            "Extract Archive",
+            "--kind",
+            "message-box",
+            "--extraction-progress",
+            action,
+            "--expected-helper-pid",
+            &helper_pid.to_string(),
+        ])
+        .arg("--output")
+        .arg(&png)
+        .current_dir(root);
+    logged_command(&mut command, directory, &stem, Duration::from_secs(30))?;
+    let mut report = read_json(&directory.join(format!("{stem}.stdout.log")))?;
+    let [width, height] = native_png_dimensions(&png, false)?;
+    if report["status"] != "captured"
+        || report["window_role"] != "extraction-progress"
+        || report["process_id"] != helper_pid
+        || report["parent_process_id"] != app_pid
+        || report["ownership_verified"] != true
+        || report["cancellation"]["method"] != method
+        || report["cancellation"]["window_closed"] != true
+        || report["pixel_dimensions"] != json!([width, height])
+    {
+        return Err(
+            "the Linux observer did not complete the matching owned progress action".into(),
         );
     }
     report["png"] = json!(format!("{stem}.png"));
@@ -635,10 +704,20 @@ fn validate_report(
     let process = value["process_id"]
         .as_u64()
         .filter(|pid| *pid != 0 && *pid <= u64::from(u32::MAX));
+    let background = role == "extraction-progress"
+        && buttons
+            .first()
+            .is_some_and(|label| label == "Continue in background");
     let action_verified = if role == "extraction-conflicts" {
         value["cancellation"].is_null()
             && value["conflict_choice"] == "Keep both (verified native selection)"
             && value["owner_disabled_during_review"] == true
+    } else if background {
+        value["cancellation"].is_null()
+            && value["background"]["window_closed"] == true
+            && value["background"]["method"]
+                == "WM_COMMAND/107 (verified native Continue in background button)"
+            && value["owner_enabled_after_close"] == true
     } else {
         value["cancellation"]["window_closed"] == true
             && value["cancellation"]["method"]
@@ -707,8 +786,12 @@ fn validate_report(
                     || (value["dialog_backend"] == "DialogBoxIndirectParamW"
                         && value["owner_disabled_during_review"] == true
                         && value["button_labels"] == json!(buttons)
-                        && value["button_ids"] == json!([2])
-                        && value["cancellation"]["method"] == "WM_COMMAND/IDCANCEL (verified native Cancel extraction button)"
+                        && (if background {
+                            value["button_ids"] == json!([107, 2])
+                        } else {
+                            value["button_ids"] == json!([2])
+                                && value["cancellation"]["method"] == "WM_COMMAND/IDCANCEL (verified native Cancel extraction button)"
+                        })
                         && value["native_control_classes"].as_array().is_some_and(|classes| {
                             classes.iter().any(|entry| entry == "msctls_progress32")
                         })))
@@ -810,6 +893,49 @@ mod tests {
         let mut missing_list = review;
         missing_list["native_control_classes"] = json!(["ComboBox"]);
         assert!(verify(&missing_list).is_err());
+    }
+
+    #[test]
+    fn windows_background_capture_requires_the_background_button_and_a_reenabled_owner() {
+        let mut progress = report("windows");
+        progress["title"] = json!("Extract archive");
+        progress["window_role"] = json!("extraction-progress");
+        progress["dialog_backend"] = json!("DialogBoxIndirectParamW");
+        progress["button_labels"] = json!(["Continue in background", "Cancel extraction"]);
+        progress["button_ids"] = json!([107, 2]);
+        progress["native_control_classes"] = json!(["msctls_progress32"]);
+        progress["owner_disabled_during_review"] = json!(true);
+        progress["owner_enabled_after_close"] = json!(true);
+        progress["cancellation"] = Value::Null;
+        progress["background"] = json!({
+            "method": "WM_COMMAND/107 (verified native Continue in background button)",
+            "window_closed": true,
+        });
+        let buttons = [
+            "Continue in background".to_owned(),
+            "Cancel extraction".to_owned(),
+        ];
+        let verify = |value: &Value| {
+            validate_report(
+                value,
+                41,
+                "Extract archive",
+                [800, 600],
+                "windows",
+                "extraction-progress",
+                &buttons,
+            )
+        };
+        assert!(verify(&progress).is_ok());
+        for (field, invalid) in [
+            ("background", Value::Null),
+            ("button_ids", json!([100, 2])),
+            ("owner_enabled_after_close", json!(false)),
+        ] {
+            let mut changed = progress.clone();
+            changed[field] = invalid;
+            assert!(verify(&changed).is_err());
+        }
     }
 
     #[test]

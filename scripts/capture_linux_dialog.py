@@ -60,7 +60,7 @@ def is_helper(identity):
     return Path(identity["executable"]).name == ALERT_HELPER
 
 
-def alert_identity(pid, app):
+def alert_identity(pid, app, progress_pid=None):
     """The process showing ArcForge's alert: the GTK helper installed next to
     the application, or zenity's question when the helper could not start."""
     identity = process_identity(pid)
@@ -75,6 +75,10 @@ def alert_identity(pid, app):
     arguments = command.split(b"\0")
     asks = (any(argument.startswith(b"--heading=") for argument in arguments) if helper
             else b"--question" in arguments)
+    if progress_pid is not None:
+        asks = pid == progress_pid and helper and b"--extraction-progress" in arguments
+    else:
+        asks = asks and b"--extraction-progress" not in arguments
     if len(command) > 8192 or not asks:
         raise CaptureError("the owned alert process is not a bounded question dialog")
     return identity
@@ -99,7 +103,7 @@ def portal_identity():
 
 
 class X11Capture:
-    def __init__(self, app_pid, title, kind):
+    def __init__(self, app_pid, title, kind, progress_pid=None):
         # Import after argument/output validation so even missing prerequisites
         # produce the same JSON failure contract and cannot replace an output.
         from Xlib import X, Xatom, display, error, protocol
@@ -113,6 +117,7 @@ class X11Capture:
         self.root = self.screen.root
         self.app = process_identity(app_pid)
         self.kind = kind
+        self.progress_pid = progress_pid
         self.portal = None if kind == "message-box" else portal_identity()
         self.backend = self.portal
         self.title = title
@@ -231,7 +236,7 @@ class X11Capture:
                 except (FileNotFoundError, ProcessLookupError):
                     backend = self.backend
             else:
-                backend = alert_identity(pid, self.app)
+                backend = alert_identity(pid, self.app, self.progress_pid)
             if self.backend is not None and backend != self.backend:
                 raise CaptureError("alert process identity changed during capture")
             if parent is None and is_helper(backend):
@@ -279,6 +284,7 @@ class X11Capture:
         if self.kind == "message-box" and self.backend is None:
             self.backend = alert_identity(
                 self.number(window, "_NET_WM_PID", self.Xatom.CARDINAL), self.app,
+                self.progress_pid,
             )
         if window.get_attributes().map_state != self.X.IsViewable:
             raise CaptureError("native dialog is not visible")
@@ -482,7 +488,8 @@ def capture(arguments):
     if sys.platform != "linux" or not os.environ.get("DISPLAY"):
         raise CaptureError("native capture requires Linux X11")
     if ((arguments.open_agenda or arguments.stage_changes or arguments.update_archive
-         or arguments.creation_action or arguments.extract_with_metadata or arguments.extraction_report)
+         or arguments.creation_action or arguments.extract_with_metadata or arguments.extraction_report
+         or arguments.extraction_progress)
             and os.environ.get("ARCFORGE_CAPTURE_ISOLATED_X11") != "1"):
         raise CaptureError("native input requires scripts/run_linux_gui_capture.sh")
     if arguments.kind != "message-box" and not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
@@ -496,7 +503,9 @@ def capture(arguments):
         with agenda.open("rb") as source:
             if source.read(len(expected) + 1) != expected:
                 raise CaptureError("Agenda.txt does not have the capture fixture content")
-    session = X11Capture(arguments.app_pid, arguments.title, arguments.kind)
+    session = X11Capture(
+        arguments.app_pid, arguments.title, arguments.kind, arguments.expected_helper_pid
+    )
     try:
         window, observed = session.wait_ready()
         if arguments.password_prompt:
@@ -525,6 +534,9 @@ def capture(arguments):
             cancellation = session.activate_alert_action(
                 window, observed, "Extraction complete", "dismiss:default:_Done",
                 "d", "GTK Done", default="dismiss")
+        elif arguments.extraction_progress == "background":
+            session.press(window, observed, "key", "--clearmodifiers", "alt+c")
+            cancellation = session.wait_for_close(window, CANCEL_SECONDS, "GTK Continue in Background")
         elif arguments.creation_action:
             heading, response, key, label = CREATION_ACTIONS[arguments.creation_action]
             cancellation = session.activate_alert_action(window, observed, heading, response, key, f"GTK {label}")
@@ -537,6 +549,7 @@ def capture(arguments):
             "capture_api": "X11 XGetImage of visible Openbox frame bounds; Pillow PNG encoding",
             "native_window_chrome": True,
             "window_role": ("password-prompt" if arguments.password_prompt
+                            else "extraction-progress" if arguments.extraction_progress
                             else "alert" if arguments.kind == "message-box" else arguments.kind),
             "password_field_verified": arguments.password_prompt,
             "selected_fixture": agenda.name if agenda is not None else None,
@@ -571,9 +584,17 @@ def main():
     completion.add_argument("--extract-with-metadata", action="store_true")
     completion.add_argument("--extraction-report", action="store_true")
     completion.add_argument("--creation-action", choices=CREATION_ACTIONS)
+    completion.add_argument("--extraction-progress", choices=("cancel", "background"))
+    parser.add_argument("--expected-helper-pid", type=int)
     # Observe ArcForge's password prompt and cancel it; nothing is typed.
     completion.add_argument("--password-prompt", action="store_true")
     arguments = parser.parse_args()
+    if arguments.extraction_progress:
+        if (arguments.kind != "message-box" or arguments.title != "Extract Archive"
+                or not arguments.expected_helper_pid or arguments.expected_helper_pid <= 0):
+            parser.error("extraction progress requires the owned GTK window and its exact PID")
+    elif arguments.expected_helper_pid is not None:
+        parser.error("the helper PID applies only to extraction progress")
     if (arguments.wait_for_expiry or arguments.stage_changes or arguments.creation_action
             or arguments.update_archive
             or arguments.extract_with_metadata or arguments.extraction_report) and arguments.kind != "message-box":

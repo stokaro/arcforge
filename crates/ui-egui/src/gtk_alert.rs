@@ -35,6 +35,8 @@ use super::lifecycle::{
 };
 use super::{OpenPathAnswer, OpenPathRequest, OpenPathResult, kdialog, zenity};
 
+#[cfg(target_os = "linux")]
+pub mod extraction_progress;
 mod password;
 
 pub use password::password_presenter;

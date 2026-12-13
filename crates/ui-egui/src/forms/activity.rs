@@ -28,6 +28,7 @@ mod button {
     pub const REVEAL: u16 = 3;
     pub const CLEAR: u16 = 4;
     pub const STOP: u16 = 5;
+    pub const REVIEW: u16 = 6;
 }
 
 /// The keys of operations that have not ended, apart from the log's own.
@@ -201,6 +202,7 @@ impl ArchiveWorkspace {
     pub(super) fn activity_form(&mut self) -> Option<Form> {
         let relative_dates = self.relative_dates;
         let revision = self.activity.revision();
+        let can_review = self.can_present_background_extraction_review();
         let state = self.forms.activity.as_mut()?;
         let zone = TimeZone::system();
         let made_from = RowsOf {
@@ -283,6 +285,18 @@ impl ArchiveWorkspace {
         let stops = selected_job
             .is_some_and(|job| !matches!(job.state, JobState::Cancelling | JobState::Finished(_)));
         let any = !self.activity.entries().is_empty();
+        let mut buttons = vec![table_button(button::STOP, "Stop", stops)];
+        if self.operations.has_extraction_questions() {
+            let reviews = can_review
+                && selected_job.is_some_and(|job| self.operations.has_extraction_question(job.id));
+            buttons.insert(0, table_button(button::REVIEW, "Review…", reviews));
+        }
+        buttons.extend([
+            table_button(button::COPY, "Copy", selected.is_some()),
+            table_button(button::COPY_ALL, "Copy All", any),
+            table_button(button::REVEAL, open_failure::reveal_label(), reveals),
+            table_button(button::CLEAR, "Clear Log…", any),
+        ]);
         Some(Form {
             title: "Activity".into(),
             pages: vec![Page {
@@ -306,13 +320,7 @@ impl ArchiveWorkspace {
                         filters: Filter::ALL.map(|(_, title)| title.into()).into(),
                         filter: state.filter,
                         checkable: false,
-                        buttons: vec![
-                            table_button(button::STOP, "Stop", stops),
-                            table_button(button::COPY, "Copy", selected.is_some()),
-                            table_button(button::COPY_ALL, "Copy All", any),
-                            table_button(button::REVEAL, open_failure::reveal_label(), reveals),
-                            table_button(button::CLEAR, "Clear Log…", any),
-                        ],
+                        buttons,
                         empty: if any || !running.is_empty() {
                             "No operation matches.".into()
                         } else {
@@ -352,6 +360,11 @@ impl ArchiveWorkspace {
                     .and_then(|item| self.activity.entry(item))
                     .cloned();
                 match button {
+                    button::REVIEW => {
+                        if let Some(job) = job {
+                            self.review_background_extraction(job.id, context);
+                        }
+                    }
                     button::STOP => {
                         if let Some(job) = job {
                             self.stop_operation(job.id);

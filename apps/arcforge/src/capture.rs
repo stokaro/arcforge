@@ -551,6 +551,8 @@ impl Session {
         let filename_review_window_id = shell.filename_review_window_id();
         #[cfg(any(target_os = "macos", windows))]
         let extraction_progress_window_ids = shell.extraction_progress_window_ids();
+        #[cfg(target_os = "linux")]
+        let extraction_progress_pid = shell.linux_extraction_progress_pid();
         #[cfg(target_os = "macos")]
         let extraction_form_window_ids = shell.extraction_form_window_ids();
         #[cfg(target_os = "macos")]
@@ -676,8 +678,35 @@ impl Session {
                             );
                             return;
                         }
-                        #[cfg(not(any(windows, target_os = "macos")))]
+                        #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
                         workspace.capture_cancel_destination_check(context);
+                    }
+                    #[cfg(not(any(windows, target_os = "linux")))]
+                    if current == Scene::ExtractWritingProgress {
+                        #[cfg(target_os = "macos")]
+                        if !extraction_progress_window_ids.is_some_and(|(window, _)| {
+                            shell.capture_background_extraction_progress(window)
+                        }) {
+                            self.finish(
+                                Err("could not activate the observed AppKit background button"
+                                    .into()),
+                                context,
+                            );
+                            return;
+                        }
+                        #[cfg(not(any(windows, target_os = "macos")))]
+                        if let Some(position) =
+                            workspace.capture_background_extraction_button(context)
+                        {
+                            self.queue_click(position, egui::PointerButton::Primary);
+                        } else {
+                            self.finish(
+                                Err("the extraction progress background button is unavailable"
+                                    .into()),
+                                context,
+                            );
+                            return;
+                        }
                     }
                     if let Err(error) = self.resize_for_workspace_capture(current, context, shell) {
                         self.finish(Err(error), context);
@@ -1223,7 +1252,25 @@ impl Session {
             return;
         }
         #[cfg(any(target_os = "macos", windows))]
-        if scene == Scene::ExtractProgress && extraction_progress_window_ids.is_none() {
+        if matches!(
+            scene,
+            Scene::ExtractProgress | Scene::ExtractWritingProgress
+        ) && extraction_progress_window_ids.is_none()
+        {
+            context.request_repaint_after(Duration::from_millis(25));
+            return;
+        }
+        #[cfg(target_os = "linux")]
+        if matches!(
+            scene,
+            Scene::ExtractProgress | Scene::ExtractWritingProgress
+        ) && extraction_progress_pid.is_none()
+        {
+            context.request_repaint_after(Duration::from_millis(25));
+            return;
+        }
+        #[cfg(any(target_os = "macos", windows))]
+        if scene == Scene::Operations && extraction_progress_window_ids.is_some() {
             context.request_repaint_after(Duration::from_millis(25));
             return;
         }
@@ -1287,13 +1334,23 @@ impl Session {
                     });
                 }
                 #[cfg(any(target_os = "macos", windows))]
-                if scene == Scene::ExtractProgress
-                    && let Some((sheet, parent)) = extraction_progress_window_ids
+                if matches!(
+                    scene,
+                    Scene::ExtractProgress | Scene::ExtractWritingProgress
+                ) && let Some((sheet, parent)) = extraction_progress_window_ids
                 {
                     metadata["native_extraction_progress"] = json!({
                         "window_id": sheet,
                         "parent_window_id": parent,
                     });
+                }
+                #[cfg(target_os = "linux")]
+                if matches!(
+                    scene,
+                    Scene::ExtractProgress | Scene::ExtractWritingProgress
+                ) && let Some(pid) = extraction_progress_pid
+                {
+                    metadata["linux_extraction_progress_pid"] = json!(pid);
                 }
                 metadata["pane_widths_points"] = json!(workspace.capture_pane_widths());
                 if matches!(scene, Scene::Text | Scene::RestoredWorkspace) {
@@ -1701,6 +1758,8 @@ fn scene_metadata(
             value["operations_button"] = json!(operations.button);
             value["operations"] = json!(operations.lines);
             value["worker_idle"] = json!(operations.worker_idle);
+            value["extraction_job"] = json!(operations.extraction_job);
+            value["archive_can_open"] = json!(operations.archive_can_open);
             value["workspace_status"] = json!(operations.status);
         }
         ReadyScene::ExtractionProgress(progress) => {
@@ -1709,7 +1768,11 @@ fn scene_metadata(
             value["archive_name"] = json!(progress.archive_name);
             value["extraction_progress_serial"] = json!(progress.serial);
             value["extraction_progress_canceled"] = json!(progress.canceled);
-            value["extraction_nothing_written"] = json!(true);
+            value["extraction_nothing_written"] = json!(progress.bytes_written == 0);
+            if let Some(job) = progress.extraction_job {
+                value["extraction_job"] = json!(job);
+                value["extraction_bytes_written"] = json!(progress.bytes_written);
+            }
             value["workspace_status"] = json!(progress.status);
         }
         ReadyScene::FreshStart(fresh) => {

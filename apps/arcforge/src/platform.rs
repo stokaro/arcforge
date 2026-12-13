@@ -757,6 +757,8 @@ pub(crate) struct NativeShell {
     menu_appearance: Option<arcforge_platform_windows::MenuAppearance>,
     #[cfg(windows)]
     extraction_window: crate::windows_extraction::ExtractionWindow,
+    #[cfg(target_os = "linux")]
+    extraction_progress: crate::linux_extraction_progress::ProgressWindow,
     #[cfg(windows)]
     open_path_dialog: Option<
         std::sync::mpsc::Receiver<Result<arcforge_platform_windows::OpenPathAnswer, String>>,
@@ -1067,6 +1069,9 @@ impl NativeShell {
                         arcforge_platform_macos::Command::CancelExtractionProgress(serial) => {
                             workspace.cancel_native_extraction_progress(serial, context);
                         }
+                        arcforge_platform_macos::Command::BackgroundExtractionProgress(serial) => {
+                            workspace.background_native_extraction_progress(serial, context);
+                        }
                         arcforge_platform_macos::Command::ExtractionConflict { serial, intent } => {
                             workspace.answer_native_extraction_conflict(
                                 serial,
@@ -1250,6 +1255,15 @@ impl NativeShell {
         })
     }
 
+    #[cfg(all(target_os = "macos", feature = "native-capture"))]
+    pub(crate) fn capture_background_extraction_progress(&self, window: u64) -> bool {
+        isize::try_from(window).ok().is_some_and(|window| {
+            self.inner
+                .as_ref()
+                .is_some_and(|shell| shell.capture_background_extraction_progress(window))
+        })
+    }
+
     #[cfg(all(windows, feature = "native-capture"))]
     pub(crate) fn windows_extraction_conflict_ids(&self) -> Option<(u64, u64)> {
         self.extraction_window.conflict_window_ids()
@@ -1283,6 +1297,7 @@ impl NativeShell {
                     item: progress.item.as_deref(),
                     notice: progress.notice,
                     can_cancel: progress.can_cancel,
+                    can_background: progress.can_background,
                 }));
             } else {
                 sync_extraction_conflicts(shell, workspace);
@@ -1325,7 +1340,36 @@ impl NativeShell {
         }));
     }
 
-    /// Jobs and the portable content may have changed capabilities this frame.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn poll_linux_extraction_progress(
+        &mut self,
+        workspace: &mut ArchiveWorkspace,
+        context: &eframe::egui::Context,
+    ) {
+        self.extraction_progress.poll(workspace, context);
+    }
+
+    /// Keep the helper in sync while the root window skips painting.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn sync_linux_extraction_progress(
+        &mut self,
+        workspace: &mut ArchiveWorkspace,
+        context: &eframe::egui::Context,
+        frame: &eframe::Frame,
+    ) {
+        self.extraction_progress.update(workspace, context, frame);
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn linux_extraction_progress_active(&self) -> bool {
+        self.extraction_progress.active()
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-capture"))]
+    pub(crate) fn linux_extraction_progress_pid(&self) -> Option<u32> {
+        self.extraction_progress.capture_pid()
+    }
+
     pub(crate) fn after_frame(
         &mut self,
         workspace: &mut ArchiveWorkspace,
@@ -2289,6 +2333,7 @@ fn workspace_command(
         | Native::ExtractionForm { .. }
         | Native::ExtractionConflict { .. }
         | Native::CancelExtractionProgress(_)
+        | Native::BackgroundExtractionProgress(_)
         | Native::LeaveSearch
         | Native::LeaveControl { .. } => return None,
         Native::NewArchive => Workspace::NewArchive,

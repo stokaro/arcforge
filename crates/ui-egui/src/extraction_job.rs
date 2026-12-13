@@ -8,10 +8,10 @@
 //!
 //! Starting another extraction while the presented one writes moves the
 //! first to the background: it goes on, and when it ends the status line,
-//! the activity log and its actions after extraction report it. A question
-//! that the background extraction would need the sheet for ends it with
-//! nothing written. An extraction that still checks its destination or
-//! waits for a choice keeps the sheet until it is answered or stopped.
+//! the activity log and its actions after extraction report it. A background
+//! extraction asks for any later input through Activity. An extraction that
+//! still checks its destination or waits for a choice keeps the sheet until
+//! it is answered or stopped.
 
 use std::sync::Arc;
 
@@ -99,15 +99,7 @@ impl ArchiveWorkspace {
         let Some((id, _)) = self.extraction.job else {
             return !super::ArchiveWorkspace::extraction_active(self);
         };
-        let writing = matches!(
-            self.extraction.state,
-            ExtractionState::Running {
-                cancel_requested: false,
-                ..
-            }
-        ) && !self.extraction.checking
-            && self.extraction.held.is_none();
-        if !writing {
+        if !self.can_detach_extraction() {
             self.error = Some(
                 "Finish the choices of the running extraction, or stop it, then extract again."
                     .into(),
@@ -121,6 +113,19 @@ impl ArchiveWorkspace {
         self.extraction.open = false;
         self.status = "The extraction goes on in the background. Activity lists it.".into();
         true
+    }
+
+    pub(super) fn can_detach_extraction(&self) -> bool {
+        self.extraction.job.is_some()
+            && matches!(
+                self.extraction.state,
+                ExtractionState::Running {
+                    cancel_requested: false,
+                    ..
+                }
+            )
+            && !self.extraction.checking
+            && self.extraction.held.is_none()
     }
 
     /// Show `sample` of the presented extraction on the sheet and in the
@@ -258,11 +263,14 @@ impl ArchiveWorkspace {
         match result {
             Ok(Completed::Extraction(report)) => {
                 self.status = report_status(report);
-                if !report.warnings.is_empty() || report.error.is_some() {
-                    self.error = Some(match &report.error {
-                        Some(error) => super::native_path::archive_error(error),
-                        None => sentences(&report.warnings),
-                    });
+                let error = report.error.as_ref().filter(|error| {
+                    report.status != ExtractionStatus::Cancelled
+                        || !matches!(error, ArchiveError::Cancelled)
+                });
+                if let Some(error) = error {
+                    self.error = Some(super::native_path::archive_error(error));
+                } else if !report.warnings.is_empty() {
+                    self.error = Some(sentences(&report.warnings));
                 }
                 if matches!(report.error, Some(ArchiveError::SourceChanged))
                     && request.is_some_and(|request| {

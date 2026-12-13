@@ -11,19 +11,19 @@ use crate::{PasswordAnswer, PasswordRequest, Zeroizing};
 use arcforge_core::archive::{ArchivePassword, PasswordChange, PasswordStatus};
 
 #[path = "../../../../tests/support/zip_method_corpus.rs"]
-mod corpus;
+pub(super) mod corpus;
 
 /// Typed into the fake prompt; no status, error, request or alert may
 /// contain it.
 const SENTINEL: &str = "zip-sentinel-77-Пароль";
 /// The password of the corpus's encrypted archives.
-const CORPUS_PASSWORD: &str = "arcforge-77";
+pub(super) const CORPUS_PASSWORD: &str = "arcforge-77";
 
 type Typed = (&'static str, &'static str);
 
 /// A prompt that records each request and answers with the queued
 /// password and confirmation, or Cancel.
-fn prompt(
+pub(super) fn prompt(
     workspace: &mut ArchiveWorkspace,
     answers: &[Option<Typed>],
 ) -> Arc<Mutex<Vec<PasswordRequest>>> {
