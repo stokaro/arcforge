@@ -1319,14 +1319,22 @@ fn saved_entry(fixture: &Fixture, entry: EntryId) -> Vec<u8> {
     .to_vec()
 }
 
+/// Save `bytes` in the "editor", `minutes` after a fixed time, so that each
+/// save has a modification time of its own, as it has outside a test.
 fn save_edit(
     workspace: &mut ArchiveWorkspace,
     context: &egui::Context,
     now: &mut Instant,
     path: &Path,
-    bytes: &[u8],
+    (bytes, minutes): (&[u8], u64),
 ) {
     fs::write(path, bytes).unwrap();
+    fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000 + minutes * 60))
+        .unwrap();
     sample_editor(workspace, now);
     sample_editor(workspace, now);
     show_editor_offer(workspace, context);
@@ -1344,13 +1352,25 @@ fn a_change_after_save_updates_the_saved_archive_again() {
     let path = open_first_file(&mut workspace, &context);
     let mut now = Instant::now();
 
-    save_edit(&mut workspace, &context, &mut now, &path, b"first edit");
+    save_edit(
+        &mut workspace,
+        &context,
+        &mut now,
+        &path,
+        (b"first edit", 1),
+    );
     workspace.dispatch_command(WorkspaceCommand::Save, &context);
     settle(&mut workspace, &context);
     assert_eq!(saved_entry(&fixture, 0), b"first edit");
 
     // Save rewrote the archive, and the copy follows its entry there.
-    save_edit(&mut workspace, &context, &mut now, &path, b"second edit");
+    save_edit(
+        &mut workspace,
+        &context,
+        &mut now,
+        &path,
+        (b"second edit", 2),
+    );
     let questions: Vec<_> = asked
         .lock()
         .unwrap()
@@ -1363,12 +1383,17 @@ fn a_change_after_save_updates_the_saved_archive_again() {
         "Do you want to update “notes.txt” in “fixture.zip”?"
     );
     assert!(workspace.toolbar_state().dirty, "{:?}", workspace.error);
+    // The first Save gave the entry a modification time of its own, which
+    // the second one replaces: nothing is lost, so nothing is reviewed.
+    workspace.set_native_input_review(Box::new(|alert, _| {
+        panic!("unexpected review: {} {:?}", alert.question, alert.details)
+    }));
     workspace.dispatch_command(WorkspaceCommand::Save, &context);
     settle(&mut workspace, &context);
     assert_eq!(saved_entry(&fixture, 0), b"second edit");
 
     // Back to the bytes the copy started with is a change to the saved entry.
-    save_edit(&mut workspace, &context, &mut now, &path, b"old");
+    save_edit(&mut workspace, &context, &mut now, &path, (b"old", 3));
     assert_eq!(asked.lock().unwrap().len(), 3);
     assert!(workspace.toolbar_state().dirty, "{:?}", workspace.error);
     assert_eq!(saved_entry(&fixture, 1), b"untouched");
@@ -1385,14 +1410,26 @@ fn a_dragged_file_saved_into_its_archive_updates_it_after_closing() {
     let path = hand_off_dragged_file(&mut workspace, 0);
     let mut now = Instant::now();
 
-    save_edit(&mut workspace, &context, &mut now, &path, b"first edit");
+    save_edit(
+        &mut workspace,
+        &context,
+        &mut now,
+        &path,
+        (b"first edit", 1),
+    );
     workspace.dispatch_command(WorkspaceCommand::Save, &context);
     settle(&mut workspace, &context);
     assert_eq!(saved_entry(&fixture, 0), b"first edit");
     workspace.close(&context);
     assert!(workspace.document.is_none());
 
-    save_edit(&mut workspace, &context, &mut now, &path, b"second edit");
+    save_edit(
+        &mut workspace,
+        &context,
+        &mut now,
+        &path,
+        (b"second edit", 2),
+    );
     let asked = asked.lock().unwrap();
     assert_eq!(asked.len(), 2);
     assert_eq!(asked[1].actions[0].label, "Update", "{}", asked[1].detail);

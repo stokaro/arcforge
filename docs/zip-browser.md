@@ -1866,7 +1866,11 @@ and **Save** commits it to the archive.
 When the verified ZIP would lose metadata, **Save** or **Save As** opens a
 system review before publication. The review identifies the destination, the
 affected ZIP headers and entry comments, and archive file metadata that could
-not be carried forward. **Save As** also asks before replacing an existing
+not be carried forward. A replaced file's new modification time takes the
+place of an old extended timestamp that held only a modification time, so
+saving a file edited again, whose time ArcForge wrote at the last Save, does
+not open the review. An old access or creation time in that field is listed.
+**Save As** also asks before replacing an existing
 file, even if it appeared after the system picker returned. The ordinary
 archive outline stays visible. **Cancel** leaves the files and staged edits
 intact. If the operation runs out of time while the confirmation is open,
