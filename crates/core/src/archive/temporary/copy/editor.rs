@@ -1,7 +1,7 @@
 use std::fs::File;
 use std::io::{self, Read as _, Seek as _, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use cap_fs_ext::{DirExt as _, FollowSymlinks, OpenOptionsFollowExt as _};
@@ -149,15 +149,25 @@ impl TemporaryCopy {
 
 impl EditorCopy {
     /// Whether a closed archive is still the exact backing source from the
-    /// drag. None means this copy cannot reopen an archive. Checks the file
+    /// drag, or from the last Save that wrote this copy's version into it.
+    /// None means this copy cannot reopen an archive. Checks the file
     /// identities on a worker; no archive contents are read.
     pub fn dragged_source_unchanged(&self) -> Option<bool> {
         if self.sensitivity == Sensitivity::Sensitive {
             return None;
         }
-        self.dragged_record
-            .as_ref()
-            .and_then(|record| record.dragged_source.as_deref())
+        let record = self.dragged_record.as_ref()?;
+        let saved = self
+            .live_recovery
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(saved) = saved.as_ref() {
+            return Some(dragged_source_unchanged(&saved.saved.source_files));
+        }
+        drop(saved);
+        record
+            .dragged_source
+            .as_deref()
             .map(dragged_source_unchanged)
     }
 
