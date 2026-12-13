@@ -814,7 +814,10 @@ fn the_unpacker_package_is_its_application_alone() -> Result<()> {
         unpacker.gui,
         "ArcForge Unpacker Free.app/Contents/MacOS/arcforge"
     );
-    assert_eq!(backends::components(unpacker), [unpacker.gui.clone()]);
+    assert_eq!(
+        backends::components(unpacker),
+        std::slice::from_ref(&unpacker.gui)
+    );
     assert!(smoke_commands(unpacker).is_empty());
     assert_eq!(unpacker.disk_image_filename(), None);
     assert!(unpacker.filename().ends_with("-unpacker-free.zip"));
