@@ -67,22 +67,43 @@ function Assert-EditorFocus($Editor) {
 }
 
 $controlType = [Windows.Automation.AutomationElement]::ControlTypeProperty
-$editors = [Windows.Automation.OrCondition]::new(
+$editors = [Windows.Automation.OrCondition]::new([Windows.Automation.Condition[]]@(
     [Windows.Automation.PropertyCondition]::new($controlType, [Windows.Automation.ControlType]::Edit),
-    [Windows.Automation.PropertyCondition]::new($controlType, [Windows.Automation.ControlType]::Document))
+    [Windows.Automation.PropertyCondition]::new($controlType, [Windows.Automation.ControlType]::Document)))
 $originalDisplay = Normalize-EditorText $original
 $expectedDisplay = Normalize-EditorText $expected
-$editor = Wait-EditorReplay 'Notepad to display the unique text of the handed-off document' {
-    foreach ($process in @(Get-Process -Name Notepad -ErrorAction SilentlyContinue)) {
-        $window = [ArcForgeDesktop]::Find($process.Id, $documentName, $false)
-        if ($window -eq [IntPtr]::Zero) { continue }
-        $root = Get-Root $window
-        foreach ($control in $root.FindAll([Windows.Automation.TreeScope]::Descendants, $editors)) {
-            if (-not $control.Current.IsOffscreen -and (Read-NotepadControl $control) -ceq $originalDisplay) {
-                return [pscustomobject]@{ ProcessId = $process.Id; Window = $window; Control = $control }
+$seen = [Collections.Generic.HashSet[string]]::new()
+try {
+    $editor = Wait-EditorReplay 'Notepad to display the unique text of the handed-off document' {
+        foreach ($process in @(Get-Process -Name Notepad -ErrorAction SilentlyContinue)) {
+            [void]$seen.Add("A Notepad process exists: $($process.Id).")
+            $windows = @(([IntPtr]([ArcForgeDesktop]::ForegroundHandle())), $process.MainWindowHandle,
+                [ArcForgeDesktop]::Find($process.Id, $documentName, $false)) | Select-Object -Unique
+            foreach ($window in $windows) {
+                if ($window -eq [IntPtr]::Zero -or [ArcForgeDesktop]::ProcessOf($window) -ne $process.Id) {
+                    continue
+                }
+                $titleMatches = [ArcForgeDesktop]::Title($window).Contains($documentName, [StringComparison]::OrdinalIgnoreCase)
+                [void]$seen.Add("Notepad window $window has the document title: $titleMatches.")
+                if (-not $titleMatches) { continue }
+                $controls = (Get-Root $window).FindAll([Windows.Automation.TreeScope]::Descendants, $editors)
+                [void]$seen.Add("Notepad window $window exposes $($controls.Count) editor controls.")
+                foreach ($control in $controls) {
+                    $text = Read-NotepadControl $control
+                    $offscreen = $control.Current.IsOffscreen
+                    [void]$seen.Add("Notepad editor text length: $(([string]$text).Length); offscreen: $offscreen.")
+                    if (-not $offscreen -and $text -ceq $originalDisplay) {
+                        return [pscustomobject]@{ ProcessId = $process.Id; Window = $window; Control = $control }
+                    }
+                }
             }
         }
     }
+} catch {
+    $foreground = [IntPtr]([ArcForgeDesktop]::ForegroundHandle())
+    [Console]::Error.WriteLine("Foreground class: $([ArcForgeDesktop]::ClassOf($foreground)).")
+    foreach ($observation in $seen) { [Console]::Error.WriteLine($observation) }
+    throw
 }
 
 [void][ArcForgeDesktop]::SetForegroundWindow($editor.Window)
