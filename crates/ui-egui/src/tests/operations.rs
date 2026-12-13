@@ -167,12 +167,16 @@ fn damaged_archive_capture_waits_for_the_background_test() {
     finish_job(&mut workspace);
     workspace.set_native_alerts(Box::new(|_, _| Box::pin(std::future::pending())));
     workspace.service_test_alert(&NoNativeParent, &context);
-    assert!(matches!(
-        workspace
-            .prepare_native_capture(Scene::TestFailure, &context, &saved_copy)
-            .unwrap(),
-        Some(ReadyScene::TestFailure(_)),
-    ));
+    let Some(ReadyScene::TestFailure(ready)) = workspace
+        .prepare_native_capture(Scene::TestFailure, &context, &saved_copy)
+        .unwrap()
+    else {
+        panic!("the damaged archive alert was not ready");
+    };
+    assert_eq!(ready.kind, "error");
+    assert_eq!(ready.question, "“Damaged.zip” has a damaged entry.");
+    let details = ready.details.expect("the alert names the damaged entry");
+    assert_eq!(details, "note.txt: Invalid checksum");
 }
 
 #[test]
