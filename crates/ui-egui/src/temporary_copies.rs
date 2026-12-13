@@ -1592,7 +1592,10 @@ impl ArchiveWorkspace {
         };
         if offer.problem.is_some() {
             let request = FilePickerRequest {
-                title: "Save Edited Copy".into(),
+                title: match copy.sensitivity() {
+                    Sensitivity::Ordinary => format!("Keep “{}”", archive_label(copy.path())),
+                    Sensitivity::Sensitive => "Keep Decrypted File".into(),
+                },
                 directory: copy.source().parent().map(Path::to_path_buf),
                 mode: FilePickerMode::Save {
                     name: copy

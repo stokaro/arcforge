@@ -5,13 +5,13 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use arcforge_core::archive::temporary::{CopyOrigin, EditorCopy, EditorVersion};
+use arcforge_core::archive::temporary::{CopyOrigin, EditorCopy, EditorVersion, Sensitivity};
 use arcforge_core::archive::{
     ArchiveCapability, ArchiveError, CancellationToken, EntryId, EntryKind, StagedInput,
 };
 use arcforge_core::settings::Appearance;
 
-use super::{TemporaryCopy, copy_label};
+use super::{TemporaryCopy, archive_label, copy_label};
 use crate::jobs::{Completed, PreparedDocument, Ticket};
 use crate::lifecycle::{AlertAction, AlertKind, Dismiss, NativeAlert};
 
@@ -61,14 +61,14 @@ impl Target {
             .as_ref()
             .is_some_and(|location| location.is_nested())
         {
-            return Some("Changes to files in nested archives cannot be imported.");
+            return Some("ArcForge cannot update files inside nested archives.");
         }
         if document
             .snapshot
             .require(ArchiveCapability::AddFiles)
             .is_err()
         {
-            return Some("This archive does not support replacing files.");
+            return Some("ArcForge cannot rewrite archives in this format.");
         }
         let Some(entry) = document.entry(self.entry) else {
             return Some("The original entry has been removed.");
@@ -156,7 +156,7 @@ impl Watch {
             {
                 return None;
             }
-            // An intervening stable save ends Ignore Once, even if the
+            // An intervening stable save ends Not Now, even if the
             // editor briefly restores the original bytes.
             self.offered = None;
             match current.matches_original() {
@@ -378,6 +378,8 @@ impl EditorWatches {
         Some(EditorOffer {
             path: watch.path.clone(),
             label: copy_label(copy),
+            archive: archive_label(copy.source()),
+            sensitive: copy.sensitivity() == Sensitivity::Sensitive,
             replacement: EditorReplacement {
                 target: watch.target.clone(),
                 copy: watch.copy.clone(),
@@ -492,6 +494,10 @@ impl EditorWatches {
 pub(super) struct EditorOffer {
     pub(super) path: PathBuf,
     label: String,
+    /// The archive's file name, which the question may show even for a
+    /// decrypted copy whose own name it must not.
+    archive: String,
+    sensitive: bool,
     pub(super) replacement: EditorReplacement,
     pub(super) problem: Option<&'static str>,
     pub(super) automatic: bool,
@@ -517,23 +523,24 @@ impl EditorOffer {
     }
 
     pub(super) fn alert(&self, appearance: Appearance) -> NativeAlert {
+        let archive = &self.archive;
         let (question, detail, primary, key, kind) = match self.problem {
             Some(problem) => (
-                format!("Keep the changes to {}?", self.label),
+                format!("Do you want to keep the changes to {}?", self.label),
                 format!(
-                    "{problem} You can save the edited file separately. Ignore Once keeps the copy and watches for the next save."
+                    "“{archive}” cannot be updated. {problem} Keep saves the edited file to a place you choose and leaves the archive as it is. Not Now keeps the copy and asks again after the next change."
                 ),
-                "Save Copy…",
-                'S',
+                "Keep…",
+                'K',
                 AlertKind::Warning,
             ),
             None => (
-                format!("Update the archive with changes to {}?", self.label),
+                update_question(&self.label, archive, self.sensitive),
                 format!(
-                    "The edited file is {}. Finish saving in the other app before updating. ArcForge stages this change for your next archive save.",
+                    "The edited file is {}. Finish saving in the other app first. Update stages the change, and saving the archive writes it. Not Now asks again after the next change.",
                     crate::format_bytes(self.replacement.version.size())
                 ),
-                "Update Archive",
+                "Update",
                 'U',
                 AlertKind::Question,
             ),
@@ -552,8 +559,8 @@ impl EditorOffer {
                     access_key: 'W',
                 },
                 AlertAction {
-                    label: "Ignore Once".into(),
-                    access_key: 'I',
+                    label: "Not Now".into(),
+                    access_key: 'N',
                 },
             ],
             loses_data: false,
@@ -564,6 +571,16 @@ impl EditorOffer {
             appearance,
             close_requested: None,
         }
+    }
+}
+
+/// The question names the archive, and the file only when its name is not
+/// secret: an alert's text can reach a helper process's command line.
+fn update_question(label: &str, archive: &str, sensitive: bool) -> String {
+    if sensitive {
+        format!("Do you want to update a decrypted file in “{archive}”?")
+    } else {
+        format!("Do you want to update {label} in “{archive}”?")
     }
 }
 
@@ -633,5 +650,20 @@ impl EditorReplacement {
     pub(super) fn export(&self, destination: &Path) -> Result<bool, ArchiveError> {
         self.copy
             .export_version(&self.version, destination, &CancellationToken::default())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_update_question_names_a_decrypted_file_only_by_its_archive() {
+        assert_eq!(
+            super::update_question("“notes.txt”", "Project.zip", false),
+            "Do you want to update “notes.txt” in “Project.zip”?"
+        );
+        assert_eq!(
+            super::update_question("a decrypted file from “Locked.zip”", "Locked.zip", true),
+            "Do you want to update a decrypted file in “Locked.zip”?"
+        );
     }
 }

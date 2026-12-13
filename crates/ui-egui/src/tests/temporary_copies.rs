@@ -247,7 +247,19 @@ fn opt_in_cannot_hide_a_conflict_with_an_unconfirmed_editor_save() {
         }
     )));
     show_editor_offer(&mut workspace, &context);
-    assert_eq!(asked.lock().unwrap()[0].actions[0].label, "Save Copy…");
+    let alert = asked.lock().unwrap()[0].clone();
+    assert_eq!(alert.actions[0].label, "Keep…");
+    assert_eq!(
+        alert.question,
+        "Do you want to keep the changes to “notes.txt”?"
+    );
+    assert!(
+        alert
+            .detail
+            .starts_with("“fixture.zip” cannot be updated. The original archive has changed."),
+        "{}",
+        alert.detail
+    );
     assert!(!workspace.toolbar_state().dirty);
 }
 
@@ -317,7 +329,7 @@ fn only_a_completed_save_is_staged_automatically_after_opt_in() {
     sample_editor(&mut workspace, &mut now);
     sample_editor(&mut workspace, &mut now);
     show_editor_offer(&mut workspace, &context);
-    assert_eq!(asked.lock().unwrap()[0].actions[0].label, "Update Archive");
+    assert_eq!(asked.lock().unwrap()[0].actions[0].label, "Update");
 }
 
 #[test]
@@ -397,7 +409,7 @@ fn a_large_editor_save_is_offered_only_after_its_contents_settle() {
             break;
         }
     }
-    assert_eq!(asked.lock().unwrap()[0].actions[0].label, "Update Archive");
+    assert_eq!(asked.lock().unwrap()[0].actions[0].label, "Update");
     settle(&mut workspace, &context);
     let document = workspace.document.as_ref().unwrap();
     let pinned = &document.edits.files().replaced[&0];
@@ -438,9 +450,10 @@ fn editor_save_stages_the_approved_bytes_for_one_entry_and_can_be_undone() {
         .iter()
         .map(|action| crate::zenity::with_mnemonic(&action.label, action.access_key))
         .collect();
+    assert_eq!(update_mnemonics, ["_Update", "Stop _Watching", "_Not Now"]);
     assert_eq!(
-        update_mnemonics,
-        ["_Update Archive", "Stop _Watching", "_Ignore Once"]
+        asked.lock().unwrap()[0].question,
+        "Do you want to update “notes.txt” in “fixture.zip”?"
     );
     settle(&mut workspace, &context);
     assert!(workspace.toolbar_state().dirty, "{:?}", workspace.error);
@@ -554,8 +567,8 @@ fn editor_follows_a_folder_rename_and_preserves_its_copy_after_deletion() {
 
     let asked = asked.lock().unwrap();
     assert_eq!(asked.len(), 2);
-    assert_eq!(asked[0].actions[0].label, "Update Archive");
-    assert_eq!(asked[1].actions[0].label, "Save Copy…");
+    assert_eq!(asked[0].actions[0].label, "Update");
+    assert_eq!(asked[1].actions[0].label, "Keep…");
     assert!(asked[1].detail.contains("original entry has been removed"));
     assert_eq!(fs::read(destination).unwrap(), b"edit after deletion");
     assert_eq!(fs::read(path).unwrap(), b"edit after deletion");
@@ -621,7 +634,7 @@ fn ignoring_an_editor_save_watches_for_the_next_and_stopping_preserves_the_copy(
     show_editor_offer(&mut workspace, &context);
     assert_eq!(asked.lock().unwrap().len(), 1);
 
-    // Restore the baseline, then make the first edit again. Ignore Once
+    // Restore the baseline, then make the first edit again. Not Now
     // applies only until an intervening stable save.
     fs::write(&path, original).unwrap();
     sample_editor(&mut workspace, &mut now);
@@ -663,7 +676,7 @@ fn external_archive_change_routes_editor_bytes_to_save_copy() {
     settle(&mut workspace, &context);
     let asked = asked.lock().unwrap();
     assert_eq!(asked.len(), 2);
-    assert_eq!(asked[1].actions[0].label, "Save Copy…");
+    assert_eq!(asked[1].actions[0].label, "Keep…");
     assert!(asked[1].detail.contains("original archive has changed"));
     assert_eq!(fs::read(destination).unwrap(), b"editor contents");
     assert_eq!(fs::read(&path).unwrap(), b"editor contents");
@@ -698,7 +711,7 @@ fn a_new_editor_save_during_confirmation_gets_its_own_update_offer() {
     settle(&mut workspace, &context);
     let asked = asked.lock().unwrap();
     assert_eq!(asked.len(), 2);
-    assert_eq!(asked[1].actions[0].label, "Update Archive");
+    assert_eq!(asked[1].actions[0].label, "Update");
     let files = workspace.document.as_ref().unwrap().edits.files();
     assert_eq!(
         fs::read(&files.replaced[&0].source).unwrap(),
@@ -727,6 +740,43 @@ fn a_decrypted_copy_is_removed_when_its_archive_closes() {
         asked.lock().unwrap().is_empty(),
         "an unchanged copy needs no question"
     );
+}
+
+/// RAR archives cannot be rewritten, so the question says that and offers
+/// Keep… without naming the decrypted file.
+#[test]
+fn a_decrypted_copy_from_an_archive_that_cannot_be_rewritten_offers_keep() {
+    let fixture = encrypted_fixture();
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let name = first_name(&workspace);
+    let asked = script_alerts(&mut workspace, &[]);
+    let path = open_first_file(&mut workspace, &context);
+    let mut now = Instant::now();
+    fs::write(&path, b"edited in another app").unwrap();
+    sample_editor(&mut workspace, &mut now);
+    sample_editor(&mut workspace, &mut now);
+    show_editor_offer(&mut workspace, &context);
+
+    let asked = asked.lock().unwrap();
+    let [alert] = asked.as_slice() else {
+        panic!("one question: {asked:?}");
+    };
+    assert_eq!(
+        alert.question,
+        "Do you want to keep the changes to a decrypted file from “files.rar”?"
+    );
+    assert!(
+        alert.detail.starts_with(
+            "“files.rar” cannot be updated. ArcForge cannot rewrite archives in this format."
+        ),
+        "{}",
+        alert.detail
+    );
+    // The alert's text can reach a helper process's command line.
+    assert!(!alert.question.contains(&name) && !alert.detail.contains(&name));
+    let labels: Vec<_> = alert.actions.iter().map(|action| &action.label).collect();
+    assert_eq!(labels, ["Keep…", "Stop Watching", "Not Now"]);
 }
 
 #[test]
@@ -1030,7 +1080,7 @@ fn updating_a_dragged_file_reopens_the_closed_archive_without_saving_it() {
     sample_editor(&mut workspace, &mut now);
     sample_editor(&mut workspace, &mut now);
     show_editor_offer(&mut workspace, &context);
-    assert_eq!(asked.lock().unwrap()[0].actions[0].label, "Update Archive");
+    assert_eq!(asked.lock().unwrap()[0].actions[0].label, "Update");
     settle(&mut workspace, &context);
 
     let document = workspace.document.as_ref().unwrap();
@@ -1084,7 +1134,7 @@ fn replacing_the_closed_archive_with_identical_bytes_offers_to_keep_the_edit() {
     show_editor_offer(&mut workspace, &context);
     {
         let alert = &asked.lock().unwrap()[0];
-        assert_eq!(alert.actions[0].label, "Save Copy…");
+        assert_eq!(alert.actions[0].label, "Keep…");
         assert!(alert.detail.contains("The original archive has changed."));
     }
     settle(&mut workspace, &context);
@@ -1119,11 +1169,7 @@ fn a_second_settled_drag_copy_waits_until_the_first_reopen_is_staged() {
 
     let asked = asked.lock().unwrap();
     assert_eq!(asked.len(), 2);
-    assert!(
-        asked
-            .iter()
-            .all(|alert| alert.actions[0].label == "Update Archive")
-    );
+    assert!(asked.iter().all(|alert| alert.actions[0].label == "Update"));
     let document = workspace.document.as_ref().unwrap();
     let files = document.edits.files();
     assert_eq!(files.replaced.len(), 2);
@@ -1170,7 +1216,7 @@ fn reopening_for_an_edit_asks_again_before_leaving_a_different_dirty_archive() {
     settle(&mut workspace, &context);
 
     let asked = asked.lock().unwrap();
-    assert_eq!(asked[0].actions[0].label, "Update Archive");
+    assert_eq!(asked[0].actions[0].label, "Update");
     assert!(asked[1].actions.iter().any(|action| action.label == "Save"));
     let document = workspace.document.as_ref().unwrap();
     assert_eq!(document.source.path(), other.path);
