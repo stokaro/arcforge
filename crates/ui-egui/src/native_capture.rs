@@ -2397,22 +2397,6 @@ impl ArchiveWorkspace {
                         #[cfg(windows)]
                         windows_icon: None,
                     })
-                } else if notepad {
-                    use super::open_with::Listing;
-                    let open_with = self
-                        .open_with
-                        .as_mut()
-                        .ok_or("the platform's applications are not installed")?;
-                    let applications = match open_with.listing("Guide.txt", context) {
-                        Listing::Looking => return Ok(None),
-                        Listing::Unavailable(reason) => return Err(reason),
-                        Listing::Found(applications) => applications,
-                    };
-                    let application = applications
-                        .into_iter()
-                        .find(|app| app.name.eq_ignore_ascii_case("Notepad"))
-                        .ok_or("the Shell does not offer Notepad for the editor fixture")?;
-                    OpenTarget::Application(application)
                 } else {
                     OpenTarget::DefaultApp
                 };
