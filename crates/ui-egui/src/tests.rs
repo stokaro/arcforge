@@ -4362,6 +4362,9 @@ fn the_preview_window_renders_a_jpeg_above_the_whole_entry_budget() {
 
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
+    // The test context embeds the detached window in the workspace.
+    // Hide the Inspector so a painted Hex label identifies the preview tab.
+    workspace.show_inspector = false;
     workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
     assert!(
         workspace.current.is_none(),
@@ -4445,6 +4448,7 @@ fn the_preview_window_renders_a_jpeg_above_the_whole_entry_budget() {
         egui::PointerButton::Primary,
         11,
     );
+    assert!(workspace.preview_hex && !workspace.preview_show_image);
     let output = native_workspace_frame(&context, &mut workspace, size, 14, vec![]);
     let (next_button, _) = painted_text_rect(&output, "Next").unwrap();
     click_workspace(
@@ -4658,6 +4662,9 @@ fn the_preview_window_reads_a_large_stored_zip_entry_in_original_byte_pages() {
     fs::write(&fixture.path, stored_zip(b"large.bin", &payload)).unwrap();
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
+    // The test context embeds the detached window in the workspace.
+    // Hide the Inspector so a painted Hex label identifies the preview tab.
+    workspace.show_inspector = false;
     workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
     assert!(
         workspace.current.is_none(),
@@ -4746,6 +4753,7 @@ fn the_preview_window_reads_a_large_stored_zip_entry_in_original_byte_pages() {
         egui::PointerButton::Primary,
         15,
     );
+    assert!(workspace.preview_hex && !workspace.preview_show_image);
 
     let page = workspace.range_preview.as_ref().unwrap();
     let source = Some(Arc::clone(&page.source));
