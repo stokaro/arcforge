@@ -92,6 +92,8 @@ ROOT = Path(__file__).resolve().parent.parent
 APP_NAME = "ArcForge.app"
 APP_ID = "com.stokaro.arcforge"
 EXTENSION_ID = "com.stokaro.arcforge.quicklook"
+INSTALLER_PACKAGE_TYPE = "com.apple.installer-package-archive"
+APPLE_INSTALLER = "/System/Library/CoreServices/Installer.app"
 VOLUME = "ArcForge Unsigned"
 INSTALLED = Path("/Applications") / APP_NAME
 EXECUTABLE = "Contents/MacOS/arcforge"
@@ -1115,7 +1117,14 @@ return "absent"''', timeout=120)
                 )
             arcforge = [path for path in current.get("handlers", []) if path.endswith(f"/{APP_NAME}")]
             if installed and current.get("known"):
-                self.require(scene, arcforge == [str(INSTALLED)],
+                # Recent macOS releases reserve installer packages for Installer.
+                # Recognize its exact response before and after the install.
+                installer_only = (
+                    identifier == INSTALLER_PACKAGE_TYPE
+                    and previous.get("default") == current.get("default") == APPLE_INSTALLER
+                    and previous.get("handlers") == current.get("handlers") == [APPLE_INSTALLER]
+                )
+                self.require(scene, installer_only or arcforge == [str(INSTALLED)],
                              f"ArcForge is not offered once, from /Applications, for {identifier}: {arcforge}")
             if not installed:
                 self.require(scene, not arcforge, f"ArcForge is still offered for {identifier}: {arcforge}")
