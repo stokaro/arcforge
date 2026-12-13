@@ -4,7 +4,7 @@ use std::sync::Arc;
 use super::jobs::check_cancel;
 use super::open_with::ChooserOutcome;
 
-use arcforge_core::archive::temporary::{CopyOrigin, Session, TemporaryCopy};
+use arcforge_core::archive::temporary::{CopyOrigin, Reserved, Session, TemporaryCopy};
 use arcforge_core::archive::{
     ArchiveError, ArchiveSnapshot, CancellationToken, DownloadMarkOutcome, EntryId,
 };
@@ -94,15 +94,32 @@ pub(super) fn prepare(
     origin: CopyOrigin,
     cancel: &CancellationToken,
 ) -> Result<TemporaryCopy, ArchiveError> {
-    let (copy, mark) = session.copy_entry(snapshot, entry, origin, cancel, |path| {
-        if opens_as_program(path) {
-            Err(ArchiveError::Unsupported(
-                "this file type can run as a program or shortcut. Use the preview or extract the file explicitly".into(),
-            ))
-        } else {
-            Ok(())
-        }
-    })?;
+    prepare_in(session, session.reserve(), snapshot, entry, origin, cancel)
+}
+
+/// Where [`prepare_in`] puts the copy, found without writing anything.
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+pub(super) fn planned(
+    session: &Session,
+    reserved: &Reserved,
+    snapshot: &ArchiveSnapshot,
+    entry: EntryId,
+    cancel: &CancellationToken,
+) -> Result<std::path::PathBuf, ArchiveError> {
+    session.planned_copy(reserved, snapshot, entry, cancel, refuse_programs)
+}
+
+/// [`prepare`] at the path a reservation named.
+pub(super) fn prepare_in(
+    session: &Arc<Session>,
+    reserved: Reserved,
+    snapshot: &ArchiveSnapshot,
+    entry: EntryId,
+    origin: CopyOrigin,
+    cancel: &CancellationToken,
+) -> Result<TemporaryCopy, ArchiveError> {
+    let (copy, mark) =
+        session.copy_entry_in(reserved, snapshot, entry, origin, cancel, refuse_programs)?;
     // Another app must not receive a file from a downloaded archive without
     // the mark that makes the system check it.
     if mark == DownloadMarkOutcome::NotStored {
@@ -113,6 +130,16 @@ pub(super) fn prepare(
         ));
     }
     Ok(copy)
+}
+
+fn refuse_programs(path: &Path) -> Result<(), ArchiveError> {
+    if opens_as_program(path) {
+        Err(ArchiveError::Unsupported(
+            "this file type can run as a program or shortcut. Use the preview or extract the file explicitly".into(),
+        ))
+    } else {
+        Ok(())
+    }
 }
 
 fn opens_as_program(path: &Path) -> bool {

@@ -108,12 +108,12 @@ try {
     $ActionLabel = if ($StageChanges) { 'Stage Changes' } else { '' }
     if ($UpdateArchive) {
         if ($Kind -ne 'message-box' -or $Title -cne 'ArcForge' -or
-            $Buttons -cne 'Update Archive|Stop Watching|Ignore Once|Cancel' -or
+            $Buttons -cne 'Update|Stop Watching|Not Now|Cancel' -or
             $WaitForExpiry -or $StageChanges -or $CreationAction -or $WriteLimits -or
             $ExtractWithMetadata -or $MacMetadata -or $PasswordPrompt) {
             throw 'The editor update requires an owned ArcForge alert with the exact editor buttons.'
         }
-        $ActionLabel = 'Update Archive'
+        $ActionLabel = 'Update'
     }
     if ($CreationAction) {
         if ($Kind -ne 'message-box' -or $Title -cne 'ArcForge' -or $StageChanges -or $WaitForExpiry) {

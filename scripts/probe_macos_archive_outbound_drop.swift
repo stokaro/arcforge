@@ -106,6 +106,15 @@ func capture(_ output: URL, _ name: String) throws {
     try require(command.terminationStatus == 0, "Could not capture the composed desktop")
 }
 
+/// Copies ArcForge recorded for an app. A file URL that Finder read while
+/// the button was held is removed again when Finder takes the promise.
+private func recordedCopies() -> [String] {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("arcforge-\(getuid())", isDirectory: true)
+    guard let walk = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil) else { return [] }
+    return walk.compactMap { $0 as? URL }.filter { $0.lastPathComponent == "copy.json" }.map(\.path)
+}
+
 private func deliveredNames(in directory: URL) throws -> [String] {
     try FileManager.default.contentsOfDirectory(atPath: directory.path)
         .filter { $0 != ".DS_Store" }
@@ -257,6 +266,7 @@ private func verifyPromisedFiles(in target: URL) throws {
             if captureHeld { try capture(output, "01-arcforge-drag-over-finder") }
             let before = try deliveredNames(in: target)
             try require(before.isEmpty, "A destination appeared before the button was released")
+            print("Recorded copies while held over Finder: \(recordedCopies().count)")
             if cancel {
                 key(53)
                 try post(.leftMouseUp, guide)
@@ -269,6 +279,13 @@ private func verifyPromisedFiles(in target: URL) throws {
             try verifyPromisedFiles(in: target)
             let unchanged = try Data(contentsOf: archive)
             try require(unchanged == source, "The original archive changed")
+            do {
+                _ = try wait("Finder took the file URL instead of the promise") {
+                    recordedCopies().isEmpty ? true : nil
+                }
+            } catch {
+                throw Failure("\(error): \(recordedCopies())")
+            }
         }
         try drag(cancel: false, captureHeld: true)
         try verifyDelivery()
@@ -286,6 +303,7 @@ private func verifyPromisedFiles(in target: URL) throws {
         RunLoop.main.run(until: Date().addingTimeInterval(0.7))
         let afterCancel = try deliveredNames(in: target)
         try require(afterCancel.isEmpty, "Cancel wrote files")
+        _ = try wait("A canceled drag left a recovery-folder copy") { recordedCopies().isEmpty ? true : nil }
         print("Canceled the next drag without writing a destination")
         try drag(cancel: false)
         try verifyDelivery()

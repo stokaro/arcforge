@@ -5,13 +5,13 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use arcforge_core::archive::temporary::{CopyOrigin, EditorCopy, EditorVersion};
+use arcforge_core::archive::temporary::{CopyOrigin, EditorCopy, EditorVersion, Sensitivity};
 use arcforge_core::archive::{
     ArchiveCapability, ArchiveError, CancellationToken, EntryId, EntryKind, StagedInput,
 };
 use arcforge_core::settings::Appearance;
 
-use super::{TemporaryCopy, copy_label};
+use super::{TemporaryCopy, archive_label, copy_label};
 use crate::jobs::{Completed, PreparedDocument, Ticket};
 use crate::lifecycle::{AlertAction, AlertKind, Dismiss, NativeAlert};
 
@@ -61,14 +61,14 @@ impl Target {
             .as_ref()
             .is_some_and(|location| location.is_nested())
         {
-            return Some("Changes to files in nested archives cannot be imported.");
+            return Some("ArcForge cannot update files inside nested archives.");
         }
         if document
             .snapshot
             .require(ArchiveCapability::AddFiles)
             .is_err()
         {
-            return Some("This archive does not support replacing files.");
+            return Some("ArcForge cannot rewrite archives in this format.");
         }
         let Some(entry) = document.entry(self.entry) else {
             return Some("The original entry has been removed.");
@@ -135,12 +135,48 @@ struct Watch {
     offered: Option<EditorVersion>,
     pending: Option<EditorVersion>,
     last_staged: Option<PathBuf>,
+    /// The version last staged, so a change already in the archive is not
+    /// asked about again before a close.
+    staged: Option<EditorVersion>,
     dragged_source_unchanged: Option<bool>,
     package_reported: bool,
     automatic: bool,
 }
 
 impl Watch {
+    /// The settled change the user has not decided on: one still to be
+    /// offered, or one answered with Not Now.
+    fn undecided(&self) -> Option<&EditorVersion> {
+        self.pending.as_ref().or_else(|| {
+            self.offered.as_ref().filter(|offered| {
+                !self
+                    .staged
+                    .as_ref()
+                    .is_some_and(|staged| staged.same_contents(offered))
+            })
+        })
+    }
+
+    /// Why this watch's change cannot be staged now, if it cannot.
+    fn problem(
+        &self,
+        token: u64,
+        document: Option<&PreparedDocument>,
+        source_changed: bool,
+    ) -> Option<&'static str> {
+        let original_open = self.target.origin.document == token;
+        match (original_open, self.dragged_source_unchanged) {
+            (false, Some(true)) => None,
+            (false, Some(false)) => Some(ARCHIVE_CHANGED),
+            _ => self.target.workspace_conflict(
+                token,
+                document,
+                source_changed,
+                self.last_staged.as_deref(),
+            ),
+        }
+    }
+
     fn observe(&mut self, version: Option<EditorVersion>) {
         let stable = self
             .last_checked
@@ -156,7 +192,7 @@ impl Watch {
             {
                 return None;
             }
-            // An intervening stable save ends Ignore Once, even if the
+            // An intervening stable save ends Not Now, even if the
             // editor briefly restores the original bytes.
             self.offered = None;
             match current.matches_original() {
@@ -211,6 +247,7 @@ impl EditorWatches {
             offered: None,
             pending: None,
             last_staged: None,
+            staged: None,
             dragged_source_unchanged: None,
             package_reported: false,
             automatic: false,
@@ -343,16 +380,7 @@ impl EditorWatches {
         let eligible = |watch: &Watch| {
             let version = watch.pending.as_ref()?;
             let original_open = watch.target.origin.document == document_token;
-            let problem = match (original_open, watch.dragged_source_unchanged) {
-                (false, Some(true)) => None,
-                (false, Some(false)) => Some(ARCHIVE_CHANGED),
-                _ => watch.target.workspace_conflict(
-                    document_token,
-                    document,
-                    source_changed,
-                    watch.last_staged.as_deref(),
-                ),
-            };
+            let problem = watch.problem(document_token, document, source_changed);
             (!original_open || !watch.automatic || version.completed() || problem.is_some())
                 .then_some(problem)
         };
@@ -378,6 +406,8 @@ impl EditorWatches {
         Some(EditorOffer {
             path: watch.path.clone(),
             label: copy_label(copy),
+            archive: archive_label(copy.source()),
+            sensitive: copy.sensitivity() == Sensitivity::Sensitive,
             replacement: EditorReplacement {
                 target: watch.target.clone(),
                 copy: watch.copy.clone(),
@@ -387,6 +417,84 @@ impl EditorWatches {
             },
             problem,
             automatic,
+        })
+    }
+
+    /// Whether the copy at `path` has an undecided change that could be
+    /// staged now.
+    pub(super) fn can_update(
+        &self,
+        path: &Path,
+        document_token: u64,
+        document: Option<&PreparedDocument>,
+        source_changed: bool,
+    ) -> bool {
+        self.watches.iter().any(|watch| {
+            watch.path == path
+                && watch.undecided().is_some()
+                && watch
+                    .problem(document_token, document, source_changed)
+                    .is_none()
+        })
+    }
+
+    /// The copies of document `token` with an undecided change that the
+    /// document could stage now.
+    pub(super) fn undecided(
+        &self,
+        document_token: u64,
+        document: Option<&PreparedDocument>,
+        source_changed: bool,
+    ) -> Vec<PathBuf> {
+        self.watches
+            .iter()
+            .filter(|watch| {
+                watch.target.origin.document == document_token
+                    && watch.undecided().is_some()
+                    && watch
+                        .problem(document_token, document, source_changed)
+                        .is_none()
+            })
+            .map(|watch| watch.path.clone())
+            .collect()
+    }
+
+    /// The undecided change of `copy` as an offer the user has accepted,
+    /// when it can be staged now.
+    pub(super) fn accepted_offer(
+        &mut self,
+        copy: &TemporaryCopy,
+        document_token: u64,
+        document: Option<&PreparedDocument>,
+        source_changed: bool,
+    ) -> Option<EditorOffer> {
+        let watch = self
+            .watches
+            .iter_mut()
+            .find(|watch| watch.path == copy.path())?;
+        if watch
+            .problem(document_token, document, source_changed)
+            .is_some()
+        {
+            return None;
+        }
+        let version = watch.undecided()?.clone();
+        watch.pending = None;
+        watch.offered = Some(version.clone());
+        Some(EditorOffer {
+            path: watch.path.clone(),
+            label: copy_label(copy),
+            archive: archive_label(copy.source()),
+            sensitive: copy.sensitivity() == Sensitivity::Sensitive,
+            replacement: EditorReplacement {
+                target: watch.target.clone(),
+                copy: watch.copy.clone(),
+                version,
+                last_staged: watch.last_staged.clone(),
+                reopened: false,
+            },
+            problem: None,
+            automatic: false,
         })
     }
 
@@ -460,6 +568,7 @@ impl EditorWatches {
                     if offer.replacement.reopened {
                         watch.target.origin.document = document_token;
                     }
+                    watch.staged = Some(offer.replacement.version.clone());
                     watch.last_staged = document
                         .edits
                         .files()
@@ -492,6 +601,10 @@ impl EditorWatches {
 pub(super) struct EditorOffer {
     pub(super) path: PathBuf,
     label: String,
+    /// The archive's file name, which the question may show even for a
+    /// decrypted copy whose own name it must not.
+    archive: String,
+    sensitive: bool,
     pub(super) replacement: EditorReplacement,
     pub(super) problem: Option<&'static str>,
     pub(super) automatic: bool,
@@ -517,23 +630,24 @@ impl EditorOffer {
     }
 
     pub(super) fn alert(&self, appearance: Appearance) -> NativeAlert {
+        let archive = &self.archive;
         let (question, detail, primary, key, kind) = match self.problem {
             Some(problem) => (
-                format!("Keep the changes to {}?", self.label),
+                format!("Do you want to keep the changes to {}?", self.label),
                 format!(
-                    "{problem} You can save the edited file separately. Ignore Once keeps the copy and watches for the next save."
+                    "“{archive}” cannot be updated. {problem} Keep saves the edited file to a place you choose and leaves the archive as it is. Not Now keeps the copy and asks again after the next change."
                 ),
-                "Save Copy…",
-                'S',
+                "Keep…",
+                'K',
                 AlertKind::Warning,
             ),
             None => (
-                format!("Update the archive with changes to {}?", self.label),
+                update_question(&self.label, archive, self.sensitive),
                 format!(
-                    "The edited file is {}. Finish saving in the other app before updating. ArcForge stages this change for your next archive save.",
+                    "The edited file is {}. Finish saving in the other app first. Update stages the change, and saving the archive writes it. Not Now asks again after the next change.",
                     crate::format_bytes(self.replacement.version.size())
                 ),
-                "Update Archive",
+                "Update",
                 'U',
                 AlertKind::Question,
             ),
@@ -552,8 +666,8 @@ impl EditorOffer {
                     access_key: 'W',
                 },
                 AlertAction {
-                    label: "Ignore Once".into(),
-                    access_key: 'I',
+                    label: "Not Now".into(),
+                    access_key: 'N',
                 },
             ],
             loses_data: false,
@@ -564,6 +678,16 @@ impl EditorOffer {
             appearance,
             close_requested: None,
         }
+    }
+}
+
+/// The question names the archive, and the file only when its name is not
+/// secret: an alert's text can reach a helper process's command line.
+fn update_question(label: &str, archive: &str, sensitive: bool) -> String {
+    if sensitive {
+        format!("Do you want to update a decrypted file in “{archive}”?")
+    } else {
+        format!("Do you want to update {label} in “{archive}”?")
     }
 }
 
@@ -633,5 +757,20 @@ impl EditorReplacement {
     pub(super) fn export(&self, destination: &Path) -> Result<bool, ArchiveError> {
         self.copy
             .export_version(&self.version, destination, &CancellationToken::default())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_update_question_names_a_decrypted_file_only_by_its_archive() {
+        assert_eq!(
+            super::update_question("“notes.txt”", "Project.zip", false),
+            "Do you want to update “notes.txt” in “Project.zip”?"
+        );
+        assert_eq!(
+            super::update_question("a decrypted file from “Locked.zip”", "Locked.zip", true),
+            "Do you want to update a decrypted file in “Locked.zip”?"
+        );
     }
 }

@@ -1,5 +1,7 @@
-//! A synchronous Explorer copy with deferred file paths. OLE owns the held
-//! gesture on the window thread. Only a released offer can start the worker.
+//! A synchronous copy with deferred file paths. OLE owns the held gesture
+//! on the window thread. Only a released offer can start the worker.
+//! Explorer gets a private staging folder that goes after the drop; another
+//! app that takes the files gets recovery-folder copies that stay.
 
 use std::cell::{Cell, RefCell};
 use std::mem::{ManuallyDrop, size_of};
@@ -68,6 +70,17 @@ impl PreparedDrop {
             staging: Some(Box::new(staging)),
         }
     }
+
+    /// Files that stay after the drop, for an app that may keep using them.
+    /// Their paths are converted here, so that a caller records the files
+    /// as given away only once the paths can be given.
+    pub fn kept(paths: Vec<PathBuf>) -> Result<Self, String> {
+        Self {
+            paths,
+            staging: None,
+        }
+        .with_explorer_paths()
+    }
     fn with_explorer_paths(mut self) -> Result<Self, String> {
         self.paths = std::mem::take(&mut self.paths)
             .into_iter()
@@ -97,6 +110,7 @@ pub enum DropCompletion {
 
 struct Job {
     prepare: Prepare,
+    open: Prepare,
     cancel: Cancel,
     wants_frame: WantsFrame,
     done: Box<dyn FnOnce(DropCompletion)>,
@@ -143,9 +157,11 @@ impl ArchiveDrag {
             && window_under_pointer().is_some_and(|window| window != self.window)
     }
 
+    /// `prepare` writes what Explorer copies; `open` what another app gets.
     pub fn queue(
         &self,
         prepare: impl FnOnce() -> Result<PreparedDrop, String> + Send + 'static,
+        open: impl FnOnce() -> Result<PreparedDrop, String> + Send + 'static,
         cancel: impl Fn() + 'static,
         wants_frame: impl Fn() -> bool + 'static,
         done: impl FnOnce(DropCompletion) + 'static,
@@ -155,6 +171,7 @@ impl ArchiveDrag {
         }
         self.state.pending.replace(Some(Job {
             prepare: Box::new(prepare),
+            open: Box::new(open),
             cancel: Box::new(cancel),
             wants_frame: Box::new(wants_frame),
             done: Box::new(done),
@@ -206,6 +223,7 @@ unsafe extern "system" fn window_message(
         START_DRAG => {
             if let Some(Job {
                 prepare,
+                open,
                 cancel,
                 wants_frame,
                 done,
@@ -217,7 +235,7 @@ unsafe extern "system" fn window_message(
                     // SAFETY: Release winit's capture on the window thread
                     // before OLE captures the pointer for the native drag.
                     unsafe { ReleaseCapture() };
-                    perform_drag(window, prepare, cancel, wants_frame)
+                    perform_drag(window, prepare, open, cancel, wants_frame)
                 } else {
                     DropCompletion::Canceled
                 };
@@ -269,10 +287,37 @@ fn over_explorer() -> bool {
         .any(|expected| name.iter().copied().eq(expected.encode_utf16()))
 }
 
+/// Where the drop went, set when the button is released.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Receiver {
+    Explorer,
+    App,
+}
+
 // These callbacks use Rc and the window thread's message queue. Keep OLE's
 // apartment proxy instead of advertising the free-threaded marshaler.
 #[implement(IDropSource, Agile = false)]
-struct Source(Rc<Cell<bool>>);
+struct Source {
+    released: Rc<Cell<Option<Receiver>>>,
+    /// The window under the pointer takes a copy, as its last feedback said.
+    accepted: Cell<bool>,
+    owner: HWND,
+}
+
+impl Source {
+    fn new(released: Rc<Cell<Option<Receiver>>>, owner: HWND) -> Self {
+        Self {
+            released,
+            accepted: Cell::new(false),
+            owner,
+        }
+    }
+
+    /// ArcForge's own window never takes the drop.
+    fn over_owner(&self) -> bool {
+        window_under_pointer() == Some(self.owner)
+    }
+}
 
 impl IDropSource_Impl for Source_Impl {
     fn QueryContinueDrag(&self, escape: BOOL, _: MODIFIERKEYS_FLAGS) -> HRESULT {
@@ -281,15 +326,21 @@ impl IDropSource_Impl for Source_Impl {
         } else if primary_down() {
             S_OK
         } else if over_explorer() {
-            self.0.set(true);
+            self.released.set(Some(Receiver::Explorer));
+            DRAGDROP_S_DROP
+        } else if self.accepted.get() && !self.over_owner() {
+            self.released.set(Some(Receiver::App));
             DRAGDROP_S_DROP
         } else {
             DRAGDROP_S_CANCEL
         }
     }
 
-    fn GiveFeedback(&self, _: DROPEFFECT) -> HRESULT {
-        if over_explorer() {
+    fn GiveFeedback(&self, effect: DROPEFFECT) -> HRESULT {
+        let explorer = over_explorer();
+        self.accepted
+            .set(!explorer && effect.0 & DROPEFFECT_COPY.0 != 0 && !self.over_owner());
+        if explorer || self.accepted.get() {
             DRAGDROP_S_USEDEFAULTCURSORS
         } else {
             // SAFETY: IDC_NO is the shared system cursor, which needs no release.
@@ -301,10 +352,11 @@ impl IDropSource_Impl for Source_Impl {
 
 #[implement(IDataObject, Agile = false)]
 struct Offer {
-    released: Rc<Cell<bool>>,
+    released: Rc<Cell<Option<Receiver>>>,
     in_drag: u16,
     feedback: [u16; 3],
     prepare: RefCell<Option<Prepare>>,
+    open: RefCell<Option<Prepare>>,
     prepared: Rc<RefCell<Option<Result<PreparedDrop, String>>>>,
     cancel: Cancel,
     owner: HWND,
@@ -316,13 +368,17 @@ impl IDataObject_Impl for Offer_Impl {
         self.QueryGetData(format).ok()?;
         // SAFETY: QueryGetData checked this caller-owned input pointer.
         if unsafe { (*format).cfFormat } == self.in_drag {
-            return medium(&u32::from(!self.released.get()).to_le_bytes());
+            return medium(&u32::from(self.released.get().is_none()).to_le_bytes());
         }
-        if !self.released.get() {
+        let Some(receiver) = self.released.get() else {
             return Err(PENDING.into());
-        }
+        };
         if self.prepared.borrow().is_none() {
-            let prepare = self.prepare.take().ok_or(PENDING)?;
+            let prepare = match receiver {
+                Receiver::Explorer => self.prepare.take(),
+                Receiver::App => self.open.take(),
+            }
+            .ok_or(PENDING)?;
             let result = run_worker(self.owner, prepare, &*self.cancel, &*self.wants_frame);
             self.prepared.replace(Some(result));
         }
@@ -417,6 +473,7 @@ impl IDataObject_Impl for Offer_Impl {
 fn perform_drag(
     owner: HWND,
     prepare: Prepare,
+    open: Prepare,
     cancel: Cancel,
     wants_frame: WantsFrame,
 ) -> DropCompletion {
@@ -425,15 +482,16 @@ fn perform_drag(
     if let Err(error) = unsafe { OleInitialize(None) } {
         return DropCompletion::Failed(error.to_string());
     }
-    let result = copy_to_explorer(owner, prepare, cancel, wants_frame);
+    let result = copy_to_receiver(owner, prepare, open, cancel, wants_frame);
     // SAFETY: OleInitialize above succeeded on this thread.
     unsafe { OleUninitialize() };
     result
 }
 
-fn copy_to_explorer(
+fn copy_to_receiver(
     owner: HWND,
     prepare: Prepare,
+    open: Prepare,
     cancel: Cancel,
     wants_frame: WantsFrame,
 ) -> DropCompletion {
@@ -451,20 +509,21 @@ fn copy_to_explorer(
     if in_drag == 0 || feedback.contains(&0) {
         return DropCompletion::Failed("Windows could not register the file drop formats".into());
     }
-    let released = Rc::new(Cell::new(false));
+    let released = Rc::new(Cell::new(None));
     let prepared = Rc::new(RefCell::new(None));
     let data: IDataObject = Offer {
         released: released.clone(),
         in_drag,
         feedback,
         prepare: RefCell::new(Some(prepare)),
+        open: RefCell::new(Some(open)),
         prepared: prepared.clone(),
         cancel,
         owner,
         wants_frame,
     }
     .into();
-    let source: IDropSource = Source(released).into();
+    let source: IDropSource = Source::new(released, owner).into();
     let mut effect = DROPEFFECT_NONE;
     // SAFETY: The interfaces live through the modal loop, and effect is writable.
     let outcome = unsafe { DoDragDrop(&data, &source, DROPEFFECT_COPY, &raw mut effect) };
@@ -636,11 +695,14 @@ mod tests {
 
     fn held_offer() -> IDataObject {
         Offer {
-            released: Rc::new(Cell::new(false)),
+            released: Rc::new(Cell::new(None)),
             in_drag: 0xc100,
             feedback: [0; 3],
             prepare: RefCell::new(Some(Box::new(|| {
                 panic!("a held offer must not stage files")
+            }))),
+            open: RefCell::new(Some(Box::new(|| {
+                panic!("a held offer must not write copies for an app")
             }))),
             prepared: Rc::new(RefCell::new(None)),
             cancel: Box::new(|| {}),
@@ -653,7 +715,7 @@ mod tests {
     #[test]
     fn drag_interfaces_keep_apartment_thread_affinity() {
         let offer = held_offer();
-        let source: IDropSource = Source(Rc::new(Cell::new(false))).into();
+        let source: IDropSource = Source::new(Rc::new(Cell::new(None)), null_mut()).into();
         assert!(offer.cast::<IAgileObject>().is_err());
         assert!(offer.cast::<IMarshal>().is_err());
         assert!(source.cast::<IAgileObject>().is_err());

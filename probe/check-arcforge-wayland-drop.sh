@@ -351,15 +351,15 @@ for scene in "${scenes[@]}"; do
         xdotool type --clearmodifiers 'Changed by Mousepad.'
         xdotool key --clearmodifiers ctrl+s
         wait_for 'Mousepad writing the edit into the private file' grep -Fxqs 'Changed by Mousepad.' "$private_file"
-        wait_for 'ArcForge asking to import the settled editor save' accessibility_node "" name "Update Archive"
+        wait_for 'ArcForge asking to import the settled editor save' accessibility_node "" name "Update"
         grim "$output/editor-update.png"
-        accessibility_node "" click "Update Archive"
+        accessibility_node "" click "Update"
         wait_for 'the archive showing a staged replacement' bounds "*$archive_title" >/dev/null
         cmp "$output/original-archive.zip" "$archive"
         if [[ "$scene" == closed ]]; then
             kill -0 "$source_pid"
             grim "$output/reopened-editor-update.png"
-            printf 'closed: Update Archive reopened the original ZIP in the running process before Save\n'
+            printf 'closed: Update reopened the original ZIP in the running process before Save\n'
         fi
         printf '%s: Mousepad opened the exact archive bytes and the real save staged a replacement\n' "$scene"
         swaymsg '[title=".*Archive Drag[.]zip.*"] focus' >/dev/null
