@@ -106,6 +106,37 @@ func capture(_ output: URL, _ name: String) throws {
     try require(command.terminationStatus == 0, "Could not capture the composed desktop")
 }
 
+private func deliveredNames(in directory: URL) throws -> [String] {
+    try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        .filter { $0 != ".DS_Store" }
+        .sorted()
+}
+
+private func verifyPromisedFiles(in target: URL) throws {
+    let folder = target.appendingPathComponent("Bundle Notes", isDirectory: true)
+    let empty = folder.appendingPathComponent("Empty", isDirectory: true)
+    let guide = target.appendingPathComponent("Guide.txt")
+    let notes = folder.appendingPathComponent("Note.txt")
+    do {
+        _ = try wait("Finder did not receive the exact selected file and complete folder") {
+            // A promised folder becomes visible as the writer creates it. The
+            // file inside it can arrive before the following empty directory.
+            guard (try? deliveredNames(in: target)) == ["Bundle Notes", "Guide.txt"],
+                  (try? deliveredNames(in: folder)) == ["Empty", "Note.txt"],
+                  (try? deliveredNames(in: empty)) == [],
+                  (try? Data(contentsOf: guide)) == Data("guide bytes\n".utf8),
+                  (try? Data(contentsOf: notes)) == Data("notes bytes\n".utf8)
+            else { return nil as Bool? }
+            return true
+        }
+    } catch {
+        func listing(_ directory: URL) -> String {
+            (try? deliveredNames(in: directory)).map { String(reflecting: $0) } ?? "unavailable"
+        }
+        throw Failure("\(error). Destination: \(listing(target)); Bundle Notes: \(listing(folder)); Empty: \(listing(empty))")
+    }
+}
+
 @main struct FinderDropReplay {
     @MainActor static func main() {
         do { try run() }
@@ -197,9 +228,6 @@ func capture(_ output: URL, _ name: String) throws {
         _ = try wait("The application did not retain both selected archive rows") {
             selected(namedRow(window, "Guide.txt")) && selected(namedRow(window, "Bundle Notes")) ? true : nil
         }
-        func results() throws -> [String] {
-            try FileManager.default.contentsOfDirectory(atPath: target.path).filter { $0 != ".DS_Store" }
-        }
         func drag(cancel: Bool, captureHeld: Bool = false) throws {
             let title = CGPoint(x: sourceFrame.minX + 275, y: sourceFrame.minY + 18)
             if NSWorkspace.shared.frontmostApplication?.processIdentifier != application.processIdentifier {
@@ -227,7 +255,7 @@ func capture(_ output: URL, _ name: String) throws {
                 heldAt = location
             }
             if captureHeld { try capture(output, "01-arcforge-drag-over-finder") }
-            let before = try results()
+            let before = try deliveredNames(in: target)
             try require(before.isEmpty, "A destination appeared before the button was released")
             if cancel {
                 key(53)
@@ -238,17 +266,7 @@ func capture(_ output: URL, _ name: String) throws {
             heldAt = nil
         }
         func verifyDelivery() throws {
-            let data = try wait("Finder did not receive the selected file and folder") {
-                guard let entries = try? results(), entries.sorted() == ["Bundle Notes", "Guide.txt"],
-                      let guide = try? Data(contentsOf: target.appendingPathComponent("Guide.txt")),
-                      let notes = try? Data(contentsOf: target.appendingPathComponent("Bundle Notes/Note.txt"))
-                else { return nil as (Data, Data)? }
-                return (guide, notes)
-            }
-            try require(data.0 == Data("guide bytes\n".utf8) && data.1 == Data("notes bytes\n".utf8),
-                        "The Finder output bytes differ from the original entries")
-            let folder = try FileManager.default.contentsOfDirectory(atPath: target.appendingPathComponent("Bundle Notes").path)
-            try require(folder.sorted() == ["Empty", "Note.txt"], "The promised archive folder lost its hierarchy")
+            try verifyPromisedFiles(in: target)
             let unchanged = try Data(contentsOf: archive)
             try require(unchanged == source, "The original archive changed")
         }
@@ -260,13 +278,13 @@ func capture(_ output: URL, _ name: String) throws {
         print("Finder received the exact two selected archive items. The ZIP is unchanged.")
         let evidence = output.appendingPathComponent("Delivered Files", isDirectory: true)
         try FileManager.default.createDirectory(at: evidence, withIntermediateDirectories: false)
-        for name in try results().sorted() {
+        for name in try deliveredNames(in: target) {
             try FileManager.default.moveItem(at: target.appendingPathComponent(name),
                                              to: evidence.appendingPathComponent(name))
         }
         try drag(cancel: true)
         RunLoop.main.run(until: Date().addingTimeInterval(0.7))
-        let afterCancel = try results()
+        let afterCancel = try deliveredNames(in: target)
         try require(afterCancel.isEmpty, "Cancel wrote files")
         print("Canceled the next drag without writing a destination")
         try drag(cancel: false)
