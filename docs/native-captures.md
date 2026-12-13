@@ -1111,7 +1111,7 @@ exactly in each job.
 | Desktop | External save recorded by the replay | Capture manifest and frames |
 | --- | --- | --- |
 | macOS 26 ARM64 | TextEdit wrote 46 bytes and replaced the working copy | [Hosted artifact](https://github.com/stokaro/arcforge/actions/runs/49096163455/artifacts/16668304815) |
-| macOS 15 ARM64 | The capture driver wrote the fixture edit | [Hosted artifact](https://github.com/stokaro/arcforge/actions/runs/49096163455/artifacts/16671480119) |
+| macOS 15 ARM64 and Intel | The capture driver wrote the fixture edit | [ARM64](https://github.com/stokaro/arcforge/actions/runs/49096163455/artifacts/16671480119) · [Intel](https://github.com/stokaro/arcforge/actions/runs/49096163455/artifacts/16672096646) |
 | Windows x64 and ARM64 | Notepad wrote 71 bytes in place | [x64](https://github.com/stokaro/arcforge/actions/runs/49096163455/artifacts/16670019687) · [ARM64](https://github.com/stokaro/arcforge/actions/runs/49096163455/artifacts/16670633553) |
 | Linux x64 and ARM64 | Mousepad wrote 71 bytes and replaced the working copy | [x64](https://github.com/stokaro/arcforge/actions/runs/49096163455/artifacts/16669607512) · [ARM64](https://github.com/stokaro/arcforge/actions/runs/49096163455/artifacts/16670450632) |
 
