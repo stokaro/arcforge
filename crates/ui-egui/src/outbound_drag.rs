@@ -39,8 +39,10 @@ pub struct ArchiveDragRequest {
     pub directory: bool,
     /// Finder's file promise: extract into the destination it names.
     pub write: PromiseWriter,
-    /// An app or the Dock reads a file URL instead.
-    pub open: AppOpener,
+    /// An app or the Dock reads a file URL instead. `None` when the drag
+    /// offers apps nothing: it holds a folder, or more than
+    /// [`APP_DRAG_LIMIT`] bytes.
+    pub open: Option<AppOpener>,
     /// A receiver asked for the promised file's name: Finder takes the
     /// promise, whatever read the file URL while the button was held.
     pub claimed: PromiseClaim,
@@ -48,6 +50,15 @@ pub struct ArchiveDragRequest {
 
 #[cfg(target_os = "macos")]
 pub type PromiseClaim = Arc<dyn Fn() + Send + Sync>;
+
+/// The most a macOS drag offers apps and the Dock as files. AppKit asks for
+/// a file URL on the main thread and waits for the answer, and receivers
+/// such as Finder and TextEdit ask while the pointer is only passing over
+/// them, so the copy is written then, with the window waiting and no Stop.
+/// A larger selection, or one with a folder, goes only to Finder, which
+/// takes the promise and extracts with progress and Stop.
+#[cfg(target_os = "macos")]
+pub const APP_DRAG_LIMIT: u64 = 128 * 1024 * 1024;
 
 /// What ends a macOS drag: whether the receiver took it.
 #[cfg(target_os = "macos")]
@@ -254,31 +265,27 @@ impl ArchiveWorkspace {
             generation: self.generation,
         };
         let work = ArchiveDragWork::new();
+        let for_apps = offers_apps(&document, &selections);
         let mut promises = Vec::with_capacity(selections.len());
         for (name, selection) in selections {
             let directory = selection.directory;
-            let open = self.app_opener(AppCopyPlan {
-                document: Arc::clone(&document),
-                selections: vec![(name.clone(), selection.clone())],
-                // A session that could not start fails the read.
-                session: match &session {
-                    Ok(session) => Arc::clone(session),
-                    Err(error) => {
-                        let error = error.clone();
-                        promises.push(ArchiveDragRequest {
-                            name: name.clone(),
-                            directory,
-                            write: self.promise_writer(&document, selection, &work, context),
-                            open: Arc::new(move || Err(error.clone())),
-                            claimed: promise_claim(&work),
-                        });
-                        continue;
-                    }
-                },
-                origin,
-                cancel: work.cancel.clone(),
-                progress: work.state.clone(),
-                repaint: context.clone(),
+            let open = for_apps.then(|| {
+                self.app_opener(AppCopyPlan {
+                    document: Arc::clone(&document),
+                    selections: vec![(name.clone(), selection.clone())],
+                    // A session that could not start fails the read.
+                    session: match &session {
+                        Ok(session) => Arc::clone(session),
+                        Err(error) => {
+                            let error = error.clone();
+                            return Arc::new(move || Err(error.clone())) as AppOpener;
+                        }
+                    },
+                    origin,
+                    cancel: work.cancel.clone(),
+                    progress: work.state.clone(),
+                    repaint: context.clone(),
+                })
             });
             promises.push(ArchiveDragRequest {
                 name,
@@ -719,6 +726,32 @@ impl ArchiveWorkspace {
             ));
         }
     }
+}
+
+/// Whether a drag offers apps and the Dock its files: only files, which
+/// together hold at most [`APP_DRAG_LIMIT`] bytes.
+#[cfg(target_os = "macos")]
+fn offers_apps(document: &PreparedDocument, selections: &[(String, Selection)]) -> bool {
+    within_app_limit(selections.iter().map(|(_, selection)| {
+        selection
+            .entry
+            .and_then(|id| document.entry(id))
+            .filter(|entry| !selection.directory && entry.kind == EntryKind::File)
+            .map(|entry| entry.size)
+    }))
+}
+
+/// Whether every item is a file, given as `Some(size)`, and the files hold
+/// at most [`APP_DRAG_LIMIT`] bytes together.
+#[cfg(target_os = "macos")]
+pub(crate) fn within_app_limit(sizes: impl IntoIterator<Item = Option<u64>>) -> bool {
+    let mut total = 0_u64;
+    sizes.into_iter().all(|size| {
+        size.is_some_and(|size| {
+            total = total.saturating_add(size);
+            total <= APP_DRAG_LIMIT
+        })
+    })
 }
 
 /// Record that a receiver asked for a promised file, on the thread AppKit

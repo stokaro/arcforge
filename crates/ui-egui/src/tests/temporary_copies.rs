@@ -2415,6 +2415,42 @@ fn edit_in_app(workspace: &mut ArchiveWorkspace, context: &egui::Context, path: 
 
 #[cfg(target_os = "macos")]
 #[test]
+fn apps_are_offered_files_that_hold_at_most_128_mib_together() {
+    use crate::moving::outbound::{APP_DRAG_LIMIT, within_app_limit};
+    assert_eq!(APP_DRAG_LIMIT, 128 * 1024 * 1024);
+    assert!(within_app_limit([Some(APP_DRAG_LIMIT)]));
+    assert!(within_app_limit([Some(APP_DRAG_LIMIT - 1), Some(1)]));
+    assert!(!within_app_limit([Some(APP_DRAG_LIMIT), Some(1)]));
+    assert!(!within_app_limit([Some(u64::MAX), Some(u64::MAX)]));
+    // A folder, or an entry the document no longer has.
+    assert!(!within_app_limit([Some(1), None]));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_dragged_folder_goes_only_to_finder() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"A/notes.txt", b"first"), (b"small.txt", b"second")]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    workspace.select_all_visible(&context);
+    workspace.set_native_archive_drag_attached(true);
+    let key = workspace.selected_keys()[0].clone();
+    let payload = workspace.drag_payload(&key, 0).unwrap();
+    egui::DragAndDrop::set_payload(&context, payload);
+    let (requests, _ended, _work) = workspace.prepare_native_archive_drag(&context).unwrap();
+    assert_eq!(requests.len(), 2);
+    assert!(requests.iter().any(|request| request.directory));
+    // One folder keeps every item from apps, so none gets a partial drop.
+    assert!(requests.iter().all(|request| request.open.is_none()));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn an_app_that_reads_the_file_url_gets_one_copy_that_stays_watched_after_closing() {
     let fixture = Fixture::new(b"notes.txt");
     let context = egui::Context::default();
@@ -2428,8 +2464,8 @@ fn an_app_that_reads_the_file_url_gets_one_copy_that_stays_watched_after_closing
     };
     // The Dock reads the URL while the pointer is over an app's icon, and
     // the app reads it again when it opens the file.
-    let path = (request.open)().unwrap();
-    assert_eq!((request.open)().unwrap(), path);
+    let path = (request.open.as_ref().unwrap())().unwrap();
+    assert_eq!((request.open.as_ref().unwrap())().unwrap(), path);
     assert_eq!(path.file_name().unwrap(), "notes.txt");
     assert!(path.starts_with(fixture.directory.join("sessions")));
     ended(true);
@@ -2457,7 +2493,7 @@ fn a_file_url_read_while_the_drag_was_held_goes_when_no_app_took_the_drop() {
         drag_first_row(&mut workspace, &context);
         let (requests, ended, work) = workspace.prepare_native_archive_drag(&context).unwrap();
         workspace.native_archive_drag_started(work, &context);
-        let path = (requests[0].open)().unwrap();
+        let path = (requests[0].open.as_ref().unwrap())().unwrap();
         assert!(path.exists());
         // Finder asks for the file's name when it takes the promise; it
         // may write it only after AppKit has ended the drag.
@@ -2491,7 +2527,7 @@ fn a_file_url_refused_while_held_is_reported_only_for_a_drop_on_an_app() {
         drag_first_row(&mut workspace, &context);
         let (requests, ended, work) = workspace.prepare_native_archive_drag(&context).unwrap();
         workspace.native_archive_drag_started(work, &context);
-        assert!((requests[0].open)().is_err());
+        assert!((requests[0].open.as_ref().unwrap())().is_err());
         workspace.update_archive_drag();
         assert!(
             workspace.error.is_none(),
@@ -2528,7 +2564,7 @@ fn a_file_url_read_after_the_drag_ended_gives_a_watched_copy() {
     workspace.native_archive_drag_started(work, &context);
     ended(true);
     workspace.update_archive_drag();
-    let path = (requests[0].open)().unwrap();
+    let path = (requests[0].open.as_ref().unwrap())().unwrap();
     workspace.update_archive_drag();
     assert!(path.exists());
     assert_eq!(workspace.status, "Gave the dropped items to the app");
