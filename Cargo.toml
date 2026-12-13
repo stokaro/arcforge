@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "apps/*", "xtask"]
-exclude = ["vendor/accesskit_macos", "vendor/eframe", "vendor/egui-wgpu", "vendor/pdfcraft-renderer/*", "vendor/sevenz-rust2"]
+exclude = ["vendor/accesskit_macos", "vendor/eframe", "vendor/egui-wgpu", "vendor/pdfcraft-renderer/*", "vendor/sevenz-rust2", "vendor/smithay-clipboard"]
 default-members = ["apps/arcforge", "apps/arcforge-cli"]
 
 [workspace.package]
@@ -25,6 +25,8 @@ eframe = { version = "=0.37.0", default-features = false, features = ["accesskit
 image = { version = "=0.25.10", default-features = false, features = ["bmp", "dds", "exr", "ff", "gif", "hdr", "ico", "jpeg", "png", "pnm", "qoi", "tga", "tiff", "webp"] }
 rfd = { version = "=0.18.0", default-features = false, features = ["xdg-portal", "wayland", "common-controls-v6"] }
 raw-window-handle = "=0.6.2"
+# The clipboard of egui under Wayland; its local copy also reports dropped files.
+smithay-clipboard = "=0.7.3"
 dirs = "=7.0.0"
 # The XDG Settings portal on Linux, with the features accesskit already uses.
 zbus = { version = "=5.19.0", default-features = false, features = ["async-io"] }
@@ -101,6 +103,8 @@ eframe = { path = "vendor/eframe" }
 egui-wgpu = { path = "vendor/egui-wgpu" }
 # Preserve native X11 and Windows input, and expose the held Wayland drag press. See THIRD_PARTY_NOTICES.md.
 winit = { git = "https://github.com/stokaro/winit", rev = "c06173c27ee171c6ddfc52f8c2ae7616432acf11" }
+# Files dropped from other applications under Wayland, on the clipboard's data device (#55).
+smithay-clipboard = { path = "vendor/smithay-clipboard" }
 # PdfCraft's bounded renderer, without its editor, user interface, or JavaScript.
 hayro = { path = "vendor/pdfcraft-renderer/hayro" }
 hayro-interpret = { path = "vendor/pdfcraft-renderer/hayro-interpret" }

@@ -1089,11 +1089,13 @@ and the inspector and native window chrome have separate checks.
 
 On clean source `7cf880d61`, macOS 26 with TextEdit and both Linux targets
 with Mousepad passed the exact outline comparison and the independent ZIP
-and filesystem checks. The edited bytes and timestamp matched after
-extraction, and both ZIPs stayed byte-identical.
+and filesystem checks. Windows x64 passed the same checks with Notepad and
+restored five modification times. The edited bytes and timestamp matched
+after extraction, and both ZIPs stayed byte-identical.
 [macOS 26 ARM64](https://github.com/stokaro/arcforge/actions/runs/49088633815/artifacts/16665808505),
 [Linux x64](https://github.com/stokaro/arcforge/actions/runs/49088633815/artifacts/16666122278),
-and [Linux ARM64](https://github.com/stokaro/arcforge/actions/runs/49088633815/artifacts/16666368722).
+[Linux ARM64](https://github.com/stokaro/arcforge/actions/runs/49088633815/artifacts/16666368722),
+and [Windows x64](https://github.com/stokaro/arcforge/actions/runs/49088633815/artifacts/16667845064).
 
 The native ZIP replay generates its input from
 [its Python fixture and independent verifier](../xtask/src/gui_capture/verify_editor_extraction.py).

@@ -171,6 +171,28 @@ pub(super) struct ClipboardItems {
     /// while they are still the selection copies next to them, as Finder
     /// does, rather than into a copied folder.
     pasted: Option<(Vec<RowKey>, String)>,
+    /// The same rows for other windows and applications (#55).
+    transfer: Option<super::file_transfer::Transfer>,
+}
+
+impl ClipboardItems {
+    /// The text that names the rows on the clipboard.
+    pub(super) fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub(super) fn transfer(&self) -> Option<&super::file_transfer::Transfer> {
+        self.transfer.as_ref()
+    }
+
+    pub(super) fn transfer_mut(&mut self) -> Option<&mut super::file_transfer::Transfer> {
+        self.transfer.as_mut()
+    }
+
+    /// The rows stay for Paste within the archive only.
+    pub(super) fn forget_transfer(&mut self) {
+        self.transfer = None;
+    }
 }
 
 /// Whether the platform's copy modifier is held: Option on macOS, Ctrl on
@@ -214,8 +236,8 @@ impl ArchiveWorkspace {
         })
     }
 
-    /// Paste is available for what the clipboard holds.
-    pub(super) fn can_paste(&self) -> bool {
+    /// Paste is available for the rows cut or copied in this archive.
+    fn can_paste_own(&self) -> bool {
         self.has_clipboard_items()
             && self.clipboard.as_ref().is_some_and(|items| {
                 if items.copy {
@@ -224,6 +246,20 @@ impl ArchiveWorkspace {
                     self.can_move()
                 }
             })
+    }
+
+    /// Paste is available: for the rows cut or copied in this archive, for
+    /// files and other windows' rows in an archive that takes them, and for
+    /// an archive to open in an empty window. What the clipboard holds is
+    /// read when Paste is chosen.
+    pub(super) fn can_paste(&self) -> bool {
+        // Quitting removes every transfer folder; a paste may make one.
+        !self.temporary.quitting()
+            && (self.can_paste_own()
+                || (self.transfers_enabled() && self.can_add())
+                || (self.document.is_none()
+                    && self.can_open_archive()
+                    && self.has_file_clipboard()))
     }
 
     /// The selected rows as move or copy targets.
@@ -443,26 +479,38 @@ impl ArchiveWorkspace {
     }
 
     /// Edit > Copy outside a text field: remember the selection for Paste,
-    /// which stages copies of it.
+    /// which stages copies of it, and for other windows and applications.
     pub(super) fn copy_selection(&mut self, context: &egui::Context) {
-        if self.can_copy() {
+        if self.can_copy_selection() {
             self.remember_selection(true, context);
         }
     }
 
     fn remember_selection(&mut self, copy: bool, context: &egui::Context) {
-        let Some(document) = &self.document else {
+        let Some(document) = self.document.clone() else {
             return;
         };
+        let document = &document;
         if self.selection_count() == 0 {
             return;
         }
         let keys = self.selected_keys();
-        let paths = keys
-            .iter()
-            .filter_map(|key| key_path(document, key))
-            .collect::<Vec<_>>();
-        let text = paths.join("\n");
+        // An archive with encrypted names, or one inside an encrypted
+        // archive, keeps them off the clipboard, where clipboard histories
+        // would record them (#55).
+        let text =
+            if document.snapshot.names_encrypted() || document.snapshot.inside_encrypted_layer() {
+                format!(
+                    "{} from “{}”",
+                    super::counted(keys.len() as u64, "item", "items"),
+                    super::archive_label(document.snapshot.path())
+                )
+            } else {
+                keys.iter()
+                    .filter_map(|key| key_path(document, key))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            };
         // The window integration normalizes pasted line endings.
         let paste_text = text.replace("\r\n", "\n");
         context.copy_text(text);
@@ -471,12 +519,29 @@ impl ArchiveWorkspace {
         } else {
             ("Cut", "move")
         };
-        self.status = match keys.len() {
-            1 => format!("{verb} 1 item. Select a folder and choose Paste to {action} it."),
-            count => {
-                format!("{verb} {count} items. Select a folder and choose Paste to {action} them.")
-            }
+        // Within the archive Paste needs Copy or Move; elsewhere it is only
+        // for other windows and applications.
+        let within = if copy {
+            self.can_copy()
+        } else {
+            self.can_move()
         };
+        let transfer = self.begin_transfer(&keys, &paste_text, !copy, context);
+        let note = self.transfer_note(transfer.as_ref());
+        let count = keys.len();
+        let them = if count == 1 { "it" } else { "them" };
+        let items = super::counted(count as u64, "item", "items");
+        self.status = if within {
+            format!("{verb} {items}. Select a folder and choose Paste to {action} {them}.{note}")
+        } else {
+            let elsewhere = if self.file_clipboard_missing().is_some() {
+                "another archive"
+            } else {
+                "another archive or app"
+            };
+            format!("{verb} {items}. Paste {them} in {elsewhere}.{note}")
+        };
+        let locked = transfer.as_ref().is_some_and(|transfer| transfer.locked());
         self.clipboard = Some(ClipboardItems {
             source: Arc::downgrade(&document.source),
             keys,
@@ -484,7 +549,11 @@ impl ArchiveWorkspace {
             copy,
             pasting: None,
             pasted: None,
+            transfer,
         });
+        if locked {
+            self.unlock_transfer();
+        }
     }
 
     /// Forget the cut or copied items whose paths, `text`, did not reach the
@@ -516,9 +585,13 @@ impl ArchiveWorkspace {
         }
         // Keep the items for a later Paste while the archive is busy or
         // changed on disk.
-        if !self.can_paste() {
-            self.status =
-                "Paste is not available while the archive is busy or changed on disk.".into();
+        if !self.can_paste_own() {
+            self.status = if self.workspace_idle() && !self.source_changed && !self.blocks_selection
+            {
+                "Paste is not available: this archive cannot be changed.".into()
+            } else {
+                "Paste is not available while the archive is busy or changed on disk.".into()
+            };
             return true;
         }
         let Some(document) = self.document.clone() else {

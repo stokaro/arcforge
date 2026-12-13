@@ -786,6 +786,19 @@ impl InputPlan {
         summary
     }
 
+    /// Keep `folder`, a private folder of the session, while a staged input
+    /// read from it is staged or can be redone: ArcForge's own copies of
+    /// the inputs, such as items pasted from another window (#55).
+    pub fn keep_folder(&mut self, folder: &Arc<super::temporary::PrivateFolder>) {
+        for item in &mut self.items {
+            if let Some(input) = &mut item.staged
+                && input.source.starts_with(folder.path())
+            {
+                input.private_folder = Some(InputFolder(Arc::clone(folder)));
+            }
+        }
+    }
+
     /// The plan adds, replaces or deletes something.
     pub fn changes_archive(&self) -> bool {
         self.items.iter().any(|item| {

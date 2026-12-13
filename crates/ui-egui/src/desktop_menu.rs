@@ -1294,11 +1294,7 @@ impl ArchiveWorkspace {
                 state.can_move && self.selection_count() != 0,
                 Command::Cut,
             ),
-            action(
-                "Copy",
-                state.can_copy && self.selection_count() != 0,
-                Command::Copy,
-            ),
+            action("Copy", self.can_copy_selection(), Command::Copy),
             action("Paste", self.can_paste(), Command::Paste),
             action("Rename…", state.can_rename, Command::RenameSelected),
             action("Delete", state.can_delete, Command::DeleteSelected),

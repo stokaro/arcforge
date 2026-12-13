@@ -120,8 +120,9 @@ ArcForge builds `winit` 0.30.13 from a pinned commit of the
 [`arcforge/wayland-drag-origin` branch of stokaro/winit](https://github.com/stokaro/winit/tree/arcforge/wayland-drag-origin),
 a fork of [rust-windowing/winit](https://github.com/rust-windowing/winit)
 that fixes X11 input method preedits after a commit, control characters
-committed during a composition, and Escape during a composition. It also
-exposes the active Wayland pointer press for native drag sources. The
+committed during a composition, Escape during a composition, and Windows
+mouse presses that arrive before the move to their position. It exposes the
+active Wayland pointer press for native drag sources. The
 [winit inventory](docs/reference/winit.md) names the commit, its upstream
 base and the modifications. The crate stays under the **Apache-2.0**
 license, and the [dependency notices](licenses/dependencies.md) include it.
@@ -237,6 +238,12 @@ ArcForge carries local copies of eframe 0.37.0 and egui-wgpu 0.37.0 under the
 [egui-wgpu MIT terms](vendor/egui-wgpu/LICENSE-MIT). The
 [source inventory](docs/reference/eframe-accesskit.md) records the exact
 release and changes to the Glow accessibility integration.
+
+ArcForge also carries a local copy of smithay-clipboard 0.7.3 under the
+[smithay-clipboard MIT terms](vendor/smithay-clipboard/LICENSE). Its data
+device also takes files dropped on the archive window under Wayland; the
+[source inventory](docs/reference/smithay-clipboard.md) records the exact
+release and the changes.
 
 ArcForge also carries a local copy of accesskit_macos 0.27.2 from
 [upstream commit `f3026222`](https://github.com/AccessKit/accesskit/tree/f3026222559c7f5f46d8f25cb7404de68eb149f0/adapters/macos),
