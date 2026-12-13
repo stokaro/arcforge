@@ -56,7 +56,9 @@ pub struct StagedInput {
     // undo history keep the directory alive even after the watch ends.
     private_folder: Option<InputFolder>,
     recovery_save: Option<super::temporary::RecoverySaveMarker>,
-    saved_child_parent: Option<SavedChildParent>,
+    // Ordinary adds and replacements do not need a binding. Share it
+    // among the staged change, worker snapshots, and undo history.
+    saved_child_parent: Option<Arc<SavedChildParent>>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -305,11 +307,11 @@ impl StagedInput {
             });
         }
         let mut input = Self::new(source, &metadata, &TimeZone::UTC, stamp);
-        input.saved_child_parent = Some(SavedChildParent {
+        input.saved_child_parent = Some(Arc::new(SavedChildParent {
             snapshot: parent.id.clone(),
             revision: parent.metadata_revision.clone(),
             entry,
-        });
+        }));
         Ok(input)
     }
 
