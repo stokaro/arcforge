@@ -999,16 +999,17 @@ source checks took 30.45 minutes, packaging 14.83 minutes, Quick Look
 of keeping the slowest of ten green runs under 45 minutes.
 [Slowest measured job](https://github.com/stokaro/arcforge/actions/runs/49084099168/job/150985788265).
 
-Three unsigned runs with this split passed all six native targets and the
+Four unsigned runs with this split passed all six native targets and the
 complete bundle set. The second commit changed only these release notes.
 Both Apple silicon jobs ran for less than 45 minutes in each run, giving
-#816 three of the ten required runs.
+#816 four of the ten required runs.
 
 | Commit | Apple silicon source checks | Apple silicon native package | Complete bundle set |
 |---|---:|---:|---|
 | `3c9b2e994` | [28:31](https://github.com/stokaro/arcforge/actions/runs/49098766035/job/151032202791) | [31:21](https://github.com/stokaro/arcforge/actions/runs/49098766035/job/151032202884) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49098766035/job/151058726935) |
 | `43fd3cb69` | [26:43](https://github.com/stokaro/arcforge/actions/runs/49108533080/job/151063009891) | [35:28](https://github.com/stokaro/arcforge/actions/runs/49108533080/job/151063010025) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49108533080/job/151088324231) |
 | `68b8a60a1` | [24:44](https://github.com/stokaro/arcforge/actions/runs/49134005876/job/151143871069) | [30:02](https://github.com/stokaro/arcforge/actions/runs/49134005876/job/151143871152) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49134005876/job/151173734661) |
+| `7f46cb789` | [25:55](https://github.com/stokaro/arcforge/actions/runs/49139336281/job/151160666949) | [41:15](https://github.com/stokaro/arcforge/actions/runs/49139336281/job/151160667055) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49139336281/job/151191002932) |
 
 An earlier [candidate run](https://github.com/stokaro/arcforge/actions/runs/49130042219)
 at `68b8a60a1` finished the Apple silicon source and package jobs in 23:32
