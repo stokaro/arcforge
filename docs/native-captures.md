@@ -77,6 +77,15 @@ passed at `de5a4708` after the Icons view test kept its frame clock
 across an archive change. Both Linux artifacts include the native inbound
 drag and ZIP association checks.
 
+After the acceptance workflow was integrated with the Free edition changes,
+the [macOS 26 ARM64 capture](https://github.com/stokaro/arcforge/actions/runs/49062343444/artifacts/16655110621)
+passed on `8baf9ddae`. The renumbered metadata review and completed report
+appear in scenes 125 and 126. The report records four files, one directory,
+five restored modification times, and five restored permission settings.
+The independent ZIP and filesystem checks passed, and both archive hashes
+stayed fixed during extraction. The capture driver simulates the edit by
+writing to the temporary copy after the native handoff.
+
 The X11 runtime also needs `libxkbcommon-x11-0` on Ubuntu. The general
 `libxkbcommon-dev` build dependency does not supply that dynamically loaded X11
 library; a successful headless build or `--version` check cannot detect its absence.
