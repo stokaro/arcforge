@@ -24,7 +24,20 @@ $env:ARCFORGE_PORTABLE_HOME = $settings
 
 $rowName = 'Workspace speech proof.txt'
 $fixture = Join-Path $work 'Narrator reading.zip'
-New-FixtureZip $fixture ([ordered]@{ $rowName = "Public ArcForge accessibility fixture.`n"; 'Zipped notes.txt' = "Second row, sorted after the first.`n" })
+$popupCheck = $env:ARCFORGE_NARRATOR_POPUPS -eq '1'
+$secondName = if ($popupCheck) { 'Zipped-X.txt' } else { 'Zipped notes.txt' }
+New-FixtureZip $fixture ([ordered]@{ $rowName = "Public ArcForge accessibility fixture.`n"; $secondName = "Second row, sorted after the first.`n" })
+if ($popupCheck) {
+    # Give the second entry a CP437/CP850 ambiguity, with exactly the same raw
+    # name in both headers and the original ASCII entry's UTF-8 flag clear.
+    $encoding = [Text.Encoding]::Latin1
+    $contents = $encoding.GetString([IO.File]::ReadAllBytes($fixture))
+    if ([regex]::Matches($contents, [regex]::Escape($secondName)).Count -ne 2) {
+        throw 'The legacy filename placeholder must occur in both ZIP headers.'
+    }
+    $legacy = "Zipped-$([char]0x9B).txt"
+    [IO.File]::WriteAllBytes($fixture, $encoding.GetBytes($contents.Replace($secondName, $legacy)))
+}
 $originalHash = (Get-FileHash -LiteralPath $fixture).Hash
 $title = 'Narrator reading.zip - ArcForge'
 
@@ -203,6 +216,11 @@ try {
         [void][ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '02-checksum-focus.png'))
     } catch {
         $report.checksum_error = $_.Exception.GetBaseException().Message
+    }
+
+    if ($popupCheck) {
+        . "$PSScriptRoot/check_windows_narrator_popups.ps1"
+        return
     }
 
     # One Tab cycle from the checksum pop-up button: the archive list and the
