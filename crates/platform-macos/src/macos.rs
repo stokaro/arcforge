@@ -3820,6 +3820,10 @@ impl NativeShell {
     /// Place the Quick Look action in the separate preview window's content area.
     pub fn update_pdf_preview_control(&self, placement: Option<([f64; 4], bool)>) {
         let button = &self.pdf_quick_look;
+        let Some(([x, y, width, height], enabled)) = placement else {
+            button.removeFromSuperview();
+            return;
+        };
         let title = self.target.ivars().preview_window_title.borrow();
         let preview = title.as_ref().and_then(|title| {
             let app = NSApplication::sharedApplication(self.window.mtm());
@@ -3828,13 +3832,23 @@ impl NativeShell {
                 .find(|window| window.isVisible() && window.title().to_string() == *title)
                 .and_then(|window| window.contentView())
         });
-        let (Some(([x, y, width, height], enabled)), Some(view)) = (placement, preview) else {
+        // The native button must be a sibling of the winit view so it remains
+        // visible to the accessibility tree, as in the main window (#705).
+        // SAFETY: AppKit finds the content view's frame view on the main thread.
+        let frame = preview
+            .as_ref()
+            .and_then(|view| unsafe { view.superview() });
+        let (Some(view), Some(frame)) = (preview, frame) else {
             button.removeFromSuperview();
             return;
         };
-        if !button.isDescendantOf(&view) {
+        if !button.isDescendantOf(&frame) {
             button.removeFromSuperview();
-            view.addSubview(button);
+            frame.addSubview_positioned_relativeTo(
+                button,
+                NSWindowOrderingMode::Above,
+                Some(&view),
+            );
         }
         let bounds = view.bounds();
         let y = if view.isFlipped() {
@@ -3842,7 +3856,8 @@ impl NativeShell {
         } else {
             bounds.size.height - y - height
         };
-        button.setFrame(NSRect::new(NSPoint::new(x, y), NSSize::new(width, height)));
+        let rect = NSRect::new(NSPoint::new(x, y), NSSize::new(width, height));
+        button.setFrame(view.convertRect_toView(rect, Some(&frame)));
         button.setEnabled(enabled);
     }
 
