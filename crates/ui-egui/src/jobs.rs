@@ -24,9 +24,10 @@ use arcforge_core::archive::{
     check_creation_options, check_staged_files, create_archive_batch_encrypted,
     export_listing_with_progress, extract_archive_reviewed, plan_copy, plan_create_batch,
     plan_filtered_archive_inputs, plan_inputs, plan_move, plan_new_folder,
-    plan_portable_cleanup_with_progress, plan_rename_with_edits, preview_entry_payload,
-    project_names, reinterpret, revalidate_archive_with_progress,
-    save_archive_reviewed_with_progress, test_archive, validate_archive_comment,
+    plan_portable_cleanup_with_progress, plan_rename_with_edits,
+    preview_entry_payload_with_progress, project_names, reinterpret,
+    revalidate_archive_with_progress, save_archive_reviewed_with_progress, test_archive,
+    validate_archive_comment,
 };
 
 use super::RowKey;
@@ -1663,6 +1664,8 @@ pub(super) enum JobProgress {
     ExtractionReview(Box<super::held_extraction::Request>),
     /// How far opening or reopening an archive has come.
     Open(OpenProgress),
+    /// Bytes read for an explicit preview, including decoder work to reach it.
+    Preview(OpenProgress),
     /// How far user-started work over the opened archive has come, such
     /// as a filename review or a listing export. `action` names it for
     /// the status line, as in "Exporting the listing".
@@ -1972,9 +1975,13 @@ pub(super) fn reporter(
 ) -> ReportProgress {
     let (progress, context) = (Arc::clone(progress), context.clone());
     let ticket = request.ticket;
-    let open = request.task.opens().then(|| request.cancel.clone());
+    let discard_on_cancel = (request.task.opens() || matches!(request.task, Task::Preview { .. }))
+        .then(|| request.cancel.clone());
     Arc::new(move |sample| {
-        if open.as_ref().is_some_and(CancellationToken::is_cancelled) {
+        if discard_on_cancel
+            .as_ref()
+            .is_some_and(CancellationToken::is_cancelled)
+        {
             return;
         }
         if let Ok(mut latest) = progress.lock() {
@@ -2737,11 +2744,21 @@ pub(super) fn execute(
             load,
         } => {
             let mut limits = load.limits();
-            if matches!(load, PreviewLoad::OnDemand) {
-                limits.decoder_memory = document.decoder_memory();
-            }
-            let preview =
-                preview_entry_payload(&document.source, *entry, &limits, &request.cancel)?;
+            let sink = match load {
+                PreviewLoad::Automatic => OpenProgressSink::default(),
+                PreviewLoad::OnDemand => {
+                    limits.decoder_memory = document.decoder_memory();
+                    let progress = Arc::clone(progress);
+                    OpenProgressSink::new(move |sample| progress(JobProgress::Preview(sample)))
+                }
+            };
+            let preview = preview_entry_payload_with_progress(
+                &document.source,
+                *entry,
+                &limits,
+                &request.cancel,
+                &sink,
+            )?;
             let name = document
                 .entry(*entry)
                 .map(|entry| entry.name.display.as_str());

@@ -4250,6 +4250,45 @@ fn stale_open_cannot_replace_a_newer_document_or_reopen_a_closed_one() {
 }
 
 #[test]
+fn closing_the_preview_window_stops_its_read_but_keeps_an_inspector_read() {
+    let fixture = Fixture::new(b"entry.txt");
+    let context = egui::Context::default();
+    for owned_by_window in [false, true] {
+        let mut workspace = opened_workspace(&fixture, &context);
+        let (worker, requests, _replies) = Worker::test_channels();
+        workspace.worker = Some(worker);
+        workspace.selected = Some(0);
+        workspace.selected_entries.insert(0);
+        let window = Some((workspace.generation, 0));
+        if owned_by_window {
+            workspace.open_preview_window(&context);
+        } else {
+            workspace.preview_window = window;
+            workspace.preview_requested(&context);
+        }
+        let request = requests.try_recv().expect("an explicit preview read");
+        assert_eq!(workspace.preview_window, window);
+
+        workspace.close_preview_window();
+
+        assert!(workspace.preview_window.is_none());
+        assert_eq!(request.cancel.is_cancelled(), owned_by_window);
+        assert_eq!(
+            workspace.current,
+            (!owned_by_window).then_some(request.ticket),
+        );
+        workspace.apply(Reply {
+            ticket: request.ticket,
+            result: Ok(Completed::Preview(preview(0))),
+        });
+        assert_eq!(workspace.preview.is_none(), owned_by_window);
+        if owned_by_window {
+            assert_eq!(workspace.status, "Preview canceled.");
+        }
+    }
+}
+
+#[test]
 fn stale_preview_and_cancelled_error_cannot_overwrite_current_selection() {
     let fixture = Fixture::new(b"entry.txt");
     let current = Ticket {

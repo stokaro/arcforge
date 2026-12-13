@@ -481,8 +481,15 @@ holds one ticket and the workspace already applies only the current one.
 Since #564 `preview_entry_payload_with_progress` reports Copying of the
 entry's size, with the bytes decoded to reach it of their recorded total,
 for a compressed TAR (in 1 MiB steps) and a solid 7z (every 64 KiB). A RAR
-preview decodes in one rars call with no hook and reports nothing yet; the
-desktop does not show preview progress until #545.
+preview decodes in one rars call and has no byte counter. ArcForge's
+preview surfaces show provider counters during a user-requested read,
+with a spinner when no counters are available. Stop discards the pending
+result and requests cooperative cancellation. Closing the separate
+preview window does the same for a read it started. An Inspector read or
+an existing automatic read can continue. On macOS, eligible images still
+wait for a verified raster before the native Quick Look panel opens.
+During that wait ArcForge can show the progress in the Inspector and in
+its status line.
 The [scratch-file experiment](large-preview-acquisition.md) measures the
 first preview page, predecessor work, repeat seeks, cancellation, and cleanup.
 

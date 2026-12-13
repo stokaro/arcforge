@@ -336,7 +336,7 @@ fn encrypted_files_ask_once_and_the_session_reuses_the_password() {
 
     // The preview of the same archive's entry needs no second prompt.
     workspace.selected = Some(0);
-    workspace.load_preview(crate::jobs::PreviewLoad::Automatic, &context);
+    workspace.preview_selected(&context);
     settle(&mut workspace, &context);
     assert_eq!(asked.lock().unwrap().len(), 2);
     assert!(

@@ -675,6 +675,21 @@ enum PreviewDisplay {
     Hex,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PreviewOrigin {
+    Selection,
+    Inspector,
+    Window,
+}
+
+#[derive(Clone, Copy)]
+struct PendingPreview {
+    ticket: Ticket,
+    entry: EntryId,
+    origin: PreviewOrigin,
+    progress: Option<arcforge_core::archive::OpenProgress>,
+}
+
 pub struct NativeWorkspaceColors {
     pub list_text: egui::Color32,
     pub selected_background: egui::Color32,
@@ -1189,7 +1204,7 @@ pub struct ArchiveWorkspace {
     /// decision or its save.
     transition: Option<PendingTransition>,
     preview: Option<PreparedPreview>,
-    preview_request: Option<(Ticket, EntryId)>,
+    preview_request: Option<PendingPreview>,
     /// The last preview started with a selection and not because the user
     /// asked for it.
     preview_automatic: bool,
@@ -3928,8 +3943,14 @@ impl ArchiveWorkspace {
         let inspector = side_pane::SidePane::Inspector
             .fraction(ui, self.show_inspector && !self.inline_filename_review());
         let quiet = self.status_is_automatic_preview();
-        self.status_announcement
-            .show(ui, self.current, &self.status, self.error.as_deref(), quiet);
+        let preview_status = self.preview_status_line();
+        self.status_announcement.show(
+            ui,
+            self.current,
+            preview_status.as_deref().unwrap_or(&self.status),
+            self.error.as_deref(),
+            quiet,
+        );
         if self.status_bar_visible() {
             self.status_bar(ui);
         }
@@ -4230,10 +4251,10 @@ impl ArchiveWorkspace {
             } else if let Some(resume) = conversion.as_ref().and_then(conversion::Running::resume) {
                 resume
             } else {
-                let (_, entry) = self
+                let preview = self
                     .preview_request
-                    .filter(|(ticket, _)| *ticket == reply.ticket)?;
-                password_prompt::Resume::LoadPreview(entry)
+                    .filter(|preview| preview.ticket == reply.ticket)?;
+                password_prompt::Resume::LoadPreview(preview.entry, preview.origin)
             };
             Some((needed, limit, resume))
         });
@@ -4947,7 +4968,11 @@ impl ArchiveWorkspace {
             self.cancel_pending_archive_drags();
             return;
         }
-        if self.stop_conversion() || self.request_test_cancel() || self.request_recovery_cancel() {
+        if self.stop_preview_read()
+            || self.stop_conversion()
+            || self.request_test_cancel()
+            || self.request_recovery_cancel()
+        {
             return;
         }
         if self.filename_review.applying {
@@ -5151,7 +5176,17 @@ impl ArchiveWorkspace {
             self.status.clear();
         }
         self.preview_pages = [0; 2];
-        self.preview_request = None;
+        if let Some(preview) = self.preview_request.take()
+            && self.current == Some(preview.ticket)
+        {
+            if let Some(worker) = &mut self.worker {
+                worker.cancel();
+            }
+            self.current = None;
+            if self.status == READING_PREVIEW {
+                self.status.clear();
+            }
+        }
         self.preview_texture = None;
         self.preview_show_image = false;
     }
@@ -5159,20 +5194,28 @@ impl ArchiveWorkspace {
     /// Preview the selection without being asked, as on a selection change:
     /// only within the short background budget.
     fn preview_selected(&mut self, context: &egui::Context) {
-        self.load_preview(jobs::PreviewLoad::Automatic, context);
+        self.load_preview(PreviewOrigin::Selection, context);
     }
 
     /// Preview the selection because the user asked for it: it loads at
     /// once, however large the archive, bound only by the preview size
     /// limit.
     fn preview_requested(&mut self, context: &egui::Context) {
-        self.load_preview(jobs::PreviewLoad::OnDemand, context);
+        self.load_preview(PreviewOrigin::Inspector, context);
     }
 
-    fn load_preview(&mut self, load: jobs::PreviewLoad, context: &egui::Context) {
+    fn load_preview(&mut self, origin: PreviewOrigin, context: &egui::Context) {
+        let load = match origin {
+            PreviewOrigin::Selection => jobs::PreviewLoad::Automatic,
+            PreviewOrigin::Inspector | PreviewOrigin::Window => jobs::PreviewLoad::OnDemand,
+        };
         let (Some(document), Some(entry)) = (self.document.clone(), self.selected) else {
             return;
         };
+        if origin == PreviewOrigin::Window && self.preview_window != Some((self.generation, entry))
+        {
+            return;
+        }
         if !self.toolbar_state().can_preview || self.preview_is_loading(entry) {
             return;
         }
@@ -5200,13 +5243,18 @@ impl ArchiveWorkspace {
                 load,
             },
             false,
-            "Reading and checking preview…",
+            READING_PREVIEW,
             context,
         );
-        self.preview_request = self
-            .current
-            .filter(|ticket| Some(*ticket) != previous)
-            .map(|ticket| (ticket, entry));
+        self.preview_request =
+            self.current
+                .filter(|ticket| Some(*ticket) != previous)
+                .map(|ticket| PendingPreview {
+                    ticket,
+                    entry,
+                    origin,
+                    progress: None,
+                });
     }
 
     /// Whether the status is about a preview that came with the selection.
@@ -5225,7 +5273,52 @@ impl ArchiveWorkspace {
 
     fn preview_is_loading(&self, entry: EntryId) -> bool {
         self.preview_request
-            .is_some_and(|(ticket, pending)| self.current == Some(ticket) && pending == entry)
+            .is_some_and(|preview| self.current == Some(preview.ticket) && preview.entry == entry)
+    }
+
+    fn stop_preview_read(&mut self) -> bool {
+        if self.preview_automatic
+            || !self
+                .preview_request
+                .is_some_and(|preview| self.current == Some(preview.ticket))
+        {
+            return false;
+        }
+        self.clear_preview();
+        self.status = "Preview canceled.".into();
+        true
+    }
+
+    fn preview_read_progress(&self) -> Option<String> {
+        self.preview_request
+            .filter(|preview| self.current == Some(preview.ticket))
+            .and_then(|preview| preview.progress)
+            .as_ref()
+            .map(preview_progress_status)
+    }
+
+    fn preview_status_line(&self) -> Option<String> {
+        (self.status == READING_PREVIEW)
+            .then(|| self.preview_read_progress())
+            .flatten()
+    }
+
+    fn show_preview_loading(&mut self, ui: &mut egui::Ui) {
+        let progress = self.preview_read_progress();
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.weak(progress.as_deref().unwrap_or(if self.preview_automatic {
+                "Loading preview…"
+            } else {
+                READING_PREVIEW
+            }));
+        });
+        if !self.preview_automatic {
+            let stop = ui.push_id("stop-preview", |ui| ui.button("Stop")).inner;
+            if stop.clicked() {
+                self.stop_preview_read();
+            }
+        }
     }
 
     fn can_open_preview_window(&self) -> bool {
@@ -5265,11 +5358,17 @@ impl ArchiveWorkspace {
                     .is_ok()
             })
         {
-            self.preview_requested(context);
+            self.load_preview(PreviewOrigin::Window, context);
         }
     }
 
     fn close_preview_window(&mut self) {
+        if self
+            .preview_request
+            .is_some_and(|preview| preview.origin == PreviewOrigin::Window)
+        {
+            self.stop_preview_read();
+        }
         self.preview_window = None;
         self.preview_hex_copy = None;
         #[cfg(target_os = "macos")]
@@ -5351,12 +5450,9 @@ impl ArchiveWorkspace {
                 {
                     self.preview_view(ui, PreviewDisplay::Window);
                 } else if preview_exceeds_limit(&document.snapshot, entry) {
-                    self.large_preview_controls(ui, entry);
+                    self.large_preview_controls(ui, entry, PreviewOrigin::Window);
                 } else if self.preview_is_loading(entry_id) {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        ui.weak("Loading preview…");
-                    });
+                    self.show_preview_loading(ui);
                 } else {
                     if let Some(error) = &self.error {
                         ui.colored_label(ui.visuals().error_fg_color, error);
@@ -5368,7 +5464,7 @@ impl ArchiveWorkspace {
                         )
                         .clicked()
                     {
-                        self.preview_requested(ui.ctx());
+                        self.load_preview(PreviewOrigin::Window, ui.ctx());
                     }
                 }
             };
@@ -6530,6 +6626,15 @@ impl ArchiveWorkspace {
             }
             jobs::JobProgress::Open(sample) => {
                 self.show_open_progress(reply.ticket, &sample, std::time::Instant::now());
+                return;
+            }
+            jobs::JobProgress::Preview(sample) => {
+                if let Some(preview) = &mut self.preview_request
+                    && preview.ticket == reply.ticket
+                    && self.selected == Some(preview.entry)
+                {
+                    preview.progress = Some(sample);
+                }
                 return;
             }
             jobs::JobProgress::Recovery(sample) => {
@@ -7922,7 +8027,9 @@ impl ArchiveWorkspace {
             separate(ui);
             ui.small(format!("{selection} selected"));
         }
-        if !self.status.is_empty() {
+        let preview_status = self.preview_status_line();
+        let status = preview_status.as_deref().unwrap_or(&self.status);
+        if !status.is_empty() {
             separate(ui);
             let remaining = ui.available_size_before_wrap().x;
             let width = if remaining < ui.spacing().interact_size.x {
@@ -7937,8 +8044,8 @@ impl ArchiveWorkspace {
                 egui::Layout::left_to_right(egui::Align::Center),
                 |ui| {
                     let label = ui
-                        .add(egui::Label::new(egui::RichText::new(&self.status).small()).truncate())
-                        .on_hover_text(&self.status);
+                        .add(egui::Label::new(egui::RichText::new(status).small()).truncate())
+                        .on_hover_text(status);
                     if self.error.is_none() {
                         status_announcement::hide_duplicate(&label);
                     }
@@ -10373,7 +10480,9 @@ impl ArchiveWorkspace {
                         if self.preview.as_ref().is_some_and(|preview| preview.preview.entry_id == entry.id) {
                             self.preview_view(ui, PreviewDisplay::Switchable);
                         } else if preview_exceeds_limit(&document.snapshot, entry) {
-                            self.large_preview_controls(ui, entry);
+                            self.large_preview_controls(ui, entry, PreviewOrigin::Inspector);
+                        } else if self.preview_is_loading(entry.id) {
+                            self.show_preview_loading(ui);
                         } else {
                             ui.label(egui::RichText::new("Preview").font(typography::semibold(typography::INSPECTOR_SECTION)));
                             ui.add_space(8.0);
@@ -10681,7 +10790,9 @@ impl ArchiveWorkspace {
         {
             self.preview_unavailable(ui, &error, entry.id);
         } else if preview_exceeds_limit(&document.snapshot, entry) {
-            self.large_preview_controls(ui, entry);
+            self.large_preview_controls(ui, entry, PreviewOrigin::Inspector);
+        } else if self.preview_is_loading(entry.id) {
+            self.show_preview_loading(ui);
         } else if ui
             .add_enabled(
                 self.toolbar_state().can_preview,
@@ -11270,7 +11381,7 @@ impl ArchiveWorkspace {
                     .as_ref()
                     .is_some_and(|p| p.preview.entry_id == entry.id)
             {
-                self.large_preview_controls(ui, entry);
+                self.large_preview_controls(ui, entry, PreviewOrigin::Inspector);
             }
         } else {
             ui.weak("Select a file to inspect its checksum.");
@@ -11325,12 +11436,14 @@ impl ArchiveWorkspace {
         }
     }
 
-    fn large_preview_controls(&mut self, ui: &mut egui::Ui, entry: &ArchiveEntry) {
+    fn large_preview_controls(
+        &mut self,
+        ui: &mut egui::Ui,
+        entry: &ArchiveEntry,
+        origin: PreviewOrigin,
+    ) {
         if self.preview_is_loading(entry.id) {
-            ui.horizontal(|ui| {
-                ui.spinner();
-                ui.weak("Loading and verifying preview…");
-            });
+            self.show_preview_loading(ui);
             return;
         }
         if let Some(error) = self.document.as_ref().and_then(|document| {
@@ -11357,18 +11470,19 @@ impl ArchiveWorkspace {
             if let Some(error) = &self.error {
                 ui.colored_label(ui.visuals().error_fg_color, error);
             }
-            if ui
-                .add_enabled(
-                    self.toolbar_state().can_preview,
-                    egui::Button::new(if large_archive {
-                        "Load Preview"
-                    } else {
-                        "Load Full Preview"
-                    }),
-                )
-                .clicked()
-            {
-                self.load_preview(jobs::PreviewLoad::OnDemand, ui.ctx());
+            let load = ui.add_enabled(
+                self.toolbar_state().can_preview,
+                egui::Button::new(if large_archive {
+                    "Load Preview"
+                } else {
+                    "Load Full Preview"
+                }),
+            );
+            if load.clicked() {
+                if origin == PreviewOrigin::Inspector && load.has_focus() {
+                    self.focus_pane_from_row(pane_focus::Pane::Inspector, ui.ctx());
+                }
+                self.load_preview(origin, ui.ctx());
             }
         } else {
             ui.small(format!(
@@ -14408,6 +14522,24 @@ fn size_ratio(size: u64, compressed_size: u64) -> String {
 /// The status of an open that waits because three canceled ones are still
 /// ending, such as in a read on a share that stopped answering (#562).
 const STOPPING_OPENS: &str = "Stopping the previous open…";
+
+const READING_PREVIEW: &str = "Reading and checking preview…";
+
+fn preview_progress_status(sample: &arcforge_core::archive::OpenProgress) -> String {
+    let entry = bytes_progress(sample.bytes, sample.total_bytes.unwrap_or(0));
+    if sample.decoded_bytes == 0 {
+        return format!("Reading preview… {entry}");
+    }
+    let decoded = bytes_progress(
+        sample.decoded_bytes,
+        sample.total_decoded_bytes.unwrap_or(0),
+    );
+    if sample.bytes == 0 {
+        format!("Reaching the file… {decoded} decoded")
+    } else {
+        format!("Reading preview… {entry} · {decoded} decoded to reach this file")
+    }
+}
 
 /// The status line of an open: what it is doing, and how far it has come.
 /// Bytes decoded, such as the TAR inside a `.tar.gz` or the files before an
