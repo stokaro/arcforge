@@ -103,6 +103,7 @@ def check_ctrl_c_extraction(cli, root, temporary, environment, report):
         [cli, "extract", "--json", "--output", destination, "--", source], env=environment, cwd=root,
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
     ) as process:
+        stdout = stderr = b""
         try:
             report["bytes_at_signal"] = wait_for_file_bytes(process, lambda: (partial,), completed.is_file)
             send_ctrl_c(kernel, process)
