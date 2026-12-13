@@ -33,6 +33,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 import zipfile
 
@@ -85,7 +86,7 @@ class Pointer:
         actions.append(("move", end, 0.6))
         self._send(actions)
 
-    def release(self, rest=(1430, 890)):
+    def release(self, rest):
         self._send([("button", False, 0.4), ("move", rest, 0.2)])
 
 
@@ -138,6 +139,11 @@ class Replay:
         }
         self.processes = []
         self.home = output / "portable"
+        # The nested GNOME output in physical pixels; XTEST and the frames
+        # use them, at every scale.
+        mode = os.environ.get("ARCFORGE_REPLAY_MODE") or "1440x900"
+        self.width, self.height = (int(value) for value in mode.split("x"))
+        self.top = self.height // 30
         self.home.mkdir(parents=True)
         (self.home / "settings.json").write_text(json.dumps({
             "appearance": "light", "window": {"width": 700, "height": 560},
@@ -182,6 +188,7 @@ class Replay:
                 pass
 
     def start(self, archive, wayland=False):
+        self.forget_leftovers()
         env = {**os.environ, "ARCFORGE_PORTABLE_HOME": str(self.home)}
         if wayland:
             env.pop("DISPLAY", None)
@@ -198,6 +205,29 @@ class Replay:
         process = subprocess.Popen(["nautilus", *arguments], stdout=log, stderr=subprocess.STDOUT)
         self.processes.append(process)
         return process
+
+    def forget_leftovers(self):
+        """Remove the temporary folders of an ArcForge that a failed step had
+        to kill, so that the next start does not ask to recover them."""
+        if any(process.poll() is None and process.args[0] == str(self.application)
+               for process in self.processes):
+            return
+        root = Path(tempfile.gettempdir()).resolve() / f"arcforge-{os.getuid()}"
+        for folder in sorted(root.glob("session-*")):
+            shutil.rmtree(folder, ignore_errors=True)
+            self.report.setdefault("removed_leftovers", []).append(folder.name)
+
+    def quit(self, process, window):
+        """Quit as a person does, so that ArcForge removes its own folders and
+        takes its files off the clipboard."""
+        if process.poll() is None:
+            self.activate(window)
+            keys("ctrl+q")
+            try:
+                self.report.setdefault("exits", []).append(process.wait(15))
+            except subprocess.TimeoutExpired:
+                self.report["problems"].append(f"ArcForge did not quit: {self.title(window)}")
+        self.stop(process)
 
     def stop(self, process):
         if process.poll() is None:
@@ -268,9 +298,16 @@ class Replay:
         self.files("--select", str(self.outside))
         files = wait("the Files window of Shelf", lambda: self.window("Shelf"))
         self.activate(files)
-        keys("ctrl+c")
-        return wait("Files to put Outside.txt on the clipboard",
-                    lambda: [uri for uri in self.clipboard_files() if uri.endswith("/Outside.txt")])
+        copied = lambda: [uri for uri in self.clipboard_files() if uri.endswith("/Outside.txt")]
+        # Files selects the file once the folder is listed; until then Ctrl+C
+        # copies nothing, so it is pressed again.
+        for _ in range(10):
+            keys("ctrl+c")
+            try:
+                return wait("Files to put Outside.txt on the clipboard", copied, 3)
+            except AssertionError:
+                self.activate(files)
+        raise AssertionError(f"Files put no Outside.txt on the clipboard; it offers {self.targets()}")
 
     def x11_paste_from_files(self):
         copied = self.copy_in_files()
@@ -283,7 +320,7 @@ class Replay:
         self.save(window, "Paste save")
         written = entries(self.target)
         assert written == ["Outside.txt", "target.txt"], f"Target.zip holds {written}"
-        self.stop(app)
+        self.quit(app, window)
         return {"clipboard": copied, "targets": self.targets(), "archive": written}
 
     def x11_copy_to_files(self):
@@ -306,8 +343,12 @@ class Replay:
              and (pasted / "Images" / "logo.png").read_text() == "logo\n")
         assert (pasted / "guide.txt").read_text() == "guide\n"
         self.frame("pasted-in-files")
-        self.stop(app)
-        return {"before_focus_change": text_only, "clipboard": offered, "targets": self.targets()}
+        self.quit(app, window)
+        # Quitting takes the files off the clipboard; the pasted copies stay.
+        after_quit = self.clipboard_files()
+        assert not after_quit, f"the clipboard still offers {after_quit}"
+        assert (pasted / "guide.txt").read_text() == "guide\n"
+        return {"before_focus_change": text_only, "clipboard": offered, "after_quit": after_quit}
 
     def x11_cut_between_windows(self):
         original = sha256(self.move)
@@ -338,8 +379,9 @@ class Replay:
         self.save(source_window, "Source save")
         left = entries(self.move)
         assert not left, f"Move.zip still holds {left}"
-        self.stop(other)
-        self.stop(source)
+        self.frame("cut-removal-saved")
+        self.quit(other, other_window)
+        self.quit(source, source_window)
         return {"target": entries(self.target), "source": left}
 
     def x11_refuse(self):
@@ -353,7 +395,7 @@ class Replay:
         assert not helper_running(app) and not self.staged(window), "the TAR took the paste"
         assert sha256(self.locked) == original, "Locked.tar changed"
         self.frame("tar-refuses")
-        self.stop(app)
+        self.quit(app, window)
         return {"title": self.title(window)}
 
     # Wayland
@@ -392,27 +434,44 @@ class Replay:
 
     def wayland_windows(self):
         """Files on the left half and Target.zip on the right half."""
+        whole = (0, 0, self.width, self.height)
         self.files("--select", str(self.outside))
-        wait("Files to show Outside.txt", lambda: self.locate("Outside", (0, 0, 1440, 900)), 40)
+        wait("Files to show Outside.txt", lambda: self.locate("Outside", whole), 40)
         self.tile("Left")
         app = self.start(self.target, wayland=True)
-        wait("ArcForge to show target.txt", lambda: self.locate("target.txt", (720, 0, 1440, 900)) or
-             (self.tile("Right") or None), 40)
+        wait("ArcForge to show target.txt", lambda: self.locate("target.txt", whole), 40)
+        pointer = Pointer()
+
+        def tiled():
+            if self.locate("target.txt", (self.width // 2, 0, self.width, self.height)):
+                return True
+            # GNOME does not focus a window that a script started: a click
+            # on its title gives it the keyboard for Super+Right.
+            title = self.locate("ArcForge", whole)
+            if title:
+                pointer.click(title)
+                self.tile("Right")
+            return False
+
+        wait("ArcForge on the right half", tiled, 40)
+        wait("Files on the left half",
+             lambda: self.locate("Outside", (0, self.top, self.width // 2, self.height)), 20)
         self.frame("wayland-windows")
         return app
 
     def wayland_drop(self, app, pointer):
-        source = wait("Outside.txt in Files", lambda: self.locate("Outside", (0, 30, 720, 900)))
+        source = wait("Outside.txt in Files", lambda: self.locate("Outside", self.left_half()))
         original = sha256(self.target)
-        pointer.press_and_move(source, (1080, 450))
-        pointer.release()
+        pointer.press_and_move(source, self.over_arcforge())
+        pointer.release(self.rest())
         wait("the native review after the drop", lambda: helper_running(app))
         time.sleep(1)
         self.frame("wayland-drop-review")
-        button = wait("Stage Changes in the review", lambda: self.locate("Stage", (0, 30, 1440, 900)))
+        button = wait("Stage Changes in the review",
+                      lambda: self.locate("Stage", (0, self.top, self.width, self.height)))
         pointer.click(button)
         wait("the review to close", lambda: not helper_running(app), 15)
-        pointer.click((1080, 860))
+        pointer.click(self.status_bar())
         keys("ctrl+s")
         wait("the save to write Target.zip", lambda: sha256(self.target) != original)
         written = entries(self.target)
@@ -421,19 +480,32 @@ class Replay:
 
     def wayland_cancel(self, app, pointer):
         original = sha256(self.target)
-        source = wait("Outside.txt in Files", lambda: self.locate("Outside", (0, 30, 720, 900)))
-        pointer.press_and_move(source, (1080, 450))
+        source = wait("Outside.txt in Files", lambda: self.locate("Outside", self.left_half()))
+        pointer.press_and_move(source, self.over_arcforge())
         self.frame("wayland-drag-over")
         keys("Escape")
         time.sleep(0.6)
-        pointer.release()
+        pointer.release(self.rest())
         time.sleep(2.5)
         assert not helper_running(app), "the canceled drag opened the review"
         assert sha256(self.target) == original, "Target.zip changed"
         return {}
 
+    def left_half(self):
+        return (0, self.top, self.width // 2, self.height)
+
+    def over_arcforge(self):
+        return (self.width * 3 // 4, self.height // 2)
+
+    def status_bar(self):
+        """A point of ArcForge that takes a click without selecting a row."""
+        return (self.width * 3 // 4, self.height - self.height // 22)
+
+    def rest(self):
+        return (self.width - 10, self.height - 10)
+
     def wayland_no_x_server(self, app, pointer):
-        pointer.click((1080, 860))
+        pointer.click(self.status_bar())
         keys("ctrl+a")
         keys("ctrl+c")
         found = wait("the note that copying files needs an X server",
