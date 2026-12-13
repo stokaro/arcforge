@@ -213,8 +213,13 @@ opens the **Hex** tab using the verified bytes already in memory. A file
 over the 25 MiB desktop preview limit shows its size and the limit. Clicking a
 blank area below the archive rows clears the selection and returns the
 inspector to the archive overview. Clicking the open archive in Files also
-clears the selection and shows the archive overview. A selected file's
-CRC32, verification, and copy controls appear on the **Information** tab.
+clears the selection and shows the archive overview.
+
+The **Information** tab shows the CRC32 recorded for the entry and offers
+a copy control. It says **Not recorded** when the entry has no CRC32. The
+preview and status line say **Data verified** when the provider checked
+the data using the format's checksum. Plain-text CLI reports use the same
+wording for verified data. The historical JSON field names stay compatible.
 **View > Inspector** chooses **Overview**, **Information** or **Hex** from
 the keyboard. On Windows and Linux, **View > Inspector tab** chooses
 **File**, **Info** or **Hex**. Either item shows a hidden Inspector on that

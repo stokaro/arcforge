@@ -758,7 +758,7 @@ main: do {
         let heard = press(49, vo, "VO-Space (Load Full Preview)", phase: phase, listening: 9)
         result["heard_after_the_request"] = heard
         result["heard_after_ms"] = log.last?["heard_after_ms"] ?? []
-        if !heard.contains(where: { $0.contains("Previewed") && $0.contains("CRC32 verified") }) {
+        if !heard.contains(where: { $0.contains("Previewed") && $0.contains("Data verified") }) {
             problems.append("\(phase): VoiceOver does not say the result of Load Full Preview: \(heard)")
         }
         // The button goes away. Something must have the keyboard after that.
