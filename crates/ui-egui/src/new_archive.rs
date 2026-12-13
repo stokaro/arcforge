@@ -3556,7 +3556,12 @@ mod tests {
         let formats =
             |workspace: &ArchiveWorkspace| workspace.new_archive.as_ref().unwrap().panel_formats();
         let mut without = formats(&full);
-        without.retain(|format| !matches!(format, PanelFormat::Rar | PanelFormat::SevenZip));
+        without.retain(|format| {
+            !matches!(
+                format,
+                PanelFormat::Rar | PanelFormat::SevenZip | PanelFormat::Cab
+            )
+        });
         assert_eq!(formats(&free), without);
         let creation = free.new_archive.as_ref().unwrap();
         let separated: Vec<_> = creation
@@ -3569,11 +3574,11 @@ mod tests {
             .collect();
         assert_eq!(separated, ["TAR archive", "gzip file"]);
 
-        assert!(shown(&full).detail.contains("Encryption is unavailable."));
+        assert!(shown(&full).detail.contains("No password."));
         let detail = shown(&free).detail;
         assert!(
-            !detail.contains("ncrypt"),
-            "Free displayed an encryption control"
+            !detail.contains("ncrypt") && !detail.contains("password"),
+            "Free displayed a password control"
         );
 
         let checked = |format, encrypted| {
@@ -3592,6 +3597,7 @@ mod tests {
         assert!(!checked(CreateFormat::Zip, true));
         assert!(!checked(PanelFormat::Rar.default_format(), false));
         assert!(!checked(PanelFormat::SevenZip.default_format(), false));
+        assert!(!checked(PanelFormat::Cab.default_format(), false));
     }
 
     /// Answer action `index` of the alert New Archive shows, then let a job

@@ -39,8 +39,7 @@ fn run(workspace: &mut ArchiveWorkspace, command: C, context: &egui::Context) {
     finish_job(workspace);
 }
 
-/// A RAR file, which the full edition changes, and a 7z file, which it only
-/// creates.
+/// RAR and 7z archives that the full edition can change.
 fn archives_it_only_reads(fixture: &Fixture) -> [PathBuf; 2] {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures");
     let rar = fixture.directory.join("fixture.rar");
@@ -66,8 +65,7 @@ fn a_rar_and_a_7z_open_read_only_and_nothing_changes_them() {
         full.open(path.clone(), &context);
         finish_job(&mut full);
         full.select_row(0, egui::Modifiers::NONE);
-        let rar = path.extension().is_some_and(|extension| extension == "rar");
-        assert_eq!(full.toolbar_state().can_delete, rar);
+        assert!(full.toolbar_state().can_delete, "{}", path.display());
 
         let mut workspace = opened(&path, &context);
         workspace.select_row(0, egui::Modifiers::NONE);
