@@ -2,11 +2,16 @@ use crate::object::Dict;
 use crate::object::dict::keys::COLOR_TRANSFORM;
 use crate::object::stream::{FilterResult, ImageColorSpace, ImageData, ImageDecodeParams};
 use alloc::borrow::Cow;
+use alloc::vec::Vec;
 use core::num::NonZeroU32;
 use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::colorspace::ColorSpace::CMYK;
 use zune_jpeg::zune_core::options::DecoderOptions;
+use zune_jpeg::{JpegDecoder, JpegScale};
+
+const MAX_SOURCE_JPEG_BYTES: usize = 16 << 20;
+const MAX_REDUCED_PIXELS: usize = 4 << 20;
 
 pub(crate) fn decode(
     data: &[u8],
@@ -14,6 +19,15 @@ pub(crate) fn decode(
     image_params: &ImageDecodeParams,
 ) -> Option<FilterResult<'static>> {
     if image_params.width > u16::MAX as u32 || image_params.height > u16::MAX as u32 {
+        return None;
+    }
+    let large = u64::from(image_params.width) * u64::from(image_params.height) > 1 << 24;
+    if large
+        && (!super::reduced_jpeg_size_ok(image_params.width, image_params.height)
+            || image_params.target_dimension.is_none()
+            || image_params.is_indexed
+            || data.len() > MAX_SOURCE_JPEG_BYTES)
+    {
         return None;
     }
 
@@ -27,7 +41,7 @@ pub(crate) fn decode(
     let options = DecoderOptions::default()
         .set_max_width(u16::MAX as usize)
         .set_max_height(u16::MAX as usize);
-    let mut decoder = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(&*data), options);
+    let mut decoder = JpegDecoder::new_with_options(ZCursor::new(&*data), options);
     decoder.decode_headers().ok()?;
 
     let color_transform = params.get::<u8>(COLOR_TRANSFORM);
@@ -60,8 +74,26 @@ pub(crate) fn decode(
         out_colorspace = ColorSpace::RGB;
     }
 
-    decoder.set_options(DecoderOptions::default().jpeg_set_out_colorspace(out_colorspace));
-    let mut decoded = decoder.decode().ok()?;
+    decoder.set_options(decoder.options().jpeg_set_out_colorspace(out_colorspace));
+    let (mut decoded, width, height) = if large {
+        if !matches!(
+            out_colorspace,
+            ColorSpace::Luma | ColorSpace::RGB | ColorSpace::YCbCr
+        ) {
+            return None;
+        }
+        let target = image_params.target_dimension?;
+        decode_reduced(
+            &data,
+            &mut decoder,
+            (image_params.width, image_params.height),
+            target,
+        )?
+    } else {
+        let decoded = decoder.decode().ok()?;
+        let (width, height) = decoder.dimensions()?;
+        (decoded, width as u32, height as u32)
+    };
 
     if out_colorspace == ColorSpace::YCCK {
         // See <https://github.com/mozilla/pdf.js/blob/69595a29192b7704733404a42a2ebb537601117b/src/core/jpg.js#L1331>
@@ -74,9 +106,6 @@ pub(crate) fn decode(
             c[2] = (481.816 - y - 1.772 * cb) as u8;
         }
     }
-
-    let width = decoder.dimensions().unwrap().0 as u32;
-    let height = decoder.dimensions().unwrap().1 as u32;
 
     let image_data = ImageData {
         alpha: None,
@@ -96,6 +125,55 @@ pub(crate) fn decode(
         data: Cow::Owned(decoded),
         image_data: Some(image_data),
     })
+}
+
+/// A sequential scan with all components in its first SOS decodes a row of
+/// MCUs at a time. Progressive and multi-scan JPEGs can require full-size
+/// coefficient planes even with a reduced output, so they keep the old cap.
+fn decode_reduced(
+    data: &[u8],
+    decoder: &mut JpegDecoder<ZCursor<&[u8]>>,
+    source: (u32, u32),
+    target: (u32, u32),
+) -> Option<(Vec<u8>, u32, u32)> {
+    let info = decoder.info()?;
+    if !info.sof.is_sequential_dct()
+        || !matches!(info.components, 1 | 3)
+        || (u32::from(info.width), u32::from(info.height)) != source
+    {
+        return None;
+    }
+    let scan_end = usize::try_from(decoder.inner_reader().position().ok()?).ok()?;
+    let scan_length = 6 + 2 * info.components;
+    let scan_start = scan_end.checked_sub(usize::from(scan_length) + 2)?;
+    if !data
+        .get(scan_start..scan_end)?
+        .starts_with(&[0xff, 0xda, 0, scan_length, info.components])
+    {
+        return None;
+    }
+
+    let mut plan = None;
+    for scale in [JpegScale::Eighth, JpegScale::Quarter, JpegScale::Half] {
+        let (width, height) = decoder.scaled_dimensions(scale)?;
+        if width.checked_mul(height)? > MAX_REDUCED_PIXELS {
+            break;
+        }
+        plan = Some((scale, width as u32, height as u32));
+        if width as u32 >= target.0 && height as u32 >= target.1 {
+            break;
+        }
+    }
+    let (scale, width, height) = plan?;
+    let packed = decoder.scaled_output_buffer_size(scale)?;
+    if packed > MAX_REDUCED_PIXELS * 3 {
+        return None;
+    }
+    let mut pixels = Vec::new();
+    pixels.try_reserve_exact(packed).ok()?;
+    pixels.resize(packed, 0);
+    decoder.decode_scaled_into(scale, &mut pixels).ok()?;
+    Some((pixels, width, height))
 }
 
 fn maybe_patch_jpeg_dimensions<'a>(
