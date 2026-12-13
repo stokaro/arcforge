@@ -35,6 +35,11 @@ final class CompetitorController: NSViewController, QLPreviewingController {
     }
 
     func preparePreviewOfFile(at url: URL, completionHandler handler: @escaping (Error?) -> Void) {
+        if url.lastPathComponent == "Declined.zip" {
+            log.notice("\(prefix, privacy: .public) declining .zip")
+            handler(CocoaError(.featureUnsupported))
+            return
+        }
         // The suffix only: a file name is the user's.
         log.notice("\(prefix, privacy: .public) showing .\(url.pathExtension, privacy: .public)")
         handler(nil)
