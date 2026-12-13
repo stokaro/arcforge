@@ -103,6 +103,12 @@ of the native save and checks it against the ZIP and extracted file.
 `editor_edit` in the capture manifest identifies the observed method.
 The remaining hosts retain the driver-written edit.
 
+The [native TextEdit replay](https://github.com/stokaro/arcforge/actions/runs/49064694693/artifacts/16655417831)
+passed at `1690897d`, which adds only the hosted probe workflow to
+`f16b67e4`. TextEdit saved the matched temporary document with a new file
+identity. The independent ZIP and filesystem checks verified the edited
+bytes and save time, and both ZIPs stayed unchanged during extraction.
+
 The X11 runtime also needs `libxkbcommon-x11-0` on Ubuntu. The general
 `libxkbcommon-dev` build dependency does not supply that dynamically loaded X11
 library; a successful headless build or `--version` check cannot detect its absence.
