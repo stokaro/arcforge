@@ -9,16 +9,25 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use arcforge_core::archive::{ArchiveError, CancellationToken};
+use arcforge_core::archive::{
+    ArchiveError, ArchivePassword, CancellationToken, EntryId, ExtractionPreview,
+};
 use arcforge_core::jobs::{Claims, JobId, JobKind, JobOutcome, JobState, ProgressView};
 
 use super::jobs::{Completed, PreparedDocument, Reply, Request, Task, Ticket};
+use super::password_prompt::{Purpose, Retry};
 use super::queue::JobQueue;
 use super::{ArchiveWorkspace, ExtractionDialog, ExtractionRequest, ExtractionState, format_bytes};
 
 enum ExtractionQuestion {
     Recheck,
     Held(Box<super::held_extraction::Request>),
+    Preview(Box<ExtractionPreview>),
+    Password {
+        entry: Option<EntryId>,
+        retry: Option<Retry>,
+    },
+    CheckingPassword(Option<EntryId>),
     Review {
         conflicts: Box<super::extract_into::Conflicts>,
         held: Option<super::held_extraction::Held>,
@@ -166,12 +175,16 @@ impl Operations {
     }
 
     pub fn has_extraction_questions(&self) -> bool {
-        !self.extraction_questions.is_empty()
+        self.extraction_questions
+            .keys()
+            .any(|id| self.has_extraction_question(*id))
     }
 
     pub fn has_extraction_question(&self, id: JobId) -> bool {
         self.state(id) == Some(JobState::WaitingForInput)
-            && self.extraction_questions.contains_key(&id)
+            && self.extraction_questions.get(&id).is_some_and(|question| {
+                !matches!(question, ExtractionQuestion::CheckingPassword(_))
+            })
     }
 
     /// The test of `document` that has not ended.
@@ -213,13 +226,25 @@ impl Operations {
                     .get(&scheduled.id)
                     .map(|(_, operation)| operation.label().to_owned())
                     .unwrap_or_default();
+                let progress = match (
+                    scheduled.state,
+                    self.extraction_questions.get(&scheduled.id),
+                ) {
+                    (JobState::WaitingForInput, Some(ExtractionQuestion::Password { .. })) => {
+                        "Waiting for password".into()
+                    }
+                    (JobState::Running, Some(ExtractionQuestion::CheckingPassword(_))) => {
+                        "Checking password…".into()
+                    }
+                    (state, _) => state_text(state, job.view()),
+                };
                 OperationRow {
                     id: scheduled.id,
                     kind: scheduled.kind,
                     archive,
                     queued: job.queued(),
                     state: scheduled.state,
-                    progress: state_text(scheduled.state, job.view()),
+                    progress,
                     title: scheduled.title.clone(),
                 }
             })
@@ -263,15 +288,7 @@ impl ArchiveWorkspace {
             .task()
             .ok_or("The operation has nothing left to run.")?;
         let running = super::activity_log::Running::new(ticket, &task);
-        let request = Request {
-            ticket,
-            cancel: CancellationToken::new(),
-            order: self.list_order,
-            zip_write_profile: self.zip_write_profile,
-            #[cfg(test)]
-            edition: self.edition,
-            task,
-        };
+        let request = self.operation_request(ticket, task);
         let queue = self.operations.queue.get_or_insert_with(|| {
             JobQueue::new(context.clone(), Default::default(), self.access.clone())
         });
@@ -288,19 +305,34 @@ impl ArchiveWorkspace {
 
     /// Run job `id` again after its question was answered.
     pub(super) fn resume_operation(&mut self, id: JobId) {
-        self.retry_operation(id, None);
+        if let Some(request) = self.original_operation_request(id)
+            && let Some(queue) = &mut self.operations.queue
+        {
+            queue.rerun(id, request);
+        }
     }
 
-    fn retry_operation(&mut self, id: JobId, claims: Option<Claims>) -> bool {
-        let Some((ticket, operation)) = self.operations.started.get_mut(&id) else {
-            return false;
-        };
+    fn original_operation_request(&mut self, id: JobId) -> Option<Request> {
+        let (ticket, operation) = self.operations.started.get_mut(&id)?;
         let ticket = *ticket;
         let Some(task) = operation.task() else {
             self.drop_operation(id);
-            return false;
+            return None;
         };
-        let request = Request {
+        Some(self.operation_request(ticket, task))
+    }
+
+    fn retry_operation(&mut self, id: JobId, claims: Option<Claims>) -> bool {
+        self.original_operation_request(id).is_some_and(|request| {
+            self.operations
+                .queue
+                .as_mut()
+                .is_some_and(|queue| queue.requeue(id, claims, request))
+        })
+    }
+
+    fn operation_request(&self, ticket: Ticket, task: Task) -> Request {
+        Request {
             ticket,
             cancel: CancellationToken::new(),
             order: self.list_order,
@@ -308,15 +340,6 @@ impl ArchiveWorkspace {
             #[cfg(test)]
             edition: self.edition,
             task,
-        };
-        let Some(queue) = &mut self.operations.queue else {
-            return false;
-        };
-        if let Some(claims) = claims {
-            queue.requeue(id, claims, request)
-        } else {
-            queue.rerun(id, request);
-            true
         }
     }
 
@@ -338,6 +361,14 @@ impl ArchiveWorkspace {
         else {
             return;
         };
+        if let Some(ExtractionQuestion::Password { retry, .. }) =
+            self.operations.extraction_questions.get(&id)
+        {
+            let document = request.document.clone();
+            self.ask_password(Purpose::BackgroundExtraction { job: id, document }, *retry);
+            context.request_repaint();
+            return;
+        }
         let Some(question) = self.operations.extraction_questions.remove(&id) else {
             return;
         };
@@ -362,13 +393,63 @@ impl ArchiveWorkspace {
                 self.begin_extraction_progress(false);
                 self.receive_extraction_review(ticket, *request);
             }
+            ExtractionQuestion::Preview(preview) => self.apply_extraction_preview(*preview),
             ExtractionQuestion::Review { conflicts, held } => {
                 self.extraction_conflict_serial = self.extraction_conflict_serial.wrapping_add(1);
                 self.extraction.state = ExtractionState::Conflicts(conflicts);
                 self.extraction.held = held;
             }
+            ExtractionQuestion::Password { .. } | ExtractionQuestion::CheckingPassword(_) => {
+                unreachable!("only a reviewable extraction reaches the sheet")
+            }
         }
         context.request_repaint();
+    }
+
+    pub(super) fn check_background_extraction_password(
+        &mut self,
+        id: JobId,
+        document: Arc<PreparedDocument>,
+        password: ArchivePassword,
+    ) {
+        if self.operations.state(id) != Some(JobState::WaitingForInput) {
+            return;
+        }
+        let Some(ExtractionQuestion::Password { entry, .. }) =
+            self.operations.extraction_questions.get(&id)
+        else {
+            return;
+        };
+        let Some((
+            ticket,
+            Operation::Extract {
+                request,
+                background: true,
+                ..
+            },
+        )) = self.operations.started.get(&id)
+        else {
+            return;
+        };
+        if !Arc::ptr_eq(&request.document, &document) {
+            return;
+        }
+        let entry = *entry;
+        let request = self.operation_request(
+            *ticket,
+            Task::Unlock {
+                document,
+                password,
+                entry,
+            },
+        );
+        if let Some(queue) = &mut self.operations.queue
+            && queue.requeue(id, None, request)
+        {
+            self.operations
+                .extraction_questions
+                .insert(id, ExtractionQuestion::CheckingPassword(entry));
+        }
     }
 
     pub(super) fn run_background_extraction(
@@ -456,6 +537,8 @@ impl ArchiveWorkspace {
             return;
         };
         self.forget_memory_question(id);
+        self.operations.extraction_questions.remove(&id);
+        self.withdraw_background_password(id);
         let outcome = if error == ArchiveError::Cancelled {
             JobOutcome::Canceled
         } else {
@@ -477,7 +560,13 @@ impl ArchiveWorkspace {
     /// ends canceled when its reply comes.
     pub(super) fn cancel_operation(&mut self, id: JobId) {
         self.forget_memory_question(id);
-        self.operations.extraction_questions.remove(&id);
+        if !matches!(
+            self.operations.extraction_questions.get(&id),
+            Some(ExtractionQuestion::CheckingPassword(_))
+        ) {
+            self.operations.extraction_questions.remove(&id);
+        }
+        self.withdraw_background_password(id);
         if let Some(queue) = &mut self.operations.queue {
             queue.cancel(id);
         }
@@ -650,13 +739,35 @@ impl ArchiveWorkspace {
         }
     }
 
+    fn park_extraction_question(
+        &mut self,
+        id: JobId,
+        ticket: Ticket,
+        operation: Operation,
+        question: ExtractionQuestion,
+    ) {
+        if self.extraction.background_review && self.presents_extraction(id) {
+            self.extraction = ExtractionDialog::default();
+        }
+        self.status = if matches!(question, ExtractionQuestion::Password { .. }) {
+            "The extraction is waiting for its password in Activity.".into()
+        } else {
+            "The extraction is waiting for your choices in Activity.".into()
+        };
+        self.operations.started.insert(id, (ticket, operation));
+        self.operations.extraction_questions.insert(id, question);
+        if let Some(queue) = &mut self.operations.queue {
+            queue.waits(id);
+        }
+    }
+
     fn apply_operation(&mut self, id: JobId, mut reply: Reply) {
         let Some((ticket, operation)) = self.operations.started.remove(&id) else {
             return;
         };
         // A job ends with its reply; a question it asked goes with it.
         self.forget_memory_question(id);
-        self.operations.extraction_questions.remove(&id);
+        let question = self.operations.extraction_questions.remove(&id);
         let presented = matches!(
             operation,
             Operation::Extract {
@@ -673,20 +784,63 @@ impl ArchiveWorkspace {
             }
         );
         let reviewing = self.extraction.background_review && self.presents_extraction(id);
+        if let Some(ExtractionQuestion::CheckingPassword(entry)) = question {
+            if stopping {
+                reply.result = Err(ArchiveError::Cancelled);
+            } else {
+                match &reply.result {
+                    Ok(Completed::Unlocked) => {
+                        self.operations.started.insert(id, (ticket, operation));
+                        if let Some(queue) = &mut self.operations.queue {
+                            queue.waits(id);
+                        }
+                        if !self.retry_operation(id, None) {
+                            self.end_waiting_operation(id, ArchiveError::Io("The extraction could not return to the queue after its password check.".into()));
+                        }
+                        return;
+                    }
+                    Err(ArchiveError::WrongPassword { evidence, .. }) => {
+                        let retry = Some(Retry::Wrong(*evidence));
+                        self.park_extraction_question(
+                            id,
+                            ticket,
+                            operation,
+                            ExtractionQuestion::Password { entry, retry },
+                        );
+                        return;
+                    }
+                    _ => {}
+                }
+            }
+        }
         if background && !stopping {
+            // A bare password error is returned before output. An extraction
+            // report can describe retained files or metadata and is final.
+            if self.has(arcforge_core::EditionFeature::Passwords)
+                && let Err(error) = &reply.result
+                && let Some((entry, retry)) = extraction_password_question(error)
+            {
+                if retry.is_some()
+                    && let Some(document) = operation.document()
+                {
+                    document.snapshot.forget_password();
+                }
+                self.park_extraction_question(
+                    id,
+                    ticket,
+                    operation,
+                    ExtractionQuestion::Password { entry, retry },
+                );
+                return;
+            }
             reply.result = match reply.result {
                 Err(ArchiveError::OutputConflicts { .. }) => {
-                    if reviewing {
-                        self.extraction = ExtractionDialog::default();
-                    }
-                    self.operations.started.insert(id, (ticket, operation));
-                    self.operations
-                        .extraction_questions
-                        .insert(id, ExtractionQuestion::Recheck);
-                    if let Some(queue) = &mut self.operations.queue {
-                        queue.waits(id);
-                    }
-                    self.status = "The extraction is waiting for your choices in Activity.".into();
+                    self.park_extraction_question(
+                        id,
+                        ticket,
+                        operation,
+                        ExtractionQuestion::Recheck,
+                    );
                     return;
                 }
                 Ok(Completed::ExtractionPreview(preview)) if reviewing => {
@@ -695,6 +849,15 @@ impl ArchiveWorkspace {
                         queue.waits(id);
                     }
                     self.apply_extraction_preview(*preview);
+                    return;
+                }
+                Ok(Completed::ExtractionPreview(preview)) => {
+                    self.park_extraction_question(
+                        id,
+                        ticket,
+                        operation,
+                        ExtractionQuestion::Preview(preview),
+                    );
                     return;
                 }
                 result => result,
@@ -712,6 +875,8 @@ impl ArchiveWorkspace {
                     && matches!(
                         reply.result,
                         Err(ArchiveError::OutputConflicts { .. })
+                            | Err(ArchiveError::PasswordRequired { .. }
+                                | ArchiveError::WrongPassword { .. })
                             | Ok(Completed::ExtractionPreview(_))
                     ))
         {
@@ -878,6 +1043,16 @@ impl ArchiveWorkspace {
 }
 
 /// How a reply ends its job.
+fn extraction_password_question(error: &ArchiveError) -> Option<(Option<EntryId>, Option<Retry>)> {
+    match error {
+        ArchiveError::PasswordRequired { entry_id } => Some((*entry_id, None)),
+        ArchiveError::WrongPassword { entry_id, evidence } => {
+            Some((*entry_id, Some(Retry::Wrong(*evidence))))
+        }
+        _ => None,
+    }
+}
+
 fn outcome_of(result: &Result<Completed, ArchiveError>) -> JobOutcome {
     match result {
         Ok(Completed::Extraction(report)) => match report.status {

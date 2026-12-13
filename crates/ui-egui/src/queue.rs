@@ -292,10 +292,14 @@ impl JobQueue {
         }
     }
 
-    /// Replan a retry after the previous run ended with a question. A copy
-    /// chosen under a new name can need a wider claim than the first run.
-    pub fn requeue(&mut self, id: JobId, claims: Claims, request: Request) -> bool {
+    /// Retry within the worker limit. Keep the claim unless the answer may
+    /// need more paths, such as a copy chosen under a new name.
+    pub fn requeue(&mut self, id: JobId, claims: Option<Claims>, request: Request) -> bool {
         let Some(job) = self.jobs.get_mut(&id).filter(|job| !job.thread) else {
+            return false;
+        };
+        let Some(claims) = claims.or_else(|| self.scheduler.get(id).map(|job| job.claims.clone()))
+        else {
             return false;
         };
         if self.scheduler.requeue(id, claims).is_err() {

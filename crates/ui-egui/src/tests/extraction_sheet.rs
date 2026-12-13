@@ -1043,6 +1043,156 @@ fn stopping_a_background_extraction_records_cancellation_even_with_a_buffered_qu
 }
 
 #[test]
+fn a_background_extraction_that_needs_its_password_waits_for_the_original_archive() {
+    use super::archive_passwords::{CORPUS_PASSWORD, corpus, prompt};
+    use arcforge_core::activity::ActivityOutcome;
+    use arcforge_core::archive::{ArchivePassword, PasswordStatus};
+    use arcforge_core::jobs::JobState;
+
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(&fixture.path, corpus::corpus("7zip-aes256.zip")).unwrap();
+    let out = folder(&fixture);
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    let asked = prompt(
+        &mut workspace,
+        &[None, Some(("wrong", "")), Some((CORPUS_PASSWORD, ""))],
+    );
+    let document = workspace.document.clone().unwrap();
+    let selected = document
+        .snapshot
+        .entries
+        .iter()
+        .find(|entry| entry.encrypted && !entry.is_directory)
+        .unwrap();
+    let entry = selected.id;
+    let name = selected.name.display.clone();
+    document
+        .snapshot
+        .unlock(
+            &ArchivePassword::new(CORPUS_PASSWORD.into()).unwrap(),
+            Some(entry),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+    workspace.selected_entries.insert(entry);
+    workspace.set_native_extraction_progress_attached(true);
+    workspace.review_extraction_parent(ExtractionScope::Selected, out.clone(), false);
+    workspace.extraction.placement = Placement::ExistingDirectory;
+    workspace.extraction.placement_chosen = true;
+    let tasks = hold_jobs_with_running_limit(&mut workspace, 1);
+    start_default_extraction(&mut workspace, &context);
+    let write = tasks.try_recv().expect("the write was queued");
+    let id = tasks.job(write.ticket);
+    let serial = workspace.native_extraction_progress().unwrap().serial;
+    workspace.background_native_extraction_progress(serial, &context);
+    assert!(!workspace.extraction.open);
+
+    // The pinned document can lose its password between the UI's check and
+    // the reader opening the encrypted member.
+    document.snapshot.forget_password();
+    tasks.run(&write, &context);
+    workspace.poll();
+
+    assert!(fs::read_dir(&out).unwrap().next().is_none());
+    assert!(workspace.password_prompt.is_none());
+    assert_eq!(
+        workspace.operations.state(id),
+        Some(JobState::WaitingForInput)
+    );
+    assert!(workspace.operations.has_extraction_question(id));
+    let other = archive(&[(b"another.txt", b"another archive")]);
+    workspace.open(other.path.clone(), &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.document.as_ref().unwrap().snapshot.path(),
+        other.path
+    );
+    assert!(workspace.operations.has_extraction_question(id));
+
+    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+    let other_test = tasks
+        .try_recv()
+        .expect("the other archive can start a test");
+    let other_job = tasks.job(other_test.ticket);
+    assert_ne!(other_job, id);
+    workspace.review_background_extraction(id, &context);
+    workspace.service_password_prompt(&NoNativeParent, &context);
+    assert!(tasks.try_recv().is_err(), "Cancel has no password to check");
+    assert!(workspace.operations.has_extraction_question(id));
+
+    workspace.review_background_extraction(id, &context);
+    workspace.service_password_prompt(&NoNativeParent, &context);
+    assert_eq!(
+        workspace.operations.state(other_job),
+        Some(JobState::Running)
+    );
+    assert_eq!(workspace.operations.state(id), Some(JobState::Queued));
+    assert!(
+        tasks.try_recv().is_err(),
+        "password checks obey the worker limit"
+    );
+    tasks.run(&other_test, &context);
+    workspace.poll();
+    let wrong = tasks
+        .try_recv()
+        .expect("the wrong password reaches the extraction job");
+    let Task::Unlock {
+        document: pinned, ..
+    } = &wrong.task
+    else {
+        panic!("the extraction job checks the supplied password first");
+    };
+    assert!(Arc::ptr_eq(pinned, &document));
+    assert_eq!(tasks.job(wrong.ticket), id);
+    tasks.run(&wrong, &context);
+    workspace.poll();
+    assert!(workspace.operations.has_extraction_question(id));
+    assert!(workspace.password_prompt.is_none());
+    assert!(fs::read_dir(&out).unwrap().next().is_none());
+
+    workspace.review_background_extraction(id, &context);
+    workspace.service_password_prompt(&NoNativeParent, &context);
+    let correct = tasks
+        .try_recv()
+        .expect("the same job checks the corrected password");
+    assert_eq!(tasks.job(correct.ticket), id);
+    tasks.run(&correct, &context);
+    workspace.poll();
+
+    let resumed = tasks
+        .try_recv()
+        .expect("the verified password resumes extraction");
+    assert_eq!(tasks.job(resumed.ticket), id);
+    assert!(matches!(resumed.task, Task::Extract { .. }));
+    tasks.run(&resumed, &context);
+    workspace.poll();
+
+    let shown = asked.lock().unwrap();
+    assert_eq!(shown.len(), 3);
+    assert!(
+        shown
+            .iter()
+            .all(|request| request.heading == "Enter the password for “fixture.zip”.")
+    );
+    assert!(shown[2].retry);
+    assert!(shown.iter().all(|request| request.remember.is_none()));
+    assert_eq!(fs::read(out.join(&name)).unwrap(), corpus::payload(&name));
+    assert_eq!(workspace.activity.entries().len(), 2);
+    assert!(
+        workspace
+            .activity
+            .entries()
+            .iter()
+            .all(|(_, entry)| entry.outcome == ActivityOutcome::Completed)
+    );
+    let open = workspace.document.as_ref().unwrap();
+    assert_eq!(open.snapshot.path(), other.path);
+    assert_ne!(open.snapshot.password_status(), PasswordStatus::Checked);
+    assert!(workspace.operations.is_idle());
+}
+
+#[test]
 fn a_late_conflict_waits_for_the_background_extraction_in_activity() {
     use crate::forms::FormWindow;
     use arcforge_core::jobs::JobState;

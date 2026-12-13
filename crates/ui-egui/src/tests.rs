@@ -65,11 +65,15 @@ impl HeldJobs {
 }
 
 pub(super) fn hold_jobs(workspace: &mut ArchiveWorkspace) -> HeldJobs {
+    hold_jobs_with_running_limit(workspace, 2)
+}
+
+pub(super) fn hold_jobs_with_running_limit(
+    workspace: &mut ArchiveWorkspace,
+    running: usize,
+) -> HeldJobs {
     let (queue, started, replies) =
-        crate::queue::JobQueue::for_test(arcforge_core::jobs::JobLimits {
-            running: 2,
-            queued: 8,
-        });
+        crate::queue::JobQueue::for_test(arcforge_core::jobs::JobLimits { running, queued: 8 });
     workspace.operations.queue = Some(queue);
     HeldJobs {
         started,
