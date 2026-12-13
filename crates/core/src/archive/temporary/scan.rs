@@ -3,16 +3,16 @@
 
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use cap_fs_ext::{DirExt as _, FollowSymlinks, OpenOptionsFollowExt as _};
 use cap_std::fs::{Dir, OpenOptions};
 
 use super::copy::{
-    CopyRecord, CopyState, DRAG_COPY_GRACE_MS, DraggedSourceFile, Naming, PAYLOAD_DIR, RECORD_FILE,
-    RecoveredEditorVersion, SavedRecovery, Sensitivity, Written, compare, completion_binding,
-    dragged_source_files, dragged_source_unchanged, open_regular_at, place_new,
+    CopyRecord, CopyState, DRAG_COPY_GRACE_MS, DraggedSourceFile, LiveRecovery, Naming,
+    PAYLOAD_DIR, RECORD_FILE, RecoveredEditorVersion, SavedRecovery, Sensitivity, Written, compare,
+    completion_binding, dragged_source_files, dragged_source_unchanged, open_regular_at, place_new,
 };
 use super::folder::{FOLDER_PREFIX, HANDED_OFF};
 use super::save::{self, Finding, FoundSave, Settled};
@@ -139,13 +139,22 @@ pub(in crate::archive) struct RecoverySaveMarker(Arc<RecoverySave>);
 
 struct RecoverySave {
     directory: Dir,
-    // Keep ownership of the abandoned session until Save or Undo releases it.
-    _lock: Arc<std::fs::File>,
+    owner: RecoveryOwner,
     source: PathBuf,
     revision: String,
     entry: EntryId,
     binding: String,
     written: Written,
+}
+
+enum RecoveryOwner {
+    Live {
+        session: Arc<Session>,
+        saved: Arc<Mutex<Option<LiveRecovery>>>,
+    },
+    Abandoned {
+        _lock: Arc<std::fs::File>,
+    },
 }
 
 impl std::fmt::Debug for RecoverySaveMarker {
@@ -165,6 +174,36 @@ impl PartialEq for RecoverySaveMarker {
 impl Eq for RecoverySaveMarker {}
 
 impl RecoverySaveMarker {
+    pub(super) fn live(
+        session: &Arc<Session>,
+        payload: &Path,
+        record: &CopyRecord,
+        written: Written,
+        saved: &Arc<Mutex<Option<LiveRecovery>>>,
+    ) -> Result<Self, ArchiveError> {
+        let Some(std::path::Component::Normal(copy)) = payload.components().next() else {
+            return Err(ArchiveError::SourceChanged);
+        };
+        let source = crate::settings::decode_native_path(&record.source)
+            .ok_or(ArchiveError::SourceChanged)?;
+        let binding = record
+            .completion_binding
+            .clone()
+            .ok_or(ArchiveError::SourceChanged)?;
+        Ok(Self(Arc::new(RecoverySave {
+            directory: session.dir()?.open_dir_nofollow(copy)?,
+            owner: RecoveryOwner::Live {
+                session: Arc::clone(session),
+                saved: Arc::clone(saved),
+            },
+            source,
+            revision: record.revision.clone(),
+            entry: record.entry,
+            binding,
+            written,
+        })))
+    }
+
     pub(in crate::archive) fn acknowledge_all<'a>(
         markers: impl Iterator<Item = &'a Self>,
         saved: &ArchiveSnapshot,
@@ -189,6 +228,13 @@ impl RecoverySaveMarker {
 
     fn acknowledge(&self, source_files: &[DraggedSourceFile]) -> Result<(), ArchiveError> {
         let pending = &self.0;
+        let live = match &pending.owner {
+            RecoveryOwner::Live { session, saved } => {
+                session.dir()?;
+                Some(saved.lock().unwrap_or_else(PoisonError::into_inner))
+            }
+            RecoveryOwner::Abandoned { .. } => None,
+        };
         let bound = ScanLimits::default().record_bytes;
         let file = open_regular_at(&pending.directory, Path::new(RECORD_FILE))?;
         let bytes = read_bounded_file(file, bound)?;
@@ -203,16 +249,21 @@ impl RecoverySaveMarker {
         {
             return Err(ArchiveError::SourceChanged);
         }
-        record.saved_recovery = Some(SavedRecovery {
+        let saved = SavedRecovery {
             written: pending.written.clone(),
             source_files: source_files.to_vec(),
-        });
-        record.dragged_out_at = Some(now_ms());
+        };
+        let at = now_ms();
+        record.saved_recovery = Some(saved.clone());
+        record.dragged_out_at = Some(at);
         let bytes = serde_json::to_vec_pretty(&record).map_err(io::Error::other)?;
         if bytes.len() as u64 > bound {
             return Err(io::Error::other("the recovery record is too large").into());
         }
         write_atomic(&pending.directory, RECORD_FILE, &bytes)?;
+        if let Some(mut live) = live {
+            *live = Some(LiveRecovery { saved, at });
+        }
         Ok(())
     }
 }
@@ -985,7 +1036,9 @@ impl AbandonedSession {
             let source = snapshot.path().to_owned();
             let marker = RecoverySaveMarker(Arc::new(RecoverySave {
                 directory,
-                _lock: Arc::clone(lock),
+                owner: RecoveryOwner::Abandoned {
+                    _lock: Arc::clone(lock),
+                },
                 source: source.clone(),
                 revision: update.revision.clone(),
                 entry,

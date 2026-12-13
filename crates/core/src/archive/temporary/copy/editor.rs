@@ -1,7 +1,7 @@
 use std::fs::File;
 use std::io::{self, Read as _, Seek as _, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use cap_fs_ext::{DirExt as _, FollowSymlinks, OpenOptionsFollowExt as _};
@@ -11,9 +11,10 @@ use same_file::Handle;
 use sha2::{Digest as _, Sha256};
 
 mod completion;
+use super::super::RecoverySaveMarker;
 use super::{
-    DraggedSourceFile, Sensitivity, Session, TemporaryCopy, Written, dragged_source_unchanged, hex,
-    identity, modified_nanos, observed_file, private, sha256,
+    CopyRecord, LiveRecovery, Sensitivity, Session, TemporaryCopy, Written,
+    dragged_source_unchanged, hex, identity, modified_nanos, observed_file, private, sha256,
 };
 use crate::archive::destination::DestinationParent;
 use crate::archive::free_space::{SpaceChecked, check_needed, volume_space};
@@ -38,7 +39,8 @@ pub struct EditorCopy {
     sensitivity: Sensitivity,
     download_mark: Option<DownloadMark>,
     completion_binding: Option<String>,
-    dragged_source: Option<Vec<DraggedSourceFile>>,
+    dragged_record: Option<Box<CopyRecord>>,
+    live_recovery: Arc<Mutex<Option<LiveRecovery>>>,
 }
 
 /// One version of the file at the exact name handed to the editor.
@@ -137,13 +139,10 @@ impl TemporaryCopy {
             sensitivity: self.sensitivity(),
             download_mark: self.details.download_mark.clone(),
             completion_binding: self.details.record.completion_binding.clone(),
-            dragged_source: if self.details.can_replace
-                && self.sensitivity() == Sensitivity::Ordinary
-            {
-                self.details.record.dragged_source.clone()
-            } else {
-                None
-            },
+            dragged_record: (self.details.can_replace
+                && self.details.record.dragged_out_at.is_some())
+            .then(|| Box::new(self.details.record.clone())),
+            live_recovery: Arc::clone(&self.live_recovery),
         }
     }
 }
@@ -153,7 +152,13 @@ impl EditorCopy {
     /// drag. None means this copy cannot reopen an archive. Checks the file
     /// identities on a worker; no archive contents are read.
     pub fn dragged_source_unchanged(&self) -> Option<bool> {
-        self.dragged_source.as_deref().map(dragged_source_unchanged)
+        if self.sensitivity == Sensitivity::Sensitive {
+            return None;
+        }
+        self.dragged_record
+            .as_ref()
+            .and_then(|record| record.dragged_source.as_deref())
+            .map(dragged_source_unchanged)
     }
 
     /// Start reading the editor's current file on a worker. `None` means it
@@ -239,7 +244,12 @@ impl EditorCopy {
         let Some((mut file, metadata)) = self.open_version(expected, cancel)? else {
             return Ok(None);
         };
-        stage_checked_input(&self.session, self.sensitivity, &metadata, |output| {
+        let written = self
+            .dragged_record
+            .as_ref()
+            .map(|_| observed_file(&file))
+            .transpose()?;
+        let input = stage_checked_input(&self.session, self.sensitivity, &metadata, |output| {
             self.write_approved(
                 &mut file,
                 metadata.len(),
@@ -248,7 +258,22 @@ impl EditorCopy {
                 cancel,
                 progress,
             )
-        })
+        })?;
+        let Some(input) = input else {
+            return Ok(None);
+        };
+        let Some((record, mut written)) = self.dragged_record.as_deref().zip(written) else {
+            return Ok(Some(input));
+        };
+        written.sha256 = expected.fingerprint.digest().map(|digest| hex(&digest));
+        let marker = RecoverySaveMarker::live(
+            &self.session,
+            &self.payload,
+            record,
+            written,
+            &self.live_recovery,
+        )?;
+        Ok(Some(input.with_recovery_save_marker(marker)))
     }
 
     /// Save a checked editor version to a new file without moving the editor

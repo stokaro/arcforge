@@ -683,6 +683,88 @@ fn dragged_out_copies_survive_release_and_a_new_process_during_the_grace_period(
 }
 
 #[test]
+fn a_live_dragged_editor_save_acknowledges_only_the_published_version() {
+    use std::collections::BTreeSet;
+
+    use sha2::Digest as _;
+
+    use crate::archive::{
+        ArchiveEdits, Renames, SaveTarget, StagedFiles, StreamLimits, Utf8Conversions, save_archive,
+    };
+
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    zip_with(
+        &archive,
+        &[("notes.txt", b"original"), ("other.txt", b"keep")],
+    );
+    let snapshot = open(&archive);
+    let session = Session::start(&scratch.root()).unwrap();
+    let mut copy = copy_of(&session, &snapshot, 0);
+    copy.mark_dragged_out(&snapshot).unwrap();
+    let path = copy.path().to_owned();
+    let record_path = path.parent().unwrap().parent().unwrap().join(RECORD_FILE);
+    let record =
+        || -> CopyRecord { serde_json::from_slice(&fs::read(&record_path).unwrap()).unwrap() };
+    let cancel = CancellationToken::new();
+    let editor = copy.editor_copy();
+    let published = b"first editor save";
+    fs::write(&path, published).unwrap();
+    let version = editor.observe(&cancel).unwrap().unwrap();
+    let input = editor
+        .stage_version(&version, &cancel, &mut |_| {})
+        .unwrap()
+        .unwrap();
+    let mut files = StagedFiles::new();
+    files.replaced.insert(copy.entry(), input);
+    let saved = |target| {
+        save_archive(
+            &snapshot,
+            ArchiveEdits {
+                removed: &BTreeSet::new(),
+                renamed: &Renames::new(),
+                utf8: &Utf8Conversions::new(),
+                archive_comment: None,
+                new_folders: &crate::archive::editing::NO_NEW_FOLDERS,
+                files: &files,
+            },
+            target,
+            &StreamLimits::default(),
+            &cancel,
+        )
+        .unwrap()
+    };
+    let separate = scratch.0.join("separate.zip");
+    saved(SaveTarget::NewFile(&separate));
+    assert!(record().saved_recovery.is_none());
+    saved(SaveTarget::ReplaceSource);
+    let marker = record()
+        .saved_recovery
+        .expect("the in-place Save acknowledges the copy");
+    assert_eq!(marker.written.size, published.len() as u64);
+    assert_eq!(
+        marker.written.sha256,
+        Some(hex(&sha2::Sha256::digest(published)))
+    );
+
+    drop(files);
+    drop(editor);
+    assert!(matches!(
+        copy.release(std::time::Instant::now()),
+        Released::Retained
+    ));
+    drop(session);
+    let next = Session::start(&scratch.root()).unwrap();
+    let unchanged = next.scan(&ScanLimits::default(), &cancel);
+    assert!(unchanged.sessions.is_empty());
+    assert_eq!(fs::read(&path).unwrap(), published);
+    fs::write(&path, b"new work after publication").unwrap();
+    let changed = next.scan(&ScanLimits::default(), &cancel);
+    assert_eq!(changed.sessions[0].copies[0].state, FoundState::Changed);
+    assert_eq!(fs::read(&path).unwrap(), b"new work after publication");
+}
+
+#[test]
 fn discarding_a_changed_drag_copy_leaves_its_unchanged_sibling_in_use() {
     let scratch = Scratch::new();
     let archive = scratch.0.join("notes.zip");

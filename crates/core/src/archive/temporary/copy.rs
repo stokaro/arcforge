@@ -3,7 +3,7 @@
 use std::fmt;
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use cap_fs_ext::{DirExt as _, FollowSymlinks, OpenOptionsFollowExt as _};
@@ -128,6 +128,11 @@ pub(super) struct SavedRecovery {
     pub source_files: Vec<DraggedSourceFile>,
 }
 
+pub(super) struct LiveRecovery {
+    pub saved: SavedRecovery,
+    pub at: u64,
+}
+
 /// Why a copy was not removed or moved.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum RemoveFailure {
@@ -181,6 +186,9 @@ pub enum Released {
 /// copy shared with an editor is retained for the next session's recovery
 /// scan. A copy that never left ArcForge can be removed if unchanged.
 pub struct TemporaryCopy {
+    // The verified Save updates this alongside the durable record. Release
+    // must compare against that saved version and preserve its record.
+    live_recovery: Arc<Mutex<Option<LiveRecovery>>>,
     session: Arc<Session>,
     directory: String,
     details: Box<Details>,
@@ -286,6 +294,7 @@ impl Session {
                             drop(folder);
                             return Ok((
                                 TemporaryCopy {
+                                    live_recovery: Arc::default(),
                                     session: Arc::clone(self),
                                     details: Box::new(Details {
                                         path: self.path().join(&directory).join(&relative),
@@ -664,10 +673,16 @@ impl TemporaryCopy {
     }
 
     fn state_until(&self, expired: &dyn Fn() -> bool) -> io::Result<CopyState> {
+        let saved = self
+            .live_recovery
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let written = saved.as_ref().map(|saved| saved.saved.written.clone());
+        drop(saved);
         compare(
             &*self.session.dir()?,
             &self.payload(),
-            &self.details.record.written,
+            written.as_ref().unwrap_or(&self.details.record.written),
             Some(expired),
         )
     }
@@ -825,7 +840,18 @@ impl TemporaryCopy {
 
     fn write_record(&self) -> io::Result<()> {
         let folder = self.session.dir()?.open_dir_nofollow(&self.directory)?;
-        let bytes = serde_json::to_vec_pretty(&self.details.record).map_err(io::Error::other)?;
+        let saved = self
+            .live_recovery
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let record = saved.as_ref().map(|saved| {
+            let mut record = self.details.record.clone();
+            record.saved_recovery = Some(saved.saved.clone());
+            record.dragged_out_at = Some(saved.at);
+            record
+        });
+        let bytes = serde_json::to_vec_pretty(record.as_ref().unwrap_or(&self.details.record))
+            .map_err(io::Error::other)?;
         write_atomic(&folder, RECORD_FILE, &bytes)
     }
 }
