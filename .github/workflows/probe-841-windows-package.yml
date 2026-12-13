@@ -17,7 +17,7 @@ jobs:
   replay:
     name: Packaged CLI and Narrator on ${{ matrix.runner }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 25
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -33,6 +33,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Wait for this architecture's package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $runUrl = "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:PACKAGE_RUN_ID"
+          $name = "arcforge-$env:TARGET"
+          $deadline = (Get-Date).AddMinutes(12)
+          do {
+            $artifacts = gh api "${runUrl}/artifacts?name=$name" | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0) { throw 'Could not list packages from the source run.' }
+            if ($artifacts.artifacts | Where-Object { $_.name -ceq $name -and -not $_.expired }) { exit 0 }
+            $status = gh api $runUrl --jq .status
+            if ($LASTEXITCODE -ne 0) { throw 'Could not read the source run status.' }
+            if ($status -eq 'completed') { throw "The source run completed without $name." }
+            Start-Sleep -Seconds 30
+          } while ((Get-Date) -lt $deadline)
+          throw "Timed out waiting for $name from the source run."
       - name: Download the packaged application
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
