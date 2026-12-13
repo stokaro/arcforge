@@ -33,6 +33,23 @@ public static class AppDropDesktop {
     public static IntPtr RootAt(int x, int y) {
         return GetAncestor(WindowFromPoint(new Point { X = x, Y = y }), 2);
     }
+
+    delegate bool Visitor(IntPtr hwnd, IntPtr state);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Visitor visitor, IntPtr state);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+
+    // Every visible top-level window of a process, owned dialogs included.
+    public static IntPtr[] Windows(int pid) {
+        var found = new System.Collections.Generic.List<IntPtr>();
+        EnumWindows((hwnd, state) => {
+            uint owner;
+            GetWindowThreadProcessId(hwnd, out owner);
+            if (owner == (uint)pid && IsWindowVisible(hwnd)) found.Add(hwnd);
+            return true;
+        }, IntPtr.Zero);
+        return found.ToArray();
+    }
 }
 '@
 
@@ -50,11 +67,10 @@ function Capture-Desktop([string]$Name) {
 }
 
 # ArcForge's top-level windows, its task dialogs included.
+# Win32 lists the owned TaskDialogs that the UI Automation tree of a window
+# with its own provider leaves out.
 function Get-ProcessWindows([int]$ProcessId) {
-    $automation = [System.Windows.Automation.AutomationElement]
-    $condition = [System.Windows.Automation.PropertyCondition]::new($automation::ProcessIdProperty, $ProcessId)
-    @($automation::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $condition) |
-        ForEach-Object { [IntPtr]$_.Current.NativeWindowHandle })
+    @([AppDropDesktop]::Windows($ProcessId))
 }
 
 function Get-Copies {
@@ -165,6 +181,16 @@ try {
     # the process's main window, so the drop point counts by its process.
     try {
         $null = Wait-For 'the ArcForge row and the Notepad text area to be exposed' {
+            $cover = Get-Process -Id ([ArcForgeDesktop]::ProcessOf([AppDropDesktop]::RootAt($dropX, $dropY))) -ErrorAction SilentlyContinue
+            if ($cover.ProcessName -in @('StartMenuExperienceHost', 'SearchHost', 'ShellExperienceHost')) {
+                # A Start menu or search pane that opened on its own covers
+                # the windows; Escape closes it.
+                [AppDropDesktop]::keybd_event(0x1B, 0, 0, [UIntPtr]::Zero)
+                [AppDropDesktop]::keybd_event(0x1B, 0, 2, [UIntPtr]::Zero)
+                Start-Sleep -Milliseconds 400
+                $null = [AppDropDesktop]::SetWindowPos($editor, $topmost, [int]($width * .55), 60, [int]($width * .42), ($height - 160), 0x50)
+                $null = [AppDropDesktop]::SetWindowPos($source, $topmost, 0, 40, [int]($width * .53), ($height - 110), 0x50)
+            }
             $target = [ArcForgeDesktop]::ProcessOf([AppDropDesktop]::RootAt($dropX, $dropY))
             [AppDropDesktop]::RootAt($x, $y) -eq $source -and
                 @(Get-Process -Name Notepad -ErrorAction SilentlyContinue | Where-Object Id -eq $target).Count -ne 0
