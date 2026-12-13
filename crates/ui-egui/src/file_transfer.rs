@@ -14,7 +14,9 @@
 //! Prepared files stay until ArcForge quits, as an application may still
 //! read them; decrypted ones only while their archive is open and its
 //! password is known. Quitting first takes them off the clipboard, so no
-//! application is left with paths that are gone.
+//! application is left with paths that are gone, and ends the session
+//! only once the folders are removed: a session folder left behind would
+//! be offered for deletion at the next start, as if ArcForge had crashed.
 //!
 //! Another application gets copies after Cut too. A cut moves only between
 //! ArcForge windows: the window that pastes it reports what its save wrote,
@@ -46,6 +48,10 @@ use super::{ArchiveWorkspace, RowKey, archive_label};
 const BUSY_LIMIT: Duration = Duration::from_millis(500);
 /// How often a transfer's folder is looked at for a request or a move.
 const WATCH_PERIOD: Duration = Duration::from_millis(200);
+/// How long quitting waits for something other than the transfer threads
+/// to let go of a transfer folder. Nothing should hold one then; if a
+/// holder remains, the folder stays for the next start's scan.
+const RELEASE_LIMIT: Duration = Duration::from_secs(10);
 
 /// The files of the system clipboard. Each call is one attempt; a busy
 /// clipboard returns [`ClipboardError::Busy`].
@@ -1000,14 +1006,28 @@ impl ArchiveWorkspace {
         remove_in_background(release);
     }
 
-    /// ArcForge quits: take its files off the clipboard and remove them.
-    pub(super) fn release_transfers(&mut self) {
+    /// ArcForge quits: take its files off the clipboard, stop the
+    /// transfers' threads and give up the folders. The caller removes them
+    /// with [`ReleasedTransfers::remove`] before the session ends.
+    pub(super) fn release_transfers(&mut self) -> ReleasedTransfers {
+        let mut folders = Vec::new();
         if let Some(items) = &mut self.clipboard {
+            // Dropping the transfer stops its thread.
+            if let Some(outgoing) = items
+                .transfer_mut()
+                .and_then(|transfer| transfer.outgoing.take())
+            {
+                folders.push(outgoing);
+            }
             items.forget_transfer();
         }
         let release = std::mem::take(&mut self.transfers.handed_out);
         self.take_off_clipboard(&release);
-        remove_in_background(release);
+        folders.extend(release.into_iter().map(|handed| handed.outgoing));
+        ReleasedTransfers {
+            folders,
+            events: self.transfers.events.take().map(|(_, events)| events),
+        }
     }
 
     /// Empty the clipboard if it holds files of `released`, which are about
@@ -1115,9 +1135,60 @@ fn watch_transfer(
     }
 }
 
+/// The transfer folders of a window that quits, and the messages of their
+/// threads, which may still bring a folder created as it quit.
+pub(super) struct ReleasedTransfers {
+    folders: Vec<Arc<Outgoing>>,
+    events: Option<Receiver<Event>>,
+}
+
+impl ReleasedTransfers {
+    pub(super) fn is_empty(&self) -> bool {
+        self.folders.is_empty() && self.events.is_none()
+    }
+
+    /// Remove every folder, off the window's thread: a prepared one can be
+    /// as large as the archive. Returns once they are gone, or once
+    /// [`RELEASE_LIMIT`] passed for one still held elsewhere.
+    pub(super) fn remove(self) {
+        let Self {
+            mut folders,
+            events,
+        } = self;
+        if let Some(events) = events {
+            // Ends when every transfer thread ended: each holds a sender,
+            // and their transfers are gone, so they stop within a period.
+            folders.extend(events.iter().filter_map(|event| match event {
+                Event::Created(_, Ok(outgoing)) => Some(outgoing),
+                _ => None,
+            }));
+        }
+        // The transfer and its handed-out files share one folder.
+        let mut unique: Vec<Arc<Outgoing>> = Vec::with_capacity(folders.len());
+        for outgoing in folders {
+            if !unique.iter().any(|kept| Arc::ptr_eq(kept, &outgoing)) {
+                unique.push(outgoing);
+            }
+        }
+        for mut outgoing in unique {
+            let deadline = Instant::now() + RELEASE_LIMIT;
+            loop {
+                match Arc::try_unwrap(outgoing) {
+                    // Removed as it drops, here.
+                    Ok(owned) => break drop(owned),
+                    Err(_) if Instant::now() >= deadline => break,
+                    Err(shared) => {
+                        outgoing = shared;
+                        std::thread::sleep(WATCH_PERIOD / 10);
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Remove the folders of `released` on another thread: a prepared folder
 /// can be as large as the archive, and the window must not wait for it.
-/// At quit the session's own removal also takes whatever is left.
 fn remove_in_background(released: Vec<HandedOut>) {
     if released.is_empty() {
         return;

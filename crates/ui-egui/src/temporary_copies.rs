@@ -108,6 +108,9 @@ enum Job {
     Discard(Recovery),
     /// Quitting released every copy: end the session.
     End(Arc<Session>),
+    /// Quitting: remove the folders of files cut or copied for other apps
+    /// and windows, so the session can end.
+    ReleaseTransfers(super::file_transfer::ReleasedTransfers),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -146,6 +149,7 @@ enum Reply {
         failed: Vec<String>,
     },
     Ended,
+    TransfersReleased,
 }
 
 fn run(job: Job) -> Reply {
@@ -233,6 +237,10 @@ fn run(job: Job) -> Reply {
         Job::End(session) => {
             session.end();
             return Reply::Ended;
+        }
+        Job::ReleaseTransfers(released) => {
+            released.remove();
+            return Reply::TransfersReleased;
         }
     };
     Reply::Handled(why, operation, handled)
@@ -863,7 +871,11 @@ impl ArchiveWorkspace {
         match self.temporary.exit {
             Exit::Done => return false,
             Exit::Idle => {
-                self.release_transfers();
+                // The exit waits for this job, as it does for copies.
+                let released = self.release_transfers();
+                if !released.is_empty() {
+                    self.temporary.spawn(Job::ReleaseTransfers(released));
+                }
                 self.temporary.editors.suspend();
                 self.temporary.exit = Exit::Requested;
             }
@@ -1023,7 +1035,7 @@ impl ArchiveWorkspace {
                     ));
                 }
             }
-            Reply::Ended => {}
+            Reply::Ended | Reply::TransfersReleased => {}
             Reply::Discarded { failed } => {
                 if let Some(first) = failed.first() {
                     self.error = Some(format!(

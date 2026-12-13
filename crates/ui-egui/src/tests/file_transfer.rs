@@ -508,8 +508,11 @@ fn the_clipboard_names_selected_folders_and_not_what_they_hold() {
     );
 }
 
+/// Quitting empties the clipboard of the prepared files and ends the
+/// session only once their folder is gone: a session folder left behind is
+/// offered for deletion at the next start, as if ArcForge had crashed.
 #[test]
-fn quitting_takes_the_prepared_files_off_the_clipboard() {
+fn quitting_takes_the_prepared_files_off_the_clipboard_and_removes_them_first() {
     let _serial = serial();
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
@@ -527,16 +530,16 @@ fn quitting_takes_the_prepared_files_off_the_clipboard() {
     finish_job(&mut workspace);
     assert!(clipboard.files().is_some());
 
-    workspace.release_transfers();
+    assert!(workspace.hold_window_close());
     assert_eq!(clipboard.files(), None);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while folder.exists() {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the folder is removed"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(10));
+    // Far below the limit for a folder something else still holds.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while workspace.hold_window_close() {
+        assert!(std::time::Instant::now() < deadline, "quitting did not end");
+        std::thread::sleep(std::time::Duration::from_millis(5));
     }
+    assert!(workspace.temporary.exit_done());
+    assert!(!folder.exists(), "the session ended before the folder went");
 }
 
 #[test]
