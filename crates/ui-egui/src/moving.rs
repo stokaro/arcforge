@@ -20,7 +20,6 @@ pub(super) mod outbound;
 use std::collections::BTreeSet;
 use std::sync::{Arc, Weak};
 
-use arcforge_core::EditionFeature;
 use arcforge_core::archive::{ArchiveCapability, ArchiveSnapshot};
 
 use super::edits::EditAction;
