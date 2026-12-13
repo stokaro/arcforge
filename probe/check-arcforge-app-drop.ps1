@@ -127,6 +127,11 @@ try {
         $found = [ArcForgeDesktop]::Find($process.Id, 'App drop.zip', $false)
         if ($found -ne [IntPtr]::Zero) { $found }
     } 25
+    # Some hosted Windows 11 images show the first-run privacy screen over
+    # the desktop. It belongs to the disposable runner's setup, not to the
+    # replay, so it is closed before the windows are placed.
+    Get-Process -Name UserOOBEBroker, CloudExperienceHostBroker -ErrorAction SilentlyContinue |
+        ForEach-Object { Write-Output "Closing the first-run setup process $($_.ProcessName)."; Stop-Process -Id $_.Id -Force }
     $notepad = Start-Process notepad.exe -PassThru
     $editor = Wait-For 'an empty Notepad window' {
         foreach ($candidate in @(Get-Process -Name Notepad -ErrorAction SilentlyContinue)) {
@@ -157,6 +162,11 @@ try {
         } 15
     } catch {
         Capture-Desktop 'app-drop-layout-failed'
+        foreach ($point in @(@($x, $y), @($dropX, $dropY))) {
+            $root = [AppDropDesktop]::RootAt($point[0], $point[1])
+            $owner = Get-Process -Id ([ArcForgeDesktop]::ProcessOf($root)) -ErrorAction SilentlyContinue
+            [Console]::Error.WriteLine("At ($($point[0]), $($point[1])): $([ArcForgeDesktop]::ClassOf($root)) of $($owner.ProcessName).")
+        }
         throw
     }
     Capture-Desktop 'app-drop-ready'
@@ -201,6 +211,19 @@ try {
     $dragged = $record.PSObject.Properties['dragged_out_at']
     if ($null -eq $dragged -or $null -eq $dragged.Value) { throw 'The copy is not recorded as dragged out.' }
     Write-Output "Notepad received the recorded copy $($copy.FullName)."
+
+    # The drop leaves ArcForge in front. Click Notepad's title bar, as a
+    # user would, before typing there.
+    $null = [AppDropDesktop]::GetWindowRect($editor, [ref]$rect)
+    $null = [AppDropDesktop]::SetCursorPos([int](($rect.Left + $rect.Right) / 2), $rect.Top + 12)
+    [AppDropDesktop]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+    [AppDropDesktop]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+    $null = Wait-For 'Notepad in front with Notes.txt' {
+        $front = [IntPtr]([ArcForgeDesktop]::ForegroundHandle())
+        $owner = [ArcForgeDesktop]::ProcessOf($front)
+        @(Get-Process -Name Notepad -ErrorAction SilentlyContinue | Where-Object Id -eq $owner).Count -ne 0 -and
+            [ArcForgeDesktop]::Title($front).Contains('Notes', [StringComparison]::OrdinalIgnoreCase)
+    } 10
 
     $replay = & pwsh -NoProfile -NonInteractive -File (Join-Path $PSScriptRoot '../scripts/replay_windows_notepad_save.ps1') `
         -Path $copy.FullName -Suffix $suffix -GuideTag $tag -WorkspaceId $process.Id
