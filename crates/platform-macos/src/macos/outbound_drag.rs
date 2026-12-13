@@ -156,7 +156,7 @@ define_class!(
                 let bytes =
                     unsafe { CStr::from_ptr(url.fileSystemRepresentation().as_ptr()) }.to_bytes();
                 let path = Path::new(std::ffi::OsStr::from_bytes(bytes));
-                if temporary_folder().is_some_and(|folder| directly_in(path, &folder)) {
+                if in_temporary_folder(path) {
                     // The Dock: its app opens the copy it read by URL, or,
                     // for a drag that offers apps nothing, no file at all.
                     // A cancel shows no alert.
@@ -204,7 +204,36 @@ type Ended = Box<dyn FnOnce(bool)>;
 /// enable.
 const USER_CANCELLED: isize = 3072;
 
-/// The user's temporary folder, where the Dock asks for promised files.
+/// Whether a promise destination is directly in a user's temporary folder,
+/// where the Dock asks for promised files. The Dock names its own folder,
+/// which is not a sandboxed ArcForge's, so any folder of that form counts.
+fn in_temporary_folder(path: &Path) -> bool {
+    let Some(parent) = path.parent() else {
+        return false;
+    };
+    let parent = parent
+        .canonicalize()
+        .unwrap_or_else(|_| parent.to_path_buf());
+    user_temporary_folder(&parent)
+        || temporary_folder().is_some_and(|folder| directly_in(path, &folder))
+}
+
+/// Whether `folder` has the form of the temporary folder macOS gives each
+/// user: /private/var/folders/<bucket>/<user>/T.
+fn user_temporary_folder(folder: &Path) -> bool {
+    use std::path::Component::{Normal, RootDir};
+    let parts = folder.components().collect::<Vec<_>>();
+    let parts = match parts.as_slice() {
+        [RootDir, Normal(private), rest @ ..] if *private == "private" => rest,
+        [RootDir, rest @ ..] => rest,
+        _ => return false,
+    };
+    matches!(parts, [Normal(var), Normal(folders), Normal(_), Normal(_), Normal(t)]
+        if *var == "var" && *folders == "folders" && *t == "T")
+}
+
+/// ArcForge's own temporary folder, which outside the sandbox is the one
+/// the Dock uses.
 fn temporary_folder() -> Option<PathBuf> {
     let url = NSFileManager::defaultManager().temporaryDirectory();
     // SAFETY: Foundation supplies the live URL's NUL-terminated native
@@ -225,6 +254,18 @@ fn directly_in(path: &Path, folder: &Path) -> bool {
 /// and gets the copies it read by URL.
 fn finder_took_promises(operation: NSDragOperation) -> bool {
     !operation.is_empty() && operation != NSDragOperation::Generic
+}
+
+/// Tell the claim of each promise whose name was asked, when Finder took
+/// them.
+fn claim_taken_promises(operation: NSDragOperation, claims: &[(Arc<AtomicBool>, PromiseClaim)]) {
+    if finder_took_promises(operation) {
+        for (asked, claimed) in claims {
+            if asked.load(Ordering::Acquire) {
+                claimed();
+            }
+        }
+    }
 }
 
 #[derive(Default)]
@@ -266,13 +307,7 @@ define_class!(
         #[unsafe(method(draggingSession:endedAtPoint:operation:))]
         fn ended(&self, _: &NSDraggingSession, _: NSPoint, operation: NSDragOperation) {
             self.ivars().ended.set(true);
-            if finder_took_promises(operation) {
-                for (asked, claimed) in &self.ivars().claims {
-                    if asked.load(Ordering::Acquire) {
-                        claimed();
-                    }
-                }
-            }
+            claim_taken_promises(operation, &self.ivars().claims);
             if let Some(done) = self.ivars().done.take() {
                 done(!operation.is_empty());
             }
@@ -525,15 +560,48 @@ mod tests {
     }
 
     #[test]
-    fn the_temporary_folder_is_an_existing_absolute_folder() {
-        let folder = temporary_folder().unwrap();
-        assert!(folder.is_absolute() && folder.is_dir(), "{folder:?}");
+    fn a_file_in_a_users_temporary_folder_is_refused_and_one_below_it_is_not() {
+        // The Dock names /var, which links to /private/var.
+        for folder in [
+            "/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T",
+            "/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T",
+        ] {
+            assert!(user_temporary_folder(Path::new(folder)), "{folder}");
+        }
+        for folder in [
+            "/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/TemporaryItems",
+            "/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/C",
+            "/private/var/folders/h1/T",
+            "/Users/someone/Library/Containers/app/Data/tmp",
+            "/Users/someone/Desktop",
+        ] {
+            assert!(!user_temporary_folder(Path::new(folder)), "{folder}");
+        }
+        let own = temporary_folder().unwrap();
+        assert!(own.is_absolute() && own.is_dir(), "{own:?}");
+        assert!(in_temporary_folder(&own.join("Notes.txt")));
+        assert!(!in_temporary_folder(&own.join("Folder").join("Notes.txt")));
     }
 
     #[test]
-    fn the_docks_generic_drop_does_not_take_the_promises() {
-        assert!(finder_took_promises(NSDragOperation::Copy));
-        assert!(!finder_took_promises(NSDragOperation::Generic));
-        assert!(!finder_took_promises(NSDragOperation::empty()));
+    fn only_finders_drop_claims_the_promises_whose_names_were_asked() {
+        let told = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let claim = |asked: bool| {
+            let told = told.clone();
+            let claimed: PromiseClaim = Arc::new(move || {
+                told.fetch_add(1, Ordering::SeqCst);
+            });
+            (Arc::new(AtomicBool::new(asked)), claimed)
+        };
+        let claims = [claim(true), claim(false), claim(true)];
+        for (operation, expected) in [
+            (NSDragOperation::empty(), 0),
+            (NSDragOperation::Generic, 0),
+            (NSDragOperation::Copy, 2),
+        ] {
+            told.store(0, Ordering::SeqCst);
+            claim_taken_promises(operation, &claims);
+            assert_eq!(told.load(Ordering::SeqCst), expected, "{operation:?}");
+        }
     }
 }

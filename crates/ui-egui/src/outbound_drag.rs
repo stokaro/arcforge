@@ -152,7 +152,8 @@ struct Progress {
     /// ends: the drop may still go elsewhere.
     #[cfg(target_os = "macos")]
     pending: Vec<AppCopies>,
-    /// Finder asked for a promised file.
+    /// Finder took a promised file, told just before the drag ends. The
+    /// write itself does not tell: the Dock's write may come first.
     #[cfg(target_os = "macos")]
     promised: bool,
     /// Why a file URL read during the drag could not be written. Reported
@@ -436,7 +437,6 @@ impl ArchiveWorkspace {
             }
             update(&mut |progress| {
                 progress.writing = true;
-                progress.promised = true;
                 progress.current = None;
             });
             let result = write_promise(
