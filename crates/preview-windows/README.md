@@ -66,7 +66,7 @@ extension before reading the archive or making a temporary copy. For an
 excluded type, the pane shows that archive preview is off for that type.
 Explorer owns handler selection, and the setting leaves the file's
 registration alone. A stream without a filename follows ordinary archive
-detection.
+detection. [Native Explorer replay and screenshots](../../screenshots/native-preview-exclusions/README.md).
 
 The handler and its class factory are declared with `Agile = false`.
 windows-rs otherwise answers `IAgileObject` and aggregates the free-threaded
