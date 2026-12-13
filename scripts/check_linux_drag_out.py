@@ -70,6 +70,13 @@ def copy_records():
     return sorted(str(record.parent) for record in root.glob("session-*/*/copy.json"))
 
 
+def copy_folders():
+    """Every copy folder, recorded or not: ArcForge reserves folder numbers
+    without touching the disk and writes a payload before its record."""
+    root = Path(tempfile.gettempdir()).resolve() / f"arcforge-{os.getuid()}"
+    return sorted(str(folder) for folder in root.glob("session-*/copy-*") if folder.is_dir())
+
+
 def payload(record_folder, name):
     return next(Path(record_folder).rglob(name), None)
 
@@ -165,7 +172,7 @@ class DragOut(base.Replay):
     def escape_writes_nothing(self):
         # Escape goes to the window with the keyboard.
         self.activate(self.app_window)
-        before = copy_records()
+        before = copy_folders()
         pointer = self.drag("Notes", self.drop_point, release=False)
         self.frame("x11-drag-before-escape")
         # Without --clearmodifiers, which would release the held button.
@@ -174,7 +181,7 @@ class DragOut(base.Replay):
         pointer.release(self.rest())
         time.sleep(2.5)
         assert not (self.inbox / "Notes.txt").exists(), "the canceled drag wrote Notes.txt"
-        assert copy_records() == before, "the canceled drag recorded a private copy"
+        assert copy_folders() == before, "the canceled drag wrote a private copy"
         return {}
 
     def own_window_refuses(self):
@@ -243,9 +250,71 @@ class DragOut(base.Replay):
             assert archive.read("Notes.txt") == edited, "the save did not write the edit"
             assert archive.read("Guide café.txt") == b"guide\n"
         self.frame("x11-update-saved")
+
+        def edit(line):
+            self.activate(opened)
+            keys("ctrl+End")
+            subprocess.run(["xdotool", "type", "--delay", "40", line], check=True, timeout=20)
+            keys("Return", "ctrl+s")
+            text = copy.read_bytes() + line.encode() + b"\n"
+            wait("Mousepad to save the copy", lambda: copy.read_bytes() == text, 15)
+            return text
+
+        def asked(description, heading):
+            wait(description, lambda: helper_running(self.app), 30)
+            time.sleep(0.8)
+            shown = self.helper_question()
+            assert heading in shown, shown
+            return shown
+
+        # Not Now, then Close Archive: the question before closing offers
+        # Update in Archive, its default, which keeps the archive open.
+        second = edit("second edit")
+        asked("ArcForge to ask about the second change", "Do you want to update “Notes.txt” in “Drag.zip”?")
+        keys("alt+n")
+        wait("the question to close", lambda: not helper_running(self.app), 15)
+        self.activate(self.app_window)
+        keys("ctrl+w")
+        before_closing = asked(
+            "ArcForge to ask before closing",
+            "Do you want to update “Notes.txt” in “Drag.zip” before closing it?",
+        )
+        self.frame("x11-before-closing-question")
+        keys("Return")
+        wait("the second update to be staged", lambda: self.staged(self.app_window), 20)
+        self.save(self.app_window, "Second save")
+        with zipfile.ZipFile(self.archive) as archive:
+            assert archive.read("Notes.txt") == second, "the save did not write the second edit"
+
+        # Not Now, then Quit: the quit question offers Update in Archive,
+        # which stops quitting and stages the change.
+        third = edit("third edit")
+        asked("ArcForge to ask about the third change", "Do you want to update “Notes.txt” in “Drag.zip”?")
+        keys("alt+n")
+        wait("the question to close", lambda: not helper_running(self.app), 15)
+        self.activate(self.app_window)
+        keys("ctrl+q")
+        quitting = asked("ArcForge to ask when quitting", "Do you want to keep the changes made to “Notes.txt”?")
+        assert "Update in Archive" in quitting, quitting
+        self.frame("x11-quit-question")
+        keys("alt+u")
+        wait("the quit question to close", lambda: not helper_running(self.app), 15)
+        time.sleep(1)
+        assert self.app.poll() is None, "Update in Archive did not stop quitting"
+        wait("the third update to be staged", lambda: self.staged(self.app_window), 20)
+        self.save(self.app_window, "Third save")
+        with zipfile.ZipFile(self.archive) as archive:
+            assert archive.read("Notes.txt") == third, "the save did not write the third edit"
+            assert archive.read("Guide café.txt") == b"guide\n"
+
         self.quit(self.app, self.app_window)
-        assert copy.read_bytes() == edited, "quitting changed the copy Mousepad has open"
-        return {"question": question.split(" ", 1)[-1][:200], "copy_kept_after_quit": True}
+        assert copy.read_bytes() == third, "quitting changed the copy Mousepad has open"
+        return {
+            "question": question.split(" ", 1)[-1][:200],
+            "before_closing": before_closing.split(" ", 1)[-1][:200],
+            "quitting": quitting.split(" ", 1)[-1][:300],
+            "copy_kept_after_quit": True,
+        }
 
     def finish(self):
         for process in reversed(self.processes):

@@ -135,13 +135,50 @@ func recordedCopies() -> [URL] {
     return walk.compactMap { $0 as? URL }.filter { $0.lastPathComponent == "copy.json" }
 }
 
-/// The Notes.txt file in the folder of each recorded copy.
+/// Every copy-N folder in the recovery root. ArcForge reserves folder
+/// numbers without touching the disk and writes a copy's payload before its
+/// record, so a folder is the first trace of a write.
+func copyFolders() -> [URL] {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("arcforge-\(getuid())", isDirectory: true)
+    guard let walk = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey])
+    else { return [] }
+    return walk.compactMap { $0 as? URL }.filter {
+        $0.lastPathComponent.hasPrefix("copy-")
+            && (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+    }
+}
+
+/// The Notes.txt payloads in copy folders, with or without a record yet.
 func copiedNotes() -> [URL] {
-    recordedCopies().compactMap { record in
-        let folder = record.deletingLastPathComponent()
+    copyFolders().compactMap { folder in
         guard let walk = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil) else { return nil }
         return walk.compactMap { $0 as? URL }.first { $0.lastPathComponent == "Notes.txt" }
     }
+}
+
+/// Press a button of an ArcForge alert by its title.
+func press(_ app: AXUIElement, _ title: String) -> Bool {
+    for window in windows(app) {
+        var nodes = [window]
+        var index = 0
+        while index < nodes.count && index < 400 {
+            let node = nodes[index]
+            index += 1
+            if attribute(node, "AXRole") as? String == "AXButton", attribute(node, "AXTitle") as? String == title {
+                return AXUIElementPerformAction(node, "AXPress" as CFString) == .success
+            }
+            nodes += attribute(node, "AXChildren") as? [AXUIElement] ?? []
+        }
+    }
+    return false
+}
+
+func append(_ text: String, to file: URL) throws {
+    let handle = try FileHandle(forWritingTo: file)
+    defer { try? handle.close() }
+    try handle.seekToEnd()
+    try handle.write(contentsOf: Data(text.utf8))
 }
 
 func texts(_ node: AXUIElement, limit: Int = 400) -> [String] {
@@ -205,7 +242,7 @@ func settledDockItem(_ title: String) throws -> CGRect {
         let output = URL(fileURLWithPath: args[5], isDirectory: true)
         let suffix = "Edited after the drop.\n"
         try require(entry(archive, "Notes.txt") == original, "The fixture does not hold the expected text")
-        try require(recordedCopies().isEmpty, "The recovery root already holds copies")
+        try require(copyFolders().isEmpty, "The recovery root already holds copies")
 
         // A running TextEdit has a Dock icon. Start it with an untitled
         // document instead of its open panel.
@@ -280,8 +317,11 @@ func settledDockItem(_ title: String) throws -> CGRect {
             }
             // The Dock highlights an app that opens the file after a pause.
             RunLoop.main.run(until: Date().addingTimeInterval(1.2))
-            let held = copiedNotes()
-            for file in held {
+            let held = copyFolders()
+            // A payload is complete once its record exists.
+            for file in copiedNotes() where recordedCopies().contains(where: {
+                file.path.hasPrefix($0.deletingLastPathComponent().path + "/")
+            }) {
                 try require((try? String(contentsOf: file, encoding: .utf8)) == original,
                             "A copy written during the hold does not hold the entry's bytes")
             }
@@ -301,13 +341,13 @@ func settledDockItem(_ title: String) throws -> CGRect {
         // again and open nothing.
         let heldBeforeEscape = try dragToDock(cancel: true, frame: "01-held-over-dock-before-escape")
         print("Copies while held over the Dock before Escape: \(heldBeforeEscape.map(\.path))")
-        _ = try wait("A canceled drag left a recovery-folder copy") { recordedCopies().isEmpty ? true : nil }
-        for file in heldBeforeEscape {
-            try require(!FileManager.default.fileExists(atPath: file.deletingLastPathComponent().path),
-                        "A canceled drag left the folder of \(file.path)")
+        _ = try wait("A canceled drag left a recovery-folder copy") { copyFolders().isEmpty ? true : nil }
+        for folder in heldBeforeEscape {
+            try require(!FileManager.default.fileExists(atPath: folder.path),
+                        "A canceled drag left \(folder.path)")
         }
         RunLoop.main.run(until: Date().addingTimeInterval(1.5))
-        try require(recordedCopies().isEmpty, "A copy appeared after the canceled drag")
+        try require(copyFolders().isEmpty, "A copy appeared after the canceled drag")
         try require(!notesOpenInTextEdit(), "TextEdit opened Notes.txt after a canceled drag")
         print("Escape over the Dock left no copy, and TextEdit opened nothing.")
 
@@ -315,7 +355,7 @@ func settledDockItem(_ title: String) throws -> CGRect {
         print("Copies while held over the Dock before the release: \(heldBeforeDrop.map(\.path))")
         let copy = try wait("TextEdit did not open a recorded recovery-folder copy") { () -> URL? in
             let files = copiedNotes()
-            return files.count == 1 && recordedCopies().count == 1 ? files[0] : nil
+            return files.count == 1 && copyFolders().count == 1 && recordedCopies().count == 1 ? files[0] : nil
         }
         try require((try? String(contentsOf: copy, encoding: .utf8)) == original,
                     "The copy TextEdit got does not hold the entry's bytes")
@@ -347,6 +387,50 @@ func settledDockItem(_ title: String) throws -> CGRect {
         }
         try require(entry(archive, "Other.txt") == "outside the selection\n", "Save changed another entry")
         print("Update staged the edit and Save wrote it into the archive.")
+
+        func asked(_ text: String) -> Bool { windows(app).contains { texts($0).contains { $0.contains(text) } } }
+        func answer(_ text: String, _ button: String, frame: String? = nil) throws {
+            _ = arcforge.activate()
+            _ = try wait("ArcForge did not ask “\(text)”") { asked(text) ? true : nil }
+            if let frame { try capture(output, frame) }
+            _ = try wait("ArcForge's question has no \(button) button") { press(app, button) ? true : nil }
+            _ = try wait("The question “\(text)” did not close") { asked(text) ? nil : true }
+        }
+
+        // A change answered with Not Now is asked about again before the
+        // archive closes, and Update in Archive keeps it open.
+        let second = "Second edit.\n"
+        try append(second, to: copy)
+        try answer(question, "Not Now")
+        key(13, flags: .maskCommand) // Command-W closes the archive.
+        let beforeClosing = "Do you want to update “Notes.txt” in “\(archive.lastPathComponent)” before closing it?"
+        try answer(beforeClosing, "Update in Archive", frame: "04-before-closing-question")
+        _ = try wait("The archive closed after Update in Archive") { () -> Bool? in
+            windows(app).contains { (attribute($0, "AXTitle") as? String)?.contains(archive.lastPathComponent) == true }
+                ? true : nil
+        }
+        key(1, flags: .maskCommand)
+        _ = try wait("The archive did not receive the second edit") {
+            entry(archive, "Notes.txt") == original + suffix + second ? true : nil
+        }
+        print("Update in Archive before closing staged the second edit, and Save wrote it.")
+
+        // The same for quitting: the quit question offers Update in Archive,
+        // which stops quitting and stages the change.
+        let third = "Third edit.\n"
+        try append(third, to: copy)
+        try answer(question, "Not Now")
+        key(12, flags: .maskCommand)
+        let keepChanges = "Do you want to keep the changes made to “Notes.txt”?"
+        try answer(keepChanges, "Update in Archive", frame: "05-quit-question")
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+        try require(application.isRunning, "Update in Archive did not stop quitting")
+        key(1, flags: .maskCommand)
+        _ = try wait("The archive did not receive the third edit") {
+            entry(archive, "Notes.txt") == original + suffix + second + third ? true : nil
+        }
+        try require(entry(archive, "Other.txt") == "outside the selection\n", "Save changed another entry")
+        print("Update in Archive when quitting staged the third edit, and Save wrote it.")
 
         key(12, flags: .maskCommand) // Command-Q quits ArcForge.
         _ = try wait("ArcForge did not quit") { application.isRunning ? nil : true }
