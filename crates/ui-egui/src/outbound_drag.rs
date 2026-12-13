@@ -69,6 +69,7 @@ impl ArchiveWorkspace {
 
     pub(crate) fn can_begin_archive_drag(&self) -> bool {
         self.native_archive_drag_attached
+            && self.has(arcforge_core::EditionFeature::Editing)
             && self.workspace_idle()
             && !self.source_changed
             && !self.blocks_selection
@@ -518,6 +519,8 @@ mod tests {
         state.lock().unwrap().results.push(PromiseOutcome {
             delivery: Ok(()),
             warning: None,
+            #[cfg(windows)]
+            mark: arcforge_core::archive::DownloadMarkOutcome::Absent,
         });
         drop(state);
         workspace.update_archive_drag();
