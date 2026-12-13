@@ -1,11 +1,11 @@
 //! Scenes 107 and 108: the alerts that ask before a decoder takes more
 //! memory than is available (#579). The capture sets the memory available
 //! through the core's capture-only source, so the alerts show whatever the
-//! machine has, and each scene's observer cancels, so nothing is decoded.
+//! machine has. After each native answer the next scene verifies its result.
 
 use std::path::{Path, PathBuf};
 
-use arcforge_core::archive::memory::capture_memory;
+use arcforge_core::archive::{EntryVerdict, memory::capture_memory};
 
 use super::{ArchiveWorkspace, ReadyScene, Scene, WorkspaceCommand, storage};
 
@@ -26,8 +26,7 @@ const PLENTY_MEMORY: u64 = 64 * 1024 * 1024 * 1024;
 pub(crate) struct MemoryCapture {
     open_requested: bool,
     test_requested: bool,
-    /// Scene 108's alert is on screen until the observer cancels it.
-    asked: bool,
+    close_approved_open: bool,
 }
 
 /// Scene 108: the memory alert, as the shell was asked to present it.
@@ -45,6 +44,17 @@ pub struct ReadyMemoryAlert {
     pub dismiss: &'static str,
     pub status: String,
     pub error: Option<String>,
+}
+
+/// The document after the observer approves its memory request.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyMemoryResult {
+    pub archive_name: String,
+    pub snapshot_id: String,
+    pub agreed_memory: u64,
+    pub entry_count: usize,
+    pub verified_bytes: Option<u64>,
+    pub status: String,
 }
 
 fn fixture(saved_copy: &Path) -> PathBuf {
@@ -108,6 +118,9 @@ impl ArchiveWorkspace {
             return Ok(None);
         }
         if !self.memory_prompt_on_screen() {
+            if self.operations.test_of(&document).is_some() {
+                return Ok(None);
+            }
             return Err(format!(
                 "testing {MEMORY_FIXTURE} asked nothing: {}",
                 self.error.as_deref().unwrap_or(&self.status)
@@ -118,7 +131,6 @@ impl ArchiveWorkspace {
         let Some(alert) = self.capture_memory_alert() else {
             return Ok(None);
         };
-        self.capture_memory.asked = true;
         Ok(Some(ReadyScene::MemoryAlert(ReadyMemoryAlert {
             archive_name: crate::archive_label(&fixture),
             snapshot_id: document.snapshot.id.clone(),
@@ -136,37 +148,72 @@ impl ArchiveWorkspace {
         })))
     }
 
-    /// Before any other scene: wait for scene 108's alert to close and
-    /// check that Cancel decoded and wrote nothing, then let the platform
-    /// measure memory again. `Ok(false)` waits.
-    pub(super) fn capture_memory_closed(&mut self, scene: Scene) -> Result<bool, String> {
-        if matches!(scene, Scene::MemoryOpenAlert | Scene::MemoryAlert) {
-            return Ok(true);
+    /// Wait for the approved open or test and require its real result.
+    pub(super) fn prepare_memory_result_capture(
+        &mut self,
+        scene: Scene,
+        saved_copy: &Path,
+    ) -> Result<Option<ReadyScene>, String> {
+        if self.current.is_some() || self.open_failure.is_some() || self.memory_prompt_on_screen() {
+            return Ok(None);
         }
-        if self.capture_memory.asked {
-            if self.memory_prompt_on_screen() || self.current.is_some() {
-                return Ok(false);
+        let fixture = fixture(saved_copy);
+        let document = self
+            .document
+            .as_ref()
+            .filter(|document| document.snapshot.path() == fixture)
+            .ok_or_else(|| format!("{MEMORY_FIXTURE} did not open: {}", self.status))?;
+        let verified_bytes = if scene == Scene::MemoryTestCompleted {
+            if self.operations.test_of(document).is_some() {
+                return Ok(None);
             }
-            let Some(document) = &self.document else {
-                return Err(format!(
-                    "{}: Cancel closed {MEMORY_FIXTURE}",
-                    Scene::MemoryAlert.name()
-                ));
+            let [entry] = document.snapshot.entries.as_slice() else {
+                return Err(format!("{MEMORY_FIXTURE} must contain one entry"));
             };
-            if !self
-                .status
-                .starts_with("Nothing was written: decoding needs ")
-                || document.agreed_memory().is_some()
-            {
+            let Some(EntryVerdict::Verified { bytes }) = self.test_verdict(entry.id) else {
                 return Err(format!(
-                    "{}: Cancel left the workspace with “{}”",
-                    Scene::MemoryAlert.name(),
+                    "{MEMORY_FIXTURE} was not verified: {}",
                     self.status
                 ));
-            }
-            self.capture_memory.asked = false;
+            };
+            Some(*bytes)
+        } else {
+            None
+        };
+        let agreed_memory = document
+            .agreed_memory()
+            .ok_or_else(|| format!("{MEMORY_FIXTURE} completed without memory consent"))?;
+        if self.error.is_some() {
+            return Err(format!("{MEMORY_FIXTURE} left an error: {}", self.status));
+        }
+        self.capture_memory.close_approved_open = scene == Scene::MemoryOpened;
+        Ok(Some(ReadyScene::MemoryResult(ReadyMemoryResult {
+            archive_name: crate::archive_label(&fixture),
+            snapshot_id: document.snapshot.id.clone(),
+            agreed_memory,
+            entry_count: document.snapshot.entries.len(),
+            verified_bytes,
+            status: self.status.clone(),
+        })))
+    }
+
+    /// The open-failure scene after 128 needs an empty window again. The
+    /// test in scene 108 then opens a fresh document without that agreement.
+    pub(super) fn capture_memory_closed(&mut self, scene: Scene, context: &egui::Context) -> bool {
+        if matches!(
+            scene,
+            Scene::MemoryOpenAlert
+                | Scene::MemoryOpened
+                | Scene::MemoryAlert
+                | Scene::MemoryTestCompleted
+        ) {
+            return true;
         }
         capture_memory::set(None);
-        Ok(true)
+        if std::mem::take(&mut self.capture_memory.close_approved_open) {
+            self.dispatch_command(WorkspaceCommand::CloseArchive, context);
+            return false;
+        }
+        true
     }
 }

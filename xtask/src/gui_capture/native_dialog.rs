@@ -319,6 +319,14 @@ fn capture_checked(
         _ => None,
     }
     .map(|(action, label)| (action, super::os_case(std::env::consts::OS, label)));
+    let memory_action = match scene {
+        "107-memory-open-alert" => Some((
+            "OpenAnyway",
+            super::os_case(std::env::consts::OS, "Open Anyway"),
+        )),
+        "108-memory-alert" => Some(("Continue", "Continue".to_owned())),
+        _ => None,
+    };
     let extract_metadata = matches!(scene, "98-appledouble-review" | "125-editor-extract-review");
     let extraction_report = matches!(scene, "99-appledouble-report" | "126-editor-extract-report");
     let buttons = alert_buttons(observed);
@@ -412,6 +420,14 @@ fn capture_checked(
                 "--creation-action"
             })
             .arg(action);
+    } else if let Some((action, _)) = &memory_action {
+        command
+            .arg(if cfg!(windows) {
+                "-MemoryAction"
+            } else {
+                "--memory-action"
+            })
+            .arg(action);
     } else if extract_metadata {
         command.arg(if cfg!(windows) {
             "-ExtractWithMetadata"
@@ -481,6 +497,12 @@ fn capture_checked(
             return Err(
                 "the observer did not invoke the expected native New Archive control".into(),
             );
+        }
+    }
+    if let Some((_, label)) = &memory_action {
+        let platform = if cfg!(windows) { "TaskDialog" } else { "GTK" };
+        if report["cancellation"]["method"] != format!("{platform} {label}") {
+            return Err("the observer did not approve the native memory request".into());
         }
     }
     if extract_metadata {

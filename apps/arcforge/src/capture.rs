@@ -249,6 +249,8 @@ pub(crate) enum AlertAnswer {
     /// End the sheet as if its button at this index, 0 for the first, was
     /// clicked.
     Button(isize),
+    /// Press Return to activate the sheet's verified default action.
+    Return,
     /// Press Escape in the sheet, which has to choose Cancel.
     Escape,
 }
@@ -257,6 +259,7 @@ impl std::fmt::Display for AlertAnswer {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Button(index) => write!(formatter, "button {index}"),
+            Self::Return => formatter.write_str("return"),
             Self::Escape => formatter.write_str("escape"),
         }
     }
@@ -1077,6 +1080,7 @@ impl Session {
                     | Scene::EditorExtractReview
                     | Scene::EditorExtractReport
                     | Scene::TestFailure => AlertAnswer::Button(0),
+                    Scene::MemoryOpenAlert | Scene::MemoryAlert => AlertAnswer::Return,
                     // A save review that replaces a file makes Cancel the
                     // default button, and Escape still has to choose it.
                     Scene::RarSaveReview | Scene::ConversionReview => AlertAnswer::Escape,
@@ -2086,6 +2090,15 @@ fn scene_metadata(
             });
             value["workspace_status"] = json!(alert.status);
             value["workspace_error"] = json!(alert.error);
+        }
+        ReadyScene::MemoryResult(result) => {
+            value["archive_open"] = json!(true);
+            value["archive_name"] = json!(result.archive_name);
+            value["snapshot_id"] = json!(result.snapshot_id);
+            value["entry_count"] = json!(result.entry_count);
+            value["agreed_memory_bytes"] = json!(result.agreed_memory);
+            value["verified_bytes"] = json!(result.verified_bytes);
+            value["workspace_status"] = json!(result.status);
         }
         ReadyScene::ScannedInfo(info) => {
             value["archive_open"] = json!(true);

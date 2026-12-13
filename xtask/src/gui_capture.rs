@@ -90,14 +90,14 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("86-missing-volume-alert", None),
     ("96-split-zip-missing", None),
     ("97-split-zip-damaged", None),
-    // Scene 107 opens a file that needs more memory than the capture says
-    // is available, from the empty window, and leaves it empty.
+    // Open Anyway lets the fixture open before the next scene closes it.
     ("107-memory-open-alert", None),
+    ("128-memory-opened", None),
     ("45-open-failure-alert", None),
     ("65-scanned-archive-info", None),
-    // Scene 108 opens that file in place of scene 65's archive and tests
-    // it; scene 46 closes it.
+    // Continue lets the test finish on the same document before it closes.
     ("108-memory-alert", None),
+    ("129-memory-test-completed", None),
     ("46-test-damaged-alert", None),
     ("47-before-add", None),
     ("64-write-limits", None),
@@ -1156,6 +1156,13 @@ fn capture(
                 let png = clients.join(format!("{scene}.png"));
                 let dimensions = png_dimensions(&png)?;
                 validate_scene(&observed, scene, *entry, dimensions)?;
+                if matches!(*scene, "128-memory-opened" | "129-memory-test-completed") {
+                    if *scene == "129-memory-test-completed" {
+                        let before = read_json(&clients.join("108-memory-alert.json"))?;
+                        memory::validate_test_document(&observed, &before)?;
+                    }
+                    memory::verify_unchanged(&storage_directory, &evidence["memory_fixture"])?;
+                }
                 if matches!(*scene, "121-editor-created" | "109-editor-handoff")
                     && observed["preview_bytes"] != editor_guide.len()
                 {
@@ -2987,6 +2994,8 @@ fn validate_scene(
         validate_operations_state(value)?;
     } else if scene == "37-staged-copies" {
         validate_copies_state(value)?;
+    } else if matches!(scene, "128-memory-opened" | "129-memory-test-completed") {
+        memory::validate_result(value, scene == "129-memory-test-completed")?;
     } else if scene == "65-scanned-archive-info" {
         validate_scanned_info_state(value)?;
     } else if scene == "38-staged-changes" {
@@ -3711,7 +3720,16 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
     {
         return Err("the extraction report sheet must default to Done".into());
     }
+    let memory_default = match scene {
+        "107-memory-open-alert" => Some("Open Anyway"),
+        "108-memory-alert" => Some("Continue"),
+        _ => None,
+    };
+    if memory_default.is_some_and(|expected| alert["default_button"] != expected) {
+        return Err(format!("the {scene} sheet lacks its expected default action").into());
+    }
     let answer = match scene {
+        "107-memory-open-alert" | "108-memory-alert" => "return",
         "50-save-review" => "expiry",
         "76-rar-save-review" | "119-archive-conversion-review" => "escape",
         // AppKit puts Cancel after the first action of the recovery steps,

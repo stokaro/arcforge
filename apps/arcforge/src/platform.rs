@@ -1884,6 +1884,22 @@ impl NativeShell {
         }
     }
 
+    /// Press Return in the alert sheet during a capture.
+    #[cfg(feature = "native-capture")]
+    pub(crate) fn return_alert_sheet(&self, expected_window_id: u32) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            self.inner
+                .as_ref()
+                .is_some_and(|shell| shell.return_alert_sheet(expected_window_id))
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = expected_window_id;
+            false
+        }
+    }
+
     /// Press Escape in the alert sheet during a capture.
     #[cfg(feature = "native-capture")]
     pub(crate) fn escape_alert_sheet(&self, expected_window_id: u32) -> bool {

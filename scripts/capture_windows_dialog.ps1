@@ -45,6 +45,8 @@ param(
     [switch]$PasswordPrompt,
     [ValidateSet('ChooseDestination', 'Store', 'StreamOtherLevels', 'StreamLevel0', 'ChooseStreamDestination', 'RarSolid')]
     [string]$CreationAction,
+    [ValidateSet('OpenAnyway', 'Continue')]
+    [string]$MemoryAction,
     [switch]$WriteLimits,
     [switch]$ExtractWithMetadata,
     [switch]$MacMetadata,
@@ -128,6 +130,21 @@ try {
         }
         if ($Buttons -cne $ExpectedButtons) {
             throw 'The native New Archive action requires the exact review buttons.'
+        }
+    }
+    if ($MemoryAction) {
+        if ($Kind -ne 'message-box' -or $Title -cne 'ArcForge' -or
+            $StageChanges -or $UpdateArchive -or $PasswordPrompt -or $WaitForExpiry -or
+            $CreationAction -or $WriteLimits -or $ExtractWithMetadata -or $MacMetadata -or
+            $ConfirmExtraction -or $ContinueInBackground) {
+            throw 'Memory consent requires an owned ArcForge alert and one action.'
+        }
+        $ExpectedButtons, $ActionLabel = switch ($MemoryAction) {
+            'OpenAnyway' { 'Open anyway|Open file location|Cancel', 'Open anyway' }
+            'Continue' { 'Continue|Cancel', 'Continue' }
+        }
+        if ($Buttons -cne $ExpectedButtons) {
+            throw 'Memory consent requires the exact native buttons.'
         }
     }
     if ($ExtractWithMetadata) {

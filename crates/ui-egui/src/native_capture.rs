@@ -26,7 +26,7 @@ mod temporary;
 pub(super) use extraction_form::EarlierForms;
 pub(super) use extraction_progress::{DestinationCheck, ProgressCapture};
 pub(crate) use memory::MemoryCapture;
-pub use memory::ReadyMemoryAlert;
+pub use memory::{ReadyMemoryAlert, ReadyMemoryResult};
 pub use nested::ReadyNested;
 pub use operations::ReadyOperations;
 pub(crate) use operations::{CaptureGate, OperationsCapture};
@@ -154,8 +154,9 @@ pub enum Scene {
     SplitZipDamaged,
     /// From the empty window, a Zstandard file whose decoder needs more
     /// memory than the capture says is available: the open-failure alert
-    /// names the amount and offers Open Anyway. The observer cancels.
+    /// names the amount and offers Open Anyway.
     MemoryOpenAlert,
+    MemoryOpened,
     /// Opening a cut-off copy of the demo archive asks the native alert
     /// that says it is incomplete and offers Scan for Entries.
     OpenFailure,
@@ -164,9 +165,9 @@ pub enum Scene {
     /// saving is off.
     ScannedInfo,
     /// The same file opened with plenty of memory, then tested with less:
-    /// the memory alert names the amount and asks to continue. The
-    /// observer cancels, so nothing is decoded.
+    /// the memory alert names the amount and asks to continue.
     MemoryAlert,
+    MemoryTestCompleted,
     /// Testing a copy of the demo archive with a damaged entry reports it
     /// in a native alert with the error icon.
     TestFailure,
@@ -396,9 +397,11 @@ impl Scene {
         Self::SplitZipMissing,
         Self::SplitZipDamaged,
         Self::MemoryOpenAlert,
+        Self::MemoryOpened,
         Self::OpenFailure,
         Self::ScannedInfo,
         Self::MemoryAlert,
+        Self::MemoryTestCompleted,
         Self::TestFailure,
         Self::BeforeAddReview,
         Self::WriteLimits,
@@ -537,6 +540,8 @@ impl Scene {
             Self::SplitZipMissing => "96-split-zip-missing",
             Self::MemoryOpenAlert => "107-memory-open-alert",
             Self::MemoryAlert => "108-memory-alert",
+            Self::MemoryOpened => "128-memory-opened",
+            Self::MemoryTestCompleted => "129-memory-test-completed",
             Self::SplitZipDamaged => "97-split-zip-damaged",
             Self::AppleDoubleReview => "98-appledouble-review",
             Self::AppleDoubleReport => "99-appledouble-report",
@@ -792,6 +797,7 @@ pub enum ReadyScene {
     OpenStatus(ReadyOpenStatus),
     /// Scene 108: the memory alert in front of the tested file.
     MemoryAlert(ReadyMemoryAlert),
+    MemoryResult(ReadyMemoryResult),
     ListPreparation(ReadyPreparation),
     /// Scenes 115 to 117: the levels of an archive inside another.
     Nested(ReadyNested),
@@ -1943,7 +1949,7 @@ impl ArchiveWorkspace {
         }
         if !self.capture_unlock_prompt_closed(scene)?
             || !self.capture_temporary_closed(Some(scene))?
-            || !self.capture_memory_closed(scene)?
+            || !self.capture_memory_closed(scene, context)
             || !self.capture_operations_stopped(scene)
         {
             return Ok(None);
@@ -2082,6 +2088,9 @@ impl ArchiveWorkspace {
                 return self.prepare_memory_open_capture(context, saved_copy);
             }
             Scene::MemoryAlert => return self.prepare_memory_alert_capture(context, saved_copy),
+            Scene::MemoryOpened | Scene::MemoryTestCompleted => {
+                return self.prepare_memory_result_capture(scene, saved_copy);
+            }
             Scene::OpenAsAlert => {
                 return self.prepare_open_failure_capture(
                     context,

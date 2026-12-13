@@ -4890,13 +4890,24 @@ impl NativeShell {
         true
     }
 
-    /// Press Escape in the attached alert sheet: dispatch a key press to it
-    /// through the application, as the window server delivers one, so the
-    /// sheet's own key handling answers it.
+    /// Let the owned sheet's default action handle Return.
+    #[cfg(feature = "native-capture")]
+    pub fn return_alert_sheet(&self, expected_window_id: u32) -> bool {
+        const RETURN_KEY_CODE: u16 = 0x24;
+        self.send_alert_sheet_key(expected_window_id, "\r", RETURN_KEY_CODE)
+    }
+
+    /// Let the owned sheet's close action handle Escape.
     #[cfg(feature = "native-capture")]
     pub fn escape_alert_sheet(&self, expected_window_id: u32) -> bool {
-        // kVK_Escape.
         const ESCAPE_KEY_CODE: u16 = 0x35;
+        self.send_alert_sheet_key(expected_window_id, ESCAPE, ESCAPE_KEY_CODE)
+    }
+
+    /// Dispatch to the exact attached alert so its native key handling
+    /// chooses the action.
+    #[cfg(feature = "native-capture")]
+    fn send_alert_sheet_key(&self, expected_window_id: u32, key: &str, key_code: u16) -> bool {
         let Some(sheet) = self.owned_alert_sheet() else {
             return false;
         };
@@ -4909,7 +4920,7 @@ impl NativeShell {
         let timestamp = application
             .currentEvent()
             .map_or(0.0, |event| event.timestamp());
-        let escape = NSString::from_str(ESCAPE);
+        let key = NSString::from_str(key);
         let Some(event) = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
             NSEventType::KeyDown,
             NSPoint::new(0.0, 0.0),
@@ -4917,10 +4928,10 @@ impl NativeShell {
             timestamp,
             sheet.windowNumber(),
             None,
-            &escape,
-            &escape,
+            &key,
+            &key,
             false,
-            ESCAPE_KEY_CODE,
+            key_code,
         ) else {
             return false;
         };

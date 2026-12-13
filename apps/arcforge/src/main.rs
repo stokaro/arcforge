@@ -413,6 +413,7 @@ impl eframe::App for DesktopApp {
                     capture::AlertAnswer::Button(index) => {
                         self.native_shell.answer_alert_sheet(alert_id, index)
                     }
+                    capture::AlertAnswer::Return => self.native_shell.return_alert_sheet(alert_id),
                     capture::AlertAnswer::Escape => self.native_shell.escape_alert_sheet(alert_id),
                 };
                 if !answered {
