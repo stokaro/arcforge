@@ -57,3 +57,47 @@ background work there, so it is drawn, as the rest of the status bar is.
 The Activity window that the button opens is a native window; its list of
 running operations has no capture yet, which is a known gap
 ([#833](https://github.com/stokaro/arcforge/issues/833)).
+
+
+## Continue an extraction in the background
+
+The replay for #834 holds the extraction after it writes the first
+`workspace-demo.zip` entry, `Documents/Guide.txt`. Scene 127 captures
+**Continue in Background** after 170 bytes have been written. The observer
+activates that button and scene 120 shows the main window with **2 Operations…**.
+The report requires the same extraction job and progress, a separate Test
+Archive job, an available Open command, and an unchanged source ZIP.
+
+| Desktop | Writing progress | After continuing in the background | Capture evidence |
+| --- | --- | --- | --- |
+| macOS 26 ARM64 | [AppKit progress sheet](macos-26-aarch64-apple-darwin/127-extract-writing-progress-native-window.png) | [AppKit window](macos-26-aarch64-apple-darwin/120-after-continue-in-background-native-window.png) | [Hosted artifact](https://github.com/stokaro/arcforge/actions/runs/49094476322/artifacts/16668745866) |
+| Windows Server 2025 x64 | [Win32 progress dialog](x86_64-pc-windows-msvc/127-extract-writing-progress-native-window.png) | [Workspace client area](x86_64-pc-windows-msvc/120-after-continue-in-background.png) | [Hosted artifact](https://github.com/stokaro/arcforge/actions/runs/49100690310/artifacts/16671124911) |
+| Windows 11 ARM64 | [Win32 progress dialog](aarch64-pc-windows-msvc/127-extract-writing-progress-native-window.png) | [Workspace client area](aarch64-pc-windows-msvc/120-after-continue-in-background.png) | [Hosted artifact](https://github.com/stokaro/arcforge/actions/runs/49100690310/artifacts/16671748816) |
+| Debian 12.15 ARM64, Openbox/X11 | [GTK progress dialog](aarch64-unknown-linux-gnu/127-extract-writing-progress-native-window.png) | [Workspace client area](aarch64-unknown-linux-gnu/120-after-continue-in-background.png) | Clean capture from `866ab04be` |
+
+The macOS frames are unaltered 1280 × 800 PNGs at 1× from `495b8965a` with
+Metal and light appearance. They show the rounded toolbar and owned AppKit
+progress sheet.
+
+The Linux frames use Glow and light appearance at 1×. GTK 4.8.3 and
+libadwaita 1.2.2 render the 438 × 313 dialog with its GTK header bar. The
+observer verified that the dialog was owned by ArcForge and modal, activated
+**Continue in Background**, and waited for the dialog to close. The 1280 × 800
+client frame shows the same selected Documents folder and the Activity entry
+point. Scene 120 verified the same running extraction at 170 bytes, the
+separate test, an available Open command, and an unchanged source ZIP.
+
+Reproduce with
+`bash scripts/run_linux_gui_capture.sh --target aarch64-unknown-linux-gnu --directory <new-directory>`
+and inspect scenes 127 and 120.
+
+The Windows frames come from the clean `b3a99eed7` native capture build
+in light appearance at 96 DPI, with Glow and the CI software OpenGL driver.
+Each 545 × 321 dialog frame comes from the interactive desktop. The
+observer verified the owned Win32 dialog and its **Continue in background**
+button, activated that control, and checked that the dialog closed and the
+owner regained focus. The unaltered 960 × 640 follow-up frames show the
+application's client area. The menu and title area at the top contains
+transparent pixels in these frames. Scene 120 recorded the same extraction
+at 170 bytes, the separate test, and the available Open command on both
+architectures.

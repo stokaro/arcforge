@@ -9,11 +9,11 @@ use windows_sys::Win32::UI::Controls::{
     ICC_PROGRESS_CLASS, INITCOMMONCONTROLSEX, InitCommonControlsEx, PBM_SETMARQUEE, PBM_SETPOS,
     PBM_SETRANGE32, PBS_MARQUEE,
 };
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, IsWindowEnabled, SetFocus};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BN_CLICKED, DialogBoxIndirectParamW, EndDialog, GWL_STYLE, GetDlgItem, GetWindowLongPtrW,
-    IDCANCEL, IsWindow, SendMessageW, SetTimer, SetWindowLongPtrW, SetWindowTextW, WM_CLOSE,
-    WM_COMMAND, WM_INITDIALOG, WM_TIMER, WS_TABSTOP,
+    IDCANCEL, IsWindow, SW_HIDE, SW_SHOWNA, SendMessageW, SetTimer, SetWindowLongPtrW,
+    SetWindowTextW, ShowWindow, WM_CLOSE, WM_COMMAND, WM_INITDIALOG, WM_TIMER, WS_TABSTOP,
 };
 
 #[cfg(feature = "native-capture")]
@@ -31,6 +31,7 @@ pub(super) const PROGRESS: u16 = 103;
 const COUNTS: u16 = 104;
 const ITEM: u16 = 105;
 const NOTICE: u16 = 106;
+pub(super) const BACKGROUND: u16 = 107;
 const SS_NOPREFIX: u32 = crate::password_dialog::SS_NOPREFIX;
 const SS_PATHELLIPSIS: u32 = 0x8000;
 
@@ -44,10 +45,12 @@ pub struct ExtractionProgressForm {
     pub item: Option<String>,
     pub notice: &'static str,
     pub can_cancel: bool,
+    pub can_background: bool,
 }
 
 pub enum ExtractionProgressEvent {
     Cancel,
+    Background,
     #[cfg(feature = "native-capture")]
     Opened {
         window: OwnerWindow,
@@ -59,7 +62,7 @@ struct Session<'a> {
     initial: ExtractionProgressForm,
     updates: Receiver<ExtractionProgressForm>,
     notify: &'a dyn Fn(ExtractionProgressEvent) -> bool,
-    cancel_sent: Cell<bool>,
+    request_sent: Cell<bool>,
     marquee: Cell<bool>,
 }
 
@@ -90,7 +93,7 @@ pub fn show_extraction_progress(
             initial,
             updates,
             notify: &notify,
-            cancel_sent: Cell::new(false),
+            request_sent: Cell::new(false),
             marquee: Cell::new(false),
         };
         match DialogBoxIndirectParamW(
@@ -152,11 +155,33 @@ unsafe extern "system" fn dialog_proc(
                 if (wparam & 0xffff) == IDCANCEL as WPARAM
                     && ((wparam >> 16) & 0xffff) == BN_CLICKED as WPARAM =>
             {
-                request_cancel(dialog, state);
+                request_action(
+                    dialog,
+                    state,
+                    IDCANCEL as u16,
+                    ExtractionProgressEvent::Cancel,
+                );
+                1
+            }
+            WM_COMMAND
+                if (wparam & 0xffff) == WPARAM::from(BACKGROUND)
+                    && ((wparam >> 16) & 0xffff) == BN_CLICKED as WPARAM =>
+            {
+                request_action(
+                    dialog,
+                    state,
+                    BACKGROUND,
+                    ExtractionProgressEvent::Background,
+                );
                 1
             }
             WM_CLOSE => {
-                request_cancel(dialog, state);
+                request_action(
+                    dialog,
+                    state,
+                    IDCANCEL as u16,
+                    ExtractionProgressEvent::Cancel,
+                );
                 1
             }
             WM_TIMER if wparam == UPDATE_TIMER => {
@@ -181,15 +206,21 @@ unsafe extern "system" fn dialog_proc(
     }
 }
 
-unsafe fn request_cancel(dialog: HWND, state: &Session<'_>) {
-    if state.cancel_sent.replace(true) {
-        return;
-    }
-    // SAFETY: Cancel is an owned button in the current dialog. The callback
-    // only posts the request, while the loop continues to pump updates.
+unsafe fn request_action(
+    dialog: HWND,
+    state: &Session<'_>,
+    button_id: u16,
+    action: ExtractionProgressEvent,
+) {
+    // SAFETY: Both actions belong to this dialog on its own thread. The
+    // callback posts a request while the dialog continues pumping updates.
     unsafe {
+        if IsWindowEnabled(control(dialog, button_id)) == 0 || state.request_sent.replace(true) {
+            return;
+        }
+        allow_background(dialog, false);
         allow_cancel(dialog, false);
-        if !(state.notify)(ExtractionProgressEvent::Cancel) {
+        if !(state.notify)(action) {
             EndDialog(dialog, 0);
         }
     }
@@ -228,13 +259,21 @@ unsafe fn render(dialog: HWND, state: &Session<'_>, view: &ExtractionProgressFor
         if let Some(value) = view.fraction {
             SendMessageW(bar, PBM_SETPOS, WPARAM::from(value), 0);
         }
-        allow_cancel(dialog, view.can_cancel && !state.cancel_sent.get());
+        let background = control(dialog, BACKGROUND);
+        allow_background(dialog, view.can_background && !state.request_sent.get());
+        ShowWindow(
+            background,
+            if view.can_background {
+                SW_SHOWNA
+            } else {
+                SW_HIDE
+            },
+        );
+        allow_cancel(dialog, view.can_cancel && !state.request_sent.get());
     }
 }
 
-/// Cancel is the only control a user can reach with the keyboard. While it is
-/// off, the line that names the current step holds the focus for it, so the
-/// keyboard stays in the dialog and a screen reader reads that line.
+/// If neither action is available the phase line keeps focus and context.
 unsafe fn allow_cancel(dialog: HWND, allow: bool) {
     let cancel = control(dialog, IDCANCEL as u16);
     let phase = control(dialog, PHASE);
@@ -247,13 +286,25 @@ unsafe fn allow_cancel(dialog: HWND, allow: bool) {
     }
 }
 
+unsafe fn allow_background(dialog: HWND, allow: bool) {
+    // SAFETY: Both buttons are controls of the live dialog on its own thread.
+    unsafe {
+        super::dialog_focus::enable(
+            dialog,
+            control(dialog, BACKGROUND),
+            allow,
+            control(dialog, IDCANCEL as u16),
+        );
+    }
+}
+
 fn control(dialog: HWND, id: u16) -> HWND {
     // SAFETY: GetDlgItem looks up an ID in the live dialog template.
     unsafe { GetDlgItem(dialog, i32::from(id)) }
 }
 
 fn progress_template() -> Template {
-    let mut template = Template::new("Extract archive", [310, 154], 8);
+    let mut template = Template::new("Extract archive", [310, 154], 9);
     for (id, rect, style) in [
         (HEADING, [10, 10, 290, 12], 0),
         (DESTINATION, [10, 26, 290, 12], SS_PATHELLIPSIS),
@@ -265,6 +316,14 @@ fn progress_template() -> Template {
         template.item(0x82, id, rect, SS_NOPREFIX | style, 0, "");
     }
     template.named_item("msctls_progress32", PROGRESS, [10, 61, 290, 9], 0);
+    template.item(
+        0x80,
+        BACKGROUND,
+        [100, 132, 109, 14],
+        WS_TABSTOP,
+        0,
+        "Continue in background",
+    );
     template.item(
         0x80,
         IDCANCEL as u16,

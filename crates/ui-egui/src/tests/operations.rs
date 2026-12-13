@@ -917,6 +917,71 @@ mod extractions {
     }
 
     #[test]
+    fn the_native_progress_action_releases_the_archive_window_and_keeps_the_job() {
+        let fixture = three_entries();
+        let source = fs::read(&fixture.path).unwrap();
+        let context = egui::Context::default();
+        let mut workspace = opened_workspace(&fixture, &context);
+        workspace.set_native_extraction_progress_attached(true);
+        let held = hold_jobs(&mut workspace);
+        let out = fixture.directory.join("out");
+        extract_into(&mut workspace, &out, true, &context);
+        let request = held.try_recv().expect("the write has started");
+        let progress = workspace.native_extraction_progress().unwrap();
+        let job = workspace.operations.rows()[0].id;
+        assert!(progress.can_background);
+        workspace.background_native_extraction_progress(progress.serial.wrapping_sub(1), &context);
+        assert!(workspace.native_extraction_progress().is_some());
+
+        workspace.background_native_extraction_progress(progress.serial, &context);
+        assert!(workspace.native_extraction_progress().is_none());
+        assert!(!workspace.extraction.open);
+        assert_eq!(workspace.operations.rows()[0].id, job);
+        assert!(workspace.toolbar_state().can_open);
+        workspace.close(&context);
+        assert!(workspace.document.is_none());
+        assert!(!request.cancel.is_cancelled());
+
+        held.run(&request, &context);
+        workspace.poll();
+        assert!(workspace.status.starts_with("Extracted 3 files"));
+        assert_eq!(logged_extractions(&workspace), [ActivityOutcome::Completed]);
+        assert!(workspace.operations.is_idle());
+        assert!(!workspace.extraction.open);
+        assert_eq!(fs::read(out.join("c.txt")).unwrap(), b"third file\n");
+        assert_eq!(fs::read(&fixture.path).unwrap(), source);
+    }
+
+    #[test]
+    fn closing_the_window_waits_for_a_background_extraction_to_stop() {
+        let fixture = three_entries();
+        let context = egui::Context::default();
+        let mut workspace = opened_workspace(&fixture, &context);
+        workspace.set_native_extraction_progress_attached(true);
+        let held = hold_jobs(&mut workspace);
+        extract_into(
+            &mut workspace,
+            &fixture.directory.join("out"),
+            true,
+            &context,
+        );
+        let request = held.try_recv().expect("the write has started");
+        let serial = workspace.native_extraction_progress().unwrap().serial;
+        workspace.background_native_extraction_progress(serial, &context);
+        assert!(workspace.hold_window_close());
+        assert!(request.cancel.is_cancelled());
+        assert!(!workspace.extraction.open);
+
+        held.send(Reply {
+            ticket: request.ticket,
+            result: Err(ArchiveError::Cancelled),
+        });
+        workspace.poll();
+        assert!(!workspace.hold_window_close());
+        assert_eq!(logged_extractions(&workspace), [ActivityOutcome::Canceled]);
+    }
+
+    #[test]
     fn extractions_into_one_folder_run_one_after_the_other() {
         let fixture = three_entries();
         let out = fixture.directory.join("out");

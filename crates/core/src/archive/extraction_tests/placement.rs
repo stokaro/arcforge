@@ -514,10 +514,11 @@ fn preserve_metadata_publishes_folders_exclusively_and_preserves_keep_both_metad
     let root = Dir::open_ambient_dir(fixture.output(), ambient_authority()).unwrap();
     let mut warnings = Vec::new();
     let homes = StageHomes::new(&fixture.output());
-    let error = match create_output_directory(&root, ("", "docs"), true, &homes, &mut warnings) {
-        Ok(_) => panic!("an existing folder was overwritten"),
-        Err(error) => error,
-    };
+    let error =
+        match create_output_directory(&root, ("", "docs"), (true, false), &homes, &mut warnings) {
+            Ok(_) => panic!("an existing folder was overwritten"),
+            Err(error) => error,
+        };
     assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
     assert!(warnings.is_empty());
     assert_eq!(fs::read_dir(fixture.output()).unwrap().count(), 1);
@@ -568,9 +569,10 @@ fn metadata_directory_creation_refuses_existing_files_and_junctions() {
     let mut warnings = Vec::new();
     let homes = StageHomes::new(&output);
     for name in ["file", "junction", "dangling"] {
-        let error = create_output_directory(&root, ("", name), true, &homes, &mut warnings)
-            .map(|_| ())
-            .unwrap_err();
+        let error =
+            create_output_directory(&root, ("", name), (true, false), &homes, &mut warnings)
+                .map(|_| ())
+                .unwrap_err();
         assert_eq!(
             error.kind(),
             io::ErrorKind::AlreadyExists,

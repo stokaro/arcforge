@@ -65,11 +65,15 @@ impl HeldJobs {
 }
 
 pub(super) fn hold_jobs(workspace: &mut ArchiveWorkspace) -> HeldJobs {
+    hold_jobs_with_running_limit(workspace, 2)
+}
+
+pub(super) fn hold_jobs_with_running_limit(
+    workspace: &mut ArchiveWorkspace,
+    running: usize,
+) -> HeldJobs {
     let (queue, started, replies) =
-        crate::queue::JobQueue::for_test(arcforge_core::jobs::JobLimits {
-            running: 2,
-            queued: 8,
-        });
+        crate::queue::JobQueue::for_test(arcforge_core::jobs::JobLimits { running, queued: 8 });
     workspace.operations.queue = Some(queue);
     HeldJobs {
         started,
@@ -2928,7 +2932,7 @@ fn inspector_info_contains_the_selected_checksum_and_deselect_returns_to_overvie
 }
 
 #[test]
-fn a_checksum_without_crc32_is_verified_in_the_preview_only() {
+fn a_checksum_without_crc32_is_reported_as_verified_data() {
     let mut fixture = Fixture::new(b"unused.txt");
     fixture.path.set_file_name("note.txt.xz");
     let row = include_str!("../../../tests/fixtures/stream-corpus.txt")
@@ -2962,6 +2966,22 @@ fn a_checksum_without_crc32_is_verified_in_the_preview_only() {
     output.textures_delta.clear();
     assert!(painted_text_rect(&output, "Not recorded").is_some());
     assert!(painted_text_rect(&output, "Verified").is_none());
+
+    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.test_verdict(entry.id),
+        Some(&arcforge_core::archive::EntryVerdict::Verified { bytes: 10_440 })
+    );
+    if cfg!(target_os = "macos") {
+        let alert = workspace
+            .test_alert()
+            .expect("native test completion report");
+        assert_eq!(
+            alert.detail,
+            "ArcForge verified the entries using the archive's integrity checks."
+        );
+    }
 }
 
 #[test]

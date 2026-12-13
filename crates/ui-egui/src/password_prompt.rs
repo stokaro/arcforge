@@ -23,6 +23,7 @@ use arcforge_core::archive::credentials::{StoreError, StoreKind};
 use arcforge_core::archive::{
     ArchiveError, ArchivePassword, EntryId, PasswordEvidence, PasswordStatus,
 };
+use arcforge_core::jobs::JobId;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use zeroize::Zeroizing;
 
@@ -355,6 +356,11 @@ pub(super) enum Purpose {
         entry: Option<EntryId>,
         resume: Resume,
     },
+    /// Unlock the pinned source of an extraction that waits in Activity.
+    BackgroundExtraction {
+        job: JobId,
+        document: Arc<PreparedDocument>,
+    },
     /// Open an entry of `parent` whose list of entries is encrypted as an
     /// archive (#54). `generation` is the parent's when the open failed.
     OpenNested {
@@ -436,6 +442,17 @@ pub(super) enum Pending {
     },
 }
 
+impl Pending {
+    fn purpose(&self) -> &Purpose {
+        match self {
+            Self::Lookup { purpose, .. }
+            | Self::Ask { purpose, .. }
+            | Self::Asking { purpose, .. }
+            | Self::Ready { purpose, .. } => purpose,
+        }
+    }
+}
+
 /// A file opening with a password, kept until the open finishes to say
 /// where the password came from, to remember it, or to ask again.
 pub(super) struct OpenAttempt {
@@ -493,6 +510,10 @@ impl Purpose {
                 self.name(),
                 "Its files are encrypted. ArcForge uses the password for every file in this archive until you close it.",
             ),
+            Self::BackgroundExtraction { .. } => (
+                self.name(),
+                "Its background extraction is waiting for its password. ArcForge keeps the password in the archive session.",
+            ),
         };
         let mut detail = retry.map_or(detail, Retry::text).to_owned();
         if let Some(note) = note {
@@ -505,7 +526,7 @@ impl Purpose {
         // A password for an archive inside another is never remembered:
         // the store names a file, and it belongs to that layer (#54).
         let remember = store
-            .filter(|_| !self.nested())
+            .filter(|_| !self.nested() && !self.background_extraction())
             .map(|kind| remember_choice(kind, checked));
         PasswordRequest {
             heading: format!("Enter the password for “{name}”."),
@@ -526,7 +547,9 @@ impl Purpose {
     fn path(&self) -> &std::path::Path {
         match self {
             Self::Open { path, .. } => path,
-            Self::Unlock { document, .. } => document.snapshot.path(),
+            Self::Unlock { document, .. } | Self::BackgroundExtraction { document, .. } => {
+                document.snapshot.path()
+            }
             Self::OpenNested { parent, .. } => parent.snapshot.path(),
         }
     }
@@ -536,7 +559,7 @@ impl Purpose {
     fn nested(&self) -> bool {
         match self {
             Self::Open { .. } => false,
-            Self::Unlock { document, .. } => document
+            Self::Unlock { document, .. } | Self::BackgroundExtraction { document, .. } => document
                 .snapshot
                 .location
                 .as_ref()
@@ -545,10 +568,16 @@ impl Purpose {
         }
     }
 
+    fn background_extraction(&self) -> bool {
+        matches!(self, Self::BackgroundExtraction { .. })
+    }
+
     fn name(&self) -> String {
         match self {
             Self::Open { path, .. } => archive_label(path),
-            Self::Unlock { document, .. } => super::nested::level_label(&document.snapshot),
+            Self::Unlock { document, .. } | Self::BackgroundExtraction { document, .. } => {
+                super::nested::level_label(&document.snapshot)
+            }
             // “inner.rar” in “outer.zip”: the heading quotes the name once.
             Self::OpenNested { parent, entry, .. } => format!(
                 "{}” in “{}",
@@ -600,14 +629,18 @@ impl ArchiveWorkspace {
             *next = Some(Box::new((purpose, retry)));
             return;
         }
-        if retry.is_none() {
+        if retry.is_none() && !purpose.background_extraction() {
             self.remember_checked = false;
             self.password_store_unusable = false;
         }
         // The first time an action needs the password, a remembered one is
         // tried once before asking. A retry never looks again, so a wrong
         // remembered password costs one attempt.
-        if retry.is_none() && !purpose.nested() && self.credentials.is_some() {
+        if retry.is_none()
+            && !purpose.nested()
+            && !purpose.background_extraction()
+            && self.credentials.is_some()
+        {
             self.look_up_password(purpose, None);
             return;
         }
@@ -684,6 +717,25 @@ impl ArchiveWorkspace {
         }
         self.resume_after_unlock = None;
         self.password_open = None;
+    }
+
+    /// Close only the prompt for the stopped extraction. Its pending reply
+    /// must never unlock the archive or interfere with a foreground prompt.
+    pub(super) fn withdraw_background_password(&mut self, job: JobId) {
+        if !self.password_prompt.as_ref().is_some_and(|pending| {
+            matches!(pending.purpose(), Purpose::BackgroundExtraction { job: asked, .. } if *asked == job)
+        }) {
+            return;
+        }
+        if let Some(Pending::Asking {
+            close, withdrawn, ..
+        }) = &mut self.password_prompt
+        {
+            close.store(true, Ordering::Relaxed);
+            *withdrawn = true;
+        } else {
+            self.password_prompt = None;
+        }
     }
 
     /// The worker's task was canceled: an unlock it was running is lost,
@@ -814,10 +866,9 @@ impl ArchiveWorkspace {
         // The worker cancels its current task when another is submitted,
         // and refuses one while a file job or a modal review runs, so the
         // password waits for both.
-        if matches!(self.password_prompt, Some(Pending::Ready { .. }))
-            && self.current.is_none()
-            && self.workspace_idle()
-        {
+        let ready = matches!(self.password_prompt, Some(Pending::Ready { ref purpose, .. })
+            if purpose.background_extraction() || self.current.is_none() && self.workspace_idle());
+        if ready {
             let Some(Pending::Ready {
                 purpose,
                 password,
@@ -936,7 +987,9 @@ impl ArchiveWorkspace {
             return;
         }
         let remember = answer.remember() && offered_remember && self.credentials.is_some();
-        self.remember_checked = remember;
+        if !purpose.background_extraction() {
+            self.remember_checked = remember;
+        }
         match answer.entered(false) {
             Some(Entered::Password(password)) => {
                 self.status = format!("Checking the password for “{name}”…");
@@ -960,6 +1013,11 @@ impl ArchiveWorkspace {
                     }
                     Purpose::Unlock { .. } => {
                         format!("Nothing was read from “{name}” without its password.")
+                    }
+                    Purpose::BackgroundExtraction { .. } => {
+                        format!(
+                            "The extraction of “{name}” is waiting for its password in Activity."
+                        )
                     }
                 };
             }
@@ -1027,6 +1085,10 @@ impl ArchiveWorkspace {
                 }
                 self.submit_nested_open(parent, entry, Some(password), None, context);
             }
+            Purpose::BackgroundExtraction { job, document } => {
+                self.check_background_extraction_password(job, document, password);
+                context.request_repaint();
+            }
             Purpose::Unlock {
                 document,
                 entry,
@@ -1049,6 +1111,7 @@ impl ArchiveWorkspace {
                         document: document.clone(),
                         password,
                         entry,
+                        before_extraction: false,
                     },
                     true,
                     &format!("Checking the password for “{name}”…"),

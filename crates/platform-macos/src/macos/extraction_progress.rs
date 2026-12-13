@@ -31,6 +31,7 @@ pub(super) struct ProgressSheet {
     item: Retained<NSTextField>,
     notice: Retained<NSTextField>,
     cancel: Retained<NSButton>,
+    background: Retained<NSButton>,
 }
 
 impl ProgressSheet {
@@ -79,12 +80,19 @@ impl ProgressSheet {
         )));
         notice.setTextColor(Some(&NSColor::secondaryLabelColor()));
         content.addSubview(&notice);
+        let background = button(
+            &content,
+            target,
+            "Continue in Background",
+            rect(WIDTH - 348.0, 12.0, 181.0, 28.0),
+            sel!(extractionProgressButton:),
+        );
         let cancel = button(
             &content,
             target,
             "Cancel Extraction",
             rect(WIDTH - 159.0, 12.0, 139.0, 28.0),
-            sel!(cancelExtractionProgress:),
+            sel!(extractionProgressButton:),
         );
         cancel.setKeyEquivalent(&NSString::from_str("\u{1b}"));
         panel.setInitialFirstResponder(Some(&cancel));
@@ -101,6 +109,7 @@ impl ProgressSheet {
             item,
             notice,
             cancel,
+            background,
         }
     }
 
@@ -117,6 +126,8 @@ impl ProgressSheet {
         set_label(&self.item, form.item.unwrap_or_default());
         set_label(&self.notice, form.notice);
         self.cancel.setEnabled(form.can_cancel);
+        self.background.setHidden(!form.can_background);
+        self.background.setEnabled(form.can_background);
         let changed_mode = self.bar.isIndeterminate() != form.fraction.is_none();
         if let Some(value) = form.fraction {
             if changed_mode {
@@ -158,11 +169,24 @@ impl ProgressSheet {
 
     #[cfg(feature = "native-capture")]
     pub(super) fn capture_cancel(&self, window: isize) -> bool {
-        if self.window_numbers().is_none_or(|(id, _)| id != window) || !self.cancel.isEnabled() {
+        self.capture_button(window, &self.cancel)
+    }
+
+    #[cfg(feature = "native-capture")]
+    pub(super) fn capture_background(&self, window: isize) -> bool {
+        self.capture_button(window, &self.background)
+    }
+
+    #[cfg(feature = "native-capture")]
+    fn capture_button(&self, window: isize, button: &NSButton) -> bool {
+        if self.window_numbers().is_none_or(|(id, _)| id != window)
+            || button.isHidden()
+            || !button.isEnabled()
+        {
             return false;
         }
         // SAFETY: A nil sender is valid for this AppKit control action.
-        unsafe { self.cancel.performClick(None) };
+        unsafe { button.performClick(None) };
         true
     }
 
@@ -180,17 +204,23 @@ impl ProgressSheet {
     }
 
     pub(super) fn cancel_command(&self) -> Option<Command> {
-        let serial = self.serial.get()?;
-        if !self.cancel.isEnabled() || !self.is_visible() {
-            return None;
-        }
-        self.cancel.setEnabled(false);
-        Some(Command::CancelExtractionProgress(serial))
+        self.pressed(&self.cancel)
     }
 
     pub(super) fn pressed(&self, sender: &NSButton) -> Option<Command> {
-        std::ptr::eq(sender, &*self.cancel)
-            .then(|| self.cancel_command())
-            .flatten()
+        let serial = self.serial.get()?;
+        if !self.is_visible() || !sender.isEnabled() {
+            return None;
+        }
+        let action = if std::ptr::eq(sender, &*self.cancel) {
+            Command::CancelExtractionProgress(serial)
+        } else if std::ptr::eq(sender, &*self.background) {
+            Command::BackgroundExtractionProgress(serial)
+        } else {
+            return None;
+        };
+        self.cancel.setEnabled(false);
+        self.background.setEnabled(false);
+        Some(action)
     }
 }

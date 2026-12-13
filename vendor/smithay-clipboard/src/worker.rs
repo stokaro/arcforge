@@ -1,4 +1,5 @@
 use std::io::{Error, Result};
+use std::sync::Weak;
 use std::sync::mpsc::Sender;
 
 use sctk::reexports::calloop::channel::Channel;
@@ -6,6 +7,7 @@ use sctk::reexports::calloop::{EventLoop, channel};
 use sctk::reexports::calloop_wayland_source::WaylandSource;
 use sctk::reexports::client::Connection;
 use sctk::reexports::client::globals::registry_queue_init;
+use sctk::reexports::client::protocol::{wl_data_device::WlDataDevice, wl_surface::WlSurface};
 
 use crate::state::{SelectionTarget, State};
 
@@ -26,7 +28,6 @@ pub fn spawn(
 }
 
 /// Clipboard worker thread command.
-#[derive(Eq, PartialEq)]
 pub enum Command {
     /// Store data to a clipboard.
     Store(String),
@@ -36,6 +37,13 @@ pub enum Command {
     Load,
     /// Load primary selection.
     LoadPrimary,
+    /// Identify the existing data device for a drag.
+    DragDevice {
+        surface: WlSurface,
+        serial: u32,
+        active: Weak<()>,
+        reply: Sender<Option<WlDataDevice>>,
+    },
     /// Shutdown the worker.
     Exit,
 }
@@ -84,6 +92,14 @@ fn worker_impl(
                         let _ = state
                             .reply_tx
                             .send(Err(Error::other("requested selection is not supported")));
+                    },
+                    Command::DragDevice {
+                        surface,
+                        serial,
+                        active,
+                        reply,
+                    } => {
+                        let _ = reply.send(state.drag_device(&surface, serial, active));
                     },
                     Command::Exit => state.exit = true,
                 }

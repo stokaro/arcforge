@@ -88,6 +88,9 @@ class Pointer:
     def click(self, point):
         self._send([("move", point, 0.15), ("button", True, 0.08), ("button", False, 0.2)])
 
+    def move(self, point):
+        self._send([("move", point, 0.6)])
+
     def press_and_move(self, start, end, steps=24):
         """Press on start and move to end in steps, holding the button."""
         actions = [("move", start, 0.2), ("button", True, 0.3)]
@@ -122,6 +125,21 @@ def entries(path):
     with zipfile.ZipFile(path) as archive:
         assert archive.testzip() is None, f"{path.name} has a damaged member"
         return sorted(info.filename for info in archive.infolist())
+
+
+def shared_drag_device(trace, drag_count):
+    """The nested GNOME replay has one seat and uses one data device."""
+    devices = []
+    starts = []
+    for line in trace:
+        if created := re.search(r"wl_data_device_manager@\d+\.get_data_device\(new id (wl_data_device@\d+)", line):
+            devices.append(created[1])
+        if started := re.search(r"(wl_data_device@\d+)\.start_drag\(", line):
+            starts.append(started[1])
+    assert len(devices) == 1 and starts == devices * drag_count, (
+        f"Expected a single clipboard data device to start the drag, got devices {devices} and starts {starts}"
+    )
+    return devices[0]
 
 
 def helper_running(process):
@@ -517,14 +535,16 @@ class Replay:
         self.frame("wayland-windows")
         return app
 
-    def wayland_drop(self, app, pointer):
-        source = wait("Outside.txt in Files", lambda: self.locate("Outside", self.left_half()))
+    def wayland_drop(self, app, pointer, file=None):
+        file = file or self.outside
+        expected = sorted([*entries(self.target), file.name])
+        source = wait(f"{file.name} in Files", lambda: self.locate(file.stem, self.left_half()))
         original = sha256(self.target)
         pointer.press_and_move(source, self.over_arcforge())
         pointer.release(self.rest())
         wait("the native review after the drop", lambda: helper_running(app))
         time.sleep(1)
-        self.frame("wayland-drop-review")
+        self.frame("wayland-drop-review" if file == self.outside else "wayland-drop-review-after-outbound")
         button = wait("Stage Changes in the review",
                       lambda: self.locate("Stage", (0, self.top, self.width, self.height), whole=True))
         pointer.click(button)
@@ -533,8 +553,44 @@ class Replay:
         keys("ctrl+s")
         wait("the save to write Target.zip", lambda: sha256(self.target) != original)
         written = entries(self.target)
-        assert written == ["Outside.txt", "target.txt"], f"Target.zip holds {written}"
+        assert written == expected, f"Target.zip holds {written}; expected {expected}"
+        with zipfile.ZipFile(self.target) as archive:
+            assert archive.read(file.name) == file.read_bytes(), "The inbound file changed"
         return {"source_point": source, "archive": written}
+
+    def wayland_copy_out_and_drop_back(self, app, pointer):
+        original = sha256(self.target)
+        right_half = (self.width // 2, self.top, self.width, self.height)
+        source = wait("target.txt in ArcForge", lambda: self.locate("target.txt", right_half))
+        destination = (self.width * 3 // 8, self.height * 3 // 4)
+        pointer.press_and_move(source, destination)
+        pointer.release(self.rest())
+        received = self.shelf / "target.txt"
+        wait("target.txt copied into Files", lambda: received.is_file() and received.read_bytes() == b"target\n")
+        assert sha256(self.target) == original, "The outbound drag changed Target.zip"
+        self.frame("wayland-outbound-copy")
+        trace, = self.output.glob("arcforge-Target-*.log")
+
+        # A drag that has already gone to the compositor must not become an
+        # Add when it returns to the same ArcForge window.
+        pointer.press_and_move(source, destination)
+        wait("a second outbound drag request", lambda: trace.read_text(errors="replace").count(".start_drag(") >= 2)
+        pointer.move(self.over_arcforge())
+        pointer.release(self.rest())
+        for _ in range(10):
+            assert app.poll() is None, "ArcForge exited on its own drop"
+            assert not helper_running(app), "ArcForge offered to add its own exported item"
+            time.sleep(0.25)
+        assert sha256(self.target) == original, "Dropping back into ArcForge changed Target.zip"
+        self.frame("wayland-own-drop-refused")
+
+        after = self.shelf / "After.txt"
+        after.write_text("second inbound drop\n")
+        incoming = self.wayland_drop(app, pointer, after)
+        with trace.open(errors="replace") as log:
+            device = shared_drag_device(log, 2)
+        return {**incoming, "wayland_data_device": device, "source_unchanged_after_copy": True,
+                "own_drop_refused": True}
 
     def wayland_cancel(self, app, pointer):
         original = sha256(self.target)
@@ -590,6 +646,9 @@ class Replay:
                 if app:
                     self.step("Escape cancels a drag from Files", lambda: self.wayland_cancel(app, pointer))
                     self.step("A file dragged from Files stages Add", lambda: self.wayland_drop(app, pointer))
+                    if os.environ.get("ARCFORGE_REPLAY_ROUND_TRIP_DRAG") == "1":
+                        self.step("The same Wayland device handles drag out and back",
+                                  lambda: self.wayland_copy_out_and_drop_back(app, pointer))
                     self.step("Copy says it needs an X server", lambda: self.wayland_no_x_server(app, pointer))
         finally:
             self.finish()

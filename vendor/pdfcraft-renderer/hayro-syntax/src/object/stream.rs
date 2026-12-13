@@ -187,6 +187,12 @@ impl<'a> Stream<'a> {
         self.filters_and_params().filters
     }
 
+    /// Whether this standalone JPEG stream can use the reduced decoder's source limits.
+    pub fn supports_reduced_jpeg(&self, width: u32, height: u32) -> bool {
+        crate::filter::reduced_jpeg_size_ok(width, height)
+            && matches!(self.filters().as_slice(), [Filter::DctDecode])
+    }
+
     /// PdfCraft patch: how the decoded data of the stream can be produced a piece at a time.
     pub(crate) fn incremental(&self) -> Incremental {
         let filters_and_params = self.filters_and_params();

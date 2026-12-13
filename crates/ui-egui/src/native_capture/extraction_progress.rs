@@ -130,6 +130,8 @@ impl ArchiveWorkspace {
                 serial: self.extraction_progress_serial,
                 canceled,
                 status: self.status.clone(),
+                extraction_job: None,
+                bytes_written: 0,
             },
         )))
     }

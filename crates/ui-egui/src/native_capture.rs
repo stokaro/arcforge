@@ -26,7 +26,7 @@ mod temporary;
 pub(super) use extraction_form::EarlierForms;
 pub(super) use extraction_progress::{DestinationCheck, ProgressCapture};
 pub(crate) use memory::MemoryCapture;
-pub use memory::ReadyMemoryAlert;
+pub use memory::{ReadyMemoryAlert, ReadyMemoryResult};
 pub use nested::ReadyNested;
 pub use operations::ReadyOperations;
 pub(crate) use operations::{CaptureGate, OperationsCapture};
@@ -126,6 +126,7 @@ pub enum Scene {
     ExtractConflicts,
     ExtractProgress,
     ExtractProgressCanceled,
+    ExtractWritingProgress,
     /// An extraction in the background and a test of the same archive,
     /// both running beside the window (#46).
     Operations,
@@ -153,8 +154,9 @@ pub enum Scene {
     SplitZipDamaged,
     /// From the empty window, a Zstandard file whose decoder needs more
     /// memory than the capture says is available: the open-failure alert
-    /// names the amount and offers Open Anyway. The observer cancels.
+    /// names the amount and offers Open Anyway.
     MemoryOpenAlert,
+    MemoryOpened,
     /// Opening a cut-off copy of the demo archive asks the native alert
     /// that says it is incomplete and offers Scan for Entries.
     OpenFailure,
@@ -163,9 +165,9 @@ pub enum Scene {
     /// saving is off.
     ScannedInfo,
     /// The same file opened with plenty of memory, then tested with less:
-    /// the memory alert names the amount and asks to continue. The
-    /// observer cancels, so nothing is decoded.
+    /// the memory alert names the amount and asks to continue.
     MemoryAlert,
+    MemoryTestCompleted,
     /// Testing a copy of the demo archive with a damaged entry reports it
     /// in a native alert with the error icon.
     TestFailure,
@@ -380,6 +382,7 @@ impl Scene {
         Self::ExtractConflicts,
         Self::ExtractProgress,
         Self::ExtractProgressCanceled,
+        Self::ExtractWritingProgress,
         Self::Operations,
         Self::StagedCopies,
         Self::StagedChanges,
@@ -394,9 +397,11 @@ impl Scene {
         Self::SplitZipMissing,
         Self::SplitZipDamaged,
         Self::MemoryOpenAlert,
+        Self::MemoryOpened,
         Self::OpenFailure,
         Self::ScannedInfo,
         Self::MemoryAlert,
+        Self::MemoryTestCompleted,
         Self::TestFailure,
         Self::BeforeAddReview,
         Self::WriteLimits,
@@ -519,6 +524,7 @@ impl Scene {
             Self::ExtractConflicts => "36-extract-conflicts",
             Self::ExtractProgress => "112-extract-progress",
             Self::ExtractProgressCanceled => "113-extract-progress-canceled",
+            Self::ExtractWritingProgress => "127-extract-writing-progress",
             Self::Operations => "120-two-operations",
             Self::StagedCopies => "37-staged-copies",
             Self::StagedChanges => "38-staged-changes",
@@ -534,6 +540,8 @@ impl Scene {
             Self::SplitZipMissing => "96-split-zip-missing",
             Self::MemoryOpenAlert => "107-memory-open-alert",
             Self::MemoryAlert => "108-memory-alert",
+            Self::MemoryOpened => "128-memory-opened",
+            Self::MemoryTestCompleted => "129-memory-test-completed",
             Self::SplitZipDamaged => "97-split-zip-damaged",
             Self::AppleDoubleReview => "98-appledouble-review",
             Self::AppleDoubleReport => "99-appledouble-report",
@@ -680,7 +688,7 @@ impl Scene {
                 | Self::NewRarRecoveryVolumes
                 | Self::RebuildVolumesCheck
                 | Self::RepairResult
-        )
+        ) || (cfg!(target_os = "macos") && self == Self::MemoryTestCompleted)
     }
 
     /// A scene whose subject is the platform's password prompt, which
@@ -789,6 +797,7 @@ pub enum ReadyScene {
     OpenStatus(ReadyOpenStatus),
     /// Scene 108: the memory alert in front of the tested file.
     MemoryAlert(ReadyMemoryAlert),
+    MemoryResult(ReadyMemoryResult),
     ListPreparation(ReadyPreparation),
     /// Scenes 115 to 117: the levels of an archive inside another.
     Nested(ReadyNested),
@@ -1262,6 +1271,8 @@ pub struct ReadyExtractionProgress {
     pub serial: u64,
     pub canceled: bool,
     pub status: String,
+    pub extraction_job: Option<u64>,
+    pub bytes_written: u64,
 }
 
 /// The inspector's archive comment editor with an unsaved draft.
@@ -1381,6 +1392,17 @@ impl ArchiveWorkspace {
     /// Widths of the rendered Favorites, archive, and inspector in egui points.
     pub fn capture_pane_widths(&self) -> [f32; 3] {
         self.capture_pane_widths
+    }
+
+    /// Bounds of the visible outline through the demo text selection. Later
+    /// rows can still be receiving file type icons when this fixture opens.
+    pub fn capture_preview_rows(&self) -> Option<egui::Rect> {
+        let (_, first) = self.capture_rows.first()?;
+        let (_, selected) = self
+            .capture_rows
+            .iter()
+            .find(|(path, _)| path == ORIGINAL_ENTRY)?;
+        Some(first.union(*selected).intersect(self.list_rect?))
     }
 
     /// AppKit points reserved for the native titlebar and toolbar in a
@@ -1927,7 +1949,7 @@ impl ArchiveWorkspace {
         }
         if !self.capture_unlock_prompt_closed(scene)?
             || !self.capture_temporary_closed(Some(scene))?
-            || !self.capture_memory_closed(scene)?
+            || !self.capture_memory_closed(scene, context)
             || !self.capture_operations_stopped(scene)
         {
             return Ok(None);
@@ -2034,7 +2056,9 @@ impl ArchiveWorkspace {
             Scene::ExtractProgress | Scene::ExtractProgressCanceled => {
                 return self.prepare_progress_capture(scene, context);
             }
-            Scene::Operations => return self.prepare_operations_capture(context),
+            Scene::ExtractWritingProgress | Scene::Operations => {
+                return self.prepare_operations_capture(scene, context);
+            }
             Scene::ExtractOptions | Scene::ExtractConflicts => {
                 return self.prepare_extraction_capture(scene, context);
             }
@@ -2064,6 +2088,9 @@ impl ArchiveWorkspace {
                 return self.prepare_memory_open_capture(context, saved_copy);
             }
             Scene::MemoryAlert => return self.prepare_memory_alert_capture(context, saved_copy),
+            Scene::MemoryOpened | Scene::MemoryTestCompleted => {
+                return self.prepare_memory_result_capture(scene, saved_copy);
+            }
             Scene::OpenAsAlert => {
                 return self.prepare_open_failure_capture(
                     context,
@@ -3006,8 +3033,11 @@ impl ArchiveWorkspace {
         context: &egui::Context,
         fixture: &Path,
     ) -> Result<Option<ReadyScene>, String> {
-        // Scene 45's alert closes first.
-        if self.current.is_some() || self.open_failure.is_some() {
+        // The preceding native alert closes before the next test can start.
+        if self.current.is_some()
+            || self.open_failure.is_some()
+            || (!self.capture_test_requested && self.test_alert().is_some())
+        {
             return Ok(None);
         }
         let Some(document) = self
