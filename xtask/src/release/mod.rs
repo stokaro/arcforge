@@ -126,10 +126,16 @@ pub(crate) fn build_info(
     commit: Option<&str>,
     dirty: bool,
 ) -> Value {
+    let channel = match target.variant {
+        Variant::AppStore | Variant::UnpackerFree => "mac-app-store",
+        Variant::Full if target.target.ends_with("-apple-darwin") => "direct-download",
+        Variant::Full | Variant::Free => "github-release",
+    };
     json!({
         "schema_version": 1,
         "product": target.variant.product(),
         "variant": target.variant.name(),
+        "channel": channel,
         "version": VERSION,
         "target": target.target,
         "source_commit": commit,
