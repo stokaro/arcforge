@@ -208,7 +208,7 @@ pub(super) fn finding(
                 1 => format!("The entry in “{name}” is intact."),
                 _ => format!("All {total} entries in “{name}” are intact."),
             },
-            "ArcForge checked every entry's uncompressed size and CRC32.".into(),
+            "ArcForge verified the entries using the archive's integrity checks.".into(),
             AlertKind::Question,
             Vec::new(),
             None,

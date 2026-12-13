@@ -22,7 +22,8 @@ use super::super::{
 };
 use super::encode::{STREAM_CREATE_POLICY, STREAM_EXTRACT_POLICY};
 use super::{
-    DecodeBudget, Decoded, STREAM_PROVIDER, StreamFacts, StreamFormat, decode, read_facts,
+    DecodeBudget, Decoded, STREAM_PROVIDER, StreamFacts, StreamFormat, decode,
+    decode_with_dictionary_window, read_facts,
 };
 
 /// The bytes read to recognize a format and to fingerprint the source.
@@ -395,6 +396,20 @@ impl StreamSession {
         budget: &DecodeBudget<'_>,
         bytes_read: &mut u64,
     ) -> Result<Option<u64>, ArchiveError> {
+        Ok(self
+            .memory_layout(budget, bytes_read)?
+            .map(|declared| budget.memory_for(self.facts.format, declared))
+            .or(self.facts.decoder_memory))
+    }
+
+    fn memory_layout(
+        &self,
+        budget: &DecodeBudget<'_>,
+        bytes_read: &mut u64,
+    ) -> Result<Option<u64>, ArchiveError> {
+        if self.facts.dictionary_window.is_some() {
+            return Ok(self.facts.dictionary_window);
+        }
         let mut cached = self
             .declared_memory
             .lock()
@@ -409,6 +424,7 @@ impl StreamSession {
                     &mut *file,
                     budget,
                     bytes_read,
+                    super::XzWindows::Bounded,
                 );
                 self.check_unchanged(&file)?;
                 let declared = declared?;
@@ -416,9 +432,7 @@ impl StreamSession {
                 declared
             }
         };
-        Ok(declared
-            .map(|declared| budget.memory_for(self.facts.format, declared))
-            .or(self.facts.decoder_memory))
+        Ok(declared)
     }
 
     /// The held file is as it was opened, and the path still names it.
@@ -452,12 +466,22 @@ impl StreamSession {
         budget: &DecodeBudget<'_>,
         progress: &mut dyn FnMut(u64),
     ) -> (Result<Decoded, ArchiveError>, u64) {
+        let mut layout_bytes = 0;
+        let dictionary_window =
+            if matches!(self.facts.format, StreamFormat::Lzip | StreamFormat::Xz) {
+                match self.memory_layout(budget, &mut layout_bytes) {
+                    Ok(window) => window,
+                    Err(error) => return (Err(error), layout_bytes),
+                }
+            } else {
+                None
+            };
         let mut file = self.file.lock().unwrap_or_else(PoisonError::into_inner);
         if let Err(error) = self
             .check_unchanged(&file)
             .and_then(|()| Ok(file.seek(SeekFrom::Start(0))?))
         {
-            return (Err(error), 0);
+            return (Err(error), layout_bytes);
         }
         let meter = ReadMeter::default();
         let mut counted = Counted {
@@ -465,8 +489,18 @@ impl StreamSession {
             count: 0,
             meter: &meter,
         };
-        let result = decode(self.facts.format, &mut counted, sink, budget, progress);
-        let read = counted.count;
+        let result = decode_with_dictionary_window(
+            self.facts.format,
+            &mut counted,
+            sink,
+            &DecodeBudget {
+                max_input: budget.max_input.saturating_sub(layout_bytes),
+                ..*budget
+            },
+            dictionary_window,
+            progress,
+        );
+        let read = layout_bytes.saturating_add(counted.count);
         let result = match result {
             // A failure of the source says nothing about the stream.
             Err(_) | Ok(_) if self.check_unchanged(&file).is_err() => {

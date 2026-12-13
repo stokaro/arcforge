@@ -24,6 +24,8 @@ mod notification;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod portal;
 mod trash;
+#[cfg(target_os = "linux")]
+pub mod wayland_drag;
 mod window;
 
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]

@@ -908,6 +908,7 @@ pub(super) fn verify_stage(
             staged.try_clone()?,
             format,
             &budget,
+            None,
             Some(meter),
         )?),
     };

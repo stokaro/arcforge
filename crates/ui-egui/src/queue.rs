@@ -184,12 +184,19 @@ impl JobQueue {
                 let started = std::thread::Builder::new()
                     .name(format!("arcforge-job-{id}"))
                     .spawn(move || {
-                        #[cfg(feature = "native-capture")]
-                        if let Some(gate) = gate {
-                            gate.hold(&request.cancel);
-                        }
                         solid.store(reads_solid_stream(&request.task), Ordering::Relaxed);
                         let report = jobs::reporter(&request, &progress, &context);
+                        #[cfg(feature = "native-capture")]
+                        let report = match gate {
+                            Some(gate) if matches!(request.task, Task::Extract { .. }) => {
+                                gate.extraction_report(report, request.cancel.clone())
+                            }
+                            Some(gate) => {
+                                gate.hold(&request.cancel);
+                                report
+                            }
+                            None => report,
+                        };
                         // A job that panics still ends, so the window does
                         // not wait for it forever.
                         let result = catch_unwind(AssertUnwindSafe(|| {
@@ -290,6 +297,27 @@ impl JobQueue {
         if self.scheduler.apply(id, JobEvent::Answered).is_ok() {
             self.start_job(id);
         }
+    }
+
+    /// Retry within the worker limit. Keep the claim unless the answer may
+    /// need more paths, such as a copy chosen under a new name.
+    pub fn requeue(&mut self, id: JobId, claims: Option<Claims>, request: Request) -> bool {
+        let Some(job) = self.jobs.get_mut(&id).filter(|job| !job.thread) else {
+            return false;
+        };
+        let Some(claims) = claims.or_else(|| self.scheduler.get(id).map(|job| job.claims.clone()))
+        else {
+            return false;
+        };
+        if self.scheduler.requeue(id, claims).is_err() {
+            return false;
+        }
+        job.cancel = request.cancel.clone();
+        job.request = Some(request);
+        job.view = None;
+        job.measured = false;
+        self.start_ready();
+        true
     }
 
     /// Job `id`'s run ended with a question for the user; it waits for the

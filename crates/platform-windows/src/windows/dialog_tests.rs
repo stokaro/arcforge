@@ -306,6 +306,7 @@ fn canceling_an_extraction_leaves_the_focus_in_the_progress_dialog() {
         item: None,
         notice: "",
         can_cancel: true,
+        can_background: false,
     };
     let (updates, for_dialog) = mpsc::channel();
     let (canceled, cancels) = mpsc::channel();
@@ -342,6 +343,53 @@ fn canceling_an_extraction_leaves_the_focus_in_the_progress_dialog() {
     );
 }
 
+#[test]
+fn extraction_background_button_posts_one_action_without_canceling() {
+    let checking = ExtractionProgressForm {
+        heading: "Checking the destination",
+        destination: "C:\\Archive".into(),
+        phase: "Checking filenames and destination",
+        fraction: None,
+        counts: None,
+        item: None,
+        notice: "",
+        can_cancel: true,
+        can_background: false,
+    };
+    let writing = ExtractionProgressForm {
+        can_background: true,
+        ..checking.clone()
+    };
+    let (updates, for_dialog) = mpsc::channel();
+    let (notify, requests) = mpsc::channel();
+    with_dialog(
+        |owner| {
+            progress::show_extraction_progress(owner, checking, for_dialog, |event| match event {
+                ExtractionProgressEvent::Background => notify.send("background").is_ok(),
+                ExtractionProgressEvent::Cancel => notify.send("cancel").is_ok(),
+                #[cfg(feature = "native-capture")]
+                ExtractionProgressEvent::Opened { .. } => true,
+            })
+            .unwrap();
+        },
+        move |dialog| {
+            let background = item(dialog, progress::BACKGROUND);
+            assert!(!enabled(background));
+            press(dialog, progress::BACKGROUND);
+            assert!(requests.try_recv().is_err());
+
+            updates.send(writing).unwrap();
+            until("the Continue in background button", || enabled(background));
+            press(dialog, progress::BACKGROUND);
+            assert_eq!(requests.recv_timeout(LIMIT).unwrap(), "background");
+            press(dialog, IDCANCEL as u16);
+            assert!(requests.try_recv().is_err());
+            assert!(!enabled(background));
+            drop(updates);
+        },
+    );
+}
+
 /// The user switches to another window and returns while a step cannot be
 /// canceled. Where no window is active, the dialog keeps its focus throughout.
 #[test]
@@ -356,6 +404,7 @@ fn tab_and_escape_reach_cancel_after_the_user_returns_to_the_progress_dialog() {
             item: None,
             notice: "",
             can_cancel: true,
+            can_background: false,
         };
         let finishing = ExtractionProgressForm {
             can_cancel: false,
@@ -539,6 +588,7 @@ fn each_dialog(look: bool, drive: impl Fn(&str, HWND) + Sync) {
         item: Some("guide.txt".into()),
         notice: "",
         can_cancel: true,
+        can_background: true,
     };
     let (open, updates) = mpsc::channel();
     let updates = std::cell::Cell::new(Some(updates));

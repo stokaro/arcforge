@@ -722,13 +722,19 @@ pub(crate) struct NativeShell {
     attempted: bool,
     #[cfg(target_os = "macos")]
     inner: Option<arcforge_platform_macos::NativeShell>,
+    #[cfg(target_os = "macos")]
+    archive_drag: Option<arcforge_platform_macos::ArchiveDrag>,
+    #[cfg(windows)]
+    archive_drag: Option<arcforge_platform_windows::ArchiveDrag>,
+    #[cfg(target_os = "linux")]
+    wayland_archive_drag: Option<arcforge_platform_linux::wayland_drag::ArchiveDrag>,
     // The native panel closes before its URL is released during teardown.
     #[cfg(target_os = "macos")]
     quick_look_image: Option<std::sync::Arc<arcforge_ui_egui::QuickLookImage>>,
     /// An AppKit menu opened on a button press; its tracking takes the
     /// button's release, so winit never reports it.
     #[cfg(target_os = "macos")]
-    menu_took_release: bool,
+    native_tracking_took_release: bool,
     /// The last title sent to the Windows or Linux window.
     #[cfg(not(target_os = "macos"))]
     title: String,
@@ -751,6 +757,8 @@ pub(crate) struct NativeShell {
     menu_appearance: Option<arcforge_platform_windows::MenuAppearance>,
     #[cfg(windows)]
     extraction_window: crate::windows_extraction::ExtractionWindow,
+    #[cfg(target_os = "linux")]
+    extraction_progress: crate::linux_extraction_progress::ProgressWindow,
     #[cfg(windows)]
     open_path_dialog: Option<
         std::sync::mpsc::Receiver<Result<arcforge_platform_windows::OpenPathAnswer, String>>,
@@ -820,20 +828,25 @@ impl NativeShell {
         None
     }
 
-    /// Release, in the frame after an AppKit menu opens, any pointer button
-    /// egui still holds: the menu's tracking takes the real release. The
-    /// release happens away from the window, so it is no click, and the
-    /// pointer then returns to where it was. Without it egui would go on
-    /// treating the press as held, and a held press turns into a drag.
+    /// Release pointer buttons still held by egui after a native menu or
+    /// drag session takes ownership of the gesture. Release outside the
+    /// window to avoid a click and restore the last pointer position.
     pub(crate) fn feed_input(
         &mut self,
         context: &eframe::egui::Context,
         input: &mut eframe::egui::RawInput,
     ) {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         {
             use eframe::egui::{Event, Modifiers, PointerButton, pos2};
-            if !std::mem::take(&mut self.menu_took_release) {
+            #[cfg(target_os = "macos")]
+            let took_release = std::mem::take(&mut self.native_tracking_took_release);
+            #[cfg(windows)]
+            let took_release = self
+                .archive_drag
+                .as_ref()
+                .is_some_and(|drag| drag.take_pointer_release());
+            if !took_release {
                 return;
             }
             let (held, back) = context.input(|state| {
@@ -843,6 +856,7 @@ impl NativeShell {
                     PointerButton::Middle,
                 ]
                 .into_iter()
+                .filter(|button| !cfg!(windows) || *button == PointerButton::Primary)
                 .filter(|button| state.pointer.button_down(*button))
                 .collect();
                 (held, state.pointer.latest_pos())
@@ -869,7 +883,7 @@ impl NativeShell {
             2 => input.system_theme = Some(eframe::egui::Theme::Dark),
             _ => {}
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", windows)))]
         let _ = (context, input);
     }
 
@@ -880,6 +894,15 @@ impl NativeShell {
         context: &eframe::egui::Context,
         frame: &eframe::Frame,
     ) {
+        #[cfg(target_os = "linux")]
+        {
+            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            workspace.set_native_archive_drag_attached(
+                frame
+                    .window_handle()
+                    .is_ok_and(|handle| matches!(handle.as_raw(), RawWindowHandle::Wayland(_))),
+            );
+        }
         #[cfg(target_os = "macos")]
         {
             self.apply_motion_preference(context, arcforge_platform_macos::reduce_motion());
@@ -937,6 +960,12 @@ impl NativeShell {
         {
             if !self.attempted {
                 self.attempted = true;
+                let repaint = context.clone();
+                self.archive_drag =
+                    arcforge_platform_macos::ArchiveDrag::attach(frame, move || {
+                        repaint.request_repaint()
+                    });
+                workspace.set_native_archive_drag_attached(self.archive_drag.is_some());
                 let repaint = context.clone();
                 // A capture build can simulate a failed attach to record the
                 // fallback (#664).
@@ -1039,6 +1068,9 @@ impl NativeShell {
 
                         arcforge_platform_macos::Command::CancelExtractionProgress(serial) => {
                             workspace.cancel_native_extraction_progress(serial, context);
+                        }
+                        arcforge_platform_macos::Command::BackgroundExtractionProgress(serial) => {
+                            workspace.background_native_extraction_progress(serial, context);
                         }
                         arcforge_platform_macos::Command::ExtractionConflict { serial, intent } => {
                             workspace.answer_native_extraction_conflict(
@@ -1151,6 +1183,8 @@ impl NativeShell {
             && let Some(owner) = owner_window()
         {
             self.session_end = arcforge_platform_windows::SessionEnd::attach(owner);
+            self.archive_drag = arcforge_platform_windows::ArchiveDrag::attach(owner);
+            workspace.set_native_archive_drag_attached(self.archive_drag.is_some());
             let repaint = context.clone();
             self.title_bar = TitleBar::attach(owner, move || repaint.request_repaint());
             attach_standard_menu = self.title_bar.is_none();
@@ -1221,6 +1255,15 @@ impl NativeShell {
         })
     }
 
+    #[cfg(all(target_os = "macos", feature = "native-capture"))]
+    pub(crate) fn capture_background_extraction_progress(&self, window: u64) -> bool {
+        isize::try_from(window).ok().is_some_and(|window| {
+            self.inner
+                .as_ref()
+                .is_some_and(|shell| shell.capture_background_extraction_progress(window))
+        })
+    }
+
     #[cfg(all(windows, feature = "native-capture"))]
     pub(crate) fn windows_extraction_conflict_ids(&self) -> Option<(u64, u64)> {
         self.extraction_window.conflict_window_ids()
@@ -1254,6 +1297,7 @@ impl NativeShell {
                     item: progress.item.as_deref(),
                     notice: progress.notice,
                     can_cancel: progress.can_cancel,
+                    can_background: progress.can_background,
                 }));
             } else {
                 sync_extraction_conflicts(shell, workspace);
@@ -1296,7 +1340,36 @@ impl NativeShell {
         }));
     }
 
-    /// Jobs and the portable content may have changed capabilities this frame.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn poll_linux_extraction_progress(
+        &mut self,
+        workspace: &mut ArchiveWorkspace,
+        context: &eframe::egui::Context,
+    ) {
+        self.extraction_progress.poll(workspace, context);
+    }
+
+    /// Keep the helper in sync while the root window skips painting.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn sync_linux_extraction_progress(
+        &mut self,
+        workspace: &mut ArchiveWorkspace,
+        context: &eframe::egui::Context,
+        frame: &eframe::Frame,
+    ) {
+        self.extraction_progress.update(workspace, context, frame);
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn linux_extraction_progress_active(&self) -> bool {
+        self.extraction_progress.active()
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-capture"))]
+    pub(crate) fn linux_extraction_progress_pid(&self) -> Option<u32> {
+        self.extraction_progress.capture_pid()
+    }
+
     pub(crate) fn after_frame(
         &mut self,
         workspace: &mut ArchiveWorkspace,
@@ -1306,6 +1379,24 @@ impl NativeShell {
         #[cfg(target_os = "macos")]
         {
             let _ = frame;
+            if let Some(drag) = &mut self.archive_drag
+                && drag.has_outside_drag()
+                && let Some((items, work)) = workspace.prepare_native_archive_drag(context)
+            {
+                let items = items
+                    .into_iter()
+                    .map(|item| arcforge_platform_macos::FilePromise {
+                        name: item.name,
+                        directory: item.directory,
+                        write: item.write,
+                    })
+                    .collect();
+                let repaint = context.clone();
+                if drag.start(items, move || repaint.request_repaint()) {
+                    workspace.native_archive_drag_started(work, context);
+                    self.native_tracking_took_release = true;
+                }
+            }
             if let Some(shell) = &self.inner {
                 let state = workspace.toolbar_state();
                 sync_filename_review(shell, workspace);
@@ -1387,11 +1478,46 @@ impl NativeShell {
                         ),
                         self.menu_dismiss(),
                     );
-                    self.menu_took_release = true;
+                    self.native_tracking_took_release = true;
                     context.request_repaint();
                 }
             }
         }
+        #[cfg(windows)]
+        if let Some(drag) = &self.archive_drag
+            && workspace.has_native_archive_drag_payload(context)
+        {
+            use arcforge_platform_windows::{DropCompletion, PreparedDrop};
+            if drag.wants_outside_drag()
+                && let Some((request, work)) = workspace.prepare_windows_archive_drag(context)
+            {
+                let arcforge_ui_egui::WindowsArchiveDragRequest {
+                    stage,
+                    cancel,
+                    complete,
+                } = request;
+                let repaint = context.clone();
+                if drag.queue(
+                    move || stage().map(|drop| PreparedDrop::new(drop.paths, drop.staging)),
+                    cancel,
+                    move || repaint.has_requested_repaint(),
+                    move |result| {
+                        complete(match result {
+                            DropCompletion::Copied => Ok(true),
+                            DropCompletion::Canceled => Ok(false),
+                            DropCompletion::Failed(error) => Err(error),
+                        })
+                    },
+                ) {
+                    workspace.native_archive_drag_started(work, context);
+                }
+            } else {
+                // A captured pointer can leave the window between winit events.
+                context.request_repaint_after(std::time::Duration::from_millis(16));
+            }
+        }
+        #[cfg(target_os = "linux")]
+        self.start_wayland_archive_drag(workspace, context, frame);
         #[cfg(windows)]
         self.present_windows_open_path(workspace, context, frame);
         #[cfg(windows)]
@@ -1474,6 +1600,90 @@ impl NativeShell {
                 context.send_viewport_cmd(eframe::egui::ViewportCommand::Title(title.clone()));
                 self.title = title;
             }
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn start_wayland_archive_drag(
+        &mut self,
+        workspace: &mut ArchiveWorkspace,
+        context: &eframe::egui::Context,
+        frame: &eframe::Frame,
+    ) {
+        use arcforge_platform_linux::wayland_drag::{ArchiveDrag, Origin, PreparedFiles, Request};
+        use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
+        use winit::platform::wayland::WindowExtWayland;
+
+        let Ok(display) = frame.display_handle() else {
+            return;
+        };
+        let RawDisplayHandle::Wayland(display) = display.as_raw() else {
+            return;
+        };
+        let display = display.display.as_ptr() as usize;
+        let outside = context.input(|input| {
+            input.pointer.primary_down()
+                && input
+                    .pointer
+                    .latest_pos()
+                    .is_some_and(|point| !input.viewport_rect().contains(point))
+        });
+        if !outside {
+            return;
+        }
+        let Some((request, work)) = workspace.prepare_wayland_archive_drag(context) else {
+            return;
+        };
+        let Some(origin) = frame
+            .winit_window()
+            .and_then(|window| window.claim_drag_origin())
+        else {
+            return;
+        };
+        if self.wayland_archive_drag.is_none() {
+            match ArchiveDrag::spawn(origin.connection, move |surface, serial| {
+                smithay_clipboard::drag_device(display, surface.clone(), serial)
+                    .map_err(|error| error.to_string())
+            }) {
+                Ok(worker) => self.wayland_archive_drag = Some(worker),
+                Err(error) => {
+                    (request.complete)(Err(error.to_string()));
+                    return;
+                }
+            };
+        }
+        let arcforge_ui_egui::WaylandArchiveDragRequest {
+            prepare,
+            canceled,
+            complete,
+        } = request;
+        let worker = self.wayland_archive_drag.as_ref().unwrap();
+        let trace = cfg!(feature = "native-capture")
+            && std::env::var_os("ARCFORGE_PROBE_WAYLAND_DRAG").is_some();
+        if worker.start(Request {
+            origin: Origin {
+                surface: origin.surface,
+                serial: origin.serial,
+            },
+            prepare: Box::new(move || {
+                prepare().map(|files| PreparedFiles {
+                    paths: files.paths,
+                    hand_off: files.hand_off,
+                })
+            }),
+            canceled,
+            complete,
+            trace,
+        }) {
+            if trace {
+                eprintln!(
+                    "wayland archive drag: claimed native press {}",
+                    origin.serial
+                );
+            }
+            workspace.native_archive_drag_started(work, context);
+        } else {
+            self.wayland_archive_drag = None;
         }
     }
 
@@ -1670,6 +1880,22 @@ impl NativeShell {
         #[cfg(not(target_os = "macos"))]
         {
             let _ = (expected_window_id, index);
+            false
+        }
+    }
+
+    /// Press Return in the alert sheet during a capture.
+    #[cfg(feature = "native-capture")]
+    pub(crate) fn return_alert_sheet(&self, expected_window_id: u32) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            self.inner
+                .as_ref()
+                .is_some_and(|shell| shell.return_alert_sheet(expected_window_id))
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = expected_window_id;
             false
         }
     }
@@ -2123,6 +2349,7 @@ fn workspace_command(
         | Native::ExtractionForm { .. }
         | Native::ExtractionConflict { .. }
         | Native::CancelExtractionProgress(_)
+        | Native::BackgroundExtractionProgress(_)
         | Native::LeaveSearch
         | Native::LeaveControl { .. } => return None,
         Native::NewArchive => Workspace::NewArchive,

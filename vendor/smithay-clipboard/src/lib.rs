@@ -8,10 +8,12 @@ use std::ffi::c_void;
 use std::io::Result;
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::time::Duration;
 
 use sctk::reexports::calloop::channel::{self, Sender};
 use sctk::reexports::client::Connection;
 use sctk::reexports::client::backend::Backend;
+use sctk::reexports::client::protocol::{wl_data_device::WlDataDevice, wl_surface::WlSurface};
 
 pub mod drag;
 mod mime;
@@ -37,6 +39,55 @@ struct Worker {
 
 /// The live workers, by display.
 static WORKERS: Mutex<Vec<Weak<Worker>>> = Mutex::new(Vec::new());
+
+/// Keeps the clipboard worker and the outbound lease alive until the drag ends.
+pub struct DragDevice {
+    device: WlDataDevice,
+    _active: Arc<()>,
+    _worker: Arc<Worker>,
+}
+
+impl AsRef<WlDataDevice> for DragDevice {
+    fn as_ref(&self) -> &WlDataDevice {
+        &self.device
+    }
+}
+
+/// Borrow the clipboard's data device for an outbound drag on this display.
+///
+/// The caller supplies the origin surface and the compositor's serial for
+/// the initiating press. Only the clipboard worker owns or releases the
+/// device. Creating a second device can displace the first one on Mutter.
+pub fn drag_device(display: usize, surface: WlSurface, serial: u32) -> Result<DragDevice> {
+    let worker = WORKERS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .filter_map(Weak::upgrade)
+        .find(|worker| worker.display == display)
+        .ok_or_else(|| std::io::Error::other("the display has no Wayland clipboard"))?;
+    let (reply, result) = mpsc::channel();
+    let active = Arc::new(());
+    let requests = worker
+        .requests
+        .try_lock()
+        .map_err(|_| std::io::Error::other("the Wayland clipboard is busy"))?;
+    requests
+        .0
+        .send(worker::Command::DragDevice {
+            surface,
+            serial,
+            active: Arc::downgrade(&active),
+            reply,
+        })
+        .map_err(|_| std::io::Error::other("the Wayland clipboard is unavailable"))?;
+    drop(requests);
+    let device = result
+        .recv_timeout(Duration::from_secs(1))
+        .map_err(std::io::Error::other)?
+        .ok_or_else(|| std::io::Error::other("no Wayland data device for the drag origin"))?;
+    Ok(DragDevice { device, _active: active, _worker: worker })
+}
 
 impl Clipboard {
     /// Creates new clipboard which will be running on its own thread with its

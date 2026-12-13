@@ -230,13 +230,21 @@ impl PdfPreview {
                                 egui::Image::new((texture.id(), rect.size())).paint_at(ui, rect);
                             }
                             Some(Err(error)) => {
-                                ui.painter().text(
-                                    image_rect.intersect(ui.clip_rect()).center(),
-                                    egui::Align2::CENTER_CENTER,
-                                    error,
-                                    font.clone(),
-                                    ui.visuals().warn_fg_color,
-                                );
+                                let visible = image_rect.intersect(ui.clip_rect());
+                                if visible.is_positive() {
+                                    let color = ui.visuals().warn_fg_color;
+                                    let galley = ui.painter().layout(
+                                        error.clone(),
+                                        font.clone(),
+                                        color,
+                                        (visible.width() - 12.0).max(1.0),
+                                    );
+                                    ui.painter().galley(
+                                        visible.center() - galley.size() * 0.5,
+                                        galley,
+                                        color,
+                                    );
+                                }
                             }
                             None => {
                                 let mut status = "Loading page…";
@@ -354,6 +362,8 @@ fn render_page(
     let scale = (MAX_SIDE / width.max(height)).min(2.0);
     let extent = |points: f32| (points * scale).ceil().clamp(1.0, MAX_SIDE) as u16;
     let (width, height) = (extent(width), extent(height));
+    let image_failed = Arc::new(AtomicBool::new(false));
+    let warning_image_failed = Arc::clone(&image_failed);
     let image = hayro::render(
         page,
         &RenderCache::new(),
@@ -362,10 +372,14 @@ fn render_page(
             preview: true,
             cancelled: Some(stop),
             jbig2_work: 1 << 26,
-            warning_sink: Arc::new(move |warning| {
-                if matches!(warning, InterpreterWarning::ContentTruncated) {
+            warning_sink: Arc::new(move |warning| match warning {
+                InterpreterWarning::ContentTruncated => {
                     limit_hit.store(true, Ordering::Relaxed);
                 }
+                InterpreterWarning::ImageDecodeFailure => {
+                    warning_image_failed.store(true, Ordering::Relaxed);
+                }
+                _ => {}
             }),
             ..Default::default()
         },
@@ -379,19 +393,22 @@ fn render_page(
             ..Default::default()
         },
     );
+    let pixels = image.data_as_u8_slice();
+    if image_failed.load(Ordering::Relaxed) && pixels.iter().all(|&channel| channel == 255) {
+        return Err("Could not decode page images.".into());
+    }
     Ok(egui::ColorImage::from_rgba_premultiplied(
         [usize::from(width), usize::from(height)],
-        image.data_as_u8_slice(),
+        pixels,
     ))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fmt::Write as _;
+    use std::io::Write as _;
 
     fn four_page_pdf() -> Arc<Vec<u8>> {
-        let mut pdf = String::from("%PDF-1.4\n");
         let mut objects = vec![
             "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
             "<< /Type /Pages /Count 4 /Kids [3 0 R 5 0 R 7 0 R 9 0 R] >>".to_owned(),
@@ -407,11 +424,18 @@ mod tests {
                 drawing.len()
             ));
         }
+        pdf_with_objects(&objects)
+    }
+
+    fn pdf_with_objects(objects: &[impl AsRef<[u8]>]) -> Arc<Vec<u8>> {
+        let mut pdf = b"%PDF-1.4\n".to_vec();
         let count = objects.len() + 1;
         let mut offsets = Vec::new();
-        for (index, object) in objects.into_iter().enumerate() {
+        for (index, object) in objects.iter().enumerate() {
             offsets.push(pdf.len());
-            writeln!(pdf, "{} 0 obj\n{object}\nendobj", index + 1).unwrap();
+            writeln!(pdf, "{} 0 obj", index + 1).unwrap();
+            pdf.extend_from_slice(object.as_ref());
+            pdf.extend_from_slice(b"\nendobj\n");
         }
         let xref = pdf.len();
         write!(pdf, "xref\n0 {count}\n0000000000 65535 f \n").unwrap();
@@ -423,7 +447,55 @@ mod tests {
             "trailer\n<< /Size {count} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n"
         )
         .unwrap();
-        Arc::new(pdf.into_bytes())
+        Arc::new(pdf)
+    }
+
+    fn pdf_with_jpeg_scan(width: u32, height: u32, jpeg: &[u8]) -> Arc<Vec<u8>> {
+        let drawing = "q 100 0 0 100 0 0 cm /Scan Do Q\n";
+        let mut scan = format!(
+            "<< /Type /XObject /Subtype /Image /ColorSpace /DeviceGray /Width {width} /Height {height} /BitsPerComponent 8 /Filter /DCTDecode /Length {} >>\nstream\n",
+            jpeg.len()
+        )
+        .into_bytes();
+        scan.extend_from_slice(jpeg);
+        scan.extend_from_slice(b"\nendstream");
+        let contents = format!(
+            "<< /Length {} >>\nstream\n{drawing}endstream",
+            drawing.len()
+        );
+        pdf_with_objects(&[
+            b"<< /Type /Catalog /Pages 2 0 R >>".as_slice(),
+            b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R /Resources << /XObject << /Scan 5 0 R >> >> >>",
+            contents.as_bytes(),
+            &scan,
+        ])
+    }
+
+    #[test]
+    fn a_pdf_page_with_a_large_jpeg_scan_renders_visible_pixels() {
+        for (width, height) in [(640_u32, 480_u32), (4608, 4096)] {
+            let mut pixels = vec![255; (width * height) as usize];
+            for row in pixels.chunks_exact_mut(width as usize) {
+                row[..width as usize / 2].fill(32);
+            }
+            let mut jpeg = Vec::new();
+            image::codecs::jpeg::JpegEncoder::new(&mut jpeg)
+                .encode(&pixels, width, height, image::ExtendedColorType::L8)
+                .unwrap();
+            let pdf = load_pdf(pdf_with_jpeg_scan(width, height, &jpeg)).unwrap();
+            let raster = render_with_deadline(&pdf.pages()[0], &AtomicBool::new(false)).unwrap();
+            assert_eq!(raster.size, [200, 200]);
+            assert!(raster.pixels[100 * 200 + 50].r() < 64);
+            assert!(raster.pixels[100 * 200 + 150].r() > 240);
+        }
+    }
+
+    #[test]
+    fn a_blank_render_after_a_scan_decode_failure_reports_the_image_error() {
+        let pdf = load_pdf(pdf_with_jpeg_scan(4608, 4096, b"invalid jpeg")).unwrap();
+        let error = render_with_deadline(&pdf.pages()[0], &AtomicBool::new(false)).unwrap_err();
+        assert_eq!(error, "Could not decode page images.");
     }
 
     #[test]

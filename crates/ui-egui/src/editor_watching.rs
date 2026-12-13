@@ -26,6 +26,8 @@ struct Target {
     entry: EntryId,
 }
 
+pub(super) const ARCHIVE_CHANGED: &str = "The original archive has changed.";
+
 impl Target {
     fn workspace_conflict(
         &self,
@@ -38,7 +40,7 @@ impl Target {
             return Some("The original archive is no longer open in this document.");
         };
         if source_changed {
-            return Some("The original archive has changed.");
+            return Some(ARCHIVE_CHANGED);
         }
         self.conflict(document, last_staged)
     }
@@ -51,7 +53,7 @@ impl Target {
         if self.source != document.source.path()
             || self.revision != document.source.metadata_revision
         {
-            return Some("The original archive has changed.");
+            return Some(ARCHIVE_CHANGED);
         }
         if document
             .source
@@ -100,6 +102,7 @@ pub(super) struct Observation {
     path: PathBuf,
     cancel: CancellationToken,
     version: Result<Option<EditorVersion>, ArchiveError>,
+    dragged_source_unchanged: Option<bool>,
 }
 
 impl Probe {
@@ -109,10 +112,15 @@ impl Probe {
         let version = self
             .copy
             .observe_after(self.previous.as_ref(), &self.cancel);
+        let dragged_source_unchanged = match &version {
+            Ok(Some(version)) if version.has_fingerprint() => self.copy.dragged_source_unchanged(),
+            _ => None,
+        };
         Observation {
             path: self.path,
             cancel: self.cancel,
             version,
+            dragged_source_unchanged,
         }
     }
 }
@@ -127,6 +135,7 @@ struct Watch {
     offered: Option<EditorVersion>,
     pending: Option<EditorVersion>,
     last_staged: Option<PathBuf>,
+    dragged_source_unchanged: Option<bool>,
     package_reported: bool,
     automatic: bool,
 }
@@ -202,6 +211,7 @@ impl EditorWatches {
             offered: None,
             pending: None,
             last_staged: None,
+            dragged_source_unchanged: None,
             package_reported: false,
             automatic: false,
         });
@@ -305,6 +315,7 @@ impl EditorWatches {
         match observation.version {
             Ok(version) => {
                 watch.package_reported = false;
+                watch.dragged_source_unchanged = observation.dragged_source_unchanged;
                 watch.observe(version);
             }
             Err(ArchiveError::Unsupported(reason)) => {
@@ -331,13 +342,19 @@ impl EditorWatches {
         self.retry_at = None;
         let eligible = |watch: &Watch| {
             let version = watch.pending.as_ref()?;
-            let problem = watch.target.workspace_conflict(
-                document_token,
-                document,
-                source_changed,
-                watch.last_staged.as_deref(),
-            );
-            (!watch.automatic || version.completed() || problem.is_some()).then_some(problem)
+            let original_open = watch.target.origin.document == document_token;
+            let problem = match (original_open, watch.dragged_source_unchanged) {
+                (false, Some(true)) => None,
+                (false, Some(false)) => Some(ARCHIVE_CHANGED),
+                _ => watch.target.workspace_conflict(
+                    document_token,
+                    document,
+                    source_changed,
+                    watch.last_staged.as_deref(),
+                ),
+            };
+            (!original_open || !watch.automatic || version.completed() || problem.is_some())
+                .then_some(problem)
         };
         if let Some(offer) = self.failed.take() {
             let newer = self
@@ -355,7 +372,9 @@ impl EditorWatches {
         let copy = copies.iter().find(|copy| copy.path() == watch.path)?;
         let version = watch.pending.take()?;
         watch.offered = Some(version.clone());
-        let automatic = watch.automatic && version.completed();
+        let automatic = watch.target.origin.document == document_token
+            && watch.automatic
+            && version.completed();
         Some(EditorOffer {
             path: watch.path.clone(),
             label: copy_label(copy),
@@ -364,6 +383,7 @@ impl EditorWatches {
                 copy: watch.copy.clone(),
                 version,
                 last_staged: watch.last_staged.clone(),
+                reopened: false,
             },
             problem,
             automatic,
@@ -419,6 +439,7 @@ impl EditorWatches {
     pub(crate) fn update_finished(
         &mut self,
         ticket: Ticket,
+        document_token: u64,
         result: &Result<Completed, ArchiveError>,
     ) -> bool {
         if self
@@ -436,6 +457,9 @@ impl EditorWatches {
                     .iter_mut()
                     .find(|watch| watch.path == offer.path)
                 {
+                    if offer.replacement.reopened {
+                        watch.target.origin.document = document_token;
+                    }
                     watch.last_staged = document
                         .edits
                         .files()
@@ -453,7 +477,7 @@ impl EditorWatches {
             Err(error) => {
                 offer.automatic = false;
                 offer.problem = Some(match error {
-                    ArchiveError::SourceChanged => "The original archive has changed.",
+                    ArchiveError::SourceChanged => ARCHIVE_CHANGED,
                     _ => "ArcForge could not stage this version of the edited file.",
                 });
                 self.failed = Some(offer);
@@ -464,6 +488,7 @@ impl EditorWatches {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct EditorOffer {
     pub(super) path: PathBuf,
     label: String,
@@ -473,6 +498,10 @@ pub(super) struct EditorOffer {
 }
 
 impl EditorOffer {
+    pub(super) fn requires_reopen(&self, token: u64) -> bool {
+        token != self.replacement.target.origin.document
+    }
+
     pub(super) fn conflict(
         &self,
         token: u64,
@@ -544,9 +573,44 @@ pub(crate) struct EditorReplacement {
     copy: EditorCopy,
     version: EditorVersion,
     last_staged: Option<PathBuf>,
+    reopened: bool,
 }
 
 impl EditorReplacement {
+    pub(super) fn source(&self) -> &Path {
+        &self.target.source
+    }
+
+    pub(super) fn check_dragged_source(&self) -> Result<(), ArchiveError> {
+        match self.copy.dragged_source_unchanged() {
+            Some(true) => Ok(()),
+            _ => Err(ArchiveError::SourceChanged),
+        }
+    }
+
+    pub(super) fn bind_reopened(&mut self, document: &PreparedDocument) -> Option<&'static str> {
+        if document
+            .edits
+            .changes()
+            .renamed
+            .contains_key(&self.target.entry)
+        {
+            return Some("The original entry has been renamed.");
+        }
+        if let Some(problem) = self.target.conflict(document, self.last_staged.as_deref()) {
+            return Some(problem);
+        }
+        self.reopened = true;
+        None
+    }
+
+    pub(crate) fn check_reopened_source(&self) -> Result<(), ArchiveError> {
+        if self.reopened {
+            self.check_dragged_source()?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn entry(&self) -> EntryId {
         self.target.entry
     }

@@ -913,37 +913,48 @@ fn each_variant_states_what_it_holds() {
 }
 
 #[test]
-fn compressed_tar_preflight_spends_the_same_read_budget_as_decoding() {
+fn compressed_tar_preflight_charges_only_fresh_reads_to_the_decode_budget() {
     use crate::archive::begin_stream;
     let folder = Folder::new();
     let input = folder.write(
         "note.txt",
         &b"measure the compressed header read".repeat(4096),
     );
-    let created = create(
-        &folder,
-        &input,
-        "archive.tar.xz",
-        &tar_options(TarVariant::Pax, Some(StreamFormat::Xz)),
-    )
-    .unwrap();
     let cancel = CancellationToken::new();
-    let limits = StreamLimits::user_started();
-    let mut stream = begin_stream(&created.snapshot, &limits, &cancel).unwrap();
-    stream.preflight_entries(&mut [0].into_iter()).unwrap();
-    let header_bytes = stream.totals().bytes_read;
-    assert!(header_bytes > 0, "preflight read compressed headers");
-    stream.finish().unwrap();
+    for (name, format, reads_headers) in [
+        ("archive.tar.xz", StreamFormat::Xz, false),
+        ("archive.tar.zst", StreamFormat::Zstd, true),
+    ] {
+        let created = create(
+            &folder,
+            &input,
+            name,
+            &tar_options(TarVariant::Pax, Some(format)),
+        )
+        .unwrap();
+        let limits = StreamLimits::user_started();
+        let mut stream = begin_stream(&created.snapshot, &limits, &cancel).unwrap();
+        stream.preflight_entries(&mut [0].into_iter()).unwrap();
+        let header_bytes = stream.totals().bytes_read;
+        // Opening XZ already walked the block headers. Zstandard checks
+        // every frame during extraction preflight.
+        assert_eq!(header_bytes > 0, reads_headers, "{name}");
+        stream.finish().unwrap();
 
-    let fresh = open(&folder.path("archive.tar.xz")).unwrap();
-    let limits = StreamLimits {
-        max_read_bytes: header_bytes,
-        ..limits
-    };
-    let mut stream = begin_stream(&fresh, &limits, &cancel).unwrap();
-    stream.preflight_entries(&mut [0].into_iter()).unwrap();
-    let mut payload = Vec::new();
-    let result = stream.copy_entry(0, &mut payload, &mut |_| {});
-    assert!(matches!(result, Err(ArchiveError::LimitExceeded(_))));
-    assert!(payload.is_empty());
+        let fresh = open(&folder.path(name)).unwrap();
+        let limits = StreamLimits {
+            max_read_bytes: header_bytes,
+            ..limits
+        };
+        let mut stream = begin_stream(&fresh, &limits, &cancel).unwrap();
+        stream.preflight_entries(&mut [0].into_iter()).unwrap();
+        assert_eq!(stream.totals().bytes_read, header_bytes, "{name}");
+        let mut payload = Vec::new();
+        let result = stream.copy_entry(0, &mut payload, &mut |_| {});
+        assert!(
+            matches!(result, Err(ArchiveError::LimitExceeded(_))),
+            "{name}"
+        );
+        assert!(payload.is_empty(), "{name}");
+    }
 }

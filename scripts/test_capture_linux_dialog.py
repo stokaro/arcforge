@@ -14,10 +14,11 @@ class ZenityOwnershipTests(unittest.TestCase):
         self.app = {"pid": 41, "parent_pid": 40, "executable": "/build/arcforge", "start_ticks": "10"}
         self.child = {"pid": 42, "parent_pid": 41, "executable": "/usr/bin/zenity", "start_ticks": "11"}
 
-    def inspect(self, identity, command=b"zenity\0--question\0--title\0ArcForge\0"):
+    def inspect(self, identity, command=b"zenity\0--question\0--title\0ArcForge\0",
+                progress_pid=None):
         with patch.object(capture, "process_identity", return_value=identity), \
                 patch.object(Path, "open", return_value=io.BytesIO(command)):
-            return capture.alert_identity(42, self.app)
+            return capture.alert_identity(42, self.app, progress_pid)
 
     def test_accepts_the_direct_question_child(self):
         self.assertEqual(self.inspect(self.child), self.child)
@@ -44,6 +45,15 @@ class ZenityOwnershipTests(unittest.TestCase):
         command = b"arcforge-alert-gtk\0--heading=Save?\0--body=\0"
         self.assertEqual(self.inspect(helper, command), helper)
 
+    def test_progress_requires_the_exact_owned_helper_and_mode(self):
+        helper = {**self.child, "executable": "/build/arcforge-alert-gtk"}
+        progress = b"arcforge-alert-gtk\0--extraction-progress\0"
+        self.assertEqual(self.inspect(helper, progress, 42), helper)
+        for command, expected in ((progress, 43), (progress, None),
+                                  (b"arcforge-alert-gtk\0--heading=Extract Archive\0", 42)):
+            with self.subTest(command=command, pid=expected), self.assertRaises(capture.CaptureError):
+                self.inspect(helper, command, expected)
+
     def test_rejects_a_gtk_helper_elsewhere_or_without_a_question(self):
         command = b"arcforge-alert-gtk\0--heading=Save?\0"
         with self.assertRaisesRegex(capture.CaptureError, "direct alert child"):
@@ -63,6 +73,7 @@ class ZenityCancellationTests(unittest.TestCase):
         self.session.kind = "message-box"
         self.session.title = "ArcForge"
         self.session.root = SimpleNamespace(id=1)
+        self.session.progress_pid = None
         self.session.X = SimpleNamespace(IsViewable=2, CurrentTime=0)
         self.session.Xatom = SimpleNamespace(CARDINAL=6, ATOM=4)
         self.session.error = SimpleNamespace(BadWindow=type("BadWindow", (Exception,), {}))
@@ -172,6 +183,40 @@ class ZenityCancellationTests(unittest.TestCase):
                     press.assert_not_called()
                     wait.assert_not_called()
 
+    def test_memory_consent_checks_the_owned_question_and_matching_button(self):
+        self.session.backend["executable"] = "/build/arcforge-alert-gtk"
+        for action, heading, button in (
+            ("OpenAnyway", "“Long Window.zst” needs 514 MiB of memory to open.",
+             "Open _Anyway"),
+            ("Continue", "Allow ArcForge to use 514 MiB of memory?", "_Continue"),
+        ):
+            expected_heading, response, label = capture.MEMORY_ACTIONS[action]
+            for actual_button in (button, "_Cancel"):
+                command = (
+                    f"--heading={heading}\0--response=action-0:suggested:{actual_button}\0"
+                    "--default=action-0\0"
+                ).encode()
+                with self.subTest(action=action, button=actual_button), patch.object(
+                    Path, "open", return_value=io.BytesIO(command)
+                ), patch.object(self.session, "press") as press, patch.object(
+                    self.session, "wait_for_close"
+                ) as wait:
+                    def activate():
+                        self.session.activate_alert_action(
+                            self.window, {}, expected_heading, response, None,
+                            f"GTK {label}", default="action-0")
+                    if actual_button == button:
+                        activate()
+                        press.assert_called_once_with(
+                            self.window, {}, "key", "--clearmodifiers", "Return")
+                        wait.assert_called_once_with(
+                            self.window, capture.CANCEL_SECONDS, f"GTK {label}")
+                    else:
+                        with self.assertRaisesRegex(capture.CaptureError, "requested heading and action"):
+                            activate()
+                        press.assert_not_called()
+                        wait.assert_not_called()
+
     def test_report_done_checks_the_default_response_before_sending_input(self):
         self.session.backend["executable"] = "/build/arcforge-alert-gtk"
         for default in (b"action-0", b"dismiss"):
@@ -243,6 +288,27 @@ class ZenityCancellationTests(unittest.TestCase):
         with patch.object(capture, "process_identity", return_value=self.session.app), \
                 patch.object(capture, "alert_identity", return_value=self.session.backend):
             return self.session.verify_owner(self.window)
+
+    def test_first_progress_observation_keeps_the_expected_helper_identity(self):
+        helper = {**self.session.backend, "executable": "/build/arcforge-alert-gtk"}
+        self.session.backend = None
+        self.session.progress_pid = helper["pid"]
+        self.session.verify_owner = Mock(return_value=self.parent)
+        self.window.get_attributes.return_value = SimpleNamespace(map_state=2)
+        self.window.get_wm_class.return_value = ("arcforge-alert-gtk", "ArcForge")
+        self.session.frame = Mock(return_value=self.parent)
+        self.session.bounds = Mock(return_value={"x": 0, "y": 0, "width": 420, "height": 260})
+        self.session.screen = SimpleNamespace(width_in_pixels=1280, height_in_pixels=850)
+        self.session.property = Mock(return_value=[1, 1, 1, 1])
+        self.session.undecorated = Mock(return_value=False)
+        self.session.unobscured = Mock(return_value=True)
+        self.session.focused = Mock(return_value=True)
+        with patch.object(capture, "process_identity", return_value=helper), \
+                patch.object(Path, "open", return_value=io.BytesIO(
+                    b"arcforge-alert-gtk\0--extraction-progress\0")):
+            observation = self.session.observe(self.window)
+        self.assertEqual(self.session.backend, helper)
+        self.assertEqual(observation["parent_window_id"], self.parent.id)
 
     def test_a_gtk4_question_without_a_transient_parent_is_accepted(self):
         # zenity 4 has no transient parent, so GTK 4 gives it the normal type.

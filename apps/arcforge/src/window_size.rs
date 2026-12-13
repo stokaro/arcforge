@@ -28,6 +28,7 @@ pub(crate) struct Observation {
     pub transient: bool,
     /// The size of the monitor the window is on.
     pub monitor: Option<[f32; 2]>,
+    pub native_scale: Option<f32>,
 }
 
 impl Observation {
@@ -44,6 +45,7 @@ impl Observation {
                 monitor: viewport
                     .monitor_size
                     .map(|size| [size.x * zoom, size.y * zoom]),
+                native_scale: viewport.native_pixels_per_point,
             }
         })
     }
@@ -56,8 +58,8 @@ pub(crate) struct WindowSizeKeeper {
     /// The last size of the window while it was not maximized.
     normal: Option<[f32; 2]>,
     pending: Option<(WindowSize, Instant)>,
-    /// Whether the window was checked against its monitor.
-    fitted: bool,
+    /// The last monitor size and native scale checked for this window.
+    fitted_display: Option<([f32; 2], Option<f32>)>,
 }
 
 impl WindowSizeKeeper {
@@ -67,24 +69,26 @@ impl WindowSizeKeeper {
             saved: restored,
             normal: restored.map(|size| [size.width, size.height]),
             pending: None,
-            fitted: false,
+            fitted_display: None,
         }
     }
 
-    /// Once, when the monitor is known: a size to shrink the window to when
-    /// a saved size is larger than the monitor it opened on, such as one
-    /// saved on a larger display. eframe only limits it to the largest
-    /// monitor.
+    /// Shrink an oversized window at startup or when the display changes.
+    /// Apply at most one resize for a given display until the next change.
     pub(crate) fn fit(&mut self, observation: Observation) -> Option<[f32; 2]> {
-        if self.fitted || observation.transient {
+        if observation.transient {
             return None;
         }
-        let (Some([width, height]), Some([monitor_width, monitor_height])) =
-            (observation.inner, observation.monitor)
+        let (Some([width, height]), Some(monitor)) = (observation.inner, observation.monitor)
         else {
             return None;
         };
-        self.fitted = true;
+        let display = (monitor.map(f32::round), observation.native_scale);
+        if self.fitted_display == Some(display) {
+            return None;
+        }
+        self.fitted_display = Some(display);
+        let [monitor_width, monitor_height] = monitor;
         if observation.maximized || (width <= monitor_width && height <= monitor_height) {
             return None;
         }
@@ -172,6 +176,7 @@ mod tests {
             maximized,
             transient: false,
             monitor: None,
+            native_scale: None,
         }
     }
 
@@ -223,6 +228,7 @@ mod tests {
             maximized: false,
             transient: true,
             monitor: None,
+            native_scale: None,
         };
         assert_eq!(
             keeper.observe(full_screen, start + SETTLE * 3),
@@ -280,6 +286,48 @@ mod tests {
                 ..seen(1366.0, 740.0, true)
             }),
             None
+        );
+    }
+
+    #[test]
+    fn an_open_window_fits_the_display_again_after_its_native_scale_changes() {
+        use eframe::egui::{self, ViewportId, pos2, vec2};
+
+        let context = egui::Context::default();
+        let mut keeper = WindowSizeKeeper::new(None);
+        let mut fit = |native_scale, monitor: [f32; 2], inner: [f32; 2]| {
+            let mut input = egui::RawInput::default();
+            let viewport = input.viewports.get_mut(&ViewportId::ROOT).unwrap();
+            viewport.native_pixels_per_point = Some(native_scale);
+            viewport.monitor_size = Some(vec2(monitor[0], monitor[1]));
+            viewport.inner_rect = Some(egui::Rect::from_min_size(
+                pos2(0.0, 0.0),
+                vec2(inner[0], inner[1]),
+            ));
+            let mut resize = None;
+            let mut output = context.run_ui(input, |ui| {
+                resize = keeper.fit(Observation::of(ui.ctx()));
+            });
+            output.textures_delta.clear();
+            resize
+        };
+
+        assert_eq!(fit(1.0, [1920.0, 1080.0], [1550.0, 850.0]), None);
+        assert_eq!(
+            fit(1.5, [1280.0, 720.0], [1550.0, 850.0]),
+            Some([1152.0, 648.0])
+        );
+        // Applying the size is asynchronous. Do not send it again for the same display.
+        assert_eq!(fit(1.5, [1280.0, 720.0], [1550.0, 850.0]), None);
+        assert_eq!(fit(1.0, [1920.0, 1080.0], [1152.0, 648.0]), None);
+        assert_eq!(
+            fit(2.0, [960.0, 540.0], [1152.0, 648.0]),
+            Some([900.0, 486.0])
+        );
+        // Two monitors can have the same size in points at different scales.
+        assert_eq!(
+            fit(1.0, [960.0, 540.0], [1152.0, 648.0]),
+            Some([900.0, 486.0])
         );
     }
 

@@ -58,6 +58,13 @@ release through `[patch.crates-io]`.
    thread to every later clipboard of that display. The last clipboard to
    drop ends the thread. A load sends its request and takes its reply under
    one lock, so clipboards of two threads do not take each other's replies.
+4. The outbound drag worker borrows the clipboard's existing data device
+   for the initiating pointer seat. It owns the drag source and its event
+   queue. The clipboard worker keeps ownership of the device, so the inbound
+   handlers and selection stay registered after the drag. With several
+   pointer seats, an ambiguous origin is refused. The outbound lease keeps
+   the worker alive and rejects file offers that return to ArcForge on that
+   seat before the drag ends.
 
 `apps/arcforge/src/wayland_drop.rs` sets the handler for the archive
 window's surface and hands the files to egui as winit hands over a drop on
@@ -66,3 +73,9 @@ X11. Other windows, such as a detached preview, refuse drags.
 Drop the copy when winit and egui-winit deliver Wayland drops on one data
 device with the clipboard, and `scripts/check_linux_file_transfer.py` passes
 its GNOME Shell steps at 1× and 2×.
+
+The Wayland archive drag workflow also runs the GNOME replay with
+`ARCFORGE_REPLAY_ROUND_TRIP_DRAG=1`. It observes a file entering the
+archive, a file copied out to Files, the refusal of an outbound drag dropped
+back into ArcForge, and another file entering the same archive. The Wayland
+trace must show exactly one data device issuing both drag requests.

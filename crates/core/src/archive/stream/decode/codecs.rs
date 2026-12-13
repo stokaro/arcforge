@@ -6,9 +6,9 @@ use std::io::{self, BufRead as _, Read as _};
 
 use super::super::lzw;
 use super::{
-    CHUNK, DecodeBudget, Input, LZIP_LC_LP, LZIP_SIGNATURE, LZMA_STATE, Output, StreamFailure,
-    StreamFormat, XZ_MAGIC, ZSTD_MAGIC, ZstdFrame, copy_member, grown_window, lzip_dictionary,
-    lzma_header, lzma_lc_lp, lzma_memory, next_member, xz_check,
+    CHUNK, DecodeBudget, Input, LZIP_SIGNATURE, LZMA_STATE, Output, StreamFailure, StreamFormat,
+    XZ_MAGIC, ZSTD_MAGIC, ZstdFrame, copy_member, grown_window, lzip_dictionary, lzip_memory,
+    lzma_header, lzma_lc_lp, next_member, xz_check,
 };
 
 /// Decode one of these formats, as [`super::decode`] does.
@@ -16,14 +16,15 @@ pub(super) fn decode(
     format: StreamFormat,
     input: &mut Input<'_>,
     output: &mut Output<'_>,
+    dictionary_window: Option<u64>,
 ) -> Result<(u64, bool), StreamFailure> {
     match format {
         StreamFormat::Bzip2 => bzip2(input, output),
-        StreamFormat::Xz => xz(input, output),
+        StreamFormat::Xz => xz(input, output, dictionary_window),
         StreamFormat::LzmaAlone => lzma_alone(input, output),
         StreamFormat::Zstd => zstd(input, output),
         StreamFormat::Brotli => brotli(input, output),
-        StreamFormat::Lzip => lzip(input, output),
+        StreamFormat::Lzip => lzip(input, output, dictionary_window),
         StreamFormat::Compress => compress(input, output),
         StreamFormat::Gzip | StreamFormat::Zlib => {
             unreachable!("Deflate streams are decoded by the caller")
@@ -115,7 +116,11 @@ fn xz_failure(
 /// the data is checked only when every stream has a check. XzStream also
 /// compares every index record with the block it describes. Between
 /// streams only padding in groups of four zero bytes is accepted.
-fn xz(input: &mut Input<'_>, output: &mut Output<'_>) -> Result<(u64, bool), StreamFailure> {
+fn xz(
+    input: &mut Input<'_>,
+    output: &mut Output<'_>,
+    dictionary_window: Option<u64>,
+) -> Result<(u64, bool), StreamFailure> {
     let header = input.peek(12)?;
     if xz_check(header).is_none() {
         return Err(
@@ -141,6 +146,11 @@ fn xz(input: &mut Input<'_>, output: &mut Output<'_>) -> Result<(u64, bool), Str
     let mut checked = true;
     loop {
         let mut decoder = lzma_rust2::XzStream::new_mem_limit(false, memory);
+        if let Some(window) = dictionary_window {
+            decoder
+                .set_dictionary_limit(u32::try_from(window).unwrap_or(u32::MAX))
+                .map_err(|error| xz_error(&error))?;
+        }
         decoder
             .set_stop_after_stream_header(true)
             .map_err(|error| xz_error(&error))?;
@@ -258,7 +268,11 @@ fn lzma_alone(
     Ok((1, false))
 }
 
-fn lzip(input: &mut Input<'_>, output: &mut Output<'_>) -> Result<(u64, bool), StreamFailure> {
+fn lzip(
+    input: &mut Input<'_>,
+    output: &mut Output<'_>,
+    dictionary_window: Option<u64>,
+) -> Result<(u64, bool), StreamFailure> {
     let mut members = 0;
     loop {
         let start = input.position;
@@ -292,8 +306,9 @@ fn lzip(input: &mut Input<'_>, output: &mut Output<'_>) -> Result<(u64, bool), S
         };
         // A member holds no more than the payload, so a dictionary larger
         // than that is cut to it, and the window never grows past it.
-        let window = output.budget.lzip_window(u64::from(dictionary));
-        output.budget.take(lzma_memory(window, LZIP_LC_LP))?;
+        let window = output.budget.bounded_lzip_window(u64::from(dictionary));
+        let window = dictionary_window.map_or(window, |bound| window.min(bound));
+        output.budget.take(lzip_memory(window))?;
         let window = u32::try_from(window).unwrap_or(dictionary).min(dictionary);
         input.consume(6);
         let mut crc = crc32fast::Hasher::new();

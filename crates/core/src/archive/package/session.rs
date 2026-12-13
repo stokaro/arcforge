@@ -16,7 +16,7 @@ use std::time::{Instant, SystemTime};
 use same_file::Handle;
 
 use super::super::registry::{ArchiveSession, EntryAccess};
-use super::super::stream::{DecodeBudget, StreamFailure, StreamFormat, declared_memory};
+use super::super::stream::{DecodeBudget, StreamFailure, StreamFormat, XzWindows, declared_memory};
 use super::super::tar::input::{ReadBudget, TarInput};
 use super::super::tar::part::TarPart;
 use super::super::{
@@ -855,7 +855,8 @@ impl PackageSession {
         };
         let mut reader = WindowReader::new(&pass.file, window, None);
         let mut read = 0;
-        let declared = declared_memory(format, &mut reader, &budget, &mut read);
+        let declared =
+            declared_memory(format, &mut reader, &budget, &mut read, XzWindows::Declared);
         pass.retired += read;
         let declared = declared
             .map_err(ArchiveError::from)?

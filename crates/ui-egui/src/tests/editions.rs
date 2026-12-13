@@ -460,3 +460,20 @@ fn an_archive_inside_another_is_read_only_too() {
     assert!(state.can_extract_all && !state.can_delete && !state.can_add);
     assert!(!state.can_save && !state.can_save_as);
 }
+
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn the_native_archive_drag_obeys_the_editions_transfer_capability() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_archive_drag_attached(true);
+    for (edition, available) in [
+        (BuildVariant::Full, true),
+        (BuildVariant::Free, true),
+        (BuildVariant::UnpackerFree, false),
+    ] {
+        workspace.edition = edition;
+        assert_eq!(workspace.can_begin_archive_drag(), available, "{edition:?}");
+    }
+}

@@ -108,7 +108,8 @@ version = "0.1"
 optional = true
 
 [dependencies.zune-jpeg]
-version = "0.5"
+git = "https://github.com/etemesi254/zune-image"
+rev = "1cb5863675ee5a05d04d2dbec3dd7b0b720f489e"
 optional = true
 default-features = false
 
