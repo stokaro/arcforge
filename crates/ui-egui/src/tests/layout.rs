@@ -573,7 +573,7 @@ fn macos_omits_the_idle_status_strip_but_keeps_actionable_state() {
 #[test]
 fn compact_status_stays_visible_beside_the_version_with_a_selection() {
     let context = egui::Context::default();
-    let message = "Previewed 7782 bytes · CRC32 verified · A longer status message must fit.";
+    let message = "Previewed 7782 bytes · Data verified · A longer status message must fit.";
     let mut workspace = ArchiveWorkspace {
         status: message.into(),
         selected_folders: BTreeSet::from(["Photos/".into()]),

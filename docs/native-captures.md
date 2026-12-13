@@ -104,6 +104,13 @@ for the queued test, the [Windows ARM64 follow-up](https://github.com/stokaro/ar
 captured the native alert in scene 46 at `5eaed4f9`. That run later stopped
 when the Shell rejected the separate Notepad handoff, before any editor save.
 
+The [isolated Windows ARM64 replay](https://github.com/stokaro/arcforge/actions/runs/49075783018)
+also passed at `34d323f3` on the merged #831 tree plus the queue wait.
+The [capture artifact](https://github.com/stokaro/arcforge/actions/runs/49075783018/artifacts/16660770841)
+records 117 scenes. Scene 46 shows the real damage alert after the
+fixture reports one damaged entry and 13 intact. The held-operation
+regression also passed on that runner.
+
 The [next Windows ARM64 job](https://github.com/stokaro/arcforge/actions/runs/49068286676/job/150935664020)
 passed on the clean checkout `ecdc0cf2` after using the system's default text
 application. It matched the unique guide in Notepad before sending Ctrl+S.

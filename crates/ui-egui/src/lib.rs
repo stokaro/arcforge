@@ -11122,7 +11122,7 @@ impl ArchiveWorkspace {
                     let refresh = icon_button(
                         ui,
                         LineIcon::Refresh,
-                        "Read the complete preview and verify CRC32",
+                        "Read the complete preview and verify its data",
                         ready && entry.is_some() && !exceeds_limit,
                         false,
                     );
@@ -11178,11 +11178,11 @@ impl ArchiveWorkspace {
             self.sha256_result(ui, hash_entry);
         } else if let Some(entry) = entry {
             ui.horizontal_wrapped(|ui| {
-                ui.monospace(
-                    entry
-                        .recorded_crc32()
-                        .map_or_else(|| "Not recorded".into(), |crc| format!("{crc:08x}")),
-                );
+                let Some(crc32) = entry.recorded_crc32() else {
+                    ui.monospace("Not recorded");
+                    return;
+                };
+                ui.monospace(format!("{crc32:08x}"));
                 let verified = self.preview.as_ref().is_some_and(|preview| {
                     preview.preview.entry_id == entry.id && preview.preview.crc32_verified
                 });
@@ -14736,7 +14736,7 @@ fn preview_row_page(ui: &mut egui::Ui, rows: usize, page: &mut usize) -> std::op
 
 fn preview_summary(preview: &arcforge_core::archive::EntryPreviewPayload) -> String {
     let verification = if preview.crc32_verified {
-        " · CRC32 verified"
+        " · Data verified"
     } else {
         ""
     };

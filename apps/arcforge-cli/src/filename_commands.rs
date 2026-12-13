@@ -252,7 +252,7 @@ pub(super) fn convert(
             code: 0,
             text: saved_text(
                 format!(
-                    "Saved {} ({} filename representations converted, {} records retained). CRC32 verified for retained payloads.",
+                    "Saved {} ({} filename representations converted, {} records retained).",
                     escape_display(&saved.report.destination),
                     saved.report.entries_converted,
                     saved.report.entries_retained

@@ -550,6 +550,20 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         self.preview(entry, policy, limits, cancel)
     }
 
+    /// Read a preview and report whether the decoded payload was checked.
+    /// A provider with optional per-stream checks reports the decode result.
+    fn preview_with_integrity(
+        &self,
+        entry: EntryId,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        progress: &OpenProgressSink,
+    ) -> Result<(Vec<u8>, bool), ArchiveError> {
+        let bytes = self.preview_with_progress(entry, policy, limits, cancel, progress)?;
+        Ok((bytes, self.preview_checks_data()))
+    }
+
     /// Whether a preview of `entry` keeps to `limits` in the work it does
     /// besides reading the entry: rechecking the archive's metadata, and
     /// decoding the entries a solid entry depends on. The entry's own sizes
@@ -1301,9 +1315,13 @@ pub fn preview_entry(
     cancel.check()?;
     snapshot.check_entry(EntryAccess::Preview, entry)?;
     snapshot.check_backing()?;
-    let bytes = snapshot
-        .session
-        .preview(entry, &snapshot.policy, limits, cancel)?;
+    let (bytes, verified) = snapshot.session.preview_with_integrity(
+        entry,
+        &snapshot.policy,
+        limits,
+        cancel,
+        &OpenProgressSink::default(),
+    )?;
     let text = std::str::from_utf8(&bytes).ok().map(str::to_owned);
     let mut data_hex = String::new();
     for chunk in bytes.chunks(4096) {
@@ -1318,7 +1336,7 @@ pub fn preview_entry(
         bytes,
         data_hex,
         text,
-        crc32_verified: snapshot.session.preview_checks_data(),
+        crc32_verified: verified,
     })
 }
 
@@ -1352,7 +1370,7 @@ pub fn preview_entry_payload_with_progress(
     cancel.check()?;
     snapshot.check_entry(EntryAccess::Preview, entry)?;
     snapshot.check_backing()?;
-    let bytes = snapshot.session.preview_with_progress(
+    let (bytes, verified) = snapshot.session.preview_with_integrity(
         entry,
         &snapshot.policy,
         limits,
@@ -1362,7 +1380,7 @@ pub fn preview_entry_payload_with_progress(
     Ok(EntryPreviewPayload {
         entry_id: entry,
         bytes: Arc::new(bytes),
-        crc32_verified: snapshot.session.preview_checks_data(),
+        crc32_verified: verified,
     })
 }
 
