@@ -807,11 +807,28 @@ the workflow's token (none yet, or its artifact expired after 14 days), the
 job skips that scene with a notice and records the reason in `older.json`,
 and this alone never fails it. The job uploads `report.json`, the captures
 and `older.json` as `dmg-install-evidence-aarch64-apple-darwin`. Before a
-release, a probe workflow runs the same check on both images, on Apple
-silicon macOS 15 and 26 and on Intel macOS 15;
-[its evidence](../screenshots/macos-dmg/README.md) records such a run. The
-universal image goes through the same check on Apple silicon and on Intel,
-without the upgrade scene, in the job that checks the universal bundle.
+release, the probe workflow runs the same check on both images. For #58,
+all three jobs in run `48532416541` verified installation, the CLI archive
+round trip, Finder replacement of an older app, retention of settings and
+archives, and removal of the app's registrations. The committed reports
+record Apple silicon on macOS 15 and 26 and native Intel on macOS 15.
+Those jobs canceled the administrator prompt and removed quarantine to
+continue. A separate three-runner probe passed Open Anyway with
+authentication. These are development-image checks. The universal image
+gets a separate install check on Apple silicon and Intel without the
+upgrade scene.
+[Install and upgrade reports](../screenshots/macos-dmg/README.md) ·
+[Authenticated Open Anyway probe](https://github.com/stokaro/arcforge/actions/runs/48522364485).
+
+On `main` at `4e613aa0e`, all three macOS 15.8.3 reports recorded an
+installed launch, a nine-command ZIP and 7z CLI check, and removal of the
+app's registrations while preserving the sample archive. The native
+Apple silicon image also replaced an older install and preserved its
+settings. The universal image was checked on both architectures,
+including on an Intel host without Rosetta.
+[Apple silicon image](https://github.com/stokaro/arcforge/actions/runs/49114960390/job/151110664240) ·
+[Universal image on Apple silicon](https://github.com/stokaro/arcforge/actions/runs/49114960390/job/151111691903) ·
+[Universal image on Intel](https://github.com/stokaro/arcforge/actions/runs/49114960390/job/151111691918).
 
 ### Quick Look extension lifecycle
 
