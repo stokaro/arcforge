@@ -1740,6 +1740,13 @@ Text previews use syntax highlighting for recognized names and script shebangs. 
 
 On macOS, Windows, and Linux, press **Space** with one file selected or use the **Open Preview Window** button in its inspector. The resizable window shares the verified preview with the inspector and offers Text, Image, PDF, and Hex when available. Use **Command/Ctrl+A** to select all preview text or Hex and **Command/Ctrl+C** to copy it. Press **Escape** or **Space**, or use the window's close control. It closes when the selection or archive changes. An entry above the automatic limit shows its size and offers **Load Full Preview** if it fits the whole-entry budget. For a larger plain Stored ZIP entry, the Inspector offers **Open Hex Preview**. Its window reads just the requested 4 KiB page, labels the preview partial, and leaves the entry checksum unchecked. Select All and Copy apply to that page.
 
+For an eligible compressed or unknown-size entry beyond the whole-entry
+budget, open the separate window and choose **Prepare Hex Preview**. ArcForge
+copies that entry into its private temporary space with progress and
+**Stop**. The page count becomes available when the copy finishes, and the
+window shows whether the provider verified its data. Closing the preview
+releases the copy. A source change invalidates the view.
+
 An opened snapshot retains a file-identity handle, native path, length/modified observations, directory/footer fingerprint, and immutable provider records. A whole-entry preview opens an independent reader, checks path/file identity and observations before/after reading, and rechecks the directory/footer and all retained local metadata. It additionally validates the selected entry’s structural metadata. Rechecks read only the original bounded local extents; changed length fields do not authorize a larger read or allocation. Replacing, truncating, or changing observed metadata invalidates the snapshot. This does not lock the source or provide an atomic filesystem snapshot: concurrent payload changes are additionally detected by the selected entry's CRC, and unselected payloads are not hashed. Direct Hex paging checks the directory/footer, selected local header and descriptor at setup, then checks the backing source before and after each page. It does not read the rest of the payload to compute the CRC.
 
 ## Bounded format support
@@ -1790,7 +1797,7 @@ These limits remain:
 - Background work the user is not waiting for keeps its short budget: the automatic preview, folder scans in the sidebar and format detection. Nothing shows its progress or offers to stop it.
 - A ZIP create or save keeps a write profile the user chose. The default, No Limits, has no entry, size, read or time limit. Standard refuses more than 100,000 entries; Large Archives has no entry count and keeps its byte and time limits. `arcforge-cli` chooses one with `--zip-write-limits`, and a limit flag changes one value of it.
 - Explicit loads in the Inspector and ArcForge's preview window offer **Stop** while reading, with byte counts where the provider reports them. Closing the separate preview window stops a read it started. Automatic previews keep the smaller background budget. Eligible macOS images wait for their verified raster before Quick Look opens.
-- Whole-entry previews bound the bytes they hold in memory. Direct Hex paging covers larger plain Stored ZIP entries. [#545](https://github.com/stokaro/arcforge/issues/545) owns the remaining large-file preview paths. Extract, Open in Default App, Open With and `arcforge-cli export-entry` give the whole file without a size limit.
+- Whole-entry previews bound the bytes they hold in memory. Direct Hex paging covers larger plain Stored ZIP entries, and explicit private-file preparation covers eligible sequential entries with large or unknown decoded sizes. [#545](https://github.com/stokaro/arcforge/issues/545) owns the remaining large-file preview paths. Extract, Open in Default App, Open With and `arcforge-cli export-entry` give the whole file without a size limit.
 
 [Size and work limits](reference/limits.md) lists every remaining threshold on the work a user starts, with its source, scope, what the user sees and why it stays. [#544](https://github.com/stokaro/arcforge/issues/544) researches progress and Cancel for the work that still has neither.
 

@@ -48,7 +48,11 @@ mod portable_cleanup;
 pub mod post_action;
 pub mod preset;
 mod preview_range;
-pub use preview_range::{EntryPreviewRange, EntryPreviewWindow, PREVIEW_WINDOW_BYTES};
+pub use preview_range::{
+    EntryPreviewRange, EntryPreviewWindow, PREVIEW_WINDOW_BYTES, PreviewRangeIntegrity,
+};
+mod preview_spool;
+pub use preview_spool::prepare_entry_preview_range;
 mod preview_host;
 mod preview_model;
 #[cfg(test)]

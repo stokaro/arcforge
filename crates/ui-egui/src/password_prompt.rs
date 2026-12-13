@@ -377,6 +377,8 @@ pub(super) enum Resume {
     Preview(EntryId),
     /// A preview the user asked for with Load Preview.
     LoadPreview(EntryId, super::PreviewOrigin),
+    /// The explicit preparation of a private, seekable Hex preview.
+    PrepareHexPreview(EntryId),
     OpenFile {
         entry: EntryId,
         handoff: super::open_file::Handoff,
@@ -1251,6 +1253,9 @@ impl ArchiveWorkspace {
                 if self.selected == Some(entry) {
                     self.load_preview(origin, context);
                 }
+            }
+            Resume::PrepareHexPreview(entry) => {
+                self.load_range_page(document, entry, None, 0, context);
             }
             Resume::OpenFile {
                 entry,

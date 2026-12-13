@@ -2077,6 +2077,78 @@ fn a_split_copy_is_held_to_the_limits_a_caller_set() {
 }
 
 #[test]
+fn unknown_size_preview_prepares_a_checked_range_with_cancellable_byte_progress() {
+    use std::sync::Mutex;
+
+    use crate::archive::{PreviewRangeIntegrity, prepare_entry_preview_range};
+
+    let fixture = Folder::new();
+    let path = fixture.0.join("notes.gz");
+    let block = b"cancellable preview\n".repeat(4096);
+    let repetitions = (65 << 20) / block.len() + 1;
+    let length = (repetitions * block.len()) as u64;
+    let mut encoder = flate2::write::GzEncoder::new(
+        std::fs::File::create(&path).unwrap(),
+        flate2::Compression::fast(),
+    );
+    for _ in 0..repetitions {
+        encoder.write_all(&block).unwrap();
+    }
+    encoder.finish().unwrap();
+    let original = std::fs::read(&path).unwrap();
+    let cancel = CancellationToken::new();
+    let snapshot = open_archive(
+        &path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &cancel,
+    )
+    .unwrap();
+    let entry = &snapshot.entries[0];
+    assert_eq!(entry.recorded_size(), None);
+    let limits = StreamLimits::user_started();
+    let reports = Arc::new(Mutex::new(Vec::new()));
+    let reports_sink = Arc::clone(&reports);
+    let progress = OpenProgressSink::every_report(move |report| {
+        reports_sink.lock().unwrap().push(report);
+    });
+
+    let range = prepare_entry_preview_range(&snapshot, entry.id, &limits, &cancel, &progress)
+        .expect("an unknown-length entry prepares a file for paging");
+    assert_eq!(range.integrity(), PreviewRangeIntegrity::Verified);
+    assert_eq!(range.size(), length);
+    let tail = range
+        .read(range.size() - 13, &ArchiveLimits::default(), &cancel)
+        .unwrap();
+    assert_eq!(tail.bytes, block[block.len() - 13..]);
+    let reports = reports.lock().unwrap();
+    assert!(
+        reports
+            .iter()
+            .any(|at| at.bytes > 0 && at.total_bytes.is_none())
+    );
+    assert_eq!(reports.last().unwrap().bytes, length);
+
+    let stop = CancellationToken::new();
+    let stop_signal = stop.clone();
+    let stop_progress = OpenProgressSink::every_report(move |at| {
+        if at.bytes > 0 {
+            stop_signal.cancel();
+        }
+    });
+    assert!(matches!(
+        prepare_entry_preview_range(&snapshot, entry.id, &limits, &stop, &stop_progress),
+        Err(ArchiveError::Cancelled)
+    ));
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    replace(&path, &original);
+    assert!(matches!(
+        range.read(0, &ArchiveLimits::default(), &cancel),
+        Err(ArchiveError::SourceChanged)
+    ));
+}
+
+#[test]
 fn a_nested_preview_range_keeps_its_spool_and_detects_parent_replacement() {
     let folder = Folder::new();
     let inner = zip(&[("deep.txt", b"deep")]);

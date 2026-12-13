@@ -2,7 +2,9 @@
 
 use std::sync::Arc;
 
-use arcforge_core::archive::{EntryPreviewRange, EntryPreviewWindow, PREVIEW_WINDOW_BYTES};
+use arcforge_core::archive::{
+    EntryPreviewRange, EntryPreviewWindow, PREVIEW_WINDOW_BYTES, PreviewRangeIntegrity,
+};
 
 pub(super) struct Page {
     pub source: Arc<EntryPreviewRange>,
@@ -18,7 +20,11 @@ impl Page {
         all_selected: bool,
         mut copy: bool,
     ) -> Option<u64> {
-        ui.small("Hex · Partial preview · Checksum unchecked");
+        ui.small(match self.source.integrity() {
+            PreviewRangeIntegrity::Partial => "Hex · Partial preview · Checksum unchecked",
+            PreviewRangeIntegrity::CompleteUnverified => "Hex · Data not verified",
+            PreviewRangeIntegrity::Verified => "Hex · Data verified",
+        });
         if let Some(error) = &self.error {
             ui.colored_label(ui.visuals().error_fg_color, error);
         }

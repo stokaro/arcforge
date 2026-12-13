@@ -159,6 +159,25 @@ entry checksum. All three cancellations returned in 19–34 µs after requesting
 cancellation at 8 MiB of selected-entry output. The private spool and
 session were removed in all six 7z runs.
 
+## Desktop preparation for sequential entries
+
+For an eligible large or unknown-size entry that needs a decoder, the
+separate preview window offers **Prepare Hex Preview**. The archive worker
+streams one entry into ArcForge's private spool with the normal free-space
+reserve. The window shows decoded predecessor bytes separately from the
+bytes written for the entry and offers **Stop**. If the decoded length is
+unknown, the preparation shows bytes written and learns the page count
+from the completed file. The built-in viewer waits for the entry and source
+checks to finish before serving its Hex pages.
+
+The finished view reports the provider's checksum result. It checks the
+spool and its original source before and after each read. Closing the
+preview releases the private copy and discards a pending result.
+Protected content uses the existing in-memory preview and extraction
+paths. RAR uses its existing preview and extraction paths.
+The partial first page in the following experiment is a candidate for
+non-encrypted streams with a visible pending state.
+
 ## Gzip with an unknown decoded length
 
 The standalone gzip fixture opens with an unknown decoded length, which

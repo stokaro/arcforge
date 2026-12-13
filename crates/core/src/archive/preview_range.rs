@@ -7,12 +7,20 @@ use super::{ArchiveError, ArchiveLimits, CancellationToken, EntryId, Origin, che
 /// A read allocates and returns at most this many entry bytes.
 pub const PREVIEW_WINDOW_BYTES: usize = 4096;
 
-/// Original bytes at an entry-relative offset. Even a single window that
-/// covers the whole entry has no checksum result.
+/// Original bytes at an entry-relative offset. The containing view
+/// records whether the whole entry was verified.
 #[derive(Debug)]
 pub struct EntryPreviewWindow {
     pub offset: u64,
     pub bytes: Vec<u8>,
+}
+
+/// What the source proved before making the bytes available.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PreviewRangeIntegrity {
+    Partial,
+    CompleteUnverified,
+    Verified,
 }
 
 /// A directly seekable view bound to the opened archive source. Call a
@@ -21,6 +29,7 @@ pub struct EntryPreviewWindow {
 pub struct EntryPreviewRange {
     entry: EntryId,
     size: u64,
+    integrity: PreviewRangeIntegrity,
     reader: Box<dyn RangeReader>,
     origin: Option<Origin>,
 }
@@ -40,6 +49,7 @@ impl EntryPreviewRange {
         Self {
             entry,
             size,
+            integrity: PreviewRangeIntegrity::Partial,
             reader: Box::new(reader),
             origin: None,
         }
@@ -51,6 +61,10 @@ impl EntryPreviewRange {
 
     pub fn size(&self) -> u64 {
         self.size
+    }
+
+    pub fn integrity(&self) -> PreviewRangeIntegrity {
+        self.integrity
     }
 
     /// Read one window, or an empty window at or beyond this entry's end.
@@ -72,6 +86,11 @@ impl EntryPreviewRange {
         check_origin(self.origin.as_ref())?;
         cancel.check()?;
         Ok(EntryPreviewWindow { offset, bytes })
+    }
+
+    pub(super) fn with_integrity(mut self, integrity: PreviewRangeIntegrity) -> Self {
+        self.integrity = integrity;
+        self
     }
 
     pub(super) fn with_origin(mut self, origin: Option<Origin>) -> Self {

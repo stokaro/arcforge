@@ -688,6 +688,7 @@ struct PendingPreview {
     ticket: Ticket,
     entry: EntryId,
     origin: PreviewOrigin,
+    paged: bool,
     progress: Option<arcforge_core::archive::OpenProgress>,
 }
 
@@ -4257,7 +4258,11 @@ impl ArchiveWorkspace {
                 let preview = self
                     .preview_request
                     .filter(|preview| preview.ticket == reply.ticket)?;
-                password_prompt::Resume::LoadPreview(preview.entry, preview.origin)
+                if preview.paged {
+                    password_prompt::Resume::PrepareHexPreview(preview.entry)
+                } else {
+                    password_prompt::Resume::LoadPreview(preview.entry, preview.origin)
+                }
             };
             Some((needed, limit, resume))
         });
@@ -5250,7 +5255,8 @@ impl ArchiveWorkspace {
             return;
         };
         if origin == PreviewOrigin::Window
-            && direct_preview_for_large_file(&document.snapshot, record)
+            && paged_preview_for_large_file(&document.snapshot, record)
+                == Some(PagedPreview::Direct)
         {
             self.load_range_page(document, entry, None, 0, context);
             return;
@@ -5326,6 +5332,7 @@ impl ArchiveWorkspace {
     ) {
         self.preview_automatic = origin == PreviewOrigin::Selection;
         let previous = self.current;
+        let paged = matches!(task, Task::PreviewPage { .. });
         self.submit(task, false, READING_PREVIEW, context);
         self.preview_request =
             self.current
@@ -5334,6 +5341,7 @@ impl ArchiveWorkspace {
                     ticket,
                     entry,
                     origin,
+                    paged,
                     progress: None,
                 });
     }
@@ -11605,23 +11613,25 @@ impl ArchiveWorkspace {
             return;
         }
         let can_load = jobs::PreviewLoad::OnDemand.permits(entry);
-        let can_range = self
+        let paged = self
             .document
             .as_ref()
-            .is_some_and(|document| direct_preview_for_large_file(&document.snapshot, entry));
+            .and_then(|document| paged_preview_for_large_file(&document.snapshot, entry));
         // A small file waits only because the archive is large.
         let large_archive = jobs::PreviewLoad::Automatic.permits(entry);
         ui.label(if large_archive {
             "Previewing this file reads more of the archive than an automatic preview."
         } else if can_load {
             "Load this large file on demand."
-        } else if can_range {
-            "Open Hex to read part of this file."
         } else {
-            "This file is too large to preview."
+            match paged {
+                Some(PagedPreview::Direct) => "Open Hex to read part of this file.",
+                Some(PagedPreview::Prepare) => "Prepare a private copy to read this file in Hex.",
+                None => "This file is too large to preview.",
+            }
         });
         ui.small(format!("File size: {}", known_size(entry.recorded_size())));
-        if can_load || can_range {
+        if can_load || paged.is_some() {
             if let Some(error) = &self.error {
                 ui.colored_label(ui.visuals().error_fg_color, error);
             }
@@ -11629,20 +11639,29 @@ impl ArchiveWorkspace {
                 self.toolbar_state().can_preview,
                 egui::Button::new(if large_archive {
                     "Load Preview"
-                } else if can_range {
-                    "Open Hex Preview"
                 } else {
-                    "Load Full Preview"
+                    match paged {
+                        Some(PagedPreview::Direct) => "Open Hex Preview",
+                        Some(PagedPreview::Prepare) if origin == PreviewOrigin::Window => {
+                            "Prepare Hex Preview"
+                        }
+                        Some(PagedPreview::Prepare) => "Open Hex Preview",
+                        None => "Load Full Preview",
+                    }
                 }),
             );
             if load.clicked() {
                 if origin == PreviewOrigin::Inspector && load.has_focus() {
                     self.focus_pane_from_row(pane_focus::Pane::Inspector, ui.ctx());
                 }
-                if can_range && origin == PreviewOrigin::Inspector {
-                    self.open_preview_window(ui.ctx());
-                } else {
-                    self.load_preview(origin, ui.ctx());
+                match (paged, origin) {
+                    (Some(_), PreviewOrigin::Inspector) => self.open_preview_window(ui.ctx()),
+                    (Some(PagedPreview::Prepare), PreviewOrigin::Window) => {
+                        if let Some(document) = self.document.clone() {
+                            self.load_range_page(document, entry.id, None, 0, ui.ctx());
+                        }
+                    }
+                    _ => self.load_preview(origin, ui.ctx()),
                 }
             }
         } else {
@@ -15088,11 +15107,25 @@ fn preview_exceeds_limit(
         || !jobs::PreviewLoad::Automatic.permits_archive(snapshot, entry.id)
 }
 
-fn direct_preview_for_large_file(
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PagedPreview {
+    Direct,
+    Prepare,
+}
+
+fn paged_preview_for_large_file(
     snapshot: &arcforge_core::archive::ArchiveSnapshot,
     entry: &ArchiveEntry,
-) -> bool {
-    !jobs::PreviewLoad::OnDemand.permits(entry) && snapshot.supports_preview_range(entry.id)
+) -> Option<PagedPreview> {
+    if jobs::PreviewLoad::OnDemand.permits(entry) {
+        None
+    } else if snapshot.supports_preview_range(entry.id) {
+        Some(PagedPreview::Direct)
+    } else if snapshot.supports_spooled_preview(entry.id) {
+        Some(PagedPreview::Prepare)
+    } else {
+        None
+    }
 }
 
 fn preview_row_page(ui: &mut egui::Ui, rows: usize, page: &mut usize) -> std::ops::Range<usize> {

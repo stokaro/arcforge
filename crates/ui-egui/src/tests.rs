@@ -4250,6 +4250,93 @@ fn stale_open_cannot_replace_a_newer_document_or_reopen_a_closed_one() {
 }
 
 #[test]
+fn the_preview_window_offers_to_prepare_an_unknown_size_entry() {
+    use std::io::Write;
+
+    let fixture = Fixture::new(b"unused.txt");
+    let path = fixture.directory.join("notes.gz");
+    let content = b"the pages of this stream\n".repeat(8192);
+    let mut encoder = flate2::write::GzEncoder::new(
+        fs::File::create(&path).unwrap(),
+        flate2::Compression::fast(),
+    );
+    encoder.write_all(&content).unwrap();
+    encoder.finish().unwrap();
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(path, &context);
+    finish_job(&mut workspace);
+    workspace.show_inspector = false;
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    workspace.open_preview_window(&context);
+    assert!(
+        workspace.current.is_none(),
+        "opening the window did not prepare a copy"
+    );
+
+    let (worker, requests, _replies) = Worker::test_channels();
+    workspace.worker = Some(worker);
+    workspace.set_native_alerts(Box::new(|_, _| {
+        Box::pin(std::future::ready(NativeAlertAnswer::Action(0)))
+    }));
+    let size = egui::vec2(1280.0, 800.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let (button, _) = painted_text_rect(&output, "Prepare Hex Preview")
+        .expect("an explicit action for the unknown-length file");
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        button.center(),
+        egui::PointerButton::Primary,
+        3,
+    );
+    let first = requests
+        .try_recv()
+        .expect("the explicit preparation starts");
+    workspace.apply(Reply {
+        ticket: first.ticket,
+        result: Err(ArchiveError::MemoryNeeded {
+            needed: 2 << 30,
+            limit: arcforge_core::archive::MemoryLimit::Available { bytes: 1 << 30 },
+        }),
+    });
+    assert!(workspace.memory_prompt_on_screen());
+    workspace.service_native_picker(&NoNativeParent, &context);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    let request = requests
+        .try_recv()
+        .expect("Continue retries the same preparation");
+    assert!(matches!(
+        request.task,
+        Task::PreviewPage {
+            source: None,
+            offset: 0,
+            ..
+        }
+    ));
+    let report: jobs::ReportProgress = Arc::new(|_| {});
+    workspace.apply(Reply {
+        ticket: request.ticket,
+        result: jobs::execute(&request, &report),
+    });
+    let page = workspace.range_preview.as_ref().expect("prepared Hex page");
+    assert_eq!(page.source.size(), content.len() as u64);
+    assert_eq!(
+        page.source.integrity(),
+        arcforge_core::archive::PreviewRangeIntegrity::Verified
+    );
+    assert_eq!(
+        page.window.bytes,
+        content[..arcforge_core::archive::PREVIEW_WINDOW_BYTES]
+    );
+    workspace.close_preview_window();
+    assert!(workspace.range_preview.is_none());
+}
+
+#[test]
 fn the_preview_window_reads_a_large_stored_zip_entry_in_original_byte_pages() {
     let fixture = Fixture::new(b"large.bin");
     let mut payload = vec![b'a'; jobs::EXTENDED_PREVIEW_BYTES as usize + 1];

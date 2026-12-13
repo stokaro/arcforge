@@ -483,6 +483,15 @@ index. Each window is partial and carries no checksum result. The preview
 window applies it only to the same selection and request, and releases
 the view on close. [Large preview acquisition](decisions/large-preview-acquisition.md).
 
+Sequential Hex preparation uses the existing private `SpoolWriter` and
+the provider's checked stream. It keeps scratch space above the
+free-space reserve, reports predecessor and output bytes on the preview
+ticket, and honors its cancellation token. The result retains the spool
+and its backing source for that window. Page reads use their own budget
+and revalidate the private file and the original source. Direct windows
+carry a partial integrity state, and a prepared view reports the complete
+entry's provider verification result.
+
 ## Extraction placement and partial outcomes
 
 The core validates the entire selected set before creating output. Portable path checks and Unicode case/canonical-normalization collision keys use the resolved names from the snapshot, including explicit representation choices and staged renames. Before returning a public extraction plan or creating the destination directory, it verifies source identity, rehashes the original central and local metadata extents, and validates each selected entry's local structure and descriptor. Changed local names or Unicode fields invalidate the source even if its central directory, length and timestamp are unchanged. These reads share operation byte/time/cancellation budgets. The selected parent is opened as an explicit ambient capability; all new-root and child operations use capability-relative `cap-std`/`cap-fs-ext` handles, no-follow directory opens, and exclusive file creation. Source/session identity is checked before writes, per entry, and at finalization.

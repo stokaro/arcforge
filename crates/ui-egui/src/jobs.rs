@@ -1977,6 +1977,11 @@ impl Opener {
     }
 }
 
+fn preview_progress(report: &ReportProgress) -> OpenProgressSink {
+    let report = Arc::clone(report);
+    OpenProgressSink::new(move |sample| report(JobProgress::Preview(sample)))
+}
+
 /// Where the job of `request` reports its progress: the slot that holds the
 /// latest report. A canceled open may report until it ends, beside the one
 /// that replaced it, so its reports are dropped.
@@ -1987,8 +1992,12 @@ pub(super) fn reporter(
 ) -> ReportProgress {
     let (progress, context) = (Arc::clone(progress), context.clone());
     let ticket = request.ticket;
-    let discard_on_cancel = (request.task.opens() || matches!(request.task, Task::Preview { .. }))
-        .then(|| request.cancel.clone());
+    let discard_on_cancel = (request.task.opens()
+        || matches!(
+            request.task,
+            Task::Preview { .. } | Task::PreviewPage { .. }
+        ))
+    .then(|| request.cancel.clone());
     Arc::new(move |sample| {
         if discard_on_cancel
             .as_ref()
@@ -2760,8 +2769,7 @@ pub(super) fn execute(
                 PreviewLoad::Automatic => OpenProgressSink::default(),
                 PreviewLoad::OnDemand => {
                     limits.decoder_memory = document.decoder_memory();
-                    let progress = Arc::clone(progress);
-                    OpenProgressSink::new(move |sample| progress(JobProgress::Preview(sample)))
+                    preview_progress(progress)
                 }
             };
             let preview = preview_entry_payload_with_progress(
@@ -2786,17 +2794,28 @@ pub(super) fn execute(
             let source = if let Some(source) = source {
                 Arc::clone(source)
             } else {
-                Arc::new(
-                    arcforge_core::archive::open_entry_preview_range(
-                        &document.source,
-                        *entry,
-                        &limits,
-                        &request.cancel,
-                    )?
-                    .ok_or_else(|| {
-                        ArchiveError::Unsupported("this entry has no direct byte view".into())
-                    })?,
-                )
+                let range = arcforge_core::archive::open_entry_preview_range(
+                    &document.source,
+                    *entry,
+                    &limits,
+                    &request.cancel,
+                )?;
+                Arc::new(match range {
+                    Some(range) => range,
+                    None => {
+                        let limits = StreamLimits {
+                            decoder_memory: document.decoder_memory(),
+                            ..StreamLimits::user_started()
+                        };
+                        arcforge_core::archive::prepare_entry_preview_range(
+                            &document.source,
+                            *entry,
+                            &limits,
+                            &request.cancel,
+                            &preview_progress(progress),
+                        )?
+                    }
+                })
             };
             let window = source.read(*offset, &limits, &request.cancel)?;
             Ok(Completed::PreviewPage(super::range_preview::Page {
