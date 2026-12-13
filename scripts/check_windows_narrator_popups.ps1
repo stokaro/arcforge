@@ -23,7 +23,8 @@ function Press-MenuKey([string]$Chord) {
         key = $Chord
         window_class = [ArcForgeDesktop]::ClassOf($foreground)
         window_title = [ArcForgeDesktop]::Title($foreground)
-        focused = Describe-Element (Get-Focused $app.Id)
+        focused = Describe-Element ([System.Windows.Automation.AutomationElement]::FocusedElement)
+        windows = [ArcForgeDesktop]::Describe($app.Id)
     }
     Send-Chord $app.Id $Chord
 }
@@ -36,18 +37,26 @@ try {
     Start-Sleep -Milliseconds 850
     Press-MenuKey 'Home'
     Start-Sleep -Milliseconds 2500
+    [void][ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '03-checksum-menu-initial-focus.png'))
     Press-MenuKey 'Down'
     Start-Sleep -Milliseconds 2500
+    [void][ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '04-checksum-menu-down-focus.png'))
     Press-MenuKey 'Enter'
-    $null = Wait-For 'SHA-256 as the selected checksum algorithm' {
-        $element = Find-Named $workspace 'Checksum algorithm'
-        if ((Get-ElementValue $element) -eq 'SHA-256') { $element }
+    try {
+        $null = Wait-For 'SHA-256 as the selected checksum algorithm' {
+            $element = Find-Named $workspace 'Checksum algorithm'
+            if ((Get-ElementValue $element) -eq 'SHA-256') { $element }
+        } 4
+        if ((Get-Focused $app.Id).Current.Name -eq 'Checksum algorithm') { Press 'Tab' }
+        $report.checksum_return_trail = Move-FocusTo $app.Id @('Checksum algorithm') -Maximum 80 -BeforeKey { Clear-NarratorWindows }
+        $null = Wait-PopupValue 'Checksum algorithm' 'SHA-256'
+        $report.checksum_changed = Read-FocusedControl
+        [void][ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '05-sha256-focus.png'))
+    } catch {
+        $report.checksum_selection_error = $_.Exception.GetBaseException().Message
+        # Continue to the filename menu even when the checksum never changed.
+        Press-MenuKey 'Escape'
     }
-    if ((Get-Focused $app.Id).Current.Name -eq 'Checksum algorithm') { Press 'Tab' }
-    $report.checksum_return_trail = Move-FocusTo $app.Id @('Checksum algorithm') -Maximum 80 -BeforeKey { Clear-NarratorWindows }
-    $null = Wait-PopupValue 'Checksum algorithm' 'SHA-256'
-    $report.checksum_changed = Read-FocusedControl
-    [void][ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '03-sha256-focus.png'))
 
     $report.stage = 'read and dismiss the filename encoding menu'
     Press 'Ctrl+Shift+E'
@@ -57,10 +66,11 @@ try {
     Start-Sleep -Milliseconds 850
     Press-MenuKey 'Home'
     Start-Sleep -Milliseconds 3000
+    [void][ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '06-encoding-menu.png'))
     Press-MenuKey 'Escape'
     $null = Wait-PopupValue 'Filename encoding' $report.encoding_focus.value
     $report.encoding_return = Describe-Element (Get-Focused $app.Id)
-    [void][ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '04-encoding-focus.png'))
+    [void][ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '07-encoding-focus.png'))
     $report.cancel_trail = Move-FocusTo $app.Id @('Cancel') -Maximum 55 -BeforeKey { Clear-NarratorWindows }
     Press 'Space'
     $null = Wait-For 'archive rows after canceling the filename review' { Find-Row $workspace $rowName }
@@ -91,6 +101,7 @@ $report.popup_speech = [ordered]@{
     encoding_current = @($utterances -match ('^' + $encodingValue + '.*' + $chosen))
 }
 $report.stage = 'verify Narrator Speech recap'
+if ($report.Contains('checksum_selection_error')) { throw $report.checksum_selection_error }
 foreach ($step in $report.popup_speech.Keys) {
     if (-not $report.popup_speech[$step].Count) { throw "Speech recap is missing $step." }
 }
