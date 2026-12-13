@@ -98,6 +98,12 @@ report records four files, one directory, and five restored modification
 times. The independent ZIP and filesystem checks passed with the
 driver-written edit, and both ZIPs stayed unchanged during extraction.
 
+The first Windows ARM64 capture of this checkout stopped at the damaged ZIP
+scene while Test Archive was still running. After the capture began waiting
+for the queued test, the [Windows ARM64 follow-up](https://github.com/stokaro/arcforge/actions/runs/49067498346/artifacts/16656363550)
+captured the native alert in scene 46 at `5eaed4f9`. That run later stopped
+when the Shell rejected the separate Notepad handoff, before any editor save.
+
 The macOS 26 hosted job now selects TextEdit for scene 109. To replay this
 mode on a macOS desktop with Accessibility and Quartz input access, set
 `ARCFORGE_CAPTURE_TEXTEDIT=1` for `cargo xtask gui-capture`. The observer
