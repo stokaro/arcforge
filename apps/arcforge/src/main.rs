@@ -281,6 +281,8 @@ impl eframe::App for DesktopApp {
         // which is when Finder or the Dock usually sends a file. Settings
         // and Activity can be in front then.
         self.open_requests.route(&mut self.workspace, context);
+        // Another window may wait for rows cut or copied here.
+        self.workspace.poll_background(context);
         #[cfg(any(windows, target_os = "macos"))]
         {
             let forms = &mut self.form_windows;

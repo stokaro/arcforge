@@ -71,7 +71,7 @@ pub(in crate::archive) use save::{crash, journal_into};
 pub use scan::{
     AbandonedSession, FoundCopy, FoundState, Recovered, RecoveryScan, ScanLimits, StaleSpools,
 };
-pub use session::{Session, SessionError, in_recovery_root, recovery_root};
+pub use session::{Session, SessionError, in_recovery_root, plain_path, recovery_root};
 pub use transfer::{
     Imported, ImportedTicket, Moved, Outgoing, Ticket, TicketState, clipboard_key, import,
 };

@@ -254,16 +254,23 @@ fn clipboard_shortcut(key: egui::Key, modifiers: egui::Modifiers) -> Option<Shor
 /// Take Cut, Copy and Paste key presses from the window layer, which on
 /// Linux turns Ctrl+V into a paste only when the clipboard holds text: files
 /// copied in a file manager may come with none (#55). Text fields still
-/// get the window layer's text; elsewhere, when `files` says the workspace
-/// reads the clipboard's files itself, Paste reaches the archive with no
-/// text, and otherwise with the window layer's text as before. The window
-/// must be made without the window layer's clipboard shortcuts.
+/// get the window layer's text. Elsewhere Paste also asks the window layer
+/// for the text, which in a Wayland session is the Wayland clipboard's, the
+/// one Copy wrote; when `files` says the workspace reads the clipboard's
+/// files itself and the window layer has no text, Paste still reaches the
+/// archive, with no text, in the next pass. The window must be made without
+/// the window layer's clipboard shortcuts.
 pub fn install_paste_shortcuts(context: &egui::Context, files: bool) {
-    context.add_plugin(PasteShortcuts { files });
+    context.add_plugin(PasteShortcuts {
+        files,
+        pending: false,
+    });
 }
 
 struct PasteShortcuts {
     files: bool,
+    /// Paste asked the window layer for the text in the last pass.
+    pending: bool,
 }
 
 impl egui::Plugin for PasteShortcuts {
@@ -274,6 +281,18 @@ impl egui::Plugin for PasteShortcuts {
     fn input_hook(&mut self, context: &egui::Context, input: &mut egui::RawInput) {
         let text_field = context.text_edit_focused();
         let viewport = input.viewport_id;
+        // The window layer adds no event when the clipboard holds no text,
+        // as when a file manager copied files.
+        if std::mem::take(&mut self.pending)
+            && self.files
+            && !input
+                .events
+                .iter()
+                .any(|event| matches!(event, egui::Event::Paste(_) | egui::Event::PasteImage(_)))
+        {
+            input.events.push(egui::Event::Paste(String::new()));
+        }
+        let mut requested = false;
         input.events.retain_mut(|event| {
             let egui::Event::Key {
                 key,
@@ -298,14 +317,18 @@ impl egui::Plugin for PasteShortcuts {
             *event = match shortcut {
                 Shortcut::Cut => egui::Event::Cut,
                 Shortcut::Copy => egui::Event::Copy,
-                Shortcut::Paste if text_field || !self.files => {
+                Shortcut::Paste => {
                     context.send_viewport_cmd_to(viewport, egui::ViewportCommand::RequestPaste);
+                    requested |= !text_field;
                     return false;
                 }
-                Shortcut::Paste => egui::Event::Paste(String::new()),
             };
             true
         });
+        if requested {
+            self.pending = true;
+            context.request_repaint();
+        }
     }
 }
 

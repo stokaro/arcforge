@@ -1586,6 +1586,15 @@ impl ArchiveWorkspace {
     /// document's edited indicator: `*name.zip - ArcForge` while edits are
     /// staged. macOS shows the archive name and the close button's edited dot
     /// through AppKit instead.
+    /// The part of a frame that must run while the window is minimized or
+    /// covered, when eframe skips the interface: background results, and
+    /// another window's request for rows cut or copied here (#55). The
+    /// interface pass runs it again; the second run finds nothing new.
+    pub fn poll_background(&mut self, context: &egui::Context) {
+        self.poll();
+        self.poll_transfers(context);
+    }
+
     pub fn portable_window_title(&self) -> String {
         let separator = if cfg!(windows) { " - " } else { " — " };
         match &self.document {

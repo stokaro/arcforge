@@ -360,3 +360,18 @@ fn a_link_among_the_items_is_copied_as_a_link() {
     );
     assert_eq!(fs::read_link(&link).unwrap(), Path::new("/etc/passwd"));
 }
+
+#[test]
+fn windows_paths_lose_the_verbatim_prefix_as_file_managers_spell_them() {
+    use crate::archive::temporary::plain_path;
+    assert_eq!(
+        plain_path(Path::new(r"\\?\C:\Temp\arcforge-1\x.txt")),
+        Some(PathBuf::from(r"C:\Temp\arcforge-1\x.txt"))
+    );
+    assert_eq!(
+        plain_path(Path::new(r"\\?\UNC\server\share\arcforge-1")),
+        Some(PathBuf::from(r"\\server\share\arcforge-1"))
+    );
+    assert_eq!(plain_path(Path::new(r"\\?\Volume{1}\x")), None);
+    assert_eq!(plain_path(Path::new("/tmp/arcforge-1")), None);
+}

@@ -582,3 +582,188 @@ fn copy_is_available_in_an_archive_that_cannot_be_changed() {
     );
     assert!(workspace.current_transfer_folder().is_none());
 }
+
+/// A window that eframe does not draw, because it is minimized or covered,
+/// still hands its rows to the window that pastes them.
+#[test]
+fn a_hidden_window_still_hands_its_rows_to_another_window() {
+    let _serial = serial();
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut source = moving_workspace(&fixture, &context);
+    let clipboard = TestClipboard::default();
+    clipboard.install(&mut source);
+    select_entry(&mut source, "Docs/guide.txt");
+    source.dispatch_command(WorkspaceCommand::Copy, &context);
+    clipboard.set_text(&copied_text(&source));
+    frames_until(&mut source, &context, true, |workspace| {
+        workspace.current_transfer_folder().is_some()
+    });
+
+    let other = egui::Context::default();
+    let mut target = ArchiveWorkspace::default();
+    target.open(second_archive(&fixture, "target.zip"), &other);
+    finish_job(&mut target);
+    clipboard.install(&mut target);
+    target.dispatch_command(WorkspaceCommand::Paste, &other);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while target.current.is_some() {
+        // Only the pass that eframe runs for a hidden window.
+        source.poll_background(&context);
+        target.poll();
+        assert!(std::time::Instant::now() < deadline, "{}", target.status);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let review = target.add_review.as_ref().expect("the rows are planned");
+    assert!(
+        review
+            .plan()
+            .items
+            .iter()
+            .any(|item| item.path == "guide.txt"),
+        "{}",
+        target.status
+    );
+}
+
+/// Losing focus right after Copy, before the transfer's folder exists,
+/// still prepares the files.
+#[test]
+fn losing_focus_right_after_copy_still_prepares_the_files() {
+    let _serial = serial();
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    let clipboard = TestClipboard::default();
+    clipboard.install(&mut workspace);
+    frame(&mut workspace, &context, true);
+    select_entry(&mut workspace, "Docs/guide.txt");
+    workspace.dispatch_command(WorkspaceCommand::Copy, &context);
+    clipboard.set_text(&copied_text(&workspace));
+    frame(&mut workspace, &context, false);
+    frames_until(&mut workspace, &context, false, |_| {
+        clipboard.files().is_some()
+    });
+    let files = clipboard.files().unwrap();
+    assert_eq!(fs::read(&files[0]).unwrap(), b"guide");
+}
+
+/// Rows of an archive whose names are encrypted go to other ArcForge
+/// windows only: losing focus extracts nothing, and no path, which would
+/// carry the names, reaches the clipboard.
+#[test]
+fn rows_of_an_archive_with_encrypted_names_stay_off_the_clipboard() {
+    let _serial = serial();
+    let fixture = super::passwords::rar_copy("rar50/header_encrypted.rar", "locked.rar");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    let _asked = super::passwords::prompt_answers(&mut workspace, &[Some("password")]);
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    super::passwords::settle(&mut workspace, &context);
+    let clipboard = TestClipboard::default();
+    clipboard.install(&mut workspace);
+    let document = workspace.document.as_ref().expect("the archive opened");
+    assert!(document.snapshot.names_encrypted());
+    let entry = document
+        .snapshot
+        .entries
+        .iter()
+        .find(|entry| !entry.is_directory)
+        .expect("a file")
+        .name
+        .display
+        .clone();
+    frame(&mut workspace, &context, true);
+    select_entry(&mut workspace, &entry);
+    workspace.dispatch_command(WorkspaceCommand::Copy, &context);
+    let text = copied_text(&workspace);
+    assert_eq!(text, "1 item from “locked.rar”");
+    assert!(
+        workspace.status.ends_with(
+            "Only other ArcForge windows can paste them, because their names are encrypted."
+        ),
+        "{}",
+        workspace.status
+    );
+    clipboard.set_text(&text);
+    frames_until(&mut workspace, &context, true, |workspace| {
+        workspace.current_transfer_folder().is_some()
+    });
+    let folder = workspace.current_transfer_folder().unwrap();
+    for _ in 0..10 {
+        frame(&mut workspace, &context, false);
+        workspace.poll();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(workspace.current.is_none() && !workspace.operations.busy());
+    assert!(!folder.join("items").exists(), "nothing was extracted");
+    assert_eq!(clipboard.files(), None);
+}
+
+/// Edits staged in the source after a cut could be inside a moved folder:
+/// the moved rows stay, and the status line says why.
+#[test]
+fn a_cut_keeps_its_rows_when_the_source_has_unsaved_edits() {
+    let _serial = serial();
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut source = moving_workspace(&fixture, &context);
+    let clipboard = TestClipboard::default();
+    clipboard.install(&mut source);
+    select_folder(&mut source, "Docs/");
+    source.dispatch_command(WorkspaceCommand::Cut, &context);
+    clipboard.set_text(&copied_text(&source));
+    frames_until(&mut source, &context, true, |workspace| {
+        workspace.current_transfer_folder().is_some()
+    });
+
+    let other = egui::Context::default();
+    let mut target = ArchiveWorkspace::default();
+    target.open(second_archive(&fixture, "target.zip"), &other);
+    finish_job(&mut target);
+    clipboard.install(&mut target);
+    paste_from(&mut source, &mut target, &context, &other);
+    target.answer_add_alert(NativeAlertAnswer::Action(0), &other);
+    finish_job(&mut target);
+
+    source.edit(EditAction::Comment("changed".into()), &context);
+    finish_job(&mut source);
+    let staged = entry_paths(&source);
+    target.dispatch_command(WorkspaceCommand::Save, &other);
+    finish_job(&mut target);
+    assert!(target.error.is_none(), "{:?}", target.error);
+
+    frames_until(&mut source, &context, true, |workspace| {
+        workspace.status.contains("They stay here too")
+    });
+    assert!(
+        source.status.starts_with("Moved 2 items to “target.zip”."),
+        "{}",
+        source.status
+    );
+    assert_eq!(entry_paths(&source), staged);
+    assert!(source.clipboard.is_none());
+}
+
+#[test]
+fn pasting_several_files_in_an_empty_window_says_why_nothing_opens() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    let clipboard = TestClipboard::default();
+    clipboard.install(&mut workspace);
+    let other = fixture.directory.join("other.zip");
+    fs::copy(&fixture.path, &other).unwrap();
+    clipboard.set_files(vec![fixture.path.clone(), other]);
+
+    workspace.dispatch_command(WorkspaceCommand::Paste, &context);
+    assert!(workspace.document.is_none());
+    assert_eq!(
+        workspace.status,
+        "Paste opens one archive; the clipboard holds 2 files. Open them one at a time."
+    );
+    clipboard.set_text("just text");
+    workspace.dispatch_command(WorkspaceCommand::Paste, &context);
+    assert_eq!(workspace.status, "The clipboard holds no archive to open.");
+}

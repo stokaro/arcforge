@@ -388,6 +388,12 @@ impl Ticket {
         &self.record.archive
     }
 
+    /// Its transfer folder, which tells two tickets of one transfer apart
+    /// from others.
+    pub fn folder(&self) -> &Path {
+        &self.origin
+    }
+
     /// Its session is this process's.
     pub fn own(&self) -> bool {
         self.own

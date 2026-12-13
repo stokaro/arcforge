@@ -475,20 +475,22 @@ impl ArchiveWorkspace {
             return;
         }
         let keys = self.selected_keys();
-        // An archive with encrypted names keeps them off the clipboard,
-        // where clipboard histories would record them (#55).
-        let text = if document.snapshot.names_encrypted() {
-            format!(
-                "{} from “{}”",
-                super::counted(keys.len() as u64, "item", "items"),
-                super::archive_label(document.snapshot.path())
-            )
-        } else {
-            keys.iter()
-                .filter_map(|key| key_path(document, key))
-                .collect::<Vec<_>>()
-                .join("\n")
-        };
+        // An archive with encrypted names, or one inside an encrypted
+        // archive, keeps them off the clipboard, where clipboard histories
+        // would record them (#55).
+        let text =
+            if document.snapshot.names_encrypted() || document.snapshot.inside_encrypted_layer() {
+                format!(
+                    "{} from “{}”",
+                    super::counted(keys.len() as u64, "item", "items"),
+                    super::archive_label(document.snapshot.path())
+                )
+            } else {
+                keys.iter()
+                    .filter_map(|key| key_path(document, key))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            };
         // The window integration normalizes pasted line endings.
         let paste_text = text.replace("\r\n", "\n");
         context.copy_text(text);
@@ -564,8 +566,12 @@ impl ArchiveWorkspace {
         // Keep the items for a later Paste while the archive is busy or
         // changed on disk.
         if !self.can_paste_own() {
-            self.status =
-                "Paste is not available while the archive is busy or changed on disk.".into();
+            self.status = if self.workspace_idle() && !self.source_changed && !self.blocks_selection
+            {
+                "Paste is not available: this archive cannot be changed.".into()
+            } else {
+                "Paste is not available while the archive is busy or changed on disk.".into()
+            };
             return true;
         }
         let Some(document) = self.document.clone() else {

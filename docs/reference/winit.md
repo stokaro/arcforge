@@ -9,7 +9,7 @@ The root `Cargo.toml` replaces the crates.io release through
 | Item | Value |
 | --- | --- |
 | Upstream base | tag `v0.30.13`, commit `e9809ef` |
-| Pinned commit | `426ed4dea85281d343e787279de65d128c4b58c6` |
+| Pinned commit | `c66989d40c9f3301f14f6825c74de48b52ddbcfc` |
 | License | Apache-2.0, unchanged ([`LICENSE`](https://github.com/stokaro/winit/blob/arcforge-0.30/LICENSE)) |
 
 ## Modifications
@@ -63,10 +63,13 @@ The root `Cargo.toml` replaces the crates.io release through
    `text/uri-list` is accepted as a copy; its list is read through the
    event loop as soon as it enters a window, and each local `file:` URI
    becomes a `HoveredFile` event and, on the drop, a `DroppedFile` event.
-   Leaving without a drop sends `HoveredFileCancelled`. The drag position
-   arrives as `CursorMoved` in physical pixels, scaled by the window's
-   factor, because the pointer sends nothing while a drag holds it. Other
-   drags are refused. Unit tests cover the URI list. winit's master branch
+   Leaving without a drop sends `HoveredFileCancelled` and `CursorLeft`.
+   The drag position arrives as `CursorMoved` in physical pixels, scaled by
+   the window's factor, because the pointer sends nothing while a drag
+   holds it; over a drawn title bar, whose positions are not the window's,
+   none is sent. Only Copy is offered, so the source never deletes the
+   files. Other drags, a list with no local file, a list over 16 MiB and a
+   failed read are refused. Unit tests cover the URI list. winit's master branch
    has its own drag and drop API for Wayland (`winit-wayland/src/data_transfer.rs`),
    which a 0.31 release would bring instead.
 

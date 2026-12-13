@@ -28,7 +28,8 @@ use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use arcforge_core::archive::temporary::{
-    ImportedTicket, Moved, Outgoing, PrivateFolder, Sensitivity, clipboard_key, process_session,
+    ImportedTicket, Moved, Outgoing, PrivateFolder, Sensitivity, Ticket, clipboard_key,
+    process_session,
 };
 use arcforge_core::archive::{
     ArchiveCapability, ArchiveSnapshot, EntryId, ExtractionSelection, PasswordStatus,
@@ -128,6 +129,13 @@ pub(super) struct Transfer {
     /// without what a selected folder holds.
     items: Vec<String>,
     sensitive: bool,
+    /// The names come from an archive whose names are encrypted, or from
+    /// inside an encrypted archive: they go to other ArcForge windows
+    /// only, never to other apps through the clipboard.
+    private_names: bool,
+    /// The window lost focus while the folder was being created: prepare
+    /// once it exists.
+    prepare_when_created: bool,
     outgoing: Option<Arc<Outgoing>>,
     stage: Stage,
     /// Stops the transfer's thread when the transfer drops.
@@ -279,9 +287,8 @@ impl ArchiveWorkspace {
             return None;
         }
         let snapshot = &document.snapshot;
-        let sensitive = snapshot.password_status() != PasswordStatus::NotNeeded
-            || snapshot.names_encrypted()
-            || snapshot.inside_encrypted_layer();
+        let private_names = snapshot.names_encrypted() || snapshot.inside_encrypted_layer();
+        let sensitive = snapshot.password_status() != PasswordStatus::NotNeeded || private_names;
         self.transfers.next += 1;
         let id = self.transfers.next;
         let stop = Arc::new(AtomicBool::new(false));
@@ -319,6 +326,8 @@ impl ArchiveWorkspace {
             keys: keys.to_vec(),
             items,
             sensitive,
+            private_names,
+            prepare_when_created: false,
             outgoing: None,
             stage: Stage::Creating,
             stop,
@@ -466,10 +475,11 @@ impl ArchiveWorkspace {
         let Some(transfer) = self.current_transfer() else {
             return;
         };
-        let (outgoing, document, sensitive) = (
+        let (outgoing, document, sensitive, private_names) = (
             transfer.outgoing.clone(),
             transfer.document_token,
             transfer.sensitive,
+            transfer.private_names,
         );
         // File managers and the clipboard name files without the `\\?\`
         // prefix that Windows resolves the session folder to.
@@ -486,7 +496,9 @@ impl ArchiveWorkspace {
                 if let Some(transfer) = self.current_transfer_mut() {
                     transfer.stage = Stage::Ready(paths.clone());
                 }
-                self.offer_files(&paths, sensitive);
+                if !private_names {
+                    self.offer_files(&paths, sensitive);
+                }
             }
             Ok(_) => {
                 if let Some(transfer) = self.current_transfer_mut() {
@@ -527,10 +539,23 @@ impl ArchiveWorkspace {
         }
     }
 
-    /// Take the transfers' messages and react to the window losing focus.
-    /// Called once a frame.
+    /// Take the transfers' messages and react to ArcForge losing focus.
+    /// Called once a frame, also while the window is minimized or covered.
     pub(super) fn poll_transfers(&mut self, context: &egui::Context) {
-        let focused = context.input(|input| input.focused);
+        // Focus that moves to a preview window of this ArcForge keeps it;
+        // so does a file panel, the password prompt or the Add review that
+        // the window shows. Settings and Activity are platform windows that
+        // egui does not know, so focus there counts as lost.
+        let focused = context.input(|input| {
+            input.focused
+                || input
+                    .raw
+                    .viewports
+                    .values()
+                    .any(|viewport| viewport.focused == Some(true))
+        }) || self.native_picker_pending()
+            || self.password_prompt.is_some()
+            || self.add_review.is_some();
         let lost = self.transfers.focused && !focused;
         self.transfers.focused = focused;
         let events: Vec<Event> = self
@@ -561,7 +586,7 @@ impl ArchiveWorkspace {
             }
         }
         if lost {
-            self.prepare_transfer(context);
+            self.prepare_for_other_apps(context);
         }
         self.apply_moved(context);
         // Rows of an archive the window no longer shows are not prepared
@@ -588,12 +613,15 @@ impl ArchiveWorkspace {
         match created {
             Ok(outgoing) => {
                 let wanted = outgoing.wanted();
+                let lost = std::mem::take(&mut transfer.prepare_when_created);
                 transfer.outgoing = Some(outgoing);
                 if transfer.stage == Stage::Creating {
                     transfer.stage = Stage::Waiting;
                 }
                 if wanted {
                     self.transfer_wanted(context);
+                } else if lost {
+                    self.prepare_for_other_apps(context);
                 }
             }
             Err(error) => {
@@ -610,10 +638,32 @@ impl ArchiveWorkspace {
         if transfer.stage == Stage::Locked {
             if let Some(outgoing) = &transfer.outgoing {
                 let _ = outgoing.fail(&format!(
-                    "“{}” needs its password. Enter it in that window and paste again.",
+                    "“{}” needs its password. Enter it in that window, then paste again.",
                     archive_label(transfer.document.snapshot.path())
                 ));
             }
+            // The prompt waits in this window. With the password the rows
+            // are prepared, and the next paste gets them.
+            if self.password_prompt.is_none() {
+                self.unlock_transfer();
+            }
+            return;
+        }
+        self.prepare_transfer(context);
+    }
+
+    /// ArcForge lost focus, which is how the user reaches another app:
+    /// prepare the files it will paste. Names that must stay private are
+    /// prepared only when another ArcForge window asks.
+    fn prepare_for_other_apps(&mut self, context: &egui::Context) {
+        let Some(transfer) = self.current_transfer_mut() else {
+            return;
+        };
+        if transfer.private_names {
+            return;
+        }
+        if transfer.stage == Stage::Creating {
+            transfer.prepare_when_created = true;
             return;
         }
         self.prepare_transfer(context);
@@ -664,6 +714,18 @@ impl ArchiveWorkspace {
             return;
         }
         let count = ids.len();
+        // Edits staged since the cut could be inside a moved folder, and
+        // its removal would drop them too: the rows stay (a cut needs a
+        // saved archive, so the user made these edits after it).
+        if document.edits.is_dirty() {
+            self.status = format!(
+                "Moved {} to “{}”. They stay here too, because this archive has unsaved changes; \
+                 delete them when you no longer need them.",
+                super::counted(count as u64, "item", "items"),
+                moved.archive,
+            );
+            return;
+        }
         self.edit(
             EditAction::Delete {
                 ids,
@@ -753,6 +815,8 @@ impl ArchiveWorkspace {
             } else {
                 "Paste is not available: this archive cannot be changed.".into()
             };
+        } else {
+            self.status = "The clipboard holds no archive to open.".into();
         }
     }
 
@@ -786,6 +850,11 @@ impl ArchiveWorkspace {
                     self.open_from_outside(path.clone(), context);
                 } else if self.document.is_some() {
                     self.status = "Paste is not available: this archive cannot be changed.".into();
+                } else {
+                    self.status = format!(
+                        "Paste opens one archive; the clipboard holds {}. Open them one at a time.",
+                        super::counted(sources.len() as u64, "file", "files")
+                    );
                 }
             }
         }
@@ -859,7 +928,9 @@ impl ArchiveWorkspace {
             .map(|input| (input.source.clone(), input.directory))
             .collect();
         let archive = archive_label(document.snapshot.path());
-        let mut reports = Vec::new();
+        // Two pastes of one cut, saved together, report once with both:
+        // the source reads its report once.
+        let mut reports: Vec<(Ticket, BTreeSet<String>)> = Vec::new();
         let mut sources = BTreeSet::new();
         for incoming in mine {
             for ticket in incoming.tickets {
@@ -875,7 +946,13 @@ impl ArchiveWorkspace {
                     continue;
                 }
                 sources.insert(ticket.ticket.archive().to_owned());
-                reports.push((ticket.ticket, paths));
+                match reports
+                    .iter_mut()
+                    .find(|(known, _)| known.folder() == ticket.ticket.folder())
+                {
+                    Some((_, known)) => known.extend(paths),
+                    None => reports.push((ticket.ticket, paths)),
+                }
             }
         }
         if reports.is_empty() {
@@ -920,6 +997,7 @@ impl ArchiveWorkspace {
             items.forget_transfer();
         }
         self.take_off_clipboard(&release);
+        remove_in_background(release);
     }
 
     /// ArcForge quits: take its files off the clipboard and remove them.
@@ -929,6 +1007,7 @@ impl ArchiveWorkspace {
         }
         let release = std::mem::take(&mut self.transfers.handed_out);
         self.take_off_clipboard(&release);
+        remove_in_background(release);
     }
 
     /// Empty the clipboard if it holds files of `released`, which are about
@@ -975,6 +1054,10 @@ impl ArchiveWorkspace {
                 "".into()
             };
         };
+        if transfer.private_names {
+            return " Only other ArcForge windows can paste them, because their names are encrypted."
+                .into();
+        }
         if transfer.stage == Stage::Locked {
             return " Other apps can paste them once the password is entered.".into();
         }
@@ -1030,6 +1113,18 @@ fn watch_transfer(
     if cut {
         outgoing.withdraw();
     }
+}
+
+/// Remove the folders of `released` on another thread: a prepared folder
+/// can be as large as the archive, and the window must not wait for it.
+/// At quit the session's own removal also takes whatever is left.
+fn remove_in_background(released: Vec<HandedOut>) {
+    if released.is_empty() {
+        return;
+    }
+    let _ = std::thread::Builder::new()
+        .name("arcforge-transfer-release".into())
+        .spawn(move || drop(released));
 }
 
 /// The archive paths of `keys`, without those inside another selected
@@ -1167,10 +1262,7 @@ fn moved_entries(
 
 /// `path` without the `\\?\` prefix of a drive path on Windows.
 fn plain_path(path: PathBuf) -> PathBuf {
-    match path.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
-        Some(plain) if plain.as_bytes().get(1) == Some(&b':') => PathBuf::from(plain),
-        _ => path,
-    }
+    arcforge_core::archive::temporary::plain_path(&path).unwrap_or(path)
 }
 
 fn leaf(path: &str) -> &str {

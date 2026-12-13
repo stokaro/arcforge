@@ -1446,6 +1446,7 @@ impl Task {
             | Self::Preview { .. }
             | Self::OpenFile { .. }
             | Self::Edit { .. }
+            | Self::PrepareTransfer { .. }
             | Self::Integrity { .. } => {}
         }
         paths
@@ -3347,8 +3348,8 @@ fn prepare_transfer(
     outgoing.retry();
     let extracted =
         exact_selection(document, selection, folders, &request.cancel).and_then(|selection| {
-            // A new folder has nothing in the way; two entries with one
-            // name both stay.
+            // A new folder has nothing in the way. Two entries with one
+            // path stop the extraction, as in Extract, with that path.
             let options = ExtractionOptions {
                 placement: arcforge_core::archive::Placement::NewDirectory,
                 preserve_metadata: true,

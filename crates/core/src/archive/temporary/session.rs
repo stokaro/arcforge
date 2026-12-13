@@ -103,15 +103,22 @@ pub fn in_recovery_root(path: &Path) -> bool {
 /// spelling, such as `/var/folders/…` for `/private/var/folders/…` on macOS
 /// or a short `RUNNER~1` name on Windows.
 pub(super) fn root_spellings(root: &Path) -> impl Iterator<Item = PathBuf> {
-    let plain = root
-        .to_str()
-        .and_then(|root| root.strip_prefix(r"\\?\"))
-        .filter(|root| root.as_bytes().get(1) == Some(&b':'))
-        .map(PathBuf::from);
+    let plain = plain_path(root);
     let alias = root.file_name().map(|name| std::env::temp_dir().join(name));
     std::iter::once(root.to_path_buf())
         .chain(plain)
         .chain(alias)
+}
+
+/// `path` without the `\\?\` prefix that Windows resolves a path to, as file
+/// managers and the clipboard spell it: `\\?\C:\x` is `C:\x`, and
+/// `\\?\UNC\server\share\x` is `\\server\share\x`. `None` for any other path.
+pub fn plain_path(path: &Path) -> Option<PathBuf> {
+    let rest = path.to_str()?.strip_prefix(r"\\?\")?;
+    if let Some(share) = rest.strip_prefix(r"UNC\") {
+        return Some(PathBuf::from(format!(r"\\{share}")));
+    }
+    (rest.as_bytes().get(1) == Some(&b':')).then(|| PathBuf::from(rest))
 }
 
 /// The private folder of this running process. Copies hold it through an
