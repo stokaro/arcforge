@@ -752,6 +752,22 @@ fn delete_writes_a_new_archive_without_changing_the_original() {
 }
 
 #[test]
+fn a_zip_save_reports_verification_of_the_retained_data() {
+    let fixture = Fixture::new();
+    let source = fixture.path();
+    let text_output = fixture.0.join("text-report.zip");
+    let text = cli(
+        "delete",
+        &source,
+        &["--entry", "0", "--output", text_output.to_str().unwrap()],
+    );
+    assert!(text.status.success(), "{:?}", text.stderr);
+    let text = String::from_utf8(text.stdout).unwrap();
+    assert!(text.contains("Retained data verified."), "{text}");
+    assert!(!text.contains("CRC32"), "{text}");
+}
+
+#[test]
 fn explicit_overwrite_and_in_place_saves_replace_only_the_named_archive() {
     let fixture = Fixture::new();
     let source = fixture.path();

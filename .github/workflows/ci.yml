@@ -121,7 +121,8 @@ jobs:
           changed="$(git diff --name-only HEAD^1 HEAD -- crates/ui-egui \
             crates/platform-linux crates/platform-macos crates/platform-windows crates/alert-gtk \
             crates/preview-windows crates/quicklook-macos apps/arcforge assets 'xtask/src/gui_capture*' \
-            'scripts/capture_*' scripts/run_linux_gui_capture.sh scripts/run_windows_native_desktop.ps1)"
+            'scripts/capture_*' scripts/check_linux_native_file_drop.py \
+            scripts/run_linux_gui_capture.sh scripts/run_windows_native_desktop.ps1)"
           if [[ -n "$changed" ]]; then
             count="$(printf '%s\n' "$changed" | wc -l | tr -d ' ')"
             first="$(printf '%s\n' "$changed" | sed -n 1p)"
@@ -283,14 +284,13 @@ jobs:
           for tool in python3 bzip2 xz zstd; do "$tool" --version | head -n 1; done
           if command -v gtar >/dev/null; then gtar --version | head -n 1; else tar --version | head -n 1; fi
           bsdtar --version
-      # GIO and desktop-file-utils check the Linux launcher, with or without
-      # the captures.
+      # The Linux launcher and archive association checks use GIO and the MIME database.
       - name: Install the Linux launcher tools
         if: runner.os == 'Linux'
-        run: sudo apt-get install -y libglib2.0-bin desktop-file-utils
+        run: sudo apt-get install -y libglib2.0-bin desktop-file-utils shared-mime-info
       - name: Install Linux native capture display
         if: runner.os == 'Linux' && env.CI_SCREENSHOTS == 'true'
-        run: sudo apt-get install -y xvfb xauth libgl1-mesa-dri libxkbcommon-x11-0 dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk zenity openbox python3-xlib python3-pil xdotool
+        run: sudo apt-get install -y xvfb xauth libgl1-mesa-dri libxkbcommon-x11-0 dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk zenity openbox python3-xlib python3-pil xdotool python3-gi gir1.2-gtk-4.0 fonts-noto-cjk at-spi2-core python3-pyatspi mousepad
       # Its x86_64 tests and packaged executables run under Rosetta 2;
       # xtask accepts that pair and records it in the native evidence.
       - name: Install Rosetta 2 for the x86_64 macOS leg
@@ -540,6 +540,7 @@ jobs:
         if: runner.os == 'Linux' && env.CI_SCREENSHOTS == 'true'
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
+          ARCFORGE_CAPTURE_MOUSEPAD: "1"
           ARCFORGE_CAPTURE_DISPLAY: "Xvfb X11; Openbox; GTK XDG FileChooser portal; Mesa software OpenGL"
         run: bash scripts/run_linux_gui_capture.sh --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/$TARGET"
       # The native input and MSI checks below start the window with this
@@ -573,7 +574,7 @@ jobs:
           } else {
             ./scripts/check_windows_archive_open_scroll.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output $output
           }
-      - name: Exercise Windows archive context menus and row drag through native input
+      - name: Exercise Windows archive menus, row dragging and native file drops
         id: windows-archive-pointer
         if: runner.os == 'Windows' && runner.environment == 'github-hosted'
         continue-on-error: true
@@ -597,19 +598,21 @@ jobs:
           path: ${{ runner.temp }}/arcforge-native-marquee-${{ github.run_id }}-${{ github.run_attempt }}/${{ matrix.target }}/
           if-no-files-found: warn
           retention-days: 14
-      - name: Capture real native GUI scenes on the isolated Windows ARM64 desktop
-        if: matrix.target == 'aarch64-pc-windows-msvc' && runner.environment == 'github-hosted' && env.CI_SCREENSHOTS == 'true'
+      - name: Capture real native GUI scenes on the isolated Windows desktop
+        if: runner.os == 'Windows' && runner.environment == 'github-hosted' && env.CI_SCREENSHOTS == 'true'
         shell: pwsh
+        env:
+          ARCFORGE_CAPTURE_NOTEPAD: "1"
         run: ./scripts/run_windows_native_desktop.ps1 -Check Capture -Output "$env:RUNNER_TEMP/arcforge-native-gui-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT/$env:TARGET"
       - name: Capture real native GUI scenes on Windows and macOS
-        if: runner.os != 'Linux' && (matrix.target != 'aarch64-pc-windows-msvc' || runner.environment != 'github-hosted') && env.CI_SCREENSHOTS == 'true'
+        if: (runner.os == 'macOS' || (runner.os == 'Windows' && runner.environment != 'github-hosted')) && env.CI_SCREENSHOTS == 'true'
         env:
           ARCFORGE_CAPTURE_DISPLAY: "GitHub-hosted native desktop session"
         run: cargo xtask gui-capture --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/$TARGET"
       # GTK draws the reference list; Open Sans lets it use ArcForge's face.
       - name: Install the GTK reference list on Linux
         if: runner.os == 'Linux' && env.CI_SCREENSHOTS == 'true'
-        run: sudo apt-get install -y python3-gi gir1.2-gtk-4.0 fonts-open-sans
+        run: sudo apt-get install -y fonts-open-sans
       - name: Compare list text with the native list on Linux
         if: runner.os == 'Linux' && env.CI_SCREENSHOTS == 'true'
         env:
@@ -733,9 +736,17 @@ jobs:
           key: native-gui-macos-26
       - name: Capture real native GUI scenes
         env:
+          ARCFORGE_CAPTURE_TEXTEDIT: "1"
           ARCFORGE_VERIFY_OUTLINE_SCROLL: "1"
-        run: cargo xtask gui-capture --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/macos-26-$TARGET"
-      - name: Exercise AppKit archive context menus and row drag through Quartz
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/macos-26-$TARGET"
+          cargo xtask gui-capture --target "$TARGET" --directory "$output"
+          jq -e '.editor_edit.application == "com.apple.TextEdit"
+            and .editor_edit.status == "saved"
+            and .editor_edit.replacement_observed == true
+            and .editor_extraction.source_and_saved_zip_unchanged == true' "$output/capture-run.json"
+      - name: Exercise AppKit archive menus, row dragging and native file drops
         id: macos-archive-pointer
         continue-on-error: true
         env:
@@ -751,7 +762,7 @@ jobs:
             '{source_commit:$source,target:$target,profile:"debug",features:["native-capture"],binary_sha256:$hash}' > "$output/build-info.json"
           python3 scripts/generate_archive_pointer_fixture.py "$output/ArchivePointer.zip"
           swiftc scripts/probe_macos_archive_pointer.swift -o "$RUNNER_TEMP/archive-pointer-probe"
-          "$RUNNER_TEMP/archive-pointer-probe" "$binary" "$output"
+          "$RUNNER_TEMP/archive-pointer-probe" "$binary" "$output" scripts/generate_archive_pointer_fixture.py
       # Last, because it may switch the display to a HiDPI mode.
       - name: Compare list text with the native list
         run: cargo xtask type-capture --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/macos-26-$TARGET/type-capture"

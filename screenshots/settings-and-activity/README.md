@@ -129,6 +129,22 @@ Ctrl+Q ends the process with status 0.
 GNOME Shell and Openbox were not captured for this topic. The script accepts
 both sessions.
 
+### ZIP default application (#819)
+
+The [packaged ARM64 build](https://github.com/stokaro/arcforge/actions/runs/49061526775/artifacts/16654494690)
+at `3d932f7c` ran on Debian 13.8 with Plasma 6.3.6 on Wayland, Breeze Light,
+and a 1440 × 900 desktop at 1×. The
+[replay](../../scripts/capture_linux_default_app.py) uses a fresh XDG profile
+and a synthetic ZIP. It selects ZIP in Formats and presses Return on
+[Always Open with ArcForge](linux/default-app-zip/01-zip-default-button.png).
+Afterward, [the Formats row shows ArcForge](linux/default-app-zip/02-zip-default-arcforge.png).
+Both `gio mime application/zip` and `xdg-mime query default application/zip`
+observe the change from the fixture's other desktop entry to ArcForge's.
+[Command output](linux/default-app-zip/default-application.txt).
+
+Run `scripts/run_linux_desktop_replay.sh plasma APPLICATION OUTPUT SOURCE capture_linux_default_app.py`
+with the unpacked executable and desktop entry from the same package.
+
 ## Windows
 
 Windows Server 2025 Datacenter 24H2 x64, build 26100.33828 (runner image
@@ -206,3 +222,21 @@ The UI Automation audit of Settings in an
 The task dialog stays light, because Windows has no dark one. The save panel
 has the appearance of the system, which was light. Other display scales and
 Windows 11 were not captured for this topic.
+
+### ZIP default application (#819)
+
+The [hosted replay](https://github.com/stokaro/arcforge/actions/runs/49074800521)
+installed the full x64 MSI built at `3d932f7c` on Windows Server 2025
+Datacenter 24H2 (26100.33828), at 1024 × 768 with Light appearance. It
+compared the installed executable with the portable package from the same
+build and confirmed the per-user registration for ZIP.
+
+Enter on [Open default apps settings…](windows/default-app-zip/01-zip-default-button.png)
+opened [Apps > Default apps > ArcForge](windows/default-app-zip/02-windows-default-apps.png).
+UI Automation confirmed the foreground Settings page and its extension
+rows. The ArcForge frame shows its Settings window. The Windows frame shows
+the Default apps content pane, with the account sidebar outside the crop.
+The UI Automation report is in the [replay artifact](https://github.com/stokaro/arcforge/actions/runs/49074800521/artifacts/16660065223).
+
+Use `capture_windows_settings_activity.ps1 -Application APPLICATION -Output OUTPUT -DefaultApps`
+with the application installed by its MSI in an interactive hosted session.

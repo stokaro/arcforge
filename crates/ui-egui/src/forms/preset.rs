@@ -644,7 +644,7 @@ impl ArchiveWorkspace {
                 |_| "The remembered password".into(),
             )
             .words(&["encrypt", "keychain", "credential", "secret"]);
-        if store.is_some() {
+        if store.is_some() && !self.settings_from_newer_version {
             let remembered = matches!(current, Some(PasswordPolicy::Stored(_)));
             line = line.and(
                 if remembered {
@@ -919,6 +919,15 @@ impl ArchiveWorkspace {
     /// the user changed them here. Those of an imported preset do not become
     /// approved by a change.
     pub(super) fn keep_preset(&mut self, item: Saved<Preset>, context: &egui::Context) {
+        self.keep_preset_and_password(item, None, context);
+    }
+
+    fn keep_preset_and_password(
+        &mut self,
+        item: Saved<Preset>,
+        fresh_password: Option<arcforge_core::archive::credentials::CredentialId>,
+        context: &egui::Context,
+    ) {
         let old = self.presets.get(&item.id).cloned();
         let approved = old
             .as_ref()
@@ -928,12 +937,10 @@ impl ArchiveWorkspace {
                 preset: Box::new(item),
                 after: None,
                 approved,
+                fresh_password,
             },
             context,
         );
-        if let Some(old) = old {
-            self.forget_replaced_password(&old);
-        }
     }
 
     fn change_preset(&mut self, change: impl FnOnce(&mut Preset), context: &egui::Context) {
@@ -1001,6 +1008,7 @@ impl ArchiveWorkspace {
                             preset: Box::new(item),
                             after: None,
                             approved: true,
+                            fresh_password: None,
                         },
                         context,
                     );
@@ -1178,13 +1186,16 @@ impl ArchiveWorkspace {
         password: arcforge_core::archive::credentials::CredentialId,
         context: &egui::Context,
     ) {
+        if self.settings_from_newer_version {
+            return self.forget_preset_password(password);
+        }
         let mut item = self.presets.get(id).cloned();
         match item.as_mut().map(|item| &mut item.value) {
-            Some(Ok(preset)) => set_password(preset, PasswordPolicy::Stored(password)),
+            Some(Ok(preset)) => set_password(preset, PasswordPolicy::Stored(password.clone())),
             _ => return self.forget_preset_password(password),
         }
         if let Some(item) = item {
-            self.keep_preset(item, context);
+            self.keep_preset_and_password(item, Some(password), context);
         }
     }
 }

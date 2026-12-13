@@ -71,11 +71,13 @@ and `net.zlib.zlib-archive`. `.rpm` and `.deb` are imported the same way, as
 `com.redhat.rpm-archive` and `org.debian.deb-archive`. An imported
 declaration yields to an exported one from another app.
 
-Packages are declared at the `Alternate` rank like every other type, so
-Installer stays the application that opens a `.pkg` with a double-click, and
-Archive Utility the one for `.cpio` and `.cpgz`. A static library (`.a`) has
-no type in macOS and gets none from ArcForge; it opens from the open panel,
-by content.
+Packages are declared at the `Alternate` rank like every other type.
+Installer remains the default for `.pkg`. macOS versions that reserve
+`.pkg` for Installer may omit ArcForge from Open With. ArcForge can open flat
+installer packages from its file picker. Archive Utility remains the
+default for `.cpio` and `.cpgz` when it already holds those defaults. A static
+library (`.a`) has no type in macOS and gets none from ArcForge; it opens from
+the open panel by content.
 
 Not declared: `.zip.001` and `.7z.001` parts, because a preview opens a
 path without joining a byte split's parts; `.r00` and `.z01` continuation

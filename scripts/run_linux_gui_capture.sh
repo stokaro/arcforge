@@ -100,10 +100,11 @@ cp -- "$XDG_CONFIG_HOME/xdg-desktop-portal/portals.conf" "$session_directory/log
 dpkg-query -W -f='${binary:Package}\t${Version}\n' \
     xvfb xauth dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk \
     zenity openbox python3-xlib python3-pil libglib2.0-bin xdotool \
+    desktop-file-utils shared-mime-info python3-gi gir1.2-gtk-4.0 fonts-noto-cjk \
     > "$session_directory/logs/packages.txt"
 if [[ "$xtask_command" == "type-capture" ]]; then
     dpkg-query -W -f='${binary:Package}\t${Version}\n' \
-        python3-gi gir1.2-gtk-4.0 fonts-open-sans \
+        fonts-open-sans \
         >> "$session_directory/logs/packages.txt"
 fi
 # All directly started and D-Bus-activated services share this display and the
@@ -113,6 +114,13 @@ dbus-update-activation-environment \
     XDG_CURRENT_DESKTOP XDG_SESSION_TYPE GDK_BACKEND GSETTINGS_BACKEND \
     > "$session_directory/logs/activation.stdout.log" \
     2> "$session_directory/logs/activation.stderr.log"
+
+if [[ ${ARCFORGE_CAPTURE_MOUSEPAD:-} == 1 ]]; then
+    gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
+        --method org.a11y.Bus.GetAddress > "$session_directory/logs/at-spi-bus.txt"
+    gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
+        --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled '<true>'
+fi
 
 session_pids=()
 stop_services() {

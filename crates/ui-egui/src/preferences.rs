@@ -12,7 +12,8 @@ use std::task::{Context as TaskContext, Poll, Waker};
 use std::time::{Duration, Instant};
 
 use arcforge_core::activity::ActivityRetention;
-use arcforge_core::archive::preset::{Preset, PresetKind};
+use arcforge_core::archive::credentials::{CredentialId, CredentialKey, RememberedPasswords};
+use arcforge_core::archive::preset::{PasswordPolicy, Preset, PresetKind};
 use arcforge_core::archive::{AppleDoubleChoice, ArchiveError, FilterRules, escape_display};
 use arcforge_core::settings::{
     self, ARCHIVE_COLUMN_SLOTS, Appearance, DesktopToolbar, FavoritePlace, PaneSizes, Settings,
@@ -140,6 +141,8 @@ pub(super) enum PresetChange {
         after: Option<String>,
         /// The user approved the programs it has now.
         approved: bool,
+        /// A new credential to remove if this save cannot reference it.
+        fresh_password: Option<CredentialId>,
     },
     Remove(String),
     Default(PresetKind, Option<String>),
@@ -152,6 +155,7 @@ impl PresetChange {
                 preset,
                 after,
                 approved,
+                ..
             } => {
                 let mut presets = settings.presets();
                 // A full list: the next read of the file shows it.
@@ -177,6 +181,13 @@ impl PresetChange {
 }
 
 impl Change {
+    fn fresh_password(&self) -> Option<&CredentialId> {
+        match self {
+            Self::Preset(PresetChange::Put { fresh_password, .. }) => fresh_password.as_ref(),
+            _ => None,
+        }
+    }
+
     fn apply(&self, settings: &mut Settings) {
         match self {
             Self::Appearance(appearance) => settings.set_appearance(*appearance),
@@ -262,18 +273,43 @@ impl Change {
 pub(super) struct SettingsSaver {
     changes: mpsc::Sender<Change>,
     /// What the file has after a save, and how many changes were in it.
-    results: mpsc::Receiver<(usize, Result<Settings, String>)>,
+    results: mpsc::Receiver<(usize, SaveReport)>,
     /// Changes sent and not reported yet.
     waiting: usize,
 }
 
+struct SaveReport {
+    result: Result<Settings, SaveFailure>,
+    credential_warning: Option<String>,
+    forgotten_passwords: Vec<CredentialId>,
+}
+
+enum SaveFailure {
+    NewerVersion,
+    Other(String),
+}
+
+impl SaveFailure {
+    fn with_context(error: settings::SettingsError, context: impl FnOnce() -> String) -> Self {
+        match error {
+            settings::SettingsError::NewerVersion => Self::NewerVersion,
+            other => Self::Other(format!("{}: {other}", context())),
+        }
+    }
+}
+
 impl SettingsSaver {
-    fn start(path: PathBuf, context: egui::Context) -> Result<Self, String> {
+    fn start(
+        path: PathBuf,
+        context: egui::Context,
+        credentials: Option<RememberedPasswords>,
+    ) -> Result<Self, String> {
         let (changes, pending) = mpsc::channel::<Change>();
         let (reply, results) = mpsc::channel();
         std::thread::Builder::new()
             .name("arcforge-settings".into())
             .spawn(move || {
+                let mut newer_version = false;
                 while let Ok(first) = pending.recv() {
                     let batch: Vec<Change> =
                         std::iter::once(first).chain(pending.try_iter()).collect();
@@ -283,20 +319,66 @@ impl SettingsSaver {
                         .map(Change::name)
                         .collect();
                     names.dedup();
-                    let result = if names.is_empty() {
-                        Settings::load(&path)
-                            .map_err(|error| format!("The presets could not be read: {error}"))
+                    let mut old_presets = None;
+                    let result = if newer_version {
+                        Err(SaveFailure::NewerVersion)
+                    } else if names.is_empty() {
+                        Settings::load(&path).map_err(|error| {
+                            SaveFailure::with_context(error, || {
+                                "The presets could not be read".into()
+                            })
+                        })
                     } else {
                         settings::update(&path, |settings| {
+                            if credentials.is_some()
+                                && batch.iter().any(|change| {
+                                    matches!(change, Change::Preset(_) | Change::ResetOwned(_))
+                                })
+                            {
+                                old_presets = Some(settings.presets());
+                            }
                             for change in &batch {
                                 change.apply(settings);
                             }
                         })
                         .map_err(|error| {
-                            format!("The {} could not be saved: {error}", names.join(" and "))
+                            SaveFailure::with_context(error, || {
+                                format!("The {} could not be saved", names.join(" and "))
+                            })
                         })
                     };
-                    if reply.send((batch.len(), result)).is_err() {
+                    newer_version |= match &result {
+                        Ok(settings) => settings.uses_newer_schema(),
+                        Err(SaveFailure::NewerVersion) => true,
+                        Err(SaveFailure::Other(_)) => false,
+                    };
+                    let mut credential_warning = None;
+                    let mut forgotten_passwords = Vec::new();
+                    if let Some(store) = &credentials {
+                        if let Some(old) = &old_presets
+                            && result.is_ok()
+                        {
+                            credential_warning = forget_unused_preset_passwords(&path, old, store);
+                        }
+                        let mut fresh = batch.iter().filter_map(Change::fresh_password).peekable();
+                        if fresh.peek().is_some() {
+                            let saved = result.as_ref().ok().map(Settings::presets);
+                            for id in fresh {
+                                let superseded = saved.as_ref().is_some_and(|presets| {
+                                    !presets.items().iter().any(|item| preset_credential(item) == Some(id))
+                                });
+                                if !newer_version && !superseded {
+                                    continue;
+                                }
+                                match store.forget(&CredentialKey::for_preset(id)) {
+                                    Ok(_) => forgotten_passwords.push(id.clone()),
+                                    Err(error) => credential_warning = Some(format!("The unsaved preset password could not be removed: {error}")),
+                                }
+                            }
+                        }
+                    }
+                    let report = SaveReport { result, credential_warning, forgotten_passwords };
+                    if reply.send((batch.len(), report)).is_err() {
                         return;
                     }
                     context.request_repaint();
@@ -309,6 +391,48 @@ impl SettingsSaver {
             waiting: 0,
         })
     }
+}
+
+fn preset_credential(item: &Saved<Preset>) -> Option<&CredentialId> {
+    match item.value.as_ref().ok()?.password()? {
+        PasswordPolicy::Stored(id) => Some(id),
+        PasswordPolicy::None | PasswordPolicy::Ask => None,
+    }
+}
+
+fn forget_unused_preset_passwords(
+    path: &Path,
+    old: &SavedList<Preset>,
+    store: &RememberedPasswords,
+) -> Option<String> {
+    // The change is saved. Check again in case another window or version
+    // changed the file before the old credentials could be retired.
+    let settings = Settings::load(path).ok()?;
+    if settings.uses_newer_schema() {
+        return None;
+    }
+    let presets = settings.presets();
+    if presets.items().iter().any(|item| item.value.is_err()) {
+        return None;
+    }
+    let live: Vec<_> = presets
+        .items()
+        .iter()
+        .filter_map(preset_credential)
+        .collect();
+    let mut retired = Vec::new();
+    let mut warning = None;
+    for id in old.items().iter().filter_map(preset_credential) {
+        if !live.contains(&id) && !retired.contains(&id) {
+            retired.push(id);
+            if let Err(error) = store.forget(&CredentialKey::for_preset(id)) {
+                warning = Some(format!(
+                    "The old preset password could not be removed: {error}"
+                ));
+            }
+        }
+    }
+    warning
 }
 
 impl Drop for SettingsSaver {
@@ -337,6 +461,8 @@ pub fn settings_path() -> Result<Option<PathBuf>, String> {
 }
 
 pub(super) const ZIP_WRITE_LIMITS: &str = "ZIP Write Limits…";
+pub(super) const NEWER_SETTINGS_NOTICE: &str =
+    "A newer ArcForge wrote these settings. Changes last until you quit.";
 
 /// The ZIP Write Limits… command as the platform's menus name it: in
 /// sentence case on Windows, where the alert it opens is too.
@@ -827,10 +953,7 @@ impl ArchiveWorkspace {
             self.load_activity(ActivityRetention::default(), context);
         }
         self.save_setting(Change::ResetOwned(self.edition()), context);
-        let presets = std::mem::replace(&mut self.presets, self.stored.presets());
-        for preset in presets.items() {
-            self.forget_replaced_password(preset);
-        }
+        self.presets = self.stored.presets();
         if reorder {
             self.filter(context);
         }
@@ -918,8 +1041,10 @@ impl ArchiveWorkspace {
     /// leaves the defaults and is not overwritten.
     pub fn load_settings(&mut self, path: PathBuf, context: &egui::Context) {
         let mut retention = ActivityRetention::default();
+        let mut newer_version = false;
         match Settings::load(&path) {
             Ok(settings) => {
+                newer_version = settings.uses_newer_schema();
                 self.stored = settings.clone();
                 self.presets = settings.presets();
                 self.desktop_toolbar_layout = settings.desktop_toolbar();
@@ -969,6 +1094,9 @@ impl ArchiveWorkspace {
         }
         self.settings_path = Some(path);
         self.load_activity(retention, context);
+        if newer_version {
+            self.note_newer_settings();
+        }
         if self.style_retina.is_some() {
             super::appearance::apply(context, self.appearance);
         }
@@ -985,11 +1113,14 @@ impl ArchiveWorkspace {
     /// Queue `change` for the settings file, when there is one.
     pub(super) fn save_setting(&mut self, change: Change, context: &egui::Context) {
         change.apply(&mut self.stored);
+        if self.settings_from_newer_version {
+            return;
+        }
         let Some(path) = self.settings_path.clone() else {
             return;
         };
         if self.settings_saver.is_none() {
-            match SettingsSaver::start(path, context.clone()) {
+            match SettingsSaver::start(path, context.clone(), self.credentials.clone()) {
                 Ok(saver) => self.settings_saver = Some(saver),
                 Err(error) => {
                     self.status = format!("The {} could not be saved: {error}", change.name());
@@ -1069,18 +1200,57 @@ impl ArchiveWorkspace {
         let Some(saver) = &mut self.settings_saver else {
             return;
         };
-        for (changes, result) in saver.results.try_iter() {
+        let mut newer_version = self.settings_from_newer_version;
+        let mut forgotten = Vec::new();
+        for (changes, report) in saver.results.try_iter() {
             saver.waiting = saver.waiting.saturating_sub(changes);
-            match result {
-                // A later change is not in this file yet.
-                Ok(settings) if saver.waiting == 0 => {
-                    self.presets = settings.presets();
-                    self.saved_filters = settings.saved();
-                    self.stored = settings;
+            match report.result {
+                Err(SaveFailure::NewerVersion) => newer_version = true,
+                Ok(settings) => {
+                    newer_version |= settings.uses_newer_schema();
+                    // A later change is not in this file yet.
+                    if saver.waiting == 0 && !newer_version {
+                        self.presets = settings.presets();
+                        self.saved_filters = settings.saved();
+                        self.stored = settings;
+                    }
                 }
-                Ok(_) => {}
-                Err(error) => self.status = error,
+                Err(SaveFailure::Other(error)) => self.status = error,
             }
+            if let Some(warning) = report.credential_warning {
+                self.status = warning;
+            }
+            forgotten.extend(report.forgotten_passwords);
         }
+        self.clear_forgotten_preset_passwords(&forgotten);
+        if newer_version {
+            self.note_newer_settings();
+        }
+    }
+
+    fn note_newer_settings(&mut self) {
+        self.settings_from_newer_version = true;
+    }
+
+    fn clear_forgotten_preset_passwords(&mut self, forgotten: &[CredentialId]) {
+        if forgotten.is_empty() {
+            return;
+        }
+        let changed = self
+            .presets
+            .items()
+            .iter()
+            .filter(|item| preset_credential(item).is_some_and(|id| forgotten.contains(id)));
+        let mut presets = self.presets.clone();
+        for mut item in changed.cloned() {
+            match &mut item.value {
+                Ok(Preset::Create(preset)) => preset.password = Some(PasswordPolicy::Ask),
+                Ok(Preset::Extract(preset)) => preset.password = Some(PasswordPolicy::Ask),
+                Err(_) => continue,
+            }
+            let _ = presets.put(item, None);
+        }
+        self.stored.set_presets(&presets);
+        self.presets = presets;
     }
 }

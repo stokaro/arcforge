@@ -255,6 +255,14 @@ impl OpenWith {
         self.recent.clear();
     }
 
+    /// The system has not answered every list asked for yet.
+    #[cfg(test)]
+    pub(crate) fn looks_up(&self) -> bool {
+        self.lists
+            .values()
+            .any(|listing| *listing == Listing::Looking)
+    }
+
     pub fn looking(&self, name: &str, context: &egui::Context) -> bool {
         let key = ListKey {
             file_type: self.provider.list_key(name),

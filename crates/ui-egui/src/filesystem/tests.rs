@@ -233,6 +233,133 @@ fn requesting_another_page_keeps_rows_visible_and_increases_the_bound() {
 }
 
 #[test]
+fn files_warns_about_a_truncated_scan_and_retries_when_clicked() {
+    use crate::tests::painted_text_rect;
+
+    let directory = TemporaryDirectory::new();
+    let path = &directory.0;
+    fs::write(path.join("notes.zip"), b"").unwrap();
+    let (mut browser, requests, replies, _watches) = browser_channels();
+    replies
+        .send(Reply::Roots(Roots {
+            places: vec![Place {
+                path: path.clone(),
+                label: "Test archives".into(),
+                custom: false,
+                status: PlaceStatus::Available,
+            }],
+            error: None,
+        }))
+        .unwrap();
+    assert!(browser.poll());
+    browser.request(path.clone()).unwrap();
+    let initial = requests.try_recv().unwrap();
+    let mut listing = scan(
+        path,
+        ScanLimits {
+            metadata_bytes: 0,
+            ..ScanLimits::default()
+        },
+    );
+    assert!(listing.truncated && !listing.more && listing.entries.is_empty());
+    listing.generation = initial.generation;
+    replies
+        .send(Reply::Listing {
+            path: path.clone(),
+            listing,
+        })
+        .unwrap();
+    let mut workspace = crate::ArchiveWorkspace {
+        filesystem: Some(browser),
+        filesystem_startup_expanded: true,
+        expanded_places: BTreeSet::from([path.clone()]),
+        show_sidebar: true,
+        ..Default::default()
+    };
+    workspace.poll_filesystem_favorites();
+
+    let context = egui::Context::default();
+    crate::configure_style(&context);
+    context.all_styles_mut(|style| {
+        style.interaction.tooltip_delay = 0.0;
+        style.interaction.show_tooltips_only_when_still = false;
+    });
+    let mut time = 0.0;
+    let mut render = |workspace: &mut crate::ArchiveWorkspace, events| {
+        time += 0.1;
+        let mut frame = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1100.0, 680.0),
+                )),
+                time: Some(time),
+                events,
+                ..Default::default()
+            },
+            |ui| workspace.show(ui),
+        );
+        frame.textures_delta.clear();
+        frame
+    };
+    let mut frame = render(&mut workspace, vec![]);
+    for _ in 0..3 {
+        frame = render(&mut workspace, vec![]);
+    }
+    let label = "Could not finish scanning. Click to retry.";
+    let position = |frame, text| {
+        let (rect, clip) = painted_text_rect(frame, text).expect(text);
+        assert!(rect.intersects(clip), "Files must paint {text}");
+        rect.intersect(clip).center()
+    };
+    let notice = position(&frame, label);
+    let root = position(&frame, "Test archives");
+    render(&mut workspace, vec![egui::Event::PointerMoved(root)]);
+    let tooltip = format!(
+        "{}\nFolder listing is incomplete.",
+        crate::native_path::display(path)
+    );
+    let mut hover = render(&mut workspace, vec![]);
+    for _ in 0..3 {
+        hover = render(&mut workspace, vec![]);
+    }
+    position(&hover, &tooltip);
+
+    for pressed in [true, false] {
+        render(
+            &mut workspace,
+            vec![
+                egui::Event::PointerMoved(notice),
+                egui::Event::PointerButton {
+                    pos: notice,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+    }
+    let retry = requests
+        .try_recv()
+        .expect("the retry notice started a scan");
+    assert_eq!(retry.path, *path);
+    assert!(retry.generation > initial.generation);
+    let mut listing = scan(path, ScanLimits::default());
+    assert!(!listing.truncated);
+    listing.generation = retry.generation;
+    replies
+        .send(Reply::Listing {
+            path: path.clone(),
+            listing,
+        })
+        .unwrap();
+    workspace.poll_filesystem_favorites();
+    let frame = render(&mut workspace, vec![]);
+    assert!(painted_text_rect(&frame, "notes.zip").is_some());
+    assert!(painted_text_rect(&frame, label).is_none());
+}
+
+#[test]
 fn files_lists_one_row_for_a_volume_set_unless_every_volume_is_asked_for() {
     let directory = TemporaryDirectory::new();
     for name in [

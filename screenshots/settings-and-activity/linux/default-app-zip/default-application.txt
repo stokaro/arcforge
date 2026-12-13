@@ -1,0 +1,23 @@
+Before pressing the button
+$ gio mime application/zip
+Default application for “application/zip”: arcforge-replay-zip-reader.desktop
+Registered applications:
+	arcforge-replay-zip-reader.desktop
+	org.stokaro.arcforge.desktop
+Recommended applications:
+	arcforge-replay-zip-reader.desktop
+	org.stokaro.arcforge.desktop
+$ xdg-mime query default application/zip
+arcforge-replay-zip-reader.desktop
+
+After pressing Return on Always Open with ArcForge
+$ gio mime application/zip
+Default application for “application/zip”: org.stokaro.arcforge.desktop
+Registered applications:
+	org.stokaro.arcforge.desktop
+	arcforge-replay-zip-reader.desktop
+Recommended applications:
+	org.stokaro.arcforge.desktop
+	arcforge-replay-zip-reader.desktop
+$ xdg-mime query default application/zip
+org.stokaro.arcforge.desktop

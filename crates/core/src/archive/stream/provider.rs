@@ -588,10 +588,22 @@ impl ArchiveSession for StreamSession {
     fn preview(
         &self,
         entry: EntryId,
-        _policy: &FilenamePolicy,
+        policy: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
     ) -> Result<Vec<u8>, ArchiveError> {
+        self.preview_with_integrity(entry, policy, limits, cancel, &OpenProgressSink::default())
+            .map(|(bytes, _)| bytes)
+    }
+
+    fn preview_with_integrity(
+        &self,
+        entry: EntryId,
+        _policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        _progress: &OpenProgressSink,
+    ) -> Result<(Vec<u8>, bool), ArchiveError> {
         self.entry(entry)?;
         if let Some(size) = self.facts.size
             && size > limits.max_preview_bytes
@@ -623,9 +635,9 @@ impl ArchiveSession for StreamSession {
             },
             &mut |_| {},
         );
-        result?;
+        let decoded = result?;
         cancel.check()?;
-        Ok(bytes)
+        Ok((bytes, decoded.checked))
     }
 
     fn begin_stream<'a>(

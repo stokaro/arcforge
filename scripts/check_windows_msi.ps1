@@ -126,6 +126,7 @@ function Restore-SavedState {
 $ShellSource = @'
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -158,6 +159,45 @@ public static class ArcForgeShell
     static extern IntPtr SHGetFileInfoW(string path, uint attributes, ref FileInfo info, uint size, uint flags);
     [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
     static extern int AssocQueryStringW(int flags, int kind, string association, string extra, StringBuilder value, ref uint size);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct ShellExecuteInfo {
+        public uint Size;
+        public uint Mask;
+        public IntPtr Window;
+        public string Verb;
+        public string File;
+        public string Parameters;
+        public string Directory;
+        public int Show;
+        public IntPtr Instance;
+        public IntPtr IdList;
+        public string ClassName;
+        public IntPtr ClassKey;
+        public uint HotKey;
+        public IntPtr IconOrMonitor;
+        public IntPtr Process;
+    }
+    [DllImport("shell32.dll", EntryPoint = "ShellExecuteExW", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    static extern bool ShellExecuteEx(ref ShellExecuteInfo info);
+
+    public static void OpenWithProgId(string file, string progId) {
+        const uint UseClassName = 0x00000001;
+        const uint WaitForDispatch = 0x00000100;
+        const uint NoErrorDialog = 0x00000400;
+        var info = new ShellExecuteInfo {
+            Size = (uint)Marshal.SizeOf<ShellExecuteInfo>(),
+            Mask = UseClassName | WaitForDispatch | NoErrorDialog,
+            Verb = "open",
+            File = file,
+            ClassName = progId,
+            Show = 1,
+        };
+        if (!ShellExecuteEx(ref info)) {
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "The shell could not open the ZIP with its registered ProgID.");
+        }
+    }
 
     // The Open with list Explorer shows: name and display name of each
     // recommended handler. Only reads; never calls MakeDefault.
@@ -1405,9 +1445,13 @@ Invoke-Check 'open-archive-through-registration' {
     $command = Get-Value "HKCU:\Software\Classes\$progId\shell\open\command" ''
     Assert ($command -match '^"([^"]+)" -- "%1"$') "Unexpected open command: $command"
     $since = Get-Date
-    Start-Desktop $Matches[1] "-- `"$Archive`"" | Out-Null
+    $savedPath = $env:Path
+    try {
+        $env:Path = $WindowsPath
+        [ArcForgeShell]::OpenWithProgId($Archive, $progId)
+    } finally { $env:Path = $savedPath }
     $process = Find-Started $since $UserPrograms
-    Assert ($null -ne $process) 'The registered command started no ArcForge.'
+    Assert ($null -ne $process) 'Windows started no ArcForge through the registered ZIP handler.'
     $name = Split-Path -Leaf $Archive
     $window = Wait-Window $process.Id { $_[3] -like "*$name*" } 60
     Assert ($null -ne $window) "No window shows $name."
@@ -1415,7 +1459,7 @@ Invoke-Check 'open-archive-through-registration' {
     [ArcForgeWindows]::Close($window[0])
     Assert-Closed $process 'ArcForge did not close.'
     Assert-DefaultsKept $Before (Get-Associations) 'Opening an archive' | Out-Null
-    [ordered]@{ command = $command; title = $window[3] }
+    [ordered]@{ method = 'ShellExecuteExW with the ZIP ProgID'; prog_id = $progId; command = $command; title = $window[3] }
 } -KeepInstalled
 
 Invoke-Check 'open-with-dialog' {

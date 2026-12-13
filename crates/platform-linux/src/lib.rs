@@ -45,27 +45,81 @@ pub use file_icons::{FileTypeIcon, file_type_icon};
 /// launches it: field codes, D-Bus activation and terminal applications
 /// included. Needs `gio launch` from GLib 2.72 or later.
 pub fn open_with(file: &std::path::Path, desktop_file: &std::path::Path) -> Result<(), String> {
-    use std::process::{Command, Stdio};
-    let output = Command::new("gio")
-        .arg("launch")
-        .arg(desktop_file)
-        .arg(file)
+    let mut command = std::process::Command::new("gio");
+    command.arg("launch").arg(desktop_file).arg(file);
+    wait_for_launch(command)
+}
+
+fn wait_for_launch(mut command: std::process::Command) -> Result<(), String> {
+    use std::process::Stdio;
+
+    // The editor can inherit GIO's streams and keep them open for its whole
+    // session. Give it a working sink and wait only for the launch command.
+    let status = command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .output()
+        .stderr(Stdio::null())
+        .status()
         .map_err(|error| format!("gio: {error}"))?;
-    if output.status.success() {
-        return Ok(());
-    }
-    let message = String::from_utf8_lossy(&output.stderr);
-    let message = message.lines().next().unwrap_or_default().trim();
-    if message.contains("Unknown command") {
-        Err("gio launch needs GLib 2.72 or later".into())
-    } else if message.is_empty() {
-        Err(format!("gio launch returned {}", output.status))
+    if status.success() {
+        Ok(())
     } else {
-        Err(message.to_owned())
+        Err(format!(
+            "gio launch returned {status}. Check that the selected application is installed and that GIO supports launch (GLib 2.72 or later)."
+        ))
+    }
+}
+
+#[cfg(all(test, unix))]
+mod launch_tests {
+    use super::*;
+    use std::process::Command;
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_successful_launch_returns_before_the_editor_releases_stderr() {
+        let directory = tempfile::tempdir().unwrap();
+        let stop = directory.path().join("stop");
+        let closed = directory.path().join("closed");
+        let mut launcher = Command::new("/bin/sh");
+        launcher
+            .arg("-c")
+            .arg(
+                "(remaining=500; while [ ! -e \"$1\" ] && [ \"$remaining\" -gt 0 ]; do
+                    remaining=$((remaining - 1)); sleep 0.02
+                done; echo closed >&2 && : > \"$2\") & exit 0",
+            )
+            .arg("launcher")
+            .arg(&stop)
+            .arg(&closed);
+        let (sender, receiver) = mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            let _ = sender.send(wait_for_launch(launcher));
+        });
+        let result = receiver.recv_timeout(Duration::from_secs(5));
+        std::fs::write(&stop, []).unwrap();
+        thread.join().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !closed.exists() {
+            assert!(
+                Instant::now() < deadline,
+                "the synthetic editor did not exit"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(result.expect("the launcher waited for the editor"), Ok(()));
+    }
+
+    #[test]
+    fn a_failed_launch_reports_its_exit_status() {
+        let mut launcher = Command::new("/bin/sh");
+        launcher.arg("-c").arg("echo rejected >&2; exit 13");
+        let error = wait_for_launch(launcher).expect_err("the editor was not started");
+        assert!(
+            error.starts_with("gio launch returned exit status: 13."),
+            "{error}"
+        );
     }
 }
 

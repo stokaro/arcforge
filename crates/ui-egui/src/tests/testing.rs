@@ -169,6 +169,31 @@ fn a_result_is_dropped_when_the_archive_is_opened_again() {
     );
 }
 
+#[cfg(feature = "native-capture")]
+#[test]
+fn the_damaged_archive_capture_waits_for_the_queued_test_to_reply() {
+    let fixture = damaged_fixture();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+
+    assert!(matches!(
+        workspace.prepare_test_capture(&context, &fixture.path),
+        Ok(None)
+    ));
+    let document = workspace.document.as_ref().unwrap();
+    assert!(workspace.operations.test_of(document).is_some());
+    assert!(workspace.test_alert().is_none());
+    assert!(
+        workspace
+            .prepare_test_capture(&context, &fixture.path)
+            .unwrap()
+            .is_none()
+    );
+
+    finish_job(&mut workspace);
+    assert_eq!(workspace.test_alert().unwrap().kind, AlertKind::Error);
+}
+
 /// The alert's action shows what it selects, also after a search or in a view
 /// that lists one folder (#730).
 #[test]

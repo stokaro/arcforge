@@ -138,6 +138,68 @@ fn every_choice_in_settings_is_saved_and_comes_back_after_a_restart() {
     crate::display::choose(SizeUnits::default(), false);
 }
 
+#[test]
+fn settings_from_a_newer_version_show_that_changes_last_until_quit() {
+    let fixture = Fixture::new(b"unused.txt");
+    let path = fixture.path.with_file_name("settings.json");
+    let future = br#" {"schema_version":99, "appearance":"dark", "future":true} "#;
+    fs::write(&path, future).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = hosted(FormHost::Modeless);
+
+    workspace.load_settings(path.clone(), &context);
+    assert_eq!(workspace.appearance, Appearance::Dark);
+    let output = native_workspace_frame(
+        &context,
+        &mut workspace,
+        egui::vec2(1024.0, 700.0),
+        0,
+        vec![],
+    );
+    assert!(painted_text_rect(&output, crate::preferences::NEWER_SETTINGS_NOTICE).is_some());
+    workspace.dispatch_command(WorkspaceCommand::OpenSettings, &context);
+    let settings = form(&mut workspace, SETTINGS, &context);
+    assert_eq!(
+        settings.pages[0]
+            .rows
+            .iter()
+            .filter(|row| row.label.contains("until you quit"))
+            .count(),
+        1
+    );
+
+    workspace.status = "Ready".into();
+    toggle(&mut workspace, "Show hidden items in Files", true, &context);
+    assert!(workspace.hidden_files_shown());
+    assert_eq!(workspace.status, "Ready");
+    drop(workspace);
+    assert_eq!(fs::read(&path).unwrap(), future);
+}
+
+#[test]
+fn the_newer_settings_notice_survives_startup_open_and_appears_once() {
+    use crate::preferences::NEWER_SETTINGS_NOTICE;
+
+    let fixture = Fixture::new(b"entry.txt");
+    let path = fixture.path.with_file_name("settings.json");
+    fs::write(&path, br#"{"schema_version":99}"#).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = hosted(FormHost::Modeless);
+    workspace.load_settings(path, &context);
+    workspace.initial_path = Some(fixture.path.clone());
+    let size = egui::vec2(1024.0, 700.0);
+
+    let opening = native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    assert!(painted_text_rect(&opening, NEWER_SETTINGS_NOTICE).is_some());
+    finish_job(&mut workspace);
+    let opened = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    assert!(painted_text_rect(&opened, NEWER_SETTINGS_NOTICE).is_some());
+
+    workspace.settings_notice_deadline = Some(std::time::Instant::now());
+    let expired = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    assert!(painted_text_rect(&expired, NEWER_SETTINGS_NOTICE).is_none());
+}
+
 /// The keys name rows in events, and search reaches every one of them.
 #[test]
 fn every_setting_has_its_own_key_an_explanation_and_is_found_by_its_name() {
@@ -707,7 +769,12 @@ fn settled_formats(workspace: &mut ArchiveWorkspace, context: &egui::Context) ->
     loop {
         workspace.poll_open_with(context);
         let formats = row(workspace, "Formats", context);
-        let waits = table(&formats).rows.iter().any(|row| row.cells[3] == "…");
+        // The button asks about every extension of the selected format, not
+        // only the first one the table shows, so wait for all of them.
+        let waits = workspace
+            .open_with
+            .as_ref()
+            .is_some_and(crate::open_with::OpenWith::looks_up);
         if !waits && !workspace.default_change_runs() {
             return formats;
         }

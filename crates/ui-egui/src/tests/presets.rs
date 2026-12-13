@@ -5,14 +5,14 @@ use std::collections::VecDeque;
 use std::sync::Mutex;
 
 use arcforge_core::archive::credentials::{
-    CredentialKey, MemoryStore, RememberedPasswords, StoreKind,
+    CredentialId, CredentialKey, MemoryStore, RememberedPasswords, StoreKind,
 };
 use arcforge_core::archive::post_action::{Placeholder, ProgramArgument, SourceAction};
 #[cfg(arcforge_variant = "app-store")]
 use arcforge_core::archive::post_action::{PostActionPlan, ProgramAction};
 use arcforge_core::archive::preset::{
-    CreateOutputs, DestinationPolicy, PasswordPolicy, Preset, PresetFile, PresetFormat, PresetKind,
-    PresetLevel,
+    CreateOutputs, CreatePreset, DestinationPolicy, PasswordPolicy, Preset, PresetFile,
+    PresetFormat, PresetKind, PresetLevel,
 };
 use arcforge_core::archive::rar::RarVersion;
 use arcforge_core::settings::{self, Settings, saved::Saved};
@@ -569,10 +569,10 @@ fn a_remembered_password_is_only_in_the_store_and_goes_with_its_preset() {
 
     // The copy is selected in the list.
     desk.press(SETTINGS, "Presets", "Remove");
-    desk.workspace.finish_preset_jobs(&desk.context);
+    desk.written();
     assert!(!found(&first));
     desk.press(SETTINGS, "Presets", "Remove");
-    desk.workspace.finish_preset_jobs(&desk.context);
+    desk.written();
     assert!(!found(&second));
     assert!(
         !desk.workspace.form_window_open(PRESET),
@@ -637,7 +637,7 @@ fn a_password_no_preset_uses_any_more_leaves_the_store() {
         desk.workspace.finish_preset_jobs(&desk.context);
         assert!(store.holds(b"secret"), "{what}");
         change(&mut desk);
-        desk.workspace.finish_preset_jobs(&desk.context);
+        desk.written();
         assert!(!store.holds(b"secret"), "{what}");
         assert!(desk.workspace.error.is_none(), "{what}");
     }
@@ -671,6 +671,83 @@ fn a_password_no_preset_uses_any_more_leaves_the_store() {
     desk.workspace.finish_preset_jobs(&desk.context);
     assert_eq!(desk.written().presets().items().len(), 0);
     assert!(!store.holds(b"secret"));
+}
+
+#[test]
+fn a_newer_settings_file_replacing_this_windows_copy_keeps_its_preset_password() {
+    let id = CredentialId::new().unwrap();
+    let key = CredentialKey::for_preset(&id);
+    let store = RememberedPasswords::new(Arc::new(MemoryStore::new(StoreKind::Keychain)));
+    let password = arcforge_core::archive::ArchivePassword::from_utf8(b"secret".to_vec()).unwrap();
+    store.remember(&key, &password).unwrap();
+    let mut settings = Settings::default();
+    let mut presets = settings.presets();
+    presets
+        .add(
+            "Work",
+            Preset::Create(CreatePreset {
+                format: Some(PresetFormat::Zip),
+                password: Some(PasswordPolicy::Stored(id)),
+                ..CreatePreset::default()
+            }),
+        )
+        .unwrap();
+    settings.set_presets(&presets);
+    let mut desk = Desk::with(FormHost::Modeless, &settings);
+    desk.workspace.set_credential_store(store.clone());
+
+    let mut future: serde_json::Value =
+        serde_json::from_slice(&fs::read(desk.file()).unwrap()).unwrap();
+    future["schema_version"] = 99.into();
+    let bytes = serde_json::to_vec(&future).unwrap();
+    fs::write(desk.file(), &bytes).unwrap();
+
+    let row = desk.row(SETTINGS, "Presets");
+    desk.send(
+        SETTINGS,
+        FormEvent::Select {
+            row: row.key,
+            item: Some(table(&row).rows[0].key),
+        },
+    );
+    desk.press(SETTINGS, "Presets", "Remove");
+    assert!(desk.workspace.presets.named("Work").is_none());
+    desk.workspace.finish_preset_jobs(&desk.context);
+    desk.written();
+    assert_eq!(fs::read(desk.file()).unwrap(), bytes);
+    assert!(store.find(&key).unwrap().is_some());
+}
+
+#[test]
+fn a_newer_file_rejecting_a_preset_save_does_not_leave_its_new_password() {
+    let mut desk = Desk::new(FormHost::Modeless);
+    let memory = Arc::new(MemoryStore::new(StoreKind::Keychain));
+    desk.workspace
+        .set_credential_store(RememberedPasswords::new(memory.clone()));
+    desk.workspace.set_native_password_prompt(Box::new(|_, _| {
+        Box::pin(std::future::ready(PasswordAnswer::Typed {
+            password: Zeroizing::new("secret".into()),
+            confirmation: Some(Zeroizing::new("secret".into())),
+            remember: false,
+        }))
+    }));
+    desk.press(SETTINGS, "Presets", "New…");
+    desk.choose("Format", "ZIP");
+    desk.written();
+    let mut future: serde_json::Value =
+        serde_json::from_slice(&fs::read(desk.file()).unwrap()).unwrap();
+    future["schema_version"] = 99.into();
+    let bytes = serde_json::to_vec(&future).unwrap();
+    fs::write(desk.file(), &bytes).unwrap();
+
+    desk.choose("Password", "Remember a Password…");
+    desk.workspace
+        .service_native_picker(&NoNativeParent, &desk.context);
+    desk.workspace.finish_preset_jobs(&desk.context);
+    desk.written();
+
+    assert_eq!(fs::read(desk.file()).unwrap(), bytes);
+    assert!(!memory.holds(b"secret"));
 }
 
 #[test]
