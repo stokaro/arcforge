@@ -3648,6 +3648,180 @@ fn assert_decoded_before_the_entry(copying: &[OpenProgress], prefix: u64, size: 
     assert_eq!((last.bytes, last.decoded_bytes), (size, prefix), "{last:?}");
 }
 
+/// A real ZIP reader with one simulated blocked positional read. The gate
+/// does not inspect the cancellation token, just as a pending file-system
+/// request may not see it.
+#[derive(Debug)]
+struct BlockedPreviewSource {
+    file: HostFile,
+    written: Arc<AtomicU64>,
+    entered: std::sync::mpsc::SyncSender<u64>,
+    release: std::sync::Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+}
+
+impl ReadSource for BlockedPreviewSource {
+    fn len(&self) -> u64 {
+        self.file.len()
+    }
+
+    fn read_at(&self, offset: u64, buffer: &mut [u8]) -> Result<usize, ArchiveError> {
+        let written = self.written.load(Ordering::Acquire);
+        if written > 0
+            && let Some(release) = self.release.lock().unwrap().take()
+        {
+            self.entered
+                .send(written)
+                .map_err(|error| ArchiveError::Io(error.to_string()))?;
+            release
+                .recv_timeout(Duration::from_secs(10))
+                .map_err(|error| ArchiveError::Io(error.to_string()))?;
+        }
+        self.file.read_at(offset, buffer)
+    }
+
+    fn identity(&self) -> &SourceIdentity {
+        self.file.identity()
+    }
+
+    fn check_unchanged(&self) -> Result<(), ArchiveError> {
+        self.file.check_unchanged()
+    }
+}
+
+#[test]
+#[ignore = "isolated #545 measurement of the process's in-flight preview spool"]
+fn canceled_zip_preview_releases_its_partial_copy_after_a_blocked_read_returns() {
+    use crate::archive::{PreviewRangeIntegrity, prepare_entry_preview_range};
+    use std::sync::{Mutex, mpsc};
+
+    let folder = Folder::new();
+    crate::archive::temporary::use_process_root(folder.0.join("sessions"));
+    let path = folder.0.join("Blocked read.zip");
+    let mut payload = vec![0; 1024 * 1024];
+    // Keep the compressed data larger than a single provider read.
+    let mut sequence = 1_u32;
+    for word in payload.as_chunks_mut::<4>().0 {
+        sequence = sequence.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        *word = sequence.to_le_bytes();
+    }
+    let mut zip = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+    zip.start_file(
+        "Preview.txt",
+        zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated)
+            .compression_level(Some(1)),
+    )
+    .unwrap();
+    zip.write_all(&payload).unwrap();
+    zip.finish().unwrap();
+    let source_bytes = fs::read(&path).unwrap();
+    let policy = FilenamePolicy::default();
+    let limits = ArchiveLimits::user_started();
+    let cancel = CancellationToken::new();
+    let mut snapshot = open_archive(&path, &policy, &limits, &cancel).unwrap();
+    let wanted = entry(&snapshot, "Preview.txt");
+    assert!(
+        super::super::open_entry_preview_range(&snapshot, wanted, &limits, &cancel)
+            .unwrap()
+            .is_none()
+    );
+
+    let written = Arc::new(AtomicU64::new(0));
+    let (entered, observed_read) = mpsc::sync_channel(1);
+    let (release_read, release) = mpsc::channel();
+    let source = Arc::new(BlockedPreviewSource {
+        file: HostFile::open_selected(&path).unwrap(),
+        written: Arc::clone(&written),
+        entered,
+        release: Mutex::new(Some(release)),
+    });
+    // Substitute the normal provider session with the same ZIP parser and
+    // extractor reading the instrumented file via its positional adapter.
+    let opened = crate::archive::provider::ZipProvider
+        .open_set(
+            ProviderSource::new(path.clone(), fs::File::open(&path).unwrap()),
+            source,
+            &ReadMeter::default(),
+            &policy,
+            &limits,
+            &cancel,
+            None,
+            &OpenProgressSink::default(),
+        )
+        .unwrap();
+    assert_eq!(opened.metadata_revision, snapshot.metadata_revision);
+    snapshot.session = opened.session;
+    assert!(live::lock().is_empty(), "run this measurement in isolation");
+
+    let progress = OpenProgressSink::every_report(move |sample| {
+        written.store(sample.bytes, Ordering::Release);
+    });
+    let (returned, result) = mpsc::channel();
+    let preparing = {
+        let snapshot = snapshot.clone();
+        let cancel = cancel.clone();
+        std::thread::spawn(move || {
+            let outcome = prepare_entry_preview_range(
+                &snapshot,
+                wanted,
+                &StreamLimits::user_started(),
+                &cancel,
+                &progress,
+            );
+            let _ = returned.send((Instant::now(), outcome));
+        })
+    };
+    let written = observed_read.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!((1..payload.len() as u64).contains(&written));
+    let copy = live::lock()[0].0.clone();
+    assert_eq!(fs::metadata(&copy).unwrap().len(), written);
+
+    let canceled = Instant::now();
+    cancel.cancel();
+    assert!(matches!(
+        result.recv_timeout(Duration::from_millis(200)),
+        Err(mpsc::RecvTimeoutError::Timeout)
+    ));
+    assert_eq!(fs::metadata(&copy).unwrap().len(), written);
+    let released = Instant::now();
+    release_read.send(()).unwrap();
+    let (ended, outcome) = result.recv_timeout(Duration::from_secs(5)).unwrap();
+    preparing.join().unwrap();
+    assert!(
+        matches!(outcome, Err(ArchiveError::Cancelled)),
+        "{outcome:?}"
+    );
+    assert!(!copy.parent().unwrap().exists());
+    assert!(live::lock().is_empty());
+
+    let retry = prepare_entry_preview_range(
+        &snapshot,
+        wanted,
+        &StreamLimits::user_started(),
+        &CancellationToken::new(),
+        &OpenProgressSink::default(),
+    )
+    .unwrap();
+    assert_eq!(retry.integrity(), PreviewRangeIntegrity::Verified);
+    let window = retry.read(0, &limits, &CancellationToken::new()).unwrap();
+    assert_eq!(window.bytes.as_slice(), &payload[..window.bytes.len()]);
+    let retry_copy = live::lock()[0].0.clone();
+    drop(retry);
+    assert!(!retry_copy.parent().unwrap().exists());
+    assert!(live::lock().is_empty());
+    assert_eq!(fs::read(path).unwrap(), source_bytes);
+    println!(
+        "{}",
+        serde_json::json!({
+            "bytes_written_when_blocked": written,
+            "canceled_until_read_release_us": released.duration_since(canceled).as_micros(),
+            "read_release_until_canceled_us": ended.duration_since(released).as_micros(),
+            "private_copy_removed": true,
+            "retry_crc_verified": true,
+        })
+    );
+}
+
 /// Cancel while the RAR producer is blocked in a call that does not look
 /// at Cancel, as in a read of a share that stopped answering, returns at
 /// once: the producer is left to end by itself. It ends when the block is

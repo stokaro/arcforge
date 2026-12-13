@@ -4318,9 +4318,31 @@ fn the_preview_window_offers_to_prepare_an_unknown_size_entry() {
         }
     ));
     let report: jobs::ReportProgress = Arc::new(|_| {});
+    let completed = jobs::execute(&request, &report).expect("prepare a verified spool");
+    let Completed::PreviewPage(page) = &completed else {
+        panic!("expected a prepared preview page");
+    };
+    let canceled_copy = Arc::downgrade(&page.source);
+    assert!(workspace.cancel_preview_request());
+    let document = workspace.document.clone().expect("open gzip document");
+    workspace.load_range_page(document, 0, None, 0, &context);
+    let retry = requests.try_recv().expect("retry preparation");
     workspace.apply(Reply {
         ticket: request.ticket,
-        result: jobs::execute(&request, &report),
+        result: Ok(completed),
+    });
+    assert!(
+        workspace.range_preview.is_none(),
+        "a canceled page was shown"
+    );
+    assert!(
+        canceled_copy.upgrade().is_none(),
+        "the canceled spool lease survived"
+    );
+    assert_eq!(workspace.current, Some(retry.ticket));
+    workspace.apply(Reply {
+        ticket: retry.ticket,
+        result: jobs::execute(&retry, &report),
     });
     let page = workspace.range_preview.as_ref().expect("prepared Hex page");
     assert_eq!(page.source.size(), content.len() as u64);

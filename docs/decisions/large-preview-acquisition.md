@@ -216,6 +216,54 @@ the preview, offered Reopen, and deleted the stale copy on both systems. Selecti
 different archive row during predecessor decoding also closed the obsolete
 preview and released its copy on both systems.
 
+## Cancellation during a blocked ZIP read
+
+The blocked-read probe generates a Deflate ZIP and starts the desktop's
+checked spool preparation. The ZIP provider reads the file through its
+positional source adapter. A test source forwards all reads to the real
+file and gates one read after progress shows the spool has already received
+bytes. The gated read deliberately ignores the cancellation token. The
+probe checks the partial file before and during cancellation, releases the
+read, then checks the typed result, folder deletion, and unchanged archive.
+A retry must return the original page with verified CRC and remove the
+private folder when its lease ends.
+
+Five runs on macOS 27.2.1 (26B131) ARM64 used Rust 1.100.1 in the release
+test profile with LTO off and 16 codegen units, on the product paths from
+`1761f5d05`. Each run had written 8,155 bytes when the read blocked. The
+partial file remained throughout the 200 ms hold after cancellation.
+After gate release, preparation returned `Cancelled` and removed the file
+and folder within 1.18–3.15 ms. The wait during the hold came from the
+simulated source. An actual stalled file-system read controls how long its
+worker and incomplete copy remain. All five retries verified CRC and
+returned the original page.
+
+ZIP preview preparation runs on the desktop's shared document worker.
+Canceling retires the request at once. A subsequent preview on that worker
+can still wait for the preceding read to finish. The open worker already
+limits the number of canceled opens allowed to remain in flight. Any
+preview worker change that lets the next read start while a canceled one
+is blocked needs its own bound on retained decoders and private files.
+[Cancel during a blocked call](open-progress.md#blocked-calls-on-each-platform).
+The existing compressed TAR listing test returned in 27.9 ms on the same
+build while its decoder was still blocked. It exercises listing and the
+decoder channel. Preview-spool cleanup during that wait remains unmeasured.
+
+The preview controller test uses a separate race. A verified page finishes
+before Stop, but its reply arrives after a retry has been queued. The old
+page and its spool lease drop, and the reply leaves the retry active.
+
+Run the probe by itself so the spool inspection sees only its own copies.
+
+```sh
+CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
+cargo test --locked --release -p arcforge-core --lib \
+  canceled_zip_preview_releases_its_partial_copy_after_a_blocked_read_returns \
+  -- --ignored --nocapture
+cargo test --locked -p arcforge-ui-egui --lib \
+  the_preview_window_offers_to_prepare_an_unknown_size_entry
+```
+
 ## Desktop raster view
 
 A paged preview recognizes JPEG, PNG, and TIFF from the first original-byte
@@ -402,5 +450,6 @@ process memory report.
 
 - Measure high-resolution image decode memory and timing across the
   range-backed and whole-entry acquisition paths.
-- Measure cancellation and cleanup with a source blocked inside a read.
-  Verify view changes during work on the remaining desktop platforms.
+- Verify view changes during work on the remaining desktop platforms.
+  Measure cancellation of other provider paths while their source reads are
+  blocked.
