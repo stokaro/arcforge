@@ -2,7 +2,7 @@ name: Replay an ArcForge archive drag to Nautilus
 
 on:
   push:
-    branches: [probe/p1-wayland-outbound-current]
+    branches: [p1/zip-outbound-release-integration]
 
 permissions:
   contents: read
@@ -45,6 +45,8 @@ jobs:
           assert contents.count(pin) == 1
           workspace.write_text(contents.replace(pin, f'winit = {{ path = "{sys.argv[1]}" }}', 1))
           PY
+          cargo +1.100.1 build -p arcforge
+          cargo +1.100.1 test -p arcforge-ui-egui --lib archive_drag
           cargo +1.100.1 build -p arcforge --features native-capture
           cargo +1.100.1 build -p arcforge-alert-gtk
       - name: Check compositor cancellation during file preparation

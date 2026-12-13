@@ -1103,11 +1103,7 @@ impl ArchiveWorkspace {
         // A nested open stops at once and leaves nothing to wait for, as a
         // file's open does.
         self.cancel_nested_open();
-        #[cfg(any(
-            target_os = "macos",
-            windows,
-            all(target_os = "linux", feature = "native-capture")
-        ))]
+        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
         self.cancel_pending_archive_drags();
         if self.file_job_active() {
             self.cancel();

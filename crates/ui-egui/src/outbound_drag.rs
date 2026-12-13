@@ -2,40 +2,24 @@
 //! The native host invokes one writer per accepted promise off the UI thread.
 
 use std::collections::BTreeSet;
-#[cfg(any(
-    target_os = "macos",
-    windows,
-    all(target_os = "linux", feature = "native-capture")
-))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-#[cfg(all(target_os = "linux", feature = "native-capture"))]
+#[cfg(target_os = "linux")]
 use arcforge_core::archive::temporary::{CopyOrigin, Sensitivity, TemporaryCopy};
 use arcforge_core::archive::{
     ArchiveCapability, CancellationToken, EntryId, EntryKind, ExtractionProgress, NameState,
 };
-#[cfg(any(
-    target_os = "macos",
-    windows,
-    all(target_os = "linux", feature = "native-capture")
-))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 use arcforge_core::archive::{
     ArchiveError, ExtractionLimits, ExtractionStatus, PromisedExtraction, extract_promised,
 };
 
-#[cfg(any(
-    target_os = "macos",
-    windows,
-    all(target_os = "linux", feature = "native-capture")
-))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 use super::folder_key;
 use super::{MovePayload, inside_any, parent_folder};
-#[cfg(any(
-    target_os = "macos",
-    windows,
-    all(target_os = "linux", feature = "native-capture")
-))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 use crate::jobs::PreparedDocument;
 use crate::{ArchiveWorkspace, RowKey, native_path};
 
@@ -62,13 +46,13 @@ pub struct WindowsArchiveDragRequest {
     pub complete: Box<dyn FnOnce(Result<bool, String>)>,
 }
 
-#[cfg(all(target_os = "linux", feature = "native-capture"))]
+#[cfg(target_os = "linux")]
 pub struct WaylandArchiveFiles {
     pub paths: Vec<std::path::PathBuf>,
     pub hand_off: Box<dyn FnOnce() -> Result<(), String> + Send>,
 }
 
-#[cfg(all(target_os = "linux", feature = "native-capture"))]
+#[cfg(target_os = "linux")]
 pub struct WaylandArchiveDragRequest {
     pub prepare: Box<dyn FnOnce() -> Result<WaylandArchiveFiles, String> + Send>,
     pub canceled: Box<dyn Fn() -> bool + Send>,
@@ -86,9 +70,9 @@ struct Progress {
     current: Option<ExtractionProgress>,
     failed: bool,
     results: Vec<PromiseOutcome>,
-    #[cfg(all(target_os = "linux", feature = "native-capture"))]
+    #[cfg(target_os = "linux")]
     handed_off: Vec<TemporaryCopy>,
-    #[cfg(all(target_os = "linux", feature = "native-capture"))]
+    #[cfg(target_os = "linux")]
     handoff_warnings: Vec<String>,
 }
 
@@ -100,11 +84,7 @@ struct PromiseOutcome {
 }
 
 struct Selection {
-    #[cfg(any(
-        target_os = "macos",
-        windows,
-        all(target_os = "linux", feature = "native-capture")
-    ))]
+    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     path: String,
     directory: bool,
     entry: Option<EntryId>,
@@ -173,11 +153,7 @@ impl ArchiveWorkspace {
                 return None;
             }
             let selection = Selection {
-                #[cfg(any(
-                    target_os = "macos",
-                    windows,
-                    all(target_os = "linux", feature = "native-capture")
-                ))]
+                #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
                 path: path.to_owned(),
                 directory,
                 entry,
@@ -313,7 +289,7 @@ impl ArchiveWorkspace {
         ))
     }
 
-    #[cfg(all(target_os = "linux", feature = "native-capture"))]
+    #[cfg(target_os = "linux")]
     pub fn prepare_wayland_archive_drag(
         &mut self,
         context: &egui::Context,
@@ -478,7 +454,7 @@ impl ArchiveWorkspace {
             let Ok(mut progress) = work.state.lock() else {
                 continue;
             };
-            #[cfg(all(target_os = "linux", feature = "native-capture"))]
+            #[cfg(target_os = "linux")]
             for copy in std::mem::take(&mut progress.handed_off) {
                 self.temporary.adopt(copy, true);
             }
@@ -521,10 +497,7 @@ impl ArchiveWorkspace {
         ui.spinner();
         #[cfg(windows)]
         ui.small("Esc to stop");
-        #[cfg(any(
-            target_os = "macos",
-            all(target_os = "linux", feature = "native-capture")
-        ))]
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         if ui
             .add_enabled(
                 !work.cancel.is_cancelled(),
@@ -608,11 +581,7 @@ fn stage_for_explorer(
     Ok(WindowsArchiveDrop { paths, staging })
 }
 
-#[cfg(any(
-    target_os = "macos",
-    windows,
-    all(target_os = "linux", feature = "native-capture")
-))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 fn write_promise(
     document: &PreparedDocument,
     selection: &Selection,
@@ -676,11 +645,7 @@ fn write_promise(
     })
 }
 
-#[cfg(any(
-    target_os = "macos",
-    windows,
-    all(target_os = "linux", feature = "native-capture")
-))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 fn drop_error(error: &ArchiveError) -> String {
     match error {
         ArchiveError::PasswordRequired { .. } | ArchiveError::WrongPassword { .. } => {

@@ -720,7 +720,7 @@ pub(crate) struct NativeShell {
     archive_drag: Option<arcforge_platform_macos::ArchiveDrag>,
     #[cfg(windows)]
     archive_drag: Option<arcforge_platform_windows::ArchiveDrag>,
-    #[cfg(all(target_os = "linux", feature = "native-capture"))]
+    #[cfg(target_os = "linux")]
     wayland_archive_drag: Option<arcforge_platform_linux::wayland_drag::ArchiveDrag>,
     // The native panel closes before its URL is released during teardown.
     #[cfg(target_os = "macos")]
@@ -886,8 +886,8 @@ impl NativeShell {
         context: &eframe::egui::Context,
         frame: &eframe::Frame,
     ) {
-        #[cfg(all(target_os = "linux", feature = "native-capture"))]
-        if std::env::var_os("ARCFORGE_PROBE_WAYLAND_DRAG").is_some() {
+        #[cfg(target_os = "linux")]
+        {
             use raw_window_handle::{HasWindowHandle, RawWindowHandle};
             workspace.set_native_archive_drag_attached(
                 frame
@@ -1466,10 +1466,8 @@ impl NativeShell {
                 context.request_repaint_after(std::time::Duration::from_millis(16));
             }
         }
-        #[cfg(all(target_os = "linux", feature = "native-capture"))]
-        if std::env::var_os("ARCFORGE_PROBE_WAYLAND_DRAG").is_some() {
-            self.start_wayland_archive_drag(workspace, context, frame);
-        }
+        #[cfg(target_os = "linux")]
+        self.start_wayland_archive_drag(workspace, context, frame);
         #[cfg(windows)]
         self.present_windows_open_path(workspace, context, frame);
         #[cfg(windows)]
@@ -1555,7 +1553,7 @@ impl NativeShell {
         }
     }
 
-    #[cfg(all(target_os = "linux", feature = "native-capture"))]
+    #[cfg(target_os = "linux")]
     fn start_wayland_archive_drag(
         &mut self,
         workspace: &mut ArchiveWorkspace,
@@ -1599,6 +1597,8 @@ impl NativeShell {
             complete,
         } = request;
         let worker = self.wayland_archive_drag.as_ref().unwrap();
+        let trace = cfg!(feature = "native-capture")
+            && std::env::var_os("ARCFORGE_PROBE_WAYLAND_DRAG").is_some();
         if worker.start(Request {
             origin: Origin {
                 seat: origin.seat,
@@ -1613,11 +1613,14 @@ impl NativeShell {
             }),
             canceled,
             complete,
+            trace,
         }) {
-            eprintln!(
-                "wayland archive drag: claimed native press {}",
-                origin.serial
-            );
+            if trace {
+                eprintln!(
+                    "wayland archive drag: claimed native press {}",
+                    origin.serial
+                );
+            }
             workspace.native_archive_drag_started(work, context);
         } else {
             self.wayland_archive_drag = None;

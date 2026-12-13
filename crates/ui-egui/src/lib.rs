@@ -49,13 +49,9 @@ mod memory_prompt;
 mod moving;
 #[cfg(target_os = "macos")]
 pub use moving::outbound::ArchiveDragRequest;
-#[cfg(any(
-    target_os = "macos",
-    windows,
-    all(target_os = "linux", feature = "native-capture")
-))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 pub use moving::outbound::ArchiveDragWork;
-#[cfg(all(target_os = "linux", feature = "native-capture"))]
+#[cfg(target_os = "linux")]
 pub use moving::outbound::{WaylandArchiveDragRequest, WaylandArchiveFiles};
 #[cfg(windows)]
 pub use moving::outbound::{WindowsArchiveDragRequest, WindowsArchiveDrop};
@@ -1210,17 +1206,9 @@ pub struct ArchiveWorkspace {
     show_inspector: bool,
     generation: u64,
     request: u64,
-    #[cfg(any(
-        target_os = "macos",
-        windows,
-        all(target_os = "linux", feature = "native-capture")
-    ))]
+    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     native_archive_drag_attached: bool,
-    #[cfg(any(
-        target_os = "macos",
-        windows,
-        all(target_os = "linux", feature = "native-capture")
-    ))]
+    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     archive_drags: Vec<ArchiveDragWork>,
     current: Option<Ticket>,
     /// The open that waits for canceled ones to end, and the status it
@@ -1598,17 +1586,9 @@ impl ArchiveWorkspace {
             show_inspector: true,
             generation: 0,
             request: 0,
-            #[cfg(any(
-                target_os = "macos",
-                windows,
-                all(target_os = "linux", feature = "native-capture")
-            ))]
+            #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
             native_archive_drag_attached: false,
-            #[cfg(any(
-                target_os = "macos",
-                windows,
-                all(target_os = "linux", feature = "native-capture")
-            ))]
+            #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
             archive_drags: Vec::new(),
             current: None,
             waiting_open: None,
@@ -2946,11 +2926,7 @@ impl ArchiveWorkspace {
             WorkspaceCommand::CancelOperation if self.cleanup_review.is_some() => {
                 self.cancel_cleanup_review()
             }
-            #[cfg(any(
-                target_os = "macos",
-                windows,
-                all(target_os = "linux", feature = "native-capture")
-            ))]
+            #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
             WorkspaceCommand::CancelOperation if self.stop_archive_drag() => {}
             WorkspaceCommand::CancelOperation if self.extraction_active() => {
                 self.cancel_extraction_job();
@@ -3481,11 +3457,7 @@ impl ArchiveWorkspace {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui) {
-        #[cfg(any(
-            target_os = "macos",
-            windows,
-            all(target_os = "linux", feature = "native-capture")
-        ))]
+        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
         self.update_archive_drag();
         self.native_archive_path_bounds = None;
         self.native_files_controls = None;
@@ -4915,11 +4887,7 @@ impl ArchiveWorkspace {
     }
 
     fn cancel(&mut self) {
-        #[cfg(any(
-            target_os = "macos",
-            windows,
-            all(target_os = "linux", feature = "native-capture")
-        ))]
+        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
         if self.archive_drag_writing() {
             // Closing the window may already have canceled the drag. It
             // remains active until the native writer returns.
@@ -7794,11 +7762,7 @@ impl ArchiveWorkspace {
     }
 
     fn status_message_row(&mut self, ui: &mut egui::Ui) {
-        #[cfg(any(
-            target_os = "macos",
-            windows,
-            all(target_os = "linux", feature = "native-capture")
-        ))]
+        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
         self.archive_drag_progress(ui);
         if self.current.is_some() {
             ui.spinner();
@@ -7941,29 +7905,17 @@ impl ArchiveWorkspace {
                 .is_none_or(|deadline| std::time::Instant::now() < deadline)
     }
 
-    #[cfg(not(any(
-        target_os = "macos",
-        windows,
-        all(target_os = "linux", feature = "native-capture")
-    )))]
+    #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
     fn can_begin_archive_drag(&self) -> bool {
         false
     }
 
-    #[cfg(not(any(
-        target_os = "macos",
-        windows,
-        all(target_os = "linux", feature = "native-capture")
-    )))]
+    #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
     fn archive_drag_writing(&self) -> bool {
         false
     }
 
-    #[cfg(not(any(
-        target_os = "macos",
-        windows,
-        all(target_os = "linux", feature = "native-capture")
-    )))]
+    #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
     fn can_stop_archive_drag(&self) -> bool {
         false
     }

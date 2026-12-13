@@ -34,6 +34,7 @@ pub struct PreparedFiles {
 }
 
 pub struct Request {
+    pub trace: bool,
     pub origin: Origin,
     pub prepare: Box<dyn FnOnce() -> Result<PreparedFiles, String> + Send>,
     pub canceled: Box<dyn Fn() -> bool + Send>,
@@ -99,6 +100,7 @@ fn deliver(
         prepare,
         canceled,
         complete,
+        trace,
     } = request;
     let handle = queue.handle();
     let device = manager.get_data_device(&origin.seat, &handle, ());
@@ -108,7 +110,9 @@ fn deliver(
     device.start_drag(Some(&source), &origin.surface, None, origin.serial);
     let mut offer = Offer::new(source.clone());
 
-    eprintln!("wayland archive drag: offer {}", origin.serial);
+    if trace {
+        eprintln!("wayland archive drag: offer {}", origin.serial);
+    }
     let result = run_offer(&mut offer, prepare, &*canceled, |offer| {
         queue.flush().map_err(|err| err.to_string())?;
         queue
@@ -116,8 +120,10 @@ fn deliver(
             .map(|_| ())
             .map_err(|err| err.to_string())
     });
-    let message = format!("wayland archive drag: finished {result:?}");
-    eprintln!("{message}");
+    if trace {
+        let message = format!("wayland archive drag: finished {result:?}");
+        eprintln!("{message}");
+    }
     source.destroy();
     device.release();
     let _ = queue.flush();
