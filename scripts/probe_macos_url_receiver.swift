@@ -2,7 +2,8 @@
 // reads their file URLs from the drag pasteboard when the button is
 // released, and files dropped on its Dock icon arrive as an open request.
 // It reads each file at once. The app-drop probe (#540) drops ArcForge's
-// archive entries on both and checks what it recorded.
+// archive entries on its window and checks what it recorded, and that no
+// drop meant for another app reached it.
 //
 // It records the deliveries in received-urls.json beside its app bundle.
 

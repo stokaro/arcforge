@@ -39,7 +39,7 @@ jobs:
           save-if: false
       - name: Build ArcForge
         run: cargo build --locked --target "$TARGET" -p arcforge --features native-capture
-      - name: Drop on the Dock and on TextEdit, edit there and update the archive
+      - name: Drop on an app window and on TextEdit's Dock icon, edit there and update the archive
         run: |
           set -euo pipefail
           output="$RUNNER_TEMP/arcforge-dock-evidence"
@@ -58,8 +58,8 @@ jobs:
               archive.writestr('Other.txt', 'outside the selection\n')
           PY
           xcrun swiftc scripts/replay_macos_textedit_save.swift -o "$RUNNER_TEMP/replay-textedit"
-          # The receiver is an app bundle that opens any file, so the Dock
-          # takes a drop on its icon.
+          # The receiver takes drops on its window. It is an app bundle that
+          # opens any file, so it would record a Dock drop sent to it.
           receiver="$RUNNER_TEMP/File URL Receiver.app"
           mkdir -p "$receiver/Contents/MacOS"
           xcrun swiftc -warnings-as-errors scripts/probe_macos_url_receiver.swift -o "$receiver/Contents/MacOS/url-receiver"

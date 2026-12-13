@@ -1,6 +1,6 @@
-// Drag an archive file from ArcForge onto an app's window and onto its
-// Dock icon, edit the copy the Dock opened in TextEdit, and update the
-// archive from the question ArcForge asks (#540).
+// Drag an archive file from ArcForge onto an app's window and onto
+// TextEdit's Dock icon, edit the copy the Dock opened in TextEdit, and
+// update the archive from the question ArcForge asks (#540).
 import AppKit
 import ApplicationServices
 
@@ -304,7 +304,10 @@ func settledDockItem(_ title: String) throws -> CGRect {
         // Holds the Notes.txt row over `goal`, then either cancels with
         // Escape or releases there. Returns the copies that existed while
         // the button was still down.
-        func drag(to goal: CGPoint, cancel: Bool, frame: String) throws -> [URL] {
+        // Held over a Dock icon for long, the Dock shows the app's windows,
+        // and a release on the icon then opens nothing; `hold` keeps a
+        // drop on an icon short, and its frame is captured after.
+        func drag(to goal: CGPoint, cancel: Bool, frame: String?, hold: TimeInterval = 1.2) throws -> [URL] {
             try post(.mouseMoved, row)
             try post(.leftMouseDown, row)
             heldAt = row
@@ -317,10 +320,9 @@ func settledDockItem(_ title: String) throws -> CGRect {
                 try post(.leftMouseDragged, location)
                 heldAt = location
             }
-            // The Dock highlights an app that opens the file after a pause.
-            RunLoop.main.run(until: Date().addingTimeInterval(1.2))
+            RunLoop.main.run(until: Date().addingTimeInterval(hold))
             let held = copyFolders()
-            try capture(output, frame)
+            if let frame { try capture(output, frame) }
             if cancel {
                 key(53) // Escape cancels the held drag.
                 try post(.leftMouseUp, row)
@@ -347,8 +349,8 @@ func settledDockItem(_ title: String) throws -> CGRect {
         // on the hosted runners, even one with only a plain file URL
         // (TextEdit logs CoreDrag error -1850), so a minimal AppKit window
         // that reads dropped file URLs as most apps do takes the drop.
-        // Launch Services starts it, so the Dock sends a drop on its icon
-        // to this instance. It records what it gets beside its bundle.
+        // Launch Services starts it, and it records what it gets beside its
+        // bundle.
         let received = receiverBundle.deletingLastPathComponent().appendingPathComponent("received-urls.json")
         let receiverID = "com.stokaro.arcforge.probe.url-receiver"
         let (launched, _) = try runTool("/usr/bin/open", [receiverBundle.path])
@@ -399,32 +401,29 @@ func settledDockItem(_ title: String) throws -> CGRect {
         try require(record?["dragged_out_at"] is NSNumber, "The copy is not recorded as dragged out")
         print("Releasing over an app's window gave it the recorded copy \(windowCopy.path)")
 
-        // Released on the app's Dock icon, the drop asks the app to open a
-        // recorded copy of its own. TextEdit's drag handling fails on the
-        // hosted runners here too, so the app is the same receiver.
-        let receiverIcon = try settledDockItem("File URL Receiver")
+        // Released on TextEdit's Dock icon, the drop opens a recorded copy
+        // of its own in TextEdit, which an editor then changes. The Dock
+        // also asks for the file promise in the temporary folder, which
+        // ArcForge refuses, so TextEdit opens only that copy. The icon
+        // moved when the receiver's joined the Dock.
+        let textEditIcon = try settledDockItem("TextEdit")
         _ = arcforge.activate()
-        _ = try drag(to: CGPoint(x: receiverIcon.midX, y: receiverIcon.midY), cancel: false,
-                     frame: "04-held-over-dock")
-        let opened = try wait("The app did not open the file dropped on its Dock icon") { () -> [String: String]? in
-            let drops = deliveries()
-            guard drops.count == 2, drops[1]["via"] as? String == "open" else { return nil }
-            return (drops[1]["files"] as? [[String: String]]).flatMap { $0.count == 1 ? $0[0] : nil }
-        }
+        _ = try drag(to: CGPoint(x: textEditIcon.midX, y: textEditIcon.midY), cancel: false, frame: nil, hold: 0.4)
+        _ = try wait("TextEdit did not open Notes.txt from its Dock icon") { notesOpenInTextEdit() ? true : nil }
+        try capture(output, "04-textedit-after-dock-drop")
         let copy = try wait("The Dock's drop did not leave a second recorded copy") { () -> URL? in
             let files = copiedNotes().filter { $0.standardizedFileURL != windowCopy.standardizedFileURL }
             return files.count == 1 && copyFolders().count == 2 && recordedCopies().count == 2 ? files[0] : nil
         }
-        try require(URL(fileURLWithPath: opened["path"] ?? "").standardizedFileURL.resolvingSymlinksInPath()
-                        == copy.standardizedFileURL.resolvingSymlinksInPath(),
-                    "The app opened another path than the recorded copy: \(deliveries())")
-        try require(opened["text"] == original, "The copy the Dock opened did not hold the entry's bytes")
-        print("Releasing over the app's Dock icon opened the recorded copy \(copy.path)")
-
-        // An editor changes the copy: TextEdit opens it.
-        NSWorkspace.shared.open([copy], withApplicationAt: URL(fileURLWithPath: "/System/Applications/TextEdit.app"),
-                                configuration: NSWorkspace.OpenConfiguration())
-        _ = try wait("TextEdit did not show Notes.txt") { notesOpenInTextEdit() ? true : nil }
+        try require((try? String(contentsOf: copy, encoding: .utf8)) == original,
+                    "The copy TextEdit opened does not hold the entry's bytes")
+        let promised = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("Notes.txt")
+        try require(!FileManager.default.fileExists(atPath: promised.path),
+                    "The Dock was given the promised file in the temporary folder as well")
+        try require(windows(editor).filter { (attribute($0, "AXTitle") as? String)?.contains("Notes") == true }.count == 1,
+                    "TextEdit opened more than one Notes document")
+        try require(deliveries().count == 1, "The receiver got files meant for TextEdit: \(deliveries())")
+        print("Releasing over TextEdit's Dock icon opened the recorded copy \(copy.path) and nothing else")
 
         let (status, report) = try runTool(replayHelper, [copy.path, suffix, String(application.processIdentifier)])
         try require(status == 0, "The TextEdit replay failed")
