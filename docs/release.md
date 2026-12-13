@@ -1009,6 +1009,20 @@ ten required runs.
 | `3c9b2e994` | [28:31](https://github.com/stokaro/arcforge/actions/runs/49098766035/job/151032202791) | [31:21](https://github.com/stokaro/arcforge/actions/runs/49098766035/job/151032202884) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49098766035/job/151058726935) |
 | `43fd3cb69` | [26:43](https://github.com/stokaro/arcforge/actions/runs/49108533080/job/151063009891) | [35:28](https://github.com/stokaro/arcforge/actions/runs/49108533080/job/151063010025) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49108533080/job/151088324231) |
 
+A third [candidate run](https://github.com/stokaro/arcforge/actions/runs/49130042219)
+at `68b8a60a1` finished the Apple silicon source and package jobs in 23:32
+and 37:24. Its [Windows x64 native check](https://github.com/stokaro/arcforge/actions/runs/49130042219/job/151131110314)
+reported the opening Inspector divider going from 12 to 0 pixels before its
+297-pixel endpoint. The run failed and the count stays at two.
+
+The [Windows diagnostic replay](https://github.com/stokaro/arcforge/actions/runs/49138966264)
+used the packaged x64 application from the same source commit on the
+Windows Server 2025 runner desktop at 96 DPI. All three openings reached
+297 pixels with monotonic measured widths. The original failure came from
+the CI debug executable. A recurrence needs the sampled pixel strips on
+both sides of the reported reversal to distinguish the composition
+measurement from a genuine reversal.
+
 ## macOS Developer ID signing
 
 The tag workflow calls CI with `sign_macos: true` and passes these organization
