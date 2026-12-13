@@ -495,9 +495,10 @@ up to two background readers per workspace. When a canceled read is still
 ending, another preview can start without waiting for the document worker.
 When both slots are occupied, only the latest request waits. An exclusive
 operation on the document worker waits for the canceled preview readers and
-discards their replies before it starts. A provider with a serialized
-source cursor, such as a standalone gzip stream, may still make reads of
-that same document wait for each other.
+discards their replies before it starts. Standalone compressed streams
+open a fresh checked cursor per decode, so a held read no longer holds the
+stream provider's input lock. Other providers may still serialize reads.
+[Stream source checks](../streams.md#reading-and-its-results).
 
 The [scratch-file experiment](large-preview-acquisition.md) measures the
 first preview page, predecessor work, repeat seeks, cancellation, and cleanup.

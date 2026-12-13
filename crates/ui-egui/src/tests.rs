@@ -4363,7 +4363,6 @@ fn the_preview_window_offers_to_prepare_an_unknown_size_entry() {
 #[test]
 fn a_paged_preview_can_retry_while_its_canceled_read_is_stalled() {
     use std::io::Write as _;
-    use std::time::{Duration, Instant};
 
     use arcforge_core::archive::{
         CreateOptions, InputLimits, StreamLimits, create_archive, plan_new_archive_inputs,
@@ -4388,6 +4387,28 @@ fn a_paged_preview_can_retry_while_its_canceled_read_is_stalled() {
         &mut |_| {},
     )
     .unwrap();
+    retry_stalled_paged_preview(path, &content);
+}
+
+#[test]
+fn a_gzip_preview_can_retry_while_its_canceled_read_is_stalled() {
+    use std::io::Write as _;
+
+    let fixture = Fixture::new(b"unused.txt");
+    let path = fixture.directory.join("notes.txt.gz");
+    let content = b"notes for the next preview\n".repeat(8192);
+    let mut encoder = flate2::write::GzEncoder::new(
+        fs::File::create(&path).unwrap(),
+        flate2::Compression::fast(),
+    );
+    encoder.write_all(&content).unwrap();
+    encoder.finish().unwrap();
+    retry_stalled_paged_preview(path, &content);
+}
+
+fn retry_stalled_paged_preview(path: PathBuf, content: &[u8]) {
+    use std::time::{Duration, Instant};
+
     let context = egui::Context::default();
     let mut workspace = ArchiveWorkspace::default();
     workspace.open(path, &context);
@@ -4395,16 +4416,13 @@ fn a_paged_preview_can_retry_while_its_canceled_read_is_stalled() {
     workspace.show_inspector = false;
     workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
     workspace.open_preview_window(&context);
-    let document = workspace
-        .document
-        .clone()
-        .expect("open Deflate ZIP document");
+    let document = workspace.document.clone().expect("open preview document");
     assert!(
         arcforge_core::archive::open_entry_preview_range(
             &document.source,
             0,
             &Default::default(),
-            &cancel,
+            &CancellationToken::new(),
         )
         .unwrap()
         .is_none()

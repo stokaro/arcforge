@@ -243,8 +243,12 @@ starts a paged preview beside one canceled preview that has not returned.
 A Deflate ZIP controller replay holds two workers through Stop, cancels a
 waiting request, and lets the newest request complete as soon as either
 slot is free. The first canceled worker can still own its temporary copy
-until its blocked read returns. Providers with serialized cursors, such
-as standalone gzip, can still serialize two reads on the same document.
+until its blocked read returns. Standalone compressed streams open a
+checked input cursor per decode. The gzip regression holds one decoder
+through Stop, verifies the retry's CRC and two original-byte pages on the
+same snapshot, then releases the canceled decoder. A separate test checks
+that an identical file with the same modification time is refused when it
+replaces the opened source.
 [Desktop scheduling](open-progress.md#large-file-preview-preparation-545).
 The existing compressed TAR listing test returned in 27.9 ms on the same
 build while its decoder was still blocked. It exercises listing and the

@@ -229,8 +229,9 @@ preparation for system Quick Look. At capacity the workspace keeps the
 latest request and can cancel it while it waits. Archive opening has its
 own limit. An exclusive operation submitted to the document worker waits
 for these preview jobs to return and drops their canceled replies before
-starting. Provider-specific serialization still applies, including the
-shared input cursor for a standalone gzip stream.
+starting. Standalone compressed streams open a checked input cursor per
+decode. A canceled read can keep its own cursor until it returns.
+[Stream source checks](streams.md#reading-and-its-results).
 
 Maintain a distinct document identity and a monotonically increasing generation. Advance the generation when staged contents change, including undo/redo, when the backing source changes or is replaced, and when provider selection or settings change the interpretation of the document. Never reuse a generation for the same document identity; handle counter exhaustion explicitly. Keep one document-wide generation until measurements justify finer invalidation.
 
