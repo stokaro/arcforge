@@ -723,6 +723,7 @@ mod tests {
         });
         assert!(workspace.hold_window_close());
         assert!(cancel.is_cancelled());
+        assert!(workspace.hold_window_close());
 
         {
             let mut progress = state.lock().unwrap();

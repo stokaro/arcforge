@@ -4920,7 +4920,10 @@ impl ArchiveWorkspace {
             windows,
             all(target_os = "linux", feature = "native-capture")
         ))]
-        if self.stop_archive_drag() {
+        if self.archive_drag_writing() {
+            // Closing the window may already have canceled the drag. It
+            // remains active until the native writer returns.
+            self.cancel_pending_archive_drags();
             return;
         }
         if self.stop_conversion() || self.request_test_cancel() || self.request_recovery_cancel() {
