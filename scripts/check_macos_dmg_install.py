@@ -28,9 +28,10 @@ Scenes, in order:
 4. the CLI through a link in a private bin folder, with nothing else on
    PATH and outside any checkout: ZIP and 7z archives are created, listed,
    tested and extracted, and the extracted bytes compared;
-5. registrations after install: every default that existed is unchanged,
-   ArcForge is among the apps for each declared type, and one Quick Look
-   extension is registered, from /Applications;
+5. registrations after install: every default that existed is unchanged.
+   ArcForge is among the apps for each declared type unless macOS reserves
+   installer packages for Installer. One Quick Look extension is registered
+   from /Applications;
 6. uninstall: Finder moves the app to the Trash, and the registrations
    are recorded while it is there; then the trashed copy is deleted, as
    emptying the Trash does, and the registrations must return to the
