@@ -18,6 +18,9 @@ use arcforge_core::archive::{
     ArchiveError, ExtractionLimits, ExtractionStatus, PromisedExtraction, extract_promised,
 };
 
+#[cfg(target_os = "macos")]
+use arcforge_core::archive::ArchiveLimits;
+
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 use super::folder_key;
 use super::{MovePayload, inside_any, parent_folder};
@@ -728,16 +731,24 @@ impl ArchiveWorkspace {
     }
 }
 
-/// Whether a drag offers apps and the Dock its files: only files, which
-/// together hold at most [`APP_DRAG_LIMIT`] bytes.
+/// Whether a drag offers apps and the Dock its files: only files whose
+/// size the archive records and that hold at most [`APP_DRAG_LIMIT`] bytes
+/// together. A link, whose data is another entry's, is left out, and so is
+/// a file whose reading decodes more than that first, as the files before
+/// it in a solid archive or a compressed TAR.
 #[cfg(target_os = "macos")]
 fn offers_apps(document: &PreparedDocument, selections: &[(String, Selection)]) -> bool {
+    let limits = ArchiveLimits {
+        max_preview_bytes: APP_DRAG_LIMIT,
+        ..ArchiveLimits::default()
+    };
     within_app_limit(selections.iter().map(|(_, selection)| {
-        selection
-            .entry
-            .and_then(|id| document.entry(id))
-            .filter(|entry| !selection.directory && entry.kind == EntryKind::File)
-            .map(|entry| entry.size)
+        let id = selection.entry.filter(|_| !selection.directory)?;
+        document
+            .entry(id)
+            .filter(|entry| entry.kind == EntryKind::File && entry.link.is_none())
+            .filter(|_| document.snapshot.preview_within(id, &limits))
+            .and_then(|entry| entry.recorded_size())
     }))
 }
 

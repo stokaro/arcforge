@@ -1341,6 +1341,99 @@ fn save_edit(
     settle(workspace, context);
 }
 
+/// The Save that writes an update also renames the entry and deletes the
+/// one before it, so the entry has a new name and ID in the saved archive;
+/// the next change updates it there.
+#[test]
+fn a_change_after_save_follows_the_entry_to_its_new_name_and_id() {
+    let fixture = Fixture::new(b"notes.txt");
+    let original = stored_zip_entries(&[
+        (b"gone.txt", b"deleted"),
+        (b"notes.txt", b"old"),
+        (b"keep.txt", b"untouched"),
+    ]);
+    fs::write(&fixture.path, &original).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(&mut workspace, &[const { NativeAlertAnswer::Action(0) }; 2]);
+    let document = workspace.document.clone().unwrap();
+    let opener = Arc::new(Opener::default());
+    workspace.submit_open_file(
+        document,
+        1,
+        open_file::Handoff::Application(opener.clone(), editor()),
+        "Opening…",
+        &context,
+    );
+    settle(&mut workspace, &context);
+    let [path] = opener.0.lock().unwrap().clone().try_into().unwrap();
+    let mut now = Instant::now();
+
+    save_edit(
+        &mut workspace,
+        &context,
+        &mut now,
+        &path,
+        (b"first edit", 1),
+    );
+    workspace.edit(
+        EditAction::Rename {
+            key: RowKey::Entry(1),
+            name: "renamed.txt".into(),
+        },
+        &context,
+    );
+    finish_job(&mut workspace);
+    workspace.edit(
+        EditAction::Delete {
+            ids: BTreeSet::from([0]),
+            folders: BTreeSet::new(),
+            staged: BTreeSet::new(),
+        },
+        &context,
+    );
+    finish_job(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    workspace.dispatch_command(WorkspaceCommand::Save, &context);
+    settle(&mut workspace, &context);
+    let names = |fixture: &Fixture| {
+        fixture
+            .document()
+            .snapshot
+            .entries
+            .iter()
+            .map(|entry| entry.name.display.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(&fixture), ["renamed.txt", "keep.txt"]);
+    assert_eq!(saved_entry(&fixture, 0), b"first edit");
+
+    save_edit(
+        &mut workspace,
+        &context,
+        &mut now,
+        &path,
+        (b"second edit", 2),
+    );
+    let questions: Vec<_> = asked
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|alert| alert.question.clone())
+        .collect();
+    assert_eq!(questions.len(), 2, "{questions:?}");
+    // The question names the file being edited, which keeps its name.
+    assert_eq!(
+        questions[1],
+        "Do you want to update “notes.txt” in “fixture.zip”?"
+    );
+    workspace.dispatch_command(WorkspaceCommand::Save, &context);
+    settle(&mut workspace, &context);
+    assert_eq!(names(&fixture), ["renamed.txt", "keep.txt"]);
+    assert_eq!(saved_entry(&fixture, 0), b"second edit");
+    assert_eq!(saved_entry(&fixture, 1), b"untouched");
+}
+
 #[test]
 fn a_change_after_save_updates_the_saved_archive_again() {
     let fixture = Fixture::new(b"notes.txt");
@@ -2447,6 +2540,57 @@ fn a_dragged_folder_goes_only_to_finder() {
     assert!(requests.iter().any(|request| request.directory));
     // One folder keeps every item from apps, so none gets a partial drop.
     assert!(requests.iter().all(|request| request.open.is_none()));
+}
+
+/// Apps are offered a TAR's file, which a raw TAR reads on its own, but
+/// not a hard link to it, whose size the TAR does not record.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_hard_link_goes_only_to_finder() {
+    let mut fixture = Fixture::new(b"unused.txt");
+    fixture.path = fixture.directory.join("links.tar");
+    let mut tar = super::large_open::ustar(&[("notes.txt", b"linked data")]);
+    tar.truncate(tar.len() - 1024);
+    let mut header = [0_u8; 512];
+    header[..9].copy_from_slice(b"notes.lnk");
+    header[100..107].copy_from_slice(b"0000644");
+    header[108..115].copy_from_slice(b"0000000");
+    header[116..123].copy_from_slice(b"0000000");
+    header[124..135].copy_from_slice(b"00000000000");
+    header[136..147].copy_from_slice(b"00000000000");
+    header[148..156].copy_from_slice(b"        ");
+    header[156] = b'1';
+    header[157..166].copy_from_slice(b"notes.txt");
+    header[257..263].copy_from_slice(b"ustar\0");
+    header[263..265].copy_from_slice(b"00");
+    let sum: u32 = header.iter().map(|&byte| u32::from(byte)).sum();
+    header[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+    tar.extend_from_slice(&header);
+    tar.resize(tar.len() + 1024, 0);
+    fs::write(&fixture.path, tar).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let document = workspace.document.as_ref().unwrap();
+    let mut ids = document
+        .snapshot
+        .entries
+        .iter()
+        .map(|entry| (entry.name.display.clone(), entry.id))
+        .collect::<Vec<_>>();
+    ids.sort();
+    assert_eq!(ids.len(), 2, "{ids:?}");
+    // The rows are sorted by name, as `ids` is.
+    for (index, (name, id)) in ids.into_iter().enumerate() {
+        workspace.set_native_archive_drag_attached(true);
+        let payload = workspace.drag_payload(&RowKey::Entry(id), index).unwrap();
+        egui::DragAndDrop::set_payload(&context, payload);
+        let (requests, _ended, _work) = workspace.prepare_native_archive_drag(&context).unwrap();
+        let [request] = requests.as_slice() else {
+            panic!("one dragged row makes one item");
+        };
+        assert_eq!(request.name, name);
+        assert_eq!(request.open.is_some(), name == "notes.txt", "{name}");
+    }
 }
 
 #[cfg(target_os = "macos")]
