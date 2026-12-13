@@ -19,7 +19,7 @@ install, upgrade and uninstall routes users follow are in
 | Image format | HFS+, compressed with LZFSE (`ULFO`), unencrypted, not signed until #61 |
 | Architectures | One image per architecture, matching the per-architecture ZIPs, and since #570 a universal image for users who do not know their Mac's processor |
 | Minimum macOS | 11.0 on both architectures, published in both Info.plist files and enforced as the linker's deployment target |
-| File types | ArcForge declares every type it previews as a document type at rank `Alternate`, so it is offered in Open With and never displaces another app's default |
+| File types | ArcForge declares every type it previews as a document type at rank `Alternate`, so it is offered in Open With where macOS allows it and never displaces another app's default |
 | CLI on macOS | Inside the app at `Contents/MacOS/arcforge-cli`; users link it into a folder on `PATH` themselves, as documented. No in-app installer yet |
 | Unsigned status | Said by the image's file name, volume name and window, and checked by the evidence |
 | Gatekeeper | The free download and development images are opened with Open Anyway in System Settings, after every download, update included; the install check goes through it up to the administrator prompt |
@@ -161,14 +161,10 @@ The app declares one `CFBundleDocumentTypes` entry with the 24 content types
 the core opens and the Quick Look extension previews, role `Editor`, rank
 `Alternate`. It keeps importing the nine types macOS does not declare
 (RAR, Zstandard, Zstandard TAR, Brotli, lzip, LZMA, zlib, RPM and Debian
-packages), so those files get a type. Installer keeps `.pkg`: Launch
-Services offers no other app for installer packages, whatever rank it
-declares. Test apps that declared `com.apple.installer-package-archive` at
-`Alternate` and at `Default`, as Viewer and as Editor, were not offered on
-macOS 15.7.7 and 26.6.2, where the same apps were offered for ZIP. A `.pkg`
-file's Open With menu therefore has no ArcForge; ArcForge opens one from its
-Open panel (#85). The install check requires that ArcForge is not offered
-for that type, so a change in macOS shows up there.
+packages), so those files get a type. macOS reserves `.pkg` for Installer
+on versions with the Launch Services protection. ArcForge reads flat
+installer packages opened from its own file picker. [Suspicious Package
+documents the Finder restriction](https://www.mothersruin.com/software/SuspiciousPackage/faq.html#finder-open-with).
 
 Launch Services picks a default app by the user's choice first, then by
 rank: `Owner`, then `Default`, then `Alternate`. An `Alternate` app is
@@ -182,8 +178,11 @@ the same rule: it registers ArcForge for ZIP and leaves the user's default.
 
 The install check records, before and after installing, upgrading and
 uninstalling, the default app and every app for each declared type and for
-one file of each extension, and fails when a default another app held
-changes. Its results per runner are in [the evidence](../../screenshots/macos-dmg/README.md).
+one file of each extension. A default another app held must stay the same.
+Every declared type must offer the installed app exactly once, with one
+exception for installer packages. Launch Services may show Installer alone
+if it also did so before installation. Its results per runner are in
+[the evidence](../../screenshots/macos-dmg/README.md).
 
 `Owner` or `Default` would make ArcForge the default where Archive Utility
 or another archive app is today. Taking a default is the user's choice in
@@ -285,5 +284,5 @@ edition's release image is named and captioned is not decided yet.
 | Download | ZIP of the app | Disk image with the drag-to-install window, universal or per architecture |
 | Minimum macOS | 13.5 | 11.0 |
 | Command-line tool | Menu item links a script that drives the app | Standalone executable in the app; documented link |
-| Open With | Offered for its archive types | Offered for every type ArcForge reads, at a rank that leaves defaults alone |
+| Open With | Offered for its archive types | Offered for declared archive types wherever macOS allows it, at a rank that leaves defaults alone |
 | Signing | Developer ID, notarized | Free download and development images: ad hoc, never notarized, opened with Open Anyway; paid direct download: Developer ID and notarized (#61) |
