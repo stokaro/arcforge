@@ -1567,8 +1567,16 @@ impl NativeShell {
         frame: &eframe::Frame,
     ) {
         use arcforge_platform_linux::wayland_drag::{ArchiveDrag, Origin, PreparedFiles, Request};
+        use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
         use winit::platform::wayland::WindowExtWayland;
 
+        let Ok(display) = frame.display_handle() else {
+            return;
+        };
+        let RawDisplayHandle::Wayland(display) = display.as_raw() else {
+            return;
+        };
+        let display = display.display.as_ptr() as usize;
         let outside = context.input(|input| {
             input.pointer.primary_down()
                 && input
@@ -1589,7 +1597,10 @@ impl NativeShell {
             return;
         };
         if self.wayland_archive_drag.is_none() {
-            match ArchiveDrag::spawn(origin.connection) {
+            match ArchiveDrag::spawn(origin.connection, move |surface, serial| {
+                smithay_clipboard::drag_device(display, surface.clone(), serial)
+                    .map_err(|error| error.to_string())
+            }) {
                 Ok(worker) => self.wayland_archive_drag = Some(worker),
                 Err(error) => {
                     (request.complete)(Err(error.to_string()));
@@ -1607,7 +1618,6 @@ impl NativeShell {
             && std::env::var_os("ARCFORGE_PROBE_WAYLAND_DRAG").is_some();
         if worker.start(Request {
             origin: Origin {
-                seat: origin.seat,
                 surface: origin.surface,
                 serial: origin.serial,
             },

@@ -11,6 +11,51 @@ permissions:
   contents: read
 
 jobs:
+  gnome-device-roundtrip:
+    if: github.event_name != 'schedule' || github.repository == 'stokaro/arcforge'
+    name: Keep GNOME file drops working after drag-out
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install native Wayland replay packages
+        run: |
+          sudo apt-get -o Acquire::https::Timeout=45 -o Acquire::Retries=2 update
+          sudo apt-get -o Acquire::https::Timeout=45 -o Acquire::Retries=2 install -y --no-install-recommends \
+            pkg-config libxkbcommon-dev libwayland-dev libgl1-mesa-dev libegl1-mesa-dev \
+            libgl1-mesa-dri libgtk-4-dev libadwaita-1-dev dbus-x11 fonts-cantarell \
+            gnome-shell gnome-session-bin gnome-settings-daemon xdg-desktop-portal-gtk \
+            xvfb xauth xdotool xclip wayland-utils nautilus imagemagick \
+            tesseract-ocr tesseract-ocr-eng at-spi2-core python3-pyatspi
+          rustup toolchain install 1.100.1 --profile minimal
+      - name: Build the native workspace and GTK helper
+        run: cargo +1.100.1 build --locked -p arcforge -p arcforge-alert-gtk --features arcforge/native-capture
+      - name: Replay drag in, drag out, and drag in again
+        env:
+          ARCFORGE_REPLAY_ROUND_TRIP_DRAG: "1"
+          ARCFORGE_REPLAY_MODE: 1920x1080
+          ARCFORGE_REPLAY_SCREEN: 2000x1160
+        run: |
+          export ARCFORGE_ALERT_GTK="$GITHUB_WORKSPACE/target/debug/arcforge-alert-gtk"
+          bash scripts/run_linux_desktop_replay.sh gnome "$GITHUB_WORKSPACE/target/debug/arcforge" \
+            "$RUNNER_TEMP/arcforge-gnome-drag" "$GITHUB_SHA" check_linux_file_transfer.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.1
+        if: always() && !cancelled()
+        with:
+          name: arcforge-wayland-gnome-roundtrip
+          path: |
+            ${{ runner.temp }}/arcforge-gnome-drag/*.log
+            ${{ runner.temp }}/arcforge-gnome-drag/*.txt
+            ${{ runner.temp }}/arcforge-gnome-drag/flow/*.log*
+            ${{ runner.temp }}/arcforge-gnome-drag/flow/*.txt
+            ${{ runner.temp }}/arcforge-gnome-drag/flow/*.png
+            ${{ runner.temp }}/arcforge-gnome-drag/flow/report.json
+          retention-days: 14
+
   native-arcforge-wayland:
     if: github.event_name != 'schedule' || github.repository == 'stokaro/arcforge'
     runs-on: ubuntu-24.04

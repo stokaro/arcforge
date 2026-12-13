@@ -10,19 +10,15 @@ use async_io::{Async, Timer};
 use futures_lite::{future, io::AsyncWriteExt};
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::{
-    wl_data_device, wl_data_device_manager, wl_data_offer, wl_data_source, wl_registry, wl_seat,
-    wl_surface,
+    wl_data_device::WlDataDevice, wl_data_device_manager, wl_data_source, wl_registry, wl_surface,
 };
-use wayland_client::{
-    Connection, Dispatch, EventQueue, QueueHandle, WEnum, delegate_noop, event_created_child,
-};
+use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum, delegate_noop};
 
 const URI_LIST: &str = "text/uri-list";
 const TRANSFER_LIMIT: Duration = Duration::from_secs(60);
 const PIPE_LIMIT: Duration = Duration::from_secs(3);
 
 pub struct Origin {
-    pub seat: wl_seat::WlSeat,
     pub surface: wl_surface::WlSurface,
     pub serial: u32,
 }
@@ -46,7 +42,12 @@ pub struct Request {
 pub struct ArchiveDrag(Sender<Request>);
 
 impl ArchiveDrag {
-    pub fn spawn(connection: Connection) -> std::io::Result<Self> {
+    pub fn spawn(
+        connection: Connection,
+        drag_device: impl Fn(&wl_surface::WlSurface, u32) -> Result<WlDataDevice, String>
+        + Send
+        + 'static,
+    ) -> std::io::Result<Self> {
         let (sender, jobs) = mpsc::channel::<Request>();
         std::thread::Builder::new()
             .name("arcforge-wayland-drag".into())
@@ -55,7 +56,16 @@ impl ArchiveDrag {
                 match ready {
                     Ok((manager, mut queue)) => {
                         for request in jobs {
-                            deliver(&manager, &mut queue, request);
+                            match drag_device(&request.origin.surface, request.origin.serial) {
+                                Ok(device) if device.is_alive() => {
+                                    deliver(&device, &manager, &mut queue, request);
+                                }
+                                Ok(_) => (request.complete)(Err(
+                                    "The Wayland clipboard device closed before the drag started."
+                                        .into(),
+                                )),
+                                Err(error) => (request.complete)(Err(error)),
+                            }
                         }
                     }
                     Err(error) => {
@@ -91,6 +101,7 @@ fn setup(
 }
 
 fn deliver(
+    device: &WlDataDevice,
     manager: &wl_data_device_manager::WlDataDeviceManager,
     queue: &mut EventQueue<Offer>,
     request: Request,
@@ -103,7 +114,6 @@ fn deliver(
         trace,
     } = request;
     let handle = queue.handle();
-    let device = manager.get_data_device(&origin.seat, &handle, ());
     let source = manager.create_data_source(&handle, ());
     source.offer(URI_LIST.into());
     source.set_actions(wl_data_device_manager::DndAction::Copy);
@@ -125,7 +135,6 @@ fn deliver(
         eprintln!("{message}");
     }
     source.destroy();
-    device.release();
     let _ = queue.flush();
     complete(result);
 }
@@ -229,30 +238,6 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Offer {
 }
 
 delegate_noop!(Offer: ignore wl_data_device_manager::WlDataDeviceManager);
-delegate_noop!(Offer: ignore wl_data_offer::WlDataOffer);
-
-impl Dispatch<wl_data_device::WlDataDevice, ()> for Offer {
-    fn event(
-        _: &mut Self,
-        _: &wl_data_device::WlDataDevice,
-        event: wl_data_device::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        match event {
-            wl_data_device::Event::Enter {
-                id: Some(offer), ..
-            }
-            | wl_data_device::Event::Selection { id: Some(offer) } => offer.destroy(),
-            _ => {}
-        }
-    }
-
-    event_created_child!(Offer, wl_data_device::WlDataDevice, [
-        wl_data_device::EVT_DATA_OFFER_OPCODE => (wl_data_offer::WlDataOffer, ())
-    ]);
-}
 
 impl Dispatch<wl_data_source::WlDataSource, ()> for Offer {
     fn event(

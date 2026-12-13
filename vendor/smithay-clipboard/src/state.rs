@@ -42,6 +42,8 @@ use wayland_backend::client::ObjectId;
 use crate::drag::{FileDrag, LIST_LIMIT, URI_LIST};
 use crate::mime::{ALLOWED_MIME_TYPES, MimeType, normalize_to_lf};
 
+const PRIMARY_POINTER_BUTTON: u32 = 0x110;
+
 pub struct State {
     pub primary_selection_manager_state: Option<PrimarySelectionManagerState>,
     pub data_device_manager_state: Option<DataDeviceManagerState>,
@@ -81,6 +83,28 @@ struct Drag {
 }
 
 impl State {
+    pub fn drag_device(&self, surface: &WlSurface, serial: u32) -> Option<WlDataDevice> {
+        let mut seats = self
+            .seats
+            .values()
+            .filter(|seat| seat.pointer.is_some())
+            .peekable();
+        let first = seats.next()?;
+        // A compositor can give each wl_pointer binding its own serial.
+        // With several pointer seats, require a matching on-surface press
+        // rather than choosing an unrelated seat.
+        let seat = if seats.peek().is_none() {
+            first
+        } else {
+            std::iter::once(first).chain(seats).find(|seat| {
+                seat.drag_press
+                    .as_ref()
+                    .is_some_and(|press| &press.0 == surface && press.1 == serial)
+            })?
+        };
+        Some(seat.data_device.as_ref()?.inner().clone())
+    }
+
     #[must_use]
     pub fn new(
         globals: &GlobalList,
@@ -337,16 +361,6 @@ impl SeatHandler for State {
             Capability::Keyboard => {
                 seat_state.keyboard = Some(seat.get_keyboard(qh, seat.id()));
 
-                // Selection sources are tied to the keyboard, so add/remove decives
-                // when we gain/loss capability.
-
-                if seat_state.data_device.is_none() && self.data_device_manager_state.is_some() {
-                    seat_state.data_device = self
-                        .data_device_manager_state
-                        .as_ref()
-                        .map(|mgr| mgr.get_data_device(qh, &seat));
-                }
-
                 if seat_state.primary_device.is_none()
                     && self.primary_selection_manager_state.is_some()
                 {
@@ -361,6 +375,14 @@ impl SeatHandler for State {
             },
             _ => (),
         }
+        if (seat_state.keyboard.is_some() || seat_state.pointer.is_some())
+            && seat_state.data_device.is_none()
+        {
+            seat_state.data_device = self
+                .data_device_manager_state
+                .as_ref()
+                .map(|mgr| mgr.get_data_device(qh, &seat));
+        }
     }
 
     fn remove_capability(
@@ -373,7 +395,6 @@ impl SeatHandler for State {
         let seat_state = self.seats.get_mut(&seat.id()).unwrap();
         match capability {
             Capability::Keyboard => {
-                seat_state.data_device = None;
                 seat_state.primary_device = None;
 
                 if let Some(keyboard) = seat_state.keyboard.take() {
@@ -383,6 +404,7 @@ impl SeatHandler for State {
                 }
             },
             Capability::Pointer => {
+                seat_state.drag_press = None;
                 if let Some(pointer) = seat_state.pointer.take() {
                     if pointer.version() >= 3 {
                         pointer.release()
@@ -390,6 +412,9 @@ impl SeatHandler for State {
                 }
             },
             _ => (),
+        }
+        if seat_state.keyboard.is_none() && seat_state.pointer.is_none() {
+            seat_state.data_device = None;
         }
     }
 
@@ -415,6 +440,23 @@ impl PointerHandler for State {
 
         let mut updated_serial = false;
         for event in events {
+            match event.kind {
+                PointerEventKind::Press {
+                    button: PRIMARY_POINTER_BUTTON,
+                    serial,
+                    ..
+                } => {
+                    seat_state.drag_press = Some((event.surface.clone(), serial));
+                }
+                PointerEventKind::Release {
+                    button: PRIMARY_POINTER_BUTTON,
+                    ..
+                }
+                | PointerEventKind::Leave { .. } => {
+                    seat_state.drag_press = None;
+                }
+                _ => (),
+            }
             match event.kind {
                 PointerEventKind::Press { serial, .. }
                 | PointerEventKind::Release { serial, .. } => {
@@ -690,6 +732,7 @@ struct ClipboardSeatState {
     data_device: Option<DataDevice>,
     primary_device: Option<PrimarySelectionDevice>,
     has_focus: bool,
+    drag_press: Option<(WlSurface, u32)>,
 
     /// The latest serial used to set the selection content.
     latest_serial: u32,
