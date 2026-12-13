@@ -73,14 +73,23 @@ Archive job, an available Open command, and an unchanged source ZIP.
 | macOS 26 ARM64 | [AppKit progress sheet](macos-26-aarch64-apple-darwin/127-extract-writing-progress-native-window.png) | [AppKit window](macos-26-aarch64-apple-darwin/120-after-continue-in-background-native-window.png) | [Hosted artifact](https://github.com/stokaro/arcforge/actions/runs/49094476322/artifacts/16668745866) |
 | Windows Server 2025 x64 | [Win32 progress dialog](x86_64-pc-windows-msvc/127-extract-writing-progress-native-window.png) | [Workspace client area](x86_64-pc-windows-msvc/120-after-continue-in-background.png) | [Hosted artifact](https://github.com/stokaro/arcforge/actions/runs/49100690310/artifacts/16671124911) |
 | Windows 11 ARM64 | [Win32 progress dialog](aarch64-pc-windows-msvc/127-extract-writing-progress-native-window.png) | [Workspace client area](aarch64-pc-windows-msvc/120-after-continue-in-background.png) | [Hosted artifact](https://github.com/stokaro/arcforge/actions/runs/49100690310/artifacts/16671748816) |
-| Ubuntu 24.04 ARM64, Openbox/X11 | [In-app progress form](aarch64-unknown-linux-gnu/127-extract-writing-progress.png) | [Workspace client area](aarch64-unknown-linux-gnu/120-after-continue-in-background.png) | [Hosted artifact](https://github.com/stokaro/arcforge/actions/runs/49094476322/artifacts/16668812264) |
+| Debian 12.15 ARM64, Openbox/X11 | [GTK progress dialog](aarch64-unknown-linux-gnu/127-extract-writing-progress-native-window.png) | [Workspace client area](aarch64-unknown-linux-gnu/120-after-continue-in-background.png) | Clean capture from `866ab04be` |
 
-The macOS and Linux frames are unaltered 1280 × 800 PNGs at 1× in light appearance from
-`495b8965a`. The native capture build uses Metal on macOS and Glow on
-Linux. The macOS frames show the rounded toolbar and owned progress sheet.
-The Linux frames show the compact command bar and the workspace-drawn
-progress form. Both restored frames show the same selected Documents folder,
-its expanded Outline rows, the Info card and the Activity entry point.
+The macOS frames are unaltered 1280 × 800 PNGs at 1× from `495b8965a` with
+Metal and light appearance. They show the rounded toolbar and owned AppKit
+progress sheet.
+
+The Linux frames use Glow and light appearance at 1×. GTK 4.8.3 and
+libadwaita 1.2.2 render the 438 × 313 dialog with its GTK header bar. The
+observer verified that the dialog was owned by ArcForge and modal, activated
+**Continue in Background**, and waited for the dialog to close. The 1280 × 800
+client frame shows the same selected Documents folder and the Activity entry
+point. Scene 120 verified the same running extraction at 170 bytes, the
+separate test, an available Open command, and an unchanged source ZIP.
+
+Reproduce with
+`bash scripts/run_linux_gui_capture.sh --target aarch64-unknown-linux-gnu --directory <new-directory>`
+and inspect scenes 127 and 120.
 
 The Windows frames come from the clean `b3a99eed7` native capture build
 in light appearance at 96 DPI, with Glow and the CI software OpenGL driver.
