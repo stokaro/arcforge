@@ -306,8 +306,19 @@ class DragOut(base.Replay):
             assert archive.read("Notes.txt") == second, "the save did not write the newer edit"
             assert archive.read("Guide café.txt") == b"guide\n"
         self.frame("x11-update-saved")
+
+        # Save rewrote Drag.zip, and the copy follows its entry there: the
+        # next change updates the saved archive in the same way.
+        third = edit("third edit")
+        asked("ArcForge to ask after Save", "Do you want to update “Notes.txt” in “Drag.zip”?")
+        keys("alt+u")
+        wait("the question to close", lambda: not helper_running(self.app), 15)
+        wait("the update to be staged", lambda: self.staged(self.app_window), 20)
+        self.save(self.app_window, "Update after save")
+        with zipfile.ZipFile(self.archive) as archive:
+            assert archive.read("Notes.txt") == third, "the save did not write the change made after Save"
         self.quit(self.app, self.app_window)
-        assert copy.read_bytes() == second, "quitting changed the copy Mousepad has open"
+        assert copy.read_bytes() == third, "quitting changed the copy Mousepad has open"
         return {
             "question": question.split(" ", 1)[-1][:200],
             "before_closing": before_closing.split(" ", 1)[-1][:200],
