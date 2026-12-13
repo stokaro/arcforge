@@ -1,0 +1,95 @@
+name: Probe newer settings notice
+
+on:
+  push:
+    branches: [probe/future-settings-818]
+
+permissions:
+  contents: read
+
+jobs:
+  desktops:
+    name: Verify the newer settings notice on ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            runner: macos-26
+          - target: x86_64-pc-windows-msvc
+            runner: windows-2025
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 50
+    env:
+      TARGET: ${{ matrix.target }}
+      RUSTUP_TOOLCHAIN: 1.100.1-${{ matrix.target }}
+      ARCFORGE_CAPTURE_FUTURE_SETTINGS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        shell: bash
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.target }}
+          save-if: false
+      - name: Install the Linux desktop prerequisites
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libadwaita-1-dev libxkbcommon-dev libxkbcommon-x11-0 libegl-mesa0 libgl1 xvfb xauth xdotool openbox python3-pyatspi python3-xlib at-spi2-core imagemagick tesseract-ocr dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk zenity
+      - name: Capture the notices on Linux
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          cargo build --locked --target "$TARGET" -p arcforge -p arcforge-alert-gtk
+          bash scripts/run_linux_desktop_replay.sh x11 "$PWD/target/$TARGET/debug/arcforge" "$RUNNER_TEMP/future-settings" "$GITHUB_SHA" capture_linux_settings_activity.py
+          jq -e '.status == "passed" and .settings_unchanged == true' "$RUNNER_TEMP/future-settings/flow/replay.json"
+      - name: Build the Windows application
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cargo build --locked --target $env:TARGET -p arcforge --features native-capture
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Capture the notices on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $output = "$env:RUNNER_TEMP/future-settings"
+          ./scripts/capture_windows_settings_activity.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output $output
+          $record = Get-Content -Raw (Join-Path $output 'replay.json') | ConvertFrom-Json
+          if ($record.status -ne 'captured' -or -not $record.settings_unchanged) {
+            throw 'The Windows notice replay is incomplete.'
+          }
+      - name: Capture the notices on macOS
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          cargo xtask package --target "$TARGET"
+          mkdir "$RUNNER_TEMP/unpacked"
+          ditto -x -k dist/*"-$TARGET.zip" "$RUNNER_TEMP/unpacked"
+          bundle=$(find "$RUNNER_TEMP/unpacked" -type d -name ArcForge.app -print -quit)
+          test -d "$bundle"
+          swiftc scripts/capture_macos_settings_activity.swift -o "$RUNNER_TEMP/settings-observer"
+          "$RUNNER_TEMP/settings-observer" "$bundle" "$RUNNER_TEMP/future-settings"
+          jq -e '.settings_unchanged == true and (.failures | length == 0)' "$RUNNER_TEMP/future-settings/report.json"
+      - name: Upload the native settings capture evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: future-settings-${{ matrix.target }}
+          path: ${{ runner.temp }}/future-settings/
+          if-no-files-found: warn
+          compression-level: 0
+          retention-days: 7
+      - name: Remove the Windows capture driver
+        if: always() && runner.os == 'Windows' && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        shell: pwsh
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
