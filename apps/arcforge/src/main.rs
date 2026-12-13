@@ -17,6 +17,8 @@ mod file_clipboard;
 mod folder_access;
 #[cfg(any(windows, target_os = "macos"))]
 mod form_windows;
+#[cfg(target_os = "linux")]
+mod linux_extraction_progress;
 mod open_requests;
 mod platform;
 #[cfg(any(
@@ -290,15 +292,21 @@ impl eframe::App for DesktopApp {
         // which is when Finder or the Dock usually sends a file. Settings
         // and Activity can be in front then.
         self.open_requests.route(&mut self.workspace, context);
+        #[cfg(target_os = "linux")]
+        self.native_shell
+            .poll_linux_extraction_progress(&mut self.workspace, context);
         // Another window may wait for rows cut or copied here.
         self.workspace.poll_background(context);
+        #[cfg(target_os = "linux")]
+        self.native_shell
+            .sync_linux_extraction_progress(&mut self.workspace, context, frame);
         #[cfg(any(windows, target_os = "macos"))]
         {
             let forms = &mut self.form_windows;
             forms.service(&mut self.workspace, frame, context);
             forms.present_question(&mut self.workspace, context);
         }
-        #[cfg(not(any(windows, target_os = "macos")))]
+        #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
         let _ = frame;
         // The root pass has consumed the input options. Restore them before
         // an immediate preview viewport can process its own pointer events.
@@ -356,6 +364,9 @@ impl eframe::App for DesktopApp {
             self.native_shell
                 .service_windows_extraction_form(&mut self.workspace, ui.ctx(), frame)
                 && show_native_picker;
+        #[cfg(target_os = "linux")]
+        let show_native_picker =
+            show_native_picker && !self.native_shell.linux_extraction_progress_active();
         // `logic` presents a question over the window it was asked in.
         #[cfg(any(windows, target_os = "macos"))]
         let show_native_picker = show_native_picker && self.workspace.question_window().is_none();

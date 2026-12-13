@@ -285,6 +285,8 @@ dependencies = [
  "gdk4-x11",
  "gtk4",
  "libadwaita",
+ "serde",
+ "serde_json",
  "x11rb",
  "zeroize",
 ]

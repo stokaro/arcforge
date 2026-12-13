@@ -35,8 +35,10 @@ create-new check. The artifact upload reads the same per-run location.
 
 The background extraction replay holds the running ZIP extraction after its
 first write and captures scene `127-extract-writing-progress`. It activates the
-identified AppKit or Win32 button on macOS and Windows. On Linux it sends a
-pointer click to the in-app progress button. Scene `120-two-operations`
+identified AppKit or Win32 control on macOS and Windows. On Linux the X11
+observer verifies the transient GTK window, the ArcForge owner, and the
+helper PID. It captures the actual dialog and activates the GTK mnemonic for
+**Continue in Background**. Scene `120-two-operations`
 requires the same job in the operation list, a newly started Test Archive job,
 and an available Open command. The observer also compares the source ZIP to its
 original bytes. The next scene cancels the held jobs through the queue.
@@ -495,7 +497,7 @@ until the workspace's cancellation token is set. macOS captures the owned
 AppKit progress sheet and invokes its Cancel button after the snapshot.
 Windows checks the owned HWND, progress-bar class, and disabled archive owner,
 then captures the window and invokes its Cancel extraction button. Linux
-captures the workspace progress form and uses its cancellation command.
+captures the owned GTK progress window and sends the window close request to Cancel.
 Scene 113 requires the same archive and extraction stage, confirmation from
 the worker that it received cancellation, and an untouched destination and
 ZIP. The workspace closes the returned options before taking the second

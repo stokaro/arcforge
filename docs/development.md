@@ -23,7 +23,7 @@ handle alive through Open or Cancel. An untouched draft retains its exact
 native path bytes. A helper that cannot present an owned prompt allows
 ArcForge to use the next compatible helper or its workspace path form.
 
-The portable Linux bundle installs `arcforge-alert-gtk` next to the `arcforge` executable. It shows an owned libadwaita message dialog with GNOME button order and styles. The presenter supplies the window as `x11:WINDOW` under X11 or exports an `xdg-foreign` handle via ashpd under Wayland. A development build finds the GTK helper next to its executable or at `ARCFORGE_ALERT_GTK`. The desktop portal handles file panels separately.
+The portable Linux bundle installs `arcforge-alert-gtk` next to the `arcforge` executable. It shows an owned libadwaita message dialog with GNOME button order and styles. The presenter supplies the window as `x11:WINDOW` under X11 or exports an `xdg-foreign` handle via ashpd under Wayland. A development build finds the GTK helper next to its executable or at `ARCFORGE_ALERT_GTK`. The helper also displays owned extraction progress. ArcForge sends the latest sample over a private pipe, receives the user's action on the response pipe, and closes the input pipe to dismiss the window. The desktop portal handles file panels separately.
 
 A report's details (the damaged entries, or the technical reason a file did not open) sit under a collapsed **Details** expander, as under See details on Windows.
 

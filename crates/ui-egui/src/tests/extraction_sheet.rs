@@ -2394,6 +2394,45 @@ fn writing_extraction_offers_background_in_the_progress_sheet() {
 }
 
 #[test]
+fn the_window_holds_input_while_native_extraction_progress_is_attached() {
+    let fixture = archive(&[(b"one.txt", b"one")]);
+    let target = folder(&fixture);
+    let mut workspace = open(&fixture);
+    workspace.review_extraction_parent(ExtractionScope::All, target, false);
+    workspace.begin_extraction_progress(false);
+    let events = vec![
+        egui::Event::Text("x".into()),
+        egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, 10.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: egui::Modifiers::NONE,
+        },
+        egui::Event::PointerButton {
+            pos: egui::pos2(100.0, 50.0),
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        },
+    ];
+    let mut input = egui::RawInput {
+        events: events.clone(),
+        ..Default::default()
+    };
+
+    workspace.set_native_extraction_progress_attached(true);
+    assert!(workspace.extraction_progress_request().is_some());
+    workspace.hold_input_under_a_dialog(&mut input);
+    assert!(input.events.is_empty());
+
+    workspace.set_native_extraction_progress_attached(false);
+    input.events = events.clone();
+    workspace.hold_input_under_a_dialog(&mut input);
+    assert_eq!(input.events, events);
+}
+
+#[test]
 fn native_extraction_progress_cancels_only_its_current_stage() {
     let fixture = archive(&[(b"one.txt", b"one")]);
     let target = folder(&fixture);

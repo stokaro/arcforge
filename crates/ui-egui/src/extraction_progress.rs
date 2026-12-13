@@ -34,8 +34,15 @@ impl ArchiveWorkspace {
     }
 
     pub fn native_extraction_progress(&self) -> Option<ExtractionProgressView> {
-        if !self.native_extraction_progress_attached
-            || !self.extraction.open
+        self.native_extraction_progress_attached
+            .then(|| self.extraction_progress_request())
+            .flatten()
+    }
+
+    /// The work for which a native progress presenter can open a window.
+    /// The workspace keeps its progress controls until the window is ready.
+    pub fn extraction_progress_request(&self) -> Option<ExtractionProgressView> {
+        if !self.extraction.open
             || self.native_picker_pending()
             || self.password_pending()
             || self.modal_archive_alert_pending()

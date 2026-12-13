@@ -37,6 +37,11 @@
 mod request;
 
 #[cfg(target_os = "linux")]
+mod extraction_progress;
+#[cfg(any(target_os = "linux", test))]
+mod progress_input;
+
+#[cfg(target_os = "linux")]
 mod dialog;
 #[cfg(target_os = "linux")]
 mod file_chooser;
@@ -61,6 +66,21 @@ fn main() -> ExitCode {
     }
 
     let mut arguments = std::env::args().skip(1).peekable();
+    if arguments
+        .next_if(|argument| argument == "--extraction-progress")
+        .is_some()
+    {
+        #[cfg(target_os = "linux")]
+        return match extraction_progress::run(arguments) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("arcforge-alert-gtk: {error}");
+                ExitCode::from(UNAVAILABLE)
+            }
+        };
+        #[cfg(not(target_os = "linux"))]
+        return ExitCode::from(UNAVAILABLE);
+    }
     let path_entry = arguments
         .next_if(|argument| argument == "--open-path")
         .is_some();

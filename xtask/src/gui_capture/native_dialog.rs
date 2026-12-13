@@ -229,6 +229,65 @@ pub(super) fn capture_windows_extraction_progress(
     Ok(report)
 }
 
+pub(super) fn capture_linux_extraction_progress(
+    root: &Path,
+    directory: &Path,
+    scene: &str,
+    app_pid: u32,
+    observed: &Value,
+) -> Result<Value> {
+    let helper_pid = observed["linux_extraction_progress_pid"]
+        .as_u64()
+        .filter(|&pid| pid != 0 && pid != u64::from(app_pid))
+        .ok_or("the GTK extraction progress helper is unavailable")?;
+    let background = scene == "127-extract-writing-progress";
+    let action = if background { "background" } else { "cancel" };
+    let method = if background {
+        "GTK Continue in Background"
+    } else {
+        "WM_DELETE_WINDOW"
+    };
+    let stem = format!("{scene}-native-window");
+    let png = directory.join(format!("{stem}.png"));
+    let mut command = Command::new("python3");
+    command
+        .arg(root.join("scripts/capture_linux_dialog.py"))
+        .args([
+            "--app-pid",
+            &app_pid.to_string(),
+            "--title",
+            "Extract Archive",
+            "--kind",
+            "message-box",
+            "--extraction-progress",
+            action,
+            "--expected-helper-pid",
+            &helper_pid.to_string(),
+        ])
+        .arg("--output")
+        .arg(&png)
+        .current_dir(root);
+    logged_command(&mut command, directory, &stem, Duration::from_secs(30))?;
+    let mut report = read_json(&directory.join(format!("{stem}.stdout.log")))?;
+    let [width, height] = native_png_dimensions(&png, false)?;
+    if report["status"] != "captured"
+        || report["window_role"] != "extraction-progress"
+        || report["process_id"] != helper_pid
+        || report["parent_process_id"] != app_pid
+        || report["ownership_verified"] != true
+        || report["cancellation"]["method"] != method
+        || report["cancellation"]["window_closed"] != true
+        || report["pixel_dimensions"] != json!([width, height])
+    {
+        return Err(
+            "the Linux observer did not complete the matching owned progress action".into(),
+        );
+    }
+    report["png"] = json!(format!("{stem}.png"));
+    report["sha256"] = json!(file_sha256(&png)?);
+    Ok(report)
+}
+
 fn capture_checked(
     root: &Path,
     directory: &Path,

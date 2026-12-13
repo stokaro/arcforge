@@ -1225,6 +1225,20 @@ fn capture(
                         &observed,
                     )?;
                 }
+                if cfg!(target_os = "linux")
+                    && matches!(
+                        *scene,
+                        "112-extract-progress" | "127-extract-writing-progress"
+                    )
+                {
+                    recorded["native_window"] = native_dialog::capture_linux_extraction_progress(
+                        root,
+                        directory,
+                        scene,
+                        child.0.id(),
+                        &observed,
+                    )?;
+                }
                 if *scene == "113-extract-progress-canceled" {
                     let before = read_json(&clients.join("112-extract-progress.json"))?;
                     validate_extraction_progress_transition(&before, &observed)?;

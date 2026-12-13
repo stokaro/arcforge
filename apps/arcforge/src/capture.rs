@@ -551,6 +551,8 @@ impl Session {
         let filename_review_window_id = shell.filename_review_window_id();
         #[cfg(any(target_os = "macos", windows))]
         let extraction_progress_window_ids = shell.extraction_progress_window_ids();
+        #[cfg(target_os = "linux")]
+        let extraction_progress_pid = shell.linux_extraction_progress_pid();
         #[cfg(target_os = "macos")]
         let extraction_form_window_ids = shell.extraction_form_window_ids();
         #[cfg(target_os = "macos")]
@@ -676,10 +678,10 @@ impl Session {
                             );
                             return;
                         }
-                        #[cfg(not(any(windows, target_os = "macos")))]
+                        #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
                         workspace.capture_cancel_destination_check(context);
                     }
-                    #[cfg(not(windows))]
+                    #[cfg(not(any(windows, target_os = "linux")))]
                     if current == Scene::ExtractWritingProgress {
                         #[cfg(target_os = "macos")]
                         if !extraction_progress_window_ids.is_some_and(|(window, _)| {
@@ -1258,6 +1260,15 @@ impl Session {
             context.request_repaint_after(Duration::from_millis(25));
             return;
         }
+        #[cfg(target_os = "linux")]
+        if matches!(
+            scene,
+            Scene::ExtractProgress | Scene::ExtractWritingProgress
+        ) && extraction_progress_pid.is_none()
+        {
+            context.request_repaint_after(Duration::from_millis(25));
+            return;
+        }
         #[cfg(any(target_os = "macos", windows))]
         if scene == Scene::Operations && extraction_progress_window_ids.is_some() {
             context.request_repaint_after(Duration::from_millis(25));
@@ -1332,6 +1343,14 @@ impl Session {
                         "window_id": sheet,
                         "parent_window_id": parent,
                     });
+                }
+                #[cfg(target_os = "linux")]
+                if matches!(
+                    scene,
+                    Scene::ExtractProgress | Scene::ExtractWritingProgress
+                ) && let Some(pid) = extraction_progress_pid
+                {
+                    metadata["linux_extraction_progress_pid"] = json!(pid);
                 }
                 metadata["pane_widths_points"] = json!(workspace.capture_pane_widths());
                 metadata["native_titlebar_inset_points"] =

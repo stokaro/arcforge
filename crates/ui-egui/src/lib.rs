@@ -5789,7 +5789,9 @@ impl ArchiveWorkspace {
     /// dialog is over the window. For the X11 desktops, where only the
     /// toolkit of a window keeps input from it under a modal dialog.
     pub fn hold_input_under_a_dialog(&self, input: &mut egui::RawInput) {
-        if self.modal_archive_alert_pending() {
+        if self.modal_archive_alert_pending()
+            || (self.native_extraction_progress_attached && self.extraction_active())
+        {
             input.events.retain(|event| {
                 !matches!(
                     event,

@@ -751,6 +751,8 @@ pub(crate) struct NativeShell {
     menu_appearance: Option<arcforge_platform_windows::MenuAppearance>,
     #[cfg(windows)]
     extraction_window: crate::windows_extraction::ExtractionWindow,
+    #[cfg(target_os = "linux")]
+    extraction_progress: crate::linux_extraction_progress::ProgressWindow,
     #[cfg(windows)]
     open_path_dialog: Option<
         std::sync::mpsc::Receiver<Result<arcforge_platform_windows::OpenPathAnswer, String>>,
@@ -1309,7 +1311,36 @@ impl NativeShell {
         }));
     }
 
-    /// Jobs and the portable content may have changed capabilities this frame.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn poll_linux_extraction_progress(
+        &mut self,
+        workspace: &mut ArchiveWorkspace,
+        context: &eframe::egui::Context,
+    ) {
+        self.extraction_progress.poll(workspace, context);
+    }
+
+    /// Keep the helper in sync while the root window skips painting.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn sync_linux_extraction_progress(
+        &mut self,
+        workspace: &mut ArchiveWorkspace,
+        context: &eframe::egui::Context,
+        frame: &eframe::Frame,
+    ) {
+        self.extraction_progress.update(workspace, context, frame);
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn linux_extraction_progress_active(&self) -> bool {
+        self.extraction_progress.active()
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-capture"))]
+    pub(crate) fn linux_extraction_progress_pid(&self) -> Option<u32> {
+        self.extraction_progress.capture_pid()
+    }
+
     pub(crate) fn after_frame(
         &mut self,
         workspace: &mut ArchiveWorkspace,
