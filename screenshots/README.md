@@ -128,6 +128,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Archive images in macOS Quick Look](macos-archive-quick-look/README.md) | System image preview, keyboard dismissal, focus return, and detached text fallback |
 | [Archive preview in the File Explorer preview pane](native-archive-preview/windows/README.md) | ArcForge's preview handler on Windows Server 2025 x64 and Windows 11 ARM64 at 100% and 125% display scale: a ZIP read in place, RAR, 7z, TAR and .tar.gz through the bounded copy, the 256 MiB limit, every message state, rows as tall as Explorer's, dark mode and high contrast |
 | [Inspector preview on macOS](macos-inspector-preview/README.md) | Native macOS window with the PNG preview below the file name, plus the Hex regression |
+| [Preview integrity wording](preview-integrity/README.md) | The same verified entry in the Inspector on macOS, Windows, and Linux |
 | [Large JPEG previews](large-jpeg-preview/README.md) | Verified baseline and progressive 48-megapixel JPEGs rendered in the Inspector |
 | [Large PNG and TIFF previews](large-image-preview/README.md) | 48-megapixel PNG and TIFF pictures shown at a reduced size in the Inspector, on macOS 26 and 15, Windows x64 and ARM64, and Plasma Wayland |
 | [Desktop preview size and PDF scrolling](preview-limits/README.md) | Reproduction and test coverage for the 25 MiB boundary, PDF scrolling, and the final lines of a long text preview |
