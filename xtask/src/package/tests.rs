@@ -396,8 +396,9 @@ fn libraries_need_the_target_machine_the_dll_flag_and_every_export() -> Result<(
 }
 
 #[test]
-fn windows_bundles_explain_the_unregistered_preview_handler() {
-    let windows = development_bundle_text("0.1.0", "aarch64-pc-windows-msvc");
+fn the_bundle_text_names_the_preview_handler_and_the_edition() -> Result<()> {
+    let manifest = crate::release::Manifest::load(&crate::workspace_root()?)?;
+    let windows = development_bundle_text("0.1.0", manifest.target("aarch64-pc-windows-msvc")?);
     assert!(
         windows.contains("regsvr32 arcforge_preview.dll"),
         "{windows}"
@@ -407,15 +408,20 @@ fn windows_bundles_explain_the_unregistered_preview_handler() {
         "{windows}"
     );
     assert!(windows.contains("No file associations, shell extensions"));
-    let linux = development_bundle_text("0.1.0", "x86_64-unknown-linux-gnu");
+    let linux = development_bundle_text("0.1.0", manifest.target("x86_64-unknown-linux-gnu")?);
     assert!(!linux.contains("arcforge_preview.dll"));
-    let macos = development_bundle_text("0.1.0", "aarch64-apple-darwin");
+    let target = manifest.target("aarch64-apple-darwin")?;
+    let macos = development_bundle_text("0.1.0", target);
     assert!(macos.contains("Open With"), "{macos}");
     assert!(
         macos.contains("without replacing any default app"),
         "{macos}"
     );
     assert!(!macos.contains("No file associations"), "{macos}");
+    let free = development_bundle_text("0.1.0", &target.for_variant(Variant::Free)?);
+    assert!(free.starts_with("ArcForge 0.1.0, free edition\n"), "{free}");
+    assert!(!macos.contains("edition") && !windows.contains("edition"));
+    Ok(())
 }
 
 #[test]

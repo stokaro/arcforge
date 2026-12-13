@@ -45,7 +45,8 @@ pub(crate) struct Target {
     pub variant: Variant,
     pub runner: String,
     pub archive: String,
-    pub cli: String,
+    /// The command-line tool; ArcForge Unpacker Free has none.
+    pub cli: Option<String>,
     pub gui: String,
     /// The installer built beside the bundle: `msi` on Windows (#59).
     pub installer: Option<String>,
@@ -60,13 +61,10 @@ pub(crate) struct Target {
 impl Target {
     /// This target as `variant` delivers it. A sandboxed variant is the
     /// application alone: no command-line tool beside it, no disk image.
+    /// ArcForge Unpacker Free has no command-line tool at all.
     pub fn for_variant(&self, variant: Variant) -> Result<Self> {
-        if self.is_universal() && variant != Variant::Full {
-            return Err(format!(
-                "the universal macOS bundle is available only for the full variant, not {}",
-                variant.name()
-            )
-            .into());
+        if self.is_universal() && variant.sandboxed() {
+            return Err("a sandboxed edition is packaged as one architecture".into());
         }
         let mut target = self.clone();
         target.variant = variant;
@@ -78,10 +76,27 @@ impl Target {
             )
             .into());
         }
+        let application = variant.application();
         if variant.sandboxed() {
-            target.cli = "ArcForge.app/Contents/MacOS/arcforge-cli".to_owned();
+            target.cli = variant
+                .has_cli_and_extension()
+                .then(|| application.contents("MacOS/arcforge-cli"));
+        }
+        if variant != Variant::Full {
+            target.gui = application.contents("MacOS/arcforge");
         }
         Ok(target)
+    }
+
+    /// The command-line tool, for a check that runs it.
+    pub fn cli(&self) -> Result<&str> {
+        self.cli.as_deref().ok_or_else(|| {
+            format!(
+                "the {} variant has no command-line tool",
+                self.variant.name()
+            )
+            .into()
+        })
     }
 
     pub fn is_universal(&self) -> bool {
@@ -134,18 +149,16 @@ impl Target {
 
     /// What a user runs to make this bundle again, for error messages.
     pub fn rebuild(&self) -> String {
-        if self.is_universal() {
-            return "rebuild the bundle with `cargo xtask package-universal` from this checkout"
-                .to_owned();
-        }
         let variant = match self.variant {
             Variant::Full => String::new(),
             variant => format!(" --variant {}", variant.name()),
         };
-        format!(
-            "rebuild the bundle with `cargo xtask package --target {}{variant}` from this checkout",
-            self.target
-        )
+        let command = if self.is_universal() {
+            "package-universal".to_owned()
+        } else {
+            format!("package --target {}", self.target)
+        };
+        format!("rebuild the bundle with `cargo xtask {command}{variant}` from this checkout")
     }
 
     pub fn filename(&self) -> String {
@@ -264,6 +277,16 @@ pub(crate) struct Manifest {
 }
 
 impl Manifest {
+    pub(crate) fn for_macos_variant(mut self, variant: Variant) -> Result<Self> {
+        for target in &mut self.targets {
+            if target.minimum_macos.is_some() {
+                *target = target.for_variant(variant)?;
+            }
+        }
+        self.universal = self.universal.for_variant(variant)?;
+        Ok(self)
+    }
+
     pub fn load(root: &Path) -> Result<Self> {
         Self::parse(&fs::read(root.join("release/targets.json"))?)
     }
@@ -355,7 +378,7 @@ impl Manifest {
                 variant: Variant::default(),
                 runner: runner.to_owned(),
                 archive: actual.0.to_owned(),
-                cli: actual.1.to_owned(),
+                cli: Some(actual.1.to_owned()),
                 gui: actual.2.to_owned(),
                 installer: installer.map(str::to_owned),
                 minimum_macos,

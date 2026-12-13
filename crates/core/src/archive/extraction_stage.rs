@@ -58,7 +58,7 @@ pub(super) const STAGE_PREFIXES: [&str; 4] = [
 ];
 /// The folder in the user's cache that holds stages.
 #[cfg(unix)]
-const CACHE_FOLDER: &str = "ArcForge";
+const CACHE_FOLDER: &str = crate::BuildVariant::CURRENT.application_name();
 
 /// Why a stage was not made.
 #[derive(Debug)]

@@ -257,6 +257,7 @@ fn an_open_is_refused_while_a_file_operation_runs() {
     let document = workspace.document.clone().unwrap();
     let worker = workspace.worker.as_mut().unwrap();
     let request = |request, task| jobs::Request {
+        edition: arcforge_core::BuildVariant::Full,
         ticket: Ticket {
             generation: 9,
             request,
@@ -516,6 +517,7 @@ fn opening_a_compressed_tar_shows_the_bytes_it_decodes() {
     assert!(compressed.len() * 100 < tar.len());
     fs::write(&path, &compressed).unwrap();
     let request = jobs::Request {
+        edition: arcforge_core::BuildVariant::Full,
         ticket: jobs::Ticket {
             generation: 1,
             request: 1,

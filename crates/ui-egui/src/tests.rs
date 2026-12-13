@@ -5023,6 +5023,7 @@ fn agreed_memory_belongs_to_one_document() {
     const GIB: u64 = 1024 * 1024 * 1024;
     let fixture = Fixture::new(b"entry.txt");
     let request = Request {
+        edition: arcforge_core::BuildVariant::Full,
         zip_write_profile: Default::default(),
         order: columns::Order::default(),
         ticket: Ticket {
@@ -5221,6 +5222,7 @@ fn worker_keeps_a_cancelled_pending_extraction_until_its_result() {
         request: 3,
     };
     let open_request = |ticket| Request {
+        edition: arcforge_core::BuildVariant::Full,
         zip_write_profile: Default::default(),
         order: columns::Order::default(),
         ticket,
@@ -5243,6 +5245,7 @@ fn worker_keeps_a_cancelled_pending_extraction_until_its_result() {
     let cancel = CancellationToken::new();
     worker
         .submit(Request {
+            edition: arcforge_core::BuildVariant::Full,
             zip_write_profile: Default::default(),
             order: columns::Order::default(),
             ticket: extraction,
@@ -11161,6 +11164,7 @@ mod copying;
 mod disk_drop;
 mod drag_targets;
 mod drawn_forms;
+mod editions;
 mod extraction_sheet;
 mod file_access;
 mod file_transfer;
@@ -11194,6 +11198,7 @@ mod system_open;
 mod temporary_copies;
 mod testing;
 mod thumbnails;
+mod unpacker;
 mod user_started_work;
 mod views;
 

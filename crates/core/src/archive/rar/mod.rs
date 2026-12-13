@@ -31,11 +31,13 @@ pub(in crate::archive) mod key_derivation_tests;
 mod levels;
 #[cfg(test)]
 mod levels_tests;
+mod options;
 #[cfg(test)]
 mod password_tests;
 mod recovery;
 #[cfg(test)]
 mod recovery_tests;
+mod reports;
 mod rewrite;
 #[cfg(test)]
 mod rewrite_tests;
@@ -53,16 +55,19 @@ mod volume_tests;
 mod volumes;
 
 pub(in crate::archive) use create::new_rar_destination;
-pub use create::{
+pub use create::{check_rar_creation, create_rar};
+pub use options::{
     RAR_CREATE_POLICY, RAR_DEFAULT_LEVEL, RAR_LEVELS, RAR_RECOVERY_RECORDS, RAR_RECOVERY_VOLUMES,
     RAR_RECOVERY_VOLUMES_NEED_SET, RAR_SMALLEST_CHOICE, RAR_SMALLEST_LEVEL, RAR_VOLUME_SIZES,
     RAR4_ENCRYPTED_VOLUMES, RAR4_RECOVERY_RECORD_VOLUMES, RarRecoveryVolumes, RarVersion,
-    RarWriteOptions, SOLID_RAR4_WARNING, check_rar_creation, create_rar, volume_size_label,
+    RarWriteOptions, SOLID_RAR4_WARNING, volume_size_label,
 };
 pub use recovery::{
+    check_rar_volume_set, rebuild_rar_volume_set, recovery_volumes_beside, repair_rar,
+};
+pub use reports::{
     CheckedRecoveryVolume, CheckedVolume, RebuildReport, RepairReport, VolumeCondition,
-    VolumeSetCheck, check_rar_volume_set, rebuild_rar_volume_set, recovery_volumes_beside,
-    repair_rar,
+    VolumeSetCheck,
 };
 pub use volumes::first_volume_of;
 
@@ -2276,7 +2281,10 @@ impl RarSession {
         let start = self.archive_start();
         if start != 0 {
             push("Self-extracting", "Yes".to_owned());
-            push("Archive starts at", format!("byte {}", grouped(start)));
+            push(
+                "Archive starts at",
+                format!("byte {}", super::source::group_digits(start)),
+            );
         }
         if let Some(set) = &self.volumes {
             for (label, value) in set.details() {
@@ -2414,19 +2422,6 @@ fn host_os_name(family: ArchiveFamily, host: u64) -> &'static str {
         (_, 5) => "BeOS",
         _ => "Unknown",
     }
-}
-
-/// A count with its thousands grouped, as Info shows exact byte counts.
-pub(in crate::archive) fn grouped(count: u64) -> String {
-    let digits = count.to_string();
-    let mut text = String::with_capacity(digits.len() + digits.len() / 3);
-    for (index, digit) in digits.chars().enumerate() {
-        if index != 0 && (digits.len() - index).is_multiple_of(3) {
-            text.push(',');
-        }
-        text.push(digit);
-    }
-    text
 }
 
 /// A size as Info shows it: whole KiB, MiB or GiB where it divides evenly.

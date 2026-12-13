@@ -5,8 +5,9 @@ import json
 import os
 import plistlib
 from pathlib import Path
-import subprocess
 import stat
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -297,13 +298,63 @@ class SigningTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "no arm64 entitlements"):
                 macos_sign.verify_extension(self.staging)
 
-    def test_the_app_store_variant_is_not_signed_with_developer_id(self):
-        self.build["variant"] = "app-store"
-        (self.staging / "BUILD-INFO.json").write_text(json.dumps(self.build))
-        with patch.object(subprocess, "run") as run:
-            with self.assertRaisesRegex(ValueError, "full variant only"):
-                macos_sign.sign(self.staging, self.diagnostics)
-        run.assert_not_called()
+    def test_only_the_full_variant_is_signed_with_developer_id(self):
+        for variant in (macos_sign.FREE, macos_sign.APP_STORE, macos_sign.UNPACKER):
+            self.build["variant"] = variant
+            (self.staging / "BUILD-INFO.json").write_text(json.dumps(self.build))
+            with patch.object(subprocess, "run") as run:
+                with self.assertRaisesRegex(ValueError, "full variant only"):
+                    macos_sign.sign(self.staging, self.diagnostics)
+            run.assert_not_called()
+
+    def test_the_free_variant_is_signed_ad_hoc_like_the_full_one(self):
+        # Not in the sandbox, with the CLI beside the application.
+        command = ["macos_sign.py", "ad-hoc", str(self.staging), "--variant", macos_sign.FREE]
+        with patch.object(sys, "argv", command), \
+                patch.object(macos_sign.platform, "system", return_value="Darwin"), \
+                patch.object(macos_sign.signal, "signal"), \
+                patch.object(macos_sign, "sign_bundle") as full, \
+                patch.object(macos_sign, "sign_app_store") as store:
+            macos_sign.main()
+        full.assert_called_once_with(self.staging.resolve(), "-")
+        store.assert_not_called()
+
+    def test_the_unpacker_is_signed_alone_in_the_sandbox(self):
+        signed = []
+
+        def run(args, **kwargs):
+            if "--sign" in args:
+                self.assertEqual(args[args.index("--sign") + 1], "-")
+                entitlements = Path(args[args.index("--entitlements") + 1])
+                signed.append((Path(args[-1]).name, entitlements))
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        # A bundle with ArcForge.app is another variant's.
+        with patch.object(subprocess, "run", side_effect=run):
+            with self.assertRaisesRegex(ValueError, "bundle of ArcForge"):
+                macos_sign.sign_unpacker(self.staging)
+        unpacker = self.root / "unpacker"
+        executable = unpacker / macos_sign.UNPACKER_APP / "Contents/MacOS/arcforge"
+        executable.parent.mkdir(parents=True)
+        executable.write_bytes(b"executable")
+        cli = executable.with_name("arcforge-cli")
+        cli.write_bytes(b"executable")
+        with patch.object(subprocess, "run", side_effect=run):
+            with self.assertRaisesRegex(ValueError, "has no Contents/MacOS/arcforge-cli"):
+                macos_sign.sign_unpacker(unpacker)
+        cli.unlink()
+        with patch.object(subprocess, "run", side_effect=run):
+            macos_sign.sign_unpacker(unpacker)
+        self.assertEqual(signed, [(macos_sign.UNPACKER_APP, macos_sign.APP_STORE_ENTITLEMENTS / "ArcForgeUnpackerFree.entitlements")])
+        command = ["macos_sign.py", "ad-hoc", str(unpacker), "--variant", macos_sign.UNPACKER]
+        with patch.object(sys, "argv", command), \
+                patch.object(macos_sign.platform, "system", return_value="Darwin"), \
+                patch.object(macos_sign.signal, "signal"), \
+                patch.object(macos_sign, "sign_unpacker") as sign, \
+                patch.object(macos_sign, "sign_app_store") as store:
+            macos_sign.main()
+        sign.assert_called_once_with(unpacker.resolve())
+        store.assert_not_called()
 
     def test_every_executable_of_the_app_store_variant_is_sandboxed(self):
         signed = []
@@ -315,8 +366,8 @@ class SigningTests(unittest.TestCase):
                 signed.append((Path(args[-1]).name, entitlements))
             output = ""
             if args[:2] == ["lipo", "-archs"]:
-                output = "arm64\n"
-            elif args[:2] == ["codesign", "--display"] and "--entitlements" in args:
+                output = "arm64"
+            elif "codesign" in args and "--display" in args and "--entitlements" in args:
                 output = (macos_sign.APP_STORE_ENTITLEMENTS / "ArcForgeQuickLook.entitlements").read_text()
             return subprocess.CompletedProcess(args, 0, output, "")
 

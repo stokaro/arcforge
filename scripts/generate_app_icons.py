@@ -11,6 +11,12 @@ from tempfile import TemporaryDirectory
 BRAND = Path(__file__).resolve().parents[1] / "assets" / "brand"
 MACOS_ICON = BRAND / "macos" / "ArcForge.icon"
 MACOS_ARTWORK = MACOS_ICON / "Assets" / "ArcForge-Thaw.png"
+# ArcForge Unpacker Free (#643): the same artwork in teal, so that the two
+# applications are told apart in Finder and the Dock. The artwork is
+# ArcForge-Thaw.png after `magick ... -modulate 97,70,76` and `oxipng -o 3`.
+UNPACKER_ICON = BRAND / "macos" / "ArcForgeUnpackerFree.icon"
+UNPACKER_ARTWORK = UNPACKER_ICON / "Assets" / "ArcForge-Unpacker.png"
+UNPACKER = BRAND / "unpacker"
 
 
 def render(size):
@@ -32,15 +38,17 @@ def write_ico(path, images):
     )
 
 
-def write_macos_icons(directory):
-    iconset = directory / "ArcForge.iconset"
+def write_macos_icons(directory, icon=MACOS_ICON, artwork=MACOS_ARTWORK, name="ArcForge"):
+    """Write `<name>.icns` from `artwork` and `catalog/Assets.car` from the
+    Icon Composer file `icon` into `directory`."""
+    iconset = directory / f"{name}.iconset"
     iconset.mkdir()
     for size in (16, 32, 128, 256, 512):
         for scale, suffix in ((1, ""), (2, "@2x")):
             path = iconset / f"icon_{size}x{size}{suffix}.png"
             pixels = str(size * scale)
             subprocess.run(
-                ["sips", "-z", pixels, pixels, str(MACOS_ARTWORK), "--out", str(path)],
+                ["sips", "-z", pixels, pixels, str(artwork), "--out", str(path)],
                 check=True,
                 stdout=subprocess.DEVNULL,
             )
@@ -49,18 +57,32 @@ def write_macos_icons(directory):
     catalog.mkdir()
     subprocess.run(
         [
-            "xcrun", "actool", str(MACOS_ICON), "--compile", str(catalog),
+            "xcrun", "actool", str(icon), "--compile", str(catalog),
             "--platform", "macosx", "--minimum-deployment-target", "13.0",
-            "--app-icon", "ArcForge", "--output-partial-info-plist", str(directory / "Icon.plist"),
+            "--app-icon", name, "--output-partial-info-plist", str(directory / "Icon.plist"),
         ],
         check=True,
     )
 
 
+def write_unpacker_icons():
+    with TemporaryDirectory(prefix="arcforge-unpacker-icons-") as directory:
+        temporary = Path(directory)
+        write_macos_icons(temporary, UNPACKER_ICON, UNPACKER_ARTWORK, "ArcForgeUnpackerFree")
+        UNPACKER.mkdir(exist_ok=True)
+        shutil.copyfile(temporary / "ArcForgeUnpackerFree.icns", UNPACKER / "ArcForgeUnpackerFree.icns")
+        shutil.copyfile(temporary / "catalog" / "Assets.car", UNPACKER / "Assets.car")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--llvm-rc", default="llvm-rc", help="path to the LLVM resource compiler")
+    parser.add_argument("--unpacker-only", action="store_true",
+                        help="regenerate only the icons of ArcForge Unpacker Free, which needs no llvm-rc")
     args = parser.parse_args()
+    write_unpacker_icons()
+    if args.unpacker_only:
+        return
     resource_compiler = shutil.which(args.llvm_rc)
     if resource_compiler is None:
         parser.error("llvm-rc is required to regenerate arcforge.res")

@@ -62,7 +62,8 @@ use super::super::{
     RewriteMetadataPreview, RewritePassword, StagedInput, StreamLimits, WorkPhase,
     WorkProgressSink,
 };
-use super::create::{BlockEncryption, SevenZipWriteOptions};
+use super::create::BlockEncryption;
+use super::options::SevenZipWriteOptions;
 use super::stream::{BlockFiles, SharedInput};
 use super::{
     ArchiveError, ArchiveLimits, ArchiveProvider, Binding, FilenamePolicy, Filter, MetadataAction,

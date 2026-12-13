@@ -604,7 +604,7 @@ impl ArchiveWorkspace {
             MenuEntry::Separator,
             action("Activity", true, Command::ShowActivity),
         ]);
-        vec![
+        let menus = vec![
             submenu("File", true, self.file_menu(&state)),
             submenu("Edit", true, self.desktop_edit_menu(&state)),
             submenu("View", true, view),
@@ -630,7 +630,8 @@ impl ArchiveWorkspace {
                     .collect(),
             ),
             submenu("Help", true, self.desktop_help_menu()),
-        ]
+        ];
+        super::edition::offered(self.edition(), menus)
     }
 
     pub(super) fn desktop_go_shortcut(&mut self, ui: &egui::Ui) {

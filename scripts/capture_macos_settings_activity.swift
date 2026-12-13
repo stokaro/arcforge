@@ -10,7 +10,18 @@
 // moves an archive with the toolbar's Move menu to a folder added in
 // Settings > Places.
 //
-// Usage: capture_macos_settings_activity ARCFORGE_APP OUTPUT_DIRECTORY
+// With "free-edition" it captures what the free edition has instead (#784):
+// its menus, toolbar, Settings, New Archive window and About panel, and a RAR
+// archive, which it only reads. It starts with settings of the full edition
+// and checks that they are still in the file at the end.
+//
+// With "unpacker" it captures ArcForge Unpacker Free (#643): the empty
+// window, a ZIP and a TAR.GZ archive, the menus, Settings, a preview, an
+// extraction and About, and the refusal of a RAR and of an encrypted ZIP.
+// Launch Services starts it, as Finder does, because the App Sandbox does
+// not let it read a path from its command line.
+//
+// Usage: capture_macos_settings_activity ARCFORGE_APP OUTPUT_DIRECTORY [free-edition|unpacker]
 // Run it only on a disposable hosted runner: it drives the real desktop and
 // changes its appearance, keyboard settings and default applications.
 
@@ -136,7 +147,9 @@ try require(environment["GITHUB_ACTIONS"] == "true" && environment["RUNNER_ENVIR
             "Run this only on a disposable hosted runner")
 try require(AXIsProcessTrusted() && CGPreflightPostEventAccess() && CGPreflightScreenCaptureAccess(),
             "Accessibility, input or screen capture permission is unavailable")
-try require(CommandLine.arguments.count == 3, "Pass ArcForge.app and an output directory")
+let freeEdition = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "free-edition"
+let unpacker = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "unpacker"
+try require(freeEdition || unpacker || CommandLine.arguments.count == 3, "Pass ArcForge.app and an output directory")
 
 let bundle = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 let output = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
@@ -149,6 +162,8 @@ let large = fixtures.appendingPathComponent("Disk Images.zip")
 let display = CGDisplayBounds(CGMainDisplayID())
 
 var application = Process()
+/// ArcForge Unpacker Free, which Launch Services starts.
+var launched: NSRunningApplication?
 var arcforge = AXUIElementCreateSystemWide()
 var look = "light"
 var part = "start"
@@ -185,8 +200,11 @@ enum Key {
 
 let modifiers: [(CGEventFlags, CGKeyCode)] = [(.maskControl, 59), (.maskAlternate, 58), (.maskShift, 56), (.maskCommand, 55)]
 
+func processIdentifier() -> pid_t { launched?.processIdentifier ?? application.processIdentifier }
+func running() -> Bool { launched.map { !$0.isTerminated } ?? application.isRunning }
+
 func foreground() -> Bool {
-    application.isRunning && NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier
+    running() && NSWorkspace.shared.frontmostApplication?.processIdentifier == processIdentifier()
 }
 
 /// Press a key with its modifiers as key events of their own, as a keyboard
@@ -279,7 +297,7 @@ func shoot(_ name: String, window: AXUIElement) throws {
     let frame = try awaitState("\(name): the window has no frame") { bounds(window) }
     let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
     let number = list.first { entry in
-        guard entry[kCGWindowOwnerPID as String] as? Int32 == application.processIdentifier,
+        guard entry[kCGWindowOwnerPID as String] as? Int32 == processIdentifier(),
               let found = entry[kCGWindowBounds as String] as? [String: CGFloat] else { return false }
         return abs(found["X"]! - frame.minX) < 2 && abs(found["Y"]! - frame.minY) < 2
             && abs(found["Width"]! - frame.width) < 2 && abs(found["Height"]! - frame.height) < 2
@@ -323,11 +341,17 @@ func start(_ archive: URL) throws {
 }
 
 func quit() {
-    guard application.isRunning else { return }
+    guard running() else { return }
     for _ in 0..<3 where !sheets(archiveWindow()).isEmpty { try? press(Key.escape) }
     try? press(Key.q, .maskCommand)
-    if (try? awaitState("quit", timeout: 10) { application.isRunning ? nil : true }) == nil { application.terminate() }
-    application.waitUntilExit()
+    if (try? awaitState("quit", timeout: 10) { running() ? nil : true }) == nil {
+        if let launched { launched.forceTerminate() } else { application.terminate() }
+    }
+    if launched == nil {
+        application.waitUntilExit()
+    } else {
+        _ = try? awaitState("the end of the application", timeout: 10) { running() ? nil : true }
+    }
 }
 
 func defaults(_ arguments: String...) { run("/usr/bin/defaults", arguments) }
@@ -365,10 +389,11 @@ func makeArchives() throws {
     data = bytearray(path.read_bytes())
     data[data.index(b"Letters/January.txt\\nLetters/January.txt") + 300] ^= 0xFF
     path.write_bytes(data)
-    archive("Disk Images.zip", [(f"Disk {number}.img", 1 << 30) for number in range(1, 9)])
+    if len(sys.argv) > 2:
+        archive("Disk Images.zip", [(f"Disk {number}.img", 1 << 30) for number in range(1, 9)])
     """
     try FileManager.default.createDirectory(at: fixtures, withIntermediateDirectories: true)
-    let result = run("/usr/bin/python3", ["-I", "-c", source, fixtures.path])
+    let result = run("/usr/bin/python3", ["-I", "-c", source, fixtures.path] + (freeEdition ? [] : ["with the large one"]))
     try require(result.status == 0, "The archives were not made: \(result.output)")
 }
 
@@ -475,13 +500,19 @@ func closeForm(_ identifier: String, archive: URL, before control: AXUIElement? 
     }
     let before = focused().flatMap(label)
     var keys = "Down"
+    // The accessibility tree follows a key one frame later.
+    func moved() -> Bool {
+        (try? awaitState("a move", timeout: 1.5) { focused().flatMap(label) != before ? true : nil }) == true
+    }
     try press(Key.down)
-    if focused().flatMap(label) == before {
+    var hasMoved = moved()
+    if !hasMoved {
         keys = "Down, Up"
         try press(Key.up)
+        hasMoved = moved()
     }
     record("moved in the archive list", keys: keys)
-    try require(focused().flatMap(label) != before, "The arrow keys did not move in the archive list after \(identifier) closed")
+    try require(hasMoved, "The arrow keys did not move in the archive list after \(identifier) closed")
 }
 
 func captureSettings() throws {
@@ -574,7 +605,7 @@ func lines(_ menu: AXUIElement) -> [String] {
     }
 }
 
-func captureMenus() throws {
+func captureMenus(numberedFrom first: Int = 11) throws {
     for (index, title) in ["File", "Edit", "View", "Go", "Window", "Help"].enumerated() {
         let (menu, how) = try openMenu(title)
         if title == "Help" {
@@ -584,7 +615,7 @@ func captureMenus() throws {
         let frame = bounds(menu) ?? display
         record("opened \(title)", keys: how + (title == "Help" ? ", extract" : ""), ["items": lines(menu), "menu_points": [frame.width, frame.height]])
         let area = CGRect(x: 0, y: 0, width: max(760, frame.maxX + 40), height: max(420, frame.maxY + 30))
-        try require(shoot(String(format: "%02d-menu-%@", 11 + index, title.lowercased()), area: area), "\(title) was not captured")
+        try require(shoot(String(format: "%02d-menu-%@", first + index, title.lowercased()), area: area), "\(title) was not captured")
         for _ in 0..<4 where highlighted(headings()) != nil || bounds(menu) != nil { try press(Key.escape) }
         pause(0.4)
     }
@@ -917,6 +948,593 @@ func useMoveMenu() throws {
     try closeForm("ArcForgeSettings", archive: archive, before: control)
 }
 
+// MARK: The free edition
+
+/// The keys of the settings that the free edition has nothing for.
+let leftOutSettings = ["presets", "default_presets", "filters"]
+
+func storedSettings() -> [String: Any] {
+    let data = (try? Data(contentsOf: home.appendingPathComponent("settings.json"))) ?? Data()
+    let values = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+    return values.filter { leftOutSettings.contains($0.key) }
+}
+
+/// Settings as the full edition leaves them: a filter, and a preset for 7z
+/// that New Archive starts with. The command-line tool beside the app is
+/// complete in every edition and makes the preset.
+func makeSettingsOfTheFullEdition() throws {
+    let file = home.appendingPathComponent("settings.json")
+    var values = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any] ?? [:]
+    values["filters"] = [["id": "a1", "name": "Without logs", "value": [
+        "version": 1, "include": "everything", "exclude": ["name": ["test": "glob", "value": "*.log"]],
+    ]]]
+    try JSONSerialization.data(withJSONObject: values).write(to: file)
+    let preset = output.appendingPathComponent("weekly.json")
+    try Data(#"{"version":1,"presets":[{"name":"Weekly 7z","preset":{"version":1,"kind":"create","format":"7z"}}]}"#.utf8).write(to: preset)
+    let tool = bundle.appendingPathComponent("Contents/MacOS/arcforge-cli").path
+    for arguments in [["preset", "import", preset.path], ["preset", "default", "Weekly 7z"]] {
+        let result = run("/usr/bin/env", ["ARCFORGE_PORTABLE_HOME=\(home.path)", tool] + arguments)
+        try require(result.status == 0, "arcforge-cli \(arguments): \(result.output)")
+    }
+    let stored = storedSettings()
+    try require(stored.count == leftOutSettings.count, "The settings of the full edition are incomplete: \(stored)")
+    report["settings_of_the_full_edition"] = stored
+}
+
+func checkSettingsOfTheFullEdition() throws {
+    let before = report["settings_of_the_full_edition"] as? NSDictionary
+    let after = storedSettings() as NSDictionary
+    report["settings_after_the_free_edition"] = after
+    try require(before == after, "The free edition changed the settings of the full one")
+}
+
+/// Fail when a menu or a list has something that the edition leaves out.
+func requireAbsent(_ found: [String], _ place: String) throws {
+    for part in ["preset", "update from", "freshen", "synchronize", "by filter", "upgrade", "buy"] {
+        try require(!found.contains { $0.localizedCaseInsensitiveContains(part) }, "\(place) has \(part): \(found)")
+    }
+    for format in ["7z", "RAR"] {
+        try require(!found.contains { $0.contains(format) }, "\(place) has \(format): \(found)")
+    }
+}
+
+/// Press a button of a sheet. The questions of the app say in the report
+/// what they show.
+func pressButton(_ title: String, in root: AXUIElement) throws {
+    guard let button = descendants(root).first(where: { role($0) == "AXButton" && label($0) == title }) else {
+        throw Failure("There is no \(title) among \(buttons(root))")
+    }
+    AXUIElementSetMessagingTimeout(button, 0.5)
+    AXUIElementPerformAction(button, "AXPress" as CFString)
+    record("pressed \(title)", keys: "AXPress")
+    pause(1.2)
+}
+
+func texts(_ root: AXUIElement) -> [String] {
+    descendants(root).filter { ["AXStaticText", "AXTextArea"].contains(role($0)) }.compactMap { text($0, "AXValue") ?? label($0) }
+}
+
+func union(_ nodes: [AXUIElement?]) -> CGRect {
+    nodes.compactMap { $0.flatMap(bounds) }.reduce(CGRect.null) { $0.union($1) }.insetBy(dx: -16, dy: -16)
+}
+
+func captureFreeWindow() throws {
+    pause(2)
+    try press(Key.down)
+    record("selected in the archive list", keys: "Down")
+    guard let window = archiveWindow() else { throw Failure("The archive is closed") }
+    report["\(look)_toolbar"] = toolbarItem { role($0) == "AXToolbar" }.map(outline)
+    try shoot("01-archive-window", window: window)
+    for title in ["File", "Edit", "View", "Go", "Window"] {
+        let (menu, _) = try openMenu(title)
+        let found = descendants(menu).filter { role($0) == "AXMenuItem" }.compactMap { text($0, "AXTitle") }
+        record("read \(title) with its submenus", keys: "", ["items": found])
+        for _ in 0..<4 where highlighted(headings()) != nil || bounds(menu) != nil { try press(Key.escape) }
+        pause(0.4)
+        try requireAbsent(found, title)
+        try require(title != "Edit" || !found.contains("Rename…"), "Edit has Rename")
+    }
+}
+
+func captureFreeContextMenu(numberedFrom first: Int = 8,
+                            check: ([String], String) throws -> Void = requireAbsent) throws {
+    guard let row = focused(), let frame = bounds(row) else { throw Failure("No row has the keyboard") }
+    let point = CGPoint(x: frame.minX + min(120, frame.width / 2), y: frame.midY)
+    func click(_ kinds: [CGEventType], _ button: CGMouseButton) {
+        for kind in kinds {
+            CGEvent(mouseEventSource: CGEventSource(stateID: .hidSystemState), mouseType: kind, mouseCursorPosition: point, mouseButton: button)?
+                .post(tap: .cghidEventTap)
+            pause(0.1)
+        }
+    }
+    click([.mouseMoved, .rightMouseDown, .rightMouseUp], .right)
+    // A context menu is not among the children of the application, so look
+    // for it where it opened: below and to the right of the pointer.
+    func opened() -> AXUIElement? {
+        var found: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(arcforge, Float(point.x + 30), Float(point.y + 20), &found) == .success else { return nil }
+        for _ in 0..<6 where found.map(role) != "AXMenu" { found = found.flatMap { attribute($0, "AXParent") }.map { $0 as! AXUIElement } }
+        return found.flatMap { role($0) == "AXMenu" && bounds($0) != nil ? $0 : nil }
+    }
+    let menu = try awaitState("The row has no context menu", opened)
+    pause(0.5)
+    let found = lines(menu)
+    record("opened the context menu of a row", keys: "a right click", ["items": found])
+    _ = shoot(String(format: "%02d-context-menu", first), area: union([archiveWindow(), menu]))
+    for _ in 0..<4 where opened() != nil { try press(Key.escape); pause(0.5) }
+    try check(found, "The context menu")
+    try require(!found.contains { $0.hasPrefix("Rename") || $0.hasPrefix("Cut") }, "The context menu renames or moves: \(found)")
+    let (extract, how) = try openToolbarMenu("Extract") { label($0) == "Extract" && !["AXMenuItem", "AXMenu"].contains(role($0)) }
+    let offered = lines(extract)
+    record("opened the Extract menu of the toolbar", keys: how, ["items": offered])
+    _ = shoot(String(format: "%02d-toolbar-extract-menu", first + 1), area: union([archiveWindow(), extract]))
+    for _ in 0..<4 where popUp() != nil { try press(Key.escape) }
+    // Control-F5 leaves the keyboard in the toolbar. After the click the
+    // pointer goes away, so that no tooltip is in the next pictures.
+    click([.leftMouseDown, .leftMouseUp], .left)
+    CGWarpMouseCursorPosition(CGPoint(x: display.maxX - 2, y: display.maxY - 2))
+    CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: display.maxX - 3, y: display.maxY - 3), mouseButton: .left)?
+        .post(tap: .cghidEventTap)
+    try check(offered, "The Extract menu")
+}
+
+func captureFreeSettings() throws {
+    let window = try openSettings()
+    let pages = node("pages", in: window).map { elements($0, "AXRows").map { cells($0).joined(separator: " ") } } ?? []
+    record("opened Settings", keys: "Command-Comma", ["pages": pages])
+    try shoot("10-settings-pages", window: window)
+    _ = try select("Formats", in: window, table: "pages")
+    try press(Key.tab)
+    for _ in 0..<4 where focused().flatMap({ text($0, "AXIdentifier") }) != "row.50" { try press(Key.tab) }
+    _ = try select("RAR", in: window, table: "row.50")
+    record("selected RAR", keys: "Down", ["texts": texts(window).filter { $0.contains("edition") }])
+    try shoot("11-settings-formats", window: window)
+    try closeForm("ArcForgeSettings", archive: photos)
+    try require(!pages.contains { ["Presets", "Filters"].contains($0) }, "Settings has a page for what is left out: \(pages)")
+}
+
+/// From the menu to the list of formats in the save panel. Nothing is written.
+func captureFreeNewArchive() throws {
+    let (file, how) = try openMenu("File")
+    try highlight("New Archive…", in: file)
+    try press(Key.enter)
+    record("chose New Archive…", keys: how + ", Down, Return")
+    let notes = fixtures.appendingPathComponent("Meeting notes.txt")
+    try Data("Monday: pack the photos of the trip.\n".utf8).write(to: notes)
+    var chosen = false
+    var review: AXUIElement?
+    for _ in 0..<8 where review == nil {
+        pause(1.2)
+        let sheet = try awaitState("New Archive shows nothing") { sheets(archiveWindow()).first }
+        let offered = buttons(sheet)
+        record("a sheet of New Archive", keys: "", ["buttons": offered, "texts": texts(sheet)])
+        if offered.contains("Choose Destination…") {
+            review = sheet
+        } else if offered.contains("Review Contents…") && chosen {
+            try pressButton("Review Contents…", in: sheet)
+        } else if offered.contains("Add Files…") {
+            try pressButton("Add Files…", in: sheet)
+        } else {
+            try press(Key.g, [.maskCommand, .maskShift])
+            pause(1)
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(notes.path, forType: .string)
+            try press(Key.v, .maskCommand)
+            pause(1)
+            try press(Key.enter)
+            pause(1)
+            try press(Key.enter)
+            chosen = true
+        }
+    }
+    guard let review else { throw Failure("New Archive did not come to its review") }
+    let said = texts(review).joined(separator: "\n")
+    _ = shoot("12-new-archive-review", area: union([archiveWindow(), review]))
+    try pressButton("Choose Destination…", in: review)
+    pause(1.5)
+    func format() -> AXUIElement? {
+        sheets(archiveWindow()).first.flatMap { panel in
+            descendants(panel).first { role($0) == "AXPopUpButton" && text($0, "AXValue")?.contains("(.") == true }
+        }
+    }
+    let popup = try awaitState("The save panel has no list of formats", format)
+    let initial = text(popup, "AXValue") ?? ""
+    AXUIElementSetMessagingTimeout(popup, 0.5)
+    AXUIElementPerformAction(popup, "AXPress" as CFString)
+    let menu = try awaitState("The list of formats did not open") {
+        elements(popup).first { role($0) == "AXMenu" && bounds($0) != nil } ?? popUp()
+    }
+    pause(0.6)
+    let formats = lines(menu)
+    record("opened the list of formats", keys: "AXPress", ["items": formats, "selected": initial])
+    _ = shoot("13-new-archive-formats", area: union([archiveWindow(), sheets(archiveWindow()).first, menu]))
+    for _ in 0..<6 where !sheets(archiveWindow()).isEmpty { try press(Key.escape); pause(0.6) }
+    try requireAbsent(formats, "The list of formats")
+    try require(initial.contains("(.zip)"), "New Archive starts with \(initial)")
+    try require(!said.localizedCaseInsensitiveContains("encrypt"), "The review speaks of encryption: \(said)")
+}
+
+func captureAbout() throws {
+    let before = elements(arcforge, "AXWindows")
+    let (menu, how) = try openMenu("ArcForge")
+    try highlight("About ArcForge", in: menu)
+    try press(Key.enter)
+    let panel = try awaitState("About ArcForge did not open") {
+        elements(arcforge, "AXWindows").first { window in !before.contains { CFEqual($0, window) } }
+    }
+    pause(0.8)
+    let said = texts(panel)
+    record("opened About ArcForge", keys: how + ", Down, Return", ["texts": said])
+    try shoot("14-about-arcforge", window: panel)
+    try press(Key.w, .maskCommand)
+    pause(0.8)
+    try require(said.contains { $0.contains("Free edition") }, "About does not name the edition: \(said)")
+}
+
+/// A RAR opens, Info says why it is read-only, and no command changes it.
+func captureFreeRar() throws {
+    quit()
+    let archive = fixtures.appendingPathComponent("Field Data.rar")
+    if !FileManager.default.fileExists(atPath: archive.path) {
+        let source = URL(fileURLWithPath: "tests/fixtures/rars/rar50/multifile.rar")
+        try FileManager.default.copyItem(at: source, to: archive)
+    }
+    try start(archive)
+    pause(2)
+    try press(Key.down)
+    guard let window = archiveWindow() else { throw Failure("The archive is closed") }
+    let pages = headings().first { text($0, "AXTitle") == "View" }.map { descendants($0) } ?? []
+    guard let info = pages.first(where: { role($0) == "AXMenuItem" && text($0, "AXTitle") == "Information" }) else {
+        throw Failure("View > Inspector has no Information")
+    }
+    AXUIElementPerformAction(info, "AXPress" as CFString)
+    let reason = (try? awaitState("Information") {
+        let found = texts(window).filter { $0.contains("This edition of ArcForge") }
+        return found.isEmpty ? nil : found
+    }) ?? []
+    record("opened a RAR archive with View > Inspector > Information", keys: "Down, AXPress", ["texts": reason])
+    try shoot("15-rar-read-only", window: window)
+    for title in ["File", "Edit"] {
+        let (menu, how) = try openMenu(title)
+        record("opened \(title) for a RAR archive", keys: how, ["items": lines(menu)])
+        for _ in 0..<4 where highlighted(headings()) != nil || bounds(menu) != nil { try press(Key.escape) }
+        pause(0.4)
+    }
+    try require(!reason.isEmpty, "The window does not say why the archive is read-only")
+}
+
+func captureEdition() {
+    stage("settings of the full edition") { try makeSettingsOfTheFullEdition() }
+    for dark in [false, true] {
+        quit()
+        stage("system appearance") { try setDark(dark) }
+        stage("start") { try start(photos) }
+        stage("window") { try captureFreeWindow() }
+        stage("menus") { try captureMenus(numberedFrom: 2) }
+        stage("context menu") { try captureFreeContextMenu() }
+        stage("Settings") { try captureFreeSettings() }
+        stage("New Archive") { try captureFreeNewArchive() }
+        stage("About") { try captureAbout() }
+        stage("RAR") { try captureFreeRar() }
+        write()
+    }
+    quit()
+    stage("settings after the run") { try checkSettingsOfTheFullEdition() }
+    stage("system appearance") { try setDark(false) }
+    write()
+}
+
+// MARK: ArcForge Unpacker Free
+
+let tarGz = fixtures.appendingPathComponent("Field Notes.tar.gz")
+let sealed = fixtures.appendingPathComponent("Sealed Letters.zip")
+let rar = fixtures.appendingPathComponent("Field Data.rar")
+let unpackerName = "ArcForge Unpacker Free"
+var digests: [String: String] = [:]
+
+func digest(_ file: URL) -> String {
+    run("/usr/bin/shasum", ["-a", "256", file.path]).output.split(separator: " ").first.map(String.init) ?? ""
+}
+
+/// A TAR archive in gzip, a ZIP archive with the encryption flag, which the
+/// window must refuse before it asks for anything, and a RAR archive.
+func makeUnpackerArchives() throws {
+    let source = """
+    import io, sys, tarfile, zipfile
+    from pathlib import Path
+    folder = Path(sys.argv[1])
+    with tarfile.open(folder / "Field Notes.tar.gz", "x:gz") as archive:
+        for name, text in [("Notes/Day 1.txt", "Met at the station at nine.\\n"),
+                           ("Notes/Day 2.txt", "Rain all day; read in the library.\\n"),
+                           ("Route.txt", "Lisbon, Porto, Braga.\\n")]:
+            data = text.encode()
+            info = tarfile.TarInfo(name)
+            info.size, info.mtime, info.mode = len(data), 1773480360, 0o644
+            archive.addfile(info, io.BytesIO(data))
+    sealed = folder / "Sealed Letters.zip"
+    with zipfile.ZipFile(sealed, "x") as archive:
+        archive.writestr(zipfile.ZipInfo("Letter.txt", (2026, 3, 14, 9, 26, 0)), "Private.\\n")
+    data = bytearray(sealed.read_bytes())
+    data[6] |= 1
+    data[data.index(b"PK\\x01\\x02") + 8] |= 1
+    sealed.write_bytes(data)
+    """
+    let result = run("/usr/bin/python3", ["-I", "-c", source, fixtures.path])
+    try require(result.status == 0, "The archives were not made: \(result.output)")
+    try FileManager.default.copyItem(at: URL(fileURLWithPath: "tests/fixtures/rars/rar50/multifile.rar"), to: rar)
+    for archive in [photos, tarGz, sealed, rar] { digests[archive.lastPathComponent] = digest(archive) }
+    report["archives_before"] = digests
+}
+
+/// Open a file, or only the application, as Finder does.
+func openInUnpacker(_ archive: URL?) throws {
+    let result = run("/usr/bin/open", ["-a", bundle.path] + (archive.map { [$0.path] } ?? []))
+    try require(result.status == 0, "open: \(result.output)")
+    let app = try awaitState("\(unpackerName) did not start", timeout: 60) {
+        NSRunningApplication.runningApplications(withBundleIdentifier: "com.stokaro.arcforge.unpacker").first
+    }
+    if launched?.processIdentifier != app.processIdentifier {
+        launched = app
+        arcforge = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(arcforge, 2)
+    }
+    app.activate()
+    _ = try awaitState("\(unpackerName) did not become active") { foreground() ? true : nil }
+    pause(1.5)
+}
+
+func startUnpacker(_ archive: URL) throws {
+    try openInUnpacker(archive)
+    _ = try awaitState("\(unpackerName) did not show \(archive.lastPathComponent)", timeout: 60) {
+        archiveWindow().flatMap { text($0, "AXTitle") }?.contains(archive.lastPathComponent)
+    }
+    pause(1)
+}
+
+/// Fail when a menu has a command that writes, or a format or feature the
+/// edition leaves out. Cut, Copy and Paste of the Edit menu are for text.
+func requireAbsentInUnpacker(_ found: [String], _ place: String, entries: Bool = false) throws {
+    var titles = ["New Archive…", "Add Files…", "Add Folder…", "New Folder", "Delete Selected", "Rename…", "Save",
+                  "Save As…", "Move To…", "Move to Trash", "Repair Archive…", "Rebuild Volumes…", "Portable Cleanup…",
+                  "Convert Filenames to UTF-8…", "ZIP Write Limits…", "macOS Metadata in Archives…", "Only Staged Changes"]
+    if entries { titles += ["Cut", "Copy", "Paste", "Delete"] }
+    let left = found.filter { title in titles.contains { title == $0 || title.hasPrefix($0 + " [") } }
+    try require(left.isEmpty, "\(place) has \(left)")
+    for part in ["preset", "update from", "freshen", "synchronize", "by filter", "password", "upgrade", "buy", "7z", "RAR"] {
+        try require(!found.contains { $0.localizedCaseInsensitiveContains(part) }, "\(place) has \(part): \(found)")
+    }
+}
+
+func captureUnpackerEmptyWindow() throws {
+    try openInUnpacker(nil)
+    let window = try awaitState("\(unpackerName) shows no window") { archiveWindow() }
+    pause(1)
+    let offered = buttons(window)
+    record("started without an archive", keys: "", ["buttons": offered])
+    try shoot("01-empty-window", window: window)
+    try require(offered.contains("Open Archive…") && !offered.contains("New Archive…"),
+                "The empty window offers \(offered)")
+}
+
+func captureUnpackerWindow() throws {
+    pause(2)
+    try press(Key.down)
+    record("selected in the archive list", keys: "Down")
+    guard let window = archiveWindow() else { throw Failure("The archive is closed") }
+    report["\(look)_toolbar"] = toolbarItem { role($0) == "AXToolbar" }.map(outline)
+    try shoot("02-zip-archive", window: window)
+    for title in ["File", "Edit", "View", "Go", "Window"] {
+        let (menu, _) = try openMenu(title)
+        let items = descendants(menu).filter { role($0) == "AXMenuItem" }
+        let autoFill = title == "Edit" ? elements(menu).first { text($0, "AXTitle") == "AutoFill" } : nil
+        // AppKit inserts Passwords inside AutoFill for text fields. Check all
+        // the archive commands, including any password items elsewhere.
+        let systemPasswords = autoFill.flatMap { submenu in
+            descendants(submenu).first { role($0) == "AXMenuItem" && text($0, "AXTitle") == "Passwords…" }
+        }
+        let commands = items.filter { item in
+            systemPasswords.map { !CFEqual($0, item) } ?? true
+        }.compactMap { text($0, "AXTitle") }
+        let found = items.compactMap { text($0, "AXTitle") }
+        record("read \(title) with its submenus", keys: "",
+               ["items": found, "system_autofill_passwords": systemPasswords != nil])
+        for _ in 0..<4 where highlighted(headings()) != nil || bounds(menu) != nil { try press(Key.escape) }
+        pause(0.4)
+        try requireAbsentInUnpacker(commands, title)
+    }
+}
+
+func captureUnpackerMenus() throws {
+    for (index, title) in [unpackerName, "File", "Edit", "Help"].enumerated() {
+        let (menu, how) = try openMenu(title)
+        let found = lines(menu)
+        let frame = bounds(menu) ?? display
+        record("opened \(title)", keys: how, ["items": found, "menu_points": [frame.width, frame.height]])
+        let area = CGRect(x: 0, y: 0, width: max(760, frame.maxX + 40), height: max(420, frame.maxY + 30))
+        let name = index == 0 ? "application" : title.lowercased()
+        try require(shoot(String(format: "%02d-menu-%@", 3 + index, name), area: area), "\(title) was not captured")
+        for _ in 0..<4 where highlighted(headings()) != nil || bounds(menu) != nil { try press(Key.escape) }
+        pause(0.4)
+        try requireAbsentInUnpacker(found, title)
+        let titles = found.map { $0.components(separatedBy: " [").first ?? $0 }
+        if index == 0 {
+            for wanted in ["About \(unpackerName)", "Hide \(unpackerName)", "Quit \(unpackerName)"] {
+                try require(titles.contains(wanted), "The application menu has no \(wanted): \(found)")
+            }
+        }
+        if title == "Help" {
+            for wanted in ["\(unpackerName) Help", "Create Archives with ArcForge"] {
+                try require(titles.contains(wanted), "Help has no \(wanted): \(found)")
+            }
+        }
+    }
+}
+
+func captureUnpackerContextMenu() throws {
+    try captureFreeContextMenu(numberedFrom: 7) { found, place in
+        try requireAbsentInUnpacker(found, place, entries: true)
+    }
+}
+
+/// Space previews the selected file.
+func captureUnpackerPreview() throws {
+    for _ in 0..<8 where focused().flatMap(label)?.contains("Captions") != true { try press(Key.down) }
+    try require(focused().flatMap(label)?.contains("Captions") == true, "Down did not reach Captions.txt")
+    let before = elements(arcforge, "AXWindows")
+    try press(Key.space)
+    let preview = try awaitState("Space showed no preview") {
+        elements(arcforge, "AXWindows").first { window in !before.contains { CFEqual($0, window) } }
+    }
+    pause(1.5)
+    record("previewed Captions.txt", keys: "Down, Space", ["title": text(preview, "AXTitle") ?? ""])
+    _ = shoot("09-preview", area: union([archiveWindow(), preview]))
+    try press(Key.escape)
+    pause(0.8)
+}
+
+func captureUnpackerSettings() throws {
+    let window = try openSettings()
+    let pages = node("pages", in: window).map { elements($0, "AXRows").map { cells($0).joined(separator: " ") } } ?? []
+    record("opened Settings", keys: "Command-Comma", ["pages": pages])
+    try shoot("10-settings-pages", window: window)
+    _ = try select("Formats", in: window, table: "pages")
+    pause(0.6)
+    record("showed Formats", keys: "Down", ["texts": texts(window)])
+    try shoot("11-settings-formats", window: window)
+    try closeForm("ArcForgeSettings", archive: photos)
+    for page in ["Creating and Saving", "Passwords", "Filters", "Presets"] {
+        try require(!pages.contains(page), "Settings has \(page): \(pages)")
+    }
+}
+
+/// Extract All into a folder chosen in the panel, and wait for the files.
+func captureUnpackerExtraction() throws {
+    let destination = output.appendingPathComponent("extracted-\(look)", isDirectory: true)
+    try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+    try press(Key.r, .maskCommand)
+    // The panel of a sandboxed application belongs to another process, and
+    // accessibility may not show it as a sheet.
+    let sheet = try? awaitState("Extract All did not ask for a folder", timeout: 5) { sheets(archiveWindow()).first }
+    pause(1.5)
+    try press(Key.g, [.maskCommand, .maskShift])
+    pause(0.7)
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(destination.path, forType: .string)
+    try press(Key.v, .maskCommand)
+    pause(0.7)
+    try press(Key.enter)
+    pause(1.5)
+    _ = shoot("12-extract-destination", area: union([archiveWindow(), sheet]))
+    try press(Key.enter)
+    record("chose the folder", keys: "Command-R, Shift-Command-G, Command-V, Return, Return", ["panel_is_a_sheet": sheet != nil])
+    func extracted() -> [String] {
+        let walk = FileManager.default.enumerator(atPath: destination.path)
+        return (walk?.allObjects as? [String] ?? []).filter { $0.hasSuffix(".txt") }.sorted()
+    }
+    let deadline = Date().addingTimeInterval(60)
+    while extracted().count < 4 {
+        try require(Date() < deadline, "The extraction did not end: \(extracted())")
+        pause(0.7)
+        if !sheets(archiveWindow()).isEmpty { try press(Key.enter) }
+    }
+    pause(1)
+    for _ in 0..<3 where !sheets(archiveWindow()).isEmpty { try press(Key.enter); pause(0.7) }
+    record("extracted", keys: "Return", ["files": extracted()])
+}
+
+func captureUnpackerAbout() throws {
+    let before = elements(arcforge, "AXWindows")
+    let (menu, how) = try openMenu(unpackerName)
+    try highlight("About \(unpackerName)", in: menu)
+    try press(Key.enter)
+    let panel = try awaitState("About did not open") {
+        elements(arcforge, "AXWindows").first { window in !before.contains { CFEqual($0, window) } }
+    }
+    pause(0.8)
+    let said = texts(panel)
+    record("opened About", keys: how + ", Down, Return", ["texts": said])
+    try shoot("13-about", window: panel)
+    try press(Key.w, .maskCommand)
+    pause(0.8)
+    try require(said.contains { $0.contains(unpackerName) }, "About does not name the application: \(said)")
+}
+
+func captureUnpackerTar() throws {
+    try startUnpacker(tarGz)
+    pause(1)
+    try press(Key.down)
+    guard let window = archiveWindow() else { throw Failure("The archive is closed") }
+    record("opened a TAR archive in gzip", keys: "Down")
+    try shoot("14-tar-gz-archive", window: window)
+}
+
+/// Open an archive the edition refuses while another one is open, and wait
+/// for the window to say why.
+func captureUnpackerRefusal(_ archive: URL, _ name: String, saying expected: String) throws {
+    let before = elements(arcforge, "AXWindows")
+    try openInUnpacker(archive)
+    func said() -> [String] { elements(arcforge, "AXWindows").flatMap(texts).filter { $0.contains(expected) } }
+    let found = try awaitState("Nothing says \(expected) for \(archive.lastPathComponent)", timeout: 30) {
+        said().isEmpty ? nil : said()
+    }
+    pause(1)
+    let windows = elements(arcforge, "AXWindows")
+    let added = windows.filter { window in !before.contains { CFEqual($0, window) } }
+    record("opened \(archive.lastPathComponent)", keys: "open -a", ["texts": found, "windows": windows.compactMap { text($0, "AXTitle") }])
+    _ = shoot(name, area: union([archiveWindow()] + added.map { Optional($0) } + sheets(archiveWindow()).map { Optional($0) }))
+    for _ in 0..<3 where !sheets(archiveWindow()).isEmpty || elements(arcforge, "AXWindows").count > before.count {
+        try press(Key.escape)
+        pause(0.6)
+    }
+}
+
+/// The archives are unchanged. The caller lists the container afterward:
+/// reading in the container of another application may ask for permission.
+func checkUnpackerFiles() throws {
+    report["arcforge_folder_outside_the_container"] = FileManager.default.fileExists(
+        atPath: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/ArcForge").path)
+    var after: [String: String] = [:]
+    for archive in [photos, tarGz, sealed, rar] { after[archive.lastPathComponent] = digest(archive) }
+    report["archives_after"] = after
+    // The formats Launch Services offers the edition for.
+    var opens: [String: Any] = [:]
+    for identifier in ["public.zip-archive", "org.gnu.gnu-zip-tar-archive", "org.gnu.gnu-zip-archive", "public.tar-archive",
+                       "com.rarlab.rar-archive", "org.7-zip.7-zip-archive", "public.bzip2-archive"] {
+        opens[identifier] = UTType(identifier).map { type in
+            NSWorkspace.shared.urlsForApplications(toOpen: type).contains { $0.standardizedFileURL.path == bundle.standardizedFileURL.path }
+        } ?? "no such type"
+    }
+    report["unpacker_offered_for"] = opens
+    try require(after == digests, "An archive changed: \(digests) and then \(after)")
+}
+
+func captureUnpacker() {
+    stage("archives of the edition") { try makeUnpackerArchives() }
+    for dark in [false, true] {
+        quit()
+        stage("system appearance") { try setDark(dark) }
+        stage("empty window") { try captureUnpackerEmptyWindow() }
+        quit()
+        stage("start") { try startUnpacker(photos) }
+        stage("window") { try captureUnpackerWindow() }
+        stage("menus") { try captureUnpackerMenus() }
+        stage("context menu") { try captureUnpackerContextMenu() }
+        stage("preview") { try captureUnpackerPreview() }
+        stage("Settings") { try captureUnpackerSettings() }
+        stage("extraction") { try captureUnpackerExtraction() }
+        stage("About") { try captureUnpackerAbout() }
+        quit()
+        stage("TAR.GZ") { try captureUnpackerTar() }
+        stage("RAR") { try captureUnpackerRefusal(rar, "15-rar-refused", saying: "RAR") }
+        stage("encrypted ZIP") { try captureUnpackerRefusal(sealed, "16-encrypted-zip-refused", saying: "encrypted") }
+        write()
+    }
+    quit()
+    stage("files") { try checkUnpackerFiles() }
+    stage("system appearance") { try setDark(false) }
+    write()
+}
+
 // MARK: -
 
 func write() {
@@ -932,6 +1550,11 @@ let settings = #"{"appearance":"system","window":{"width":1180,"height":760}}"#
 try Data(settings.utf8).write(to: home.appendingPathComponent("settings.json"))
 stage("system appearance") { try setDark(false) }
 stage("archives") { try makeArchives() }
+if freeEdition || unpacker {
+    if freeEdition { captureEdition() } else { captureUnpacker() }
+    for failure in failures { fputs(failure + "\n", stderr) }
+    exit(failures.isEmpty ? 0 : 1)
+}
 stage("activity log") { try makeLog() }
 for dark in [false, true] {
     quit()

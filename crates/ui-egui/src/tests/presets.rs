@@ -529,7 +529,7 @@ fn a_remembered_password_is_only_in_the_store_and_goes_with_its_preset() {
     };
     let kept = |desk: &Desk, name: &str| match desk.preset(name).password() {
         Some(PasswordPolicy::Stored(id)) => id.clone(),
-        other => panic!("{other:?}"),
+        _ => panic!("expected a stored credential"),
     };
     let found = |id| {
         store
@@ -544,7 +544,7 @@ fn a_remembered_password_is_only_in_the_store_and_goes_with_its_preset() {
     assert_eq!(desk.workspace.question_window(), Some(PRESET));
     // The two fields differ, so it is asked again.
     answer(&mut desk);
-    assert_eq!(desk.preset("New archive").password(), None);
+    assert!(desk.preset("New archive").password().is_none());
     answer(&mut desk);
     let first = kept(&desk, "New archive");
     assert!(found(&first));

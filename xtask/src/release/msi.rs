@@ -158,7 +158,7 @@ pub fn verify_msi(root: &Path, options: &Options) -> Result<()> {
     let work = super::unpack::Directory::new()?;
     let work_path = plain(&work.0);
     let version = msi::product_version(super::VERSION)?;
-    let cli = bundle_path.join(&target.cli);
+    let cli = bundle_path.join(target.cli()?);
     let older = work_path.join("older.msi");
     let failing = work_path.join("failing.msi");
     msi::build(

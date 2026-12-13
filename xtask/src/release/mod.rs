@@ -4,6 +4,7 @@ pub(crate) mod backends;
 pub(crate) mod bench;
 pub(crate) mod conformance;
 pub(crate) mod disk_image;
+pub(crate) mod exclusions;
 pub(crate) mod extensions;
 pub(crate) mod macos_signing;
 mod manifest;
@@ -175,14 +176,20 @@ fn inspect(
 pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
     let manifest = Manifest::load(root)?;
     let host = crate::package::host_target(root)?;
-    let target = manifest.target(options.target.as_deref().unwrap_or(&host))?;
-    if options.variant().sandboxed() {
+    let requested = options.target.as_deref().unwrap_or(&host);
+    let manifest = if manifest.target(requested)?.is_universal() {
+        manifest.for_macos_variant(options.variant())?
+    } else {
+        manifest
+    };
+    let target = &manifest.target(requested)?.for_variant(options.variant())?;
+    if target.variant.sandboxed() {
         return verify_app_store_package(root, options, &manifest, target);
     }
     let dist = options
         .directory
         .clone()
-        .unwrap_or_else(|| root.join("dist"));
+        .unwrap_or_else(|| target.variant.delivery_directory(root));
     let evidence_path = dist.join(target.evidence_filename(&host));
     // A failing attempt must never leave an earlier success eligible for release.
     remove_if_present(&evidence_path)?;
@@ -223,7 +230,7 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
     let (providers, reports) = backends::probe(root, &directory.0, target, &host)?;
     let faults = backends::inject_faults(root, &directory.0, target, &reports)?;
     let checks = smoke(&directory.0, target)?;
-    let mut conformance = conformance::run(&directory.0, &target.cli)?;
+    let mut conformance = conformance::run(&directory.0, target.cli()?)?;
     let package = json!({
         "schema_version": 1,
         "archive": target.filename(),
@@ -234,7 +241,7 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
     if let Some(output) = &options.zip_write_evidence {
         verify_zip_writes(
             root,
-            &directory.0.join(&target.cli),
+            &directory.0.join(target.cli()?),
             &std::path::absolute(output)?,
             options.large_zip64,
             &package,
@@ -298,7 +305,6 @@ fn verify_app_store_package(
     manifest: &Manifest,
     target: &Target,
 ) -> Result<()> {
-    let target = &target.for_variant(options.variant())?;
     if !cfg!(target_os = "macos") {
         return Err("the App Store variant's signatures are checked on a macOS host".into());
     }
@@ -311,8 +317,10 @@ fn verify_app_store_package(
     let (directory, digest) = inspect_package(root, &dist, target, &expected_build)?;
     crate::package::quicklook::verify_signatures(&directory.0, target)?;
     backends::check_components(&directory.0, target)?;
+    exclusions::check(root, &directory.0, target)?;
     println!(
-        "Inspected App Store variant: {} (SHA-256 {digest}; its sandboxed code was not started)",
+        "Inspected {} variant: {} (SHA-256 {digest}; its sandboxed code was not started)",
+        target.variant.name(),
         target.filename()
     );
     Ok(())
@@ -436,7 +444,12 @@ pub fn verify_release(root: &Path, options: &Options) -> Result<()> {
         .commit
         .as_deref()
         .ok_or("verify-release requires --commit FULL_SHA")?;
-    let manifest = Manifest::load(root)?;
+    let variant = if options.sign_macos {
+        Variant::Full
+    } else {
+        Variant::Free
+    };
+    let manifest = Manifest::load(root)?.for_macos_variant(variant)?;
     let dist = options
         .directory
         .clone()
@@ -628,7 +641,7 @@ fn inspect_package(
     }
     verify_bundle_inventory(root, &directory.0, target)?;
     crate::variant::verify_bundle(&directory.0, target)?;
-    for relative in [&target.cli, &target.gui] {
+    for relative in target.cli.iter().chain([&target.gui]) {
         crate::package::verify_packaged_binary(&directory.0.join(relative), target)?;
     }
     for helper in target.helpers() {
@@ -650,12 +663,15 @@ fn inspect_package(
     for filename in ["DEPENDENCIES.json", "DEVELOPMENT-BUNDLE.txt"] {
         regular_file(&directory.0.join(filename))?;
     }
-    for (source, destination) in crate::package::application_icon_files(&target.target) {
+    for (source, destination) in
+        crate::package::application_icon_files(&target.target, target.variant)
+    {
         same_file(&root.join(source), &directory.0.join(destination))?;
     }
     if target.target.contains("apple") {
         macos_signing::validate(&directory.0, expected_build)?;
-        let resources = directory.0.join("ArcForge.app/Contents/Resources");
+        let application = target.variant.application();
+        let resources = directory.0.join(application.contents("Resources"));
         for filename in [
             "LICENSE",
             "NOTICE",
@@ -666,18 +682,22 @@ fn inspect_package(
             same_file(&directory.0.join(filename), &resources.join(filename))?;
         }
         same_directory(&directory.0.join("licenses"), &resources.join("licenses"))?;
-        same_file(
-            &directory.0.join(&target.cli),
-            &directory.0.join("ArcForge.app/Contents/MacOS/arcforge-cli"),
-        )?;
-        let plist = directory.0.join("ArcForge.app/Contents/Info.plist");
+        if let Some(cli) = &target.cli {
+            same_file(
+                &directory.0.join(cli),
+                &directory.0.join(application.contents("MacOS/arcforge-cli")),
+            )?;
+        }
+        let plist = directory.0.join(application.contents("Info.plist"));
         regular_file(&plist)?;
         if fs::read_to_string(plist)?
-            != crate::package::macos_bundle_info_plist(target.minimum_macos()?)
+            != crate::package::macos_bundle_info_plist(target.variant, target.minimum_macos()?)
         {
             return Err("macOS application Info.plist differs from the package contract".into());
         }
-        crate::package::quicklook::inspect(&directory.0, target)?;
+        if target.variant.has_cli_and_extension() {
+            crate::package::quicklook::inspect(&directory.0, target)?;
+        }
     }
     Ok((directory, digest))
 }
@@ -733,10 +753,10 @@ fn verify_bundle_inventory(root: &Path, delivered: &Path, target: &Target) -> Re
         "BUILD-INFO.json",
         "DEPENDENCIES.json",
         "DEVELOPMENT-BUNDLE.txt",
-        &target.cli,
         &target.gui,
     ]
     .into_iter()
+    .chain(target.cli.as_deref())
     .chain(target.helpers().iter().copied())
     .chain(target.libraries().iter().map(|library| library.file))
     .map(str::to_owned)
@@ -749,9 +769,12 @@ fn verify_bundle_inventory(root: &Path, delivered: &Path, target: &Target) -> Re
         if target.variant == Variant::Full && delivered.join(macos_signing::REPORT).try_exists()? {
             expected.extend(macos_signing::EXTRA_FILES.into_iter().map(str::to_owned));
         }
-        expected.insert("ArcForge.app/Contents/Info.plist".to_owned());
-        expected.insert("ArcForge.app/Contents/MacOS/arcforge-cli".to_owned());
-        expected.extend(crate::package::quicklook::bundle_files());
+        let application = target.variant.application();
+        expected.insert(application.contents("Info.plist"));
+        if target.cli.is_some() {
+            expected.insert(application.contents("MacOS/arcforge-cli"));
+        }
+        expected.extend(crate::package::quicklook::bundle_files(target.variant));
         for relative in [
             "LICENSE",
             "NOTICE",
@@ -759,14 +782,14 @@ fn verify_bundle_inventory(root: &Path, delivered: &Path, target: &Target) -> Re
             "DEPENDENCIES.json",
             "BUILD-INFO.json",
         ] {
-            expected.insert(format!("ArcForge.app/Contents/Resources/{relative}"));
+            expected.insert(application.contents(&format!("Resources/{relative}")));
         }
         for relative in relative_files(root, &root.join("licenses"))? {
-            expected.insert(format!("ArcForge.app/Contents/Resources/{relative}"));
+            expected.insert(application.contents(&format!("Resources/{relative}")));
         }
     }
     expected.extend(
-        crate::package::application_icon_files(&target.target)
+        crate::package::application_icon_files(&target.target, target.variant)
             .iter()
             .map(|&(_, destination)| destination.to_owned()),
     );
@@ -810,18 +833,22 @@ fn same_directory(expected: &Path, delivered: &Path) -> Result<()> {
 }
 
 fn smoke_commands(target: &Target) -> Vec<(&str, Vec<&'static str>)> {
+    // Only a sandboxed bundle, which is not started, has no CLI.
+    let Some(cli) = target.cli.as_deref() else {
+        return Vec::new();
+    };
     vec![
-        (&target.cli, vec!["--version"]),
-        (&target.cli, vec!["commands", "--json"]),
-        (&target.cli, vec!["doctor", "--json"]),
+        (cli, vec!["--version"]),
+        (cli, vec!["commands", "--json"]),
+        (cli, vec!["doctor", "--json"]),
         (&target.gui, vec!["--version"]),
-        (&target.cli, vec!["list", "arcforge-smoke.zip", "--json"]),
+        (cli, vec!["list", "arcforge-smoke.zip", "--json"]),
         (
-            &target.cli,
+            cli,
             vec!["preview", "arcforge-smoke.zip", "--entry", "1", "--json"],
         ),
         (
-            &target.cli,
+            cli,
             vec![
                 "extract",
                 "arcforge-smoke.zip",
@@ -831,7 +858,7 @@ fn smoke_commands(target: &Target) -> Vec<(&str, Vec<&'static str>)> {
             ],
         ),
         (
-            &target.cli,
+            cli,
             vec![
                 "delete",
                 "arcforge-smoke.zip",
@@ -843,11 +870,11 @@ fn smoke_commands(target: &Target) -> Vec<(&str, Vec<&'static str>)> {
             ],
         ),
         (
-            &target.cli,
+            cli,
             vec!["preview", SMOKE_EDITED_ZIP, "--entry", "0", "--json"],
         ),
         (
-            &target.cli,
+            cli,
             vec![
                 "rename",
                 "arcforge-smoke.zip",
@@ -860,14 +887,14 @@ fn smoke_commands(target: &Target) -> Vec<(&str, Vec<&'static str>)> {
                 "--json",
             ],
         ),
-        (&target.cli, vec!["list", SMOKE_RENAMED_ZIP, "--json"]),
+        (cli, vec!["list", SMOKE_RENAMED_ZIP, "--json"]),
         (
-            &target.cli,
+            cli,
             vec!["preview", SMOKE_RENAMED_ZIP, "--entry", "1", "--json"],
         ),
-        (&target.cli, vec!["test", "arcforge-smoke.zip", "--json"]),
+        (cli, vec!["test", "arcforge-smoke.zip", "--json"]),
         (
-            &target.cli,
+            cli,
             vec![
                 "hash",
                 "arcforge-smoke.zip",
@@ -878,9 +905,9 @@ fn smoke_commands(target: &Target) -> Vec<(&str, Vec<&'static str>)> {
                 "--json",
             ],
         ),
-        (&target.cli, vec!["list", "arcforge-smoke.zip", "--csv"]),
+        (cli, vec!["list", "arcforge-smoke.zip", "--csv"]),
         (
-            &target.cli,
+            cli,
             vec![
                 "create",
                 "--compression",
@@ -893,11 +920,11 @@ fn smoke_commands(target: &Target) -> Vec<(&str, Vec<&'static str>)> {
             ],
         ),
         (
-            &target.cli,
+            cli,
             vec!["preview", SMOKE_CREATED_ZIP, "--entry", "0", "--json"],
         ),
         (
-            &target.cli,
+            cli,
             vec![
                 "create",
                 "--format",
@@ -911,9 +938,9 @@ fn smoke_commands(target: &Target) -> Vec<(&str, Vec<&'static str>)> {
                 SMOKE_SEVENZ_INPUT,
             ],
         ),
-        (&target.cli, vec!["test", SMOKE_CREATED_SEVENZ, "--json"]),
+        (cli, vec!["test", SMOKE_CREATED_SEVENZ, "--json"]),
         (
-            &target.cli,
+            cli,
             vec![
                 "extract",
                 SMOKE_CREATED_SEVENZ,
@@ -922,14 +949,14 @@ fn smoke_commands(target: &Target) -> Vec<(&str, Vec<&'static str>)> {
                 "--json",
             ],
         ),
-        (&target.cli, vec!["list", SMOKE_REFERENCE_SEVENZ, "--json"]),
+        (cli, vec!["list", SMOKE_REFERENCE_SEVENZ, "--json"]),
         (
-            &target.cli,
+            cli,
             vec!["preview", SMOKE_REFERENCE_SEVENZ, "--entry", "4", "--json"],
         ),
-        (&target.cli, vec!["test", SMOKE_REFERENCE_SEVENZ, "--json"]),
+        (cli, vec!["test", SMOKE_REFERENCE_SEVENZ, "--json"]),
         (
-            &target.cli,
+            cli,
             vec![
                 "extract",
                 SMOKE_REFERENCE_SEVENZ,

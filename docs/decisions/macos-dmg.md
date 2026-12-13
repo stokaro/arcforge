@@ -216,8 +216,9 @@ system locations on its own.
 ## Unsigned development images
 
 `cargo xtask package` writes the image only for an unsigned (ad hoc) bundle:
-`arcforge-{version}-{target}-unsigned.dmg`, volume "ArcForge Unsigned", and
-the caption in the window. A `--sign-macos` build writes no image, and
+`arcforge-{version}-{target}-unsigned.dmg` (with `-free` after the target for
+the [free edition](build-variants.md), which is what CI publishes), volume
+"ArcForge Unsigned", and the caption in the window. A `--sign-macos` build writes no image, and
 `verify-release --sign-macos` refuses one, so a release can never carry an
 unsigned image. Gatekeeper blocks the downloaded app on first launch, as it
 does any app it cannot verify: on the runners `spctl` rejected the copy in

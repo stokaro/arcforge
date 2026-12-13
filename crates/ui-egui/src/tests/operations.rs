@@ -540,6 +540,7 @@ mod queue {
                 hash_entry: None,
             },
             zip_write_profile: Default::default(),
+            edition: arcforge_core::BuildVariant::Full,
         }
     }
 

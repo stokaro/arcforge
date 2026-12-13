@@ -42,6 +42,9 @@ pub(super) struct AddReview {
 
 impl ArchiveWorkspace {
     pub(super) fn can_add(&self) -> bool {
+        if !self.has(arcforge_core::EditionFeature::Editing) {
+            return false;
+        }
         self.workspace_idle()
             && !self.blocks_selection
             && !self.source_changed
@@ -70,6 +73,9 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn request_add(&mut self, mode: UpdateMode, folder_picker: bool) {
+        if !self.has(arcforge_core::EditionFeature::Editing) {
+            return;
+        }
         if !folder_picker && mode == UpdateMode::Synchronize {
             return;
         }
@@ -79,6 +85,9 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn add_dropped_inputs(&mut self, sources: Vec<PathBuf>, context: &egui::Context) {
+        if !self.has(arcforge_core::EditionFeature::Editing) {
+            return;
+        }
         self.plan_dropped_inputs(sources, false, context);
     }
 

@@ -276,6 +276,8 @@ impl ArchiveWorkspace {
             cancel: CancellationToken::new(),
             order: self.list_order,
             zip_write_profile: self.zip_write_profile,
+            #[cfg(test)]
+            edition: self.edition,
             task,
         };
         let queue = self.operations.queue.get_or_insert_with(|| {
@@ -307,6 +309,8 @@ impl ArchiveWorkspace {
             cancel: CancellationToken::new(),
             order: self.list_order,
             zip_write_profile: self.zip_write_profile,
+            #[cfg(test)]
+            edition: self.edition,
             task,
         };
         if let Some(queue) = &mut self.operations.queue {

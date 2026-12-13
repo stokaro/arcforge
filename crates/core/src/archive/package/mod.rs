@@ -46,22 +46,8 @@ use model::{Built, Contents};
 use opening::Opening;
 use session::{PackageSession, Stamp};
 
-/// The provider of the archive formats, in descriptors and support records.
-pub const CONTAINER_PROVIDER: &str = "container-rs";
-/// The provider of the package formats.
-pub const PACKAGE_PROVIDER: &str = "package-rs";
-
-/// A format of this module. The IDs are the support record IDs in
-/// `docs/formats.md`.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum PackageFormat {
-    Ar,
-    Cpio,
-    Xar,
-    Deb,
-    Rpm,
-    Pkg,
-}
+mod format;
+pub use format::{CONTAINER_PROVIDER, PACKAGE_PROVIDER, PackageFormat};
 
 impl PackageFormat {
     /// Whether a later member of a name replaces an earlier one. CPIO and
@@ -72,53 +58,11 @@ impl PackageFormat {
         !matches!(self, Self::Ar | Self::Xar)
     }
 
-    pub const ALL: [Self; 6] = [
-        Self::Ar,
-        Self::Cpio,
-        Self::Xar,
-        Self::Deb,
-        Self::Rpm,
-        Self::Pkg,
-    ];
-
-    pub const fn id(self) -> &'static str {
-        match self {
-            Self::Ar => "ar",
-            Self::Cpio => "cpio",
-            Self::Xar => "xar",
-            Self::Deb => "deb",
-            Self::Rpm => "rpm",
-            Self::Pkg => "pkg",
-        }
-    }
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Ar => "AR",
-            Self::Cpio => "CPIO",
-            Self::Xar => "XAR",
-            Self::Deb => "DEB",
-            Self::Rpm => "RPM",
-            Self::Pkg => "PKG",
-        }
-    }
-
     const fn extension(self) -> &'static str {
         match self {
             Self::Ar => "a",
             _ => self.id(),
         }
-    }
-
-    /// Whether the format is a package: files to install, with data about
-    /// them, in a container format of its own.
-    pub const fn is_package(self) -> bool {
-        matches!(self, Self::Deb | Self::Rpm | Self::Pkg)
-    }
-
-    /// Whether a part that is decoded from its start holds several entries.
-    pub const fn solid(self) -> bool {
-        !matches!(self, Self::Ar | Self::Xar)
     }
 
     /// The codecs of the parts and members, by their support record IDs.
@@ -132,10 +76,6 @@ impl PackageFormat {
             Self::Deb | Self::Rpm => &["stored", "deflate", "bzip2", "lzma", "lzma2", "zstd"],
         };
         named.iter().map(|&codec| codec.to_owned()).collect()
-    }
-
-    pub fn from_id(id: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|format| format.id() == id)
     }
 
     /// The format a file that starts with `prefix` is, or could be: an `ar`

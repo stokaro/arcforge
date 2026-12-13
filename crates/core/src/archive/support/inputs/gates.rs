@@ -109,14 +109,16 @@ impl Code {
     }
 
     /// The first attribute in `range` that some target may read as "not
-    /// here". `#[cfg(test)]` holds wherever a test runs.
+    /// here". `#[cfg(test)]` holds wherever a test runs, and a `cfg_attr`
+    /// that only changes a lint keeps nothing from running.
     fn gate(&self, range: Range<usize>) -> Option<String> {
         self.attributes(range)
             .iter()
             .find(|attribute| {
                 let compact = self.compact(attribute);
                 let name = compact.trim_start_matches(['#', '!', '[']);
-                name.starts_with("cfg_attr(")
+                name.strip_prefix("cfg_attr(")
+                    .is_some_and(|rest| !only_lints(rest))
                     || (name.starts_with("cfg(") && name != "cfg(test)]")
                     || ["ignore]", "ignore="]
                         .iter()
@@ -166,6 +168,40 @@ impl Code {
         }
         None
     }
+}
+
+/// Whether the attributes that a compact `cfg_attr(` applies, after its
+/// condition, are all lint levels.
+fn only_lints(rest: &str) -> bool {
+    let mut depth = 0_usize;
+    let mut parts = Vec::new();
+    let mut start = 0;
+    for (offset, byte) in rest.bytes().enumerate() {
+        match byte {
+            b'(' | b'[' => depth += 1,
+            b')' | b']' if depth == 0 => {
+                parts.push(&rest[start..offset]);
+                break;
+            }
+            b')' | b']' => depth -= 1,
+            b',' if depth == 0 => {
+                parts.push(&rest[start..offset]);
+                start = offset + 1;
+            }
+            _ => {}
+        }
+    }
+    let attributes: Vec<_> = parts
+        .into_iter()
+        .skip(1)
+        .filter(|part| !part.is_empty())
+        .collect();
+    !attributes.is_empty()
+        && attributes.iter().all(|attribute| {
+            ["allow(", "expect(", "warn(", "deny("]
+                .iter()
+                .any(|lint| attribute.starts_with(lint))
+        })
 }
 
 fn is_word(character: char) -> bool {

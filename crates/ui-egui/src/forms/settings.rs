@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 
+use arcforge_core::EditionFeature;
 use arcforge_core::activity::ActivityRetention;
 use arcforge_core::archive::{AppleDoubleChoice, FilenameChoice, FilenameEncoding};
 use arcforge_core::settings::{
@@ -46,7 +47,7 @@ pub enum SettingsPage {
 }
 
 impl SettingsPage {
-    const ALL: [Self; 12] = [
+    pub(crate) const ALL: [Self; 12] = [
         Self::General,
         Self::Toolbar,
         Self::Columns,
@@ -228,12 +229,19 @@ fn application_name(id: &str) -> String {
 }
 
 impl ArchiveWorkspace {
-    fn settings_pages(&self) -> Vec<SettingsPage> {
+    pub(crate) fn settings_pages(&self) -> Vec<SettingsPage> {
         SettingsPage::ALL
             .into_iter()
             .filter(|page| match page {
                 SettingsPage::Toolbar => !cfg!(target_os = "macos"),
-                SettingsPage::Passwords => self.credential_store().is_some(),
+                SettingsPage::Passwords => {
+                    self.has(EditionFeature::Passwords) && self.credential_store().is_some()
+                }
+                // ZIP write limits are the page's only setting.
+                SettingsPage::Saving => self.has(EditionFeature::Creating),
+                SettingsPage::Filters | SettingsPage::Presets => {
+                    self.has(EditionFeature::Automation)
+                }
                 _ => true,
             })
             .collect()
@@ -790,7 +798,11 @@ impl ArchiveWorkspace {
                 ..row(
                     key::RESET,
                     "Settings",
-                    "Returns every choice, the panes and the folders in Files to their defaults, and removes the saved filters and presets.",
+                    if self.has(EditionFeature::Automation) {
+                        "Returns every choice, the panes and the folders in Files to their defaults, and removes the saved filters and presets."
+                    } else {
+                        "Returns every choice, the panes and the folders in Files to their defaults."
+                    },
                     press("Reset Settings…"),
                 )
             },

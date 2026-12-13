@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use arcforge_platform_macos::{
-    Command, PresetTitles, State, menu_bar_items, move_menu_items, overflow_button_found,
-    overflow_items, preset_menu_items,
+    Command, Edition, HelpItem, PresetTitles, State, menu_bar_items, move_menu_items,
+    overflow_button_found, overflow_items, preset_menu_items, toolbar_items,
 };
 use objc2::MainThreadMarker;
 
@@ -21,6 +21,18 @@ pub(crate) const TESTS: &[Test] = &[
         "the_overflow_button_is_told_from_the_menus_of_items",
         overflow_button,
     ),
+    (
+        "a_left_out_command_is_in_no_menu_and_on_no_button",
+        left_out_commands,
+    ),
+    (
+        "the_toolbar_keeps_the_buttons_the_edition_has",
+        left_out_buttons,
+    ),
+    (
+        "the_menus_name_arcforge_unpacker_free_and_point_to_arcforge",
+        unpacker,
+    ),
 ];
 
 /// Move to Trash, Documents, Desktop, Downloads and Edit Places…. The
@@ -29,7 +41,7 @@ pub(crate) const TESTS: &[Test] = &[
 const IN_THE_MOVE_MENU: [isize; 5] = [51, 52, 53, 54, 97];
 
 fn every_command(_: MainThreadMarker) {
-    let (_, without) = menu_bar_items().unwrap();
+    let (_, without) = menu_bar_items(Edition::default()).unwrap();
     assert_eq!(
         without, IN_THE_MOVE_MENU,
         "tags of commands without an item"
@@ -37,13 +49,140 @@ fn every_command(_: MainThreadMarker) {
 }
 
 fn shortcuts(_: MainThreadMarker) {
-    let (items, _) = menu_bar_items().unwrap();
+    let (items, _) = menu_bar_items(Edition::default()).unwrap();
     for (index, item) in items.iter().enumerate() {
         let same = items[..index]
             .iter()
             .find(|other| !item[2].is_empty() && other[2] == item[2]);
         assert_eq!(same, None, "the key of {item:?} is taken");
     }
+}
+
+/// The commands of the owner's list for the free edition (#784). Presets are
+/// one by one in `State`, which has none then.
+fn in_the_free_edition(command: &Command) -> bool {
+    !matches!(
+        command,
+        Command::EditPresets
+            | Command::SelectByFilter
+            | Command::RenameSelected
+            | Command::UpdateFiles
+            | Command::UpdateFolder
+            | Command::FreshenFiles
+            | Command::FreshenFolder
+            | Command::SynchronizeFolder
+    )
+}
+
+fn left_out_commands(_: MainThreadMarker) {
+    let edition = Edition {
+        name: Some("Free"),
+        offers: &in_the_free_edition,
+        ..Edition::default()
+    };
+    let (full, _) = menu_bar_items(Edition::default()).unwrap();
+    let (free, _) = menu_bar_items(edition).unwrap();
+    let gone: Vec<(&str, &str)> = full
+        .iter()
+        .filter(|item| !free.contains(item))
+        .map(|[menu, title, _]| (menu.as_str(), title.as_str()))
+        .collect();
+    assert_eq!(
+        gone,
+        [
+            ("File › New Archive with Preset", "Edit Presets…"),
+            ("File › Extract with Preset", "Edit Presets…"),
+            ("File › Update from Disk", "Update Files…"),
+            ("File › Update from Disk", "Update Folder…"),
+            ("File › Update from Disk", "Freshen Files…"),
+            ("File › Update from Disk", "Freshen Folder…"),
+            ("File › Update from Disk", "Synchronize Folder…"),
+            ("Edit", "Rename…"),
+            ("Edit", "Select by Filter…"),
+        ]
+    );
+    // The archive's own file keeps its commands.
+    for title in ["Rename…", "Move To…"] {
+        assert!(
+            free.iter()
+                .any(|item| item[0] == "File" && item[1] == title)
+        );
+    }
+    let toolbar = toolbar_items(edition).unwrap();
+    let extract: Vec<&str> = toolbar
+        .iter()
+        .flat_map(|(_, titles)| titles)
+        .filter_map(|title| title.strip_prefix("› "))
+        .filter(|title| title.contains("Preset"))
+        .collect();
+    assert!(extract.is_empty(), "{extract:?}");
+}
+
+/// ArcForge Unpacker Free names itself in the application and Help menus
+/// and points to ArcForge from Help (#643).
+fn unpacker(_: MainThreadMarker) {
+    let edition = Edition {
+        application: "ArcForge Unpacker Free",
+        ..Edition::default()
+    };
+    let (items, _) = menu_bar_items(edition).unwrap();
+    let titles: Vec<(&str, &str)> = items
+        .iter()
+        .filter(|[menu, ..]| menu != "File" && menu != "Edit" && menu != "View" && menu != "Go")
+        .map(|[menu, title, _]| (menu.as_str(), title.as_str()))
+        .collect();
+    for item in [
+        ("ArcForge Unpacker Free", "About ArcForge Unpacker Free"),
+        ("ArcForge Unpacker Free", "Hide ArcForge Unpacker Free"),
+        ("ArcForge Unpacker Free", "Quit ArcForge Unpacker Free"),
+        ("Help", "ArcForge Unpacker Free Help"),
+        ("Help", "Create Archives with ArcForge"),
+    ] {
+        assert!(titles.contains(&item), "{item:?} in {titles:?}");
+    }
+    assert!(
+        !titles.iter().any(|(menu, _)| *menu == "ArcForge"),
+        "{titles:?}"
+    );
+}
+
+/// A group loses the button of a left-out command, and a group without one
+/// is in neither the customization sheet nor a saved layout.
+fn left_out_buttons(_: MainThreadMarker) {
+    let buttons = |offers: &dyn Fn(&Command) -> bool| -> Vec<Vec<String>> {
+        toolbar_items(Edition {
+            offers,
+            ..Edition::default()
+        })
+        .unwrap()
+        .into_iter()
+        .map(|(_, titles)| {
+            titles
+                .into_iter()
+                .filter(|title| !title.starts_with('›'))
+                .collect()
+        })
+        .collect()
+    };
+    let has = |found: &[Vec<String>], group: &[&str]| found.iter().any(|titles| titles == group);
+    let full = buttons(&|_| true);
+    assert!(has(&full, &["Extract", "Save", "Test", "Move"]), "{full:?}");
+    assert!(
+        has(&full, &["Add", "View", "Delete", "New Folder"]),
+        "{full:?}"
+    );
+    let reading = buttons(&|command| {
+        !matches!(
+            command,
+            Command::Save
+                | Command::AddFiles
+                | Command::PreviewSelected
+                | Command::DeleteSelected
+                | Command::NewFolder
+        )
+    });
+    assert!(has(&reading, &["Extract", "Test", "Move"]), "{reading:?}");
+    assert_eq!(reading.len() + 1, full.len(), "{reading:?}");
 }
 
 fn places(_: MainThreadMarker) {
@@ -100,7 +239,7 @@ fn presets(_: MainThreadMarker) {
 
     let only_edit = vec![edit.clone()];
     assert_eq!(
-        preset_menu_items(std::slice::from_ref(&none)).unwrap(),
+        preset_menu_items(Edition::default(), std::slice::from_ref(&none)).unwrap(),
         [only_edit.clone(), only_edit.clone(), only_edit.clone()]
     );
 
@@ -118,13 +257,28 @@ fn presets(_: MainThreadMarker) {
     ];
     let more = state((&["Old", "Older"], true), (&["Old"], false));
     assert_eq!(
-        preset_menu_items(&[more, some.clone()]).unwrap(),
+        preset_menu_items(Edition::default(), &[more, some.clone()]).unwrap(),
         [create, extract.clone(), extract]
     );
     assert_eq!(
-        preset_menu_items(&[some, none]).unwrap(),
+        preset_menu_items(Edition::default(), &[some.clone(), none]).unwrap(),
         [only_edit.clone(), only_edit.clone(), only_edit]
     );
+
+    // An edition without presets lists none, whatever the state says.
+    let edition = Edition {
+        offers: &in_the_free_edition,
+        ..Edition::default()
+    };
+    for menu in preset_menu_items(edition, &[some]).unwrap() {
+        let preset = |command: &Option<Command>| {
+            matches!(
+                command,
+                Some(Command::NewArchiveWith(_) | Command::ExtractWith(_) | Command::EditPresets)
+            )
+        };
+        assert!(!menu.iter().any(|(_, command)| preset(command)), "{menu:?}");
+    }
 }
 
 fn overflow(_: MainThreadMarker) {
@@ -150,7 +304,12 @@ fn overflow_button(_: MainThreadMarker) {
 }
 
 fn document(_: MainThreadMarker) {
-    let (items, _) = menu_bar_items().unwrap();
+    // The full edition's menu bar, which has no pointer to ArcForge.
+    let edition = Edition {
+        offers: &|command| !matches!(command, Command::Help(HelpItem::CreatingArchives)),
+        ..Edition::default()
+    };
+    let (items, _) = menu_bar_items(edition).unwrap();
     let rows: String = items
         .iter()
         .map(|[menu, title, key]| format!("| {menu} | {title} | {key} |\n"))

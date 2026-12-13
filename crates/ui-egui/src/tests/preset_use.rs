@@ -377,6 +377,43 @@ fn the_default_preset_is_used_unless_the_menu_says_otherwise() {
     );
 }
 
+/// The free edition shares the settings file: its New Archive writes a ZIP,
+/// and the presets of the full edition stay in the file as they are (#784).
+#[test]
+fn the_free_edition_leaves_the_default_preset_alone() {
+    let mut stage = Stage::new(|settings, folder| {
+        let id = add(settings, "Tidy", tidy(folder));
+        settings.set_default_preset(&id).unwrap();
+    });
+    stage.workspace.edition = arcforge_core::BuildVariant::Free;
+    let file = stage.folder.path().join("settings.json");
+    let before = fs::read(&file).unwrap();
+    for kind in [PresetKind::Create, PresetKind::Extract] {
+        assert_eq!(stage.workspace.preset_menu(kind), PresetMenu::default());
+    }
+    stage.review(C::NewArchive);
+    assert!(!stage.detail().contains("Preset"), "{}", stage.detail());
+    assert_eq!(
+        stage.last().last().unwrap().question,
+        platform_case("Review New ZIP Archive")
+    );
+    assert_eq!(fs::read(&file).unwrap(), before);
+    stage.workspace.cancel_new_archive();
+    stage.workspace.dispatch_command(LISTED, &stage.context);
+    assert!(stage.workspace.new_archive.is_none(), "{LISTED:?}");
+
+    // Reset Settings keeps what the edition does not show.
+    stage.workspace.save_setting(
+        crate::preferences::Change::ResetOwned(stage.workspace.edition()),
+        &stage.context,
+    );
+    // Dropping the saver waits for what it has not written.
+    stage.workspace.settings_saver = None;
+    let kept = Settings::load(&file).unwrap();
+    let default = kept.default_preset(PresetKind::Create).unwrap();
+    assert_eq!(default.name, "Tidy");
+}
+
 #[cfg_attr(arcforge_variant = "app-store", ignore = "it runs no programs")]
 #[test]
 fn a_preset_with_programs_nobody_allowed_starts_nothing() {

@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use arcforge_core::BuildVariant;
 use arcforge_core::access::{Access, Grant};
 use arcforge_core::archive::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveItem, ArchiveLimits, ArchivePassword,
@@ -1455,6 +1456,11 @@ impl Task {
 
 pub(super) struct Request {
     pub ticket: Ticket,
+    /// The edition of the app that asks, which limits what the job may do
+    /// and what the document it opens can, for a test; see
+    /// [`Self::edition`].
+    #[cfg(test)]
+    pub edition: BuildVariant,
     pub order: super::columns::Order,
     pub cancel: CancellationToken,
     pub task: Task,
@@ -2203,6 +2209,18 @@ impl Worker {
     }
 }
 
+impl Request {
+    /// The edition that was compiled, outside the tests, as
+    /// `ArchiveWorkspace::edition` is.
+    #[inline(always)]
+    pub(super) fn edition(&self) -> BuildVariant {
+        #[cfg(test)]
+        return self.edition;
+        #[cfg(not(test))]
+        BuildVariant::CURRENT
+    }
+}
+
 impl Drop for Worker {
     fn drop(&mut self) {
         self.cancel();
@@ -2211,6 +2229,7 @@ impl Drop for Worker {
 
 /// What a nested open needs from its task.
 struct NestedOpen<'a> {
+    edition: BuildVariant,
     parent: &'a Arc<PreparedDocument>,
     entry: &'a arcforge_core::archive::nesting::NestedEntry,
     preferences: Option<&'a std::path::Path>,
@@ -2286,8 +2305,12 @@ fn open_nested(
             )));
         }
     };
-    let document =
-        super::filename_review::load_preferences(snapshot, open.preferences, cancel, &sink)?;
+    let document = super::filename_review::load_preferences(
+        snapshot.for_edition(open.edition),
+        open.preferences,
+        cancel,
+        &sink,
+    )?;
     document.agree_memory(open.child_memory);
     let document = Arc::new(document);
     // A folder Forward left that the reopened child no longer has shows
@@ -2312,6 +2335,7 @@ pub(super) fn execute(
     progress: &ReportProgress,
 ) -> Result<Completed, ArchiveError> {
     check_cancel(&request.cancel)?;
+    super::edition::check(request.edition(), &request.task)?;
     let write_limits = request.zip_write_profile.limits();
     let result = match &request.task {
         Task::ReviewConversion(conversion) => {
@@ -2455,7 +2479,7 @@ pub(super) fn execute(
             }
             // A published archive stays published even if a late cancel
             // arrives while preparing its first view.
-            let view = prepare_clean_view(created.snapshot, *mode);
+            let view = prepare_clean_view(created.snapshot.for_edition(request.edition()), *mode);
             return Ok(Completed::Created {
                 report: created.report,
                 path,
@@ -2592,7 +2616,7 @@ pub(super) fn execute(
                 Err(error) => return Err(error),
             };
             let document = super::filename_review::load_preferences(
-                snapshot,
+                snapshot.for_edition(request.edition()),
                 preferences.as_deref(),
                 &request.cancel,
                 &open_progress,
@@ -2618,6 +2642,7 @@ pub(super) fn execute(
             child_memory,
         } => open_nested(
             &NestedOpen {
+                edition: request.edition(),
                 parent,
                 entry,
                 preferences: preferences.as_deref(),
@@ -2897,6 +2922,23 @@ pub(super) fn execute(
                     created = Some(folder.to_string());
                     None
                 }
+                EditAction::NameNewFolder { folder, name } => {
+                    if !edits.take_back_folder(folder) {
+                        return Err(ArchiveError::Unsupported(
+                            "only a folder that was just added can be named".into(),
+                        ));
+                    }
+                    let path = folder.trim_end_matches('/');
+                    let named = plan_new_folder(
+                        &document.snapshot,
+                        edits.changes(),
+                        &path[..path.rfind('/').map_or(0, |end| end + 1)],
+                        name,
+                        &request.cancel,
+                    )?;
+                    edits.add_folder(named);
+                    Some(FolderRelocation::new(folder, name))
+                }
                 EditAction::AddInputs(plan) => {
                     edits.add_inputs(plan)?;
                     check_staged_files(&document.source, edits.changes(), &request.cancel)?;
@@ -3112,7 +3154,7 @@ pub(super) fn execute(
             // Publication won the race against any late cancel. Always report
             // the committed copy, even if preparing its display should fail.
             let path = saved.snapshot.path().to_path_buf();
-            let view = prepare_clean_view(saved.snapshot, *mode);
+            let view = prepare_clean_view(saved.snapshot.for_edition(request.edition()), *mode);
             return Ok(Completed::Saved {
                 report: saved.report,
                 path,
@@ -3514,6 +3556,7 @@ mod tests {
                 generation: 1,
                 request: number,
             },
+            edition: BuildVariant::Full,
             cancel: CancellationToken::new(),
             zip_write_profile: Default::default(),
             order: super::super::columns::Order::default(),

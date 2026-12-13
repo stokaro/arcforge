@@ -274,6 +274,7 @@ pub fn check_creation_options(
     limits: &StreamLimits,
     cancel: &CancellationToken,
 ) -> Result<(), ArchiveError> {
+    super::capabilities::require_creating()?;
     if encrypted && let Some(problem) = options.format.encryption_problem(false) {
         return Err(ArchiveError::Unsupported(problem));
     }
@@ -324,6 +325,7 @@ pub fn check_creation(
     limits: &StreamLimits,
     cancel: &CancellationToken,
 ) -> Result<(), ArchiveError> {
+    super::capabilities::require_creating()?;
     check_creation_options(inputs, options, encrypted, limits, cancel)?;
     match options.format {
         CreateFormat::Zip => super::provider::new_zip_destination(destination).map(|_| ()),
@@ -375,6 +377,7 @@ pub fn create_archive_encrypted(
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(CreateProgress),
 ) -> Result<CreatedArchive, ArchiveError> {
+    super::capabilities::require_creating()?;
     check_encryption(options, encryption)?;
     match &options.format {
         CreateFormat::Zip => super::provider::create_zip(

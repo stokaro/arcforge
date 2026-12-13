@@ -33,6 +33,9 @@ use super::super::{
 use super::decode::{GzipFields, HeaderText};
 use super::{DecodeBudget, StreamFormat, StreamProvider, decode};
 
+#[cfg_attr(arcforge_variant = "unpacker-free", path = "encode/absent.rs")]
+mod codecs;
+
 /// The format and level a new stream is written with.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub struct StreamWriteOptions {
@@ -264,12 +267,7 @@ pub(in crate::archive) enum Encoder<W: Write> {
     /// with [`write_gzip_header`].
     GzipBody(Box<GzipBody<W>>),
     Zlib(flate2::write::ZlibEncoder<W>),
-    Bzip2(bzip2::write::BzEncoder<W>),
-    // The LZMA and Brotli encoders keep kilobytes of state inline; box
-    // them so the enum stays small.
-    Xz(Box<lzma_rust2::XzWriter<W>>),
-    Lzip(Box<lzma_rust2::LzipWriter<W>>),
-    Brotli(Box<brotli::CompressorWriter<W>>),
+    Other(codecs::Encoder<W>),
 }
 
 /// What a stream written again keeps of the one it replaces, when a TAR
@@ -285,14 +283,9 @@ pub(in crate::archive) struct KeptHeader {
     pub dictionary: Option<u32>,
 }
 
-/// The XZ check type with `id`, among those the writer computes.
-pub(in crate::archive) fn xz_check_type(id: u8) -> Option<lzma_rust2::CheckType> {
-    match id {
-        0x01 => Some(lzma_rust2::CheckType::Crc32),
-        0x04 => Some(lzma_rust2::CheckType::Crc64),
-        0x0a => Some(lzma_rust2::CheckType::Sha256),
-        _ => None,
-    }
+/// Whether the writer computes the XZ check type with `id`.
+pub(in crate::archive) const fn writes_xz_check(id: u8) -> bool {
+    matches!(id, 0x01 | 0x04 | 0x0a)
 }
 
 /// The largest dictionary a stream written again keeps: preset 6's, which
@@ -337,42 +330,14 @@ impl<W: Write> Encoder<W> {
                 inner,
                 flate2::Compression::new(level),
             )),
-            StreamFormat::Bzip2 => Self::Bzip2(bzip2::write::BzEncoder::new(
-                inner,
-                bzip2::Compression::new(level),
-            )),
-            StreamFormat::Xz => {
-                let mut options = lzma_rust2::XzOptions::with_preset(level);
-                if let Some(kept) = kept {
-                    if let Some(check) = kept.xz_check.and_then(xz_check_type) {
-                        options.set_check_sum_type(check);
-                    }
-                    if let Some(size) = kept.dictionary() {
-                        options.lzma_options.dict_size = size;
-                    }
-                }
-                Self::Xz(Box::new(
-                    lzma_rust2::XzWriter::new(inner, options).map_err(ArchiveError::from)?,
-                ))
-            }
-            StreamFormat::Lzip => {
-                let mut options = lzma_rust2::LzipOptions::with_preset(level);
-                if let Some(size) = kept.and_then(KeptHeader::dictionary) {
-                    options.lzma_options.dict_size = size;
-                }
-                Self::Lzip(Box::new(lzma_rust2::LzipWriter::new(inner, options)))
-            }
-            StreamFormat::Brotli => Self::Brotli(Box::new(brotli::CompressorWriter::new(
-                inner,
-                64 * 1024,
-                level,
-                22,
-            ))),
-            StreamFormat::Zstd | StreamFormat::LzmaAlone | StreamFormat::Compress => {
-                return Err(ArchiveError::Unsupported(format!(
-                    "no push encoder for {}",
-                    format.label()
-                )));
+            StreamFormat::Bzip2
+            | StreamFormat::Xz
+            | StreamFormat::LzmaAlone
+            | StreamFormat::Zstd
+            | StreamFormat::Brotli
+            | StreamFormat::Lzip
+            | StreamFormat::Compress => {
+                Self::Other(codecs::Encoder::new(format, level, inner, kept)?)
             }
         })
     }
@@ -382,10 +347,7 @@ impl<W: Write> Encoder<W> {
             Self::Gzip(encoder) => encoder,
             Self::GzipBody(body) => body.as_mut(),
             Self::Zlib(encoder) => encoder,
-            Self::Bzip2(encoder) => encoder,
-            Self::Xz(encoder) => encoder.as_mut(),
-            Self::Lzip(encoder) => encoder.as_mut(),
-            Self::Brotli(encoder) => encoder.as_mut(),
+            Self::Other(encoder) => encoder.writer(),
         }
     }
 
@@ -394,10 +356,7 @@ impl<W: Write> Encoder<W> {
             Self::Gzip(encoder) => encoder.finish(),
             Self::GzipBody(body) => body.finish(),
             Self::Zlib(encoder) => encoder.finish(),
-            Self::Bzip2(encoder) => encoder.finish(),
-            Self::Xz(encoder) => (*encoder).finish(),
-            Self::Lzip(encoder) => (*encoder).finish(),
-            Self::Brotli(encoder) => Ok((*encoder).into_inner()),
+            Self::Other(encoder) => encoder.finish(),
         }
     }
 }
@@ -574,11 +533,7 @@ impl<W: Write + Send + 'static> CompressWriter<W> {
                     inner: sink,
                     error: None,
                 };
-                ruzstd::encoding::compress(
-                    &mut source,
-                    &mut target,
-                    ruzstd::encoding::CompressionLevel::Fastest,
-                );
+                codecs::zstd(&mut source, &mut target);
                 target.into_result()
             })
             .map_err(|error| ArchiveError::Io(format!("could not start the encoder: {error}")))?;
@@ -670,11 +625,7 @@ fn encode_input<W: Write + Send>(
                     inner: sink,
                     error: None,
                 };
-                ruzstd::encoding::compress(
-                    &mut source,
-                    &mut target,
-                    ruzstd::encoding::CompressionLevel::Fastest,
-                );
+                codecs::zstd(&mut source, &mut target);
                 target.into_result()
             });
             let read = feed(input, &sender, cancel, &mut |chunk| {

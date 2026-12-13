@@ -17,6 +17,7 @@ use super::{
     RewriteMetadataPreview, SavedArchive, SkipReason, StreamLimits, StreamProgress, StreamTotals,
     StreamedEntry, Utf8Conversions, Utf8EntryMetadata, WorkProgressSink,
 };
+use crate::{BuildVariant, EditionFeature};
 
 static SNAPSHOT_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
@@ -876,24 +877,30 @@ impl ProviderRegistry {
         registry
             .register(super::stream::StreamProvider)
             .expect("valid built-in stream descriptor");
-        registry
-            .register(super::rar::RarProvider)
-            .expect("valid built-in RAR descriptor");
-        registry
-            .register(super::sevenz::SevenZipProvider)
-            .expect("valid built-in 7z descriptor");
+        #[cfg(not(arcforge_variant = "unpacker-free"))]
+        {
+            registry
+                .register(super::rar::RarProvider)
+                .expect("valid built-in RAR descriptor");
+            registry
+                .register(super::sevenz::SevenZipProvider)
+                .expect("valid built-in 7z descriptor");
+        }
         registry
             .register(super::tar::TarProvider)
             .expect("the built-in TAR descriptor is valid");
-        registry
-            .register(super::package::PackageProvider::CONTAINERS)
-            .expect("the built-in AR, CPIO and XAR descriptor is valid");
-        registry
-            .register(super::package::PackageProvider::PACKAGES)
-            .expect("the built-in package descriptor is valid");
-        registry
-            .register(super::cab::CabProvider)
-            .expect("the built-in cabinet descriptor is valid");
+        #[cfg(not(arcforge_variant = "unpacker-free"))]
+        {
+            registry
+                .register(super::package::PackageProvider::CONTAINERS)
+                .expect("the built-in AR, CPIO and XAR descriptor is valid");
+            registry
+                .register(super::package::PackageProvider::PACKAGES)
+                .expect("the built-in package descriptor is valid");
+            registry
+                .register(super::cab::CabProvider)
+                .expect("the built-in cabinet descriptor is valid");
+        }
         registry
     }
 
@@ -901,7 +908,10 @@ impl ProviderRegistry {
         &mut self,
         adapter: impl ArchiveProvider + 'static,
     ) -> Result<(), ArchiveError> {
-        let descriptor = adapter.descriptor();
+        let mut descriptor = adapter.descriptor();
+        for variant in &mut descriptor.variants {
+            variant.keep_compiled();
+        }
         if self
             .providers
             .iter()
@@ -1224,6 +1234,20 @@ pub(in crate::archive) fn validate_entry_ids(entries: &[ArchiveEntry]) -> Result
     Ok(())
 }
 
+/// Refuse an archive with an encrypted entry where this build opens none
+/// with a password. It decrypts nothing, so a list of entries that cannot
+/// be read would only look like a promise.
+pub(in crate::archive) fn refuse_encrypted(entries: &[ArchiveEntry]) -> Result<(), ArchiveError> {
+    if !BuildVariant::CURRENT.has(EditionFeature::Passwords)
+        && entries.iter().any(|entry| entry.encrypted)
+    {
+        return Err(ArchiveError::UnsupportedLayout(
+            super::UnsupportedLayout::EncryptedZip,
+        ));
+    }
+    Ok(())
+}
+
 pub fn reinterpret(
     snapshot: &ArchiveSnapshot,
     policy: &FilenamePolicy,
@@ -1423,6 +1447,7 @@ pub fn preview_archive_rewrite(
     limits: &StreamLimits,
     cancel: &CancellationToken,
 ) -> Result<RewriteMetadataPreview, ArchiveError> {
+    super::capabilities::require_editing()?;
     let (destination, publication) = prepare_archive_save(snapshot, edits, target, cancel)?;
     snapshot.session.preview_rewrite(
         &snapshot.policy,
@@ -1520,6 +1545,7 @@ fn save_archive_impl(
     review: Option<&ReviewRewrite<'_>>,
     progress: &WorkProgressSink,
 ) -> Result<SavedArchive, ArchiveError> {
+    super::capabilities::require_editing()?;
     let (destination, publication) = prepare_archive_save(snapshot, edits, target, cancel)?;
     let id = snapshot_id()?;
     let saved = snapshot.session.save_copy_reviewed(
@@ -1665,7 +1691,7 @@ pub fn revalidate_archive_with_progress(
                 .id
                 .starts_with(super::source::SPLIT_PREFIX)
         });
-    let current = match builtin_registry().open_request(snapshot.path(), &request) {
+    let mut current = match builtin_registry().open_request(snapshot.path(), &request) {
         Ok(current) => current,
         Err(
             ArchiveError::InvalidArchive(_)
@@ -1685,6 +1711,9 @@ pub fn revalidate_archive_with_progress(
         }
         Err(error) => return Err(error),
     };
+    current.capabilities = current
+        .capabilities
+        .for_edition(snapshot.capabilities.edition());
     if current.metadata_revision != snapshot.metadata_revision
         || current.entries.len() != snapshot.entries.len()
         || current.capabilities() != snapshot.capabilities()

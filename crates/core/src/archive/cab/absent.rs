@@ -1,0 +1,40 @@
+//! The shared CAB command interface for builds that omit CAB.
+
+use std::path::Path;
+
+use super::destination::DestinationParent;
+use super::{
+    ArchiveError, CancellationToken, CreateProgress, CreatedArchive, NewArchiveInputs, StreamLimits,
+};
+
+pub const CAB_PROVIDER: &str = "cab-rs";
+
+fn absent<T>() -> Result<T, ArchiveError> {
+    Err(super::capabilities::not_in_this_build("CAB archives"))
+}
+
+pub(in crate::archive) fn check_creation(
+    _inputs: &NewArchiveInputs,
+    _skip_problems: bool,
+    _limits: &StreamLimits,
+    _cancel: &CancellationToken,
+) -> Result<(), ArchiveError> {
+    absent()
+}
+
+pub(in crate::archive) fn new_destination(
+    _destination: &Path,
+) -> Result<DestinationParent, ArchiveError> {
+    absent()
+}
+
+pub(in crate::archive) fn create_cabinet(
+    _inputs: &NewArchiveInputs,
+    _destination: &Path,
+    _skip_problems: bool,
+    _limits: &StreamLimits,
+    _cancel: &CancellationToken,
+    _progress: &mut dyn FnMut(CreateProgress),
+) -> Result<CreatedArchive, ArchiveError> {
+    absent()
+}

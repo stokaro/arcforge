@@ -31,6 +31,7 @@ mod container;
 mod conversion;
 mod copies;
 mod creation;
+mod editions;
 mod encrypted_creation;
 mod encrypted_edits;
 mod explicit_write_limits;

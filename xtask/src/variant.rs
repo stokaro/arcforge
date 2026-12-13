@@ -22,6 +22,49 @@ const CFG: &str = "arcforge_variant";
 /// in front of the variant's name and a semicolon.
 const MARKER: &[u8] = b"arcforge-build-variant=";
 
+/// The macOS application a variant delivers.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Application {
+    /// The bundle's folder, such as `ArcForge.app`.
+    pub bundle: &'static str,
+    pub identifier: &'static str,
+    /// The name Finder, the Dock and the menu bar show.
+    pub name: &'static str,
+    /// The icon's name in `Assets.car` and the stem of its `.icns` file.
+    pub icon: &'static str,
+}
+
+/// One Cargo command of a variant's operation.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Operation {
+    pub arguments: Vec<&'static str>,
+    /// What follows `--`.
+    pub after: Vec<&'static str>,
+}
+
+impl Application {
+    /// A file inside the bundle's `Contents` folder.
+    pub(crate) fn contents(&self, relative: &str) -> String {
+        format!("{}/Contents/{relative}", self.bundle)
+    }
+}
+
+const ARCFORGE: Application = Application {
+    bundle: "ArcForge.app",
+    identifier: "com.stokaro.arcforge",
+    name: "ArcForge",
+    icon: "ArcForge",
+};
+
+/// Installed beside ArcForge, with a bundle identifier, and so a sandbox
+/// container and settings, of its own (#643).
+const UNPACKER: Application = Application {
+    bundle: "ArcForge Unpacker Free.app",
+    identifier: "com.stokaro.arcforge.unpacker",
+    name: "ArcForge Unpacker Free",
+    icon: "ArcForgeUnpackerFree",
+};
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) enum Variant {
     /// Everything: local builds, Windows, Linux and the paid direct download
@@ -66,19 +109,70 @@ impl Variant {
         }
     }
 
-    /// Refuse a variant whose limits are not implemented: it would be the
-    /// full application under another name.
-    pub(crate) fn require_limits(self) -> Result<()> {
-        let issue = match self {
-            Self::Full | Self::AppStore => return Ok(()),
-            Self::Free => "#784",
-            Self::UnpackerFree => "#643",
+    /// The macOS application.
+    pub(crate) fn application(self) -> Application {
+        match self {
+            Self::Full | Self::Free | Self::AppStore => ARCFORGE,
+            Self::UnpackerFree => UNPACKER,
+        }
+    }
+
+    /// Whether the bundle has `arcforge-cli` and the Quick Look extension.
+    /// ArcForge Unpacker Free is the application alone: the CLI creates and
+    /// changes archives, and the extension previews formats the edition
+    /// leaves out.
+    pub(crate) fn has_cli_and_extension(self) -> bool {
+        self != Self::UnpackerFree
+    }
+
+    /// The Cargo commands of `operation` (`build`, `test` or `clippy`), each
+    /// as its arguments before and after `--`; `None` for the whole
+    /// workspace. ArcForge Unpacker Free compiles the application and the
+    /// crates it is made of: the rest of the workspace, the CLI first,
+    /// creates and changes archives. Of the core's and the interface's
+    /// tests, only those of the edition run in it; the others use the
+    /// formats and writers it leaves out, and run in the full variant.
+    pub(crate) fn operations(self, operation: &str) -> Option<Vec<Operation>> {
+        if self != Self::UnpackerFree {
+            return None;
+        }
+        const APPLICATION: [&str; 6] = [
+            "-p",
+            "arcforge-ui-egui",
+            "-p",
+            "arcforge-platform-macos",
+            "-p",
+            "arcforge",
+        ];
+        let core = ["-p", "arcforge-core", "--test", "unpacker"];
+        let command = |arguments: &[&'static str], after: &[&'static str]| Operation {
+            arguments: arguments.to_vec(),
+            after: after.to_vec(),
         };
-        Err(format!(
-            "the {} variant cannot be built before {issue} implements what it leaves out",
-            self.name()
-        )
-        .into())
+        Some(match operation {
+            "test" => vec![
+                command(&[&["test"][..], &core].concat(), &[]),
+                command(
+                    &["test", "-p", "arcforge-ui-egui", "--lib"],
+                    &["tests::unpacker::"],
+                ),
+                command(
+                    &["test", "-p", "arcforge-platform-macos", "-p", "arcforge"],
+                    &[],
+                ),
+            ],
+            "clippy" => vec![
+                command(
+                    &[&["clippy", "--lib"][..], &core].concat(),
+                    &["-D", "warnings"],
+                ),
+                command(
+                    &[&["clippy", "--all-targets"][..], &APPLICATION].concat(),
+                    &["-D", "warnings"],
+                ),
+            ],
+            _ => vec![command(&["build", "-p", "arcforge"], &[])],
+        })
     }
 
     pub(crate) fn parse(name: &str) -> Result<Self> {
@@ -270,7 +364,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_app_store_variant_changes_the_compiler_flags() -> Result<()> {
+    fn only_another_variant_than_the_full_one_changes_the_compiler_flags() -> Result<()> {
         let cfg = "--cfg\u{1f}arcforge_variant=\"app-store\"";
         for (variables, expected) in [
             (vec![], cfg.to_owned()),
@@ -296,6 +390,10 @@ mod tests {
             );
             assert_eq!(Variant::Full.flags(&variables)?, None);
         }
+        assert_eq!(
+            Variant::Free.flags(&[])?,
+            Some("--cfg\u{1f}arcforge_variant=\"free\"".into())
+        );
         Ok(())
     }
 
@@ -356,17 +454,56 @@ mod tests {
         Ok(())
     }
 
+    /// ArcForge Unpacker Free is an application of its own, which macOS
+    /// keeps apart from ArcForge: another bundle, identifier and icon.
     #[test]
-    fn a_variant_without_its_limits_is_not_built() -> Result<()> {
-        for (variant, issue) in [(Variant::Free, "#784"), (Variant::UnpackerFree, "#643")] {
-            let error = variant.require_limits().unwrap_err().to_string();
-            assert!(
-                error.contains(variant.name()) && error.contains(issue),
-                "{error}"
-            );
+    fn the_unpacker_is_an_application_of_its_own() -> Result<()> {
+        let unpacker = Variant::UnpackerFree.application();
+        for variant in [Variant::Full, Variant::Free, Variant::AppStore] {
+            assert_eq!(variant.application(), ARCFORGE);
+            assert!(variant.has_cli_and_extension());
+            assert_eq!(variant.operations("test"), None);
         }
-        Variant::Full.require_limits()?;
-        Variant::AppStore.require_limits()
+        assert_eq!(unpacker.identifier, "com.stokaro.arcforge.unpacker");
+        assert_eq!(unpacker.name, "ArcForge Unpacker Free");
+        assert_eq!(unpacker.bundle, format!("{}.app", unpacker.name));
+        assert_ne!(unpacker.icon, ARCFORGE.icon);
+        assert!(!Variant::UnpackerFree.has_cli_and_extension());
+        for name in ["build", "test", "clippy"] {
+            let operations = Variant::UnpackerFree
+                .operations(name)
+                .ok_or("the whole workspace")?;
+            for operation in &operations {
+                assert_eq!(operation.arguments[0], name);
+                assert!(!operation.arguments.contains(&"arcforge-cli"));
+                assert!(!operation.arguments.contains(&"--workspace"));
+            }
+        }
+        Ok(())
+    }
+
+    /// The free GitHub build is the same bundle as the full one, with the
+    /// CLI beside the application and a disk image, under its own name.
+    #[test]
+    fn the_free_bundle_has_the_files_of_the_full_one() -> Result<()> {
+        let manifest = crate::release::Manifest::load(&crate::workspace_root()?)?;
+        for target in &manifest.targets {
+            let free = target.for_variant(Variant::Free);
+            if !target.target.ends_with("-apple-darwin") {
+                let error = free.unwrap_err().to_string();
+                assert!(error.contains("exists only for macOS"), "{error}");
+                continue;
+            }
+            let free = free?;
+            assert_eq!(
+                crate::release::backends::components(&free),
+                crate::release::backends::components(target)
+            );
+            let image = free.disk_image_filename().ok_or("no disk image")?;
+            assert!(image.ends_with("-free-unsigned.dmg"), "{image}");
+            assert!(free.filename().ends_with("-free.zip"));
+        }
+        Ok(())
     }
 
     #[test]

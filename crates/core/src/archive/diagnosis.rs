@@ -8,6 +8,7 @@ use serde::Serialize;
 
 use super::memory::{memory_label, memory_labels};
 use super::{ArchiveError, Interpretation, MemoryLimit, PasswordEvidence, UnsupportedLayout};
+use crate::{BuildVariant, EditionFeature};
 
 /// Bytes read from the start of the file to recognize its kind. An ISO 9660
 /// image has its signature at 32 KiB.
@@ -16,7 +17,12 @@ const HEAD: usize = 0x8006;
 const TAIL: u64 = 22 + u16::MAX as u64;
 /// What ArcForge opens, for a file it does not: a family for every format
 /// record that offers to list.
-const OPENED: &str = "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, XAR and CAB archives, DEB, RPM and macOS installer packages, and single compressed files.";
+const OPENED: &str = if EVERY_FORMAT {
+    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, XAR and CAB archives, DEB, RPM and macOS installer packages, and single compressed files."
+} else {
+    "ArcForge Unpacker Free opens ZIP archives and TAR archives compressed with gzip (.tar.gz and .tgz)."
+};
+const EVERY_FORMAT: bool = BuildVariant::CURRENT.has(EditionFeature::EveryFormat);
 
 /// What kept a file from opening.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -128,6 +134,14 @@ impl OpenFailure {
             }
             Self::NotArchive { content: None } => format!("“{name}” is not an archive."),
             Self::Incomplete => format!("“{name}” is incomplete."),
+            Self::UnsupportedFormat { format: "gzip" } => {
+                format!("“{name}” is compressed with gzip and holds no TAR archive.")
+            }
+            Self::UnsupportedFormat { format } if !EVERY_FORMAT => {
+                format!(
+                    "“{name}” is in the {format} format, which ArcForge Unpacker Free does not open."
+                )
+            }
             Self::UnsupportedFormat { format } => {
                 // "an InstallShield archive", "an ISO disk image archive".
                 let article = if format.starts_with(['A', 'E', 'I', 'O', 'a', 'e', 'i', 'o']) {
@@ -150,6 +164,9 @@ impl OpenFailure {
             Self::UnsupportedLayout {
                 layout: UnsupportedLayout::EnclosedRarVolume,
             } => format!("“{name}” holds one volume of a RAR volume set."),
+            Self::UnsupportedLayout {
+                layout: UnsupportedLayout::EncryptedZip,
+            } => format!("“{name}” is encrypted."),
             Self::Damaged { .. } | Self::BrokenArchive { .. } => {
                 format!("“{name}” is damaged.")
             }
@@ -216,6 +233,9 @@ impl OpenFailure {
             Self::UnsupportedLayout {
                 layout: UnsupportedLayout::EnclosedRarVolume,
             } => "ArcForge opens a volume set only from its own files in a folder, where it finds the other volumes. Extract the volumes into one folder and open the first one there. Nothing was changed.".into(),
+            Self::UnsupportedLayout {
+                layout: UnsupportedLayout::EncryptedZip,
+            } => "ArcForge Unpacker Free opens archives without a password only. Another application can ask for the password and open this one. The file was not changed.".into(),
             Self::ProviderUnavailable { provider, reason } => format!(
                 "ArcForge opens this format with {provider}, which is not available: {reason}. The file itself was not judged."
             ),
@@ -525,7 +545,7 @@ fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> 
 /// Whether a registered provider opens this format, so a failure says
 /// something about the file rather than about ArcForge.
 fn opened_here(format: &str) -> bool {
-    format_record(format).is_some_and(|record| record.provider.is_some())
+    EVERY_FORMAT && format_record(format).is_some_and(|record| record.provider.is_some())
 }
 
 fn planned_issues(format: &str) -> Option<String> {

@@ -147,6 +147,9 @@ impl CleanupReview {
 
 impl ArchiveWorkspace {
     pub(super) fn request_cleanup(&mut self, context: &egui::Context) {
+        if !self.has(arcforge_core::EditionFeature::Editing) {
+            return;
+        }
         if !self.toolbar_state().can_cleanup {
             return;
         }

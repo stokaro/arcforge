@@ -1,5 +1,9 @@
 //! Shared application commands and truthful capabilities, independent of the UI.
 
+// ArcForge Unpacker Free leaves out readers and writers that were the only
+// users of some shared helpers (#643).
+#![cfg_attr(arcforge_variant = "unpacker-free", expect(dead_code))]
+
 pub mod access;
 pub mod activity;
 pub mod archive;
@@ -12,7 +16,7 @@ pub mod settings;
 use std::fmt;
 
 use archive::{ArchiveCapability, FormatCapabilities, ProviderDescriptor, builtin_registry};
-pub use build_variant::BuildVariant;
+pub use build_variant::{BuildVariant, EditionFeature};
 use serde::Serialize;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -305,7 +309,7 @@ pub struct ApplicationInfo {
 
 pub const fn application_info() -> ApplicationInfo {
     ApplicationInfo {
-        name: "ArcForge",
+        name: BuildVariant::CURRENT.application_name(),
         version: VERSION,
         stage: "zip-staged-editing",
         license: "MIT",

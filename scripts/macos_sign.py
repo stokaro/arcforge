@@ -35,7 +35,12 @@ APPEX_ENTITLEMENTS = SOURCE / "crates/quicklook-macos/ArcForgeQuickLook.entitlem
 # The build variants (xtask/src/variant.rs). In the App Store one every
 # executable is sandboxed.
 FULL = "full"
+FREE = "free"
 APP_STORE = "app-store"
+# ArcForge Unpacker Free (#643): the application alone, in the sandbox of
+# the App Store application.
+UNPACKER = "unpacker-free"
+UNPACKER_APP = "ArcForge Unpacker Free.app"
 APP_STORE_ENTITLEMENTS = SOURCE / "release/app-store"
 # The bundled CLI's identifier, below the application's, as Apple asks of a
 # tool embedded in a sandboxed app.
@@ -206,6 +211,19 @@ def sign_app_store(staging):
     command("codesign", *options, APP_STORE_ENTITLEMENTS / "ArcForge.entitlements", staging / APP)
     command("codesign", "--verify", "--deep", "--strict", "--verbose=2", staging / APP)
     verify_extension(staging, extension)
+
+
+def sign_unpacker(staging):
+    """Sign ArcForge Unpacker Free ad hoc. It has no command-line tool and
+    no extension, so its signature is the application's alone."""
+    if any((staging / path).exists() for path in (APP, PAYLOADS[2], REPORT)):
+        raise ValueError("this is a bundle of ArcForge, not of ArcForge Unpacker Free")
+    for code in ("Contents/MacOS/arcforge-cli", "Contents/PlugIns"):
+        if (staging / UNPACKER_APP / code).exists():
+            raise ValueError(f"ArcForge Unpacker Free has no {code}")
+    command("codesign", "--force", "--options", "runtime", "--sign", "-", "--entitlements",
+            APP_STORE_ENTITLEMENTS / "ArcForgeUnpackerFree.entitlements", staging / UNPACKER_APP)
+    command("codesign", "--verify", "--deep", "--strict", "--verbose=2", staging / UNPACKER_APP)
 
 
 def verify(staging):
@@ -403,11 +421,11 @@ def main():
     parser.add_argument("operation", choices=("sign", "verify", "smoke", "ad-hoc"))
     parser.add_argument("directory", type=Path)
     parser.add_argument("--diagnostics", type=Path)
-    parser.add_argument("--variant", choices=(FULL, APP_STORE), default=FULL,
+    parser.add_argument("--variant", choices=(FULL, FREE, APP_STORE, UNPACKER), default=FULL,
                         help="the bundle's build variant, for ad-hoc")
     args = parser.parse_args()
     if args.variant != FULL and args.operation != "ad-hoc":
-        parser.error("only ad-hoc signs the App Store variant")
+        parser.error("only ad-hoc signs another variant than the full one")
     if platform.system() != "Darwin":
         parser.error("macOS signing and verification require macOS")
     def terminate(_signal, _frame):
@@ -422,9 +440,12 @@ def main():
             # for a development bundle, not for distribution.
             if args.variant == APP_STORE:
                 sign_app_store(directory)
+            elif args.variant == UNPACKER:
+                sign_unpacker(directory)
             else:
                 sign_bundle(directory, "-")
-            print(f"Signed ad hoc and verified: {directory / APP}")
+            app = UNPACKER_APP if args.variant == UNPACKER else APP
+            print(f"Signed ad hoc and verified: {directory / app}")
         else:
             diagnostics = args.diagnostics or Path(os.environ.get("RUNNER_TEMP", tempfile.gettempdir())) / "arcforge-notarization"
             if args.operation == "sign":

@@ -196,7 +196,7 @@ pub(super) fn written_header(format: StreamFormat, level: u32, kept: &KeptHeader
         StreamFormat::Xz => StreamHeader {
             xz_check: Some(
                 kept.xz_check
-                    .filter(|id| super::super::stream::xz_check_type(*id).is_some())
+                    .filter(|id| super::super::stream::writes_xz_check(*id))
                     .unwrap_or(4),
             ),
             xz_filters: Some(vec![0x21]),

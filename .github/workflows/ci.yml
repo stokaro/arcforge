@@ -190,6 +190,11 @@ jobs:
       TARGET: ${{ matrix.target }}
       # The x86_64 macOS leg cross-compiles with the Apple silicon toolchain.
       RUSTUP_TOOLCHAIN: 1.100.1-${{ matrix.target == 'x86_64-apple-darwin' && 'aarch64-apple-darwin' || matrix.target }}
+      # The macOS package without a Developer ID is the free edition (#784).
+      # The checks before it build and test the full one on every target, and
+      # macos-full packages it.
+      VARIANT: ${{ endsWith(matrix.target, '-apple-darwin') && !inputs.sign_macos && 'free' || 'full' }}
+      DIST: ${{ endsWith(matrix.target, '-apple-darwin') && !inputs.sign_macos && 'dist-free' || 'dist' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -365,7 +370,7 @@ jobs:
           dotnet-version: 8.0.x
       - name: Package unsigned development bundle
         if: runner.os != 'macOS' || !inputs.sign_macos
-        run: cargo xtask package --target "$TARGET"
+        run: cargo xtask package --target "$TARGET" --variant "$VARIANT"
       - name: Package signed and notarized macOS bundle
         if: runner.os == 'macOS' && inputs.sign_macos && github.event_name != 'pull_request' && github.repository == 'stokaro/arcforge'
         env:
@@ -395,6 +400,7 @@ jobs:
         run: |
           options=(
             --target "$TARGET"
+            --variant "$VARIANT"
             --zip-write-evidence "$RUNNER_TEMP/arcforge-zip-creation"
             --sevenz-write-evidence "$RUNNER_TEMP/arcforge-sevenz-creation"
             --conformance-evidence "$RUNNER_TEMP/arcforge-conformance"
@@ -411,7 +417,7 @@ jobs:
       # signed build has no development image.
       - name: Verify the unsigned development disk image
         if: endsWith(matrix.target, '-apple-darwin') && !inputs.sign_macos
-        run: cargo xtask verify-dmg --target "$TARGET"
+        run: cargo xtask verify-dmg --target "$TARGET" --variant "$VARIANT"
       - name: Upload ZIP write evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -440,7 +446,7 @@ jobs:
       - name: Report packaged CLI performance
         timeout-minutes: 15
         run: |
-          cargo xtask bench-package --target "$TARGET" --report "$RUNNER_TEMP/arcforge-performance"
+          cargo xtask bench-package --target "$TARGET" --variant "$VARIANT" --report "$RUNNER_TEMP/arcforge-performance"
           cat "$RUNNER_TEMP/arcforge-performance/summary.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload the performance report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -452,7 +458,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: arcforge-${{ matrix.target }}
-          path: dist/*
+          path: ${{ env.DIST }}/*
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
@@ -468,9 +474,9 @@ jobs:
           if [[ "$TARGET" == x86_64-* ]]; then options+=(--corpus); fi
           rm -rf "$RUNNER_TEMP/arcforge-quicklook-bundle"
           mkdir -p "$RUNNER_TEMP/arcforge-quicklook-bundle"
-          ditto -x -k dist/arcforge-*-"$TARGET".zip "$RUNNER_TEMP/arcforge-quicklook-bundle"
+          ditto -x -k "$DIST"/arcforge-*-"$TARGET"*.zip "$RUNNER_TEMP/arcforge-quicklook-bundle"
           python3 -B scripts/check_macos_quicklook.py \
-            --app "$RUNNER_TEMP"/arcforge-quicklook-bundle/arcforge-*-"$TARGET"/ArcForge.app \
+            --app "$RUNNER_TEMP"/arcforge-quicklook-bundle/arcforge-*-"$TARGET"*/ArcForge.app \
             --output "$RUNNER_TEMP/arcforge-quicklook" \
             "${options[@]}"
       - name: Upload Quick Look evidence
@@ -567,7 +573,7 @@ jobs:
         run: cargo xtask type-capture --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/$TARGET/type-capture"
       - name: Open archives in the macOS bundle as Finder does, cold and warm
         if: runner.os == 'macOS'
-        run: python3 -B scripts/check_macos_open_documents.py --protected-folders --screenshot-on-failure --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/$TARGET/open-documents"
+        run: python3 -B scripts/check_macos_open_documents.py --protected-folders --screenshot-on-failure --target "$TARGET" --packages "$DIST" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/$TARGET/open-documents"
       # With the bundle that the step above unpacked.
       - name: Compare the toolbar's overflow menu with its hidden buttons
         if: runner.os == 'macOS'
@@ -766,10 +772,10 @@ jobs:
           older="$RUNNER_TEMP/arcforge-older"
           gh run download -R "$GITHUB_REPOSITORY" "$run_id" -n "arcforge-$TARGET" -D "$older/download" \
             || skip "the arcforge-$TARGET artifact of run $run_id could not be downloaded"
-          zips=("$older"/download/arcforge-*-"$TARGET".zip)
+          zips=("$older"/download/arcforge-*-"$TARGET"*.zip)
           (( ${#zips[@]} == 1 )) || skip "run $run_id has no single ZIP for $TARGET"
           ditto -x -k "${zips[0]}" "$older/unpacked" || skip "the ZIP of run $run_id did not unpack"
-          apps=("$older"/unpacked/arcforge-*-"$TARGET"/ArcForge.app)
+          apps=("$older"/unpacked/arcforge-*-"$TARGET"*/ArcForge.app)
           (( ${#apps[@]} == 1 )) || skip "the ZIP of run $run_id holds no ArcForge.app"
           echo "Upgrading from the app of CI run $run_id"
           printf 'app=%s\nrun=%s\n' "${apps[0]}" "$run_id" >> "$GITHUB_OUTPUT"
@@ -778,7 +784,7 @@ jobs:
         env:
           OLDER_APP: ${{ steps.older.outputs.app }}
         run: |
-          images=(dist/arcforge-*-"$TARGET"-unsigned.dmg)
+          images=(dist/arcforge-*-"$TARGET"*-unsigned.dmg)
           options=(--dmg "${images[0]}" --output "$RUNNER_TEMP/arcforge-quicklook-lifecycle")
           if [[ -n "$OLDER_APP" ]]; then
             options+=(--older-app "$OLDER_APP")
@@ -863,10 +869,10 @@ jobs:
           older="$RUNNER_TEMP/arcforge-older"
           gh run download -R "$GITHUB_REPOSITORY" "$run_id" -n "arcforge-$TARGET" -D "$older/download" \
             || skip "the arcforge-$TARGET artifact of run $run_id could not be downloaded"
-          zips=("$older"/download/arcforge-*-"$TARGET".zip)
+          zips=("$older"/download/arcforge-*-"$TARGET"*.zip)
           (( ${#zips[@]} == 1 )) || skip "run $run_id has no single ZIP for $TARGET"
           ditto -x -k "${zips[0]}" "$older/unpacked" || skip "the ZIP of run $run_id did not unpack"
-          apps=("$older"/unpacked/arcforge-*-"$TARGET"/ArcForge.app)
+          apps=("$older"/unpacked/arcforge-*-"$TARGET"*/ArcForge.app)
           (( ${#apps[@]} == 1 )) || skip "the ZIP of run $run_id holds no ArcForge.app"
           echo "Upgrading from the app of CI run $run_id"
           printf 'app=%s\nrun=%s\n' "${apps[0]}" "$run_id" >> "$GITHUB_OUTPUT"
@@ -875,7 +881,7 @@ jobs:
         env:
           OLDER_APP: ${{ steps.older.outputs.app }}
         run: |
-          images=(dist/arcforge-*-"$TARGET"-unsigned.dmg)
+          images=(dist/arcforge-*-"$TARGET"*-unsigned.dmg)
           options=(--dmg "${images[0]}" --output "$RUNNER_TEMP/arcforge-dmg-install")
           if [[ -n "$OLDER_APP" ]]; then
             options+=(--older-app "$OLDER_APP")
@@ -935,9 +941,9 @@ jobs:
         run: |
           rm -rf "$RUNNER_TEMP/arcforge-quicklook-bundle"
           mkdir -p "$RUNNER_TEMP/arcforge-quicklook-bundle"
-          ditto -x -k dist/arcforge-*-"$TARGET".zip "$RUNNER_TEMP/arcforge-quicklook-bundle"
+          ditto -x -k dist/arcforge-*-"$TARGET"*.zip "$RUNNER_TEMP/arcforge-quicklook-bundle"
           python3 -B scripts/check_macos_quicklook.py \
-            --app "$RUNNER_TEMP"/arcforge-quicklook-bundle/arcforge-*-"$TARGET"/ArcForge.app \
+            --app "$RUNNER_TEMP"/arcforge-quicklook-bundle/arcforge-*-"$TARGET"*/ArcForge.app \
             --output "$RUNNER_TEMP/arcforge-quicklook" \
             --automation --open-in-app --corpus
       - name: Upload Quick Look evidence
@@ -953,7 +959,7 @@ jobs:
   # only. Nothing here starts the sandboxed application. The packages named
   # below are the ones that ask for the variant; the native legs test the rest.
   macos-app-store:
-    if: ${{ !inputs.macos_signing_smoke && github.ref == 'refs/heads/main' }}
+    if: ${{ !inputs.macos_signing_smoke && (github.ref == 'refs/heads/main' || contains(github.event.pull_request.labels.*.name, 'ci-screenshots')) }}
     name: App Store variant macOS ARM64
     runs-on: macos-15
     # Packaging took 12 minutes on this runner in December 2026.
@@ -999,6 +1005,71 @@ jobs:
           # Not arcforge-*: the release check takes every artifact of that name.
           name: app-store-bundle-aarch64-apple-darwin
           path: dist-app-store/
+          if-no-files-found: error
+          retention-days: 14
+  # ArcForge Unpacker Free (#643), see docs/decisions/build-variants.md. Its
+  # package checks that the application has no code of what it leaves out.
+  # The screenshot label also exercises the packaged edition before merge.
+  macos-unpacker:
+    if: ${{ !inputs.macos_signing_smoke && (github.ref == 'refs/heads/main' || contains(github.event.pull_request.labels.*.name, 'ci-screenshots')) }}
+    name: Unpacker Free variant macOS ARM64
+    runs-on: macos-15
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_TERM_COLOR: always
+      RUST_BACKTRACE: "1"
+      TARGET: aarch64-apple-darwin
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy --component rustfmt --target "$TARGET"
+      - name: Select the AppKit toolbar SDK for macOS packages
+        run: |
+          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          printf 'DEVELOPER_DIR=%s\nSDKROOT=%s\n' "$DEVELOPER_DIR" "$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: macos-unpacker
+      - name: Package ArcForge Unpacker Free
+        run: cargo xtask package --target "$TARGET" --variant unpacker-free
+      - name: Verify the package, what it leaves out and its signature
+        run: cargo xtask verify-package --target "$TARGET" --variant unpacker-free
+      - name: Clippy and tests of the edition
+        run: |
+          cargo xtask test --variant unpacker-free
+          cargo xtask check --variant unpacker-free
+      - name: Capture the verified Unpacker Free app
+        id: capture-unpacker
+        if: contains(github.event.pull_request.labels.*.name, 'ci-screenshots')
+        run: |
+          mkdir -p "$RUNNER_TEMP/unpacker-package"
+          bundles=(dist-unpacker-free/*.zip)
+          ditto -x -k "${bundles[0]}" "$RUNNER_TEMP/unpacker-package"
+          apps=("$RUNNER_TEMP"/unpacker-package/*/"ArcForge Unpacker Free.app")
+          test "${#apps[@]}" -eq 1
+          test -d "${apps[0]}"
+          swift scripts/capture_macos_settings_activity.swift             "${apps[0]}" "$RUNNER_TEMP/unpacker-free-capture" unpacker
+      - name: Upload the Unpacker Free screenshots
+        if: always() && (steps.capture-unpacker.outcome == 'success' || steps.capture-unpacker.outcome == 'failure')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-unpacker-free-capture
+          path: ${{ runner.temp }}/unpacker-free-capture/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload the Unpacker Free bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          # Not arcforge-*: the release check takes every artifact of that name.
+          name: unpacker-free-bundle-aarch64-apple-darwin
+          path: dist-unpacker-free/
           if-no-files-found: error
           retention-days: 14
   filename-conformance:
@@ -1078,6 +1149,62 @@ jobs:
           path: ${{ runner.temp }}/stream-interop/report.json
           if-no-files-found: warn
           retention-days: 14
+  # The native legs package the free edition of macOS (#784). This job packages
+  # the full one, as the paid direct download has it before the signature, and
+  # tests the code that asks for the variant in the free edition. Like the App
+  # Store variant it compiles every dependency again, so it runs on main only.
+  macos-full:
+    if: ${{ !inputs.macos_signing_smoke && !inputs.sign_macos && (github.ref == 'refs/heads/main' || contains(github.event.pull_request.labels.*.name, 'ci-screenshots')) }}
+    name: Full edition macOS ARM64
+    runs-on: macos-15
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_TERM_COLOR: always
+      RUST_BACKTRACE: "1"
+      TARGET: aarch64-apple-darwin
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy --target "$TARGET"
+      - name: Select the AppKit toolbar SDK for macOS packages
+        run: |
+          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          printf 'DEVELOPER_DIR=%s\nSDKROOT=%s\n' "$DEVELOPER_DIR" "$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: macos-full
+      - name: Package the full edition
+        run: cargo xtask package --target "$TARGET"
+      - name: Verify the package and its disk image
+        run: |
+          cargo xtask verify-package --target "$TARGET"
+          cargo xtask verify-dmg --target "$TARGET"
+      - name: Clippy and tests of the code that asks for the variant in the free edition
+        env:
+          RUSTFLAGS: --cfg arcforge_variant="free"
+          CARGO_TARGET_DIR: target/free
+        run: |
+          cargo clippy --locked -p arcforge-core -p arcforge-ui-egui -p arcforge-platform-macos -p arcforge --all-targets --all-features -- -D warnings
+          cargo test --locked -p arcforge-core --lib build_variant
+          cargo test --locked -p arcforge-ui-egui --lib edition
+          cargo test --locked -p arcforge --bin arcforge the_menu_bar_has_the_commands_of_the_compiled_edition
+      # Its ZIP and disk image are not uploaded: GitHub gets the free edition
+      # only (docs/decisions/macos-distribution.md).
+      - name: Upload the evidence of the full edition
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          # Not arcforge-*: the release check takes every artifact of that name.
+          name: full-edition-evidence-aarch64-apple-darwin
+          path: dist/*.evidence.json
+          if-no-files-found: error
+          retention-days: 14
   # Merges the two macOS bundles of this run into the universal one (#570).
   # It compiles only xtask: the code comes from the native legs' packages,
   # joined with lipo and signed again. Like the jobs above, it waits for the
@@ -1113,7 +1240,7 @@ jobs:
           merge-multiple: true
       - name: Merge the unsigned development bundles
         if: ${{ !inputs.sign_macos }}
-        run: cargo xtask package-universal
+        run: cargo xtask package-universal --variant free --directory dist
       # The per-architecture bundles are signed too, but merging changes what
       # their signatures seal, so the merged app is signed, notarized and
       # stapled on its own.
@@ -1213,11 +1340,13 @@ jobs:
           )
           if [[ "$ARCFORGE_SIGN_MACOS" == true ]]; then
             options+=(--sign-macos)
+          else
+            options+=(--variant free --directory dist)
           fi
           cargo xtask verify-package "${options[@]}"
       - name: Verify the unsigned universal disk image
         if: ${{ !inputs.sign_macos }}
-        run: cargo xtask verify-dmg --target universal-apple-darwin
+        run: cargo xtask verify-dmg --target universal-apple-darwin --variant free --directory dist
       - name: Upload this architecture's evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -1232,7 +1361,7 @@ jobs:
         id: install
         if: ${{ !inputs.sign_macos }}
         run: |
-          images=(dist/arcforge-*-universal-apple-darwin-unsigned.dmg)
+          images=(dist/arcforge-*-universal-apple-darwin-free-unsigned.dmg)
           python3 -B scripts/check_macos_dmg_install.py \
             --dmg "${images[0]}" --output "$RUNNER_TEMP/arcforge-dmg-install"
       - name: Upload disk image install evidence

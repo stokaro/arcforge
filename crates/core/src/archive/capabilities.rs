@@ -2,7 +2,35 @@ use std::sync::Arc;
 
 use serde::Serialize;
 
-use super::{MetadataOperation, MetadataPolicy};
+use super::{ArchiveError, MetadataOperation, MetadataPolicy};
+use crate::{BuildVariant, EditionFeature};
+
+/// The error of an operation or a format this build was compiled without.
+pub(super) fn not_in_this_build(what: &str) -> ArchiveError {
+    ArchiveError::Unsupported(format!("this edition of ArcForge has no {what}"))
+}
+
+/// Stop at the entry of an operation that writes an archive, where this
+/// build was compiled without them. The compiler knows the answer, so it
+/// leaves out what follows the call.
+#[inline(always)]
+pub(super) fn require_creating() -> Result<(), ArchiveError> {
+    if BuildVariant::CURRENT.has(EditionFeature::Creating) {
+        Ok(())
+    } else {
+        Err(not_in_this_build("way to write an archive"))
+    }
+}
+
+/// As [`require_creating`], for an operation that changes an open archive.
+#[inline(always)]
+pub(super) fn require_editing() -> Result<(), ArchiveError> {
+    if BuildVariant::CURRENT.has(EditionFeature::Editing) {
+        Ok(())
+    } else {
+        Err(not_in_this_build("way to change an archive"))
+    }
+}
 
 /// Operations a provider can expose for a particular archive variant.
 /// These IDs are shared by discovery, open snapshots and command guards.
@@ -125,6 +153,25 @@ impl FormatCapabilities {
         self.operations.contains(&capability)
     }
 
+    /// Take out what this build was compiled without.
+    pub(super) fn keep_compiled(&mut self) {
+        let creates = BuildVariant::CURRENT.has(EditionFeature::Creating);
+        let edits = BuildVariant::CURRENT.has(EditionFeature::Editing);
+        if creates && edits {
+            return;
+        }
+        self.operations.retain(|operation| match operation {
+            ArchiveCapability::Create | ArchiveCapability::Repair => creates,
+            operation => edits || !operation.changes_archive(),
+        });
+        self.write &= creates;
+        self.write_compression.clear();
+        self.write_encryption.clear();
+        let operations = &self.operations;
+        self.metadata_policies
+            .retain(|policy| operations.contains(&policy.operation.capability()));
+    }
+
     pub fn metadata_policy(&self, operation: MetadataOperation) -> Option<MetadataPolicy> {
         self.metadata_policies
             .iter()
@@ -161,6 +208,9 @@ pub struct ArchiveCapabilities {
     declared_operations: Arc<[ArchiveCapability]>,
     #[serde(skip)]
     declared_metadata_policies: Arc<[MetadataPolicy]>,
+    /// The edition of the desktop app these are limited to.
+    #[serde(skip)]
+    edition: BuildVariant,
 }
 
 impl ArchiveCapabilities {
@@ -172,6 +222,7 @@ impl ArchiveCapabilities {
             save_as_only: None,
             declared_operations: Arc::from(format.operations.as_slice()),
             declared_metadata_policies: Arc::from(format.metadata_policies.as_slice()),
+            edition: BuildVariant::Full,
             format,
         }
     }
@@ -236,6 +287,48 @@ impl ArchiveCapabilities {
         self
     }
 
+    /// What `edition` of the desktop app leaves of these. An archive in a
+    /// format the edition does not write is read-only, for that reason
+    /// unless it has another one.
+    pub(super) fn for_edition(mut self, edition: BuildVariant) -> Self {
+        self.edition = edition;
+        if self.left_out() {
+            let label = &self.format.label;
+            let reason = self.read_only.take().unwrap_or_else(|| {
+                format!(
+                    "This edition of ArcForge reads {label} archives but does not change them; extract the files to work with them."
+                )
+            });
+            return self.read_only(reason);
+        }
+        let available = |capability: &ArchiveCapability| match capability {
+            ArchiveCapability::Rename => edition.has(EditionFeature::Renaming),
+            ArchiveCapability::ChangePassword => edition.has(EditionFeature::ProtectedArchives),
+            _ => true,
+        };
+        let declared = &self.declared_operations;
+        if declared.iter().any(|operation| !available(operation)) {
+            self.declared_operations = declared.iter().copied().filter(available).collect();
+            self.format.operations.retain(available);
+        }
+        if !edition.has(EditionFeature::ProtectedArchives) {
+            self.format.write_encryption.clear();
+        }
+        self
+    }
+
+    pub(super) fn edition(&self) -> BuildVariant {
+        self.edition
+    }
+
+    /// Whether the full edition writes this format and this one does not.
+    fn left_out(&self) -> bool {
+        !self.edition.writes(&self.format.id)
+            && self.declared_operations.iter().any(|capability| {
+                capability.changes_archive() || *capability == ArchiveCapability::Create
+            })
+    }
+
     /// Keep only listing and Info: the bytes stay readable no longer than
     /// the request that lent them (#94), so no payload operation is offered.
     pub(super) fn metadata_only(mut self) -> Self {
@@ -263,9 +356,10 @@ impl ArchiveCapabilities {
     }
 
     /// Why `capability` is off because the archive is read-only, or can be
-    /// saved only as a new file, when it is and the format declares it.
+    /// saved only as a new file, when it is and the format declares it, or
+    /// when this edition of the app does not write the format.
     pub fn read_only_reason(&self, capability: ArchiveCapability) -> Option<&str> {
-        if !self.declares(capability) {
+        if !self.declares(capability) && !self.left_out() {
             return None;
         }
         if capability.changes_archive()

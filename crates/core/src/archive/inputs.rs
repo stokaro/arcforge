@@ -938,6 +938,7 @@ pub fn plan_filtered_archive_inputs(
     limits: &InputLimits,
     cancel: &CancellationToken,
 ) -> Result<NewArchiveInputs, ArchiveError> {
+    super::capabilities::require_creating()?;
     cancel.check()?;
     let children = creation_roots(sources, limits.max_items)?;
     let zone = TimeZone::system();
@@ -967,6 +968,7 @@ pub(super) fn plan_archive_roots(
     limits: &InputLimits,
     cancel: &CancellationToken,
 ) -> Result<Vec<NewArchiveInputs>, ArchiveError> {
+    super::capabilities::require_creating()?;
     cancel.check()?;
     let sources = creation_roots(sources, limits.max_items)?;
     let zone = TimeZone::system();
@@ -1040,6 +1042,7 @@ pub(super) fn plan_inputs_in(
     zone: &TimeZone,
     cancel: &CancellationToken,
 ) -> Result<InputPlan, ArchiveError> {
+    super::capabilities::require_creating()?;
     cancel.check()?;
     snapshot.require(ArchiveCapability::AddFiles)?;
     if request.sources.is_empty() {

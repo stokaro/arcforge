@@ -153,7 +153,7 @@ fn every_publication(folder: &Path, case: &str) {
         &CancellationToken::new(),
         || {},
     )
-    .unwrap_or_else(|e| panic!("{case} save: {e}"));
+    .unwrap_or_else(|_| panic!("{case}: saving the archive failed"));
 
     let parts = out.join("noise.bin");
     let split = split_file(
