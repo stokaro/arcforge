@@ -455,13 +455,15 @@ class Replay:
                 lines.setdefault(key, []).append(row)
         return list(lines.values())
 
-    def locate(self, word, bounds):
-        """The center of the rendered word inside bounds, read with Tesseract."""
+    def locate(self, word, bounds, whole=False):
+        """The center of the rendered word inside bounds, read with Tesseract.
+        With whole, the word must stand alone: "Stage" is not "staged"."""
         left, top, right, bottom = bounds
         target = word.casefold()
         for line in self.text_lines():
             for row in line:
-                if target in row["text"].casefold():
+                text = row["text"].casefold()
+                if (text.strip(".,:;") == target) if whole else (target in text):
                     x = int(row["left"]) + int(row["width"]) // 2
                     y = int(row["top"]) + int(row["height"]) // 2
                     if left <= x <= right and top <= y <= bottom:
@@ -521,7 +523,7 @@ class Replay:
         time.sleep(1)
         self.frame("wayland-drop-review")
         button = wait("Stage Changes in the review",
-                      lambda: self.locate("Stage", (0, self.top, self.width, self.height)))
+                      lambda: self.locate("Stage", (0, self.top, self.width, self.height), whole=True))
         pointer.click(button)
         wait("the review to close", lambda: not helper_running(app), 15)
         pointer.click(self.status_bar())
@@ -536,11 +538,17 @@ class Replay:
         source = wait("Outside.txt in Files", lambda: self.locate("Outside", self.left_half()))
         pointer.press_and_move(source, self.over_arcforge())
         self.frame("wayland-drag-over")
-        keys("Escape")
+        # Without --clearmodifiers: it would release the held button first,
+        # which drops the file, and press it again after the key.
+        subprocess.run(["xdotool", "key", "Escape"], check=True, timeout=5)
         time.sleep(0.6)
         pointer.release(self.rest())
         time.sleep(2.5)
-        assert not helper_running(app), "the canceled drag opened the review"
+        if helper_running(app):
+            # Close it, so that the next step starts without it.
+            keys("Escape")
+            wait("the review to close", lambda: not helper_running(app), 15)
+            raise AssertionError("the canceled drag opened the review")
         assert sha256(self.target) == original, "Target.zip changed"
         return {}
 
