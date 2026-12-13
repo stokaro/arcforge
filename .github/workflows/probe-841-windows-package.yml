@@ -1,0 +1,92 @@
+name: Verify the Windows packages for pull request 841
+
+on:
+  push:
+    branches: [probe/841-windows-package]
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  PACKAGE_RUN_ID: "49138768433"
+  PRODUCT_COMMIT: 29fa9216ca4c7da2d7743ea454c53399ad192ec7
+  ARCFORGE_NARRATOR_POPUPS: "1"
+
+jobs:
+  replay:
+    name: Packaged CLI and Narrator on ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-2025, target: x86_64-pc-windows-msvc }
+          - { runner: windows-11-arm, target: aarch64-pc-windows-msvc }
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Download the packaged application
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.PACKAGE_RUN_ID }}
+          name: arcforge-${{ matrix.target }}
+          path: ${{ runner.temp }}/published-arcforge
+      - name: Check and unpack the packaged application
+        id: package
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $download = Join-Path $env:RUNNER_TEMP 'published-arcforge'
+          $archive = Join-Path $download "arcforge-0.1.0-dev-$env:TARGET.zip"
+          if (-not (Test-Path -LiteralPath $archive -PathType Leaf)) { throw 'The artifact does not contain the package.' }
+          $hash = (Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant()
+          $expected = ((Get-Content -LiteralPath "$archive.sha256" -Raw).Trim() -split '\s+')[0]
+          if ($hash -ine $expected) { throw 'The package does not match its SHA-256 file.' }
+          $unpacked = Join-Path $download 'unpacked'
+          Expand-Archive -LiteralPath $archive -DestinationPath $unpacked
+          $bundle = Join-Path $unpacked "arcforge-0.1.0-dev-$env:TARGET"
+          $build = Get-Content -LiteralPath (Join-Path $bundle 'BUILD-INFO.json') -Raw | ConvertFrom-Json
+          if ($build.source_commit -cne $env:PRODUCT_COMMIT -or $build.source_dirty -ne $false -or $build.target -cne $env:TARGET -or $build.channel -cne 'github-release') {
+            throw "The package must come from the clean $env:PRODUCT_COMMIT build for $env:TARGET."
+          }
+          $target = Join-Path $env:GITHUB_WORKSPACE "target/$env:TARGET"
+          New-Item -ItemType Directory -Path $target | Out-Null
+          Move-Item -LiteralPath $bundle -Destination (Join-Path $target 'debug')
+          Copy-Item -LiteralPath (Join-Path $target 'debug/BUILD-INFO.json') -Destination "$env:RUNNER_TEMP/package-build-info.json"
+          "$hash  arcforge-0.1.0-dev-$env:TARGET.zip" | Set-Content -LiteralPath "$env:RUNNER_TEMP/package.sha256"
+      - name: Exercise the packaged CLI with real Windows console signals
+        run: |
+          $cli = "target/$env:TARGET/debug/arcforge-cli.exe"
+          python -B scripts/verify_windows_cli_interruption.py --cli $cli --target $env:TARGET `
+            --source-commit $env:PRODUCT_COMMIT --package-run $env:PACKAGE_RUN_ID `
+            --output "$env:RUNNER_TEMP/cli-interruption"
+      - name: Prepare the disposable desktop renderer
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        id: renderer
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Read and operate both native menus on the isolated desktop
+        if: ${{ !cancelled() && steps.renderer.outcome == 'success' }}
+        run: ./scripts/run_windows_native_desktop.ps1 -Check NarratorReading -Output "$env:RUNNER_TEMP/narrator-popups"
+      - name: Retain the native focus and Narrator speech record
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-package-replay-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/narrator-popups/*.json
+            ${{ runner.temp }}/narrator-popups/*.png
+            ${{ runner.temp }}/narrator-popups/*.log
+            ${{ runner.temp }}/package-build-info.json
+            ${{ runner.temp }}/cli-interruption/report.json
+          retention-days: 7
+      - name: Remove the disposable desktop renderer
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
