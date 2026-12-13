@@ -1,4 +1,4 @@
-use std::io::{BufRead, Cursor, Seek};
+use std::io::{self, BufRead, BufReader, Cursor, Read, Seek, SeekFrom};
 use std::mem::size_of;
 
 use arcforge_core::archive::CancellationToken;
@@ -51,7 +51,53 @@ pub(super) fn decode_large(
     Some(decode_from_reader(Cursor::new(bytes), cancel))
 }
 
-pub(super) fn decode_from_reader(
+pub(super) fn decode_buffered(
+    reader: BufReader<impl Read + Seek>,
+    cancel: &CancellationToken,
+) -> Result<DynamicImage, String> {
+    decode_from_reader(JpegReader(reader), cancel)
+}
+
+// The decoder backs up four bytes when an entropy read encounters 0xff.
+// A plain BufReader seek discards its buffer even for this short rewind.
+struct JpegReader<R>(BufReader<R>);
+
+impl<R: Read> Read for JpegReader<R> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.0.read(buffer)
+    }
+}
+
+impl<R: Read> BufRead for JpegReader<R> {
+    fn fill_buf(&mut self) -> io::Result<&[u8]> {
+        self.0.fill_buf()
+    }
+
+    fn consume(&mut self, amount: usize) {
+        self.0.consume(amount);
+    }
+}
+
+impl<R: Read + Seek> Seek for JpegReader<R> {
+    fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+        if let SeekFrom::Current(delta) = position {
+            self.0.seek_relative(delta)?;
+            self.0.stream_position()
+        } else {
+            self.0.seek(position)
+        }
+    }
+
+    fn seek_relative(&mut self, offset: i64) -> io::Result<()> {
+        self.0.seek_relative(offset)
+    }
+
+    fn stream_position(&mut self) -> io::Result<u64> {
+        self.0.stream_position()
+    }
+}
+
+fn decode_from_reader(
     mut reader: impl BufRead + Seek,
     cancel: &CancellationToken,
 ) -> Result<DynamicImage, String> {
@@ -349,6 +395,54 @@ fn next_segment(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn jpeg_decode_keeps_buffered_entropy_across_short_rewinds() {
+        struct Counted<'a> {
+            bytes: usize,
+            reader: Cursor<&'a [u8]>,
+        }
+
+        impl Read for Counted<'_> {
+            fn read(&mut self, output: &mut [u8]) -> std::io::Result<usize> {
+                let count = self.reader.read(output)?;
+                self.bytes += count;
+                Ok(count)
+            }
+        }
+
+        impl Seek for Counted<'_> {
+            fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+                self.reader.seek(to)
+            }
+        }
+
+        let mut random = 1_u32;
+        let raster = image::RgbImage::from_fn(768, 384, |_, _| {
+            random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let [_, red, green, blue] = random.to_be_bytes();
+            image::Rgb([red, green, blue])
+        });
+        let mut bytes = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new(&mut bytes)
+            .encode_image(&raster)
+            .unwrap();
+        assert!(bytes.windows(2).any(|pair| pair == [0xff, 0x00]));
+        let mut source = Counted {
+            reader: Cursor::new(bytes.as_slice()),
+            bytes: 0,
+        };
+        let reader = BufReader::with_capacity(128 * 1024, &mut source);
+        let decoded = decode_buffered(reader, &CancellationToken::new()).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), raster.dimensions());
+        // Allow the metadata scan, decoding pass and boundary refills.
+        assert!(
+            source.bytes <= 3 * bytes.len(),
+            "{} bytes read for a {}-byte JPEG",
+            source.bytes,
+            bytes.len(),
+        );
+    }
 
     #[test]
     fn budgets_app_segments_across_scans_without_counting_stuffed_bytes() {

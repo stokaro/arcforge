@@ -1,6 +1,6 @@
 //! Small image previews decoded on the archive worker, never on the UI thread.
 
-use std::io::{BufReader, Cursor};
+use std::io::{BufReader, Cursor, Read, Seek};
 
 use arcforge_core::archive::{ArchiveError, CancellationToken, EntryPreviewRange};
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
@@ -61,15 +61,23 @@ impl RangedRaster {
         cancel: &CancellationToken,
     ) -> Result<Result<egui::ColorImage, String>, ArchiveError> {
         let mut cursor = source.render_reader(cancel);
-        let reader = BufReader::with_capacity(128 * 1024, &mut cursor);
-        let decoded = match self {
-            Self::Jpeg => jpeg::decode_from_reader(reader, cancel),
+        let decoded = self.decode_reader(&mut cursor, cancel);
+        cursor.finish()?;
+        Ok(decoded)
+    }
+
+    fn decode_reader(
+        self,
+        source: impl Read + Seek,
+        cancel: &CancellationToken,
+    ) -> Result<egui::ColorImage, String> {
+        let reader = BufReader::with_capacity(128 * 1024, source);
+        match self {
+            Self::Jpeg => jpeg::decode_buffered(reader, cancel),
             Self::Png => reduce::png(reader, MAX_PREVIEW_SIDE as u16, cancel),
             Self::Tiff => reduce::tiff(reader, MAX_PREVIEW_SIDE as u16, cancel),
         }
-        .map(color_image);
-        cursor.finish()?;
-        Ok(decoded)
+        .map(color_image)
     }
 }
 
@@ -172,6 +180,10 @@ fn image_error(error: image::ImageError) -> String {
         _ => "Image data could not be decoded. The verified bytes remain available in Hex.".into(),
     }
 }
+
+#[cfg(test)]
+#[path = "preview_image_research.rs"]
+mod research;
 
 #[cfg(test)]
 mod tests {

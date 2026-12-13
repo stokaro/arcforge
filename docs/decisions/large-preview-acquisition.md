@@ -290,6 +290,66 @@ retains its provider's verification status. The renderer checks the source
 again before returning a result and leaves Hex available after a format or
 decoder error. Other raster formats still use the whole-entry preview.
 
+### Measured raster acquisition
+
+The probe generates separate 8192 × 4352 JPEG, PNG, and TIFF fixtures.
+Each decoded RGB image would occupy 102 MiB. The encoded members fit the
+64 MiB limit, which permits a comparison with the normal whole-entry path.
+Each fixture uses the same three paths:
+
+- Whole-entry preview acquires and verifies the complete member before decoding.
+- Direct preview reads the first original-byte page and decodes from a Stored
+  ZIP range. The entry's CRC remains unchecked.
+- Prepared preview expands a Deflate member into a verified private spool,
+  then reads the same page and uses the same seekable decoder.
+
+Every path produced a 2048 × 1088 thumbnail with matching samples at 16
+positions per fixture. The probe checks that the ZIPs stay byte-for-byte
+identical and the private spool is removed between samples. Byte counts
+include repeated reads below the decoder's buffer. They exclude ZIP
+metadata, the first 4 KiB page and its UTF-8 context, and spool preparation.
+They describe bytes delivered to the decoder buffer independently of the
+OS disk cache. Peak RSS includes acquisition, rendering, and the test process.
+
+Three runs per path on macOS 27.2.1 (26B131) ARM64 used Rust 1.100.1,
+optimized builds with LTO off and 16 codegen units, and warmed local APFS
+files. Time includes opening the archive, acquiring input, and producing the
+first useful thumbnail. The spool stores the encoded member size on disk.
+
+| Fixture (encoded bytes) | Path | Bytes through the decoder buffer | Time to thumbnail | Peak RSS |
+|---|---|---:|---:|---:|
+| JPEG (4,528,761) | Whole entry | — | 81–87 ms | 54.7 MiB |
+| | Stored range | 9,187,973 | 81–82 ms | 50.5 MiB |
+| | Verified spool | 9,187,973 | 116–128 ms | 51.3 MiB |
+| PNG (48,003,481) | Whole entry | — | 287–301 ms | 110.4 MiB |
+| | Stored range | 48,003,481 | 305–310 ms | 64.6–64.7 MiB |
+| | Verified spool | 48,003,481 | 572–673 ms | 65.4 MiB |
+| TIFF (39,811,252) | Whole entry | — | 431–439 ms | 103.8 MiB |
+| | Stored range | 41,872,982 | 447–455 ms | 65.9 MiB |
+| | Verified spool | 41,872,982 | 576–597 ms | 66.7 MiB |
+
+Before the JPEG buffer fix, on `068ecea90`, the JPEG decoder requested
+1,828,095,343 bytes from either range source. Its entropy decoder rewinds
+four bytes when a read encounters `0xff`. The default relative seek threw
+away the whole buffer on each rewind. Keeping short seeks within the buffer
+cut the measured reads about 199-fold and reduced the Stored path from
+933–1004 ms to 81–82 ms. The JPEG still makes a metadata pass before
+decoding. PNG reads the complete encoded stream and TIFF rereads some bytes
+while seeking. These are isolated decoder and acquisition measurements on
+synthetic fixtures.
+
+Build the optimized test binary and run the probe from the repo. Set
+`scratch` to an existing local directory for the fixtures and spool.
+
+```sh
+CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
+cargo test --locked --release -p arcforge-ui-egui --lib --no-run \
+  --message-format json > "$scratch/raster-build.jsonl"
+raster_test=$(jq -r 'select(.reason=="compiler-artifact" and .target.name=="arcforge_ui_egui" and .profile.test and .executable!=null)|.executable' "$scratch/raster-build.jsonl")
+python3 -B scripts/probe_raster_preview.py --test-binary "$raster_test" \
+  --scratch "$scratch" --repeats 3
+```
+
 ## Desktop Quick Look for large PDFs
 
 On macOS, the paged preview offers **Open in Quick Look** when the original
@@ -453,8 +513,6 @@ process memory report.
 
 ## Remaining experiments
 
-- Measure high-resolution image decode memory and timing across the
-  range-backed and whole-entry acquisition paths.
 - Verify view changes during work on the remaining desktop platforms.
   Measure cancellation of other provider paths while their source reads are
   blocked.
