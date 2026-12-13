@@ -707,7 +707,12 @@ fn settled_formats(workspace: &mut ArchiveWorkspace, context: &egui::Context) ->
     loop {
         workspace.poll_open_with(context);
         let formats = row(workspace, "Formats", context);
-        let waits = table(&formats).rows.iter().any(|row| row.cells[3] == "…");
+        // The button asks about every extension of the selected format, not
+        // only the first one the table shows, so wait for all of them.
+        let waits = workspace
+            .open_with
+            .as_ref()
+            .is_some_and(crate::open_with::OpenWith::looks_up);
         if !waits && !workspace.default_change_runs() {
             return formats;
         }
