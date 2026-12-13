@@ -9,8 +9,10 @@ import sys
 import time
 
 import pyatspi
+from gi.repository import GLib
+from Xlib import display, error
 
-from check_wayland_archive_go import editor_values, keys
+from check_wayland_archive_go import keys, walk
 from check_x11_archive_open_scroll import xdotool
 
 
@@ -19,7 +21,7 @@ def wait_for(description, deadline, probe):
         try:
             if result := probe():
                 return result
-        except (FileNotFoundError, LookupError, RuntimeError, subprocess.CalledProcessError):
+        except (FileNotFoundError, GLib.Error, LookupError, RuntimeError, subprocess.CalledProcessError):
             pass
         time.sleep(0.1)
     raise SystemExit(f"Timed out waiting for {description}.")
@@ -35,23 +37,42 @@ def focused_window(name):
     return window, pid
 
 
+def editor_nodes(pid):
+    for application in pyatspi.Registry.getDesktop(0):
+        if application is not None and application.get_process_id() == int(pid):
+            for node in walk(application):
+                if (
+                    node.getRoleName() in ("entry", "text")
+                    and node.getState().contains(pyatspi.STATE_EDITABLE)
+                ):
+                    yield node
+
+
 def document_matches(name, expected):
     before = focused_window(name)
     if before is None:
         return None
-    for application in pyatspi.Registry.getDesktop(0):
-        if application is not None and application.name.casefold() == "mousepad":
-            for value in editor_values(application, focused_only=True):
-                if value == expected and focused_window(name) == before:
-                    return before
+    for node in editor_nodes(before[1]):
+        if not node.getState().contains(pyatspi.STATE_FOCUSED):
+            continue
+        try:
+            if node.queryText().getText(0, -1) == expected and focused_window(name) == before:
+                return before, node
+        except NotImplementedError:
+            continue
     return None
 
 
-def document_closed(window, name):
+def document_closed(window, editor_node):
+    connection = display.Display()
     try:
-        return name not in xdotool("getwindowname", window)
-    except subprocess.CalledProcessError:
-        return True
+        try:
+            connection.create_resource_object("window", int(window)).get_attributes()
+        except error.BadWindow:
+            return True
+        return editor_node.getState().contains(pyatspi.STATE_DEFUNCT)
+    finally:
+        connection.close()
 
 
 def replay(path, suffix, guide_tag, workspace_pid):
@@ -67,10 +88,15 @@ def replay(path, suffix, guide_tag, workspace_pid):
 
     deadline = time.monotonic() + 24
     name = path.name
-    editor = wait_for("Mousepad to show the unique guide", deadline, lambda: document_matches(name, original))
+    editor, editor_node = wait_for(
+        "Mousepad to show the unique guide", deadline, lambda: document_matches(name, original)
+    )
 
     def assert_focus():
-        if focused_window(name) != editor:
+        if (
+            focused_window(name) != editor
+            or not editor_node.getState().contains(pyatspi.STATE_FOCUSED)
+        ):
             raise SystemExit("Mousepad lost the verified document before keyboard input.")
 
     assert_focus()
@@ -82,7 +108,11 @@ def replay(path, suffix, guide_tag, workspace_pid):
         if line:
             assert_focus()
             xdotool("type", "--clearmodifiers", line)
-    wait_for("the complete edited text", deadline, lambda: document_matches(name, expected) == editor)
+    wait_for(
+        "the complete edited text",
+        deadline,
+        lambda: document_matches(name, expected) == (editor, editor_node),
+    )
     if path.read_bytes() != original_bytes:
         raise SystemExit("The handed-off file changed before the explicit Mousepad save.")
     assert_focus()
@@ -94,8 +124,10 @@ def replay(path, suffix, guide_tag, workspace_pid):
 
     assert_focus()
     keys("ctrl+w")
-    wait_for("the saved guide to close", deadline, lambda: document_closed(editor[0], name))
-    workspace = xdotool("search", "--onlyvisible", "--pid", workspace_pid, "--name", "ArcForge").splitlines()
+    wait_for("the saved guide to close", deadline, lambda: document_closed(editor[0], editor_node))
+    workspace = xdotool(
+        "search", "--all", "--onlyvisible", "--pid", workspace_pid, "--name", "ArcForge"
+    ).splitlines()
     if len(workspace) != 1:
         raise SystemExit("The replay could not identify the ArcForge workspace.")
     xdotool("windowactivate", "--sync", workspace[0])
