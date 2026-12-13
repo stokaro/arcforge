@@ -66,11 +66,11 @@ def run_case(application, fixtures, output, mode, evidence):
         return next((frame for app in desktop for frame in app if frame.name == caption
                      or (caption == name and name in frame.name)), None)
 
-    def control(caption, label):
-        return (root := window(caption)) and find(root, label)
+    def control(caption, label, role=None):
+        return (root := window(caption)) and find(root, label, role)
 
     def selected(row_name):
-        row = control(name, row_name)
+        row = control(name, row_name, "table row")
         return bool(row and row.getState().contains(pyatspi.STATE_SELECTED))
 
     def copies():
@@ -98,7 +98,7 @@ def run_case(application, fixtures, output, mode, evidence):
         process = subprocess.Popen([application, archive], env=env, stdout=log, stderr=log)
         try:
             workspace = wait("the archive workspace", lambda: focused(name), seconds=75)
-            wait("the target archive row", lambda: control(name, entry))
+            wait("the target archive row", lambda: control(name, entry, "table row"))
             key("Down")
             if mode != "gzip":
                 wait("the first solid member selected", lambda: selected("Earlier.txt"))
