@@ -1208,7 +1208,6 @@ fn os_string_from_bytes(bytes: &[u8]) -> OsString {
 /// opens, such as ZIP, RAR or a compressed stream.
 pub(super) fn archive_extension(path: &Path) -> bool {
     path.file_name()
-        .and_then(OsStr::to_str)
         .is_some_and(arcforge_core::archive::support::opens_name)
 }
 

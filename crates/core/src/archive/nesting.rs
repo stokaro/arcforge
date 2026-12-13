@@ -459,6 +459,5 @@ pub fn named_as_archive(name: &str) -> bool {
     !name.ends_with('/')
         && Path::new(name)
             .file_name()
-            .and_then(|name| name.to_str())
             .is_some_and(super::support::opens_name)
 }

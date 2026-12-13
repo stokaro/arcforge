@@ -2615,6 +2615,8 @@ fn the_menu_bar_has_the_commands_of_the_compiled_edition() {
     let expected: &[&str] = if cfg!(arcforge_variant = "free") {
         &[
             "RenameSelected",
+            "ArchivePassword",
+            "ConvertArchive",
             "UpdateFiles",
             "UpdateFolder",
             "FreshenFiles",
@@ -2631,6 +2633,8 @@ fn the_menu_bar_has_the_commands_of_the_compiled_edition() {
             "NewFolder",
             "DeleteSelected",
             "RenameSelected",
+            "ArchivePassword",
+            "ConvertArchive",
             "Save",
             "SaveAs",
             "MoveArchive(Rename)",

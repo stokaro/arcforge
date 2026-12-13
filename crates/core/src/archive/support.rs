@@ -15,7 +15,9 @@
 //! (docs/conformance.md).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsStr;
 use std::fmt::Write as _;
+use std::path::Path;
 use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
@@ -628,16 +630,18 @@ pub fn opens_extension(extension: &str) -> bool {
 
 /// [`opens_extension`] for a whole file name. A build that opens a gzip
 /// stream only around a TAR offers `notes.tar.gz` and not `notes.gz`.
-pub fn opens_name(name: &str) -> bool {
-    let Some((stem, extension)) = name.rsplit_once('.') else {
+pub fn opens_name(name: &OsStr) -> bool {
+    let path = Path::new(name);
+    let Some(extension) = path.extension().and_then(OsStr::to_str) else {
         return false;
     };
     opens_extension(extension)
         || (!BuildVariant::CURRENT.has(EditionFeature::EveryFormat)
             && extension.eq_ignore_ascii_case("gz")
-            && stem
-                .rsplit_once('.')
-                .is_some_and(|(_, inner)| inner.eq_ignore_ascii_case("tar")))
+            && path
+                .file_stem()
+                .and_then(|stem| Path::new(stem).extension())
+                .is_some_and(|inner| inner.eq_ignore_ascii_case(OsStr::new("tar"))))
 }
 
 /// Whether a provider can run on this machine.
