@@ -214,6 +214,9 @@ not part of the test suite.
   past it. The measurement of a control group covers the hierarchies
   mounted at `/sys/fs/cgroup`; one mounted elsewhere leaves
   `MemAvailable` alone.
+- The 7z parser uses the lower of the decoder limit and the applicable
+  metadata limit. The bundled writer's headers go through the same check
+  when read.
 - Zstandard frames without a content size, such as `zstd --long=31` from a
   pipe, need the whole declared window, and ruzstd's buffer for it.
 - The walk before an extraction reads one header for each Zstandard

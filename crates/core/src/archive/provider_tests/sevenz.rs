@@ -752,6 +752,34 @@ fn a_7z_selection_measures_the_memory_available_once() {
     assert_eq!(super::super::memory::test_memory::measured() - before, 1);
 }
 
+#[test]
+fn a_7z_header_keeps_the_stricter_of_metadata_and_decoder_limits() {
+    use crate::archive::memory::DecoderMemory;
+
+    const DECODER_BYTES: u64 = 64 * 1024;
+    for decoder_memory in [
+        DecoderMemory::Allowed(DECODER_BYTES),
+        DecoderMemory::Background(DECODER_BYTES),
+    ] {
+        let limits = ArchiveLimits {
+            decoder_memory,
+            ..ArchiveLimits::default()
+        };
+        assert_eq!(super::super::sevenz::header_memory(&limits), decoder_memory);
+    }
+
+    const METADATA_BYTES: u64 = 32 * 1024;
+    let limits = ArchiveLimits {
+        max_metadata_bytes: METADATA_BYTES,
+        decoder_memory: DecoderMemory::Allowed(DECODER_BYTES),
+        ..ArchiveLimits::default()
+    };
+    assert_eq!(
+        super::super::sevenz::header_memory(&limits),
+        DecoderMemory::Allowed(METADATA_BYTES)
+    );
+}
+
 /// The vendored parser decodes an encoded header with a dictionary cut to
 /// the header's size: a header 7-Zip compressed, declaring a 1536 MiB
 /// dictionary, opens within the 2 MiB of a background open.

@@ -52,10 +52,6 @@ const HEADER_BYTES: u64 = 32;
 // (`ArchiveLimits::user_started`): its header takes the memory it needs,
 // as a decoder does (`header_memory`).
 const HEADER_MEMORY_KIB: usize = 2 * 1024;
-// The pinned writer advertises the preset's 8 MiB LZMA dictionary even
-// for a tiny header. Only raise the decoder allowance after proving one
-// coder and bounding its declared output by the normal metadata allowance.
-const WRITER_HEADER_DECODER_KIB: usize = 9 * 1024;
 
 const EXTRACT: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
@@ -340,7 +336,7 @@ struct HeaderReader<'a> {
     input: &'a mut BudgetReader,
     digest: Sha256,
     position: u64,
-    checked: [(u64, &'a [u8]); 2],
+    signature: &'a [u8; HEADER_BYTES as usize],
     /// Header bytes read so far, for the open's progress.
     consumed: u64,
     progress: &'a OpenProgressSink,
@@ -434,18 +430,14 @@ impl Read for HeaderReader<'_> {
             self.consumed,
             self.total,
         ));
-        let end = self.position + n as u64;
-        for (start, expected) in self.checked {
-            let from = self.position.max(start);
-            let to = end.min(start + expected.len() as u64);
-            if from < to
-                && output[(from - self.position) as usize..(to - self.position) as usize]
-                    != expected[(from - start) as usize..(to - start) as usize]
-            {
+        if self.position < HEADER_BYTES {
+            let start = self.position as usize;
+            let len = n.min(self.signature.len() - start);
+            if output[..len] != self.signature[start..start + len] {
                 return Err(io::Error::other(ArchiveError::SourceChanged));
             }
         }
-        self.position = end;
+        self.position += n as u64;
         self.digest.update(&output[..n]);
         Ok(n)
     }
@@ -482,8 +474,9 @@ pub(super) fn header_memory(limits: &ArchiveLimits) -> DecoderMemory {
     }
     let bytes = allowance.min(HEADER_MEMORY_KIB as u64 * 1024);
     match limits.decoder_memory {
-        DecoderMemory::Background(_) => DecoderMemory::Background(bytes),
-        _ => DecoderMemory::Allowed(bytes),
+        DecoderMemory::Background(limit) => DecoderMemory::Background(bytes.min(limit)),
+        DecoderMemory::Allowed(limit) => DecoderMemory::Allowed(bytes.min(limit)),
+        DecoderMemory::Available | DecoderMemory::Agreed(_) => DecoderMemory::Allowed(bytes),
     }
 }
 
@@ -554,37 +547,13 @@ fn read_header_once(
         .ok_or_else(|| invalid("next header lies outside the source file"))?;
     let memory = header_memory(limits);
     memory.check(header_size)?;
-    let memory_kib = header_memory_kib(memory).max(1);
-    let mut descriptor = [0; 64];
-    let decoder_memory = if header_size > 0
-        && header_size <= descriptor.len() as u64
-        && memory_kib == HEADER_MEMORY_KIB
-    {
-        reader.seek(SeekFrom::Start(data_end))?;
-        let descriptor = &mut descriptor[..header_size as usize];
-        reader.read_exact(descriptor)?;
-        if writer_header_fits(descriptor, data_end) {
-            WRITER_HEADER_DECODER_KIB
-        } else {
-            memory_kib
-        }
-    } else {
-        memory_kib
-    };
+    let memory_kib = header_memory_kib(memory);
     let position = reader.seek(SeekFrom::Start(0))?;
-    let checked = if decoder_memory == WRITER_HEADER_DECODER_KIB {
-        [
-            (0, signature.as_slice()),
-            (data_end, &descriptor[..header_size as usize]),
-        ]
-    } else {
-        [(0, &[][..]); 2]
-    };
     let mut hashed = HeaderReader {
         input: reader,
         digest: Sha256::new(),
         position,
-        checked,
+        signature: &signature,
         consumed: 0,
         progress,
         total: HEADER_BYTES.checked_add(header_size),
@@ -601,7 +570,7 @@ fn read_header_once(
         Archive::default()
     } else {
         let empty = Password::empty();
-        Archive::read_with_memory_limit(&mut hashed, password.unwrap_or(&empty), decoder_memory)
+        Archive::read_with_memory_limit(&mut hashed, password.unwrap_or(&empty), memory_kib)
             .map_err(|error| header_memory_error(error, memory))?
     };
     hashed.input.check()?;
@@ -614,32 +583,6 @@ fn read_header_once(
             encrypted: password.is_some(),
         },
     ))
-}
-
-/// Recognize the encoded descriptor emitted by sevenz-rust2 0.27.0.
-/// Require one contiguous packed stream, one plain LZMA coder and a bounded
-/// decoded size. Other shapes keep the normal parser and decoder allowance.
-fn writer_header_fits(descriptor: &[u8], data_end: u64) -> bool {
-    fn parse(descriptor: &[u8], data_end: u64) -> Option<bool> {
-        // EncodedHeader, PackInfo, offset, one packed stream, Size, packed bytes.
-        let (offset, rest) = header_uint(descriptor.strip_prefix(&[0x17, 0x06])?)?;
-        let (packed, rest) = header_uint(rest.strip_prefix(&[1, 0x09])?)?;
-        // Packed CRC, end of PackInfo, UnpackInfo with one inline folder and
-        // one LZMA coder. Properties are the upstream writer's preset 6.
-        let rest = rest.strip_prefix(&[0x0a, 1])?.get(4..)?;
-        let rest = rest.strip_prefix(&[0, 0x07, 0x0b, 1, 0, 1])?;
-        let rest = rest.strip_prefix(&[0x23, 3, 1, 1, 5, 0x5d, 0, 0, 0x80, 0])?;
-        let (decoded, rest) = header_uint(rest.strip_prefix(&[0x0c])?)?;
-        // End of UnpackInfo, SubStreamsInfo and CRC for its single member.
-        let rest = rest.strip_prefix(&[0, 0x08, 0x0a, 1])?.get(4..)?;
-        Some(
-            rest == [0, 0]
-                && decoded <= HEADER_MEMORY_KIB as u64 * 1024
-                && offset.checked_add(packed)?.checked_add(HEADER_BYTES)? == data_end,
-        )
-    }
-
-    parse(descriptor, data_end).unwrap_or(false)
 }
 
 fn header_uint(input: &[u8]) -> Option<(u64, &[u8])> {
