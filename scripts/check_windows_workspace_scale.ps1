@@ -76,13 +76,17 @@ function Observe-Workspace([string]$Step, [int]$Dpi) {
         controls = @($controls)
         menus = [ordered]@{}
     }
+    $report.frames[$Step].workspace_pixels = [ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output "$Step.png"))
+    if (($report.frames[$Step].workspace_pixels -join ',') -ne ([ArcForgeDesktop]::FrameSize($workspace) -join ',')) {
+        throw 'A popup or owned window expanded the workspace capture.'
+    }
     foreach ($menu in @(@('Alt+F', 'Open archive'), @('Alt+E', 'Select all'), @('Alt+V', 'Sort by'))) {
         Send-Chord $app.Id $menu[0]
         $report.frames[$Step].menus[$menu[0]] = Wait-For "the menu containing $($menu[1])" {
             if ([ArcForgeDesktop]::PopupContains($app.Id, $menu[1])) { [ArcForgeDesktop]::Popups($app.Id) }
         } 5
         if ($menu[0] -eq 'Alt+F') {
-            $report.frames[$Step].pixels = [ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output "$Step.png"))
+            $report.frames[$Step].file_menu_pixels = [ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output "$Step-file-menu.png"))
         }
         Send-Chord $app.Id 'Escape'
         $null = Wait-For 'the native popup to close' { [ArcForgeDesktop]::Popups($app.Id).Count -eq 0 }
