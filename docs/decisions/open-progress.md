@@ -456,7 +456,7 @@ Until #562 the single worker took the next open only when the canceled one
 had returned (`jobs.rs:1506-1533`, measured under [Desktop](#desktop)). With
 cooperative checks this was tens of milliseconds on a local disk, but it
 was as long as a blocked call on a share. Since #562 each open runs on a
-thread of its own (`Opener` in `crates/ui-egui/src/jobs.rs`). At most two
+thread of its own (`ReadJobs` in `crates/ui-egui/src/jobs.rs`). At most two
 canceled opens may still be ending when the next one starts; with a third,
 the new open waits and the status line says "Stopping the previous open…"
 until one ends. Save keeps its exclusive ticket; since #46, testing,
@@ -466,8 +466,8 @@ extraction, conversion and creation run as queued operations of their own
 The bound is two because each ending open can hold a decoder's memory and a
 private copy, and because a user who stops three opens in a row on a share
 that does not answer learns more from the status line than from a fourth
-thread. Reads of one document after it opened (previews, filename review)
-stay on the worker.
+thread. Filename review and whole-entry previews stay on the document
+worker. Paged previews use the separate limit below.
 
 ### Large-file preview preparation (#545)
 
@@ -490,6 +490,15 @@ an existing automatic read can continue. On macOS, eligible images still
 wait for a verified raster before the native Quick Look panel opens.
 During that wait ArcForge can show the progress in the Inspector and in
 its status line.
+Paged previews, their image decoding and their Quick Look preparation use
+up to two background readers per workspace. When a canceled read is still
+ending, another preview can start without waiting for the document worker.
+When both slots are occupied, only the latest request waits. An exclusive
+operation on the document worker waits for the canceled preview readers and
+discards their replies before it starts. A provider with a serialized
+source cursor, such as a standalone gzip stream, may still make reads of
+that same document wait for each other.
+
 The [scratch-file experiment](large-preview-acquisition.md) measures the
 first preview page, predecessor work, repeat seeks, cancellation, and cleanup.
 

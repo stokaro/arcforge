@@ -1409,6 +1409,15 @@ impl Task {
         matches!(self, Self::Open { .. } | Self::OpenNested { .. })
     }
 
+    fn reads_paged_preview(&self) -> bool {
+        match self {
+            Self::PreviewPage { .. } | Self::PreviewImage { .. } => true,
+            #[cfg(target_os = "macos")]
+            Self::PreviewSystemPdf { .. } => true,
+            _ => false,
+        }
+    }
+
     /// The files and folders outside the archive that the job reads or
     /// writes, for the access it holds while it runs. An open document has
     /// its own.
@@ -1944,42 +1953,66 @@ pub(super) const EXPORT_ACTION: &str = "Exporting archive listing";
 /// A save names its steps after this: checking, writing and verifying.
 pub(super) const SAVE_ACTION: &str = "Saving the archive";
 
-/// How many canceled opens may still be ending when the next one starts.
-/// Each can hold a decoder's memory and a private copy until it returns.
-const ENDING_OPENS: usize = 2;
+/// Allow two canceled opens or one canceled paged preview alongside the
+/// current request, with independent limits for the two sets of reads.
+const MAX_OPEN_READS: usize = 3;
+const MAX_PREVIEW_READS: usize = 2;
 
-/// Runs each open on a thread of its own (#562), so an open whose read does
-/// not return, as on a share that stopped answering, holds up no other.
-struct Opener {
+/// These reads have no user-visible output until their reply is accepted.
+/// Each can keep a decoder and a private copy if a system call stalls.
+struct ReadJobs {
     context: egui::Context,
     access: Access,
-    replies: SyncSender<Reply>,
-    opened: Receiver<Reply>,
-    /// The opens whose work has not returned, canceled ones included.
+    outcome: SyncSender<Reply>,
+    replies: Receiver<Reply>,
+    thread_name: &'static str,
+    limit: usize,
     running: Arc<AtomicUsize>,
-    /// An open that waits until fewer canceled ones are still ending.
     waiting: Option<Request>,
 }
 
-impl Opener {
-    /// Start `request`, once at most `ENDING_OPENS` others are ending. The
-    /// caller has canceled every open that runs.
+impl ReadJobs {
+    fn new(
+        context: egui::Context,
+        access: Access,
+        thread_name: &'static str,
+        limit: usize,
+    ) -> Self {
+        let (outcome, replies) = mpsc::sync_channel(1);
+        Self {
+            context,
+            access,
+            outcome,
+            replies,
+            thread_name,
+            limit,
+            running: Arc::default(),
+            waiting: None,
+        }
+    }
+
+    fn running(&self) -> usize {
+        self.running.load(Ordering::Acquire)
+    }
+
+    /// The caller canceled the previous request. Keep the newest request
+    /// until a slot is free if the canceled workers are still ending.
     fn start(
         &mut self,
         request: Request,
         progress: &Arc<Mutex<Option<ProgressReply>>>,
     ) -> Result<(), ArchiveError> {
-        if self.running.load(Ordering::Acquire) > ENDING_OPENS {
+        if self.running() >= self.limit {
             self.waiting = Some(request);
             return Ok(());
         }
         let report = reporter(&request, progress, &self.context);
-        let (context, replies) = (self.context.clone(), self.replies.clone());
+        let (context, outcome) = (self.context.clone(), self.outcome.clone());
         let access = self.access.clone();
         let running = Arc::clone(&self.running);
         running.fetch_add(1, Ordering::AcqRel);
         let started = std::thread::Builder::new()
-            .name("arcforge-open".into())
+            .name(self.thread_name.into())
             .spawn(move || {
                 let ticket = request.ticket;
                 // The window waits for the reply, so a panic sends one too.
@@ -1988,9 +2021,9 @@ impl Opener {
                 }))
                 .unwrap_or_else(|_| Err(ArchiveError::Io("archive worker stopped".into())));
                 drop(request);
+                // A worker waiting to deliver a result still uses a slot.
+                let _ = outcome.send(Reply { ticket, result });
                 running.fetch_sub(1, Ordering::AcqRel);
-                // A closed window takes no reply.
-                let _ = replies.send(Reply { ticket, result });
                 context.request_repaint();
             });
         if let Err(error) = started {
@@ -2001,9 +2034,17 @@ impl Opener {
     }
 }
 
-fn preview_progress(report: &ReportProgress) -> OpenProgressSink {
+fn preview_progress(report: &ReportProgress, _path: Option<&Path>) -> OpenProgressSink {
     let report = Arc::clone(report);
-    OpenProgressSink::new(move |sample| report(JobProgress::Preview(sample)))
+    #[cfg(test)]
+    let hold = _path.and_then(open_hold::armed);
+    OpenProgressSink::new(move |sample| {
+        report(JobProgress::Preview(sample));
+        #[cfg(test)]
+        if let Some(hold) = &hold {
+            hold.after(&sample);
+        }
+    })
 }
 
 /// Where the job of `request` reports its progress: the slot that holds the
@@ -2016,21 +2057,17 @@ pub(super) fn reporter(
 ) -> ReportProgress {
     let (progress, context) = (Arc::clone(progress), context.clone());
     let ticket = request.ticket;
-    let preview = match request.task {
-        Task::Preview { .. } | Task::PreviewPage { .. } | Task::PreviewImage { .. } => true,
-        #[cfg(target_os = "macos")]
-        Task::PreviewSystemPdf { .. } => true,
-        _ => false,
-    };
+    let preview =
+        matches!(request.task, Task::Preview { .. }) || request.task.reads_paged_preview();
     let discard_on_cancel = (request.task.opens() || preview).then(|| request.cancel.clone());
     Arc::new(move |sample| {
-        if discard_on_cancel
-            .as_ref()
-            .is_some_and(CancellationToken::is_cancelled)
-        {
-            return;
-        }
         if let Ok(mut latest) = progress.lock() {
+            if discard_on_cancel
+                .as_ref()
+                .is_some_and(CancellationToken::is_cancelled)
+            {
+                return;
+            }
             *latest = Some(ProgressReply {
                 ticket,
                 progress: sample,
@@ -2084,8 +2121,9 @@ pub(super) fn complete(
 pub(super) struct Worker {
     requests: SyncSender<Request>,
     replies: Receiver<Reply>,
-    /// Runs the opens; a test without threads receives them as requests.
-    opener: Option<Opener>,
+    /// Tests without threads receive both kinds as shared-worker requests.
+    opener: Option<ReadJobs>,
+    previews: Option<ReadJobs>,
     pending: Option<Request>,
     cancellation: Option<CancellationToken>,
     // Filesystem outcomes must be delivered even when cancellation is requested.
@@ -2103,6 +2141,7 @@ impl Worker {
                 requests,
                 replies,
                 opener: None,
+                previews: None,
                 pending: None,
                 cancellation: None,
                 exclusive: None,
@@ -2118,15 +2157,18 @@ impl Worker {
         let (outgoing, replies) = mpsc::sync_channel(1);
         let progress = Arc::<Mutex<Option<ProgressReply>>>::default();
         let worker_progress = progress.clone();
-        let (opened_by, opened) = mpsc::sync_channel(1);
-        let opener = Opener {
-            context: context.clone(),
-            access: access.clone(),
-            replies: opened_by,
-            opened,
-            running: Arc::default(),
-            waiting: None,
-        };
+        let opener = ReadJobs::new(
+            context.clone(),
+            access.clone(),
+            "arcforge-open",
+            MAX_OPEN_READS,
+        );
+        let previews = ReadJobs::new(
+            context.clone(),
+            access.clone(),
+            "arcforge-paged-preview",
+            MAX_PREVIEW_READS,
+        );
         let thread = std::thread::Builder::new()
             .name("arcforge-archive".into())
             .spawn(move || {
@@ -2151,6 +2193,7 @@ impl Worker {
             requests,
             replies,
             opener: Some(opener),
+            previews: Some(previews),
             pending: None,
             cancellation: None,
             exclusive: None,
@@ -2188,6 +2231,27 @@ impl Worker {
         {
             return opener.start(request, &self.progress);
         }
+        if request.task.reads_paged_preview()
+            && let Some(previews) = &mut self.previews
+        {
+            return previews.start(request, &self.progress);
+        }
+        self.submit_shared(request)
+    }
+
+    fn submit_shared(&mut self, request: Request) -> Result<(), ArchiveError> {
+        // Keep the shared worker's ordering for exclusive operations.
+        if self.exclusive == Some(request.ticket)
+            && let Some(previews) = &self.previews
+        {
+            if previews.running() != 0 {
+                self.pending = Some(request);
+                return Ok(());
+            }
+            // Every preview is canceled before starting exclusive work.
+            // Drop old reply leases before the shared worker can begin.
+            previews.replies.try_iter().for_each(drop);
+        }
         match self.requests.try_send(request) {
             Ok(()) => Ok(()),
             Err(TrySendError::Full(request)) => {
@@ -2217,20 +2281,19 @@ impl Worker {
                 }
             }
         }
-        if let Some(opener) = &mut self.opener {
-            replies.extend(opener.opened.try_iter());
-            if let Some(request) = opener.waiting.take() {
-                opener.start(request, &self.progress)?;
+        for (jobs, accept_replies) in [
+            (&mut self.opener, true),
+            (&mut self.previews, self.exclusive.is_none()),
+        ] {
+            if let Some(jobs) = jobs {
+                replies.extend(jobs.replies.try_iter().filter(|_| accept_replies));
+                if let Some(request) = jobs.waiting.take() {
+                    jobs.start(request, &self.progress)?;
+                }
             }
         }
         if let Some(request) = self.pending.take() {
-            match self.requests.try_send(request) {
-                Ok(()) => {}
-                Err(TrySendError::Full(request)) => self.pending = Some(request),
-                Err(TrySendError::Disconnected(_)) => {
-                    return Err(ArchiveError::Io("archive worker stopped".into()));
-                }
-            }
+            self.submit_shared(request)?;
         }
         Ok(replies)
     }
@@ -2242,8 +2305,8 @@ impl Worker {
         if let Some(pending) = &self.pending {
             pending.cancel.cancel();
         }
-        if let Some(opener) = &mut self.opener {
-            opener.waiting = None;
+        for jobs in [&mut self.opener, &mut self.previews].into_iter().flatten() {
+            jobs.waiting = None;
         }
         // A cancelled file operation still needs its terminal result.
         if self.exclusive.is_none() {
@@ -2253,9 +2316,7 @@ impl Worker {
 
     #[cfg(test)]
     pub fn opens_running(&self) -> usize {
-        self.opener
-            .as_ref()
-            .map_or(0, |opener| opener.running.load(Ordering::Acquire))
+        self.opener.as_ref().map_or(0, ReadJobs::running)
     }
 
     /// Whether the current open waits for canceled ones to end.
@@ -2263,6 +2324,13 @@ impl Worker {
         self.opener
             .as_ref()
             .is_some_and(|opener| opener.waiting.is_some())
+    }
+
+    #[cfg(test)]
+    pub fn preview_waits(&self) -> bool {
+        self.previews
+            .as_ref()
+            .is_some_and(|jobs| jobs.waiting.is_some())
     }
 
     pub fn take_progress(&self) -> Option<ProgressReply> {
@@ -2794,7 +2862,7 @@ pub(super) fn execute(
                 PreviewLoad::Automatic => OpenProgressSink::default(),
                 PreviewLoad::OnDemand => {
                     limits.decoder_memory = document.decoder_memory();
-                    preview_progress(progress)
+                    preview_progress(progress, None)
                 }
             };
             let preview = preview_entry_payload_with_progress(
@@ -2837,7 +2905,7 @@ pub(super) fn execute(
                             *entry,
                             &limits,
                             &request.cancel,
-                            &preview_progress(progress),
+                            &preview_progress(progress, Some(document.source.path())),
                         )?
                     }
                 })
@@ -2885,7 +2953,7 @@ pub(super) fn execute(
                 source,
                 &limits,
                 &request.cancel,
-                &preview_progress(progress),
+                &preview_progress(progress, None),
             )?;
             check_cancel(&request.cancel)?;
             Ok(Completed::PreviewSystemPdf {
@@ -3773,6 +3841,7 @@ mod tests {
             requests,
             replies,
             opener: None,
+            previews: None,
             pending: None,
             cancellation: None,
             exclusive: None,

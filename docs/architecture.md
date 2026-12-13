@@ -2,7 +2,7 @@
 
 ## Current scope
 
-The Rust workspace provides ZIP/ZIP64 metadata, bounded Stored/Deflate previews, and extraction into a new or an existing folder through shared core operations, a desktop browser, and a standalone CLI. Filename interpretation retains original bytes and supports explicit fallback/recovery choices. The desktop uses one bounded worker for archive I/O and prepared views. See [current ZIP contracts](zip-browser.md). Archive creation, transactional editing, additional providers, and the complete reference UI remain implementation work in [issue #1](https://github.com/stokaro/arcforge/issues/1).
+The Rust workspace provides ZIP/ZIP64 metadata, bounded Stored/Deflate previews, and extraction into a new or an existing folder through shared core operations, a desktop browser, and a standalone CLI. Filename interpretation retains original bytes and supports explicit fallback/recovery choices. The desktop runs archive I/O and prepared views on bounded background workers. See [current ZIP contracts](zip-browser.md). Archive creation, transactional editing, additional providers, and the complete reference UI remain implementation work in [issue #1](https://github.com/stokaro/arcforge/issues/1).
 
 ## Workspace
 
@@ -222,6 +222,15 @@ full-resolution coefficients required by progressive or multi-scan coding.
 The decoded raster is capped to a final 2,048-pixel side before upload.
 Cancellation checks run during the metadata scan and JPEG decode. The
 verified original payload remains the source for Hex and file operations.
+
+Each workspace can run a paged preview beside one canceled preview whose
+read has yet to return. The bound also covers paged image decoding and
+preparation for system Quick Look. At capacity the workspace keeps the
+latest request and can cancel it while it waits. Archive opening has its
+own limit. An exclusive operation submitted to the document worker waits
+for these preview jobs to return and drops their canceled replies before
+starting. Provider-specific serialization still applies, including the
+shared input cursor for a standalone gzip stream.
 
 Maintain a distinct document identity and a monotonically increasing generation. Advance the generation when staged contents change, including undo/redo, when the backing source changes or is replaced, and when provider selection or settings change the interpretation of the document. Never reuse a generation for the same document identity; handle counter exhaustion explicitly. Keep one document-wide generation until measurements justify finer invalidation.
 

@@ -238,13 +238,14 @@ simulated source. An actual stalled file-system read controls how long its
 worker and incomplete copy remain. All five retries verified CRC and
 returned the original page.
 
-ZIP preview preparation runs on the desktop's shared document worker.
-Canceling retires the request at once. A subsequent preview on that worker
-can still wait for the preceding read to finish. The open worker already
-limits the number of canceled opens allowed to remain in flight. Any
-preview worker change that lets the next read start while a canceled one
-is blocked needs its own bound on retained decoders and private files.
-[Cancel during a blocked call](open-progress.md#blocked-calls-on-each-platform).
+The probe measures cancellation inside the ZIP provider. The desktop now
+starts a paged preview beside one canceled preview that has not returned.
+A Deflate ZIP controller replay holds two workers through Stop, cancels a
+waiting request, and lets the newest request complete as soon as either
+slot is free. The first canceled worker can still own its temporary copy
+until its blocked read returns. Providers with serialized cursors, such
+as standalone gzip, can still serialize two reads on the same document.
+[Desktop scheduling](open-progress.md#large-file-preview-preparation-545).
 The existing compressed TAR listing test returned in 27.9 ms on the same
 build while its decoder was still blocked. It exercises listing and the
 decoder channel. Preview-spool cleanup during that wait remains unmeasured.

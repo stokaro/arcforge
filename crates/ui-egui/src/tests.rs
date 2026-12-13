@@ -4360,6 +4360,112 @@ fn the_preview_window_offers_to_prepare_an_unknown_size_entry() {
     assert!(workspace.range_preview.is_none());
 }
 
+#[test]
+fn a_paged_preview_can_retry_while_its_canceled_read_is_stalled() {
+    use std::io::Write as _;
+    use std::time::{Duration, Instant};
+
+    use arcforge_core::archive::{
+        CreateOptions, InputLimits, StreamLimits, create_archive, plan_new_archive_inputs,
+    };
+
+    let fixture = Fixture::new(b"unused.txt");
+    let input = fixture.directory.join("notes.txt");
+    let path = fixture.directory.join("notes.zip");
+    let content = b"notes for the next preview\n".repeat(8192);
+    let mut file = fs::File::create(&input).unwrap();
+    file.write_all(&content).unwrap();
+    file.set_len(jobs::EXTENDED_PREVIEW_BYTES + 1).unwrap();
+    drop(file);
+    let cancel = CancellationToken::new();
+    let inputs = plan_new_archive_inputs(&[input], &InputLimits::default(), &cancel).unwrap();
+    create_archive(
+        &inputs,
+        &path,
+        &CreateOptions::default(),
+        &StreamLimits::default(),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(path, &context);
+    finish_job(&mut workspace);
+    workspace.show_inspector = false;
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    workspace.open_preview_window(&context);
+    let document = workspace
+        .document
+        .clone()
+        .expect("open Deflate ZIP document");
+    assert!(
+        arcforge_core::archive::open_entry_preview_range(
+            &document.source,
+            0,
+            &Default::default(),
+            &cancel,
+        )
+        .unwrap()
+        .is_none()
+    );
+
+    let wait_held = |hold: &jobs::open_hold::Hold| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while hold.held().is_none() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        hold.held().is_some()
+    };
+    let first = jobs::open_hold::arm_first(document.source.path());
+    workspace.load_range_page(Arc::clone(&document), 0, None, 0, &context);
+    if !wait_held(&first) {
+        first.release();
+        panic!("the first preview never reached its checkpoint");
+    }
+    assert!(workspace.stop_preview_read());
+
+    let second = jobs::open_hold::arm_first(document.source.path());
+    workspace.load_range_page(Arc::clone(&document), 0, None, 0, &context);
+    if !wait_held(&second) {
+        first.release();
+        second.release();
+        panic!("the retry waited for the canceled preview to return");
+    }
+    assert!(workspace.stop_preview_read());
+    workspace.load_range_page(Arc::clone(&document), 0, None, 0, &context);
+    assert!(workspace.worker.as_ref().unwrap().preview_waits());
+    assert!(workspace.stop_preview_read());
+    let page_size = arcforge_core::archive::PREVIEW_WINDOW_BYTES;
+    workspace.load_range_page(document, 0, None, page_size as u64, &context);
+    assert!(workspace.worker.as_ref().unwrap().preview_waits());
+
+    // Free one slot. The most recent request can use it even while the
+    // first canceled worker is still at its checkpoint.
+    second.release();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while workspace.current.is_some() && Instant::now() < deadline {
+        workspace.poll();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let finished = workspace.current.is_none();
+    first.release();
+    assert!(
+        finished,
+        "the latest preview did not start when one slot opened"
+    );
+    let page = workspace
+        .range_preview
+        .as_ref()
+        .expect("retry produced a page");
+    assert_eq!(
+        page.source.integrity(),
+        arcforge_core::archive::PreviewRangeIntegrity::Verified
+    );
+    assert_eq!(page.content.window.offset, page_size as u64);
+    assert_eq!(page.content.window.bytes, content[page_size..2 * page_size]);
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn the_preview_window_offers_quick_look_for_a_large_pdf() {
