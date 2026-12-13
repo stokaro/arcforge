@@ -439,8 +439,26 @@ func settledDockItem(_ title: String) throws -> CGRect {
         let promised = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("Notes.txt")
         try require(!FileManager.default.fileExists(atPath: promised.path),
                     "The Dock was given the promised file in the temporary folder as well")
-        try require(windows(editor).filter { (attribute($0, "AXTitle") as? String)?.contains("Notes") == true }.count == 1,
-                    "TextEdit opened more than one Notes document")
+        func notesWindows() -> [AXUIElement] {
+            windows(editor).filter { (attribute($0, "AXTitle") as? String)?.contains("Notes") == true }
+        }
+        if (try? wait("") { notesWindows().count == 1 ? true : nil }) == nil {
+            // Name every window and every Notes file outside ArcForge's
+            // copies, so a failed run shows what the Dock opened.
+            for window in windows(editor) {
+                let title = attribute(window, "AXTitle") as? String ?? "?"
+                let document = attribute(window, "AXDocument") as? String ?? "no document"
+                print("TextEdit window \"\(title)\": \(document)")
+            }
+            let temporary = URL(fileURLWithPath: NSTemporaryDirectory())
+            if let walk = FileManager.default.enumerator(at: temporary, includingPropertiesForKeys: nil) {
+                for case let file as URL in walk
+                where file.lastPathComponent.hasPrefix("Notes") && !file.path.contains("/arcforge-") {
+                    print("Notes file in the temporary folder: \(file.path)")
+                }
+            }
+        }
+        try require(notesWindows().count == 1, "TextEdit shows \(notesWindows().count) Notes documents, not one")
         try require(deliveries().count == 1, "The receiver got files meant for TextEdit: \(deliveries())")
         print("Releasing over TextEdit's Dock icon opened the recorded copy \(copy.path) and nothing else")
 
