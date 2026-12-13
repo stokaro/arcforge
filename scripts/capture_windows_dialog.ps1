@@ -88,9 +88,8 @@ try {
         }
     }
     $ExtractionProgress = $Kind -eq 'extraction-progress'
-    if ($ContinueInBackground -and (-not $ExtractionProgress -or $WaitForExpiry -or
-        $Buttons -cne 'Continue in background|Cancel extraction')) {
-        throw 'Continue in Background requires the owned extraction progress dialog and exact buttons.'
+    if ($ContinueInBackground -and -not $ExtractionProgress) {
+        throw 'Continue in background is only available for the owned extraction progress dialog.'
     }
     $FinalLabels = if ($ExtractionProgress) { @('Cancel extraction') } else { @('Cancel', 'OK', 'Done') }
     $AlertLabels = [string[]]$Buttons.Split('|')
@@ -169,10 +168,13 @@ try {
         $PasswordPrompt -or $CreationAction -or $UpdateArchive)) {
         throw 'Extraction conflicts require the owned review with Extract and Cancel.'
     }
-    if ($ExtractionProgress -and ($Title -cne 'Extract archive' -or $Buttons -cne 'Cancel extraction' -or
-        $ExpectedWindow -eq 0 -or $ExpectedOwner -eq 0 -or $ExpectedWindow -eq $ExpectedOwner -or
-        $ConfirmExtraction -or $WaitForExpiry -or $StageChanges -or $PasswordPrompt -or $CreationAction)) {
-        throw 'Extraction progress requires its exact Cancel extraction button and both native window identities.'
+    if ($ExtractionProgress) {
+        $ProgressButtons = if ($ContinueInBackground) { 'Continue in background|Cancel extraction' } else { 'Cancel extraction' }
+        if ($Title -cne 'Extract archive' -or $Buttons -cne $ProgressButtons -or
+            $ExpectedWindow -eq 0 -or $ExpectedOwner -eq 0 -or $ExpectedWindow -eq $ExpectedOwner -or
+            $ConfirmExtraction -or $WaitForExpiry -or $StageChanges -or $PasswordPrompt -or $CreationAction) {
+            throw 'Extraction progress requires the exact buttons for the requested action and both native window identities.'
+        }
     }
     if ($ConfirmExtraction) {
         if ($Kind -ne 'message-box' -or $Title -cne 'ArcForge' -or $Buttons -cne 'Extract|Review Metadata…|Cancel' -or
