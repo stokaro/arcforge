@@ -68,12 +68,17 @@ class RegistrationTests(unittest.TestCase):
     PACKAGE = "com.apple.installer-package-archive"
     ZIP = "public.zip-archive"
 
-    def check_install(self, package_handlers, zip_handlers):
+    def check_install(self, package_handlers, zip_handlers, previous_package_handlers=None):
         archive_utility = "/System/Library/CoreServices/Applications/Archive Utility.app"
         extension = str(check.INSTALLED / "Contents/PlugIns/ArcForgeQuickLook.appex")
         before = {
             "types": {
-                self.PACKAGE: {"known": True, "default": self.INSTALLER, "handlers": [self.INSTALLER]},
+                self.PACKAGE: {
+                    "known": True,
+                    "default": self.INSTALLER,
+                    "handlers": ([self.INSTALLER] if previous_package_handlers is None
+                                 else previous_package_handlers),
+                },
                 self.ZIP: {"known": True, "default": archive_utility, "handlers": [archive_utility]},
             },
             "files": {},
@@ -98,6 +103,13 @@ class RegistrationTests(unittest.TestCase):
         self.assertEqual(
             self.check_install([self.INSTALLER, str(check.INSTALLED)], [str(check.INSTALLED)]), []
         )
+
+    def test_installer_only_requires_the_baseline_to_match(self):
+        failures = self.check_install(
+            [self.INSTALLER], [str(check.INSTALLED)], [self.INSTALLER, "/Applications/Reader.app"]
+        )
+        self.assertEqual(len(failures), 1)
+        self.assertIn(self.PACKAGE, failures[0])
 
     def test_missing_handlers_still_fail_for_pkg_and_zip(self):
         failures = self.check_install([], [])
