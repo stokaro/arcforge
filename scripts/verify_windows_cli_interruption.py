@@ -42,7 +42,7 @@ def send_ctrl_c(kernel, process):
         raise ctypes.WinError(ctypes.get_last_error())
 
 
-def wait_for_spool(process, paths, ready=lambda: True):
+def wait_for_file_bytes(process, paths, ready=lambda: True):
     deadline = time.monotonic() + 30
     while process.poll() is None and time.monotonic() < deadline:
         for path in paths() if ready() else ():
@@ -53,7 +53,7 @@ def wait_for_spool(process, paths, ready=lambda: True):
             if written >= MIB and path.is_file():
                 return written
         time.sleep(0.01)
-    raise RuntimeError("CLI did not leave an active decoded spool before the deadline")
+    raise RuntimeError("CLI did not write the expected active file before the deadline")
 
 
 def check_closed_output(cli, root, source, environment):
@@ -98,15 +98,13 @@ def check_ctrl_c_extraction(cli, root, temporary, environment, report):
     original = hashlib.sha256(source.read_bytes()).hexdigest()
     kernel = private_console()
     completed = destination / "first.txt"
+    partial = destination / "second.bin"
     with subprocess.Popen(
         [cli, "extract", "--json", "--output", destination, "--", source], env=environment, cwd=root,
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
     ) as process:
         try:
-            def active_stage():
-                yield from destination.rglob("payload.part")
-                yield from temporary.rglob("payload.part")
-            report["stage_bytes_at_signal"] = wait_for_spool(process, active_stage, completed.is_file)
+            report["bytes_at_signal"] = wait_for_file_bytes(process, lambda: (partial,), completed.is_file)
             send_ctrl_c(kernel, process)
             stdout, stderr = process.communicate(timeout=30)
         except (OSError, RuntimeError, subprocess.SubprocessError):
@@ -125,14 +123,19 @@ def check_ctrl_c_extraction(cli, root, temporary, environment, report):
     report["destination_contents"] = sorted(path.name for path in destination.iterdir())
     report["private_sessions"] = len(list(temporary.glob("**/session-*")))
     extracted = data["extraction"]
+    incomplete = extracted["incomplete"]
+    partial_size = partial.stat().st_size
+    report["partial_file_bytes"] = partial_size
     if not (
         process.returncode == 130 and stdout == b"" and document["schema_version"] == 1
         and document["kind"] == "error" and data["exit_code"] == 130 and data["error"]["kind"] == "cancelled"
         and extracted["status"] == "cancelled" and extracted["completed_entries"] == [0]
         and extracted["files_written"] == 1 and report["source_unchanged"] and report["private_sessions"] == 0
-        and report["destination_contents"] == ["first.txt"] and completed.read_bytes() == first
+        and report["destination_contents"] == ["first.txt", "second.bin"] and completed.read_bytes() == first
+        and incomplete["entry_id"] == 1 and incomplete["path"] == "second.bin"
+        and incomplete["bytes_written"] == partial_size and MIB <= partial_size < 1024 * MIB
     ):
-        raise RuntimeError("Ctrl+C did not report and preserve the already extracted file")
+        raise RuntimeError("Ctrl+C did not report and preserve the complete and incomplete files")
 
 
 def run(cli, report):
@@ -157,7 +160,7 @@ def run(cli, report):
             stderr=subprocess.PIPE, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
         ) as process:
             try:
-                report["decoded_before_signal"] = wait_for_spool(process, lambda: temporary.glob("**/session-*/work-*/*"))
+                report["decoded_before_signal"] = wait_for_file_bytes(process, lambda: temporary.glob("**/session-*/work-*/*"))
                 process.send_signal(signal.CTRL_BREAK_EVENT)
                 stdout, stderr = process.communicate(timeout=30)
             except (OSError, RuntimeError, subprocess.SubprocessError):
