@@ -120,6 +120,9 @@ public static class ArcForgeClipboardFiles
 public static class ArcForgeWindowClose
 {
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] static extern bool IsWindow(IntPtr window);
+
+    public static bool Exists(IntPtr window) { return IsWindow(window); }
 
     // WM_CLOSE, as the title bar's close button sends it.
     public static bool Close(IntPtr window) { return PostMessage(window, 0x0010, IntPtr.Zero, IntPtr.Zero); }
@@ -213,7 +216,9 @@ function Complete-Review($Instance, [bool]$Accept, [string]$Title) {
     Start-Sleep -Milliseconds 400
     Save-Frame $Instance.Window "$($Title.ToLowerInvariant())-review"
     Send-Chord $Instance.App.Id ($(if ($Accept) { 'Enter' } else { 'Escape' }))
-    Wait-For "$Title review to close" { -not (Get-Review $Instance) } 10 | Out-Null
+    Wait-For "$Title review to close" { -not [ArcForgeWindowClose]::Exists($dialog) } 10 | Out-Null
+    Start-Sleep -Milliseconds 800
+    if (Get-Review $Instance) { throw "Another review opened after $Title closed the first: one key opened two." }
 }
 
 function Save-Archive($Instance, [string]$Title) {
@@ -258,25 +263,39 @@ function Stop-ArcForge($Instance) {
 
 $shell = New-Object -ComObject Shell.Application
 
-# The File Explorer window that shows the folder. Its title is not the
-# folder's name alone ("Inbox - File Explorer"), so the shell's own list
-# of windows names it, as in the preview handler check.
-function Find-FolderWindow([string]$Folder) {
+# The File Explorer window that shows the folder, as the shell's own list
+# of windows names it, as in the preview handler check. Its title is not
+# the folder's name alone ("Inbox - File Explorer").
+function Find-ShellWindow([string]$Folder) {
     foreach ($window in @($shell.Windows())) {
         try {
-            if ($window.Document -and $window.Document.Folder.Self.Path -eq $Folder) { return [IntPtr][long]$window.HWND }
+            if ($window.Document -and $window.Document.Folder.Self.Path -eq $Folder) { return $window }
         } catch { }
     }
     $null
+}
+
+function Find-FolderWindow([string]$Folder) {
+    $window = Find-ShellWindow $Folder
+    if ($window) { [IntPtr][long]$window.HWND }
 }
 
 # A File Explorer window of the folder, in front.
 function Show-Explorer([string]$Folder, [string]$Select = $null) {
     $title = [IO.Path]::GetFileName($Folder)
     $explorerExe = Join-Path $env:SystemRoot 'explorer.exe'
-    if ($Select) { Start-Process -FilePath $explorerExe -ArgumentList "/select,`"$Select`"" }
-    else { Start-Process -FilePath $explorerExe -ArgumentList "`"$Folder`"" }
+    Start-Process -FilePath $explorerExe -ArgumentList "`"$Folder`""
     $handle = Wait-For "an Explorer window of $title" { Find-FolderWindow $Folder } 30
+    if ($Select) {
+        # explorer.exe /select left nothing selected on Windows Server 2025.
+        # SVSI_SELECT | SVSI_DESELECTOTHERS | SVSI_ENSUREVISIBLE | SVSI_FOCUSED.
+        Wait-For "Explorer to select $([IO.Path]::GetFileName($Select))" {
+            $view = (Find-ShellWindow $Folder).Document
+            $item = $view.Folder.ParseName([IO.Path]::GetFileName($Select))
+            if ($item) { $view.SelectItem($item, 29) }
+            @($view.SelectedItems()) | Where-Object { $_.Path -eq $Select }
+        } 30 | Out-Null
+    }
     Wait-For "Explorer in front" {
         if ([ArcForgeDesktop]::GetForegroundWindow() -ne $handle) { [void][ArcForgeDesktop]::SetForegroundWindow($handle) }
         [ArcForgeDesktop]::GetForegroundWindow() -eq $handle
