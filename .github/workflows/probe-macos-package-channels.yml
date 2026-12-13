@@ -1,0 +1,83 @@
+name: macOS package channels
+
+on:
+  push:
+    branches: [probe/633-package-channels]
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: full
+            channel: direct-download
+          - variant: free
+            channel: github-release
+          - variant: app-store
+            channel: mac-app-store
+          - variant: unpacker-free
+            channel: mac-app-store
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      TARGET: aarch64-apple-darwin
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+      SOURCE: 185a89c5792cb54653fadefd46f6feee100a7a66
+      VARIANT: ${{ matrix.variant }}
+      EXPECTED_CHANNEL: ${{ matrix.channel }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 185a89c5792cb54653fadefd46f6feee100a7a66
+          persist-credentials: false
+      - name: Install native build tools
+        shell: bash
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          printf 'DEVELOPER_DIR=%s\nSDKROOT=%s\n' "$DEVELOPER_DIR" "$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
+          command -v gtar >/dev/null || brew install gnu-tar
+          command -v zstd >/dev/null || brew install zstd
+          command -v 7zz >/dev/null || brew install sevenzip
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: probe-macos-package-channel-${{ matrix.variant }}
+      - name: Package and verify the development variant
+        run: |
+          cargo xtask package --target "$TARGET" --variant "$VARIANT"
+          cargo xtask verify-package --target "$TARGET" --variant "$VARIANT"
+      - name: Verify the recorded distribution channel
+        run: |
+          python3 -B - <<'PY'
+          import json, os, zipfile
+          from pathlib import Path
+          mode = os.environ["VARIANT"]
+          dist = Path("dist" if mode == "full" else f"dist-{mode}")
+          packages = list(dist.glob("*.zip"))
+          assert len(packages) == 1, packages
+          with zipfile.ZipFile(packages[0]) as package:
+              files = package.namelist()
+              records = [name for name in files if name.endswith("/BUILD-INFO.json")]
+              root = next(name for name in records if name.count("/") == 1)
+              build = json.loads(package.read(root))
+              assert build["source_commit"] == os.environ["SOURCE"] and build["source_dirty"] is False, build
+              assert build["variant"] == mode and build["target"] == os.environ["TARGET"], build
+              assert build["channel"] == os.environ["EXPECTED_CHANNEL"], build
+              assert len(records) == 2, records
+              for name in records:
+                  assert json.loads(package.read(name)) == build, name
+          output = Path(os.environ["RUNNER_TEMP"]) / "channel-evidence.json"
+          output.write_text(json.dumps(build, indent=2) + "\n")
+          print(output.read_text())
+          PY
+      - name: Upload the package identity receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: macos-package-channel-${{ matrix.variant }}
+          path: ${{ runner.temp }}/channel-evidence.json
+          if-no-files-found: error
+          retention-days: 7
