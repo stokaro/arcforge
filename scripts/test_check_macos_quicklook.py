@@ -147,13 +147,21 @@ class PreviewPolicyTests(unittest.TestCase):
             self.assertEqual(settings.read_bytes(), original)
 
     def test_a_complete_preview_without_the_target_title_cannot_pass(self):
-        finder = {"panel": {"pid": 42}, "shown": [{"state": "Complete"}]}
-        title = {"shows": False, "capture": {"capture_kind": "native-window"}}
+        finder = {"panel": {"pid": 42, "id": 129}, "shown": [{"state": "Complete"}]}
+        title = {"shows": False, "capture": {"capture_kind": "native-window", "window_id": 129}}
         with patch.object(check, "show_in_finder", return_value=finder), \
-                patch.object(check, "wait_for_title", return_value=title), \
+                patch.object(check, "wait_for_title", return_value=title) as read_title, \
                 patch.object(check, "run", return_value=completed("")):
             result = check.policy_preview(Path("Sample.zip"), Path("capture.png"), Path("helper"), "Complete", SimpleNamespace(timeout=0))
         self.assertFalse(result["matched"])
+        self.assertEqual(read_title.call_args.kwargs, {"window_id": 129})
+
+    def test_an_explicit_panel_capture_does_not_fall_back_to_the_screen(self):
+        helper_error = completed('{"status":"unavailable","reason":"window gone"}')
+        with patch.object(check, "run", return_value=helper_error) as run:
+            result = check.capture(Path("capture.png"), Path("helper"), 42, window_id=129)
+        self.assertEqual(result["status"], "unavailable")
+        run.assert_called_once_with(Path("helper"), 42, Path("capture.png"), 129, check=False, timeout=30)
 
 
 class PanelTests(unittest.TestCase):
