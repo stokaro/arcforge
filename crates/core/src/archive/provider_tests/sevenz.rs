@@ -752,6 +752,54 @@ fn a_7z_selection_measures_the_memory_available_once() {
     assert_eq!(super::super::memory::test_memory::measured() - before, 1);
 }
 
+/// Keep the former 128 MiB boundary covered with a real encoded header.
+#[test]
+#[ignore = "generates a 7z archive with over 128 MiB of decoded names"]
+fn a_7z_header_over_128_mib_opens_without_a_fixed_limit() {
+    use crate::archive::memory::DecoderMemory;
+
+    const OLD_LIMIT: u64 = 128 * 1024 * 1024;
+    const FILES: usize = 70_000;
+    let prefix = format!("{}/", "archive".repeat(17)).repeat(8);
+    let name = |index| format!("{prefix}entry-{index:05}.txt");
+    assert!((FILES * name(0).encode_utf16().count() * 2) as u64 > OLD_LIMIT);
+
+    let mut archive = TempArchive::new(&[]);
+    archive.path.set_extension("7z");
+    let mut writer =
+        sevenz_rust2::ArchiveWriter::new(fs::File::create(&archive.path).unwrap()).unwrap();
+    for index in 0..FILES {
+        writer
+            .push_archive_entry::<std::io::Empty>(
+                sevenz_rust2::ArchiveEntry::new_file(&name(index)),
+                None,
+            )
+            .unwrap();
+    }
+    drop(writer.finish().unwrap());
+
+    let limits = ArchiveLimits {
+        decoder_memory: DecoderMemory::Allowed(OLD_LIMIT),
+        ..ArchiveLimits::user_started()
+    };
+    let refused = open_with_limits(&archive.path, &limits).unwrap_err();
+    assert!(
+        matches!(
+            refused,
+            ArchiveError::MemoryNeeded {
+                needed,
+                limit: MemoryLimit::Allowed { bytes: OLD_LIMIT },
+            } if needed > OLD_LIMIT
+        ),
+        "{refused:?}"
+    );
+
+    let snapshot = open_with_limits(&archive.path, &ArchiveLimits::user_started()).unwrap();
+    assert_eq!(snapshot.entries.len(), FILES);
+    assert_eq!(snapshot.entries[0].name.display, name(0));
+    assert_eq!(snapshot.entries[FILES - 1].name.display, name(FILES - 1));
+}
+
 #[test]
 fn a_7z_header_keeps_the_stricter_of_metadata_and_decoder_limits() {
     use crate::archive::memory::DecoderMemory;
