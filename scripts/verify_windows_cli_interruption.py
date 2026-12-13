@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cancel the packaged Windows CLI while it is preparing a TAR conversion."""
+"""Check packaged Windows CLI cancellation and closed output pipes."""
 
 import argparse
 import ctypes
@@ -13,6 +13,7 @@ import signal
 import subprocess
 import tempfile
 import time
+import zipfile
 
 MIB = 1 << 20
 
@@ -36,6 +37,35 @@ def wait_for_spool(process, temporary):
                 return written
         time.sleep(0.01)
     raise RuntimeError("CLI did not leave an active decoded spool before the deadline")
+
+
+def check_closed_output(cli, root, source, environment):
+    damaged = root / "damaged.zip"
+    payload = b"Unique stored bytes for the closed-stdout check."
+    with zipfile.ZipFile(damaged, "w") as archive:
+        archive.writestr("payload.txt", payload)
+    record = damaged.read_bytes()
+    if record.count(payload) != 1:
+        raise RuntimeError("could not identify the stored ZIP payload")
+    damaged.write_bytes(record.replace(payload, b"x" + payload[1:]))
+    cases = (
+        (["commands", "--json"], 0),
+        (["list", "--json", source], 0),
+        (["test", "--json", damaged], 10),
+    )
+    outcomes = []
+    for args, expected in cases:
+        read_end, write_end = os.pipe()
+        os.close(read_end)
+        with os.fdopen(write_end, "wb") as writer:
+            result = subprocess.run(
+                [cli, *args], env=environment, cwd=root, stdin=subprocess.DEVNULL,
+                stdout=writer, stderr=subprocess.PIPE, timeout=30,
+            )
+        if result.returncode != expected or result.stderr:
+            raise RuntimeError(f"{args[0]} with closed stdout: {result.returncode} {result.stderr!r}")
+        outcomes.append({"command": args[0], "exit_code": result.returncode, "stderr_empty": True})
+    return outcomes
 
 
 def run(cli, report):
@@ -83,6 +113,7 @@ def run(cli, report):
                 and data["error"]["kind"] == "cancelled" and report["source_unchanged"]
                 and report["destination_empty"] and report["private_sessions"] == 0):
             raise RuntimeError("Ctrl+Break did not produce the expected terminal result and cleanup")
+        report["closed_stdout"] = check_closed_output(cli, root, source, environment)
 
 
 def main():
