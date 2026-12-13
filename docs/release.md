@@ -998,6 +998,14 @@ source checks took 30.45 minutes, packaging 14.83 minutes, Quick Look
 of keeping the slowest of ten green runs under 45 minutes.
 [Slowest measured job](https://github.com/stokaro/arcforge/actions/runs/49084099168/job/150985788265).
 
+The first green unsigned run with this split, at `3c9b2e994`, took
+31:21 for native packaging and 28:31 for source checks. Both jobs started
+at the same time. All six native targets and the complete bundle set passed.
+This records one of the ten green runs required by #816.
+[Native job](https://github.com/stokaro/arcforge/actions/runs/49098766035/job/151032202884) ·
+[Source job](https://github.com/stokaro/arcforge/actions/runs/49098766035/job/151032202791) ·
+[Complete bundle set](https://github.com/stokaro/arcforge/actions/runs/49098766035/job/151058726935).
+
 ## macOS Developer ID signing
 
 The tag workflow calls CI with `sign_macos: true` and passes these organization
