@@ -11,10 +11,6 @@ repository.workspace = true
 name = "arcforge-alert-gtk"
 path = "src/main.rs"
 
-[dependencies]
-serde.workspace = true
-serde_json.workspace = true
-
 # GTK and libadwaita are loaded only by this helper, never by the ArcForge
 # window's process. AdwMessageDialog needs libadwaita 1.2.
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -23,8 +19,15 @@ arcforge-save-name.workspace = true
 gtk = { package = "gtk4", version = "=0.11.5", features = ["v4_2"] }
 gdk4-wayland = "=0.11.5"
 gdk4-x11 = "=0.11.5"
+serde.workspace = true
+serde_json.workspace = true
 x11rb = "=0.13.2"
 zeroize.workspace = true
+
+# Keep the native progress wire-format tests available on every host.
+[target.'cfg(not(target_os = "linux"))'.dev-dependencies]
+serde.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true
