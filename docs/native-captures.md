@@ -847,6 +847,10 @@ separately from a file chooser:
   by the control ID. A failed check lists every button UI Automation
   reported. The helper records labels, automation IDs and control IDs, and
   sends `TDM_CLICK_BUTTON` for the verified Cancel control (ID 2) only.
+  Extraction reports (99 and 126) require the native **Extraction complete**
+  heading and the owned **Copy destination** and **Done** buttons. If UI Automation omits a button ID, the observer records
+  it as missing, invokes the verified **Done** element through UI Automation,
+  and waits for that dialog to close. Any supplied ID must still match.
   The Save expiry scene reads the buttons before drawing. After drawing it
   checks the same HWND, owner and bounds through Win32, then observes the
   dialog closing and its owner recovering. An expiring UI Automation server
@@ -1162,6 +1166,17 @@ copy from ArcForge, and dropped a second file into the same window. The
 observer verified one Wayland data device throughout, rejected a drop of
 ArcForge's own outbound copy back onto its window, and checked that making
 the copy left the source ZIP unchanged.
+
+After #836 merged, the outgoing-drop replays also passed at `4c67be3b8`.
+Finder received the exact selection on [macOS 15](https://github.com/stokaro/arcforge/actions/runs/49116567641/artifacts/16677591588)
+and [macOS 26](https://github.com/stokaro/arcforge/actions/runs/49116567641/artifacts/16676439778).
+File Explorer checked the selected files, empty directory, download mark, and staging cleanup on
+[Windows x64](https://github.com/stokaro/arcforge/actions/runs/49116567269/artifacts/16677696192)
+and [ARM64](https://github.com/stokaro/arcforge/actions/runs/49116567269/artifacts/16677760669).
+The [GNOME Wayland replay](https://github.com/stokaro/arcforge/actions/runs/49116564000/artifacts/16677551002)
+passed the drag-in, drag-out, and drag-in-again sequence on the same connection.
+[Nautilus on Sway](https://github.com/stokaro/arcforge/actions/runs/49116564000/artifacts/16677671813)
+passed file and directory drops, cancellation, and recovery of a later Mousepad save.
 
 The ordinary six-target CI verifies the packaged programs. These separate
 desktop drag replays exercise the native capture build.

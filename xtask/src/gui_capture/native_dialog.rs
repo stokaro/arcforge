@@ -434,8 +434,12 @@ fn capture_checked(
         } else {
             "--extract-with-metadata"
         });
-    } else if extraction_report && cfg!(target_os = "linux") {
-        command.arg("--extraction-report");
+    } else if extraction_report {
+        command.arg(if cfg!(windows) {
+            "-ExtractionReport"
+        } else {
+            "--extraction-report"
+        });
     } else if cfg!(windows) && scene == "64-write-limits" {
         // The Windows helper checks the sentence-case buttons (#502).
         command.arg("-WriteLimits");
@@ -515,15 +519,13 @@ fn capture_checked(
             return Err("the observer did not confirm the extraction metadata review".into());
         }
     }
-    if extraction_report {
-        let expected = if cfg!(windows) {
-            "TDM_CLICK_BUTTON (verified Done button 2)"
-        } else {
-            "GTK Done"
-        };
-        if report["cancellation"]["method"] != expected {
-            return Err("the observer did not dismiss the extraction report with Done".into());
-        }
+    // The Windows report's Done action is checked together with its button
+    // evidence in validate_report.
+    if extraction_report
+        && cfg!(target_os = "linux")
+        && report["cancellation"]["method"] != "GTK Done"
+    {
+        return Err("the observer did not dismiss the extraction report with Done".into());
     }
     report["png"] = json!(format!("{stem}.png"));
     report["sha256"] = json!(file_sha256(&png)?);
@@ -707,6 +709,43 @@ fn alert_title(value: &Value, title: &str) -> bool {
                 || value["recovery_alert"]["question"] == title))
 }
 
+/// Only an extraction report may close via the actual UI Automation Done
+/// control when an ID is absent. Any numeric IDs must still match.
+fn windows_alert_buttons(value: &Value, buttons: &[String], ids: &[u64]) -> bool {
+    if value["button_labels"] != json!(buttons) {
+        return false;
+    }
+    if buttons != ["Copy destination", "Done"] {
+        return value["button_ids"] == json!(ids);
+    }
+    let Some(observed) = value["button_ids"].as_array() else {
+        return false;
+    };
+    let Some(automation) = value["button_automation_ids"].as_array() else {
+        return false;
+    };
+    let method = if observed.iter().any(|id| id == 0) {
+        "UI Automation Invoke (verified Done button)"
+    } else {
+        "TDM_CLICK_BUTTON (verified Done button 2)"
+    };
+    value["extraction_report_heading"] == "Extraction complete"
+        && value["cancellation"]["method"] == method
+        && observed.len() == ids.len()
+        && automation.len() == ids.len()
+        && observed
+            .iter()
+            .zip(automation)
+            .zip(ids)
+            .all(|((id, automation), expected)| {
+                if id == 0 {
+                    automation == ""
+                } else {
+                    id == *expected && *automation == format!("CommandButton_{expected}")
+                }
+            })
+}
+
 fn validate_report(
     value: &Value,
     app_pid: u32,
@@ -788,8 +827,7 @@ fn validate_report(
                 && (role != "open-panel" || value["dialog_backend"] == "IFileOpenDialog")
                 && (role != "alert"
                     || (value["dialog_backend"] == "TaskDialogIndirect"
-                        && value["button_labels"] == json!(buttons)
-                        && value["button_ids"] == json!(ids)))
+                        && windows_alert_buttons(value, buttons, &ids)))
                 && (role != "extraction-options"
                     || (value["dialog_backend"] == "DialogBoxIndirectParamW"
                         && value["extraction_draft_validation"] == true
@@ -1045,6 +1083,66 @@ mod tests {
                 wrong_backend["transient_for_verified"] = json!(false);
             }
             assert!(validate(&wrong_backend).is_err());
+        }
+    }
+
+    #[test]
+    fn windows_extraction_report_can_invoke_done_without_uia_button_ids() {
+        let buttons = ["Copy destination".to_owned(), "Done".to_owned()];
+        let validate = |value: &Value| {
+            validate_report(
+                value,
+                41,
+                "ArcForge",
+                [800, 600],
+                "windows",
+                "alert",
+                &buttons,
+            )
+        };
+        let mut alert = report("windows");
+        alert["title"] = json!("ArcForge");
+        alert["window_role"] = json!("alert");
+        alert["dialog_backend"] = json!("TaskDialogIndirect");
+        alert["extraction_report_heading"] = json!("Extraction complete");
+        alert["button_labels"] = json!(buttons);
+        alert["button_ids"] = json!([0, 0]);
+        alert["button_automation_ids"] = json!(["", ""]);
+        alert["cancellation"]["method"] = json!("UI Automation Invoke (verified Done button)");
+        assert!(validate(&alert).is_ok());
+
+        let mut partial = alert.clone();
+        partial["button_ids"] = json!([0, 2]);
+        partial["button_automation_ids"] = json!(["", "CommandButton_2"]);
+        assert!(validate(&partial).is_ok());
+
+        let mut numeric = alert.clone();
+        numeric["button_ids"] = json!([100, 2]);
+        numeric["button_automation_ids"] = json!(["CommandButton_100", "CommandButton_2"]);
+        assert!(validate(&numeric).is_err());
+        numeric["cancellation"]["method"] = json!("TDM_CLICK_BUTTON (verified Done button 2)");
+        assert!(validate(&numeric).is_ok());
+        numeric["button_automation_ids"] = json!(["", "CommandButton_2"]);
+        assert!(validate(&numeric).is_err());
+
+        for (key, value) in [
+            ("extraction_report_heading", json!("Extraction stopped")),
+            ("button_labels", json!(["Done", "Copy destination"])),
+            ("button_ids", json!([0, 100])),
+            ("button_automation_ids", json!(["", "CommandButton_2"])),
+            ("parent_process_id", json!(42)),
+            (
+                "cancellation",
+                json!({"method": "TDM_CLICK_BUTTON", "window_closed": true}),
+            ),
+            (
+                "cancellation",
+                json!({"method": "UI Automation Invoke (verified Done button)", "window_closed": false}),
+            ),
+        ] {
+            let mut invalid = alert.clone();
+            invalid[key] = value;
+            assert!(validate(&invalid).is_err(), "{key}");
         }
     }
 

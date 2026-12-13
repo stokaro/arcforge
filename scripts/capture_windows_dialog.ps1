@@ -13,6 +13,7 @@ Use standard|Use large archives|Cancel in sentence case; the helper cancels it.
 With -Kind extraction-options, verify the identified form, exercise
 new-folder validation, restore the original placement, and choose Continue.
 With -ConfirmExtraction, capture and confirm the resulting owned TaskDialog.
+With -ExtractionReport, verify the owned report's choices and close it with Done.
 With -Kind extraction-conflicts, choose Keep both through the selected row's
 native combo box, verify Extract stays disabled, and leave the review open.
 With -Kind extraction-progress, capture the identified native progress bar
@@ -49,6 +50,7 @@ param(
     [string]$MemoryAction,
     [switch]$WriteLimits,
     [switch]$ExtractWithMetadata,
+    [switch]$ExtractionReport,
     [switch]$MacMetadata,
     [switch]$ConfirmExtraction,
     [switch]$ContinueInBackground,
@@ -173,6 +175,11 @@ try {
             throw 'macOS Metadata in Archives requires the owned ArcForge alert with its two sentence-case choices.'
         }
     }
+    if ($ExtractionReport -and ($Kind -ne 'message-box' -or $Title -cne 'ArcForge' -or
+        $Buttons -cne 'Copy destination|Done' -or $WaitForExpiry -or $PasswordPrompt -or
+        $WriteLimits -or $MacMetadata -or $ConfirmExtraction -or $ActionLabel)) {
+        throw 'Extraction report requires the owned ArcForge TaskDialog with Copy destination and Done.'
+    }
     $ExtractionOptions = $Kind -eq 'extraction-options'
     if ($ExtractionOptions -and ($Title -cne 'Extract archive' -or $Buttons -cne 'Continue…|Cancel' -or
         $ExpectedWindow -eq 0 -or $ExpectedOwner -eq 0 -or $ExpectedWindow -eq $ExpectedOwner -or
@@ -275,6 +282,7 @@ namespace ArcForge.Capture
         public string[] ButtonLabels;
         public int[] ButtonIds;
         public string[] ButtonAutomationIds;
+        public string ExtractionReportHeading;
         public bool PasswordFieldVerified;
     }
 
@@ -309,6 +317,7 @@ namespace ArcForge.Capture
             public string[] ButtonLabels;
             public int[] ButtonIds;
             public string[] ButtonAutomationIds;
+            public InvokePattern DoneButton;
             public bool PasswordField;
         }
 
@@ -325,6 +334,8 @@ namespace ArcForge.Capture
         private static bool ExtractionOptions = false;
         private static bool ExtractionConflicts = false;
         private static bool ExtractionProgress = false;
+        private static bool ExtractionReport = false;
+        private const string ExtractionComplete = "Extraction complete";
         private static bool ContinueInBackground = false;
         private const int ExtractionBackgroundId = 107;
         private static bool CustomExtractionDialog => ExtractionOptions || ExtractionConflicts || ExtractionProgress;
@@ -334,12 +345,17 @@ namespace ArcForge.Capture
         /// The alert's push buttons as UI Automation reports them, left to
         /// right: the label, the automation ID and the button ID it contains.
         private static void AlertButtons(IntPtr window, uint appProcessId, out string[] labels,
-            out string[] automationIds, out int[] ids)
+            out string[] automationIds, out int[] ids, out InvokePattern doneButton)
         {
             var found = new List<KeyValuePair<double, AutomationElement>>();
             var seen = new List<string>();
-            AutomationElementCollection buttons = AutomationElement.FromHandle(window).FindAll(
-                TreeScope.Descendants,
+            AutomationElement root = AutomationElement.FromHandle(window);
+            if (ExtractionReport && root.FindFirst(TreeScope.Descendants, new AndCondition(
+                new PropertyCondition(AutomationElement.NameProperty, ExtractionComplete),
+                new PropertyCondition(AutomationElement.ProcessIdProperty, checked((int)appProcessId)),
+                new PropertyCondition(AutomationElement.IsOffscreenProperty, false))) == null)
+                throw new InvalidOperationException("The owned extraction report does not say " + ExtractionComplete + ".");
+            AutomationElementCollection buttons = root.FindAll(TreeScope.Descendants,
                 new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button));
             foreach (AutomationElement button in buttons)
             {
@@ -355,10 +371,14 @@ namespace ArcForge.Capture
             }
             found.Sort((left, right) => left.Key.CompareTo(right.Key));
             labels = found.ConvertAll(item => item.Value.Current.Name).ToArray();
-            automationIds = found.ConvertAll(item => item.Value.Current.AutomationId).ToArray();
+            automationIds = found.ConvertAll(item => item.Value.Current.AutomationId ?? String.Empty).ToArray();
             if (String.Join("\n", labels) != String.Join("\n", AlertLabels))
                 throw new InvalidOperationException("The alert does not expose " + String.Join(", ", AlertLabels) + "; " +
                     "UI Automation buttons: " + String.Join("; ", seen));
+            // Some extraction reports expose the ordered, named buttons
+            // without a numeric AutomationId. Only Done can be invoked in
+            // that case, directly on its verified UI Automation element.
+            doneButton = null;
             ids = new int[automationIds.Length];
             for (int index = 0; index < automationIds.Length; index++)
             {
@@ -366,6 +386,8 @@ namespace ArcForge.Capture
                 // ID, as CommandButton_100.
                 const string prefix = "CommandButton_";
                 string automationId = automationIds[index];
+                if (ExtractionReport && String.IsNullOrEmpty(automationId))
+                    continue;
                 int id;
                 if (!automationId.StartsWith(prefix, StringComparison.Ordinal) ||
                     !Int32.TryParse(automationId.Substring(prefix.Length),
@@ -375,6 +397,13 @@ namespace ArcForge.Capture
                     throw new InvalidOperationException("Alert button " + labels[index] +
                         " has automation ID '" + automationIds[index] + "', not button " + AlertIds[index]);
                 ids[index] = id;
+            }
+            if (ExtractionReport && Array.IndexOf(ids, 0) >= 0)
+            {
+                object pattern;
+                if (!found[found.Count - 1].Value.TryGetCurrentPattern(InvokePattern.Pattern, out pattern))
+                    throw new InvalidOperationException("The verified extraction report has no invokable Done button.");
+                doneButton = (InvokePattern)pattern;
             }
         }
 
@@ -545,6 +574,7 @@ namespace ArcForge.Capture
             int[] buttonIds = new int[0];
             string[] buttonLabels = new string[0];
             string[] buttonAutomationIds = new string[0];
+            InvokePattern doneButton = null;
             bool passwordField = false;
             if (childCount > 1024 || foreignControl)
                 throw new InvalidOperationException("Native dialog contains excessive or foreign controls.");
@@ -592,7 +622,8 @@ namespace ArcForge.Capture
                 if (!classes.Contains("DirectUIHWND"))
                     throw new InvalidOperationException("The alert is not a TaskDialog: " + String.Join(",", classes));
                 if (inspectAlertButtons)
-                    AlertButtons(window, appProcessId, out buttonLabels, out buttonAutomationIds, out buttonIds);
+                    AlertButtons(window, appProcessId, out buttonLabels, out buttonAutomationIds,
+                        out buttonIds, out doneButton);
                 taskDialog = true;
                 cancelButtons.Clear();
                 cancelButtons.Add(IntPtr.Zero);
@@ -611,7 +642,8 @@ namespace ArcForge.Capture
                 ProcessId = processId, OwnerProcessId = WindowProcess(owner),
                 ThreadId = threadId, ControlClasses = sortedClasses.ToArray(),
                 TaskDialog = taskDialog, ButtonLabels = buttonLabels, ButtonIds = buttonIds,
-                ButtonAutomationIds = buttonAutomationIds, PasswordField = passwordField
+                ButtonAutomationIds = buttonAutomationIds, DoneButton = doneButton,
+                PasswordField = passwordField
             };
         }
 
@@ -760,7 +792,7 @@ namespace ArcForge.Capture
             throw new TimeoutException("Native dialog did not become ready within 20 seconds. " + lastReason);
         }
 
-        private static void Revalidate(Dialog expected, uint appProcessId, string title, bool alert,
+        private static Dialog Revalidate(Dialog expected, uint appProcessId, string title, bool alert,
             bool inspectAlertButtons = true)
         {
             Dialog current = Inspect(expected.Window, appProcessId, title, alert, inspectAlertButtons);
@@ -768,6 +800,7 @@ namespace ArcForge.Capture
                 current.AcceptButton != expected.AcceptButton || current.BackgroundButton != expected.BackgroundButton ||
                 current.ThreadId != expected.ThreadId || current.ProcessId != expected.ProcessId)
                 throw new InvalidOperationException("Native dialog handles or ownership changed during capture.");
+            return current;
         }
 
         private static void SetOpenFileName(Dialog dialog, string path)
@@ -934,7 +967,7 @@ namespace ArcForge.Capture
         public static DialogCaptureResult Capture(uint appProcessId, string title, string output, bool alert,
             string[] alertLabels, bool waitForExpiry, bool openPanel, string openPath, string actionLabel,
             bool passwordPrompt, bool extractionOptions, bool extractionConflicts, bool extractionProgress,
-            bool continueInBackground, ulong expectedWindow, ulong expectedOwner)
+            bool continueInBackground, bool extractionReport, ulong expectedWindow, ulong expectedOwner)
         {
             if (waitForExpiry && !alert)
                 throw new ArgumentException("Expiry observation requires a native alert.");
@@ -945,6 +978,7 @@ namespace ArcForge.Capture
             ExtractionOptions = extractionOptions;
             ExtractionConflicts = extractionConflicts;
             ExtractionProgress = extractionProgress;
+            ExtractionReport = extractionReport;
             ContinueInBackground = continueInBackground;
             ExpectedWindow = expectedWindow;
             ExpectedOwner = expectedOwner;
@@ -1050,7 +1084,7 @@ namespace ArcForge.Capture
                         "observed application dismissal";
                     if (!waitForExpiry && !ExtractionConflicts)
                     {
-                        Revalidate(dialog, appProcessId, title, alert);
+                        dialog = Revalidate(dialog, appProcessId, title, alert);
                         bool acceptOpen = !String.IsNullOrEmpty(openPath);
                         uint message = dialog.TaskDialog ? 0x0400u + 102u : 0x0111u;
                         bool accept = acceptOpen || ExtractionOptions;
@@ -1079,9 +1113,18 @@ namespace ArcForge.Capture
                             acceptOpen ? "IFileOpenDialog Open" :
                             dialog.TaskDialog ? "TDM_CLICK_BUTTON (verified " + dialog.ButtonLabels[dialog.ButtonLabels.Length - 1] + " button 2)" :
                             "WM_COMMAND/IDCANCEL (verified native Cancel button)";
-                        Console.Error.WriteLine("Native capture stage: " + completion);
-                        if (!PostMessageW(dialog.Window, message, new UIntPtr(buttonId), nativeButton))
-                            throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not invoke the verified native dialog control.");
+                        if (dialog.DoneButton != null)
+                        {
+                            completion = "UI Automation Invoke (verified Done button)";
+                            Console.Error.WriteLine("Native capture stage: " + completion);
+                            dialog.DoneButton.Invoke();
+                        }
+                        else
+                        {
+                            Console.Error.WriteLine("Native capture stage: " + completion);
+                            if (!PostMessageW(dialog.Window, message, new UIntPtr(buttonId), nativeButton))
+                                throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not invoke the verified native dialog control.");
+                        }
                     }
                     // The Save review can expire as soon as the verified frame is
                     // captured. Observe HWND closure without querying its UIA provider again.
@@ -1142,6 +1185,7 @@ namespace ArcForge.Capture
                         SelectedFixture = String.IsNullOrEmpty(openPath) ? null : Path.GetFileName(openPath),
                         ButtonLabels = dialog.ButtonLabels, ButtonIds = dialog.ButtonIds,
                         ButtonAutomationIds = dialog.ButtonAutomationIds,
+                        ExtractionReportHeading = ExtractionReport ? ExtractionComplete : null,
                         PasswordFieldVerified = dialog.PasswordField,
                         OwnerDisabledDuringReview = ownerDisabled,
                         OwnerEnabledAfterClose = ownerEnabled,
@@ -1163,7 +1207,7 @@ namespace ArcForge.Capture
     $Captured = [ArcForge.Capture.WindowsNativeDialog]::Capture($AppProcessId, $Title, $CapturePath,
         ($Kind -eq 'message-box' -or $ExtractionOptions -or $ExtractionConflicts -or $ExtractionProgress), $AlertLabels, [bool]$WaitForExpiry,
         $Kind -eq 'open-panel', $OpenPath, $ActionLabel, [bool]$PasswordPrompt, [bool]$ExtractionOptions, [bool]$ExtractionConflicts,
-        [bool]$ExtractionProgress, [bool]$ContinueInBackground, $ExpectedWindow, $ExpectedOwner)
+        [bool]$ExtractionProgress, [bool]$ContinueInBackground, [bool]$ExtractionReport, $ExpectedWindow, $ExpectedOwner)
     $Evidence = [ordered]@{
         status = 'captured'
         os = 'windows'
@@ -1184,6 +1228,7 @@ namespace ArcForge.Capture
         button_labels = $Captured.ButtonLabels
         button_ids = $Captured.ButtonIds
         button_automation_ids = $Captured.ButtonAutomationIds
+        extraction_report_heading = $Captured.ExtractionReportHeading
         button_inspection = if ($PasswordPrompt -or $ExtractionOptions -or $ExtractionConflicts -or $ExtractionProgress) { 'GetDlgCtrlID and GetWindowTextW of the dialog buttons' } elseif ($Kind -eq 'message-box') { 'UI Automation (Name, AutomationId, BoundingRectangle)' } else { $null }
         password_field_verified = $Captured.PasswordFieldVerified
         extraction_draft_validation = [bool]$ExtractionOptions
