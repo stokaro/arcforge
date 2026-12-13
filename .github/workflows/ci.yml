@@ -1011,7 +1011,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Install pinned Rust toolchain
-        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy --target "$TARGET"
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy --component rustfmt --target "$TARGET"
       - name: Select the AppKit toolbar SDK for macOS packages
         run: |
           export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
@@ -1028,6 +1028,7 @@ jobs:
           cargo xtask test --variant unpacker-free
           cargo xtask check --variant unpacker-free
       - name: Capture the verified Unpacker Free app
+        id: capture-unpacker
         if: contains(github.event.pull_request.labels.*.name, 'ci-screenshots')
         run: |
           mkdir -p "$RUNNER_TEMP/unpacker-package"
@@ -1038,7 +1039,7 @@ jobs:
           test -d "${apps[0]}"
           swift scripts/capture_macos_settings_activity.swift             "${apps[0]}" "$RUNNER_TEMP/unpacker-free-capture" unpacker
       - name: Upload the Unpacker Free screenshots
-        if: always() && contains(github.event.pull_request.labels.*.name, 'ci-screenshots')
+        if: always() && (steps.capture-unpacker.outcome == 'success' || steps.capture-unpacker.outcome == 'failure')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos-unpacker-free-capture
