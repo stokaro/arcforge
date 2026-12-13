@@ -684,7 +684,10 @@ public static class ArcForgeNativeFocus
 
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
+    [DllImport("user32.dll")] static extern bool IsChild(IntPtr parent, IntPtr child);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder name, int size);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr SendMessageTimeoutW(IntPtr hwnd, uint message, IntPtr size, StringBuilder text, uint flags, uint timeout, out IntPtr result);
     delegate bool EnumProc(IntPtr hwnd, IntPtr data);
     [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc callback, IntPtr data);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
@@ -722,6 +725,30 @@ public static class ArcForgeNativeFocus
     {
         var dispatch = new Guid("00020400-0000-0000-C000-000000000046");
         return AccessibleObjectFromWindow(hwnd, 0xFFFFFFFC, ref dispatch, out object accessible) == 0 ? accessible : null;
+    }
+
+    // Classic Notepad's edit control is a child HWND even when UI Automation
+    // does not expose a document provider on the isolated desktop.
+    public static IntPtr FocusedEdit(IntPtr window)
+    {
+        uint thread = GetWindowThreadProcessId(window, out uint process);
+        var info = new GuiThreadInfo { Size = Marshal.SizeOf<GuiThreadInfo>() };
+        if (thread == 0 || !GetGUIThreadInfo(thread, ref info) || !IsChild(window, info.Focus) ||
+            GetWindowThreadProcessId(info.Focus, out uint owner) != thread || owner != process ||
+            !IsWindowVisible(info.Focus) || !string.Equals(ClassOf(info.Focus), "Edit", StringComparison.OrdinalIgnoreCase))
+            return IntPtr.Zero;
+        return info.Focus;
+    }
+
+    public static string EditText(IntPtr control)
+    {
+        var text = new StringBuilder(4096);
+        const uint getText = 0x000D;
+        const uint abortIfHung = 0x0002;
+        if (SendMessageTimeoutW(control, getText, (IntPtr)text.Capacity, text, abortIfHung, 250, out IntPtr length) == IntPtr.Zero ||
+            length.ToInt64() >= text.Capacity - 1)
+            return null;
+        return text.ToString();
     }
 
     // The selected row of the first visible list in the window.

@@ -54,6 +54,13 @@ function Read-FocusedNotepad($Editor) {
         -not [ArcForgeDesktop]::Title($Editor.Window).Contains($documentName, [StringComparison]::OrdinalIgnoreCase)) {
         return
     }
+    if ($Editor.NativeEdit -ne [IntPtr]::Zero) {
+        if ([ArcForgeNativeFocus]::FocusedEdit($Editor.Window) -eq $Editor.NativeEdit) {
+            $text = [ArcForgeNativeFocus]::EditText($Editor.NativeEdit)
+            if ($null -ne $text) { Normalize-EditorText $text }
+        }
+        return
+    }
     $focus = Get-Focused $Editor.ProcessId
     if ($focus -and [Windows.Automation.Automation]::Compare($focus, $Editor.Control)) {
         Read-NotepadControl $focus
@@ -86,6 +93,17 @@ try {
                 $titleMatches = [ArcForgeDesktop]::Title($window).Contains($documentName, [StringComparison]::OrdinalIgnoreCase)
                 [void]$seen.Add("Notepad window $window has the document title: $titleMatches.")
                 if (-not $titleMatches) { continue }
+                if ($window.ToInt64() -eq [ArcForgeDesktop]::ForegroundHandle() -and
+                    [ArcForgeDesktop]::ClassOf($window) -ceq 'Notepad') {
+                    $nativeEdit = [ArcForgeNativeFocus]::FocusedEdit($window)
+                    if ($nativeEdit -ne [IntPtr]::Zero) {
+                        $text = [ArcForgeNativeFocus]::EditText($nativeEdit)
+                        [void]$seen.Add("Native Notepad edit text length: $(([string]$text).Length).")
+                        if ($null -ne $text -and (Normalize-EditorText $text) -ceq $originalDisplay) {
+                            return [pscustomobject]@{ ProcessId = $process.Id; Window = $window; Control = $null; NativeEdit = $nativeEdit }
+                        }
+                    }
+                }
                 $controls = (Get-Root $window).FindAll([Windows.Automation.TreeScope]::Descendants, $editors)
                 [void]$seen.Add("Notepad window $window exposes $($controls.Count) editor controls.")
                 foreach ($control in $controls) {
@@ -93,7 +111,7 @@ try {
                     $offscreen = $control.Current.IsOffscreen
                     [void]$seen.Add("Notepad editor text length: $(([string]$text).Length); offscreen: $offscreen.")
                     if (-not $offscreen -and $text -ceq $originalDisplay) {
-                        return [pscustomobject]@{ ProcessId = $process.Id; Window = $window; Control = $control }
+                        return [pscustomobject]@{ ProcessId = $process.Id; Window = $window; Control = $control; NativeEdit = [IntPtr]::Zero }
                     }
                 }
             }
@@ -107,7 +125,7 @@ try {
 }
 
 [void][ArcForgeDesktop]::SetForegroundWindow($editor.Window)
-$editor.Control.SetFocus()
+if ($editor.Control) { $editor.Control.SetFocus() }
 $null = Wait-EditorReplay 'focus on the unique Notepad document before input' {
     (Read-FocusedNotepad $editor) -ceq $originalDisplay
 }
@@ -147,6 +165,10 @@ $tabs = (Get-Root $editor.Window).FindAll([Windows.Automation.TreeScope]::Descen
 Assert-EditorFocus $editor
 if ($tabs.Count -eq 0) {
     # Classic Notepad has a single document per window.
+    if ([ArcForgeDesktop]::ClassOf($editor.Window) -cne 'Notepad' -or
+        [ArcForgeNativeFocus]::FocusedEdit($editor.Window) -eq [IntPtr]::Zero) {
+        throw 'Notepad exposes neither the active document tab nor a classic editor window.'
+    }
     [ArcForgeDesktop]::Close($editor.Window)
     $null = Wait-EditorReplay 'the saved single-document Notepad window to close' {
         [ArcForgeDesktop]::ProcessOf($editor.Window) -ne $editor.ProcessId
@@ -180,4 +202,5 @@ if ($workspace -ne [IntPtr]::Zero) {
     native_document_title_and_text_matched = $true
     saved_copy_path_verified = $true
     saved_bytes = $expectedBytes.Length
+    document_reader = if ($editor.Control) { 'UI Automation' } else { 'Win32 Edit' }
 } | ConvertTo-Json -Compress
