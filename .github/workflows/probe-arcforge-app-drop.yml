@@ -58,9 +58,10 @@ jobs:
               archive.writestr('Other.txt', 'outside the selection\n')
           PY
           xcrun swiftc scripts/replay_macos_textedit_save.swift -o "$RUNNER_TEMP/replay-textedit"
+          xcrun swiftc -warnings-as-errors scripts/probe_macos_url_receiver.swift -o "$RUNNER_TEMP/url-receiver"
           xcrun swiftc -parse-as-library -warnings-as-errors scripts/probe_macos_archive_app_drop.swift -o "$RUNNER_TEMP/replay-arcforge-dock"
           "$RUNNER_TEMP/replay-arcforge-dock" "$GITHUB_WORKSPACE/target/$TARGET/debug/arcforge" \
-            "$output/App Drop.zip" "$original" "$RUNNER_TEMP/replay-textedit" "$output" 2>&1 | tee "$output/replay.log"
+            "$output/App Drop.zip" "$original" "$RUNNER_TEMP/replay-textedit" "$RUNNER_TEMP/url-receiver" "$output" 2>&1 | tee "$output/replay.log"
       - name: Upload the replay evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
