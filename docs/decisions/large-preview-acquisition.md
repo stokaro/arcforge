@@ -223,18 +223,22 @@ decoder error. Other raster formats still use the whole-entry preview.
 
 On macOS, the paged preview offers **Open in Quick Look** when the original
 bytes identify a PDF in an ordinary ZIP or ZIP64 archive. It prepares the
-original file on the archive worker. **Stop** cancels preparation and leaves
-the Text and Hex pages open. ArcForge uses a fixed read-only file name in its
+original file on the archive worker. The action is an AppKit button in the
+detached window's title bar. **Stop** cancels preparation and leaves the
+Text and Hex pages open. ArcForge uses a fixed read-only file name in its
 private scratch folder. It hands off a file URL only after the provider's
 complete CRC check, source revalidation, and PDF signature check. It can reuse
 a matching verified copy already prepared for the byte pages.
 
-The system panel takes control from the focused preview window. The
-AppKit item retains the file lease while Quick Look uses it. The last lease
+The system panel takes control from the focused preview window. If the
+preparation finishes in the background, the file is held until the preview
+window is active again. The AppKit item retains the file lease while Quick Look uses it. The last lease
 releases scratch space off the UI thread, and closing the panel leaves the
 Text and Hex window available. Protected archive entries and entries from
 recovery copies remain in ArcForge's existing preview paths. The built-in
-PDF renderer continues to use its whole-entry path. [Quick Look item URL](https://developer.apple.com/documentation/quicklookui/qlpreviewitem/previewitemurl).
+PDF renderer continues to use its whole-entry path.
+[Native replay and captures](../../screenshots/macos-large-pdf-quick-look/README.md).
+[Quick Look item URL](https://developer.apple.com/documentation/quicklookui/qlpreviewitem/previewitemurl).
 
 ## PDF positional read experiment
 
@@ -314,6 +318,6 @@ process memory report.
 - Compare the built-in PDF renderer and high-resolution image decoders with
   the native PDF range measurements. Replay the late and unknown-length
   sources through the actual viewer.
-- Drive the visible preparation and cancellation UI, including a blocked
-  source, a view change, source replacement, and an asynchronous Quick
-  Look read. Check decoder shutdown and private-file lifetime independently.
+- Drive the visible preparation and cancellation UI with a blocked source,
+  a view change, and source replacement. Measure decoder shutdown and
+  check scratch cleanup when preparation ends before handoff.

@@ -198,9 +198,19 @@ func replay() throws {
         return true
     }
     key(53)
-    let _: Bool = try wait("Quick Look closed and the byte preview retained") {
-        guard !visible(id), let window = focused(desktop) else { return nil }
-        return title(window)?.contains("Pages.pdf") == true ? true : nil
+    do {
+        let _: Bool = try wait("Quick Look closed and the byte preview retained", seconds: 6) {
+            guard !visible(id), let window = focused(desktop) else { return nil }
+            return title(window)?.contains("Pages.pdf") == true ? true : nil
+        }
+    } catch {
+        let focusedTitle = focused(desktop).flatMap(title) ?? "none"
+        let active = NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
+        let viewStillVisible = visible(preview.0)
+        let panelStillVisible = visible(id)
+        let fileStillExists = FileManager.default.fileExists(atPath: path.path)
+        print("After Escape: app active=\(active), focus=\(focusedTitle), preview visible=\(viewStillVisible), panel visible=\(panelStillVisible), file exists=\(fileStillExists)")
+        throw error
     }
     let _: Bool = try wait("temporary file released", seconds: 12) {
         FileManager.default.fileExists(atPath: path.path) ? nil : true
