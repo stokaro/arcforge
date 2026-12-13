@@ -6,7 +6,8 @@
 param(
     [Parameter(Mandatory)][string]$Application,
     [Parameter(Mandatory)][string]$Output,
-    [ValidateSet('light', 'dark')][string]$Appearance = 'light'
+    [ValidateSet('light', 'dark')][string]$Appearance = 'light',
+    [switch]$DefaultApps
 )
 
 . "$PSScriptRoot/windows_desktop_input.ps1"
@@ -163,6 +164,63 @@ function Open-Page([IntPtr]$Window, [string]$Page) {
     $focus
 }
 
+function Get-ArcForgeDefaultAppsPage {
+    $window = [ArcForgeDesktop]::GetForegroundWindow()
+    if ($window -eq [IntPtr]::Zero) { return }
+    $owner = [ArcForgeDesktop]::ProcessOf($window)
+    $provider = Get-Process -Id $owner -ErrorAction SilentlyContinue
+    if (-not $provider -or $provider.ProcessName -notin 'SystemSettings', 'ApplicationFrameHost') { return }
+    $root = Get-Root $window
+    $labels = @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.Condition]::TrueCondition) | Where-Object {
+        Test-Shown $_
+    } | ForEach-Object {
+        [ordered]@{ name = $_.Current.Name; type = $_.Current.ControlType.ProgrammaticName; id = $_.Current.AutomationId }
+    } | Where-Object name)
+    $report.system_window = [ordered]@{ title = $root.Current.Name; provider = $provider.ProcessName; labels = $labels }
+    $defaultApps = $labels | Where-Object { $_.name -match '\bDefault apps\b' } | Select-Object -First 1
+    $application = $labels | Where-Object { $_.name -ceq 'ArcForge' -and $_.type -in 'ControlType.Text', 'ControlType.Header' } |
+        Select-Object -First 1
+    $association = $labels | Where-Object { $_.name -match '^\.(7z|zip)(?:\s|$)' } | Select-Object -First 1
+    if ($defaultApps -and $application -and $association) {
+        [ordered]@{ handle = $window; owner = $owner; page = $defaultApps; application = $application; association = $association }
+    }
+}
+
+function Capture-DefaultApps {
+    $report.stage = 'verify the installed ArcForge registration'
+    $registered = Get-ItemPropertyValue 'HKCU:\Software\RegisteredApplications' -Name 'ArcForge'
+    $capabilities = Join-Path "HKCU:\$registered" 'FileAssociations'
+    $zip = Get-ItemPropertyValue -LiteralPath $capabilities -Name '.zip'
+    if ($registered -cne 'Software\Stokaro\ArcForge\Capabilities' -or $zip -notlike 'ArcForge.*') {
+        throw 'The packaged per-user ArcForge registration for ZIP is missing.'
+    }
+    $report.registration = [ordered]@{ capabilities = $registered; zip_prog_id = $zip }
+    $report.stage = 'press Open default apps settings'
+    Start-Workspace $good
+    Press 'Ctrl+Comma'
+    $window = Wait-Window 'ArcForge Settings'
+    $null = Open-Page $window 'Formats'
+    $null = Move-NativeFocus $window 'Tab' { param($focus) $focus.Contains('name') -and $focus.name -ceq 'Formats' }
+    Press 'Home'
+    $row = Move-NativeFocus $window 'Home' { param($focus) Test-Item $focus '^ZIP$|^ZIP[ ,]' } 1
+    $focus = Move-NativeFocus $window 'Tab' {
+        param($item)
+        $item.Contains('name') -and $item.name -like 'Open default apps settings*'
+    } 12
+    Save-Frame $window '01-zip-default-button'
+    Add-Step 'open Windows Default Apps' @('Ctrl+Comma', 'Formats', 'select ZIP', 'Tab', 'Enter') $focus $row
+    Press 'Enter'
+    $report.stage = 'observe the ArcForge page in Windows Default Apps'
+    $page = Wait-For 'Windows Default Apps to show ArcForge and an archive extension' { Get-ArcForgeDefaultAppsPage } 30
+    $size = [ArcForgeDesktop]::Capture($page.handle, $page.owner, (Join-Path $Output '02-windows-default-apps.png'))
+    $report.frames.Add([ordered]@{ name = '02-windows-default-apps.png'; pixels = $size
+        title = [ArcForgeDesktop]::Title($page.handle); dpi = [ArcForgeDesktop]::GetDpiForWindow($page.handle) })
+    $report.page = [ordered]@{ heading = $page.page; application = $page.application; extension = $page.association }
+    $report.status = 'captured'
+    $report.stage = 'done'
+}
+
 # The operations in the log.
 function Get-Log {
     $file = Join-Path $settings 'activity.jsonl'
@@ -260,6 +318,10 @@ try {
         }
         $report.status = 'captured'
         $report.settings_unchanged = $true
+        return
+    }
+    if ($DefaultApps) {
+        Capture-DefaultApps
         return
     }
     $report.stage = 'test a damaged archive'
