@@ -644,7 +644,7 @@ impl ArchiveWorkspace {
                 |_| "The remembered password".into(),
             )
             .words(&["encrypt", "keychain", "credential", "secret"]);
-        if store.is_some() {
+        if store.is_some() && !self.settings_from_newer_version {
             let remembered = matches!(current, Some(PasswordPolicy::Stored(_)));
             line = line.and(
                 if remembered {
@@ -931,9 +931,6 @@ impl ArchiveWorkspace {
             },
             context,
         );
-        if let Some(old) = old {
-            self.forget_replaced_password(&old);
-        }
     }
 
     fn change_preset(&mut self, change: impl FnOnce(&mut Preset), context: &egui::Context) {
@@ -1178,6 +1175,9 @@ impl ArchiveWorkspace {
         password: arcforge_core::archive::credentials::CredentialId,
         context: &egui::Context,
     ) {
+        if self.settings_from_newer_version {
+            return self.forget_preset_password(password);
+        }
         let mut item = self.presets.get(id).cloned();
         match item.as_mut().map(|item| &mut item.value) {
             Some(Ok(preset)) => set_password(preset, PasswordPolicy::Stored(password)),

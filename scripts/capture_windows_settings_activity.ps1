@@ -2,6 +2,7 @@
 # with the scenes and names of capture_linux_settings_activity.py. Then move
 # the archive with File > Move archive to. Every action is a SendInput keyboard
 # event. The report names the control that has the focus after each step.
+# ARCFORGE_CAPTURE_FUTURE_SETTINGS=1 captures only the newer-schema notice.
 param(
     [Parameter(Mandatory)][string]$Application,
     [Parameter(Mandatory)][string]$Output,
@@ -32,8 +33,12 @@ $places = foreach ($path in @($shelf, (Join-Path $work 'Old server')) + $sameNam
     [ordered]@{ label = Split-Path -Leaf $path
         path = [ordered]@{ encoding = 'windows-wide-le-hex'; value = [Convert]::ToHexString($bytes).ToLowerInvariant() } }
 }
-[IO.File]::WriteAllText((Join-Path $settings 'settings.json'), (ConvertTo-Json -Depth 5 -Compress ([ordered]@{
-    appearance = $Appearance; window = [ordered]@{ width = 960; height = 620 }; favorite_places = @($places) })))
+$futureSettings = $env:ARCFORGE_CAPTURE_FUTURE_SETTINGS -eq '1'
+$settingsFile = Join-Path $settings 'settings.json'
+$preferences = [ordered]@{ appearance = $Appearance; window = [ordered]@{ width = 960; height = 620 }; favorite_places = @($places) }
+if ($futureSettings) { $preferences['schema_version'] = 99 }
+$originalSettings = ConvertTo-Json -Depth 5 -Compress $preferences
+[IO.File]::WriteAllText($settingsFile, $originalSettings)
 
 $files = [ordered]@{
     'Notes.txt' = "Field notes of the first week.`n"
@@ -236,6 +241,27 @@ function Wait-AlertWith([string]$Button, [string]$Text) {
 }
 
 try {
+    if ($futureSettings) {
+        $report.stage = 'settings from a newer version'
+        $notice = 'A newer ArcForge wrote these settings. Changes last until you quit.'
+        $settingsBytes = [Convert]::ToHexString([IO.File]::ReadAllBytes($settingsFile))
+        Start-Workspace $good
+        $null = Wait-For 'the startup notice' { @(Find-NamesContaining $workspace $notice).Count }
+        Save-Frame $workspace '01-status-notice'
+        Press 'Ctrl+Comma'
+        $window = Wait-Window 'ArcForge Settings'
+        $null = Wait-For 'the Settings notice' { @(Find-NamesContaining $window $notice).Count }
+        Save-Frame $window '02-settings-notice'
+        Press 'Escape'
+        Wait-Workspace 'Settings closed'
+        Press 'Alt+F4'
+        if (-not $app.WaitForExit(10000) -or [Convert]::ToHexString([IO.File]::ReadAllBytes($settingsFile)) -cne $settingsBytes) {
+            throw 'The newer settings replay changed the settings file or did not quit.'
+        }
+        $report.status = 'captured'
+        $report.settings_unchanged = $true
+        return
+    }
     $report.stage = 'test a damaged archive'
     Start-Workspace $damaged
     $report.archive_window = [ordered]@{

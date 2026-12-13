@@ -11,6 +11,7 @@ operation in this session: a test and, after a restart, one that fails. The
 last step of the first start moves the archive with File > Move Archive To.
 Beside each frame, replay.json has what AT-SPI says about the window: its
 controls with their roles, names and descriptions, and the focused element.
+Set ARCFORGE_CAPTURE_FUTURE_SETTINGS=1 to capture only the newer-schema notice.
 """
 
 import hashlib
@@ -53,16 +54,21 @@ def make_archive(path, damaged=False):
 def run(application, output, source):
     session = os.environ["ARCFORGE_REPLAY_SESSION"]
     appearance = os.environ.get("ARCFORGE_CAPTURE_APPEARANCE", "light")
+    future_settings = os.environ.get("ARCFORGE_CAPTURE_FUTURE_SETTINGS") == "1"
     wayland = session != "x11"
     output.mkdir()
     portable, home = output / "settings", output / "home"
     portable.mkdir()
     (home / SHELF).mkdir(parents=True)
-    (portable / "settings.json").write_text(json.dumps(
-        {"appearance": appearance, "window": {"width": 1180, "height": 740},
+    settings_file = portable / "settings.json"
+    preferences = {"appearance": appearance, "window": {"width": 1180, "height": 740},
          # The second folder is not there, as on a drive that is not connected.
          "favorite_places": [{"label": place.name, "path": {"encoding": "unix-bytes-hex", "value": os.fsencode(place).hex()}}
-                             for place in (home / SHELF, home / "Backup drive")]}) + "\n")
+                             for place in (home / SHELF, home / "Backup drive")]}
+    if future_settings:
+        preferences["schema_version"] = 99
+    original_settings = (json.dumps(preferences) + "\n").encode()
+    settings_file.write_bytes(original_settings)
     make_archive(output / ARCHIVE)
     make_archive(output / DAMAGED, damaged=True)
     digests = {name: hashlib.sha256((output / name).read_bytes()).hexdigest() for name in (ARCHIVE, DAMAGED)}
@@ -198,6 +204,28 @@ def run(application, output, source):
     try:
         with trace.open("xb") as log:
             start(ARCHIVE, log)
+            if future_settings:
+                notice = "A newer ArcForge wrote these settings. Changes last until you quit."
+
+                def has_notice(title):
+                    root = window(title)
+                    return root and any(node.name == notice for node in walk(root))
+
+                archive = f"{ARCHIVE} — ArcForge"
+                expect("the startup notice", lambda: has_notice(archive), timeout=5)
+                frame("01-status-notice", archive)
+                keys("ctrl+comma")
+                focused(SETTINGS)
+                expect("the Settings notice", lambda: has_notice(SETTINGS))
+                frame("02-settings-notice", SETTINGS)
+                keys("Escape")
+                focused(archive)
+                stop()
+                report["settings_unchanged"] = settings_file.read_bytes() == original_settings
+                if not report["settings_unchanged"]:
+                    findings.append("the newer settings file was changed")
+                report["status"] = "failed" if findings else "passed"
+                return 1 if findings else 0
             test_archive(1)
             frame("01-archive-tested")
             for access_key, name in MENUS:
