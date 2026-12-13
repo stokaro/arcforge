@@ -91,6 +91,25 @@ impl Target {
     }
 }
 
+/// The ID that a Save gave the file entry `id` of `before`: the one file
+/// in the saved archive at the entry's name after staged renames and moves.
+fn saved_entry(
+    before: &PreparedDocument,
+    saved: &PreparedDocument,
+    id: EntryId,
+) -> Option<EntryId> {
+    let entry = before.entry(id)?;
+    let renamed = before.edits.changes().renamed.get(&id).cloned();
+    let name = renamed.as_deref().unwrap_or(&entry.name.display);
+    let mut found = saved
+        .snapshot
+        .entries
+        .iter()
+        .filter(|entry| entry.kind == EntryKind::File && entry.name.display == name);
+    let first = found.next()?;
+    found.next().is_none().then_some(first.id)
+}
+
 pub(super) struct Probe {
     path: PathBuf,
     copy: EditorCopy,
@@ -138,6 +157,9 @@ struct Watch {
     /// The version last staged, so a change already in the archive is not
     /// asked about again before a close.
     staged: Option<EditorVersion>,
+    /// The version that an in-place Save wrote for the entry. The copy's
+    /// original bytes are then a change of their own.
+    in_archive: Option<EditorVersion>,
     dragged_source_unchanged: Option<bool>,
     package_reported: bool,
     automatic: bool,
@@ -195,9 +217,18 @@ impl Watch {
             // An intervening stable save ends Not Now, even if the
             // editor briefly restores the original bytes.
             self.offered = None;
+            if self
+                .in_archive
+                .as_ref()
+                .is_some_and(|saved| saved.same_contents(current))
+            {
+                return None;
+            }
             match current.matches_original() {
                 Some(false) => Some(current.clone()),
-                Some(true) if self.last_staged.is_some() => Some(current.clone()),
+                Some(true) if self.last_staged.is_some() || self.in_archive.is_some() => {
+                    Some(current.clone())
+                }
                 _ => None,
             }
         });
@@ -248,6 +279,7 @@ impl EditorWatches {
             pending: None,
             last_staged: None,
             staged: None,
+            in_archive: None,
             dragged_source_unchanged: None,
             package_reported: false,
             automatic: false,
@@ -315,6 +347,48 @@ impl EditorWatches {
             .is_some_and(|offer| !copies.iter().any(|copy| copy.path() == offer.path))
         {
             self.failed = None;
+        }
+    }
+
+    /// After an in-place Save of document `token`, follow each watched entry
+    /// into the saved archive, so that a later change can update it again.
+    /// An entry that was deleted, or replaced by another file, is not
+    /// followed: its copy no longer matches the archive.
+    pub(crate) fn follow_save(
+        &mut self,
+        token: u64,
+        before: &PreparedDocument,
+        saved: &PreparedDocument,
+    ) {
+        if before.source.path() != saved.source.path() {
+            return;
+        }
+        for watch in &mut self.watches {
+            let target = &mut watch.target;
+            if target.origin.document != token
+                || target.source != before.source.path()
+                || target.revision != before.source.metadata_revision
+            {
+                continue;
+            }
+            let replaced = before
+                .edits
+                .files()
+                .replaced
+                .get(&target.entry)
+                .map(|input| input.source.as_path());
+            if replaced.is_some() && replaced != watch.last_staged.as_deref() {
+                continue;
+            }
+            let Some(entry) = saved_entry(before, saved, target.entry) else {
+                continue;
+            };
+            if replaced.is_some() {
+                watch.in_archive.clone_from(&watch.staged);
+            }
+            target.revision.clone_from(&saved.source.metadata_revision);
+            target.entry = entry;
+            watch.last_staged = None;
         }
     }
 

@@ -1,7 +1,7 @@
 use std::fs::File;
 use std::io::{self, Read as _, Seek as _, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use cap_fs_ext::{DirExt as _, FollowSymlinks, OpenOptionsFollowExt as _};
@@ -149,16 +149,29 @@ impl TemporaryCopy {
 
 impl EditorCopy {
     /// Whether a closed archive is still the exact backing source from the
-    /// drag. None means this copy cannot reopen an archive. Checks the file
+    /// drag, or from the last Save that wrote this copy's version into it.
+    /// None means this copy cannot reopen an archive. Checks the file
     /// identities on a worker; no archive contents are read.
     pub fn dragged_source_unchanged(&self) -> Option<bool> {
         if self.sensitivity == Sensitivity::Sensitive {
             return None;
         }
-        self.dragged_record
+        let record = self.dragged_record.as_ref()?;
+        // Copy the files out, so the writer is not kept waiting for the
+        // lock while they are checked on disk.
+        let saved = self
+            .live_recovery
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
             .as_ref()
-            .and_then(|record| record.dragged_source.as_deref())
-            .map(dragged_source_unchanged)
+            .map(|saved| saved.saved.source_files.clone());
+        match saved {
+            Some(files) => Some(dragged_source_unchanged(&files)),
+            None => record
+                .dragged_source
+                .as_deref()
+                .map(dragged_source_unchanged),
+        }
     }
 
     /// Start reading the editor's current file on a worker. `None` means it

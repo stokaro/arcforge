@@ -944,12 +944,20 @@ function Find-Typed([IntPtr]$Window, [string]$Name, [System.Windows.Automation.C
             [System.Windows.Automation.PropertyCondition]::new($automation::ControlTypeProperty, $Type)))
 }
 
-# Names of the on-screen elements whose name contains $Text.
+# Names of the on-screen elements whose name contains $Text. An element can
+# have no name, or go away while the list is read.
 function Find-NamesContaining([IntPtr]$Window, [string]$Text) {
     @((Get-Root $Window).FindAll([System.Windows.Automation.TreeScope]::Descendants,
-            [System.Windows.Automation.Condition]::TrueCondition) | Where-Object {
-        -not $_.Current.IsOffscreen -and $_.Current.Name.Contains($Text, [StringComparison]::OrdinalIgnoreCase)
-    } | ForEach-Object { $_.Current.Name })
+            [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object {
+        try {
+            $name = $_.Current.Name
+            if ($name -and -not $_.Current.IsOffscreen -and
+                $name.Contains($Text, [StringComparison]::OrdinalIgnoreCase)) {
+                $name
+            }
+        } catch [System.Windows.Automation.ElementNotAvailableException] {
+        }
+    })
 }
 
 # A row that scrolled out of view keeps a line of one point at the edge (#738).
