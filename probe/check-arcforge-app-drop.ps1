@@ -98,6 +98,14 @@ function Answer-Question([string]$Text, [string]$Button, [string]$Frame) {
         Capture-Desktop 'app-drop-question-missing'
         foreach ($window in Get-ProcessWindows $process.Id) {
             [Console]::Error.WriteLine("ArcForge window $window $([ArcForgeDesktop]::ClassOf($window)): $([ArcForgeDesktop]::Title($window))")
+            if ([ArcForgeDesktop]::ClassOf($window) -eq '#32770') {
+                foreach ($element in (Get-Root $window).FindAll([System.Windows.Automation.TreeScope]::Descendants,
+                        [System.Windows.Automation.Condition]::TrueCondition)) {
+                    $name = $element.Current.Name
+                    $codes = ($name.ToCharArray() | Where-Object { [int]$_ -gt 127 } | ForEach-Object { 'U+{0:X4}' -f [int]$_ }) -join ' '
+                    [Console]::Error.WriteLine("  $($element.Current.ControlType.ProgrammaticName) offscreen=$($element.Current.IsOffscreen): $name $codes")
+                }
+            }
         }
         throw
     }
