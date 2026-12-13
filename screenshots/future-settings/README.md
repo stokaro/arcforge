@@ -6,6 +6,21 @@ its status bar. Settings > General keeps the notice available after the
 status message expires. The replay compares the exact settings file with
 the original after quitting.
 
+## macOS ARM64
+
+- [Status notice after opening the ZIP](macos-arm64/01-status-notice.png)
+- [Notice on the General page](macos-arm64/02-settings-notice.png)
+
+The packaged full edition ran on macOS 26.7.3 in light appearance. The
+hosted display was 1024 × 768 points at 1×. The isolated window captures
+include AppKit chrome and have transparent corners. The archive window
+was 1024 × 674 pixels and Settings was 800 × 540 pixels. The package was
+built from `9d884073`, which contains `d8b6af90` and the corrected observer.
+The observer read the status notice through Accessibility and verified
+the General notice in the captured pixels. The settings file matched
+its original bytes after quit.
+[macOS run and original evidence](https://github.com/stokaro/arcforge/actions/runs/49072178844/artifacts/16658956071).
+
 ## Windows x64
 
 - [Status notice after opening the ZIP](windows-x64/01-status-notice.png)
@@ -32,4 +47,3 @@ settings bytes unchanged.
 
 Set `ARCFORGE_CAPTURE_FUTURE_SETTINGS=1` when using the Settings and Activity
 capture scripts in a [native capture session](../../docs/native-captures.md).
-The macOS pictures are pending native verification.
