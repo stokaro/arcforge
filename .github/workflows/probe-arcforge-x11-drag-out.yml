@@ -28,7 +28,7 @@ jobs:
           sudo apt-get -o Acquire::https::Timeout=45 -o Acquire::Retries=2 install -y --no-install-recommends \
             pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev \
             libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri libgtk-4-dev libadwaita-1-dev \
-            xvfb xauth libxkbcommon-x11-0 dbus-x11 libglib2.0-bin openbox python3-xlib \
+            xvfb xauth x11-utils x11-xkb-utils libxkbcommon-x11-0 dbus-x11 libglib2.0-bin openbox python3-xlib \
             xdg-desktop-portal xdg-desktop-portal-gtk xdotool xclip libxtst6 libxfixes3 libxcursor1 \
             adwaita-icon-theme thunar mousepad imagemagick tesseract-ocr tesseract-ocr-eng \
             at-spi2-core python3-pyatspi
