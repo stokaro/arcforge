@@ -1150,8 +1150,12 @@ pub(super) fn format_preview_hex(
 }
 
 pub(super) fn write_hex_row(output: &mut String, index: usize, bytes: &[u8]) {
+    write_hex_row_at(output, index as u64 * 16, bytes);
+}
+
+pub(super) fn write_hex_row_at(output: &mut String, offset: u64, bytes: &[u8]) {
     const HEX: &[u8; 16] = b"0123456789abcdef";
-    write!(output, "{:08x}  ", index * 16).expect("writing to a String");
+    write!(output, "{offset:08x}  ").expect("writing to a String");
     for &byte in bytes {
         output.push(char::from(HEX[usize::from(byte >> 4)]));
         output.push(char::from(HEX[usize::from(byte & 15)]));
@@ -1319,6 +1323,12 @@ pub(super) enum Task {
         entry: EntryId,
         load: PreviewLoad,
     },
+    PreviewPage {
+        document: Arc<PreparedDocument>,
+        entry: EntryId,
+        source: Option<Arc<arcforge_core::archive::EntryPreviewRange>>,
+        offset: u64,
+    },
     OpenFile {
         document: Arc<PreparedDocument>,
         entry: EntryId,
@@ -1454,6 +1464,7 @@ impl Task {
             | Self::Reinterpret { .. }
             | Self::Filter { .. }
             | Self::Preview { .. }
+            | Self::PreviewPage { .. }
             | Self::OpenFile { .. }
             | Self::Edit { .. }
             | Self::PrepareTransfer { .. }
@@ -1547,6 +1558,7 @@ pub(super) enum Completed {
         marked: Option<super::filter_preview::Marked>,
     },
     Preview(PreparedPreview),
+    PreviewPage(super::range_preview::Page),
     /// The editor copy was saved again before the approved version was pinned.
     EditorFileChanged,
     /// The copy, and the application it went to (see `Handoff::run`).
@@ -2763,6 +2775,35 @@ pub(super) fn execute(
                 .entry(*entry)
                 .map(|entry| entry.name.display.as_str());
             PreparedPreview::new(preview, name, &request.cancel).map(Completed::Preview)
+        }
+        Task::PreviewPage {
+            document,
+            entry,
+            source,
+            offset,
+        } => {
+            let limits = ArchiveLimits::user_started();
+            let source = if let Some(source) = source {
+                Arc::clone(source)
+            } else {
+                Arc::new(
+                    arcforge_core::archive::open_entry_preview_range(
+                        &document.source,
+                        *entry,
+                        &limits,
+                        &request.cancel,
+                    )?
+                    .ok_or_else(|| {
+                        ArchiveError::Unsupported("this entry has no direct byte view".into())
+                    })?,
+                )
+            };
+            let window = source.read(*offset, &limits, &request.cancel)?;
+            Ok(Completed::PreviewPage(super::range_preview::Page {
+                source,
+                window,
+                error: None,
+            }))
         }
         Task::OpenFile {
             document,

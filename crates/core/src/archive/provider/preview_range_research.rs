@@ -1,104 +1,31 @@
 //! An opt-in #545 experiment using the ZIP adapter's own source checks.
 
-use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Instant;
 
 use serde_json::json;
 
 use super::super::temporary::{Sensitivity, Session};
+use super::preview_range::StoredZipRange;
 use super::{
-    ArchiveError, ArchiveLimits, BudgetReader, CancellationToken, EntryId, EntryKind,
-    FilenamePolicy, OpenProgressSink, OpenedZip, ProviderSource, SourceState, check_session_source,
-    encrypted, entry_kind, open_source_reader, pin_data_start, preview_zip_entry, read_zip,
-    representation::UTF8_FLAG, validate_descriptor, validate_local, verify_source,
+    ArchiveError, ArchiveLimits, CancellationToken, EntryId, FilenamePolicy, OpenProgressSink,
+    OpenedZip, ProviderSource, preview_zip_entry, read_zip,
 };
 
-const WINDOW: usize = 4096;
+const WINDOW: usize = super::super::PREVIEW_WINDOW_BYTES;
 const MIB: u64 = 1024 * 1024;
-const DESCRIPTOR_FLAG: u16 = 1 << 3;
 
-struct StoredRanges<'a> {
-    source: &'a SourceState,
-    reader: BudgetReader,
-    start: u64,
-    length: u64,
-}
-
-impl<'a> StoredRanges<'a> {
-    fn open(
-        source: &'a SourceState,
-        entry: EntryId,
-        policy: &FilenamePolicy,
-        limits: &ArchiveLimits,
-        cancel: &CancellationToken,
-    ) -> Result<Self, ArchiveError> {
-        let record = source.record(entry)?;
-        if entry_kind(record) != EntryKind::File
-            || encrypted(record)
-            || record.method() != 0
-            || record.raw.flags() & !(UTF8_FLAG | DESCRIPTOR_FLAG) != 0
-        {
-            return Err(ArchiveError::Unsupported(
-                "positional preview requires a plain Stored ZIP file entry".into(),
-            ));
-        }
-        if !source.recheck_within(limits) {
-            return Err(ArchiveError::LimitExceeded(
-                "snapshot exceeds operation metadata limits".into(),
-            ));
-        }
-        let mut reader = open_source_reader(source, limits, cancel)?;
-        verify_source(&mut reader, source)?;
-        let local = validate_local(
-            &mut reader,
-            record,
-            source.footer.directory_offset,
-            Some(policy.choice_for(entry)),
-        )?;
-        let length = local
-            .data_end
-            .checked_sub(local.data_start)
-            .filter(|&length| length == record.raw.size)
-            .ok_or_else(|| {
-                ArchiveError::InvalidArchive("Stored payload length disagrees".into())
-            })?;
-        if record.raw.flags() & DESCRIPTOR_FLAG != 0 {
-            validate_descriptor(
-                &mut reader,
-                record,
-                local.data_end,
-                source.footer.directory_offset,
-            )?;
-        }
-        pin_data_start(record, local.data_start)?;
-        check_session_source(&mut reader, source)?;
-        Ok(Self {
-            source,
-            reader,
-            start: local.data_start,
-            length,
-        })
-    }
-
-    /// The caller gets a page only after the backing snapshot is checked
-    /// again. A successful page carries no whole-entry checksum result.
-    fn read(&mut self, offset: u64) -> Result<([u8; WINDOW], usize), ArchiveError> {
-        check_session_source(&mut self.reader, self.source)?;
-        let mut bytes = [0; WINDOW];
-        let count = self.length.saturating_sub(offset).min(WINDOW as u64) as usize;
-        if count == 0 {
-            return Ok((bytes, 0));
-        }
-        let start = self
-            .start
-            .checked_add(offset)
-            .ok_or_else(|| ArchiveError::InvalidArchive("Stored range offset overflow".into()))?;
-        self.reader.seek(SeekFrom::Start(start))?;
-        self.reader.read_exact(&mut bytes[..count])?;
-        check_session_source(&mut self.reader, self.source)?;
-        Ok((bytes, count))
-    }
+fn sample(
+    view: &StoredZipRange,
+    offset: u64,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+) -> Result<(Vec<u8>, u64), ArchiveError> {
+    let count = view.size().saturating_sub(offset).min(WINDOW as u64) as usize;
+    let mut bytes = vec![0; count];
+    let read = view.read_with_usage(offset, &mut bytes, limits, cancel)?;
+    Ok((bytes, read))
 }
 
 fn generated_archive() -> PathBuf {
@@ -155,44 +82,56 @@ fn stored_range_reads_only_requested_windows() {
         Err(ArchiveError::LimitExceeded(_))
     ));
 
+    let opened_read = opened.source.opened_read;
     let first_request = Instant::now();
-    let mut ranges = StoredRanges::open(&opened.source, entry, &policy, &limits, &cancel).unwrap();
-    let index_reads = ranges.reader.bytes_read();
-    let (page, count) = ranges.read(0).unwrap();
+    let (ranges, index_reads) =
+        StoredZipRange::open(Arc::new(opened.source), entry, &policy, &limits, &cancel)
+            .unwrap()
+            .expect("direct Stored view");
+    let (page, first_range_reads) = sample(&ranges, 0, &limits, &cancel).unwrap();
     let first_request_time = first_request.elapsed();
-    assert_eq!(count, WINDOW);
+    assert_eq!(page.len(), WINDOW);
     assert!(page.starts_with(b"Block 0000\n"));
-    let first_range_reads = ranges.reader.bytes_read() - index_reads;
     assert_eq!(first_range_reads, WINDOW as u64);
 
     let seeks = Instant::now();
+    let mut range_reads = first_range_reads;
     for (offset, start) in [
         (48 * MIB, b"Block 0048\n"),
         (95 * MIB, b"Block 0095\n"),
         (0, b"Block 0000\n"),
     ] {
-        let (page, count) = ranges.read(offset).unwrap();
-        assert_eq!(count, WINDOW);
+        let (page, physically_read) = sample(&ranges, offset, &limits, &cancel).unwrap();
+        assert_eq!(page.len(), WINDOW);
         assert!(page.starts_with(start));
+        range_reads += physically_read;
     }
     let seek_time = seeks.elapsed();
-    let range_reads = ranges.reader.bytes_read() - index_reads;
     assert_eq!(range_reads, 4 * WINDOW as u64);
-    assert_eq!(ranges.read(ranges.length - 17).unwrap().1, 17);
-    assert_eq!(ranges.read(ranges.length).unwrap().1, 0);
-    assert_eq!(ranges.read(u64::MAX).unwrap().1, 0);
-    let at_end = ranges.reader.bytes_read();
-    assert_eq!(at_end - index_reads, range_reads + 17);
+    assert_eq!(
+        sample(&ranges, ranges.size() - 17, &limits, &cancel)
+            .unwrap()
+            .1,
+        17
+    );
+    assert_eq!(
+        sample(&ranges, ranges.size(), &limits, &cancel).unwrap().1,
+        0
+    );
+    assert_eq!(sample(&ranges, u64::MAX, &limits, &cancel).unwrap().1, 0);
 
-    cancel.cancel();
-    assert!(matches!(ranges.read(0), Err(ArchiveError::Cancelled)));
-    assert_eq!(ranges.reader.bytes_read(), at_end);
+    let canceled = CancellationToken::new();
+    canceled.cancel();
+    assert!(matches!(
+        sample(&ranges, 0, &limits, &canceled),
+        Err(ArchiveError::Cancelled)
+    ));
 
     println!(
         "{}",
         json!({
             "archive_open_us": open_time.as_micros(),
-            "archive_open_bytes_read": opened.source.opened_read,
+            "archive_open_bytes_read": opened_read,
             "range_setup_bytes_read": index_reads,
             "first_page_us": (open_time + first_request_time).as_micros(),
             "first_request_us": first_request_time.as_micros(),
@@ -200,7 +139,7 @@ fn stored_range_reads_only_requested_windows() {
             "first_page_bytes_read": first_range_reads,
             "three_more_windows_us": seek_time.as_micros(),
             "four_windows_bytes_read": range_reads,
-            "payload_length": ranges.length,
+            "payload_length": ranges.size(),
         })
     );
 }
@@ -233,31 +172,41 @@ fn stored_range_rejects_replaced_sources_and_compressed_entries() {
         max_entries: 0,
         ..limits.clone()
     };
+    let source = Arc::new(opened.source);
     assert!(matches!(
-        StoredRanges::open(&opened.source, entry, &policy, &no_entries, &cancel),
+        StoredZipRange::open(Arc::clone(&source), entry, &policy, &no_entries, &cancel),
         Err(ArchiveError::LimitExceeded(_))
     ));
-    let mut ranges = StoredRanges::open(&opened.source, entry, &policy, &limits, &cancel).unwrap();
-    assert_eq!(ranges.read(0).unwrap().1, WINDOW);
+    let (ranges, _) = StoredZipRange::open(source, entry, &policy, &limits, &cancel)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        sample(&ranges, 0, &limits, &cancel).unwrap().0.len(),
+        WINDOW
+    );
     std::fs::rename(&current, folder.path().join("previous.zip")).unwrap();
     std::fs::rename(&replacement, &current).unwrap();
-    assert!(matches!(ranges.read(0), Err(ArchiveError::SourceChanged)));
+    assert!(matches!(
+        sample(&ranges, 0, &limits, &cancel),
+        Err(ArchiveError::SourceChanged)
+    ));
     drop(ranges);
-    drop(opened);
     drop(folder);
     assert!(session.end());
 
     let deflated_zip = open(&deflated);
-    assert!(matches!(
-        StoredRanges::open(
-            &deflated_zip.source,
-            entry_id(&deflated_zip),
+    let compressed = entry_id(&deflated_zip);
+    assert!(
+        StoredZipRange::open(
+            Arc::new(deflated_zip.source),
+            compressed,
             &policy,
             &limits,
             &cancel
-        ),
-        Err(ArchiveError::Unsupported(_))
-    ));
+        )
+        .unwrap()
+        .is_none()
+    );
     println!(
         "{}",
         json!({

@@ -47,6 +47,8 @@ mod placement;
 mod portable_cleanup;
 pub mod post_action;
 pub mod preset;
+mod preview_range;
+pub use preview_range::{EntryPreviewRange, EntryPreviewWindow, PREVIEW_WINDOW_BYTES};
 mod preview_host;
 mod preview_model;
 #[cfg(test)]
@@ -327,6 +329,13 @@ struct Origin {
     uncharged_read: u64,
 }
 
+fn check_origin(origin: Option<&Origin>) -> Result<(), ArchiveError> {
+    match origin {
+        Some(origin) if origin.checked => origin.source.check_unchanged(),
+        _ => Ok(()),
+    }
+}
+
 impl ArchiveSnapshot {
     fn from_parts(
         id: String,
@@ -451,10 +460,7 @@ impl ArchiveSnapshot {
     /// Fail with `SourceChanged` when a private copy this snapshot reads,
     /// or the file it was copied from, changed since it was opened.
     pub fn check_backing(&self) -> Result<(), ArchiveError> {
-        match &self.origin {
-            Some(origin) if origin.checked => origin.source.check_unchanged(),
-            _ => Ok(()),
-        }
+        check_origin(self.origin.as_ref())
     }
 
     /// The selected file and each archive down to this one, joined by

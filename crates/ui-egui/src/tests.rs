@@ -4250,6 +4250,88 @@ fn stale_open_cannot_replace_a_newer_document_or_reopen_a_closed_one() {
 }
 
 #[test]
+fn the_preview_window_reads_a_large_stored_zip_entry_in_original_byte_pages() {
+    let fixture = Fixture::new(b"large.bin");
+    let mut payload = vec![b'a'; jobs::EXTENDED_PREVIEW_BYTES as usize + 1];
+    payload[jobs::EXTENDED_PREVIEW_BYTES as usize] = b'z';
+    fs::write(&fixture.path, stored_zip(b"large.bin", &payload)).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    assert!(
+        workspace.current.is_none(),
+        "selection keeps the automatic budget"
+    );
+    workspace.open_preview_window(&context);
+    assert!(
+        workspace.current.is_some(),
+        "the large Stored entry starts a page read"
+    );
+    finish_job(&mut workspace);
+    let page = workspace.range_preview.as_ref().expect("first byte page");
+    assert_eq!(page.window.offset, 0);
+    assert_eq!(
+        page.window.bytes,
+        vec![b'a'; arcforge_core::archive::PREVIEW_WINDOW_BYTES]
+    );
+    assert!(workspace.preview.is_none(), "no whole payload was loaded");
+
+    let source = Some(Arc::clone(&page.source));
+    let document = workspace.document.clone().unwrap();
+    let (worker, requests, _replies) = Worker::test_channels();
+    workspace.worker = Some(worker);
+    workspace.load_range_page(
+        document.clone(),
+        0,
+        source.clone(),
+        jobs::EXTENDED_PREVIEW_BYTES,
+        &context,
+    );
+    let canceled = requests.try_recv().unwrap();
+    assert!(workspace.stop_preview_read());
+    assert!(canceled.cancel.is_cancelled());
+    workspace.apply(Reply {
+        ticket: canceled.ticket,
+        result: Err(ArchiveError::SourceChanged),
+    });
+    assert_eq!(workspace.range_preview.as_ref().unwrap().window.offset, 0);
+    assert!(!workspace.source_changed);
+
+    workspace.load_range_page(document, 0, source, jobs::EXTENDED_PREVIEW_BYTES, &context);
+    let request = requests.try_recv().unwrap();
+    let report: jobs::ReportProgress = Arc::new(|_| {});
+    workspace.apply(Reply {
+        ticket: request.ticket,
+        result: jobs::execute(&request, &report),
+    });
+    let page = workspace.range_preview.as_ref().unwrap();
+    assert_eq!(page.window.offset, jobs::EXTENDED_PREVIEW_BYTES);
+    assert_eq!(page.window.bytes, b"z");
+
+    configure_style(&context);
+    workspace.dispatch_command(WorkspaceCommand::SelectAllPreview, &context);
+    workspace.dispatch_command(WorkspaceCommand::CopyPreview, &context);
+    let output = native_workspace_frame(
+        &context,
+        &mut workspace,
+        egui::vec2(1280.0, 800.0),
+        1,
+        vec![],
+    );
+    let mut expected = String::new();
+    jobs::write_hex_row_at(&mut expected, jobs::EXTENDED_PREVIEW_BYTES, b"z");
+    assert!(
+        output
+            .platform_output
+            .commands
+            .contains(&egui::OutputCommand::CopyText(expected))
+    );
+
+    workspace.close_preview_window();
+    assert!(workspace.range_preview.is_none());
+}
+
+#[test]
 fn closing_the_preview_window_stops_its_read_but_keeps_an_inspector_read() {
     let fixture = Fixture::new(b"entry.txt");
     let context = egui::Context::default();

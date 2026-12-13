@@ -622,6 +622,75 @@ fn stored_previews_return_complete_text_or_binary_and_verified_crc() {
 }
 
 #[test]
+fn stored_preview_windows_skip_payload_and_refuse_a_replaced_source() {
+    let payload: Vec<u8> = (0..5 * PREVIEW_WINDOW_BYTES)
+        .map(|index| (index >> 8) as u8)
+        .collect();
+    let mut entry = EntryFixture::stored(b"large.bin", &payload);
+    entry.descriptor = Some(true);
+    let fixture = zip_fixture(&[entry], b"");
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = file.open();
+    let id = snapshot.entries[0].id;
+    let cancel = CancellationToken::new();
+    let limits = ArchiveLimits {
+        max_preview_bytes: 64,
+        max_read_bytes: PREVIEW_WINDOW_BYTES as u64,
+        ..ArchiveLimits::default()
+    };
+    assert!(matches!(
+        preview_entry_payload(&snapshot, id, &limits, &cancel),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+
+    let range = open_entry_preview_range(&snapshot, id, &limits, &cancel)
+        .unwrap()
+        .expect("Stored ZIP uses direct windows");
+    assert_eq!(range.entry_id(), id);
+    assert_eq!(range.size(), payload.len() as u64);
+    // The total budget only fits one window. The bytes before this
+    // window cannot have been read to reach it.
+    let offset = 3 * PREVIEW_WINDOW_BYTES;
+    let page = range.read(offset as u64, &limits, &cancel).unwrap();
+    assert_eq!(page.offset, offset as u64);
+    assert_eq!(page.bytes, payload[offset..offset + PREVIEW_WINDOW_BYTES]);
+    let tail = range.read(range.size() - 3, &limits, &cancel).unwrap();
+    assert_eq!(tail.bytes, payload[payload.len() - 3..]);
+    assert!(
+        range
+            .read(u64::MAX, &limits, &cancel)
+            .unwrap()
+            .bytes
+            .is_empty()
+    );
+    let one_byte_short = ArchiveLimits {
+        max_read_bytes: PREVIEW_WINDOW_BYTES as u64 - 1,
+        ..limits.clone()
+    };
+    assert!(matches!(
+        range.read(offset as u64, &one_byte_short, &cancel),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+    let canceled = CancellationToken::new();
+    canceled.cancel();
+    assert!(matches!(
+        range.read(0, &limits, &canceled),
+        Err(ArchiveError::Cancelled)
+    ));
+
+    fs::rename(&file.path, file.directory.join("previous.zip")).unwrap();
+    fs::write(&file.path, &fixture.bytes).unwrap();
+    assert!(matches!(
+        range.read(0, &limits, &cancel),
+        Err(ArchiveError::SourceChanged)
+    ));
+    assert!(matches!(
+        range.read(u64::MAX, &limits, &cancel),
+        Err(ArchiveError::SourceChanged)
+    ));
+}
+
+#[test]
 fn deflate_preview_reads_the_complete_small_entry() {
     let payload = b"bounded deflate preview\n".repeat(1024);
     let fixture = zip_fixture(&[EntryFixture::deflated(b"compressed.txt", &payload)], b"");

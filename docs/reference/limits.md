@@ -113,7 +113,7 @@ cargo test --locked -p arcforge-core --all-features --lib \
 
 ## Previews ([#545](https://github.com/stokaro/arcforge/issues/545))
 
-A preview holds the whole verified entry in memory so the Text, Hex, Image and PDF views can share it. Its limits bound that memory; they are display limits of the preview, not of the work. #545 owns a preview beyond them (paged or disk-backed reading, a range view in the CLI). Until then the whole file is available without a size limit through Extract, Open in Default App, Open With, `arcforge-cli extract` and `arcforge-cli export-entry`.
+A whole-entry preview holds verified entry bytes in memory so Text, Hex, Image and PDF can share them. Its size limits bound that memory. Larger plain Stored ZIP entries can open a Hex preview that reads a 4 KiB page at a time without verifying the whole checksum. #545 owns the remaining paged, disk-backed and CLI preview work. The whole file is available without a size limit through Extract, Open in Default App, Open With, `arcforge-cli extract` and `arcforge-cli export-entry`.
 
 | Limit | Owner (source) | What the user sees |
 | --- | --- | --- |

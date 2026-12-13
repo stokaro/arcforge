@@ -3,8 +3,10 @@
 [#545](https://github.com/stokaro/arcforge/issues/545) tracks how a preview can
 display a small part of an entry while keeping archive I/O, decoder memory,
 and scratch space accountable. The desktop currently shares a complete
-`EntryPreviewPayload` between its views. The automatic view reads up to
-25 MiB, and the explicit view reads up to 64 MiB. [Preview limits](../reference/limits.md#previews-545).
+`EntryPreviewPayload` between its whole-entry views. The automatic view
+reads up to 25 MiB and the whole-entry explicit view reads up to 64 MiB.
+Larger plain Stored ZIP entries can open a partial Hex view in the
+separate preview window. [Preview limits](../reference/limits.md#previews-545).
 
 ## Acquisition choices
 
@@ -117,6 +119,28 @@ in its place inside an isolated private session. The old view rejected
 the next request. The replay also confirmed the metadata limit and
 rejected Deflate from the positional route. The generated inputs kept
 their hashes.
+
+### Desktop Stored view
+
+The explicit preview window reads one 4 KiB Hex page at a time for a
+plain Stored ZIP entry exceeding the whole-entry budget. The Inspector
+offers **Open Hex Preview** for these entries. The page number can jump
+to the end without traversing earlier bytes. Copy Page copies only the
+displayed original-byte rows with entry-relative offsets. The view marks
+its checksum unchecked. The range reopens an independently checked
+provider handle per request, so canceling a page does not affect a later
+request's budget or token. Closing the window or changing the selection
+discards the partial bytes and invalidates the request. The executable
+range replay uses the same provider path as the desktop.
+
+Three runs through the production adapter on macOS ARM64 27.2.1 read
+161 bytes for range setup and exactly 16 KiB for four 4 KiB pages of
+the 96 MiB member, with no payload spool. The first page took 0.77–9.65 ms
+after opening; the next three reads took 0.69–1.62 ms combined. The
+first page including the archive open took 2.84 ms, 5.65 ms and 234 ms.
+Peak test-process RSS was 17.56–17.59 MiB. The guard replay rejected source
+replacement, kept Deflate on the stream path, enforced the setup budget
+and removed its private fixture copy.
 
 ## Solid 7z extension
 

@@ -2077,6 +2077,46 @@ fn a_split_copy_is_held_to_the_limits_a_caller_set() {
 }
 
 #[test]
+fn a_nested_preview_range_keeps_its_spool_and_detects_parent_replacement() {
+    let folder = Folder::new();
+    let inner = zip(&[("deep.txt", b"deep")]);
+    let outer = zip(&[("inner.zip", &inner)]);
+    let path = folder.write("outer.zip", &outer);
+    let budget = budget();
+    let parent = open(&path, &budget, None).unwrap();
+    let child = nested(&parent, 0, &budget, None).unwrap();
+    let spool = child
+        .origin
+        .as_ref()
+        .unwrap()
+        .source
+        .host_window()
+        .unwrap()
+        .unwrap()
+        .path;
+    assert_ne!(spool, path);
+    let limits = ArchiveLimits::default();
+    let cancel = CancellationToken::new();
+    let range = crate::archive::open_entry_preview_range(&child, 0, &limits, &cancel)
+        .unwrap()
+        .unwrap();
+
+    drop(child);
+    drop(parent);
+    assert!(spool.is_file(), "the range still owns the private copy");
+    assert_eq!(range.read(0, &limits, &cancel).unwrap().bytes, b"deep");
+    replace(&path, &outer);
+    assert!(matches!(
+        range.read(0, &limits, &cancel),
+        Err(ArchiveError::SourceChanged)
+    ));
+
+    drop(range);
+    assert!(!spool.exists(), "ending the range freed the private copy");
+    assert_eq!(budget.usage().temp_bytes, 0);
+}
+
+#[test]
 fn changing_the_enclosing_file_invalidates_nested_snapshots() {
     let folder = Folder::new();
     let inner = zip(&[("deep.txt", b"deep")]);
