@@ -1044,16 +1044,57 @@ fn stopping_a_background_extraction_records_cancellation_even_with_a_buffered_qu
 
 #[test]
 fn a_background_extraction_that_needs_its_password_waits_for_the_original_archive() {
-    use super::archive_passwords::{CORPUS_PASSWORD, corpus, prompt};
+    use super::archive_passwords::corpus;
+
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(&fixture.path, corpus::corpus("7zip-aes256.zip")).unwrap();
+    background_extraction_password(&fixture, corpus::payload);
+}
+
+#[test]
+fn a_background_7z_extraction_rejects_a_wrong_password_before_opening_outputs() {
+    use super::archive_passwords::CORPUS_PASSWORD;
+    use arcforge_core::archive::sevenz::SevenZipWriteOptions;
+    use arcforge_core::archive::{
+        ArchivePassword, CreateFormat, CreateOptions, InputLimits, NewArchiveEncryption,
+        StreamLimits, create_archive_encrypted, plan_new_archive_inputs,
+    };
+
+    let mut fixture = Fixture::new(b"unused.txt");
+    let payload = b"A synthetic encrypted extraction fixture.\n";
+    let input = fixture.directory.join("note.txt");
+    fs::write(&input, payload).unwrap();
+    fixture.path = fixture.directory.join("fixture.7z");
+    let cancel = CancellationToken::new();
+    let inputs = plan_new_archive_inputs(&[input], &InputLimits::default(), &cancel).unwrap();
+    create_archive_encrypted(
+        &inputs,
+        &fixture.path,
+        &CreateOptions {
+            format: CreateFormat::SevenZip(SevenZipWriteOptions::default()),
+            ..CreateOptions::default()
+        },
+        Some(&NewArchiveEncryption {
+            password: ArchivePassword::new(CORPUS_PASSWORD.into()).unwrap(),
+            encrypt_names: false,
+        }),
+        &StreamLimits::default(),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    background_extraction_password(&fixture, |_| payload.to_vec());
+}
+
+fn background_extraction_password(fixture: &Fixture, expected: impl FnOnce(&str) -> Vec<u8>) {
+    use super::archive_passwords::{CORPUS_PASSWORD, prompt};
     use arcforge_core::activity::ActivityOutcome;
     use arcforge_core::archive::{ArchivePassword, PasswordStatus};
     use arcforge_core::jobs::JobState;
 
-    let fixture = Fixture::new(b"unused.txt");
-    fs::write(&fixture.path, corpus::corpus("7zip-aes256.zip")).unwrap();
-    let out = folder(&fixture);
+    let out = folder(fixture);
     let context = egui::Context::default();
-    let mut workspace = open(&fixture);
+    let mut workspace = open(fixture);
     let asked = prompt(
         &mut workspace,
         &[None, Some(("wrong", "")), Some((CORPUS_PASSWORD, ""))],
@@ -1148,6 +1189,7 @@ fn a_background_extraction_that_needs_its_password_waits_for_the_original_archiv
     tasks.run(&wrong, &context);
     workspace.poll();
     assert!(workspace.operations.has_extraction_question(id));
+    assert_eq!(document.snapshot.password_status(), PasswordStatus::Missing);
     assert!(workspace.password_prompt.is_none());
     assert!(fs::read_dir(&out).unwrap().next().is_none());
 
@@ -1170,14 +1212,14 @@ fn a_background_extraction_that_needs_its_password_waits_for_the_original_archiv
 
     let shown = asked.lock().unwrap();
     assert_eq!(shown.len(), 3);
-    assert!(
-        shown
-            .iter()
-            .all(|request| request.heading == "Enter the password for “fixture.zip”.")
+    let heading = format!(
+        "Enter the password for “{}”.",
+        fixture.path.file_name().unwrap().to_str().unwrap()
     );
+    assert!(shown.iter().all(|request| request.heading == heading));
     assert!(shown[2].retry);
     assert!(shown.iter().all(|request| request.remember.is_none()));
-    assert_eq!(fs::read(out.join(&name)).unwrap(), corpus::payload(&name));
+    assert_eq!(fs::read(out.join(&name)).unwrap(), expected(&name));
     assert_eq!(workspace.activity.entries().len(), 2);
     assert!(
         workspace

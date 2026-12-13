@@ -1273,6 +1273,7 @@ pub(super) enum Task {
         document: Arc<PreparedDocument>,
         password: ArchivePassword,
         entry: Option<EntryId>,
+        before_extraction: bool,
     },
     Reinterpret {
         document: Arc<PreparedDocument>,
@@ -2637,6 +2638,24 @@ pub(super) fn execute(
             document,
             password,
             entry,
+            before_extraction: true,
+        } => document
+            .snapshot
+            .unlock_for_extraction(
+                password,
+                *entry,
+                &StreamLimits {
+                    decoder_memory: document.decoder_memory(),
+                    ..StreamLimits::user_started()
+                },
+                &request.cancel,
+            )
+            .map(|()| Completed::Unlocked),
+        Task::Unlock {
+            document,
+            password,
+            entry,
+            before_extraction: false,
         } => document
             .snapshot
             .unlock(password, *entry, &request.cancel)

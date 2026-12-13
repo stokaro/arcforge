@@ -2309,9 +2309,11 @@ original archive and destination even if the window shows a different archive.
 before it writes, open its question the same way. Cancel leaves it waiting.
 A correct password resumes the same operation. The password stays in the
 original archive session. Some formats check a password during decoding. If
-the extraction has already created output, its report lists what was
-retained. Closing the workspace or quitting stops its running jobs and waits
-for them to finish.
+7z asks for a password here, ArcForge checks a member or compression block
+before it resumes writing. That check needs a recorded checksum. If an
+extraction has already created output, its report lists what was retained.
+Closing the workspace or quitting stops its running jobs and waits for them
+to finish.
 
 With `--output`, select a **new directory under an existing parent**. The output itself must not exist: an existing file, directory, symlink, or other object causes failure rather than merge, rename, overwrite, or reuse. The CLI retains native OS bytes for both archive and `--output` paths. Display text is never reopened as a filesystem path.
 

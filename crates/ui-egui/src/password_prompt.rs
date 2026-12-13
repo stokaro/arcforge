@@ -1109,6 +1109,7 @@ impl ArchiveWorkspace {
                         document: document.clone(),
                         password,
                         entry,
+                        before_extraction: false,
                     },
                     true,
                     &format!("Checking the password for “{name}”…"),

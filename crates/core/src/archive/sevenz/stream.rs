@@ -113,12 +113,7 @@ impl Session {
         meter: Option<ReadMeter>,
         cancel: &CancellationToken,
     ) -> Result<ArchiveStream<'a>, ArchiveError> {
-        let read_limits = ArchiveLimits {
-            max_read_bytes: limits.max_read_bytes,
-            operation_timeout: limits.operation_timeout,
-            decoder_memory: limits.decoder_memory,
-            ..self.limits.clone()
-        };
+        let read_limits = self.stream_read_limits(limits);
         Ok(Box::new(self.entries(
             binding,
             limits,
@@ -127,6 +122,66 @@ impl Session {
             meter,
             cancel,
         )?))
+    }
+
+    fn stream_read_limits(&self, limits: &StreamLimits) -> ArchiveLimits {
+        ArchiveLimits {
+            max_read_bytes: limits.max_read_bytes,
+            operation_timeout: limits.operation_timeout,
+            decoder_memory: limits.decoder_memory,
+            ..self.limits.clone()
+        }
+    }
+
+    fn check_entry_with_key(
+        &self,
+        access: EntryAccess,
+        id: EntryId,
+        has_key: impl FnOnce() -> bool,
+    ) -> Result<(), ArchiveError> {
+        let (index, record) = self.entry(id)?;
+        match (access, kind(record)) {
+            (_, EntryKind::Special | EntryKind::Symlink) => {
+                return Err(unsupported("links, anti-items, and special files"));
+            }
+            (EntryAccess::Preview, EntryKind::Directory) => {
+                return Err(unsupported("folder preview"));
+            }
+            _ => {}
+        }
+        if record.has_stream {
+            let layout = self.archive.stream_map.file_block_index[index]
+                .map(|block| &self.blocks[block])
+                .ok_or_else(|| invalid("entry has no compression block"))?;
+            layout.decoder.clone()?;
+            if layout.encrypted && !has_key() {
+                return Err(ArchiveError::PasswordRequired { entry_id: Some(id) });
+            }
+            if access == EntryAccess::Preview && !record.has_crc {
+                return Err(unsupported("preview needs a recorded entry checksum"));
+            }
+        }
+        Ok(())
+    }
+
+    /// An encrypted block can check its key with a member CRC, or with
+    /// the block's own CRC when the decoder reaches its last member.
+    fn password_probe_entry(&self, block: &BlockLayout, preferred: Option<usize>) -> Option<usize> {
+        if !block.encrypted || block.decoder.is_err() {
+            return None;
+        }
+        let files = &self.archive.files;
+        let member_crc = |index: &usize| {
+            let file = &files[*index];
+            file.has_stream && file.size > 0 && file.has_crc
+        };
+        preferred
+            .filter(member_crc)
+            .or_else(|| (block.first_entry..block.end_entry).find(member_crc))
+            .or_else(|| {
+                let last = block.end_entry.checked_sub(1)?;
+                (block.size > 0 && block.crc.is_some() && files[last].has_stream).then_some(last)
+            })
     }
 }
 
@@ -157,6 +212,60 @@ impl ArchiveSession for Session {
             *kept = Some(password.share());
             self.password_checked.store(false, Ordering::Relaxed);
         }
+        Ok(())
+    }
+
+    fn unlock_for_extraction(
+        &self,
+        password: &ArchivePassword,
+        entry: Option<EntryId>,
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        if !self.encrypted_blocks {
+            return self.unlock(password, entry, cancel);
+        }
+        let blocks = &self.archive.stream_map.file_block_index;
+        let requested = match entry {
+            Some(id) => {
+                let (index, _) = self.entry(id)?;
+                blocks[index]
+                    .map(|block| (&self.blocks[block], index))
+                    .filter(|(block, _)| block.encrypted)
+            }
+            None => None,
+        };
+        let probe = if let Some((block, index)) = requested {
+            self.password_probe_entry(block, Some(index))
+        } else {
+            self.blocks
+                .iter()
+                .find_map(|block| self.password_probe_entry(block, None))
+        };
+        let id = probe.ok_or_else(|| unsupported("no readable encrypted entry has a checksum to check the password before extraction"))? as EntryId;
+        // The candidate is local to this decoder. Other reads of the open
+        // document cannot pick it up before this check has passed.
+        let key = header_password(password)?;
+        let mut entries = self.entries(
+            Binding::Archive(&self.path),
+            limits,
+            &self.stream_read_limits(limits),
+            limits.max_read_bytes,
+            None,
+            cancel,
+        )?;
+        entries.key = Some(key);
+        let (entry, block_checked) = entries.copy(id, &mut io::sink(), &mut |_| {}, false)?;
+        Box::new(entries).finish()?;
+        if !(entry.crc32_verified || block_checked) {
+            return Err(unsupported(
+                "the encrypted entry has no checksum to check the password before extraction",
+            ));
+        }
+        cancel.check()?;
+        let mut kept = self.password.lock().unwrap_or_else(PoisonError::into_inner);
+        *kept = Some(password.share());
+        self.password_proven();
         Ok(())
     }
 
@@ -286,29 +395,7 @@ impl ArchiveSession for Session {
     }
 
     fn check_entry(&self, access: EntryAccess, id: EntryId) -> Result<(), ArchiveError> {
-        let (index, record) = self.entry(id)?;
-        match (access, kind(record)) {
-            (_, EntryKind::Special | EntryKind::Symlink) => {
-                return Err(unsupported("links, anti-items, and special files"));
-            }
-            (EntryAccess::Preview, EntryKind::Directory) => {
-                return Err(unsupported("folder preview"));
-            }
-            _ => {}
-        }
-        if record.has_stream {
-            let layout = self.archive.stream_map.file_block_index[index]
-                .map(|block| &self.blocks[block])
-                .ok_or_else(|| invalid("entry has no compression block"))?;
-            layout.decoder.clone()?;
-            if layout.encrypted && self.password().is_none() {
-                return Err(ArchiveError::PasswordRequired { entry_id: Some(id) });
-            }
-            if access == EntryAccess::Preview && !record.has_crc {
-                return Err(unsupported("preview needs a recorded entry checksum"));
-            }
-        }
-        Ok(())
+        self.check_entry_with_key(access, id, || self.password().is_some())
     }
 
     fn verify_metadata(
@@ -998,9 +1085,11 @@ impl Entries<'_> {
         id: EntryId,
         sink: &mut dyn Write,
         progress: &mut dyn FnMut(StreamProgress),
-    ) -> Result<StreamedEntry, ArchiveError> {
+        record_password: bool,
+    ) -> Result<(StreamedEntry, bool), ArchiveError> {
         self.check()?;
-        self.session.check_entry(EntryAccess::Extract, id)?;
+        self.session
+            .check_entry_with_key(EntryAccess::Extract, id, || self.key.is_some())?;
         let (index, entry) = self.session.entry(id)?;
         self.selection_fits(
             self.totals.entries.saturating_add(1),
@@ -1010,7 +1099,7 @@ impl Entries<'_> {
             return Err(ArchiveError::LimitExceeded("7z entry bytes".into()));
         }
         let before = self.totals.bytes_written;
-        let verified = if entry.has_stream {
+        let (verified, block_checked) = if entry.has_stream {
             let block = self.session.archive.stream_map.file_block_index[index]
                 .ok_or_else(|| invalid("entry has no compression block"))?;
             let layout = &self.session.blocks[block];
@@ -1024,29 +1113,33 @@ impl Entries<'_> {
             // 7z keeps no check value for a password: an encrypted block
             // that does not decode, or does not match its CRC, was read
             // with the wrong password, or is damaged.
-            let verified = self
+            let (verified, block_checked) = self
                 .copy_from_block(id, index, entry, block, sink, progress)
                 .map_err(|error| match error {
                     ArchiveError::InvalidArchive(_) if layout.encrypted => wrong_password(id),
                     error => error,
                 })?;
-            if layout.encrypted && verified {
+            if layout.encrypted && verified && record_password {
                 self.session.password_proven();
             }
-            verified
+            (verified, block_checked)
         } else {
-            true
+            (true, false)
         };
         self.totals.entries += 1;
-        Ok(StreamedEntry {
-            entry_id: id,
-            bytes_written: self.totals.bytes_written - before,
-            crc32_verified: verified,
-        })
+        Ok((
+            StreamedEntry {
+                entry_id: id,
+                bytes_written: self.totals.bytes_written - before,
+                crc32_verified: verified,
+            },
+            block_checked,
+        ))
     }
 
     /// Copy the entry at `index` of `block` to `sink`, decoding the entries
-    /// before it in the block first. Returns whether a CRC checked it.
+    /// before it in the block first. Reports CRC evidence for the entry and
+    /// for the entire block separately.
     fn copy_from_block(
         &mut self,
         id: EntryId,
@@ -1055,7 +1148,7 @@ impl Entries<'_> {
         block: usize,
         sink: &mut dyn Write,
         progress: &mut dyn FnMut(StreamProgress),
-    ) -> Result<bool, ArchiveError> {
+    ) -> Result<(bool, bool), ArchiveError> {
         let before = self.totals.bytes_written;
         let layout = &self.session.blocks[block];
         let mut cursor = match self.cursor.take() {
@@ -1109,10 +1202,13 @@ impl Entries<'_> {
             if layout.crc.is_some_and(|expected| actual != expected) {
                 return Err(invalid("block CRC-32 mismatch"));
             }
-            Ok(entry.has_crc || (layout.first_entry == index && layout.crc.is_some()))
+            Ok((
+                entry.has_crc || (layout.first_entry == index && layout.crc.is_some()),
+                layout.crc.is_some(),
+            ))
         } else {
             self.cursor = Some(cursor);
-            Ok(entry.has_crc)
+            Ok((entry.has_crc, false))
         }
     }
 
@@ -1239,7 +1335,7 @@ impl EntryStream for Entries<'_> {
         sink: &mut dyn Write,
         progress: &mut dyn FnMut(StreamProgress),
     ) -> Result<StreamedEntry, ArchiveError> {
-        let result = self.copy(id, sink, progress);
+        let result = self.copy(id, sink, progress, true).map(|(entry, _)| entry);
         if matches!(
             &result,
             Err(ArchiveError::InvalidArchive(_) | ArchiveError::WrongPassword { .. })

@@ -485,6 +485,19 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         ))
     }
 
+    /// Accept a password before a previously suspended extraction tries to
+    /// write again. Providers with no password check value can test it with
+    /// a read in isolation before putting it in the document session.
+    fn unlock_for_extraction(
+        &self,
+        password: &ArchivePassword,
+        entry: Option<EntryId>,
+        _limits: &StreamLimits,
+        cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        self.unlock(password, entry, cancel)
+    }
+
     /// What the session knows about its password.
     fn password_status(&self) -> PasswordStatus {
         PasswordStatus::NotNeeded
@@ -1785,6 +1798,19 @@ impl ArchiveSnapshot {
     ) -> Result<(), ArchiveError> {
         cancel.check()?;
         self.session.unlock(password, entry, cancel)
+    }
+
+    /// Check a supplied password before a suspended extraction may write.
+    pub fn unlock_for_extraction(
+        &self,
+        password: &ArchivePassword,
+        entry: Option<EntryId>,
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        cancel.check()?;
+        self.session
+            .unlock_for_extraction(password, entry, limits, cancel)
     }
 
     /// What the document's session knows about its password.

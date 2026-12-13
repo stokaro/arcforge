@@ -441,6 +441,7 @@ impl ArchiveWorkspace {
                 document,
                 password,
                 entry,
+                before_extraction: true,
             },
         );
         if let Some(queue) = &mut self.operations.queue
