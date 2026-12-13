@@ -493,3 +493,65 @@ impl ArchiveWorkspace {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{FormHost, FormWindow, SettingsPage};
+    use arcforge_core::archive::backends::{BackendState, BackendStatus};
+    use arcforge_core::archive::support::support_report_with;
+    use arcforge_form::FormEvent;
+
+    #[test]
+    fn a_failed_gzip_backend_is_visible_with_its_reason_on_the_formats_page() {
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        workspace.set_form_host(FormHost::Modeless);
+        workspace.open_settings(Some(SettingsPage::Formats));
+        let reason = "The deflate self-check did not reproduce the expected bytes.";
+        let report = support_report_with(&[BackendStatus {
+            id: "flate2",
+            codecs: &["deflate"],
+            state: BackendState::Failed(reason.into()),
+        }]);
+        workspace.forms.settings.as_mut().unwrap().formats.report = Some(Arc::new(report));
+
+        fn formats(workspace: &mut ArchiveWorkspace, context: &egui::Context) -> Row {
+            workspace
+                .form(FormWindow::Settings, context)
+                .unwrap()
+                .pages
+                .into_iter()
+                .flat_map(|page| page.rows)
+                .find(|row| row.label == "Formats")
+                .expect("Formats page")
+        }
+
+        let page = formats(&mut workspace, &context);
+        let Control::Table(table) = page.control else {
+            panic!("Formats page must have a table");
+        };
+        let gzip = table.rows.iter().find(|row| row.cells[1] == ".gz").unwrap();
+        assert!(
+            gzip.cells[2].starts_with("Unavailable: "),
+            "{}",
+            gzip.cells[2]
+        );
+        assert!(gzip.cells[2].contains(reason), "{}", gzip.cells[2]);
+
+        workspace.apply_form_event(
+            FormWindow::Settings,
+            FormEvent::Select {
+                row: page.key,
+                item: Some(gzip.key),
+            },
+            &context,
+        );
+        let Control::Table(table) = formats(&mut workspace, &context).control else {
+            panic!("Formats page must have a table");
+        };
+        let detail = &table.selection().expect("selected gzip row").detail;
+        assert!(detail.contains("Unavailable method: deflate"), "{detail}");
+        assert!(detail.contains(reason), "{detail}");
+    }
+}

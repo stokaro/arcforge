@@ -63,6 +63,61 @@ class MissedDragTests(unittest.TestCase):
                              [home / "Desktop" / check.APP_NAME, home / "Downloads" / check.APP_NAME])
 
 
+class RegistrationTests(unittest.TestCase):
+    INSTALLER = "/System/Library/CoreServices/Installer.app"
+    PACKAGE = "com.apple.installer-package-archive"
+    ZIP = "public.zip-archive"
+
+    def check_install(self, package_handlers, zip_handlers, previous_package_handlers=None):
+        archive_utility = "/System/Library/CoreServices/Applications/Archive Utility.app"
+        extension = str(check.INSTALLED / "Contents/PlugIns/ArcForgeQuickLook.appex")
+        before = {
+            "types": {
+                self.PACKAGE: {
+                    "known": True,
+                    "default": self.INSTALLER,
+                    "handlers": ([self.INSTALLER] if previous_package_handlers is None
+                                 else previous_package_handlers),
+                },
+                self.ZIP: {"known": True, "default": archive_utility, "handlers": [archive_utility]},
+            },
+            "files": {},
+        }
+        after = {
+            "types": {
+                self.PACKAGE: {"known": True, "default": self.INSTALLER, "handlers": package_handlers},
+                self.ZIP: {"known": True, "default": archive_utility, "handlers": zip_handlers},
+            },
+            "files": {},
+            "quick_look_paths": [extension],
+        }
+        probe = object.__new__(check.Probe)
+        probe.report = {"failures": []}
+        probe.compare_registrations("registered", before, after, installed=True)
+        return probe.report["failures"]
+
+    def test_installer_only_for_pkg_is_valid_when_arcforge_is_registered_for_zip(self):
+        self.assertEqual(self.check_install([self.INSTALLER], [str(check.INSTALLED)]), [])
+
+    def test_installer_and_arcforge_can_both_be_offered_for_pkg(self):
+        self.assertEqual(
+            self.check_install([self.INSTALLER, str(check.INSTALLED)], [str(check.INSTALLED)]), []
+        )
+
+    def test_installer_only_requires_the_baseline_to_match(self):
+        failures = self.check_install(
+            [self.INSTALLER], [str(check.INSTALLED)], [self.INSTALLER, "/Applications/Reader.app"]
+        )
+        self.assertEqual(len(failures), 1)
+        self.assertIn(self.PACKAGE, failures[0])
+
+    def test_missing_handlers_still_fail_for_pkg_and_zip(self):
+        failures = self.check_install([], [])
+        self.assertEqual(len(failures), 2)
+        self.assertTrue(any(self.PACKAGE in message for message in failures))
+        self.assertTrue(any(self.ZIP in message for message in failures))
+
+
 class SafetyTests(unittest.TestCase):
     def test_only_a_github_hosted_runner_or_a_marked_vm_is_disposable(self):
         self.assertTrue(check.disposable_mac({"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted"}))

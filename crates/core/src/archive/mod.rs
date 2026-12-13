@@ -597,6 +597,7 @@ pub struct EditReport {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub encryption: Option<RewriteEncryption>,
     pub bytes_written: u64,
+    /// The provider verified retained data. The field name is kept for compatibility.
     pub retained_crc32_verified: bool,
     /// Retained files whose packed data the save copied as it was, without
     /// decoding it.
@@ -635,14 +636,16 @@ pub struct EntryPreview {
     pub data_hex: String,
     /// Present only when the complete payload is valid UTF-8.
     pub text: Option<String>,
+    /// The provider verified the payload. The JSON field name is historical.
     pub crc32_verified: bool,
 }
 
-/// A complete CRC-checked payload without allocated text or hex copies.
+/// A complete payload without allocated text or hex copies.
 #[derive(Clone, Debug)]
 pub struct EntryPreviewPayload {
     pub entry_id: EntryId,
     pub bytes: Arc<Vec<u8>>,
+    /// The provider verified the payload using the archive format's check.
     pub crc32_verified: bool,
 }
 

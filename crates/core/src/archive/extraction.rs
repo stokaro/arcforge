@@ -239,8 +239,8 @@ pub struct ExtractionReport {
     /// Outputs that were not written, and why.
     pub skipped: Vec<SkippedOutput>,
     pub bytes_written: u64,
-    /// True when the complete operation verified CRC32 for every entry it
-    /// wrote. Skipped entries are not read.
+    /// The complete operation verified data for every entry it wrote.
+    /// Skipped entries are not read. The JSON field name is historical.
     pub crc32_verified: bool,
     pub incomplete: Option<IncompleteExtractionEntry>,
     pub error: Option<ArchiveError>,
@@ -2980,7 +2980,7 @@ struct Output<'j, 'p> {
     /// The AppleDouble members to apply, read as the archive stores them.
     apple: &'j mut apple_double::AppleDoubles<'p>,
     progress: &'j mut dyn FnMut(ExtractionProgress),
-    /// Every entry written so far had its CRC32 verified.
+    /// Every entry written so far was checked against a recorded checksum.
     crc32_verified: bool,
     /// Bytes copied from files this extraction wrote, which the stream
     /// does not count.

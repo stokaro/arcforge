@@ -43,6 +43,87 @@ fn names(directory: &Path) -> Vec<String> {
 }
 
 #[test]
+fn a_failed_extraction_reports_retained_files_and_preserves_a_failed_replacement() {
+    let fixture = Fixture::new();
+    let first = fixture.0.join("01-good.txt");
+    let broken = fixture.0.join("02-damaged.txt");
+    let later = fixture.0.join("03-later.txt");
+    let good = b"verified first member";
+    let damaged = b"damaged fixture content";
+    fs::write(&first, good).unwrap();
+    fs::write(&broken, damaged).unwrap();
+    fs::write(&later, b"last member").unwrap();
+
+    let archive = fixture.0.join("partial.zip");
+    success(
+        Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+            .args(["create", "--json", "--compression", "stored", "--output"])
+            .arg(&archive)
+            .arg("--")
+            .args([&first, &broken, &later])
+            .output()
+            .unwrap(),
+    );
+    let mut source = fs::read(&archive).unwrap();
+    let payload = source
+        .windows(damaged.len())
+        .position(|bytes| bytes == damaged)
+        .unwrap();
+    source[payload] = b'D';
+    fs::write(&archive, &source).unwrap();
+
+    for replace in [false, true] {
+        let destination = fixture.0.join(if replace { "existing" } else { "new" });
+        let previous = b"old content to keep";
+        let damaged_path = destination.join("02-damaged.txt");
+        let failure = if replace {
+            fs::create_dir(&destination).unwrap();
+            fs::write(&damaged_path, previous).unwrap();
+            archive_failure(extract_with(
+                &archive,
+                &[
+                    "--json",
+                    "--into",
+                    destination.to_str().unwrap(),
+                    "--choice",
+                    "02-damaged.txt=replace",
+                ],
+            ))
+        } else {
+            archive_failure(extract(&archive, &destination, &[]))
+        };
+        let report = &failure["data"]["extraction"];
+        assert_eq!(report["status"], "failed");
+        assert_eq!(report["destination_created"], !replace);
+        assert_eq!(report["completed_entries"], json!([0]));
+        assert_eq!(report["files_written"], 1);
+        assert_eq!(report["entries_planned"], 3);
+        assert_eq!(report["bytes_written"], good.len() + damaged.len());
+        assert_eq!(report["crc32_verified"], false);
+        assert_eq!(report["error"]["kind"], "invalid_archive");
+        assert_eq!(report["replaced"], json!([]));
+        assert_eq!(
+            report["incomplete"],
+            json!({
+                "entry_id": 1,
+                "path": "02-damaged.txt",
+                "bytes_written": damaged.len(),
+                "replacing": replace,
+            })
+        );
+        let expected = if replace {
+            previous.as_slice()
+        } else {
+            b"Damaged fixture content"
+        };
+        assert_eq!(fs::read(damaged_path).unwrap(), expected);
+        assert_eq!(fs::read(destination.join("01-good.txt")).unwrap(), good);
+        assert_eq!(names(&destination), ["01-good.txt", "02-damaged.txt"]);
+        assert_eq!(fs::read(&archive).unwrap(), source);
+    }
+}
+
+#[test]
 fn into_previews_refuses_and_then_applies_the_chosen_actions() {
     let fixture = Fixture::new();
     let original = fs::read(fixture.path()).unwrap();

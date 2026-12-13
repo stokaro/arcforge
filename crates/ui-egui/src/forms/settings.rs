@@ -71,6 +71,7 @@ mod key {
     pub const EVERY_VOLUME: u16 = 3;
     pub const SIZE_UNITS: u16 = 4;
     pub const RELATIVE_DATES: u16 = 5;
+    pub const NEWER_SCHEMA: u16 = 6;
     pub const TOOLBAR_VISIBLE: u16 = 10;
     pub const TOOLBAR_LABELS: u16 = 11;
     pub const TOOLBAR_ITEMS: u16 = 12;
@@ -326,7 +327,7 @@ impl ArchiveWorkspace {
     }
 
     fn general_rows(&self) -> Vec<Row> {
-        vec![
+        let mut rows = vec![
             Row {
                 keywords: &["theme", "night"],
                 ..row(
@@ -374,7 +375,19 @@ impl ArchiveWorkspace {
                     Control::Toggle(self.list_every_volume),
                 )
             },
-        ]
+        ];
+        if self.settings_from_newer_version {
+            rows.insert(
+                0,
+                row(
+                    key::NEWER_SCHEMA,
+                    preferences::NEWER_SETTINGS_NOTICE,
+                    "",
+                    Control::Heading,
+                ),
+            );
+        }
+        rows
     }
 
     fn toolbar_rows(&self, state: &State) -> Vec<Row> {

@@ -397,6 +397,52 @@ fn create_refuses_stream_options_it_cannot_honor_before_writing() {
 }
 
 #[test]
+fn preview_and_extraction_report_what_the_stream_verified() {
+    let fixture = Fixture::new();
+    let crc64 = corpus("xz/crc64.xz");
+    let unchecked = corpus("xz/no-check.xz");
+    for (name, source, checked) in [
+        ("crc64.xz", crc64.clone(), true),
+        ("sha256.xz", corpus("xz/sha256.xz"), true),
+        ("no-check.xz", unchecked.clone(), false),
+        ("mixed.xz", [crc64, unchecked].concat(), false),
+    ] {
+        let path = fixture.0.join(name);
+        fs::write(&path, &source).unwrap();
+
+        let preview = cli("preview", &path, &["--entry", "0"]);
+        assert!(preview.status.success(), "{name}: {:?}", preview.stderr);
+        let text = String::from_utf8(preview.stdout).unwrap();
+        assert!(
+            text.contains(&format!("Data verified: {checked}")),
+            "{name}: {text}"
+        );
+        assert!(!text.contains("CRC32 verified"), "{name}: {text}");
+        let json = success(cli("preview", &path, &["--entry", "0", "--json"]));
+        assert_eq!(
+            json["data"]["preview"]["crc32_verified"], checked,
+            "{name}: {json}"
+        );
+
+        let destination = fixture.0.join(format!("{name}.out"));
+        let output = cli(
+            "extract",
+            &path,
+            &["--output", destination.to_str().unwrap()],
+        );
+        assert!(output.status.success(), "{name}: {:?}", output.stderr);
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(
+            text.contains("Data verified for all extracted files."),
+            checked,
+            "{name}: {text}"
+        );
+        assert!(!text.contains("CRC32 verified"), "{name}: {text}");
+        assert_eq!(fs::read(&path).unwrap(), source);
+    }
+}
+
+#[test]
 fn info_export_and_dry_run_describe_a_stream_as_it_is() {
     let fixture = Fixture::new();
     let gzip = fixture.0.join("notes.txt.gz");

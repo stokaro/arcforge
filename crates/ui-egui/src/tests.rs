@@ -2928,6 +2928,43 @@ fn inspector_info_contains_the_selected_checksum_and_deselect_returns_to_overvie
 }
 
 #[test]
+fn a_checksum_without_crc32_is_verified_in_the_preview_only() {
+    let mut fixture = Fixture::new(b"unused.txt");
+    fixture.path.set_file_name("note.txt.xz");
+    let row = include_str!("../../../tests/fixtures/stream-corpus.txt")
+        .lines()
+        .find(|row| row.starts_with("xz/crc64.xz "))
+        .unwrap();
+    let hex = row.split_whitespace().nth(3).unwrap();
+    let bytes: Vec<u8> = (0..hex.len())
+        .step_by(2)
+        .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
+        .collect();
+    fs::write(&fixture.path, bytes).unwrap();
+
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let document = workspace.document.clone().unwrap();
+    let entry = &document.snapshot.entries[0];
+    assert!(entry.recorded_crc32().is_none());
+    workspace.select_row_key(&RowKey::Entry(entry.id), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    let preview = &workspace.preview.as_ref().unwrap().preview;
+    assert!(preview.crc32_verified, "the provider checked the CRC64");
+    assert_eq!(
+        workspace.status,
+        format!("Previewed {} bytes · Data verified", preview.bytes.len())
+    );
+
+    let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+        workspace.checksum_bar(ui, &document)
+    });
+    output.textures_delta.clear();
+    assert!(painted_text_rect(&output, "Not recorded").is_some());
+    assert!(painted_text_rect(&output, "Verified").is_none());
+}
+
+#[test]
 fn mouse_back_and_forward_buttons_follow_archive_folder_history() {
     let fixture = Fixture::new(b"Folder/guide.txt");
     let context = egui::Context::default();

@@ -2133,17 +2133,12 @@ fn update_archive(
                 code: 0,
                 text: saved_text(
                     format!(
-                        "Saved {} ({} added, {} replaced, {} deleted, {} folders added).{}",
+                        "Saved {} ({} added, {} replaced, {} deleted, {} folders added).",
                         escape_display(&report.destination),
                         report.files_added,
                         report.files_replaced,
                         report.entries_removed,
                         report.folders_added + report.folders_created,
-                        if report.retained_crc32_verified {
-                            " CRC32 verified."
-                        } else {
-                            ""
-                        },
                     ),
                     report,
                 ),
@@ -2855,15 +2850,10 @@ fn archive_operation(
                     code: 0,
                     text: saved_text(
                         format!(
-                            "Saved {} ({} removed, {} retained).{}",
+                            "Saved {} ({} removed, {} retained).",
                             escape_display(&saved.report.destination),
                             saved.report.entries_removed,
                             saved.report.entries_retained,
-                            if saved.report.retained_crc32_verified {
-                                " CRC32 verified."
-                            } else {
-                                ""
-                            },
                         ),
                         &saved.report,
                     ),
@@ -2909,14 +2899,9 @@ fn archive_operation(
                     code: 0,
                     text: saved_text(
                         format!(
-                            "Saved {} ({} renamed).{}",
+                            "Saved {} ({} renamed).",
                             escape_display(&saved.report.destination),
                             saved.report.entries_renamed,
-                            if saved.report.retained_crc32_verified {
-                                " CRC32 verified."
-                            } else {
-                                ""
-                            },
                         ),
                         &saved.report,
                     ),
@@ -2978,14 +2963,9 @@ fn archive_operation(
                     code: 0,
                     text: saved_text(
                         format!(
-                            "Saved {} ({} moved).{}",
+                            "Saved {} ({} moved).",
                             escape_display(&saved.report.destination),
                             saved.report.entries_renamed,
-                            if saved.report.retained_crc32_verified {
-                                " CRC32 verified."
-                            } else {
-                                ""
-                            },
                         ),
                         &saved.report,
                     ),
@@ -3039,14 +3019,9 @@ fn archive_operation(
                     code: 0,
                     text: saved_text(
                         format!(
-                            "Saved {} ({} folder added).{}",
+                            "Saved {} ({} folder added).",
                             escape_display(&saved.report.destination),
                             saved.report.folders_created,
-                            if saved.report.retained_crc32_verified {
-                                " CRC32 verified."
-                            } else {
-                                ""
-                            },
                         ),
                         &saved.report,
                     ),
@@ -3081,7 +3056,7 @@ fn archive_operation(
                     code: 0,
                     text: saved_text(
                         format!(
-                            "Saved {} (archive comment {}).{}",
+                            "Saved {} (archive comment {}).",
                             escape_display(&saved.report.destination),
                             if !saved.report.archive_comment_changed {
                                 "unchanged"
@@ -3089,11 +3064,6 @@ fn archive_operation(
                                 "removed"
                             } else {
                                 "replaced"
-                            },
-                            if saved.report.retained_crc32_verified {
-                                " CRC32 verified."
-                            } else {
-                                ""
                             },
                         ),
                         &saved.report,
@@ -3191,7 +3161,7 @@ fn preview_output(
             Output {
                 code: 0,
                 text: format!(
-                    "Snapshot: {}\nMetadata revision: {}\nEntry: {entry}\nBytes: {}\nCRC32 verified: {}\n{rendered}\n",
+                    "Snapshot: {}\nMetadata revision: {}\nEntry: {entry}\nBytes: {}\nData verified: {}\n{rendered}\n",
                     snapshot.id,
                     snapshot.metadata_revision,
                     preview.bytes.len(),
@@ -3465,7 +3435,7 @@ fn extraction_report_output(
                     report.bytes_written,
                     placement_lines(&report),
                     if report.crc32_verified {
-                        "Extraction completed. CRC32 verified for every entry written."
+                        "Extraction completed. Data verified for all extracted files."
                     } else {
                         "Extraction completed."
                     },
@@ -3851,6 +3821,9 @@ fn save_outcome(error: &ArchiveError) -> &'static str {
 /// published file.
 pub(crate) fn saved_text(summary: String, report: &arcforge_core::archive::EditReport) -> String {
     let mut text = summary;
+    if report.retained_crc32_verified && report.entries_retained > 0 {
+        text.push_str(" Retained data verified.");
+    }
     text.push('\n');
     if let Some(encryption) = &report.encryption {
         text.push_str(&encryption.summary());
@@ -4965,7 +4938,7 @@ mod tests {
         ] {
             assert!(output.text.contains(line), "{}", output.text);
         }
-        assert!(!output.text.contains("CRC32 verified"), "{}", output.text);
+        assert!(!output.text.contains("Data verified"), "{}", output.text);
     }
 
     #[test]
@@ -5077,14 +5050,9 @@ fn copy_entries(
                 text.push_str(&format!("Copy: {}\n", escape_display(path)));
             }
             text.push_str(&format!(
-                "Saved {} ({} copied).{}",
+                "Saved {} ({} copied).",
                 escape_display(&saved.report.destination),
                 saved.report.entries_copied,
-                if saved.report.retained_crc32_verified {
-                    " CRC32 verified."
-                } else {
-                    ""
-                },
             ));
             Output {
                 code: 0,

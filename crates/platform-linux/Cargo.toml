@@ -12,6 +12,9 @@ repository.workspace = true
 [dependencies]
 raw-window-handle.workspace = true
 
+[dev-dependencies]
+tempfile = "=3.27.0"
+
 # The Settings and FileChooser portals use zbus, and ashpd exports an
 # xdg-foreign parent for the FileChooser and GTK helper on Wayland.
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
