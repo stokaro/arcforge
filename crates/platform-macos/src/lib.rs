@@ -806,6 +806,7 @@ pub struct ExtractionProgressForm<'a> {
     pub item: Option<&'a str>,
     pub notice: &'a str,
     pub can_cancel: bool,
+    pub can_background: bool,
 }
 
 /// The archive list's columns in the workspace's order, as View > Sort By
@@ -893,6 +894,7 @@ pub enum Command {
         action: ExtractionFormAction,
     },
     CancelExtractionProgress(u64),
+    BackgroundExtractionProgress(u64),
     ExtractionConflict {
         serial: u64,
         intent: ExtractionConflictIntent,

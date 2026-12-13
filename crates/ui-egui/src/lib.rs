@@ -11613,6 +11613,7 @@ impl ArchiveWorkspace {
         let running = self.extraction_active();
         let mut visible = true;
         let mut cancel = false;
+        let mut background = None;
         let mut edit = false;
         let mut dismiss = false;
         let mut conflict_step = extract_into::ConflictStep::Stay;
@@ -11666,6 +11667,9 @@ impl ArchiveWorkspace {
                     ui.small(view.notice);
                     dialog_actions(ui, |ui| {
                         cancel = ui.add_enabled(view.can_cancel, egui::Button::new("Cancel extraction")).clicked();
+                        if view.can_background && ui.button("Continue in background").clicked() {
+                            background = Some(view.serial);
+                        }
                     });
                 }
                 ExtractionState::Finished(Ok(report)) => {
@@ -11742,6 +11746,9 @@ impl ArchiveWorkspace {
         }
         if cancel && !self.cancel_extraction_job() {
             self.cancel();
+        }
+        if let Some(serial) = background {
+            self.background_extraction_progress(serial, context);
         }
     }
 

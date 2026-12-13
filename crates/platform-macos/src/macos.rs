@@ -1408,9 +1408,9 @@ define_class!(
             }
         }
 
-        // SAFETY: Only the progress sheet's NSButton sends this selector.
-        #[unsafe(method(cancelExtractionProgress:))]
-        fn cancel_extraction_progress(&self, sender: &NSButton) {
+        // SAFETY: Only the progress sheet's NSButtons send this selector.
+        #[unsafe(method(extractionProgressButton:))]
+        fn run_extraction_progress_button(&self, sender: &NSButton) {
             if let Some(command) = self.ivars().extraction_progress.get().and_then(|sheet| sheet.pressed(sender)) {
                 self.enqueue(command);
             }

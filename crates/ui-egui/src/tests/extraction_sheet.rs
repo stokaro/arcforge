@@ -1984,6 +1984,24 @@ fn an_extraction_that_wrote_before_stopping_for_memory_reports_the_amount() {
 }
 
 #[test]
+fn writing_extraction_offers_background_in_the_progress_sheet() {
+    let fixture = archive(&[(b"one.txt", b"one")]);
+    let target = folder(&fixture);
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    let tasks = hold_jobs(&mut workspace);
+    workspace.review_extraction_parent(ExtractionScope::All, target, false);
+    assert!(!frame(&mut workspace).contains("Continue in background"));
+
+    start_default_extraction(&mut workspace, &context);
+    let pending = tasks
+        .try_recv()
+        .expect("the write is waiting on the worker");
+    assert!(matches!(pending.task, Task::Extract { .. }));
+    assert!(frame(&mut workspace).contains("Continue in background"));
+}
+
+#[test]
 fn native_extraction_progress_cancels_only_its_current_stage() {
     let fixture = archive(&[(b"one.txt", b"one")]);
     let target = folder(&fixture);
@@ -1998,6 +2016,7 @@ fn native_extraction_progress_cancels_only_its_current_stage() {
     assert_eq!(checking.heading, "Checking the destination…");
     assert_eq!(checking.fraction, None);
     assert!(checking.can_cancel);
+    assert!(!checking.can_background);
     let ExtractionState::Running { progress, .. } = &mut workspace.extraction.state else {
         panic!("checking stage has no progress state");
     };
@@ -2040,6 +2059,7 @@ fn native_extraction_progress_cancels_only_its_current_stage() {
     let stopping = workspace.native_extraction_progress().unwrap();
     assert_eq!(stopping.heading, "Canceling extraction…");
     assert!(!stopping.can_cancel);
+    assert!(!stopping.can_background);
     assert!(stopping.notice.contains("retained"));
     assert!(fs::read_dir(target).unwrap().next().is_none());
     assert_eq!(fs::read(&fixture.path).unwrap(), source);

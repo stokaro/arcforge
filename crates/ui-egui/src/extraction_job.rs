@@ -99,15 +99,7 @@ impl ArchiveWorkspace {
         let Some((id, _)) = self.extraction.job else {
             return !super::ArchiveWorkspace::extraction_active(self);
         };
-        let writing = matches!(
-            self.extraction.state,
-            ExtractionState::Running {
-                cancel_requested: false,
-                ..
-            }
-        ) && !self.extraction.checking
-            && self.extraction.held.is_none();
-        if !writing {
+        if !self.can_detach_extraction() {
             self.error = Some(
                 "Finish the choices of the running extraction, or stop it, then extract again."
                     .into(),
@@ -121,6 +113,19 @@ impl ArchiveWorkspace {
         self.extraction.open = false;
         self.status = "The extraction goes on in the background. Activity lists it.".into();
         true
+    }
+
+    pub(super) fn can_detach_extraction(&self) -> bool {
+        self.extraction.job.is_some()
+            && matches!(
+                self.extraction.state,
+                ExtractionState::Running {
+                    cancel_requested: false,
+                    ..
+                }
+            )
+            && !self.extraction.checking
+            && self.extraction.held.is_none()
     }
 
     /// Show `sample` of the presented extraction on the sheet and in the

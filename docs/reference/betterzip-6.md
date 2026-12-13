@@ -1590,6 +1590,21 @@ adds it.
 
 ## Recording a design decision
 
+**Background extraction (#834).** Finder gives file copies a separate
+progress window that can be shown again from the Window menu. BetterZip
+collects archive operations in its Drop Bar/Queue window. Microsoft describes
+File Explorer's independent copy progress dialog as a way to let the owner
+window remain usable. [Finder copy progress](https://cartageapp.com/guides/see-copy-progress-mac) ·
+[BetterZip operations queue](https://macitbetter.com/library/betterzip/docs/queue/#the-archive-operations-queue) ·
+[Microsoft progress dialog guidance](https://learn.microsoft.com/en-us/windows/win32/uxguide/win-dialog-box)
+
+ArcForge uses its existing Activity window for progress, Stop, and the
+completed report. **Continue in Background** is a secondary action on the
+writing stage of the extraction sheet. It closes the sheet and retains the
+same operation. Destination checks and pending reviews still need their own
+controls. Closing the workspace window keeps ArcForge's existing Stop and
+wait behavior.
+
 **Compact archive controls (#314).** At a 900-point window and 2× UI zoom,
 the Windows and Linux capture showed the trailing toolbar controls clipped.
 The compact layout keeps both pane toggles, Extract, Save, Search, and the

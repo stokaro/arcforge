@@ -1034,6 +1034,9 @@ impl NativeShell {
                         arcforge_platform_macos::Command::CancelExtractionProgress(serial) => {
                             workspace.cancel_native_extraction_progress(serial, context);
                         }
+                        arcforge_platform_macos::Command::BackgroundExtractionProgress(serial) => {
+                            workspace.background_native_extraction_progress(serial, context);
+                        }
                         arcforge_platform_macos::Command::ExtractionConflict { serial, intent } => {
                             workspace.answer_native_extraction_conflict(
                                 serial,
@@ -1248,6 +1251,7 @@ impl NativeShell {
                     item: progress.item.as_deref(),
                     notice: progress.notice,
                     can_cancel: progress.can_cancel,
+                    can_background: progress.can_background,
                 }));
             } else {
                 sync_extraction_conflicts(shell, workspace);
@@ -2117,6 +2121,7 @@ fn workspace_command(
         | Native::ExtractionForm { .. }
         | Native::ExtractionConflict { .. }
         | Native::CancelExtractionProgress(_)
+        | Native::BackgroundExtractionProgress(_)
         | Native::LeaveSearch
         | Native::LeaveControl { .. } => return None,
         Native::NewArchive => Workspace::NewArchive,

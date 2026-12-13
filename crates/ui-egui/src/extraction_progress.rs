@@ -14,6 +14,7 @@ pub struct ExtractionProgressView {
     pub item: Option<String>,
     pub notice: &'static str,
     pub can_cancel: bool,
+    pub can_background: bool,
 }
 
 impl ArchiveWorkspace {
@@ -51,6 +52,25 @@ impl ArchiveWorkspace {
                 .is_some_and(|view| view.can_cancel)
         {
             self.cancel_extraction_job();
+            context.request_repaint();
+        }
+    }
+
+    pub fn background_native_extraction_progress(&mut self, serial: u64, context: &egui::Context) {
+        if self
+            .native_extraction_progress()
+            .is_some_and(|view| view.can_background)
+        {
+            self.background_extraction_progress(serial, context);
+        }
+    }
+
+    pub(super) fn background_extraction_progress(&mut self, serial: u64, context: &egui::Context) {
+        if serial == self.extraction_progress_serial
+            && self.extraction.open
+            && self.can_detach_extraction()
+        {
+            self.detach_extraction();
             context.request_repaint();
         }
     }
@@ -121,6 +141,7 @@ impl ArchiveWorkspace {
                 .map(super::display_name),
             notice,
             can_cancel: !cancel_requested,
+            can_background: self.can_detach_extraction(),
         })
     }
 }
