@@ -117,6 +117,64 @@ fn the_window_stays_usable_while_its_archive_is_tested() {
     assert_eq!(logged_tests(&workspace), [ActivityOutcome::Completed]);
 }
 
+#[cfg(feature = "native-capture")]
+#[test]
+fn damaged_archive_capture_waits_for_the_background_test() {
+    use std::time::{Duration, Instant};
+
+    use crate::native_capture::{ReadyScene, Scene};
+
+    let mut fixture = Fixture::new(b"unused.txt");
+    fixture.path.set_file_name("Damaged.zip");
+    let payload = b"Original payload";
+    let mut bytes = stored_zip(b"note.txt", payload);
+    let offset = bytes
+        .windows(payload.len())
+        .position(|window| window == payload)
+        .unwrap();
+    bytes[offset] ^= 1;
+    fs::write(&fixture.path, bytes).unwrap();
+
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.filesystem = Some(
+        crate::filesystem::FilesystemBrowser::without_platform_places(context.clone()).unwrap(),
+    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !workspace.filesystem_favorites_ready() {
+        workspace.poll_filesystem_favorites();
+        assert!(Instant::now() < deadline, "Files did not finish starting");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let held = hold_operations(&mut workspace, 1);
+    let saved_copy = fixture.path.with_file_name("workspace-save.zip");
+
+    assert!(
+        workspace
+            .prepare_native_capture(Scene::TestFailure, &context, &saved_copy)
+            .unwrap()
+            .is_none()
+    );
+    let job = held.next();
+    assert!(workspace.current.is_none());
+    assert!(
+        workspace
+            .prepare_native_capture(Scene::TestFailure, &context, &saved_copy)
+            .unwrap()
+            .is_none()
+    );
+    held.run(job, &context);
+    finish_job(&mut workspace);
+    workspace.set_native_alerts(Box::new(|_, _| Box::pin(std::future::pending())));
+    workspace.service_test_alert(&NoNativeParent, &context);
+    assert!(matches!(
+        workspace
+            .prepare_native_capture(Scene::TestFailure, &context, &saved_copy)
+            .unwrap(),
+        Some(ReadyScene::TestFailure(_)),
+    ));
+}
+
 #[test]
 fn a_stop_after_the_result_changes_nothing() {
     let fixture = three_entries();
