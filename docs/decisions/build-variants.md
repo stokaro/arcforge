@@ -79,7 +79,7 @@ name `arcforge_variant`, because they would select a variant behind the option.
 | Application | ArcForge.app, `com.stokaro.arcforge` | The same | The same | ArcForge Unpacker Free.app, `com.stokaro.arcforge.unpacker`, its own icon |
 | In the bundle | The app, `arcforge-cli` beside it and inside it, the Quick Look extension | As the full one | The app with `arcforge-cli` and the extension inside it | The app alone |
 | About | Name and version | Also "Free edition" | Also "Mac App Store edition" | Name and version |
-| Signed entitlements | None for the app and the CLI; the extension's [own](../../crates/quicklook-macos/ArcForgeQuickLook.entitlements) | As the full one | Exactly the files in [`release/app-store`](../../release/app-store) | The App Store application's [`ArcForge.entitlements`](../../release/app-store/ArcForge.entitlements) |
+| Signed entitlements | [Developer ID entitlements](../../release/developer-id) give the application and Quick Look extension their shared App Group. Ad-hoc development bundles use the Free entitlements. | The extension's [sandbox entitlements](../../crates/quicklook-macos/ArcForgeQuickLook.entitlements) | Exactly the files in [`release/app-store`](../../release/app-store) | The App Store application's [`ArcForgeUnpackerFree.entitlements`](../../release/app-store/ArcForgeUnpackerFree.entitlements) |
 | Folder of settings and cached files | `ArcForge` | `ArcForge` | `ArcForge`, in the container | `ArcForge Unpacker Free`, in its own container |
 
 The first three have the same bundle identifier, so macOS takes them for one

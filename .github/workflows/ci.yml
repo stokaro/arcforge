@@ -469,11 +469,14 @@ jobs:
       # the Quick Look panel, and removes what it installed.
       - name: Check the Quick Look extension natively
         if: endsWith(matrix.target, '-apple-darwin')
+        env:
+          ARCFORGE_SIGN_MACOS: ${{ inputs.sign_macos || false }}
         run: |
           # The ARM64 leg has little time left; its job on macOS 26 runs the
           # shared corpus.
           options=(--automation --open-in-app)
           if [[ "$TARGET" == x86_64-* ]]; then options+=(--corpus); fi
+          if [[ "$ARCFORGE_SIGN_MACOS" == true ]]; then options+=(--not-archives); fi
           rm -rf "$RUNNER_TEMP/arcforge-quicklook-bundle"
           mkdir -p "$RUNNER_TEMP/arcforge-quicklook-bundle"
           ditto -x -k "$DIST"/arcforge-*-"$TARGET"*.zip "$RUNNER_TEMP/arcforge-quicklook-bundle"

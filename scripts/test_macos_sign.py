@@ -101,11 +101,12 @@ class SigningTests(unittest.TestCase):
                 return subprocess.CompletedProcess(args, 1, "", "error: The specified item could not be found in the keychain.")
             path = Path(args[-1])
             if path.name == Path(macos_sign.APPEX).name:
-                self.assertEqual(args[args.index("--entitlements") + 1], str(macos_sign.APPEX_ENTITLEMENTS))
+                self.assertEqual(args[args.index("--entitlements") + 1], str(macos_sign.DEVELOPER_APPEX_ENTITLEMENTS))
                 (path / "Contents/MacOS/arcforge-quicklook").write_bytes(b"signed extension")
                 (path / "Contents/_CodeSignature").mkdir(exist_ok=True)
                 (path / "Contents/_CodeSignature/CodeResources").write_bytes(b"extension seal")
             elif path.name == macos_sign.APP:
+                self.assertEqual(args[args.index("--entitlements") + 1], str(macos_sign.DEVELOPER_APP_ENTITLEMENTS))
                 (path / "Contents/MacOS/arcforge").write_bytes(b"signed main")
                 resources = path / "Contents/_CodeSignature/CodeResources"
                 resources.parent.mkdir()
@@ -117,7 +118,9 @@ class SigningTests(unittest.TestCase):
         elif args[:2] == ["lipo", "-archs"]:
             output = "arm64\n"
         elif args[:2] == ["codesign", "--display"] and "--entitlements" in args:
-            output = macos_sign.APPEX_ENTITLEMENTS.read_text()
+            path = Path(args[-1])
+            template = macos_sign.DEVELOPER_APP_ENTITLEMENTS if path.name == macos_sign.APP else macos_sign.DEVELOPER_APPEX_ENTITLEMENTS
+            output = template.read_text()
         elif args[:2] == ["codesign", "--display"]:
             output = f"TeamIdentifier={macos_sign.TEAM_ID}\nAuthority=Developer ID Application: V-Media\nTimestamp=now\nflags=0x10000(runtime)\n"
         elif args[:3] == ["xcrun", "notarytool", "submit"]:
@@ -318,6 +321,23 @@ class SigningTests(unittest.TestCase):
             macos_sign.main()
         full.assert_called_once_with(self.staging.resolve(), "-")
         store.assert_not_called()
+
+    def test_only_developer_id_signatures_claim_the_direct_preview_policy_group(self):
+        key = "com.apple.security.application-groups"
+        unentitled = plistlib.loads(macos_sign.APPEX_ENTITLEMENTS.read_bytes())
+        app = plistlib.loads(macos_sign.DEVELOPER_APP_ENTITLEMENTS.read_bytes())
+        extension = plistlib.loads(macos_sign.DEVELOPER_APPEX_ENTITLEMENTS.read_bytes())
+        group = [f"{macos_sign.TEAM_ID}.com.stokaro.arcforge.preview"]
+        self.assertEqual(app, {key: group})
+        self.assertEqual(extension.pop(key), group)
+        self.assertEqual(extension, unentitled)
+
+        with patch.object(macos_sign, "command") as command, patch.object(macos_sign, "verify_extension"):
+            macos_sign.sign_bundle(self.staging, "-")
+        signing = [args for args, _ in command.call_args_list if "--sign" in args]
+        self.assertNotIn("--entitlements", signing[0])
+        self.assertIn(macos_sign.APPEX_ENTITLEMENTS, signing[1])
+        self.assertNotIn("--entitlements", signing[2])
 
     def test_the_unpacker_is_signed_alone_in_the_sandbox(self):
         signed = []

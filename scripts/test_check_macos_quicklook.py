@@ -1,9 +1,11 @@
 """Exercise the Quick Look check's log and provider parsing without a Mac."""
 
+import json
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import check_macos_quicklook as check
@@ -105,6 +107,53 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(table["public.tar-archive"], [])
         self.assertEqual(check.competitors(table, "public.zip-archive"), ["com.example.archiver.quicklook"])
         self.assertEqual(check.competitors(table, "public.tar-archive"), [])
+
+
+class PreviewPolicyTests(unittest.TestCase):
+    def test_both_policy_versions_are_observed_and_the_desktop_profile_is_restored(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            settings = root / "Library/Application Support/ArcForge/settings.json"
+            settings.parent.mkdir(parents=True)
+            original = b'{"relative_dates":true}\n'
+            settings.write_bytes(original)
+            fixtures = root / "fixtures"
+            fixtures.mkdir()
+            (fixtures / "Trip Photos.zip").write_bytes(b"fixture ZIP")
+            (fixtures / "Sample.7z").write_bytes(b"fixture 7z")
+            seen = []
+            published = []
+
+            def publish(installed, options):
+                published.append(json.loads(settings.read_text()))
+                return "quit (asked)"
+
+            def preview(path, png, helper, expected, options):
+                excluded = published[-1]["not_archives"]
+                seen.append((path.name, excluded))
+                state = "Unavailable(ExcludedBySettings)" if path.suffix[1:] in excluded else "Complete"
+                return {"matched": state == expected}
+
+            with patch.object(Path, "home", return_value=root), \
+                    patch.object(check, "publish_preview_policy", side_effect=publish), \
+                    patch.object(check, "policy_preview", side_effect=preview), \
+                    patch.object(check.open_documents, "executable_processes", return_value=[]):
+                result = check.not_archives_policy(
+                    root / "ArcForge.app", fixtures, root, root, None, SimpleNamespace(timeout=0),
+                )
+            self.assertTrue(result["passed"])
+            self.assertEqual(seen, [("excluded-zip.zip", ["zip"]), ("unlisted-7z.7z", ["zip"]), ("restored-zip.zip", [])])
+            self.assertEqual(published[-1], {"relative_dates": True})
+            self.assertEqual(settings.read_bytes(), original)
+
+    def test_a_complete_preview_without_the_target_title_cannot_pass(self):
+        finder = {"panel": {"pid": 42}, "shown": [{"state": "Complete"}]}
+        title = {"shows": False, "capture": {"capture_kind": "native-window"}}
+        with patch.object(check, "show_in_finder", return_value=finder), \
+                patch.object(check, "wait_for_title", return_value=title), \
+                patch.object(check, "run", return_value=completed("")):
+            result = check.policy_preview(Path("Sample.zip"), Path("capture.png"), Path("helper"), "Complete", SimpleNamespace(timeout=0))
+        self.assertFalse(result["matched"])
 
 
 class PanelTests(unittest.TestCase):

@@ -1038,6 +1038,99 @@ def open_in_arcforge(installed: Path, fixtures: Path, scratch: Path, output: Pat
     return result
 
 
+def publish_preview_policy(installed: Path, options) -> str:
+    """Load the desktop profile and let normal quit drain the settings worker."""
+    executable = installed / "Contents/MacOS/arcforge"
+    run("open", "-a", installed)
+    pid = open_documents.wait_for(
+        "the installed ArcForge process",
+        lambda: next(iter(open_documents.executable_processes(executable)), None),
+        options.timeout,
+    )
+
+    def workspace_visible():
+        windows = open_documents.window_list(pid)
+        return isinstance(windows, list) and any(
+            window["pid"] == pid and window["layer"] == 0 and window["onscreen"]
+            for window in windows
+        )
+
+    try:
+        open_documents.wait_for("the ArcForge workspace", workspace_visible, options.timeout)
+    finally:
+        result = open_documents.quit_application(pid, options.timeout)
+    return result
+
+
+def policy_preview(path: Path, png: Path, helper: Path | None, expected: str, options) -> dict:
+    finder = show_in_finder(path, helper, options)
+    panel = finder.get("panel")
+    title = {}
+    try:
+        if panel:
+            title = wait_for_title(helper, panel["pid"], png, path.name, options.timeout)
+    finally:
+        run("osascript", "-e", 'tell application "System Events" to key code 53', check=False, timeout=30)
+        run("osascript", "-e", 'tell application "Finder" to close every window', check=False, timeout=30)
+    shown = finder.get("shown", [])
+    matched = (
+        bool(shown)
+        and shown[-1]["state"] == expected
+        and title.get("shows") is True
+        and title.get("capture", {}).get("capture_kind") == "native-window"
+    )
+    return {"expected": expected, "matched": matched, "finder": finder, "title": title}
+
+
+def not_archives_policy(installed: Path, fixtures: Path, scratch: Path, output: Path, helper: Path | None, options) -> dict:
+    """Exercise the signed app's policy publication and Finder's next request."""
+    settings = Path.home() / "Library/Application Support/ArcForge/settings.json"
+    original = settings.read_bytes() if settings.is_file() else None
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    executable = installed / "Contents/MacOS/arcforge"
+    trials = [
+        (["zip"], [
+            ("excluded-zip", "Trip Photos.zip", "Unavailable(ExcludedBySettings)"),
+            ("unlisted-7z", "Sample.7z", "Complete"),
+        ]),
+        ([], [("restored-zip", "Trip Photos.zip", "Complete")]),
+    ]
+    results = {}
+    quits = []
+
+    def restore_settings():
+        if original is None:
+            settings.unlink(missing_ok=True)
+        else:
+            settings.write_bytes(original)
+
+    try:
+        for excluded, scenes in trials:
+            # Use ArcForge's normal profile, so the app publishes the file
+            # to its group with its own signature. The probe never reads
+            # or writes directly inside the protected group container.
+            settings.write_text(json.dumps({"schema_version": 1, "not_archives": excluded}))
+            result = publish_preview_policy(installed, options)
+            quits.append(result)
+            if not result.startswith("quit (asked)"):
+                break
+            for scene, fixture, expected in scenes:
+                path = scratch / f"{scene}{Path(fixture).suffix}"
+                shutil.copyfile(fixtures / fixture, path)
+                results[scene] = policy_preview(path, output / f"not-archives-{scene}.png", helper, expected, options)
+    finally:
+        for pid in open_documents.executable_processes(executable):
+            open_documents.quit_application(pid, options.timeout)
+        restore_settings()
+        try:
+            restored = publish_preview_policy(installed, options)
+        finally:
+            restore_settings()
+    passed = len(quits) == len(trials) and all(result.startswith("quit (asked)") for result in quits)
+    return {"passed": passed and restored.startswith("quit (asked)") and all(step["matched"] for step in results.values()),
+            "trials": results, "quit": quits, "restored_profile": restored}
+
+
 def build_helper(directory: Path) -> Path | None:
     binary = directory / "capture-macos-window"
     result = run(
@@ -1317,6 +1410,8 @@ def check(options, source: Path, output: Path) -> dict:
             }
             if options.open_in_app:
                 report["open_in_app"] = open_in_arcforge(installed, fixtures, scratch, output, helper, options)
+            if options.not_archives:
+                report["not_archives"] = not_archives_policy(installed, fixtures, scratch, output, helper, options)
         finally:
             subprocess.run(["pkill", "-x", "qlmanage"], check=False)
             unregistered = None
@@ -1357,11 +1452,21 @@ def main() -> int:
         "--corpus", action="store_true",
         help="also preview every archive of the shared corpus and compare it with what the corpus says",
     )
+    parser.add_argument(
+        "--not-archives", action="store_true",
+        help="check the installed Developer ID bundle's Not Archives policy in Finder on a disposable runner",
+    )
     parser.add_argument("--timeout", type=float, default=60.0, help="seconds to wait for a preview to show")
     parser.add_argument("--settle", type=float, default=1.0, help="seconds to let a shown preview draw before a capture")
     options = parser.parse_args()
     if options.open_in_app and not options.automation:
         parser.error("--open-in-app clicks in Finder's panel and needs --automation")
+    if options.not_archives and (
+        not options.automation
+        or os.environ.get("GITHUB_ACTIONS") != "true"
+        or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
+    ):
+        parser.error("--not-archives changes the installed settings and requires --automation on a GitHub-hosted runner")
 
     source = options.app.resolve()
     if source.name != APP_NAME or not (source / APPEX).is_dir():
@@ -1490,6 +1595,7 @@ def main() -> int:
         "qlmanage_stalls_started_again": stalls,
         "slowest_scene_shown_after_seconds": max(measured, default=None),
         "open_in_arcforge": opened,
+        "not_archives": report.get("not_archives", {}).get("passed"),
         "captures": sum(
             scene["qlmanage"]["capture"].get("status") == "captured" for scene in report["scenes"]
         ),
@@ -1498,7 +1604,9 @@ def main() -> int:
     passed = registered and reselected and bool(warm.get("shown")) and moved_in_panel is not False and not (
         not_served or unexpected or versions or focus or finder_failed
         or differing or selection.get("problems") or changed or held
-    ) and (not options.open_in_app or bool(report.get("open_in_app", {}).get("passed")))
+    ) and (not options.open_in_app or bool(report.get("open_in_app", {}).get("passed"))) and (
+        not options.not_archives or bool(report.get("not_archives", {}).get("passed"))
+    )
     return 0 if passed else 1
 
 
