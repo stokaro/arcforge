@@ -350,25 +350,48 @@ func settledDockItem(_ title: String) throws -> CGRect {
         _ = arcforge.activate()
         let heldOverWindow = try drag(to: textArea, cancel: false, frame: "02-held-over-textedit")
         print("Copies written while held over TextEdit's window: \(heldOverWindow.count)")
-        let windowCopy = try wait("TextEdit's window did not read a recorded recovery-folder copy") { () -> URL? in
-            let files = copiedNotes()
-            return files.count == 1 && copyFolders().count == 1 && recordedCopies().count == 1 ? files[0] : nil
+        // An app that takes file promises, as TextEdit's text view may,
+        // gets the file where it asks, as Finder does, and nothing is kept
+        // in the recovery folder. An app that reads the file URL gets a
+        // recorded copy.
+        enum WindowDrop { case promised, recorded(URL) }
+        let windowDrop = try? wait("TextEdit's window got neither the file nor a recorded copy") { () -> WindowDrop? in
+            if recordedCopies().count == 1, copyFolders().count == 1, let file = copiedNotes().first {
+                return .recorded(file)
+            }
+            let attached = texts(editorWindow).contains { $0.contains("\u{FFFC}") }
+            return attached && copyFolders().isEmpty ? .promised : nil
         }
-        try require((try? String(contentsOf: windowCopy, encoding: .utf8)) == original,
-                    "The copy TextEdit's window got does not hold the entry's bytes")
-        let record = try JSONSerialization.jsonObject(with: Data(contentsOf: recordedCopies()[0])) as? [String: Any]
-        try require(record?["dragged_out_at"] is NSNumber, "The copy is not recorded as dragged out")
+        try capture(output, "03-textedit-after-window-drop")
+        var windowCopy: URL?
+        switch windowDrop {
+        case .none:
+            try require(false, "TextEdit's window got neither the file nor a recorded copy")
+        case .promised:
+            RunLoop.main.run(until: Date().addingTimeInterval(1))
+            try require(copyFolders().isEmpty && recordedCopies().isEmpty,
+                        "The promise TextEdit took left a copy in the recovery folder")
+            print("TextEdit took the file promise and attached the file; the recovery folder kept nothing.")
+        case .recorded(let file):
+            try require((try? String(contentsOf: file, encoding: .utf8)) == original,
+                        "The copy TextEdit's window got does not hold the entry's bytes")
+            let record = try JSONSerialization.jsonObject(with: Data(contentsOf: recordedCopies()[0])) as? [String: Any]
+            try require(record?["dragged_out_at"] is NSNumber, "The copy is not recorded as dragged out")
+            windowCopy = file
+            print("Releasing over TextEdit's window gave it the recorded copy \(file.path)")
+        }
         try require(!notesOpenInTextEdit(), "TextEdit opened the dropped file instead of attaching it")
-        print("Releasing over TextEdit's window gave it the recorded copy \(windowCopy.path)")
 
         // Released on TextEdit's Dock icon, the drop opens a copy of its
         // own in TextEdit, which an editor then changes.
         _ = arcforge.activate()
-        _ = try drag(to: dock, cancel: false, frame: "03-held-over-dock")
+        _ = try drag(to: dock, cancel: false, frame: "04-held-over-dock")
         _ = try wait("TextEdit did not open Notes.txt from its Dock icon") { notesOpenInTextEdit() ? true : nil }
-        let copy = try wait("The Dock's drop did not leave a second recorded copy") { () -> URL? in
-            let files = copiedNotes().filter { $0.standardizedFileURL != windowCopy.standardizedFileURL }
-            return files.count == 1 && copyFolders().count == 2 && recordedCopies().count == 2 ? files[0] : nil
+        let expected = windowCopy == nil ? 1 : 2
+        let copy = try wait("The Dock's drop did not leave a recorded copy") { () -> URL? in
+            let files = copiedNotes().filter { $0.standardizedFileURL != windowCopy?.standardizedFileURL }
+            return files.count == 1 && copyFolders().count == expected && recordedCopies().count == expected
+                ? files[0] : nil
         }
         try require((try? String(contentsOf: copy, encoding: .utf8)) == original,
                     "The copy TextEdit opened does not hold the entry's bytes")
@@ -390,10 +413,10 @@ func settledDockItem(_ title: String) throws -> CGRect {
 
         // A change answered with Not Now is asked about again when quitting:
         // Update in Archive stops quitting and stages it.
-        try answer(question, "Not Now", frame: "04-update-question")
+        try answer(question, "Not Now", frame: "05-update-question")
         key(12, flags: .maskCommand) // Command-Q quits ArcForge.
         let keepChanges = "Do you want to keep the changes made to “Notes.txt”?"
-        try answer(keepChanges, "Update in Archive", frame: "05-quit-question")
+        try answer(keepChanges, "Update in Archive", frame: "06-quit-question")
         RunLoop.main.run(until: Date().addingTimeInterval(1))
         try require(application.isRunning, "Update in Archive did not stop quitting")
         try require(entry(archive, "Notes.txt") == original, "The archive changed before Save")
@@ -406,7 +429,7 @@ func settledDockItem(_ title: String) throws -> CGRect {
         try answer(question, "Not Now")
         key(13, flags: .maskCommand) // Command-W closes the archive.
         let beforeClosing = "Do you want to update “Notes.txt” in “\(archive.lastPathComponent)” before closing it?"
-        try answer(beforeClosing, "Update in Archive", frame: "06-before-closing-question")
+        try answer(beforeClosing, "Update in Archive", frame: "07-before-closing-question")
         RunLoop.main.run(until: Date().addingTimeInterval(1))
         try require(windows(app).contains {
             (attribute($0, "AXTitle") as? String)?.contains(archive.lastPathComponent) == true
@@ -422,8 +445,10 @@ func settledDockItem(_ title: String) throws -> CGRect {
         _ = try wait("ArcForge did not quit") { application.isRunning ? nil : true }
         try require(application.terminationStatus == 0, "ArcForge exited with \(application.terminationStatus)")
         try require(FileManager.default.fileExists(atPath: copy.path), "Quitting removed the copy TextEdit opened")
-        try require(FileManager.default.fileExists(atPath: windowCopy.path),
-                    "Quitting removed the copy TextEdit's window was given")
-        print("Quitting kept both copies that were given to TextEdit.")
+        if let windowCopy {
+            try require(FileManager.default.fileExists(atPath: windowCopy.path),
+                        "Quitting removed the copy TextEdit's window was given")
+        }
+        print("Quitting kept the copies that were given to TextEdit.")
     }
 }
