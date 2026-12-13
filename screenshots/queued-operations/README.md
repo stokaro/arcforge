@@ -71,15 +71,24 @@ Archive job, an available Open command, and an unchanged source ZIP.
 | Desktop | Writing progress | After continuing in the background | Capture evidence |
 | --- | --- | --- | --- |
 | macOS 26 ARM64 | [AppKit progress sheet](macos-26-aarch64-apple-darwin/127-extract-writing-progress-native-window.png) | [AppKit window](macos-26-aarch64-apple-darwin/120-after-continue-in-background-native-window.png) | [Hosted artifact](https://github.com/stokaro/arcforge/actions/runs/49094476322/artifacts/16668745866) |
+| Windows Server 2025 x64 | [Win32 progress dialog](x86_64-pc-windows-msvc/127-extract-writing-progress-native-window.png) | [Workspace client area](x86_64-pc-windows-msvc/120-after-continue-in-background.png) | [Hosted artifact](https://github.com/stokaro/arcforge/actions/runs/49100690310/artifacts/16671124911) |
+| Windows 11 ARM64 | [Win32 progress dialog](aarch64-pc-windows-msvc/127-extract-writing-progress-native-window.png) | [Workspace client area](aarch64-pc-windows-msvc/120-after-continue-in-background.png) | [Hosted artifact](https://github.com/stokaro/arcforge/actions/runs/49100690310/artifacts/16671748816) |
 | Ubuntu 24.04 ARM64, Openbox/X11 | [In-app progress form](aarch64-unknown-linux-gnu/127-extract-writing-progress.png) | [Workspace client area](aarch64-unknown-linux-gnu/120-after-continue-in-background.png) | [Hosted artifact](https://github.com/stokaro/arcforge/actions/runs/49094476322/artifacts/16668812264) |
 
-These are unaltered 1280 × 800 PNGs in light appearance at 1× from
+The macOS and Linux frames are unaltered 1280 × 800 PNGs at 1× in light appearance from
 `495b8965a`. The native capture build uses Metal on macOS and Glow on
 Linux. The macOS frames show the rounded toolbar and owned progress sheet.
 The Linux frames show the compact command bar and the workspace-drawn
 progress form. Both restored frames show the same selected Documents folder,
 its expanded Outline rows, the Info card and the Activity entry point.
 
-The Windows x64 observer stopped at its argument check before it invoked
-the button. The [updated Windows replay](https://github.com/stokaro/arcforge/actions/runs/49097596954)
-is the next verification for that platform.
+The Windows frames come from the clean `b3a99eed7` native capture build
+in light appearance at 96 DPI, with Glow and the CI software OpenGL driver.
+Each 545 × 321 dialog frame comes from the interactive desktop. The
+observer verified the owned Win32 dialog and its **Continue in background**
+button, activated that control, and checked that the dialog closed and the
+owner regained focus. The unaltered 960 × 640 follow-up frames show the
+application's client area. The menu and title area at the top contains
+transparent pixels in these frames. Scene 120 recorded the same extraction
+at 170 bytes, the separate test, and the available Open command on both
+architectures.
