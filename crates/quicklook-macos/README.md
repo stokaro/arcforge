@@ -182,6 +182,11 @@ The extension reads three keys from its own defaults domain,
 Choosing columns in the header menu writes `Columns`. The sandbox keeps the
 domain in the extension's container,
 `~/Library/Containers/com.stokaro.arcforge.quicklook/Data/Library/Preferences/`.
+For a ZIP with legacy names, secondary-click the column header and choose
+**Filename Encoding**. This applies to the current preview. Declared Unicode
+names keep their interpretation, and the archive stays unchanged. Use
+**Automatic** to return to the default filename policy.
+
 Sharing settings with the app needs an App Group, whose identifier starts
 with the Developer ID team (`G663WAP3L2`) and which only a team-signed build
 can use. When the signed packages of #98 exist, the app and the extension

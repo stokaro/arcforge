@@ -188,16 +188,27 @@ pub fn load_preview(
     ticket: &PreviewTicket,
     limits: &PreviewLimits,
 ) -> PreviewOutcome {
+    load_preview_with_filename_policy(source, ticket, limits, &FilenamePolicy::default())
+}
+
+/// Open a preview with an explicit read-only interpretation of the member names.
+pub fn load_preview_with_filename_policy(
+    source: PreviewSource,
+    ticket: &PreviewTicket,
+    limits: &PreviewLimits,
+    policy: &FilenamePolicy,
+) -> PreviewOutcome {
     let generation = ticket.generation();
     // Nothing the closure touches is used after a panic: the source is
     // moved in and dropped while unwinding, and the ticket and limits are
     // only read.
-    catch_unwind(AssertUnwindSafe(|| open_and_build(source, ticket, limits))).unwrap_or_else(|_| {
-        PreviewOutcome {
-            generation,
-            model: ArchivePreviewModel::unavailable(PreviewFailure::Unreadable),
-            diagnostic: Some(PANIC_DIAGNOSTIC.to_owned()),
-        }
+    catch_unwind(AssertUnwindSafe(|| {
+        open_and_build(source, ticket, limits, policy)
+    }))
+    .unwrap_or_else(|_| PreviewOutcome {
+        generation,
+        model: ArchivePreviewModel::unavailable(PreviewFailure::Unreadable),
+        diagnostic: Some(PANIC_DIAGNOSTIC.to_owned()),
     })
 }
 
@@ -205,13 +216,13 @@ fn open_and_build(
     source: PreviewSource,
     ticket: &PreviewTicket,
     limits: &PreviewLimits,
+    policy: &FilenamePolicy,
 ) -> PreviewOutcome {
-    let policy = FilenamePolicy::default();
     let cancel = ticket.cancellation();
     let diagnose: Box<dyn Fn(&ArchiveError) -> OpenDiagnosis>;
     let opened = match source {
         PreviewSource::Path(path) => {
-            let opened = open_archive_for_preview(&path, &policy, &limits.archive, cancel);
+            let opened = open_archive_for_preview(&path, policy, &limits.archive, cancel);
             diagnose = Box::new(move |error| diagnose_open(&path, error));
             opened
         }
@@ -219,7 +230,7 @@ fn open_and_build(
             let stream = Arc::new(stream);
             let opened = open_lent_archive(
                 Arc::clone(&stream),
-                &policy,
+                policy,
                 &limits.archive,
                 limits.lent_copy_bytes,
                 cancel,

@@ -7,7 +7,7 @@ use std::path::Path;
 use std::ptr;
 use std::time::{Duration, Instant};
 
-use arcforge_core::archive::PreviewState;
+use arcforge_core::archive::{FilenameEncoding, PreviewState};
 use objc2::rc::Retained;
 use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, msg_send};
 use objc2_app_kit::{
@@ -41,6 +41,8 @@ pub struct RenderScene<'a> {
     /// Click Show Hidden Items after expanding.
     pub toggle_hidden: bool,
     pub select: Option<&'a str>,
+    /// Activate a choice through the actual native header submenu.
+    pub filename_encoding: Option<FilenameEncoding>,
     /// Drag the divider at Date Modified's right edge by this many points,
     /// to the right when positive, through the header's own tracking.
     pub drag_date_divider: Option<f64>,
@@ -124,19 +126,35 @@ pub fn render_scene(scene: &RenderScene) -> Result<RenderReport, String> {
 
     let url = NSURL::from_file_path(scene.archive).ok_or("the archive path is not a file URL")?;
     controller.prepare(&url);
-    let deadline = Instant::now() + Duration::from_secs(120);
-    while controller.ivars().model.borrow().state == PreviewState::Loading {
-        if Instant::now() > deadline {
-            return Err("the archive did not load within 120 seconds".into());
-        }
-        run_loop(0.05);
-    }
+    wait_for_preview(&controller)?;
 
     let views = controller
         .ivars()
         .views
         .get()
         .ok_or("the view was not built")?;
+    if let Some(encoding) = scene.filename_encoding {
+        if views.filename_encoding.isHidden() {
+            return Err("the filename encoding menu is hidden".into());
+        }
+        let menu = views
+            .filename_encoding
+            .submenu()
+            .ok_or("no filename encoding submenu")?;
+        let index = FilenameEncoding::ALL
+            .iter()
+            .position(|choice| *choice == encoding)
+            .ok_or("the encoding is not in the filename registry")? as isize
+            + 1;
+        menu.performActionForItemAtIndex(index);
+        wait_for_preview(&controller)?;
+        if menu
+            .itemAtIndex(index)
+            .is_none_or(|item| item.state() != NSControlStateValueOn)
+        {
+            return Err("the filename encoding was not selected".into());
+        }
+    }
     for label in scene.expand {
         let item = views.outline.itemAtRow(row(&controller, views, label)?);
         // SAFETY: The item is one of this outline's own items.
@@ -236,6 +254,17 @@ pub fn render_scene(scene: &RenderScene) -> Result<RenderReport, String> {
     };
     window.close();
     Ok(report)
+}
+
+fn wait_for_preview(controller: &PreviewController) -> Result<(), String> {
+    let deadline = Instant::now() + Duration::from_secs(120);
+    while controller.ivars().model.borrow().state == PreviewState::Loading {
+        if Instant::now() > deadline {
+            return Err("the archive did not load within 120 seconds".into());
+        }
+        run_loop(0.05);
+    }
+    Ok(())
 }
 
 fn row(controller: &PreviewController, views: &Views, label: &str) -> Result<isize, String> {

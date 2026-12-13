@@ -12,8 +12,8 @@ use std::time::Instant;
 use std::sync::Arc;
 
 use arcforge_core::archive::{
-    ArchivePreviewModel, PreviewFailure, PreviewOutcome, PreviewRequests, PreviewState,
-    PreviewTicket,
+    ArchivePreviewModel, FilenameEncoding, PreviewFailure, PreviewOutcome, PreviewRequests,
+    PreviewState, PreviewTicket,
 };
 use block2::Block;
 use dispatch2::{DispatchQueue, MainThreadBound};
@@ -44,7 +44,7 @@ use objc2_foundation::{
 use objc2_uniform_type_identifiers::UTType;
 
 use crate::columns::{Column, ItemKind, Settings, item_kind, name_width_to_fill};
-use crate::load::{load, shown_diagnostic};
+use crate::load::{load_with_encoding, shown_diagnostic};
 use crate::outline::{Expansion, VisibleTree, is_folder};
 use crate::text::{self, DateStyle, Formats, StateMessage};
 
@@ -206,6 +206,7 @@ struct Views {
     hidden: Retained<NSButton>,
     columns: Vec<(Column, Retained<NSTableColumn>)>,
     header_menu: Retained<NSMenu>,
+    filename_encoding: Retained<NSMenuItem>,
 }
 
 impl Drop for Views {
@@ -224,6 +225,12 @@ impl Drop for Views {
             // SAFETY: Clearing a menu item's weak target.
             unsafe { item.setTarget(None) };
         }
+        if let Some(menu) = self.filename_encoding.submenu() {
+            for item in menu.itemArray() {
+                // SAFETY: Clearing the weak target before the controller is dropped.
+                unsafe { item.setTarget(None) };
+            }
+        }
     }
 }
 
@@ -232,6 +239,7 @@ struct ControllerIvars {
     /// controller cancels its load and makes any late result stale.
     requests: Arc<PreviewRequests>,
     url: RefCell<Option<Retained<NSURL>>>,
+    filename_encoding: Cell<Option<FilenameEncoding>>,
     model: RefCell<Rc<ArchivePreviewModel>>,
     diagnostic: RefCell<Option<String>>,
     tree: RefCell<Rc<VisibleTree>>,
@@ -255,6 +263,7 @@ impl ControllerIvars {
         Self {
             requests: PreviewRequests::new(),
             url: RefCell::default(),
+            filename_encoding: Cell::new(None),
             model: RefCell::new(Rc::new(ArchivePreviewModel::loading())),
             diagnostic: RefCell::default(),
             tree: RefCell::default(),
@@ -345,6 +354,27 @@ define_class!(
             self.ivars().settings.borrow_mut().toggle(*column);
             self.apply_columns();
             save_columns(&self.ivars().settings.borrow());
+        }
+
+        // SAFETY: Target-action of an item in the native Filename Encoding submenu.
+        #[unsafe(method(selectFilenameEncoding:))]
+        fn select_filename_encoding(&self, sender: &NSMenuItem) {
+            let encoding = match sender.tag() {
+                0 => None,
+                tag => {
+                    let Some(encoding) = usize::try_from(tag.saturating_sub(1)).ok()
+                        .and_then(|index| FilenameEncoding::ALL.get(index)) else { return };
+                    Some(*encoding)
+                }
+            };
+            if self.ivars().filename_encoding.get() == encoding {
+                return;
+            }
+            let Some(path) = self.ivars().url.borrow().as_ref().and_then(|url| url.to_file_path()) else {
+                return;
+            };
+            self.ivars().filename_encoding.set(encoding);
+            self.start(path, self.ivars().requests.begin());
         }
     }
 
@@ -463,6 +493,7 @@ impl PreviewController {
         // state in the presented view.
         let _ = self.view();
         *self.ivars().url.borrow_mut() = Some(url.retain());
+        self.ivars().filename_encoding.set(None);
         // A new request cancels the previous one, if Quick Look ever asks
         // the same controller twice.
         let ticket = self.ivars().requests.begin();
@@ -488,10 +519,11 @@ impl PreviewController {
         *self.ivars().diagnostic.borrow_mut() = None;
         self.show_model();
         let controller = MainThreadBound::new(Weak::from_retained(&self.retain()), self.mtm());
+        let filename_encoding = self.ivars().filename_encoding.get();
         let spawned = std::thread::Builder::new()
             .name("arcforge-quicklook-load".into())
             .spawn(move || {
-                let outcome = load(path, &ticket);
+                let outcome = load_with_encoding(path, &ticket, filename_encoding);
                 DispatchQueue::main().exec_async(move || {
                     let Some(mtm) = MainThreadMarker::new() else {
                         return;
@@ -732,6 +764,29 @@ impl PreviewController {
         } else {
             NSControlStateValueOff
         });
+        let supports_encoding = model.identity.as_ref().is_some_and(|identity| {
+            matches!(identity.format.as_str(), "zip" | "zip64" | "split-zip")
+        });
+        views.filename_encoding.setHidden(!supports_encoding);
+        if let Some(menu) = views.filename_encoding.submenu() {
+            let selected = self
+                .ivars()
+                .filename_encoding
+                .get()
+                .and_then(|encoding| {
+                    FilenameEncoding::ALL
+                        .iter()
+                        .position(|choice| *choice == encoding)
+                })
+                .map_or(0, |index| index as isize + 1);
+            for item in menu.itemArray() {
+                item.setState(if item.tag() == selected {
+                    NSControlStateValueOn
+                } else {
+                    NSControlStateValueOff
+                });
+            }
+        }
     }
 
     fn view_for_column(
@@ -848,16 +903,52 @@ impl PreviewController {
         }
         self.update_date_style();
         for item in views.header_menu.itemArray() {
-            let shown = usize::try_from(item.tag())
+            let Some(column) = usize::try_from(item.tag())
                 .ok()
                 .and_then(|tag| Column::ALL.get(tag))
-                .is_some_and(|column| settings.columns.contains(column));
-            item.setState(if shown {
+            else {
+                continue;
+            };
+            item.setState(if settings.columns.contains(column) {
                 NSControlStateValueOn
             } else {
                 NSControlStateValueOff
             });
         }
+    }
+
+    fn filename_encoding_menu(&self) -> Retained<NSMenuItem> {
+        let mtm = self.mtm();
+        let menu = NSMenu::new(mtm);
+        let titles = std::iter::once("Automatic")
+            .chain(FilenameEncoding::ALL.iter().map(|codec| codec.label()));
+        for (index, title) in titles.enumerate() {
+            // SAFETY: selectFilenameEncoding: is declared above and accepts this item as sender.
+            let item = unsafe {
+                NSMenuItem::initWithTitle_action_keyEquivalent(
+                    NSMenuItem::alloc(mtm),
+                    &NSString::from_str(title),
+                    Some(sel!(selectFilenameEncoding:)),
+                    &NSString::new(),
+                )
+            };
+            // SAFETY: Views detaches the weak targets on teardown.
+            unsafe { item.setTarget(Some(self)) };
+            item.setTag(index as isize);
+            menu.addItem(&item);
+        }
+        // SAFETY: The submenu's header has no action or target.
+        let header = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                NSMenuItem::alloc(mtm),
+                &NSString::from_str("Filename Encoding"),
+                None,
+                &NSString::new(),
+            )
+        };
+        header.setTag(-1);
+        header.setSubmenu(Some(&menu));
+        header
     }
 
     /// Use the longest date style that fits the Date Modified column, as
@@ -970,6 +1061,8 @@ impl PreviewController {
             }
             columns.push((column, table_column));
         }
+        let filename_encoding = self.filename_encoding_menu();
+        header_menu.addItem(&filename_encoding);
         if let Some(header) = outline.headerView() {
             // SAFETY: The header retains its menu; Views keeps it too.
             unsafe { header.setMenu(Some(&header_menu)) };
@@ -1112,6 +1205,7 @@ impl PreviewController {
             hidden,
             columns,
             header_menu,
+            filename_encoding,
         });
         self.apply_columns();
         root

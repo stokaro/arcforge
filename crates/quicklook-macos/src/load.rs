@@ -4,7 +4,8 @@
 use std::path::PathBuf;
 
 use arcforge_core::archive::{
-    PreviewLimits, PreviewOutcome, PreviewSource, PreviewTicket, load_preview,
+    FilenameChoice, FilenameEncoding, FilenamePolicy, PreviewLimits, PreviewOutcome, PreviewSource,
+    PreviewTicket, load_preview_with_filename_policy,
 };
 
 /// Longest provider diagnostic shown under a state message, in bytes.
@@ -17,7 +18,28 @@ const SHOWN_DIAGNOSTIC_BYTES: usize = 300;
 /// open file before returning, as Quick Look asks: the outline needs no
 /// file access afterward.
 pub fn load(path: PathBuf, ticket: &PreviewTicket) -> PreviewOutcome {
-    load_preview(PreviewSource::Path(path), ticket, &PreviewLimits::default())
+    load_with_encoding(path, ticket, None)
+}
+
+/// Apply a fallback only to ZIP filenames whose headers supply no usable encoding.
+pub fn load_with_encoding(
+    path: PathBuf,
+    ticket: &PreviewTicket,
+    encoding: Option<FilenameEncoding>,
+) -> PreviewOutcome {
+    let policy = FilenamePolicy {
+        archive: FilenameChoice {
+            encoding,
+            ..FilenameChoice::default()
+        },
+        ..FilenamePolicy::default()
+    };
+    load_preview_with_filename_policy(
+        PreviewSource::Path(path),
+        ticket,
+        &PreviewLimits::default(),
+        &policy,
+    )
 }
 
 /// A provider diagnostic cut for display under a state message.
@@ -60,6 +82,55 @@ mod tests {
         assert_eq!(outcome.diagnostic, None);
         assert!(ticket.accept(outcome).is_some());
         assert_eq!(std::fs::read(file.path()).unwrap(), fixture_bytes());
+    }
+
+    #[test]
+    fn preview_switches_legacy_names_without_reinterpreting_declared_utf8() {
+        let mut bytes = fixture_bytes();
+        let replace = b"Readme.txt";
+        let offsets = bytes
+            .windows(replace.len())
+            .enumerate()
+            .filter_map(|(offset, name)| (name == replace).then_some(offset))
+            .collect::<Vec<_>>();
+        assert_eq!(offsets.len(), 2);
+        for offset in offsets {
+            bytes[offset..offset + replace.len()].copy_from_slice(b"\x8f\xe0\xa8\xa2\xa5\xe2.txt");
+        }
+        let file = archive(&bytes);
+        let requests = PreviewRequests::new();
+        let automatic = load(file.path().to_owned(), &requests.begin());
+        let explicit = load_with_encoding(
+            file.path().to_owned(),
+            &requests.begin(),
+            Some(FilenameEncoding::Cp866),
+        );
+        assert_eq!(automatic.model.state, PreviewState::Complete);
+        assert_eq!(explicit.model.state, PreviewState::Complete);
+        assert!(
+            !automatic
+                .model
+                .nodes
+                .iter()
+                .any(|node| node.label == "Привет.txt")
+        );
+        assert!(
+            explicit
+                .model
+                .nodes
+                .iter()
+                .any(|node| node.label == "Привет.txt")
+        );
+        for preview in [automatic, explicit] {
+            assert!(
+                preview
+                    .model
+                    .nodes
+                    .iter()
+                    .any(|node| node.label == "café.txt")
+            );
+        }
+        assert_eq!(std::fs::read(file.path()).unwrap(), bytes);
     }
 
     #[test]

@@ -198,6 +198,12 @@ def write_fixtures(directory: Path, cli: Path) -> None:
     hex_text = (ROOT / "tests/fixtures/native-preview.hex").read_text()
     original = bytes.fromhex("".join(hex_text.split()))
     (directory / "Trip Photos.zip").write_bytes(original)
+    # Keep both ZIP name fields at their original length and leave the UTF-8
+    # flag clear. The original fixture's declared Unicode entry stays intact.
+    legacy = "Привет.txt".encode("cp866")
+    if original.count(b"Readme.txt") != 2 or len(legacy) != len(b"Readme.txt"):
+        raise ValueError("The legacy filename fixture cannot reuse the original headers.")
+    (directory / "Legacy Names.zip").write_bytes(original.replace(b"Readme.txt", legacy))
     (directory / "Truncated.zip").write_bytes(original[:-30])
     with zipfile.ZipFile(directory / "Empty.zip", "w"):
         pass

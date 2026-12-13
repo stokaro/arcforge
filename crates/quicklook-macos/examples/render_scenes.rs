@@ -10,6 +10,7 @@
 fn main() {
     use std::path::PathBuf;
 
+    use arcforge_core::archive::FilenameEncoding;
     use arcforge_quicklook_macos::columns::{Column, Settings};
     use arcforge_quicklook_macos::{RenderScene, render_scene};
 
@@ -424,9 +425,20 @@ fn main() {
             -45.0,
         ),
     ];
+    let legacy: Scene = (
+        "36-legacy-filename-encoding.png",
+        "Legacy Names.zip",
+        (760.0, 480.0),
+        false,
+        &standard,
+        &[],
+        None,
+        false,
+        Some("Привет.txt"),
+    );
     let scenes = scenes
         .into_iter()
-        .map(|scene| (scene, None))
+        .map(|scene| (scene, None, None))
         .chain(date_drags.map(|(file, size, settings, distance)| {
             let scene: Scene = (
                 file,
@@ -439,11 +451,15 @@ fn main() {
                 false,
                 None,
             );
-            (scene, Some(distance))
-        }));
+            (scene, Some(distance), None)
+        }))
+        .chain([(legacy, None, Some(FilenameEncoding::Cp866))]);
     let mut failed = false;
-    for ((file, archive, size, dark, settings, expand, recursive, hidden, select), date_drag) in
-        scenes
+    for (
+        (file, archive, size, dark, settings, expand, recursive, hidden, select),
+        date_drag,
+        filename_encoding,
+    ) in scenes
     {
         let archive = fixtures.join(archive);
         let png = output.join(file);
@@ -458,6 +474,7 @@ fn main() {
             expand_recursively: recursive,
             toggle_hidden: hidden,
             select,
+            filename_encoding,
             drag_date_divider: date_drag,
         });
         match result {
