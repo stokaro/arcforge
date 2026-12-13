@@ -603,6 +603,33 @@ mod tests {
         assert_eq!(backend(None), None);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_terminated_helper_cannot_confirm_discarding_changes() {
+        use std::fs;
+        use std::os::unix::fs::PermissionsExt;
+        use std::sync::{Arc, atomic::AtomicBool};
+
+        let directory = tempfile::tempdir().unwrap();
+        let helper = directory.path().join("alert");
+        fs::write(
+            &helper,
+            "#!/bin/sh\nprintf 'action-1\\n'\nprintf 'terminated alert fixture\\n' >&2\nkill -TERM \"$$\"\n",
+        )
+        .unwrap();
+        fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
+
+        let mut alert = Prompt::SaveChanges.native_alert("report.zip");
+        for close_requested in [None, Some(Arc::new(AtomicBool::new(false)))] {
+            alert.close_requested = close_requested;
+            let result = ask(&helper, &alert, None, Toolkit::Gtk);
+            assert_eq!(
+                result,
+                Err("the alert helper exited with None: terminated alert fixture".into())
+            );
+        }
+    }
+
     #[test]
     fn the_printed_response_chooses_its_action_and_failures_fall_back() {
         let alert = Prompt::SaveChanges.native_alert("report.zip");

@@ -149,6 +149,18 @@ Tests use synthetic archives and isolated temporary directories for archive beha
 
 The [provider conformance harness](conformance.md) runs every provider over the fixtures of [one manifest](../tests/fixtures/conformance-manifest.json): the shared negative cases, raw and transformed extraction, and an independent reader for every write. `cargo test -p arcforge-core --lib conformance` runs it; `ARCFORGE_CONFORMANCE_REPORT=<file>` also writes its JSON report. After changing a fixture, `scripts/update_conformance_manifest.py` records the expected entries from CPython, 7-Zip and UnRAR.
 
+### Cross-volume download mark
+
+On macOS or Windows, pass a writable directory on a different volume from the system's temporary directory as `ARCFORGE_DOWNLOAD_MARK_TEST_VOLUME`. Both volumes must support the platform's download mark (for example, two APFS or two NTFS volumes). Run:
+
+```sh
+cargo test --locked -p arcforge-core --all-features --lib \
+  archive::temporary::tests::keep_and_recover_preserve_the_download_mark_across_volumes \
+  -- --exact --ignored
+```
+
+The test confirms a rename crosses devices before exercising Keep at a chosen path, Keep in Folder with an occupied name, and recovery after the session ends. It checks the bytes and download mark of each output, the previously occupied file, and the original archive. The [Windows x64 and ARM64 run](https://github.com/stokaro/arcforge/actions/runs/49024278084) passed on `7bff953e`. The macOS 27.2.1 ARM64 run passed on `3d932f7cd` using two APFS volumes with the default core features.
+
 ### Official UnRAR in CI
 
 The RAR tests in `arcforge-core` check every archive they save with official
