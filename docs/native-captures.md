@@ -92,6 +92,12 @@ captures also passed at `8baf9ddae`. They recorded the same extraction counts
 and independently verified both ZIPs and the extracted files. The archive
 association, native inbound drop, and external-source-change checks passed.
 
+The [Windows x64 capture](https://github.com/stokaro/arcforge/actions/runs/49062343444/artifacts/16655663952)
+at `8baf9ddae` also completed the integrated workflow. Its Win32 extraction
+report records four files, one directory, and five restored modification
+times. The independent ZIP and filesystem checks passed with the
+driver-written edit, and both ZIPs stayed unchanged during extraction.
+
 The macOS 26 hosted job now selects TextEdit for scene 109. To replay this
 mode on a macOS desktop with Accessibility and Quartz input access, set
 `ARCFORGE_CAPTURE_TEXTEDIT=1` for `cargo xtask gui-capture`. The observer
