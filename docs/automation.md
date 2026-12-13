@@ -151,6 +151,30 @@ computer. The program has no dependency on a graphical interface library,
 which `cargo xtask layers` checks, needs no display for archive work and
 makes no network connection of its own.
 
+### Packaged CLI verification
+
+The six release targets run the workspace command contract and exercise the
+CLI from their unpacked bundles. For `61d49c72`, the CI merge tree of PR
+[#839](https://github.com/stokaro/arcforge/pull/839), all six targets passed.
+The packaged write reports record 17 cases per target run with an empty
+`PATH`, including listing, testing, and extracting the created archives.
+The native source checks exercise the versioned JSON envelope, stdout and
+stderr, `--` path handling, unsupported providers, and help and capability
+discovery. [Six-target release verification](https://github.com/stokaro/arcforge/actions/runs/49122798113/job/151135842835).
+
+The [Windows console replay](../scripts/verify_windows_cli_interruption.py)
+used both Windows packages from that same tree with closed stdin and an
+empty `PATH`. Ctrl+Break canceled a conversion after decoding began,
+preserved the source, and removed the private session without publishing
+an output. Ctrl+C interrupted an extraction after the first entry was
+complete. The first file stayed intact, and the cancellation report named
+the incomplete second file with exactly the byte count on disk. Both
+signals returned exit 130 and a version 1 `cancelled` document on stderr
+with no stdout. When the stdout reader was already closed, `commands` and
+`list` kept exit 0 and `test` kept its damage status of 10.
+[Windows x64 replay](https://github.com/stokaro/arcforge/actions/runs/49133710759/job/151142527091) ·
+[Windows ARM64 replay](https://github.com/stokaro/arcforge/actions/runs/49133710759/job/151142526827).
+
 ### Archive format conversion
 
 `convert --to zip|7z|tar --output FILE --dry-run` reports the source
