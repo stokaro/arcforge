@@ -57,9 +57,11 @@ let output = URL(fileURLWithPath: CommandLine.arguments[1])
 let application = NSApplication.shared
 application.setActivationPolicy(.regular)
 let window = NSWindow(contentRect: NSRect(x: 120, y: 120, width: 520, height: 200),
-                      styleMask: [.titled, .miniaturizable], backing: .buffered, defer: false)
+                      styleMask: [.titled, .miniaturizable, .resizable], backing: .buffered, defer: false)
 window.title = "File URL Receiver"
-window.contentView = DropView(frame: NSRect(x: 0, y: 0, width: 520, height: 200), output: output)
+let view = DropView(frame: NSRect(x: 0, y: 0, width: 520, height: 200), output: output)
+view.autoresizingMask = [.width, .height]
+window.contentView = view
 window.makeKeyAndOrderFront(nil)
 application.activate(ignoringOtherApps: true)
 application.run()
