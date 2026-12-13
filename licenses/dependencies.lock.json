@@ -5,7 +5,7 @@
   "package_count": 565,
   "files": {
     ".gitattributes": "cf8f8e22130c33f3c1f7ffce625f8850f3d6956e1d95471732bf8675de0de0ed",
-    "Cargo.lock": "924535f02a68db6d142d1801bc593416c4851e00dc75abf70ab540e694d3a210",
+    "Cargo.lock": "7103c3ab277b5880f3f55e079171226f7505421b6ae3c264c4f77d8faa536223",
     "Cargo.toml": "d25947d82707bd68e07141f861bad91f9d13662ddc999ec660326f27f670d2d0",
     "LICENSE": "2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739",
     "about.toml": "c1f3ed34fa9af7d58c644874227971df3174fdaa8ec2cddc0fdd0ef39f7a80b8",
@@ -103,7 +103,7 @@
     "vendor/pdfcraft-renderer/hayro-postscript/Cargo.toml": "f4d3a179a58f7d2c8e4cacf86c703f7b0a84198d73dc4d215ceb19022d7f2a8e",
     "vendor/pdfcraft-renderer/hayro-postscript/LICENSE-APACHE": "0cec06e0e55fbc3dc5cee4fca9b607f66cb8f4e4dbcf3b3c013594dd156732e9",
     "vendor/pdfcraft-renderer/hayro-postscript/LICENSE-MIT": "51b50e6120c344dcc146bbd6375ca1c78e079d97c8bea76e67a53d6ff0efebac",
-    "vendor/pdfcraft-renderer/hayro-syntax/Cargo.toml": "81f9fc9baf498ace5abe8548ba25926ac0e3d9339172f15d75708cae6e647b8a",
+    "vendor/pdfcraft-renderer/hayro-syntax/Cargo.toml": "cf3d2694b2507a96ccb59bbbc70d4142dbf0fd370dbc840c371079498a4c9c10",
     "vendor/pdfcraft-renderer/hayro-syntax/LICENSE-APACHE": "0cec06e0e55fbc3dc5cee4fca9b607f66cb8f4e4dbcf3b3c013594dd156732e9",
     "vendor/pdfcraft-renderer/hayro-syntax/LICENSE-MIT": "51b50e6120c344dcc146bbd6375ca1c78e079d97c8bea76e67a53d6ff0efebac",
     "vendor/pdfcraft-renderer/vello_common/Cargo.toml": "29aa311583298e5da41be7df1313dc23592cdb588b4904d18d1ebbdc2e38742b",

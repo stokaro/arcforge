@@ -14,8 +14,8 @@ original MIT and Apache 2.0 license texts and copyright notices.
 | Crate | Version | ArcForge modifications |
 | --- | --- | --- |
 | hayro | 0.7.1 | Cap source images at 2²⁴ pixels. Bound total soft mask raster pixels and each mask’s coverage. |
-| hayro-interpret | 0.7.0 | Cap page content buffers at 64 MiB and source images at 2²⁴ pixels. Remove an unused import. |
-| hayro-syntax | 0.7.2 | Cap decoded streams and images at 64 MiB. Apply that ceiling to the page content expansion limit. Limit the page tree to 10,000 pages plus an overflow sentinel. In the `unpacker-free` [variant](../decisions/build-variants.md#arcforge-unpacker-free), replace `src/crypto/mod.rs` with `src/crypto/absent.rs`, which has its types and refuses every encrypted document, and declare that `cfg` in `Cargo.toml`. |
+| hayro-interpret | 0.7.0 | Cap page content buffers at 64 MiB and full-size source images at 2²⁴ pixels. Permit qualifying large JPEG scans through bounded reduced decoding and account for their target size in the decode cache. Remove an unused import. |
+| hayro-syntax | 0.7.2 | Cap decoded streams and images at 64 MiB. Apply that ceiling to the page content expansion limit. Limit the page tree to 10,000 pages plus an overflow sentinel. Use the same pinned `zune-jpeg` decoder as the desktop image preview for reduced JPEG scans. In the `unpacker-free` [variant](../decisions/build-variants.md#arcforge-unpacker-free), replace `src/crypto/mod.rs` with `src/crypto/absent.rs`, which has its types and refuses every encrypted document, and declare that `cfg` in `Cargo.toml`. |
 | hayro-cmap | 0.1.0 | Retained as supplied. |
 | hayro-jbig2 | 0.3.0 | Retained as supplied. |
 | hayro-postscript | 0.1.0 | Retained as supplied. |
@@ -35,3 +35,11 @@ cooperative cancellation. Parsing has a separate three-second budget. The
 parser and some decoder operations can return later. Over-budget results are discarded and Hex remains available.
 A single in-process PDF worker keeps stalled rendering independent of archive
 operations. It draws static page content without annotations or JavaScript.
+
+When a JPEG scan exceeds the full-size limit, the renderer can decode it
+directly at reduced resolution. This path supports an unmasked grayscale or
+three-component sequential JPEG with one interleaved scan, at most 64 Mi
+source pixels, 16 MiB of compressed data, and 16,384 pixels per source side.
+It caps the decoded output at 4 Mi pixels. If an image decode fails and leaves
+the whole page white, the PDF tab reports the image error. A legitimately
+blank page remains blank.
