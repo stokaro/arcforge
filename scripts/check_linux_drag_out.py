@@ -137,12 +137,15 @@ class DragOut(base.Replay):
 
     def copy_file_to_thunar(self):
         original = sha256(self.archive)
+        before = copy_folders()
         pointer = Pointer()
         pointer.press_and_move(self.rows["Guide"], self.drop_point)
         time.sleep(0.8)
         over_thunar = cursor_name()
         self.frame("x11-drag-over-thunar")
+        held = copy_folders()
         pointer.release(self.rest())
+        assert held == before, f"the held drag wrote {held} before the release"
         received = self.inbox / "Guide café.txt"
         wait("Guide café.txt in Inbox", lambda: received.is_file() and received.read_bytes() == b"guide\n")
         assert sha256(self.archive) == original, "the drag changed Drag.zip"
@@ -175,6 +178,11 @@ class DragOut(base.Replay):
         before = copy_folders()
         pointer = self.drag("Notes", self.drop_point, release=False)
         self.frame("x11-drag-before-escape")
+        # Thunar has the planned paths by now; nothing may exist yet.
+        held = copy_folders()
+        if held != before:
+            pointer.release(self.rest())
+            raise AssertionError(f"the held drag wrote {held}")
         # Without --clearmodifiers, which would release the held button.
         subprocess.run(["xdotool", "key", "Escape"], check=True, timeout=5)
         time.sleep(0.6)
