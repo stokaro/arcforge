@@ -570,9 +570,10 @@ class Replay:
     def wayland_no_x_server(self, app, pointer):
         pointer.click(self.status_bar())
         select_all_then("ctrl+c")
-        # The whole note, so that the status line shows it uncut.
+        # The whole note, so that the status line shows it uncut. Tesseract
+        # reads "Xwayland" at 1x as "Kayland", so any word stands for it.
         found = wait("the note that copying files needs an X server",
-                     lambda: re.search(r"xwayland\W*\s*runs", self.screen_text()), 15)
+                     lambda: re.search(r"x server\W+\w+\W+runs", self.screen_text()), 15)
         self.frame("wayland-no-x-server")
         return {"note_seen": bool(found)}
 
