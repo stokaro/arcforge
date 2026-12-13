@@ -1025,6 +1025,14 @@ the CI debug executable. A recurrence needs the sampled pixel strips on
 both sides of the reported reversal to distinguish the composition
 measurement from a genuine reversal.
 
+The [next candidate](https://github.com/stokaro/arcforge/actions/runs/49149262836/attempts/2)
+finished the Apple silicon source and package jobs in 27:56 and 35:27.
+[Windows x64](https://github.com/stokaro/arcforge/actions/runs/49149262836/job/151224044665)
+passed the MSI check and uploaded its evidence. It timed out at 90 minutes
+while saving the Rust cache, and the complete bundle set was skipped. This
+run is excluded. Both Windows jobs now have a 105-minute limit to leave
+room for cache publication.
+
 ## macOS Developer ID signing
 
 The tag workflow calls CI with `sign_macos: true` and passes these organization

@@ -219,15 +219,14 @@ jobs:
     # The Windows legs gained the MSI lifecycle (about 11 minutes) in #659
     # and took 48 to 59 minutes on 10 December; runs were cancelled at 60
     # while saving the cache after every step had passed (#692). The packaged
-    # checks add about 1.5 minutes per leg, so Windows gets the same
-    # half-again margin as Intel macOS: 90 minutes. The Apple silicon leg
+    # checks add time on both Windows architectures. The Apple silicon leg
     # keeps 75 minutes while we measure parallel unsigned source checks (#816).
-    # Windows ARM64 used nearly 90 minutes before reaching cache publication
-    # after the native tests and MSI evidence passed on 12 December.
+    # Both Windows architectures can reach cache publication near the
+    # 90-minute mark after native tests and MSI evidence pass (#816).
     timeout-minutes: >-
       ${{ endsWith(matrix.target, '-apple-darwin') && inputs.sign_macos && 135
-      || matrix.target == 'aarch64-pc-windows-msvc' && 105
-      || (matrix.target == 'x86_64-apple-darwin' || endsWith(matrix.target, '-pc-windows-msvc')) && 90
+      || endsWith(matrix.target, '-pc-windows-msvc') && 105
+      || matrix.target == 'x86_64-apple-darwin' && 90
       || matrix.target == 'aarch64-apple-darwin' && 75 || 60 }}
     strategy:
       fail-fast: false
