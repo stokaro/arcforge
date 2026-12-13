@@ -1,0 +1,52 @@
+name: Packaged CLI Ctrl+Break
+
+on:
+  push:
+    branches: [probe/57-windows-cli-interruption]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  cancel:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49122798113
+          name: arcforge-${{ matrix.target }}
+          path: ${{ runner.temp }}/arcforge-package
+      - name: Send Ctrl+Break to a packaged CLI during conversion
+        shell: pwsh
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          $archives = @(Get-ChildItem "$env:RUNNER_TEMP/arcforge-package" -Filter "*-$env:TARGET.zip")
+          if ($archives.Count -ne 1) { throw 'Expected one ArcForge binary ZIP' }
+          $bundle = "$env:RUNNER_TEMP/unpacked-arcforge"
+          Expand-Archive -LiteralPath $archives[0].FullName -DestinationPath $bundle
+          $programs = @(Get-ChildItem $bundle -Recurse -Filter arcforge-cli.exe)
+          if ($programs.Count -ne 1) { throw 'Expected one packaged ArcForge CLI' }
+          python -B scripts/verify_windows_cli_interruption.py --cli $programs[0].FullName --target $env:TARGET --package-run 49122798113 --output "$env:RUNNER_TEMP/cli-interruption"
+      - name: Upload the terminal report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-cli-interruption-${{ matrix.target }}
+          path: ${{ runner.temp }}/cli-interruption
+          if-no-files-found: warn
+          retention-days: 7
