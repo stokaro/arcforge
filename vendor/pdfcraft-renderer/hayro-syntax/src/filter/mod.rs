@@ -159,6 +159,13 @@ pub const MAX_DECODED_STREAM: usize = 64 << 20;
 /// says it is.
 const MAX_DECODED_IMAGE: u64 = 64 << 20;
 
+/// Bound the work of decoding an oversized JPEG even when it produces a small raster.
+pub(crate) fn reduced_jpeg_size_ok(width: u32, height: u32) -> bool {
+    cfg!(feature = "images")
+        && width.max(height) <= 16_384
+        && (1 << 24..=1 << 26).contains(&(u64::from(width) * u64::from(height)))
+}
+
 /// PdfCraft patch: the output limit for one filter of a stream decoded with `params`; `last`
 /// says whether it is the last filter. The last filter of an image whose size, bits per
 /// component and components are known produces its pixels, plus at most one PNG predictor tag

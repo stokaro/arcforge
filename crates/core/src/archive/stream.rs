@@ -35,7 +35,10 @@ mod provider;
 mod tests;
 
 pub use decode::{DecodeBudget, Decoded, StreamFacts, decode, read_facts};
-pub(super) use decode::{GzipFields, StreamHeader, declared_memory};
+pub(super) use decode::{
+    GzipFields, StreamHeader, XzWindows, declared_memory, decode_with_dictionary_window,
+    read_facts_with_xz_windows,
+};
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 pub(super) use decode::{lzma_lc_lp, lzma_memory};
 pub(super) use encode::{

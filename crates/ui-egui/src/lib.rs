@@ -48,6 +48,14 @@ mod listing;
 mod marquee;
 mod memory_prompt;
 mod moving;
+#[cfg(target_os = "macos")]
+pub use moving::outbound::ArchiveDragRequest;
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+pub use moving::outbound::ArchiveDragWork;
+#[cfg(target_os = "linux")]
+pub use moving::outbound::{WaylandArchiveDragRequest, WaylandArchiveFiles};
+#[cfg(windows)]
+pub use moving::outbound::{WindowsArchiveDragRequest, WindowsArchiveDrop};
 mod native_path;
 mod native_stops;
 mod nested;
@@ -528,6 +536,8 @@ enum ExtractionState {
 #[derive(Default)]
 struct ExtractionDialog {
     open: bool,
+    /// Activity is showing a question from the pinned background request.
+    background_review: bool,
     /// The preset the form was filled in with (#48).
     preset: Option<preset_use::ExtractionPreset>,
     scope: ExtractionScope,
@@ -565,6 +575,11 @@ struct ExtractionDialog {
 impl ExtractionDialog {
     /// The folder the chosen placement writes into.
     fn target(&self) -> PathBuf {
+        if self.background_review
+            && let Some(request) = &self.request
+        {
+            return request.destination.clone();
+        }
         match self.placement {
             Placement::NewDirectory => self.destination.clone(),
             Placement::ExistingDirectory => self.parent(),
@@ -1204,6 +1219,10 @@ pub struct ArchiveWorkspace {
     show_inspector: bool,
     generation: u64,
     request: u64,
+    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+    native_archive_drag_attached: bool,
+    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+    archive_drags: Vec<ArchiveDragWork>,
     current: Option<Ticket>,
     /// The open that waits for canceled ones to end, and the status it
     /// shows once it starts.
@@ -1581,6 +1600,10 @@ impl ArchiveWorkspace {
             show_inspector: true,
             generation: 0,
             request: 0,
+            #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+            native_archive_drag_attached: false,
+            #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+            archive_drags: Vec::new(),
             current: None,
             waiting_open: None,
             open_estimate: None,
@@ -1719,6 +1742,7 @@ impl ArchiveWorkspace {
             can_clear_selection: self.selection_count() != 0 && !self.blocks_selection && idle,
             can_select_by_filter: has_archive && self.can_open_settings(),
             can_cancel: self.can_stop_presented_operation()
+                || self.can_stop_archive_drag()
                 || (self.add_review.is_some() && !self.add_confirmation_open())
                 || self
                     .cleanup_review
@@ -2925,6 +2949,8 @@ impl ArchiveWorkspace {
             WorkspaceCommand::CancelOperation if self.cleanup_review.is_some() => {
                 self.cancel_cleanup_review()
             }
+            #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+            WorkspaceCommand::CancelOperation if self.stop_archive_drag() => {}
             WorkspaceCommand::CancelOperation if self.extraction_active() => {
                 self.cancel_extraction_job();
             }
@@ -3464,6 +3490,8 @@ impl ArchiveWorkspace {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui) {
+        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+        self.update_archive_drag();
         self.native_archive_path_bounds = None;
         self.native_files_controls = None;
         self.native_preview_control = None;
@@ -4089,7 +4117,9 @@ impl ArchiveWorkspace {
                 self.filename_review.preparing = false;
                 self.filename_review.applying = false;
                 self.listing = listing::ListingExportState::default();
-                self.current = None;
+                if let Some(ticket) = self.current.take() {
+                    self.finish_recovery_update(ticket, false);
+                }
                 self.blocks_selection = false;
                 self.error = Some(native_path::archive_error(&error));
                 self.worker = None;
@@ -4171,10 +4201,14 @@ impl ArchiveWorkspace {
         let Some(result) = result else {
             return false;
         };
-        let editor_update = self
-            .temporary
-            .editors
-            .update_finished(reply.ticket, &result);
+        let editor_update =
+            self.temporary
+                .editors
+                .update_finished(reply.ticket, self.document_token, &result);
+        let recovered_editor_update = self.finish_recovery_update(
+            reply.ticket,
+            matches!(&result, Ok(Completed::Edited { .. })),
+        );
         let transfer_note = self.transfer_edit_finished(reply.ticket);
         // Work the user started that stopped before decoding for memory
         // asks whether it may take it, after the window shows why it
@@ -4308,7 +4342,7 @@ impl ArchiveWorkspace {
                     }
                 }
                 self.apply_edit(document, rows, folder, expanded, relocation);
-                if editor_update {
+                if editor_update || recovered_editor_update {
                     self.status = "Staged the edited file. Save to update the archive.".into();
                 }
                 if let Some(note) = transfer_note {
@@ -4767,7 +4801,9 @@ impl ArchiveWorkspace {
         self.applied_expanded_folders.clear();
         self.history = FolderHistory::default();
         self.forget_extraction_preset();
-        self.extraction = ExtractionDialog::default();
+        if !self.extraction.background_review {
+            self.extraction = ExtractionDialog::default();
+        }
         self.listing = listing::ListingExportState::default();
         self.filename_review = filename_review::FilenameReview::default();
         self.add_review = None;
@@ -4882,7 +4918,9 @@ impl ArchiveWorkspace {
                 self.native_picker_request = None;
             }
         }
-        self.current = None;
+        if let Some(ticket) = self.current.take() {
+            self.finish_recovery_update(ticket, false);
+        }
         self.temporary.editors.cancel_update();
         self.unlock_canceled();
         self.edit_pending = false;
@@ -4902,6 +4940,13 @@ impl ArchiveWorkspace {
     }
 
     fn cancel(&mut self) {
+        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+        if self.archive_drag_writing() {
+            // Closing the window may already have canceled the drag. It
+            // remains active until the native writer returns.
+            self.cancel_pending_archive_drags();
+            return;
+        }
         if self.stop_conversion() || self.request_test_cancel() || self.request_recovery_cancel() {
             return;
         }
@@ -5746,7 +5791,8 @@ impl ArchiveWorkspace {
     /// Whether the worker runs a file operation. Extractions and tests run
     /// as queued operations beside it (#46).
     fn file_job_active(&self) -> bool {
-        self.conversion.running.is_some()
+        self.archive_drag_writing()
+            || self.conversion.running.is_some()
             || self.saving.is_some()
             || self.save_review.is_some()
             || self
@@ -5780,7 +5826,9 @@ impl ArchiveWorkspace {
     /// dialog is over the window. For the X11 desktops, where only the
     /// toolkit of a window keeps input from it under a modal dialog.
     pub fn hold_input_under_a_dialog(&self, input: &mut egui::RawInput) {
-        if self.modal_archive_alert_pending() {
+        if self.modal_archive_alert_pending()
+            || (self.native_extraction_progress_attached && self.extraction_active())
+        {
             input.events.retain(|event| {
                 !matches!(
                     event,
@@ -6078,6 +6126,11 @@ impl ArchiveWorkspace {
 
     /// Whether an extraction or its check can start now.
     fn can_run_extraction(&self) -> bool {
+        if self.extraction.background_review {
+            return self.extraction.job.is_some_and(|(id, _)| {
+                self.operations.state(id) == Some(arcforge_core::jobs::JobState::WaitingForInput)
+            });
+        }
         // A job holding its decoder for the review takes the answer itself.
         let waiting = self
             .extraction
@@ -6093,6 +6146,10 @@ impl ArchiveWorkspace {
             return;
         }
         self.dismiss_extraction_options_menu();
+        if self.extraction.background_review {
+            self.cancel_background_review();
+            return;
+        }
         self.extraction.open = false;
         self.extraction.report_presentation = extraction_report::Presentation::default();
         if matches!(self.extraction.state, ExtractionState::Conflicts(_)) {
@@ -6251,6 +6308,9 @@ impl ArchiveWorkspace {
     /// Submit the kept extraction request, or a check of its destination.
     /// Returns whether the worker took it.
     fn run_extraction(&mut self, check: bool, context: &egui::Context) -> bool {
+        if self.extraction.background_review {
+            return self.run_background_extraction(check, context);
+        }
         // A job waiting on the review goes on with the answer.
         if self.answer_held_extraction(check) {
             context.request_repaint();
@@ -6301,7 +6361,9 @@ impl ArchiveWorkspace {
         let mut claims = arcforge_core::jobs::Claims::default().read(document.source.path());
         claims = match (&self.extraction.placement, &self.extraction.top_level) {
             (Placement::ExistingDirectory, extract_into::TopLevel::One { name, .. })
-                if !request.options.flatten && !renames =>
+                if !request.options.flatten
+                    && !renames
+                    && !document.snapshot.has_apple_double() =>
             {
                 claims
                     .write(&request.destination.join(name))
@@ -6380,6 +6442,9 @@ impl ArchiveWorkspace {
                 }
             }
             extract_into::ConflictStep::Extract => self.extract_with_choices(context),
+            extract_into::ConflictStep::Back if self.extraction.background_review => {
+                self.return_background_conflicts_to_activity();
+            }
             extract_into::ConflictStep::Back => {
                 self.release_held_extraction();
                 self.extraction.state = ExtractionState::Editing;
@@ -7769,6 +7834,8 @@ impl ArchiveWorkspace {
     }
 
     fn status_message_row(&mut self, ui: &mut egui::Ui) {
+        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+        self.archive_drag_progress(ui);
         if self.current.is_some() {
             ui.spinner();
             if ui
@@ -7881,7 +7948,8 @@ impl ArchiveWorkspace {
     }
 
     fn status_bar_visible(&self) -> bool {
-        !cfg!(target_os = "macos")
+        self.archive_drag_writing()
+            || !cfg!(target_os = "macos")
             || self.newer_settings_notice_visible()
             || self.error.is_some()
             || self.system_open.is_some()
@@ -7907,6 +7975,21 @@ impl ArchiveWorkspace {
             && self
                 .settings_notice_deadline
                 .is_none_or(|deadline| std::time::Instant::now() < deadline)
+    }
+
+    #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+    fn can_begin_archive_drag(&self) -> bool {
+        false
+    }
+
+    #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+    fn archive_drag_writing(&self) -> bool {
+        false
+    }
+
+    #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+    fn can_stop_archive_drag(&self) -> bool {
+        false
     }
 
     fn files_search_available(&self) -> bool {
@@ -9972,6 +10055,21 @@ impl ArchiveWorkspace {
                                     {
                                         response.dnd_set_drag_payload(payload);
                                     }
+                                    #[cfg(all(target_os = "linux", feature = "native-capture"))]
+                                    if matches!(
+                                        name.as_str(),
+                                        "Guide café.txt" | "Project café" | "Release notes.txt"
+                                    ) && std::env::var_os("ARCFORGE_PROBE_WAYLAND_DRAG")
+                                        .is_some()
+                                    {
+                                        let point = icon_rect.center();
+                                        let scale = ui.ctx().pixels_per_point();
+                                        eprintln!(
+                                            "wayland archive drag: fixture row {name}\t{} {}",
+                                            point.x * scale,
+                                            point.y * scale
+                                        );
+                                    }
                                     // In the outline a file row hands a drop to its
                                     // folder; the flat list has no visible folders.
                                     let target = if self.view_mode == ViewMode::Outline {
@@ -11653,6 +11751,7 @@ impl ArchiveWorkspace {
         let running = self.extraction_active();
         let mut visible = true;
         let mut cancel = false;
+        let mut background = None;
         let mut edit = false;
         let mut dismiss = false;
         let mut conflict_step = extract_into::ConflictStep::Stay;
@@ -11706,6 +11805,19 @@ impl ArchiveWorkspace {
                     ui.small(view.notice);
                     dialog_actions(ui, |ui| {
                         cancel = ui.add_enabled(view.can_cancel, egui::Button::new("Cancel extraction")).clicked();
+                        if view.can_background {
+                            let button = ui.button("Continue in background");
+                            #[cfg(all(feature = "native-capture", not(any(windows, target_os = "macos"))))]
+                            if self.capture_operations.is_some() {
+                                ui.ctx().data_mut(|data| data.insert_temp(
+                                    egui::Id::unique("capture-extraction-background"),
+                                    (view.serial, button.rect.center()),
+                                ));
+                            }
+                            if button.clicked() {
+                                background = Some(view.serial);
+                            }
+                        }
                     });
                 }
                 ExtractionState::Finished(Ok(report)) => {
@@ -11782,6 +11894,9 @@ impl ArchiveWorkspace {
         }
         if cancel && !self.cancel_extraction_job() {
             self.cancel();
+        }
+        if let Some(serial) = background {
+            self.background_extraction_progress(serial, context);
         }
     }
 

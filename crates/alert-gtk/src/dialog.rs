@@ -120,14 +120,14 @@ pub fn ask_path(request: &Request, draft: &str) -> Result<(bool, Option<String>)
     Ok((answer.response == "action-0", edited))
 }
 
-fn show(request: &Request, draft: Option<&str>) -> Result<(Answer, Option<String>), String> {
+pub(crate) fn initialize(color_scheme: &ColorScheme) -> Result<(), String> {
     // The window class on X11 and the application ID on Wayland: the
     // ArcForge window's own, so a dialog the window manager could not
     // attach still groups with ArcForge and shows its icon.
     glib::set_prgname(Some("org.stokaro.arcforge"));
     glib::set_application_name("ArcForge");
     adw::init().map_err(|error| format!("GTK could not start: {error}"))?;
-    match request.color_scheme {
+    match color_scheme {
         ColorScheme::System => {}
         ColorScheme::Light => {
             adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceLight);
@@ -136,6 +136,11 @@ fn show(request: &Request, draft: Option<&str>) -> Result<(Answer, Option<String
             adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
         }
     }
+    Ok(())
+}
+
+fn show(request: &Request, draft: Option<&str>) -> Result<(Answer, Option<String>), String> {
+    initialize(&request.color_scheme)?;
     let dialog = adw::MessageDialog::new(
         gtk::Window::NONE,
         Some(&request.heading),

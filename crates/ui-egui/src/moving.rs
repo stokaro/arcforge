@@ -13,10 +13,13 @@
 //! it outlines the destination folder instead of drawing an insertion line
 //! between rows, which would suggest an order that does not exist.
 
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+#[path = "outbound_drag.rs"]
+pub(super) mod outbound;
+
 use std::collections::BTreeSet;
 use std::sync::{Arc, Weak};
 
-use arcforge_core::EditionFeature;
 use arcforge_core::archive::{ArchiveCapability, ArchiveSnapshot};
 
 use super::edits::EditAction;
@@ -280,7 +283,8 @@ impl ArchiveWorkspace {
     /// Start a drag from a row: the selection if the row is selected,
     /// otherwise the row alone, which becomes the selection.
     pub(super) fn drag_payload(&mut self, key: &RowKey, index: usize) -> Option<MovePayload> {
-        if !self.can_move() && !self.can_copy() {
+        let external = self.can_begin_archive_drag();
+        if !external && !self.can_move() && !self.can_copy() {
             return None;
         }
         if !self.row_selected(key) {
@@ -383,10 +387,10 @@ impl ArchiveWorkspace {
         };
         let verb = if copy_modifier(context) {
             "Copy"
-        } else if self.has(EditionFeature::Renaming) {
+        } else if self.can_move() {
             "Move"
         } else {
-            return;
+            "Drag"
         };
         let text = match payload.len() {
             1 => format!("{verb} 1 item"),

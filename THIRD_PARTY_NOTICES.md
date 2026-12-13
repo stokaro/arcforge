@@ -114,14 +114,28 @@ is dropped. The writer uses the reference tool's 2^19 work factor and uses
 the [dependency source notices](licenses/dependency-source-notices.md)
 include its full text for binary distribution.
 
+## XZ decoder source
+
+[`vendor/lzma-rust2`](vendor/lzma-rust2/) contains the library source from
+[`lzma-rust2` 0.26.0](https://crates.io/crates/lzma-rust2/0.26.0), published
+from [upstream commit `3913b242`](https://github.com/hasenbanck/lzma-rust2/tree/3913b2421ca9f933eb7550ee802375e55dbd05ff).
+ArcForge adds `XzStream::set_dictionary_limit` in
+[`src/xz/reader.rs`](vendor/lzma-rust2/src/xz/reader.rs). The caller can cap
+each block's LZMA2 dictionary before decoding, and the memory check uses
+the retained window. Block checks and index verification still use the
+original stream. ArcForge uses the original library source and build
+manifest without importing upstream examples, benchmarks, or tests.
+The [upstream Apache-2.0 license](vendor/lzma-rust2/LICENSE) is unchanged.
+
 ## winit source
 
 ArcForge builds `winit` 0.30.13 from a pinned commit of the
-[`arcforge-0.30` branch of stokaro/winit](https://github.com/stokaro/winit/tree/arcforge-0.30),
+[`arcforge/wayland-drag-origin` branch of stokaro/winit](https://github.com/stokaro/winit/tree/arcforge/wayland-drag-origin),
 a fork of [rust-windowing/winit](https://github.com/rust-windowing/winit)
 that fixes X11 input method preedits after a commit, control characters
 committed during a composition, Escape during a composition, and Windows
-mouse presses that arrive before the move to their position. The
+mouse presses that arrive before the move to their position. It exposes the
+active Wayland pointer press for native drag sources. The
 [winit inventory](docs/reference/winit.md) names the commit, its upstream
 base and the modifications. The crate stays under the **Apache-2.0**
 license, and the [dependency notices](licenses/dependencies.md) include it.

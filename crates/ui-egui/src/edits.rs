@@ -55,6 +55,8 @@ pub(super) enum EditAction {
     AddInputs(InputPlan),
     /// Pin the approved editor save and replace its original entry.
     EditorReplacement(Box<super::temporary_copies::EditorReplacement>),
+    /// Stage an already pinned copy from a previous session.
+    RecoveredReplacement(Box<arcforge_core::archive::temporary::RecoveredEditorEdit>),
     /// Stage only the verified metadata artifacts approved in the review.
     PortableCleanup(String),
     /// Stage a replacement archive comment; an empty string removes it.
@@ -1101,6 +1103,8 @@ impl ArchiveWorkspace {
         // A nested open stops at once and leaves nothing to wait for, as a
         // file's open does.
         self.cancel_nested_open();
+        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+        self.cancel_pending_archive_drags();
         if self.file_job_active() {
             self.cancel();
             self.extraction.open |= self.extraction_active();

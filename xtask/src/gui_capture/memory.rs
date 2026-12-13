@@ -4,7 +4,8 @@
 //! The file is a Zstandard frame with a 512 MiB window and no content
 //! size, as a program writing from a pipe leaves it. The capture build says
 //! 64 MiB is available through the core's capture-only source, so the
-//! alerts ask on any machine; each observer cancels, so nothing is decoded.
+//! alerts ask on any machine. Each observer approves the owned alert,
+//! then the capture records the operation that finished.
 
 use std::fs;
 use std::path::Path;
@@ -18,20 +19,22 @@ pub(super) const MEMORY_FIXTURE: &str = "Long Window.zst";
 /// The frame's window, 2^29 bytes, as `zstd --long=29` writes it.
 const WINDOW_LOG: u8 = 29;
 const TEXT: &[u8] = b"Field notes, kept in a frame with a 512 MiB window.\n";
+/// The low 32 bits of the content's XXH64, as emitted by zstd --check.
+const CONTENT_CHECKSUM: [u8; 4] = [0x4d, 0xf8, 0xfa, 0xd8];
 /// What ArcForge names for that window: ruzstd's ring buffer of the window
 /// and 256 KiB, and 2 MiB of tables.
 const NEEDED: &str = "514 MiB";
 /// What the capture says is available.
 const AVAILABLE: &str = "64 MiB";
 
-/// The frame: its magic number; a header without a content size, checksum
-/// or dictionary, with the window; then the text as one raw block, the
-/// last.
+/// The frame has a window and checksum but no declared content size or
+/// dictionary. Its payload is one raw block.
 fn frame() -> Vec<u8> {
-    let mut frame = vec![0x28, 0xb5, 0x2f, 0xfd, 0x00, (WINDOW_LOG - 10) << 3];
+    let mut frame = vec![0x28, 0xb5, 0x2f, 0xfd, 0x04, (WINDOW_LOG - 10) << 3];
     let size = u32::try_from(TEXT.len()).expect("a short line");
     frame.extend_from_slice(&(1 | size << 3).to_le_bytes()[..3]);
     frame.extend_from_slice(TEXT);
+    frame.extend_from_slice(&CONTENT_CHECKSUM);
     frame
 }
 
@@ -133,25 +136,62 @@ pub(super) fn validate_alert(value: &Value) -> Result<()> {
     }
 }
 
+/// Prove the fixture finished opening or passed Test Archive.
+pub(super) fn validate_result(value: &Value, tested: bool) -> Result<()> {
+    // The 512 MiB window, ruzstd's extra 256 KiB and one ring-buffer slot,
+    // and 2 MiB of decoder tables.
+    const AGREED_BYTES: u64 = 514 * 1024 * 1024 + 256 * 1024 + 1;
+    let valid_test = if tested {
+        value["verified_bytes"] == TEXT.len()
+            && value["workspace_status"]
+                == format!("Tested “{MEMORY_FIXTURE}”: the entry is intact.")
+    } else {
+        value["verified_bytes"].is_null()
+    };
+    if value["archive_open"] == true
+        && value["archive_name"] == MEMORY_FIXTURE
+        && value["entry_count"] == 1
+        && value["agreed_memory_bytes"] == AGREED_BYTES
+        && value["snapshot_id"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+        && value["workspace_error"].is_null()
+        && valid_test
+    {
+        Ok(())
+    } else {
+        Err(format!("the native memory approval did not complete its operation: {value}").into())
+    }
+}
+
+/// Continue must finish testing the same snapshot visible behind the alert.
+pub(super) fn validate_test_document(result: &Value, before: &Value) -> Result<()> {
+    if result["snapshot_id"] != before["snapshot_id"] {
+        Err("the test after memory approval did not use the same snapshot".into())
+    } else {
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Scene 107 runs in the chain of open-failure scenes that start from
-    /// the empty window and leave it empty; scene 108 opens its file in
-    /// place of scene 65's archive, and scene 46 closes it.
+    /// The actual operation must settle after each native answer before
+    /// another archive can replace the fixture.
     #[test]
-    fn the_memory_scenes_are_light_alerts_in_their_place() {
+    fn native_memory_consent_records_both_completed_operations_before_leaving() {
         let names: Vec<&str> = super::super::SCENES.iter().map(|(name, _)| *name).collect();
         let open = names
             .iter()
             .position(|name| *name == "107-memory-open-alert")
             .unwrap();
         assert_eq!(
-            names[open - 1..=open + 1],
+            names[open - 1..=open + 2],
             [
                 "97-split-zip-damaged",
                 "107-memory-open-alert",
+                "128-memory-opened",
                 "45-open-failure-alert"
             ]
         );
@@ -160,10 +200,11 @@ mod tests {
             .position(|name| *name == "108-memory-alert")
             .unwrap();
         assert_eq!(
-            names[test - 1..=test + 1],
+            names[test - 1..=test + 2],
             [
                 "65-scanned-archive-info",
                 "108-memory-alert",
+                "129-memory-test-completed",
                 "46-test-damaged-alert"
             ]
         );
@@ -176,18 +217,86 @@ mod tests {
     }
 
     #[test]
+    fn macos_memory_test_dismisses_the_native_success_sheet() {
+        let scene = "129-memory-test-completed";
+        assert_eq!(super::super::alert_scene(scene), cfg!(target_os = "macos"));
+        assert_eq!(super::super::mac_sheet_flag(scene), Some("--sheet"));
+        for (default, answer, accepted) in [
+            ("OK", "return", true),
+            ("Cancel", "return", false),
+            ("OK", "button 0", false),
+        ] {
+            let alert = json!({"default_button": default, "answer": answer});
+            assert_eq!(
+                super::super::validate_sheet_buttons(&alert, scene).is_ok(),
+                accepted
+            );
+        }
+    }
+
+    #[test]
     fn the_frame_declares_a_512_mib_window_and_no_content_size() {
         let frame = frame();
         assert_eq!(frame[..4], [0x28, 0xb5, 0x2f, 0xfd]);
-        // No content size, single segment, checksum or dictionary.
-        assert_eq!(frame[4], 0);
+        // A checksum is present. No content size, single segment or dictionary.
+        assert_eq!(frame[4], 0x04);
         // Exponent 19 and mantissa 0: a window of 2^(10 + 19) bytes.
         assert_eq!(frame[5], 19 << 3);
         let header = u32::from(frame[6]) | u32::from(frame[7]) << 8 | u32::from(frame[8]) << 16;
         assert_eq!(header & 1, 1, "the last block");
         assert_eq!(header >> 1 & 3, 0, "a raw block");
         assert_eq!((header >> 3) as usize, TEXT.len());
-        assert_eq!(&frame[9..], TEXT);
+        assert_eq!(&frame[9..9 + TEXT.len()], TEXT);
+        assert_eq!(frame[9 + TEXT.len()..], CONTENT_CHECKSUM);
+    }
+
+    #[test]
+    fn memory_consent_evidence_requires_the_finished_fixture_and_its_verified_bytes() {
+        let opened = json!({
+            "archive_open": true,
+            "archive_name": "Long Window.zst",
+            "entry_count": 1,
+            "agreed_memory_bytes": 539230209_u64,
+            "snapshot_id": "original-snapshot",
+            "workspace_status": "Archive opened",
+            "verified_bytes": null,
+        });
+        validate_result(&opened, false).unwrap();
+        assert!(validate_result(&opened, true).is_err());
+
+        let mut tested = opened;
+        tested["workspace_status"] = json!("Tested “Long Window.zst”: the entry is intact.");
+        tested["verified_bytes"] = json!(TEXT.len());
+        validate_result(&tested, true).unwrap();
+        let same = json!({"snapshot_id": "original-snapshot"});
+        validate_test_document(&tested, &same).unwrap();
+        let replaced = json!({"snapshot_id": "replacement-snapshot"});
+        assert!(validate_test_document(&tested, &replaced).is_err());
+
+        for (field, invalid) in [
+            ("agreed_memory_bytes", json!(null)),
+            ("verified_bytes", json!(TEXT.len() - 1)),
+            ("workspace_error", json!("Memory was refused")),
+        ] {
+            let mut lost = tested.clone();
+            lost[field] = invalid;
+            assert!(validate_result(&lost, true).is_err(), "{field}");
+        }
+    }
+
+    #[test]
+    fn macos_memory_capture_requires_return_on_the_correct_default_button() {
+        for (scene, label) in [
+            ("107-memory-open-alert", "Open Anyway"),
+            ("108-memory-alert", "Continue"),
+        ] {
+            let alert = json!({"answer": "return", "default_button": label});
+            super::super::validate_sheet_buttons(&alert, scene).unwrap();
+            let cancel = json!({"answer": "return", "default_button": "Cancel"});
+            assert!(super::super::validate_sheet_buttons(&cancel, scene).is_err());
+            let ended = json!({"answer": "button 0", "default_button": label});
+            assert!(super::super::validate_sheet_buttons(&ended, scene).is_err());
+        }
     }
 
     fn open_alert(os: &str) -> Value {

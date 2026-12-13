@@ -302,6 +302,10 @@ fn permissions_description(permissions: ExtractionPermissionsAction) -> String {
 
 impl ArchiveWorkspace {
     pub(super) fn cancel_extraction_review(&mut self) {
+        if self.extraction.background_review {
+            self.cancel_background_review();
+            return;
+        }
         self.release_held_extraction();
         self.extraction.checking = false;
         self.extraction.recheck = false;
@@ -320,7 +324,10 @@ impl ArchiveWorkspace {
         if preview.blocked == 0 && preview.metadata.is_some() {
             self.status = "Review the metadata ArcForge will apply.".into();
             self.extraction.state = ExtractionState::Editing;
-            let apple_double = self.extraction_apple_double();
+            let apple_double = self.extraction.request.as_ref().map_or_else(
+                || self.extraction_apple_double(),
+                |request| request.options.apple_double,
+            );
             let mac_metadata = (!preview.apple_double.is_empty())
                 .then(|| super::preferences::mac_metadata_line(apple_double));
             self.extraction.metadata_review = Some(Review::preview(preview, mac_metadata));

@@ -128,6 +128,7 @@ impl JobState {
             (Self::Queued, Cancel) => Self::Finished(JobOutcome::Canceled),
             (Self::Running, AskInput) => Self::WaitingForInput,
             (Self::WaitingForInput, Answered) => Self::Running,
+            (Self::WaitingForInput, JobEvent::Requeue) => Self::Queued,
             (Self::Running | Self::WaitingForInput, Cancel) => Self::Cancelling,
             // A job that stops may still have sent a question or an answer
             // before it saw the request.
@@ -148,6 +149,8 @@ pub enum JobEvent {
     Start,
     AskInput,
     Answered,
+    /// Run again with a fresh set of resource claims after the worker ended.
+    Requeue,
     Cancel,
     Finish(JobOutcome),
 }

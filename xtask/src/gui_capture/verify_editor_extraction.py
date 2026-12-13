@@ -9,6 +9,21 @@ import zipfile
 
 
 GUIDE = "Documents/Guide.txt"
+# Keep multiple retained members away from the default extraction modes so
+# the replay detects a writer and extractor that both fall back to defaults.
+INPUT_MODES = {
+    "Documents/": 0o750,
+    GUIDE: 0o644,
+    "Documents/Old.txt": 0o640,
+    "README.txt": 0o600,
+}
+SAVED_MODES = {
+    "Documents": INPUT_MODES["Documents/"],
+    GUIDE: INPUT_MODES[GUIDE],
+    "Documents/Old.txt": INPUT_MODES["Documents/Old.txt"],
+    "Index.txt": INPUT_MODES["README.txt"],
+    "Agenda.txt": 0o644,
+}
 
 
 def fixture_entries(guide):
@@ -30,10 +45,10 @@ def prepare_inputs(directory, utc, guide):
         else:
             path.write_bytes(payload)
     # Set folder timestamps after making their children.
-    for name, payload in sources.items():
+    for name in sources:
         path = directory / name
-        if os.name != "nt":
-            path.chmod(0o755 if payload is None else 0o644)
+        if os.name == "posix":
+            path.chmod(INPUT_MODES[name])
         os.utime(path, (utc, utc))
 
 
@@ -49,9 +64,17 @@ def verify_created(archive, input_utc, guide):
                 raise SystemExit(f"New Archive wrote unexpected bytes for {entry.filename}")
             if utc_modification_time(entry.extra) != input_utc:
                 raise SystemExit(f"New Archive changed the input time for {entry.filename}")
-            mode = (entry.external_attr >> 16) & 0o777
-            if os.name != "nt" and mode != (0o755 if expected is None else 0o644):
-                raise SystemExit(f"New Archive changed the input permissions for {entry.filename}")
+            if os.name == "posix":
+                verify_archive_mode(entry, INPUT_MODES[entry.filename])
+
+
+def verify_archive_mode(entry, expected):
+    mode = stat.S_IMODE(entry.external_attr >> 16)
+    if entry.create_system not in (3, 19) or mode != expected:
+        raise SystemExit(
+            f"unexpected ZIP permissions for {entry.filename}: expected {expected:04o}, "
+            f"got {mode:04o} from host {entry.create_system}"
+        )
 
 
 def utc_modification_time(extra):
@@ -76,7 +99,9 @@ def verify(archive, destination, source_utc, editor_utc, added_utc):
             output.relative_to(destination).as_posix(): output
             for output in destination.rglob("*")
         }
-        if len(entries) != len(source.infolist()) or outputs.keys() != entries.keys():
+        if len(entries) != len(source.infolist()) or entries.keys() != SAVED_MODES.keys():
+            raise SystemExit("the saved ZIP does not contain the expected editor fixture")
+        if outputs.keys() != entries.keys():
             raise SystemExit("the extracted hierarchy differs from the saved editor ZIP")
 
         times = {GUIDE: editor_utc, "Agenda.txt": added_utc}
@@ -89,9 +114,11 @@ def verify(archive, destination, source_utc, editor_utc, added_utc):
             if not entry.is_dir() and output.read_bytes() != source.read(entry):
                 raise SystemExit(f"unexpected extracted bytes for {name}")
 
-            mode = (entry.external_attr >> 16) & 0o777
-            if os.name != "nt" and entry.create_system == 3 and stat.S_IMODE(info.st_mode) != mode:
-                raise SystemExit(f"unexpected extracted permissions for {name}")
+            if os.name == "posix":
+                mode = SAVED_MODES[name]
+                verify_archive_mode(entry, mode)
+                if stat.S_IMODE(info.st_mode) != mode:
+                    raise SystemExit(f"unexpected extracted permissions for {name}")
             utc = times.get(name, source_utc)
             if utc_modification_time(entry.extra) != utc:
                 raise SystemExit(f"the saved ZIP changed the known timestamp for {name}")

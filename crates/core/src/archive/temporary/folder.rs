@@ -15,6 +15,7 @@ use super::{RECORD_FORMAT, now_ms};
 
 pub(super) const FOLDER_PREFIX: &str = "work-";
 pub(super) const FOLDER_RECORD: &str = "work.json";
+pub(super) const HANDED_OFF: &str = "handed-off";
 
 /// `work.json`: what a private folder is for. It never names a file.
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -80,7 +81,8 @@ pub fn end_process_session() -> bool {
 
 /// A private folder of a session, removed with everything in it when the
 /// value drops. Nothing in it is the user's work: after a crash the startup
-/// scan offers to delete it, and never to recover it.
+/// scan offers to delete its internal work. A folder passed to another
+/// application can instead be retained with [`PrivateFolder::keep_after_handoff`].
 pub struct PrivateFolder {
     session: Arc<Session>,
     name: String,
@@ -166,12 +168,24 @@ impl PrivateFolder {
     pub fn session(&self) -> &Arc<Session> {
         &self.session
     }
+
+    /// Keep a tree whose path is about to be passed to another application.
+    /// A receiver may still be reading it after the drag and process end.
+    /// The recovery scan leaves such trees in place.
+    pub fn keep_after_handoff(mut self) -> io::Result<()> {
+        write_atomic(self.dir(), HANDED_OFF, b"1\n")?;
+        drop(self.dir.take());
+        Ok(())
+    }
 }
 
 impl Drop for PrivateFolder {
     fn drop(&mut self) {
         // Windows refuses to remove a folder while a handle to it is open.
-        drop(self.dir.take());
+        let Some(dir) = self.dir.take() else {
+            return;
+        };
+        drop(dir);
         let removed = self
             .session
             .dir()

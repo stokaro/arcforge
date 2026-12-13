@@ -485,6 +485,19 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         ))
     }
 
+    /// Accept a password before a previously suspended extraction tries to
+    /// write again. Providers with no password check value can test it with
+    /// a read in isolation before putting it in the document session.
+    fn unlock_for_extraction(
+        &self,
+        password: &ArchivePassword,
+        entry: Option<EntryId>,
+        _limits: &StreamLimits,
+        cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        self.unlock(password, entry, cancel)
+    }
+
     /// What the session knows about its password.
     fn password_status(&self) -> PasswordStatus {
         PasswordStatus::NotNeeded
@@ -1566,7 +1579,7 @@ fn save_archive_impl(
     super::capabilities::require_editing()?;
     let (destination, publication) = prepare_archive_save(snapshot, edits, target, cancel)?;
     let id = snapshot_id()?;
-    let saved = snapshot.session.save_copy_reviewed(
+    let mut saved = snapshot.session.save_copy_reviewed(
         &snapshot.policy,
         edits,
         &destination,
@@ -1576,17 +1589,26 @@ fn save_archive_impl(
         review,
         progress,
     )?;
+    let snapshot = ArchiveSnapshot::from_parts(
+        id,
+        destination,
+        saved.metadata_revision,
+        saved.contents,
+        saved.policy,
+        saved.capabilities,
+        saved.session,
+    );
+    if !super::StagedInput::acknowledge_recovered_editor_saves(
+        edits.files.replaced.values(),
+        &snapshot,
+    ) {
+        saved.report.post_commit_warnings.push(
+            "ArcForge saved the edit but could not update its recovery record. The editor’s copy is kept.".into(),
+        );
+    }
     Ok(SavedArchive {
         report: saved.report,
-        snapshot: ArchiveSnapshot::from_parts(
-            id,
-            destination,
-            saved.metadata_revision,
-            saved.contents,
-            saved.policy,
-            saved.capabilities,
-            saved.session,
-        ),
+        snapshot,
     })
 }
 
@@ -1785,6 +1807,19 @@ impl ArchiveSnapshot {
     ) -> Result<(), ArchiveError> {
         cancel.check()?;
         self.session.unlock(password, entry, cancel)
+    }
+
+    /// Check a supplied password before a suspended extraction may write.
+    pub fn unlock_for_extraction(
+        &self,
+        password: &ArchivePassword,
+        entry: Option<EntryId>,
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        cancel.check()?;
+        self.session
+            .unlock_for_extraction(password, entry, limits, cancel)
     }
 
     /// What the document's session knows about its password.

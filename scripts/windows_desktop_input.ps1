@@ -426,6 +426,12 @@ public static class ArcForgeDesktop
         return new[] { frame.Width, frame.Height };
     }
 
+    public static int[] FrameBounds(IntPtr hwnd)
+    {
+        var frame = Frame(hwnd);
+        return new[] { frame.Left, frame.Top, frame.Right, frame.Bottom };
+    }
+
     public static int[] ClientSize(IntPtr hwnd)
     {
         if (!GetClientRect(hwnd, out NativeRect bounds)) throw new Win32Exception(Marshal.GetLastWin32Error());

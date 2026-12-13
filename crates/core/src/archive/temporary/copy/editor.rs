@@ -1,7 +1,7 @@
 use std::fs::File;
 use std::io::{self, Read as _, Seek as _, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use cap_fs_ext::{DirExt as _, FollowSymlinks, OpenOptionsFollowExt as _};
@@ -11,13 +11,17 @@ use same_file::Handle;
 use sha2::{Digest as _, Sha256};
 
 mod completion;
-use super::{Sensitivity, Session, TemporaryCopy, Written, hex, identity, modified_nanos, private};
+use super::super::RecoverySaveMarker;
+use super::{
+    CopyRecord, LiveRecovery, Sensitivity, Session, TemporaryCopy, Written,
+    dragged_source_unchanged, hex, identity, modified_nanos, observed_file, private, sha256,
+};
 use crate::archive::destination::DestinationParent;
 use crate::archive::free_space::{SpaceChecked, check_needed, volume_space};
 use crate::archive::inputs::{InputStamp, StagedInput};
 use crate::archive::provider::StagingZip;
 use crate::archive::{ArchiveError, CancellationToken, DownloadMark};
-pub(super) use completion::completion_binding;
+pub(in crate::archive::temporary) use completion::completion_binding;
 pub use completion::record_editor_save;
 
 const HASH_BUFFER_SIZE: usize = 64 * 1024;
@@ -35,6 +39,8 @@ pub struct EditorCopy {
     sensitivity: Sensitivity,
     download_mark: Option<DownloadMark>,
     completion_binding: Option<String>,
+    dragged_record: Option<Box<CopyRecord>>,
+    live_recovery: Arc<Mutex<Option<LiveRecovery>>>,
 }
 
 /// One version of the file at the exact name handed to the editor.
@@ -133,11 +139,28 @@ impl TemporaryCopy {
             sensitivity: self.sensitivity(),
             download_mark: self.details.download_mark.clone(),
             completion_binding: self.details.record.completion_binding.clone(),
+            dragged_record: (self.details.can_replace
+                && self.details.record.dragged_out_at.is_some())
+            .then(|| Box::new(self.details.record.clone())),
+            live_recovery: Arc::clone(&self.live_recovery),
         }
     }
 }
 
 impl EditorCopy {
+    /// Whether a closed archive is still the exact backing source from the
+    /// drag. None means this copy cannot reopen an archive. Checks the file
+    /// identities on a worker; no archive contents are read.
+    pub fn dragged_source_unchanged(&self) -> Option<bool> {
+        if self.sensitivity == Sensitivity::Sensitive {
+            return None;
+        }
+        self.dragged_record
+            .as_ref()
+            .and_then(|record| record.dragged_source.as_deref())
+            .map(dragged_source_unchanged)
+    }
+
     /// Start reading the editor's current file on a worker. `None` means it
     /// was missing or changed during the read.
     pub fn observe(
@@ -221,38 +244,36 @@ impl EditorCopy {
         let Some((mut file, metadata)) = self.open_version(expected, cancel)? else {
             return Ok(None);
         };
-        let folder = self
-            .session
-            .private_folder("editor-edit", self.sensitivity)?;
-        check_needed(volume_space(folder.dir()), metadata.len())?;
-        let name = "contents";
-        let mut output = SpaceChecked::new(folder.dir().create(name)?.into_std());
-        if !self.write_approved(
-            &mut file,
-            metadata.len(),
-            expected,
-            &mut output,
-            cancel,
-            progress,
-        )? {
+        let written = self
+            .dragged_record
+            .as_ref()
+            .map(|_| observed_file(&file))
+            .transpose()?;
+        let input = stage_checked_input(&self.session, self.sensitivity, &metadata, |output| {
+            self.write_approved(
+                &mut file,
+                metadata.len(),
+                expected,
+                output,
+                cancel,
+                progress,
+            )
+        })?;
+        let Some(input) = input else {
             return Ok(None);
-        }
-
-        let output = output.finish()?;
-        if let Ok(modified) = metadata.modified() {
-            output.set_modified(modified)?;
-        }
-        crate::durable::sync_all(&output)?;
-        let metadata = Metadata::from_just_metadata(output.metadata()?);
-        let stamp = InputStamp::from_file(&output, &metadata)?;
-        let input = StagedInput::new(
-            folder.path().join(name),
-            &metadata,
-            &TimeZone::system(),
-            stamp,
-        );
-        drop(output);
-        Ok(Some(input.with_private_folder(folder)))
+        };
+        let Some((record, mut written)) = self.dragged_record.as_deref().zip(written) else {
+            return Ok(Some(input));
+        };
+        written.sha256 = expected.fingerprint.digest().map(|digest| hex(&digest));
+        let marker = RecoverySaveMarker::live(
+            &self.session,
+            &self.payload,
+            record,
+            written,
+            &self.live_recovery,
+        )?;
+        Ok(Some(input.with_recovery_save_marker(marker)))
     }
 
     /// Save a checked editor version to a new file without moving the editor
@@ -384,7 +405,108 @@ impl EditorCopy {
     }
 }
 
-pub(super) fn open_regular_at(root: &cap_std::fs::Dir, relative: &Path) -> io::Result<File> {
+/// The private payload that the recovery scan found changed.
+#[derive(Clone)]
+pub(in crate::archive::temporary) struct RecoveredEditorVersion {
+    stamp: InputStamp,
+    pub written: Written,
+    sensitivity: Sensitivity,
+}
+
+impl RecoveredEditorVersion {
+    pub fn observe(
+        directory: &cap_std::fs::Dir,
+        payload: &Path,
+        original_digest: &str,
+        sensitivity: Sensitivity,
+        hash_budget: &mut u64,
+        expired: &dyn Fn() -> bool,
+    ) -> Option<Self> {
+        let file = open_regular_at(directory, payload).ok()?;
+        let stamp = read_stamp(&file).ok()?;
+        let mut written = observed_file(&file).ok()?;
+        *hash_budget = hash_budget.checked_sub(stamp.size())?;
+        let digest = sha256(&file, stamp.size(), expired).ok()??;
+        let named = open_regular_at(directory, payload).ok()?;
+        if digest == original_digest
+            || !same_stamp(stamp, read_stamp(&file).ok()?)
+            || !same_stamp(stamp, read_stamp(&named).ok()?)
+        {
+            return None;
+        }
+        written.sha256 = Some(digest);
+        Some(Self {
+            stamp,
+            written,
+            sensitivity,
+        })
+    }
+
+    /// Keep the editor's path in place for later recovery.
+    pub fn stage(
+        &self,
+        directory: &cap_std::fs::Dir,
+        payload: &Path,
+        session: &Arc<Session>,
+        cancel: &CancellationToken,
+        progress: &mut impl FnMut(u64),
+    ) -> Result<Option<StagedInput>, ArchiveError> {
+        cancel.check()?;
+        let mut file = open_regular_at(directory, payload)?;
+        let metadata = file.metadata()?;
+        if !same_stamp(self.stamp, read_stamp(&file)?) {
+            return Ok(None);
+        }
+        stage_checked_input(session, self.sensitivity, &metadata, |output| {
+            let Some(digest) = read_version(&mut file, metadata.len(), output, cancel, progress)?
+            else {
+                return Ok(false);
+            };
+            let named = open_regular_at(directory, payload)?;
+            Ok(
+                self.written.sha256.as_deref() == Some(hex(&digest).as_str())
+                    && same_stamp(self.stamp, read_stamp(&file)?)
+                    && same_stamp(self.stamp, read_stamp(&named)?),
+            )
+        })
+    }
+}
+
+fn stage_checked_input(
+    session: &Arc<Session>,
+    sensitivity: Sensitivity,
+    metadata: &std::fs::Metadata,
+    write: impl FnOnce(&mut SpaceChecked<File>) -> Result<bool, ArchiveError>,
+) -> Result<Option<StagedInput>, ArchiveError> {
+    let folder = session.private_folder("editor-edit", sensitivity)?;
+    check_needed(volume_space(folder.dir()), metadata.len())?;
+    let name = "contents";
+    let mut output = SpaceChecked::new(folder.dir().create(name)?.into_std());
+    if !write(&mut output)? {
+        return Ok(None);
+    }
+
+    let output = output.finish()?;
+    if let Ok(modified) = metadata.modified() {
+        output.set_modified(modified)?;
+    }
+    crate::durable::sync_all(&output)?;
+    let metadata = Metadata::from_just_metadata(output.metadata()?);
+    let stamp = InputStamp::from_file(&output, &metadata)?;
+    let input = StagedInput::new(
+        folder.path().join(name),
+        &metadata,
+        &TimeZone::system(),
+        stamp,
+    );
+    drop(output);
+    Ok(Some(input.with_private_folder(folder)))
+}
+
+pub(in crate::archive::temporary) fn open_regular_at(
+    root: &cap_std::fs::Dir,
+    relative: &Path,
+) -> io::Result<File> {
     let mut directory = root.try_clone()?;
     let (Some(parent), Some(name)) = (relative.parent(), relative.file_name()) else {
         return Err(io::Error::other("the temporary copy has no file name"));

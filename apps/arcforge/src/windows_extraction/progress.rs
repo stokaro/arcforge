@@ -52,6 +52,12 @@ impl ProgressWindow {
                         workspace.cancel_native_extraction_progress(session.serial, context);
                     }
                     Ok(Event::Native(windows::ExtractionProgressEvent::Cancel)) => {}
+                    Ok(Event::Native(windows::ExtractionProgressEvent::Background)) => {
+                        if session.updates.is_some() {
+                            workspace
+                                .background_native_extraction_progress(session.serial, context);
+                        }
+                    }
                     #[cfg(feature = "native-capture")]
                     Ok(Event::Native(windows::ExtractionProgressEvent::Opened {
                         window,
@@ -177,5 +183,6 @@ fn native_form(view: ExtractionProgressView) -> windows::ExtractionProgressForm 
         item: view.item,
         notice: view.notice,
         can_cancel: view.can_cancel,
+        can_background: view.can_background,
     }
 }

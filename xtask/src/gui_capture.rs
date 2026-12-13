@@ -72,8 +72,9 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("36-extract-conflicts", None),
     ("112-extract-progress", None),
     ("113-extract-progress-canceled", None),
-    // Scene 120 holds an extraction in the background and a test of the
-    // archive; scene 37 stops them first.
+    // Continue the extraction in the background before starting a test.
+    // Scene 37 stops both jobs first.
+    ("127-extract-writing-progress", None),
     ("120-two-operations", None),
     ("37-staged-copies", None),
     ("38-staged-changes", None),
@@ -89,14 +90,14 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("86-missing-volume-alert", None),
     ("96-split-zip-missing", None),
     ("97-split-zip-damaged", None),
-    // Scene 107 opens a file that needs more memory than the capture says
-    // is available, from the empty window, and leaves it empty.
+    // Open Anyway lets the fixture open before the next scene closes it.
     ("107-memory-open-alert", None),
+    ("128-memory-opened", None),
     ("45-open-failure-alert", None),
     ("65-scanned-archive-info", None),
-    // Scene 108 opens that file in place of scene 65's archive and tests
-    // it; scene 46 closes it.
+    // Continue lets the test finish on the same document before it closes.
     ("108-memory-alert", None),
+    ("129-memory-test-completed", None),
     ("46-test-damaged-alert", None),
     ("47-before-add", None),
     ("64-write-limits", None),
@@ -242,7 +243,7 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "90-new-rar-recovery-volumes"
             | "91-rebuild-volumes-check"
             | "92-repair-result"
-    )
+    ) || (cfg!(target_os = "macos") && scene == "129-memory-test-completed")
 }
 
 /// Scenes whose subject is the alert after checking a RAR set against its
@@ -1038,6 +1039,13 @@ fn capture(
                 recorded["temporary_copies"] =
                     verify_temporary_scene(&temporary, &opened_copies, scene, &observed)?;
             }
+            if matches!(*scene, "128-memory-opened" | "129-memory-test-completed") {
+                if *scene == "129-memory-test-completed" {
+                    let before = read_json(&clients.join("108-memory-alert.json"))?;
+                    memory::validate_test_document(&observed, &before)?;
+                }
+                memory::verify_unchanged(&storage_directory, &evidence["memory_fixture"])?;
+            }
             if alert_scene(scene) {
                 let mut alert = if cfg!(target_os = "macos") {
                     let alert_id = validate_alert_sheet(&observed, scene)?;
@@ -1191,6 +1199,20 @@ fn capture(
                 ) {
                     let wide = read_json(&clients.join("01-text-preview.json"))?;
                     validate_workspace_transition(scene, &observed, &wide)?;
+                    if matches!(*scene, "63-pane-motion" | "63-restored-workspace") {
+                        let before = decode_png(&clients.join("01-text-preview.png"))?;
+                        let after = decode_png(&png)?;
+                        let bounds =
+                            verify_restored_preview_rows(&wide, &observed, &before, &after)?;
+                        recorded["verified_preview_rows_pixels"] = json!(bounds);
+                        if cfg!(target_os = "linux")
+                            && *scene == "63-restored-workspace"
+                            && std::env::var("ARCFORGE_CAPTURE_ACCESSIBILITY").as_deref() == Ok("1")
+                        {
+                            recorded["workspace_accessibility"] =
+                                capture_linux_archive_accessibility(root, directory, &observed)?;
+                        }
+                    }
                     if *scene == "63-pane-motion" {
                         if observed["pane_motion"]["initial_selection"]
                             != json!([wide["snapshot_id"], wide["selected_entry_id"]])
@@ -1210,10 +1232,30 @@ fn capture(
                     let options = read_json(&clients.join("35-extract-options.json"))?;
                     validate_macos_extraction_replay(&options, &observed)?;
                 }
-                if cfg!(windows) && *scene == "112-extract-progress" {
+                if cfg!(windows)
+                    && matches!(
+                        *scene,
+                        "112-extract-progress" | "127-extract-writing-progress"
+                    )
+                {
                     recorded["native_window"] = native_dialog::capture_windows_extraction_progress(
                         root,
                         directory,
+                        scene,
+                        child.0.id(),
+                        &observed,
+                    )?;
+                }
+                if cfg!(target_os = "linux")
+                    && matches!(
+                        *scene,
+                        "112-extract-progress" | "127-extract-writing-progress"
+                    )
+                {
+                    recorded["native_window"] = native_dialog::capture_linux_extraction_progress(
+                        root,
+                        directory,
+                        scene,
                         child.0.id(),
                         &observed,
                     )?;
@@ -1227,6 +1269,14 @@ fn capture(
                         );
                     }
                     recorded["fixture_and_destination_unchanged"] = json!(true);
+                }
+                if *scene == "120-two-operations" {
+                    let before = read_json(&clients.join("127-extract-writing-progress.json"))?;
+                    validate_background_extraction_transition(&before, &observed)?;
+                    if file_sha256(&fixture)? != fixture_hash {
+                        return Err("background extraction changed the fixture ZIP".into());
+                    }
+                    recorded["same_extraction_continued"] = json!(true);
                 }
                 if cfg!(windows) && *scene == "36-extract-conflicts" {
                     let options = captured
@@ -1249,7 +1299,7 @@ fn capture(
                     "36-extract-conflicts" => {
                         Some(("native_extraction_conflicts", "extraction-conflicts"))
                     }
-                    "112-extract-progress" => {
+                    "112-extract-progress" | "127-extract-writing-progress" => {
                         Some(("native_extraction_progress", "extraction-progress"))
                     }
                     _ => None,
@@ -2341,26 +2391,45 @@ fn validate_extraction_progress_state(value: &Value, canceled: bool) -> Result<(
     Ok(())
 }
 
-/// Scene 120: two operations run beside the window, and its worker is
-/// free (#46).
+fn validate_extraction_writing_state(value: &Value) -> Result<()> {
+    if value["archive_open"] != true
+        || value["archive_name"] != "workspace-demo.zip"
+        || value["snapshot_id"].as_str().is_none_or(str::is_empty)
+        || value["extraction_progress_serial"]
+            .as_u64()
+            .unwrap_or_default()
+            == 0
+        || value["extraction_job"].as_u64().unwrap_or_default() == 0
+        || value["extraction_bytes_written"]
+            .as_u64()
+            .unwrap_or_default()
+            == 0
+        || value["extraction_nothing_written"] != false
+        || value["extraction_progress_canceled"] != false
+    {
+        return Err("the progress capture does not show a writing extraction".into());
+    }
+    Ok(())
+}
+
+/// Scene 120: the extraction and the archive test run beside the window.
 fn validate_operations_state(value: &Value) -> Result<()> {
     let lines: Vec<&str> = value["operations"]
         .as_array()
         .map(|lines| lines.iter().filter_map(Value::as_str).collect())
         .unwrap_or_default();
-    let has = |prefix: &str| {
-        lines
-            .iter()
-            .any(|line| line.starts_with(prefix) && line.ends_with(" · Running…"))
-    };
     if value["archive_open"] != true
         || value["archive_name"] != "workspace-demo.zip"
         || value["snapshot_id"].as_str().is_none_or(str::is_empty)
         || value["operations_button"] != "2 Operations…"
         || lines.len() != 2
-        || !has("Extract “workspace-demo.zip”")
-        || !has("Test “workspace-demo.zip”")
+        || !lines
+            .iter()
+            .any(|line| line.starts_with("Extract “workspace-demo.zip” · Extracting "))
+        || !lines.contains(&"Test “workspace-demo.zip” · Running…")
+        || value["extraction_job"].as_u64().unwrap_or_default() == 0
         || value["worker_idle"] != true
+        || value["archive_can_open"] != true
         || value["workspace_status"] != "Testing “workspace-demo.zip”…"
     {
         return Err(format!(
@@ -2368,6 +2437,17 @@ fn validate_operations_state(value: &Value) -> Result<()> {
             value["operations"], value["workspace_status"]
         )
         .into());
+    }
+    Ok(())
+}
+
+fn validate_background_extraction_transition(before: &Value, after: &Value) -> Result<()> {
+    validate_extraction_writing_state(before)?;
+    validate_operations_state(after)?;
+    if before["snapshot_id"] != after["snapshot_id"]
+        || before["extraction_job"] != after["extraction_job"]
+    {
+        return Err("the background extraction does not match the observed job and archive".into());
     }
     Ok(())
 }
@@ -2588,6 +2668,128 @@ fn validate_workspace_transition(scene: &str, observed: &Value, wide: &Value) ->
     Ok(())
 }
 
+fn capture_linux_archive_accessibility(
+    root: &Path,
+    directory: &Path,
+    observed: &Value,
+) -> Result<Value> {
+    if std::env::var("ARCFORGE_CAPTURE_ISOLATED_X11").as_deref() != Ok("1") {
+        return Err("the archive accessibility observer needs the isolated X11 session".into());
+    }
+    let pid = observed["process_id"]
+        .as_u64()
+        .ok_or("the restored workspace names no process")?;
+    let title = observed["window_title"]
+        .as_str()
+        .ok_or("the restored workspace names no window")?;
+    let mut command = Command::new("/usr/bin/python3");
+    command
+        .arg("-B")
+        .arg(root.join("scripts/linux_accessibility_audit.py"))
+        .arg(pid.to_string())
+        .arg(title);
+    let stem = "63-restored-workspace-at-spi";
+    logged_command(&mut command, directory, stem, Duration::from_secs(15))?;
+    let report = read_json(&directory.join(format!("{stem}.stdout.log")))?;
+    validate_linux_archive_accessibility(&report, observed)?;
+    Ok(report)
+}
+
+fn validate_linux_archive_accessibility(report: &Value, observed: &Value) -> Result<()> {
+    let list = report["lists"]
+        .as_array()
+        .and_then(|lists| match lists.as_slice() {
+            [list] => Some(list),
+            _ => None,
+        });
+    let row = report["selected_rows"]
+        .as_array()
+        .and_then(|rows| match rows.as_slice() {
+            [row] => Some(row),
+            _ => None,
+        });
+    let selected = observed["selected_entry_name"]
+        .as_str()
+        .and_then(|path| path.rsplit('/').next())
+        .ok_or("the restored workspace names no selected entry")?;
+    let has = |value: &Value, field: &str, expected: &str| {
+        value[field]
+            .as_array()
+            .is_some_and(|items| items.iter().any(|item| item.as_str() == Some(expected)))
+    };
+    if report["observer"] == "AT-SPI2"
+        && report["process_id"].is_u64()
+        && report["process_id"] == observed["process_id"]
+        && report["window_title"].is_string()
+        && report["window_title"] == observed["window_title"]
+        && list
+            .is_some_and(|list| list["role"] == "tree table" && list["name"] == "Archive contents")
+        && row.is_some_and(|row| {
+            row["role"] == "table row"
+                && row["name"] == selected
+                && has(row, "ancestors", "tree table:Archive contents")
+                && has(row, "states", "selected")
+                && has(row, "states", "focusable")
+        })
+    {
+        Ok(())
+    } else {
+        Err("AT-SPI2 did not expose the restored window's unique selected, focusable archive row; inspect 63-restored-workspace-at-spi.stdout.log".into())
+    }
+}
+
+/// Compare the same visible rows at the same scale before and after restoring
+/// the workspace. Require identical pixels in the fixture's rendered row
+/// bounds, without relying on the asynchronous icons farther down the list.
+fn verify_restored_preview_rows(
+    wide: &Value,
+    restored: &Value,
+    before: &Raster,
+    after: &Raster,
+) -> Result<[usize; 4]> {
+    let bounds = &wide["preview_rows_points"];
+    let scale = &wide["pixels_per_point"];
+    if bounds != &restored["preview_rows_points"]
+        || scale != &restored["pixels_per_point"]
+        || [before.width, before.height] != [after.width, after.height]
+    {
+        return Err("restoring the workspace moved or rescaled the visible preview rows".into());
+    }
+    let [left, top, right, bottom]: [f64; 4] = serde_json::from_value(bounds.clone())?;
+    let scale = scale
+        .as_f64()
+        .filter(|scale| *scale > 0.0)
+        .ok_or("missing preview row scale")?;
+    let [left, top, right, bottom] = [
+        (left * scale).ceil(),
+        (top * scale).ceil(),
+        (right * scale).floor(),
+        (bottom * scale).floor(),
+    ];
+    if left < 0.0
+        || top < 0.0
+        || right > before.width as f64
+        || bottom > before.height as f64
+        || right <= left
+        || bottom <= top
+    {
+        return Err("preview row bounds lie outside the client image or have no pixels".into());
+    }
+    let bounds = [left, top, right, bottom].map(|point| point as usize);
+    let [left, top, right, bottom] = bounds;
+    for y in top..bottom {
+        let first = (y * before.width + left) * 4;
+        let last = (y * before.width + right) * 4;
+        if before.rgba[first..last] != after.rgba[first..last] {
+            return Err(format!(
+                "the visible preview rows changed after restoring the workspace at image row {y}"
+            )
+            .into());
+        }
+    }
+    Ok(bounds)
+}
+
 const PANE_MOTION_INPUTS: [&str; 8] = [
     "appkit-toolbar-sidebar",
     "appkit-toolbar-sidebar",
@@ -2786,10 +2988,14 @@ fn validate_scene(
         "112-extract-progress" | "113-extract-progress-canceled"
     ) {
         validate_extraction_progress_state(value, scene == "113-extract-progress-canceled")?;
+    } else if scene == "127-extract-writing-progress" {
+        validate_extraction_writing_state(value)?;
     } else if scene == "120-two-operations" {
         validate_operations_state(value)?;
     } else if scene == "37-staged-copies" {
         validate_copies_state(value)?;
+    } else if matches!(scene, "128-memory-opened" | "129-memory-test-completed") {
+        memory::validate_result(value, scene == "129-memory-test-completed")?;
     } else if scene == "65-scanned-archive-info" {
         validate_scanned_info_state(value)?;
     } else if scene == "38-staged-changes" {
@@ -3514,7 +3720,17 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
     {
         return Err("the extraction report sheet must default to Done".into());
     }
+    let memory_default = match scene {
+        "107-memory-open-alert" => Some("Open Anyway"),
+        "108-memory-alert" => Some("Continue"),
+        "129-memory-test-completed" => Some("OK"),
+        _ => None,
+    };
+    if memory_default.is_some_and(|expected| alert["default_button"] != expected) {
+        return Err(format!("the {scene} sheet lacks its expected default action").into());
+    }
     let answer = match scene {
+        "107-memory-open-alert" | "108-memory-alert" | "129-memory-test-completed" => "return",
         "50-save-review" => "expiry",
         "76-rar-save-review" | "119-archive-conversion-review" => "escape",
         // AppKit puts Cancel after the first action of the recovery steps,
@@ -3562,6 +3778,9 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     }
     if scene == "108-memory-alert" {
         return memory::validate_alert(value);
+    }
+    if scene == "129-memory-test-completed" {
+        return memory::validate_result(value, true);
     }
     if scene == "98-appledouble-review" {
         return storage::validate_apple_double_review(value);
@@ -6496,6 +6715,7 @@ fn mac_sheet_flag(scene: &str) -> Option<&'static str> {
             | "97-split-zip-damaged"
             | "107-memory-open-alert"
             | "108-memory-alert"
+            | "129-memory-test-completed"
             | "46-test-damaged-alert"
             | "91-rebuild-volumes-check"
             | "92-repair-result"
@@ -6540,7 +6760,10 @@ fn capture_mac_window(
         if let Some(sheet) = sheet_in_region {
             let flag = if matches!(
                 scene,
-                "35-extract-options" | "36-extract-conflicts" | "112-extract-progress"
+                "35-extract-options"
+                    | "36-extract-conflicts"
+                    | "112-extract-progress"
+                    | "127-extract-writing-progress"
             ) {
                 "--with-sheet-window"
             } else {
@@ -6915,6 +7138,69 @@ mod tests {
         observed = wide.clone();
         observed["selected_entry_id"] = json!(3);
         assert!(validate_workspace_transition(scene, &observed, &wide).is_err());
+    }
+
+    #[test]
+    fn restored_linux_workspace_exposes_its_selected_row_to_at_spi() {
+        let observed = json!({
+            "process_id": 327,
+            "window_title": "workspace-demo.zip — ArcForge",
+            "selected_entry_name": "Documents/Guide.txt",
+        });
+        let report = json!({
+            "observer": "AT-SPI2",
+            "process_id": 327,
+            "window_title": "workspace-demo.zip — ArcForge",
+            "lists": [{"role": "tree table", "name": "Archive contents"}],
+            "selected_rows": [{
+                "role": "table row",
+                "name": "Guide.txt",
+                "ancestors": ["tree table:Archive contents"],
+                "states": ["focusable", "selected"],
+            }],
+        });
+        assert!(validate_linux_archive_accessibility(&report, &observed).is_ok());
+        let row = report["selected_rows"][0].clone();
+        for (pointer, value) in [
+            ("/process_id", json!(144)),
+            ("/window_title", json!("ArcForge")),
+            ("/lists/0/role", json!("list")),
+            ("/selected_rows/0/name", json!("Notes.txt")),
+            ("/selected_rows/0/states", json!(["selected"])),
+            ("/selected_rows/0/states", json!(["focusable"])),
+            ("/selected_rows/0/ancestors", json!(["tree:Files"])),
+            ("/selected_rows", json!([row, row])),
+        ] {
+            let mut changed = report.clone();
+            *changed.pointer_mut(pointer).unwrap() = value;
+            assert!(validate_linux_archive_accessibility(&changed, &observed).is_err());
+        }
+    }
+
+    #[test]
+    fn restored_preview_rows_detect_a_pixel_change_and_a_shift_on_a_retina_frame() {
+        let state = json!({
+            "pixels_per_point": 2.0,
+            "preview_rows_points": [1.0, 0.5, 4.0, 2.5],
+        });
+        let raster = || Raster {
+            width: 10,
+            height: 6,
+            rgba: vec![255; 10 * 6 * 4],
+        };
+        let before = raster();
+        let mut after = raster();
+        // Pixels below the visible preview rows are outside this assertion.
+        after.rgba[(10 * 5 + 2) * 4] = 128;
+        assert_eq!(
+            verify_restored_preview_rows(&state, &state, &before, &after).unwrap(),
+            [2, 1, 8, 5]
+        );
+        after.rgba[(10 + 2) * 4] = 254;
+        assert!(verify_restored_preview_rows(&state, &state, &before, &after).is_err());
+        let mut shifted = state.clone();
+        shifted["preview_rows_points"][1] = json!(1.0);
+        assert!(verify_restored_preview_rows(&state, &shifted, &before, &before).is_err());
     }
 
     #[test]
@@ -10633,6 +10919,46 @@ mod tests {
         after["extraction_progress_serial"] = json!(3);
         after["extraction_nothing_written"] = json!(false);
         assert!(validate_extraction_progress_transition(&before, &after).is_err());
+    }
+
+    #[test]
+    fn background_capture_requires_written_bytes_the_same_job_and_an_available_window() {
+        let mut before = json!({
+            "archive_open": true,
+            "archive_name": "workspace-demo.zip",
+            "snapshot_id": "archive",
+            "extraction_progress_serial": 3,
+            "extraction_job": 7,
+            "extraction_bytes_written": 100,
+            "extraction_progress_canceled": false,
+            "extraction_nothing_written": false,
+        });
+        let after = json!({
+            "archive_open": true,
+            "archive_name": "workspace-demo.zip",
+            "snapshot_id": "archive",
+            "extraction_job": 7,
+            "operations_button": "2 Operations…",
+            "operations": [
+                "Extract “workspace-demo.zip” · Extracting 50% · 100 B of 200 B",
+                "Test “workspace-demo.zip” · Running…",
+            ],
+            "worker_idle": true,
+            "archive_can_open": true,
+            "workspace_status": "Testing “workspace-demo.zip”…",
+        });
+        assert!(validate_background_extraction_transition(&before, &after).is_ok());
+        for (field, invalid) in [
+            ("extraction_job", json!(8)),
+            ("snapshot_id", json!("another archive")),
+            ("archive_can_open", json!(false)),
+        ] {
+            let mut changed = after.clone();
+            changed[field] = invalid;
+            assert!(validate_background_extraction_transition(&before, &changed).is_err());
+        }
+        before["extraction_bytes_written"] = json!(0);
+        assert!(validate_background_extraction_transition(&before, &after).is_err());
     }
 
     #[test]

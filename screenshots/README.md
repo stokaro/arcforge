@@ -5,6 +5,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | Topic | Evidence |
 | --- | --- |
 | [Empty archive workspace](empty-workspace/README.md) | Empty Inspector and startup Open control, with native macOS keyboard focus, file picker, and Archive Info after opening |
+| [Windows live workspace scale](windows-live-workspace-scale/README.md) | One archive window and its native commands across 100%, 150% and back to 100% |
 | [Compact macOS Inspector Preview action](macos-compact-preview-control/README.md) | AppKit button visibility, accessibility, separate Preview window, and focus return in light and dark appearances |
 | [CJK filename fallback](cjk-filename-fallback/README.md) | System glyph fallback in the archive Outline, Inspector title, and path |
 | [macOS Inspector typography](macos-inspector-typography/README.md) | Compact property text and fully visible byte counts in light and dark appearances |
@@ -135,6 +136,8 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Native type sizes](native-type-metrics/README.md) | Each platform's body, row and monospace sizes with a text preview, and list text measured against the AppKit, Win32 and GTK lists in light and dark, on macOS 26, Windows and Linux |
 | [Live appearance on Plasma Wayland](plasma-live-appearance/README.md) | Breeze and workspace palette changes in one loaded archive, including the Light override and return to Follow System Style |
 | [Dark appearance](system-appearance/README.md) | The staged-changes window, the unsaved-changes alert and the row menu in the dark appearance on macOS 26, Windows and Linux |
+| [Copy archive entries to Finder](macos-finder-archive-drop/README.md) | Selected ZIP entries delivered to Finder on macOS 15 and 26, with Escape and repeated-drop evidence |
+| [Copy archive entries on Wayland](wayland-archive-drop/README.md) | A mixed selection delivered to Nautilus and recovery of a Mousepad edit after quitting |
 | [Drop targets while dragging](zip-drag-targets/README.md) | A collapsed folder opened under a held drag with its rows outlined, and the staged move, on macOS 26, Windows and Linux |
 | [New Folder](zip-new-folder/README.md) | A staged new folder with its name editor open and the platform default name on macOS 26, Windows and Linux |
 | [Extract into an existing folder](zip-extract-into/README.md) | The proposed Directly in placement and the list of existing items with a choice per row on macOS 26, Windows and Linux |

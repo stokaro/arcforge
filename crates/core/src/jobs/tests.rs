@@ -141,6 +141,37 @@ fn a_job_that_waits_for_the_user_leaves_its_place_to_another() {
 }
 
 #[test]
+fn a_requeued_job_waits_for_a_writer_in_its_wider_claim() {
+    let mut scheduler = Scheduler::new(limits(2, 4));
+    let first = scheduler
+        .enqueue(
+            JobKind::Extract,
+            "first",
+            extraction("/a/one.zip", "/out/one"),
+        )
+        .unwrap();
+    let second = scheduler
+        .enqueue(
+            JobKind::Extract,
+            "second",
+            extraction("/a/two.zip", "/out/two"),
+        )
+        .unwrap();
+    assert_eq!(scheduler.start_ready(), vec![first, second]);
+    scheduler.apply(first, JobEvent::AskInput).unwrap();
+    scheduler
+        .requeue(first, extraction("/a/one.zip", "/out"))
+        .unwrap();
+    assert_eq!(scheduler.get(first).unwrap().state, JobState::Queued);
+    assert!(scheduler.start_ready().is_empty());
+
+    scheduler
+        .apply(second, JobEvent::Finish(JobOutcome::Completed))
+        .unwrap();
+    assert_eq!(scheduler.start_ready(), vec![first]);
+}
+
+#[test]
 fn waiting_jobs_are_bounded_too() {
     let mut scheduler = Scheduler::new(limits(1, 10));
     let mut asked = Vec::new();

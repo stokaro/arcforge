@@ -282,6 +282,22 @@ impl Scheduler {
         Ok(Applied { state, finished })
     }
 
+    /// Queue a retry of an answered job with the resources its new choices
+    /// require. It keeps its identity and waits its turn for those paths.
+    pub fn requeue(&mut self, id: JobId, claims: Claims) -> Result<(), ScheduleError> {
+        let job = self
+            .jobs
+            .iter_mut()
+            .find(|job| job.id == id)
+            .ok_or(ScheduleError::Unknown(id))?;
+        job.state = job
+            .state
+            .after(JobEvent::Requeue)
+            .map_err(ScheduleError::Invalid)?;
+        job.claims = claims;
+        Ok(())
+    }
+
     /// Ask job `id` to stop. A job that has ended or that the scheduler
     /// never had is left alone: `None`.
     pub fn cancel(&mut self, id: JobId) -> Option<Applied> {

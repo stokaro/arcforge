@@ -853,6 +853,7 @@ fn write(
                 write_budget,
                 outer.facts.size,
             ),
+            session.dictionary_window(),
             Some(meter),
         )?),
     };
@@ -1490,6 +1491,7 @@ fn verify(
             staged.try_clone()?,
             outer.format,
             &budget("TAR verification input bytes", cancel, write_budget, None),
+            None,
             Some(meter),
         )?),
     };

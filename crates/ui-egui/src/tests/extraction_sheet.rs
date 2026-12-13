@@ -982,6 +982,398 @@ fn a_choice_made_before_a_new_conflict_appears_is_kept() {
     assert_eq!(fs::read(out.join("Project/b.txt")).unwrap(), b"theirs");
 }
 
+fn late_background_conflict(
+    context: &egui::Context,
+) -> (
+    Fixture,
+    PathBuf,
+    ArchiveWorkspace,
+    HeldJobs,
+    arcforge_core::jobs::JobId,
+) {
+    let fixture = archive(&[(b"Project/a.txt", b"new"), (b"Project/b.txt", b"b")]);
+    let out = folder(&fixture);
+    fs::create_dir(out.join("Project")).unwrap();
+    fs::write(out.join("Project/a.txt"), b"old").unwrap();
+    let mut workspace = open(&fixture);
+    workspace.set_native_extraction_progress_attached(true);
+    workspace.set_native_extraction_conflicts_attached(true);
+    workspace.review_extraction_parent(ExtractionScope::All, out.clone(), false);
+    extract(&mut workspace, context);
+    conflicts(&mut workspace).apply_to_all(ConflictChoice::Replace);
+
+    let tasks = hold_jobs(&mut workspace);
+    workspace.apply_conflict_step(ConflictStep::Extract, context);
+    let write = tasks.try_recv().expect("the write was queued");
+    assert!(matches!(write.task, Task::Extract { .. }));
+    let id = tasks.job(write.ticket);
+    let serial = workspace.native_extraction_progress().unwrap().serial;
+    workspace.background_native_extraction_progress(serial, context);
+    assert!(!workspace.extraction.open);
+
+    fs::write(out.join("Project/b.txt"), b"theirs").unwrap();
+    tasks.run(&write, context);
+    (fixture, out, workspace, tasks, id)
+}
+
+#[test]
+fn stopping_a_background_extraction_records_cancellation_even_with_a_buffered_question() {
+    use arcforge_core::activity::ActivityOutcome;
+
+    for rechecks in [false, true] {
+        let context = egui::Context::default();
+        let (_fixture, out, mut workspace, tasks, id) = late_background_conflict(&context);
+        if rechecks {
+            workspace.poll();
+            workspace.review_background_extraction(id, &context);
+            let check = tasks.try_recv().expect("the destination recheck began");
+            tasks.run(&check, &context);
+        }
+        workspace.cancel_operation(id);
+        workspace.poll();
+
+        assert!(workspace.operations.is_idle());
+        assert!(!workspace.extraction.open);
+        let entries = workspace.activity.entries();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].1.outcome, ActivityOutcome::Canceled);
+        assert_eq!(fs::read(out.join("Project/a.txt")).unwrap(), b"old");
+        assert_eq!(fs::read(out.join("Project/b.txt")).unwrap(), b"theirs");
+    }
+}
+
+#[test]
+fn a_background_extraction_that_needs_its_password_waits_for_the_original_archive() {
+    use super::archive_passwords::corpus;
+
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(&fixture.path, corpus::corpus("7zip-aes256.zip")).unwrap();
+    background_extraction_password(&fixture, corpus::payload);
+}
+
+#[test]
+fn a_background_7z_extraction_rejects_a_wrong_password_before_opening_outputs() {
+    use super::archive_passwords::CORPUS_PASSWORD;
+    use arcforge_core::archive::sevenz::SevenZipWriteOptions;
+    use arcforge_core::archive::{
+        ArchivePassword, CreateFormat, CreateOptions, InputLimits, NewArchiveEncryption,
+        StreamLimits, create_archive_encrypted, plan_new_archive_inputs,
+    };
+
+    let mut fixture = Fixture::new(b"unused.txt");
+    let payload = b"A synthetic encrypted extraction fixture.\n";
+    let input = fixture.directory.join("note.txt");
+    fs::write(&input, payload).unwrap();
+    fixture.path = fixture.directory.join("fixture.7z");
+    let cancel = CancellationToken::new();
+    let inputs = plan_new_archive_inputs(&[input], &InputLimits::default(), &cancel).unwrap();
+    create_archive_encrypted(
+        &inputs,
+        &fixture.path,
+        &CreateOptions {
+            format: CreateFormat::SevenZip(SevenZipWriteOptions::default()),
+            ..CreateOptions::default()
+        },
+        Some(&NewArchiveEncryption {
+            password: ArchivePassword::new(CORPUS_PASSWORD.into()).unwrap(),
+            encrypt_names: false,
+        }),
+        &StreamLimits::default(),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    background_extraction_password(&fixture, |_| payload.to_vec());
+}
+
+fn background_extraction_password(fixture: &Fixture, expected: impl FnOnce(&str) -> Vec<u8>) {
+    use super::archive_passwords::{CORPUS_PASSWORD, prompt};
+    use arcforge_core::activity::ActivityOutcome;
+    use arcforge_core::archive::{ArchivePassword, PasswordStatus};
+    use arcforge_core::jobs::JobState;
+
+    let out = folder(fixture);
+    let context = egui::Context::default();
+    let mut workspace = open(fixture);
+    let asked = prompt(
+        &mut workspace,
+        &[None, Some(("wrong", "")), Some((CORPUS_PASSWORD, ""))],
+    );
+    let document = workspace.document.clone().unwrap();
+    let selected = document
+        .snapshot
+        .entries
+        .iter()
+        .find(|entry| entry.encrypted && !entry.is_directory)
+        .unwrap();
+    let entry = selected.id;
+    let name = selected.name.display.clone();
+    document
+        .snapshot
+        .unlock(
+            &ArchivePassword::new(CORPUS_PASSWORD.into()).unwrap(),
+            Some(entry),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+    workspace.selected_entries.insert(entry);
+    workspace.set_native_extraction_progress_attached(true);
+    workspace.review_extraction_parent(ExtractionScope::Selected, out.clone(), false);
+    workspace.extraction.placement = Placement::ExistingDirectory;
+    workspace.extraction.placement_chosen = true;
+    let tasks = hold_jobs_with_running_limit(&mut workspace, 1);
+    start_default_extraction(&mut workspace, &context);
+    let write = tasks.try_recv().expect("the write was queued");
+    let id = tasks.job(write.ticket);
+    let serial = workspace.native_extraction_progress().unwrap().serial;
+    workspace.background_native_extraction_progress(serial, &context);
+    assert!(!workspace.extraction.open);
+
+    // The pinned document can lose its password between the UI's check and
+    // the reader opening the encrypted member.
+    document.snapshot.forget_password();
+    tasks.run(&write, &context);
+    workspace.poll();
+
+    assert!(fs::read_dir(&out).unwrap().next().is_none());
+    assert!(workspace.password_prompt.is_none());
+    assert_eq!(
+        workspace.operations.state(id),
+        Some(JobState::WaitingForInput)
+    );
+    assert!(workspace.operations.has_extraction_question(id));
+    let other = archive(&[(b"another.txt", b"another archive")]);
+    workspace.open(other.path.clone(), &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.document.as_ref().unwrap().snapshot.path(),
+        other.path
+    );
+    assert!(workspace.operations.has_extraction_question(id));
+
+    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+    let other_test = tasks
+        .try_recv()
+        .expect("the other archive can start a test");
+    let other_job = tasks.job(other_test.ticket);
+    assert_ne!(other_job, id);
+    workspace.review_background_extraction(id, &context);
+    workspace.service_password_prompt(&NoNativeParent, &context);
+    assert!(tasks.try_recv().is_err(), "Cancel has no password to check");
+    assert!(workspace.operations.has_extraction_question(id));
+
+    workspace.review_background_extraction(id, &context);
+    workspace.service_password_prompt(&NoNativeParent, &context);
+    assert_eq!(
+        workspace.operations.state(other_job),
+        Some(JobState::Running)
+    );
+    assert_eq!(workspace.operations.state(id), Some(JobState::Queued));
+    assert!(
+        tasks.try_recv().is_err(),
+        "password checks obey the worker limit"
+    );
+    tasks.run(&other_test, &context);
+    workspace.poll();
+    let wrong = tasks
+        .try_recv()
+        .expect("the wrong password reaches the extraction job");
+    let Task::Unlock {
+        document: pinned, ..
+    } = &wrong.task
+    else {
+        panic!("the extraction job checks the supplied password first");
+    };
+    assert!(Arc::ptr_eq(pinned, &document));
+    assert_eq!(tasks.job(wrong.ticket), id);
+    tasks.run(&wrong, &context);
+    workspace.poll();
+    assert!(workspace.operations.has_extraction_question(id));
+    assert_eq!(document.snapshot.password_status(), PasswordStatus::Missing);
+    assert!(workspace.password_prompt.is_none());
+    assert!(fs::read_dir(&out).unwrap().next().is_none());
+
+    workspace.review_background_extraction(id, &context);
+    workspace.service_password_prompt(&NoNativeParent, &context);
+    let correct = tasks
+        .try_recv()
+        .expect("the same job checks the corrected password");
+    assert_eq!(tasks.job(correct.ticket), id);
+    tasks.run(&correct, &context);
+    workspace.poll();
+
+    let resumed = tasks
+        .try_recv()
+        .expect("the verified password resumes extraction");
+    assert_eq!(tasks.job(resumed.ticket), id);
+    assert!(matches!(resumed.task, Task::Extract { .. }));
+    tasks.run(&resumed, &context);
+    workspace.poll();
+
+    let shown = asked.lock().unwrap();
+    assert_eq!(shown.len(), 3);
+    let heading = format!(
+        "Enter the password for “{}”.",
+        fixture.path.file_name().unwrap().to_str().unwrap()
+    );
+    assert!(shown.iter().all(|request| request.heading == heading));
+    assert!(shown[2].retry);
+    assert!(shown.iter().all(|request| request.remember.is_none()));
+    assert_eq!(fs::read(out.join(&name)).unwrap(), expected(&name));
+    assert_eq!(workspace.activity.entries().len(), 2);
+    assert!(
+        workspace
+            .activity
+            .entries()
+            .iter()
+            .all(|(_, entry)| entry.outcome == ActivityOutcome::Completed)
+    );
+    let open = workspace.document.as_ref().unwrap();
+    assert_eq!(open.snapshot.path(), other.path);
+    assert_ne!(open.snapshot.password_status(), PasswordStatus::Checked);
+    assert!(workspace.operations.is_idle());
+}
+
+#[test]
+fn a_late_conflict_waits_for_the_background_extraction_in_activity() {
+    use crate::forms::FormWindow;
+    use arcforge_core::jobs::JobState;
+    use arcforge_form::{Control, FormEvent};
+
+    let context = egui::Context::default();
+    let (_fixture, out, mut workspace, tasks, id) = late_background_conflict(&context);
+    workspace.poll();
+
+    assert_eq!(fs::read(out.join("Project/a.txt")).unwrap(), b"old");
+    assert_eq!(fs::read(out.join("Project/b.txt")).unwrap(), b"theirs");
+    assert!(workspace.toolbar_state().can_open);
+    assert_eq!(
+        workspace.operations.state(id),
+        Some(JobState::WaitingForInput)
+    );
+
+    let other = archive(&[(b"another.txt", b"another archive")]);
+    workspace.open(other.path.clone(), &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.document.as_ref().unwrap().snapshot.path(),
+        other.path
+    );
+
+    workspace.open_activity(None);
+    let form = workspace.form(FormWindow::Activity, &context).unwrap();
+    let row = &form.pages[0].rows[0];
+    let Control::Table(table) = &row.control else {
+        panic!("Activity is a table");
+    };
+    let row_key = row.key;
+    let selection = Some(table.rows[0].key);
+    workspace.apply_form_event(
+        FormWindow::Activity,
+        FormEvent::Select {
+            row: row_key,
+            item: selection,
+        },
+        &context,
+    );
+    let form = workspace.form(FormWindow::Activity, &context).unwrap();
+    let Control::Table(table) = &form.pages[0].rows[0].control else {
+        panic!("Activity is a table");
+    };
+    let review = table
+        .buttons
+        .iter()
+        .find(|button| button.title == "Review…")
+        .unwrap();
+    assert!(review.enabled);
+    let open_review = FormEvent::TableButton {
+        row: row_key,
+        button: review.key,
+        item: selection,
+    };
+    workspace.extraction.open = true;
+    let form = workspace.form(FormWindow::Activity, &context).unwrap();
+    let Control::Table(table) = &form.pages[0].rows[0].control else {
+        panic!("Activity is a table");
+    };
+    assert!(
+        !table
+            .buttons
+            .iter()
+            .find(|button| button.key == review.key)
+            .unwrap()
+            .enabled
+    );
+    workspace.extraction.open = false;
+    workspace.apply_form_event(FormWindow::Activity, open_review.clone(), &context);
+    let check = tasks
+        .try_recv()
+        .expect("review checks the original destination again");
+    assert_eq!(tasks.job(check.ticket), id);
+    tasks.run(&check, &context);
+    workspace.poll();
+
+    let review = workspace.native_extraction_conflicts().unwrap();
+    assert_eq!(review.rows.count, 1);
+    assert_eq!(review.rows.row(0).unwrap().path, "Project/b.txt");
+    // A Revert that was already running can finish during this review.
+    let document = workspace.document.clone().unwrap();
+    workspace.finish_revert(
+        document.clone(),
+        workspace.rows.clone(),
+        &document.snapshot.metadata_revision,
+    );
+    assert_eq!(
+        workspace.native_extraction_conflicts().unwrap().rows.serial,
+        review.rows.serial
+    );
+    workspace.answer_native_extraction_conflict(
+        review.rows.serial,
+        ExtractionConflictAction::Back,
+        &context,
+    );
+    assert!(workspace.native_extraction_conflicts().is_none());
+    workspace.apply_form_event(FormWindow::Activity, open_review, &context);
+    let reopened = workspace.native_extraction_conflicts().unwrap();
+    assert_ne!(review.rows.serial, reopened.rows.serial);
+    workspace.answer_native_extraction_conflict(
+        review.rows.serial,
+        ExtractionConflictAction::ApplyToAll(ConflictChoice::Replace),
+        &context,
+    );
+    assert_eq!(workspace.native_extraction_conflicts().unwrap().chosen, 0);
+    workspace.answer_native_extraction_conflict(
+        reopened.rows.serial,
+        ExtractionConflictAction::Choose {
+            row: 0,
+            choice: ConflictChoice::KeepBoth,
+        },
+        &context,
+    );
+    workspace.answer_native_extraction_conflict(
+        reopened.rows.serial,
+        ExtractionConflictAction::Continue,
+        &context,
+    );
+    let resumed = tasks.try_recv().expect("answers resume the original write");
+    assert_eq!(tasks.job(resumed.ticket), id);
+    assert!(!workspace.extraction.open);
+    tasks.run(&resumed, &context);
+    workspace.poll();
+
+    assert!(workspace.operations.is_idle());
+    assert_eq!(
+        workspace.document.as_ref().unwrap().snapshot.path(),
+        other.path
+    );
+    assert_eq!(fs::read(out.join("Project/a.txt")).unwrap(), b"new");
+    assert_eq!(fs::read(out.join("Project/b.txt")).unwrap(), b"theirs");
+    assert_eq!(
+        fs::read(out.join("Project").join(keep_both_name("b", ".txt"))).unwrap(),
+        b"b"
+    );
+}
+
 #[test]
 fn a_folder_in_the_way_can_only_be_skipped_or_kept_beside() {
     let fixture = archive(&[(b"report.txt", b"new")]);
@@ -1984,6 +2376,63 @@ fn an_extraction_that_wrote_before_stopping_for_memory_reports_the_amount() {
 }
 
 #[test]
+fn writing_extraction_offers_background_in_the_progress_sheet() {
+    let fixture = archive(&[(b"one.txt", b"one")]);
+    let target = folder(&fixture);
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    let tasks = hold_jobs(&mut workspace);
+    workspace.review_extraction_parent(ExtractionScope::All, target, false);
+    assert!(!frame(&mut workspace).contains("Continue in background"));
+
+    start_default_extraction(&mut workspace, &context);
+    let pending = tasks
+        .try_recv()
+        .expect("the write is waiting on the worker");
+    assert!(matches!(pending.task, Task::Extract { .. }));
+    assert!(frame(&mut workspace).contains("Continue in background"));
+}
+
+#[test]
+fn the_window_holds_input_while_native_extraction_progress_is_attached() {
+    let fixture = archive(&[(b"one.txt", b"one")]);
+    let target = folder(&fixture);
+    let mut workspace = open(&fixture);
+    workspace.review_extraction_parent(ExtractionScope::All, target, false);
+    workspace.begin_extraction_progress(false);
+    let events = vec![
+        egui::Event::Text("x".into()),
+        egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, 10.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: egui::Modifiers::NONE,
+        },
+        egui::Event::PointerButton {
+            pos: egui::pos2(100.0, 50.0),
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        },
+    ];
+    let mut input = egui::RawInput {
+        events: events.clone(),
+        ..Default::default()
+    };
+
+    workspace.set_native_extraction_progress_attached(true);
+    assert!(workspace.extraction_progress_request().is_some());
+    workspace.hold_input_under_a_dialog(&mut input);
+    assert!(input.events.is_empty());
+
+    workspace.set_native_extraction_progress_attached(false);
+    input.events = events.clone();
+    workspace.hold_input_under_a_dialog(&mut input);
+    assert_eq!(input.events, events);
+}
+
+#[test]
 fn native_extraction_progress_cancels_only_its_current_stage() {
     let fixture = archive(&[(b"one.txt", b"one")]);
     let target = folder(&fixture);
@@ -1998,6 +2447,7 @@ fn native_extraction_progress_cancels_only_its_current_stage() {
     assert_eq!(checking.heading, "Checking the destination…");
     assert_eq!(checking.fraction, None);
     assert!(checking.can_cancel);
+    assert!(!checking.can_background);
     let ExtractionState::Running { progress, .. } = &mut workspace.extraction.state else {
         panic!("checking stage has no progress state");
     };
@@ -2040,6 +2490,7 @@ fn native_extraction_progress_cancels_only_its_current_stage() {
     let stopping = workspace.native_extraction_progress().unwrap();
     assert_eq!(stopping.heading, "Canceling extraction…");
     assert!(!stopping.can_cancel);
+    assert!(!stopping.can_background);
     assert!(stopping.notice.contains("retained"));
     assert!(fs::read_dir(target).unwrap().next().is_none());
     assert_eq!(fs::read(&fixture.path).unwrap(), source);
@@ -2262,21 +2713,79 @@ fn the_forms_name_only_limits_that_exist() {
     assert!(!limits.contains(&usize::MAX.to_string()), "{limits}");
 }
 
-/// Scene 120 shows an extraction in the background and a test running at
-/// once, both held before they read; the next scene stops them (#46).
+/// Scene 127 captures a writing extraction. Scene 120 observes the same job
+/// in the background beside an archive test. The next scene stops both jobs.
 #[cfg(feature = "native-capture")]
 #[test]
 fn captured_operations_run_together_and_stop_before_the_next_scene() {
     use crate::native_capture::{ReadyScene, Scene};
 
-    let fixture = archive(&[(b"Documents/README.txt", b"new readme")]);
+    let fixture = archive(&[
+        (b"Documents/README.txt", b"new readme"),
+        (b"Documents/Second.txt", b"second entry"),
+    ]);
+    let original = fs::read(&fixture.path).unwrap();
     let context = egui::Context::default();
     let mut workspace = open(&fixture);
+    workspace.set_native_extraction_progress_attached(true);
+    let output = fixture.path.parent().unwrap().join("operations");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let progress = loop {
+        workspace.poll();
+        if let Some(ReadyScene::ExtractionProgress(progress)) = workspace
+            .prepare_operations_capture(Scene::ExtractWritingProgress, &context)
+            .unwrap()
+        {
+            break progress;
+        }
+        assert!(std::time::Instant::now() < deadline, "{}", workspace.status);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    };
+    assert!(progress.bytes_written > 0);
+    // The worker can reach the gate after a poll that consumed only its
+    // initial zero-byte sample. The scene must wait for the writing sample.
+    let ExtractionState::Running {
+        progress: Some(sample),
+        ..
+    } = &mut workspace.extraction.state
+    else {
+        panic!("writing stage has no progress sample");
+    };
+    let written = std::mem::take(&mut sample.bytes_written);
+    assert!(
+        workspace
+            .prepare_operations_capture(Scene::ExtractWritingProgress, &context)
+            .unwrap()
+            .is_none()
+    );
+    let ExtractionState::Running {
+        progress: Some(sample),
+        ..
+    } = &mut workspace.extraction.state
+    else {
+        panic!("waiting for the writing sample changed the extraction stage");
+    };
+    sample.bytes_written = written;
+    let written_bytes: u64 = walk(&output)
+        .iter()
+        .filter_map(|path| path.metadata().ok().filter(|metadata| metadata.is_file()))
+        .map(|metadata| metadata.len())
+        .sum();
+    assert_eq!(written_bytes, progress.bytes_written);
+    assert!(
+        workspace
+            .native_extraction_progress()
+            .unwrap()
+            .can_background
+    );
+    workspace.background_native_extraction_progress(progress.serial, &context);
+    assert!(workspace.native_extraction_progress().is_none());
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     let ready = loop {
         workspace.poll();
-        if let Some(ReadyScene::Operations(ready)) =
-            workspace.prepare_operations_capture(&context).unwrap()
+        if let Some(ReadyScene::Operations(ready)) = workspace
+            .prepare_operations_capture(Scene::Operations, &context)
+            .unwrap()
         {
             break ready;
         }
@@ -2284,16 +2793,18 @@ fn captured_operations_run_together_and_stop_before_the_next_scene() {
         std::thread::sleep(std::time::Duration::from_millis(2));
     };
     let name = fixture.path.file_name().unwrap().to_string_lossy();
+    assert_eq!(Some(ready.extraction_job), progress.extraction_job);
+    assert_eq!(ready.snapshot_id, progress.snapshot_id);
     assert_eq!(ready.button, "2 Operations…");
-    assert_eq!(
-        ready.lines,
-        [
-            format!("Extract “{name}” · Running…"),
-            format!("Test “{name}” · Running…"),
-        ]
+    assert!(
+        ready.lines[0].starts_with(&format!("Extract “{name}” · Extracting ")),
+        "{:?}",
+        ready.lines
     );
+    assert_eq!(ready.lines[1], format!("Test “{name}” · Running…"));
     assert_eq!(ready.status, format!("Testing “{name}”…"));
     assert!(ready.worker_idle);
+    assert!(ready.archive_can_open);
     let text = frame(&mut workspace);
     assert!(text.contains("2 Operations…"), "{text}");
 
@@ -2304,12 +2815,16 @@ fn captured_operations_run_together_and_stop_before_the_next_scene() {
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
     assert!(workspace.operations.is_idle());
-    let output = fixture.path.parent().unwrap().join("operations");
-    let written: Vec<_> = walk(&output);
     assert!(
-        written.iter().all(|path| path.is_dir()),
-        "a held extraction wrote {written:?}"
+        workspace.error.is_none(),
+        "stopping a background extraction should leave the archive window usable: {:?}",
+        workspace.error
     );
+    assert!(workspace.activity.entries().iter().any(|(_, entry)| {
+        entry.kind == arcforge_core::activity::ActivityKind::Extract
+            && entry.outcome == arcforge_core::activity::ActivityOutcome::Canceled
+    }));
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
 }
 
 #[cfg(feature = "native-capture")]

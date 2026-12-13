@@ -175,7 +175,13 @@ impl TarSession {
             Some(declared) => declared,
             None => {
                 let mut file = self.reopen()?;
-                let declared = declared_memory(outer.format, &mut file, &budget, bytes_read);
+                let declared = declared_memory(
+                    outer.format,
+                    &mut file,
+                    &budget,
+                    bytes_read,
+                    super::super::stream::XzWindows::Bounded,
+                );
                 self.check_unchanged(&file)?;
                 let declared = declared?;
                 *cached = Some(declared);
@@ -189,6 +195,18 @@ impl TarSession {
 
     pub(super) fn recorded_size(&self) -> Option<u64> {
         self.outer.as_ref().and_then(|outer| outer.facts.size)
+    }
+
+    pub(super) fn dictionary_window(&self) -> Option<u64> {
+        let outer = self.outer.as_ref()?;
+        if !matches!(outer.format, StreamFormat::Lzip | StreamFormat::Xz) {
+            return None;
+        }
+        self.outer_memory
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .flatten()
+            .or(outer.facts.dictionary_window)
     }
 
     pub(super) fn reopen(&self) -> Result<File, ArchiveError> {
@@ -321,7 +339,12 @@ impl Reader {
                     }
                     let mut next = budget.clone();
                     next.max_read = next.max_read.saturating_sub(*retired);
-                    *pipe = Some(PipeInput::spawn(session.reopen()?, *format, &next)?);
+                    *pipe = Some(PipeInput::spawn(
+                        session.reopen()?,
+                        *format,
+                        &next,
+                        session.dictionary_window(),
+                    )?);
                 }
                 let pipe = pipe.as_mut().expect("started above");
                 let from = pipe.position();
@@ -976,7 +999,12 @@ impl EntryStream for TarEntries<'_> {
                 if pipe.is_none() {
                     let mut next = budget.clone();
                     next.max_read = next.max_read.saturating_sub(*retired);
-                    *pipe = Some(PipeInput::spawn(self.session.reopen()?, *format, &next)?);
+                    *pipe = Some(PipeInput::spawn(
+                        self.session.reopen()?,
+                        *format,
+                        &next,
+                        self.session.dictionary_window(),
+                    )?);
                 }
                 let pipe = pipe.as_mut().expect("started above");
                 match pipe.finish()? {

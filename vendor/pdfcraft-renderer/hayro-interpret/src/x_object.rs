@@ -756,15 +756,21 @@ impl<'a> ImageXObject<'a> {
     }
 
     /// PdfCraft patch (32): whether decoding this image depends on the size it is drawn at.
-    /// Only the JPX filter decodes at a reduced resolution for a target size, in the image
-    /// itself or in the soft mask or mask decoded with it; every other filter decodes the whole
-    /// image whatever the target. Keyed by the target, a scan was decoded again at every zoom
-    /// step and kept once per zoom level; without it, one decode serves them all.
+    /// Only JPX and oversized JPEG decodes use the target size. A full-size decode can be
+    /// shared at every zoom level.
     fn decode_reads_target(&self) -> bool {
         let dict = self.stream.dict();
-        uses_jpx(&self.stream)
+        self.can_reduce_large_jpeg()
+            || uses_jpx(&self.stream)
             || dict.get::<Stream<'_>>(SMASK).is_some_and(|s| uses_jpx(&s))
             || dict.get::<Stream<'_>>(MASK).is_some_and(|s| uses_jpx(&s))
+    }
+
+    fn can_reduce_large_jpeg(&self) -> bool {
+        !image_size_ok(self.width, self.height)
+            && !self.is_mask
+            && !self.has_mask()
+            && self.stream.supports_reduced_jpeg(self.width, self.height)
     }
 
     /// PdfCraft patch (82): whether this image has a soft mask (or `/Mask` image) larger than
@@ -946,9 +952,11 @@ fn decode_context<'a>(
     obj: &ImageXObject<'a>,
     target_dimension: Option<(u32, u32)>,
 ) -> Option<DecodeContext<'a>> {
-    // PdfCraft patch: images and masks over `MAX_IMAGE_PIXELS` are not decoded at all (the
-    // renderer skips them anyway): a fuzzed `/W 4294967295` stencil mask allocated gigabytes here.
-    if !image_size_ok(obj.width, obj.height) {
+    // Keep the full-size image and mask limit. The reduced JPEG decoder never
+    // allocates a source-sized raster and has its own bounds.
+    if !image_size_ok(obj.width, obj.height)
+        && !(target_dimension.is_some() && obj.can_reduce_large_jpeg())
+    {
         // PdfCraft patch (73): a picture's JBIG2 mask of a size this bound refuses is one a limit
         // refused, as when the decoder refuses it (below), and its size is the stream's own.
         // `ImageXObject::new` refuses a size of 0, so this is past the bound.

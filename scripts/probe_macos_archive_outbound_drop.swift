@@ -1,0 +1,294 @@
+import AppKit
+import ApplicationServices
+
+struct Failure: Error, CustomStringConvertible {
+    let description: String
+    init(_ description: String) { self.description = description }
+}
+
+func require(_ condition: Bool, _ message: String) throws {
+    if !condition { throw Failure(message) }
+}
+
+func wait<T>(_ message: String, _ poll: () -> T?) throws -> T {
+    let deadline = Date().addingTimeInterval(16)
+    repeat {
+        if let result = poll() { return result }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.08))
+    } while Date() < deadline
+    throw Failure(message)
+}
+
+func attribute(_ node: AXUIElement, _ name: String) -> CFTypeRef? {
+    var value: CFTypeRef?
+    return AXUIElementCopyAttributeValue(node, name as CFString, &value) == .success ? value : nil
+}
+
+func windows(_ app: AXUIElement) -> [AXUIElement] {
+    attribute(app, "AXWindows") as? [AXUIElement] ?? []
+}
+
+func bounds(_ node: AXUIElement) -> CGRect? {
+    guard let position = attribute(node, "AXPosition"), let size = attribute(node, "AXSize"),
+          CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID()
+    else { return nil }
+    var origin = CGPoint.zero
+    var dimensions = CGSize.zero
+    guard AXValueGetValue(position as! AXValue, .cgPoint, &origin),
+          AXValueGetValue(size as! AXValue, .cgSize, &dimensions),
+          dimensions.width > 0, dimensions.height > 0 else { return nil }
+    return CGRect(origin: origin, size: dimensions)
+}
+
+func place(_ window: AXUIElement, _ frame: CGRect) throws {
+    var origin = frame.origin
+    var size = frame.size
+    guard let sizeValue = AXValueCreate(.cgSize, &size), let originValue = AXValueCreate(.cgPoint, &origin)
+    else { throw Failure("Could not encode the fixture window frame") }
+    try require(AXUIElementSetAttributeValue(window, "AXSize" as CFString, sizeValue) == .success,
+                "The fixture window did not accept a size")
+    try require(AXUIElementSetAttributeValue(window, "AXPosition" as CFString, originValue) == .success,
+                "The fixture window did not accept a position")
+}
+
+func namedRow(_ window: AXUIElement, _ name: String) -> AXUIElement? {
+    var nodes = [window]
+    for index in 0..<768 {
+        guard index < nodes.count else { break }
+        let node = nodes[index]
+        if attribute(node, "AXRole") as? String == "AXRow" {
+            let labels = ["AXTitle", "AXDescription", "AXValue"].compactMap { attribute(node, $0) as? String }
+            if labels.contains(where: { $0 == name || $0.hasPrefix(name + ", ") }) { return node }
+        }
+        let children = attribute(node, "AXChildren") as? [AXUIElement] ?? []
+        nodes += children.prefix(max(0, 768 - nodes.count))
+    }
+    return nil
+}
+
+func selected(_ node: AXUIElement?) -> Bool {
+    guard let node else { return false }
+    return (attribute(node, "AXSelected") as? NSNumber)?.boolValue ?? false
+}
+
+func hit(_ point: CGPoint, owner: pid_t) -> Bool {
+    var element: AXUIElement?
+    guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(),
+                                           Float(point.x), Float(point.y), &element) == .success,
+          let element else { return false }
+    var pid: pid_t = 0
+    return AXUIElementGetPid(element, &pid) == .success && pid == owner
+}
+
+func post(_ type: CGEventType, _ at: CGPoint, flags: CGEventFlags = []) throws {
+    guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: at, mouseButton: .left)
+    else { throw Failure("Could not build the pointer event") }
+    event.flags = flags
+    event.post(tap: .cghidEventTap)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.09))
+}
+
+func key(_ code: CGKeyCode, flags: CGEventFlags = []) {
+    for down in [true, false] {
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)
+        event?.flags = flags
+        event?.post(tap: .cghidEventTap)
+    }
+    RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+}
+
+func capture(_ output: URL, _ name: String) throws {
+    let command = Process()
+    command.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+    command.arguments = ["-x", output.appendingPathComponent(name + ".png").path]
+    try command.run()
+    command.waitUntilExit()
+    try require(command.terminationStatus == 0, "Could not capture the composed desktop")
+}
+
+private func deliveredNames(in directory: URL) throws -> [String] {
+    try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        .filter { $0 != ".DS_Store" }
+        .sorted()
+}
+
+private func verifyPromisedFiles(in target: URL) throws {
+    let folder = target.appendingPathComponent("Bundle Notes", isDirectory: true)
+    let empty = folder.appendingPathComponent("Empty", isDirectory: true)
+    let guide = target.appendingPathComponent("Guide.txt")
+    let notes = folder.appendingPathComponent("Note.txt")
+    do {
+        _ = try wait("Finder did not receive the exact selected file and complete folder") {
+            // A promised folder becomes visible as the writer creates it. The
+            // file inside it can arrive before the following empty directory.
+            guard (try? deliveredNames(in: target)) == ["Bundle Notes", "Guide.txt"],
+                  (try? deliveredNames(in: folder)) == ["Empty", "Note.txt"],
+                  (try? deliveredNames(in: empty)) == [],
+                  (try? Data(contentsOf: guide)) == Data("guide bytes\n".utf8),
+                  (try? Data(contentsOf: notes)) == Data("notes bytes\n".utf8)
+            else { return nil as Bool? }
+            return true
+        }
+    } catch {
+        func listing(_ directory: URL) -> String {
+            (try? deliveredNames(in: directory)).map { String(reflecting: $0) } ?? "unavailable"
+        }
+        throw Failure("\(error). Destination: \(listing(target)); Bundle Notes: \(listing(folder)); Empty: \(listing(empty))")
+    }
+}
+
+@main struct FinderDropReplay {
+    @MainActor static func main() {
+        do { try run() }
+        catch {
+            fputs("ArcForge Finder replay: \(error)\n", stderr)
+            exit(1)
+        }
+    }
+
+    @MainActor private static func run() throws {
+        let env = ProcessInfo.processInfo.environment
+        try require(env["GITHUB_ACTIONS"] == "true" && env["RUNNER_ENVIRONMENT"] == "github-hosted",
+                    "Use the isolated hosted desktop")
+        try require(AXIsProcessTrusted() && CGPreflightPostEventAccess() && CGPreflightScreenCaptureAccess(),
+                    "Hosted accessibility, input, or capture is unavailable")
+        let args = CommandLine.arguments
+        try require(args.count == 4, "Pass ArcForge, a ZIP fixture, and an output directory")
+        let archive = URL(fileURLWithPath: args[2])
+        let source = try Data(contentsOf: archive)
+        let output = URL(fileURLWithPath: args[3], isDirectory: true)
+        let target = output.appendingPathComponent("Drop Destination", isDirectory: true)
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)
+        try require(NSWorkspace.shared.open(target), "Finder could not open the fixture folder")
+        let finder = try wait("Finder did not register a process") {
+            NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first
+        }
+        let finderAX = AXUIElementCreateApplication(finder.processIdentifier)
+        let finderWindow = try wait("Finder did not show the destination folder") {
+            windows(finderAX).first { attribute($0, "AXTitle") as? String == target.lastPathComponent }
+        }
+        _ = finder.activate()
+        _ = try wait("Finder did not activate") {
+            NSWorkspace.shared.frontmostApplication?.processIdentifier == finder.processIdentifier ? true : nil
+        }
+        key(19, flags: .maskCommand) // List view keeps both delivered names readable.
+        let screen = CGDisplayBounds(CGMainDisplayID())
+        try place(finderWindow, CGRect(x: screen.minX + screen.width * 0.35,
+                                      y: screen.minY + screen.height * 0.56,
+                                      width: screen.width * 0.64, height: screen.height * 0.39))
+        let settings = output.appendingPathComponent("settings", isDirectory: true)
+        try FileManager.default.createDirectory(at: settings, withIntermediateDirectories: false)
+        let preferences: [String: Any] = [
+            "appearance": "light", "favorites_visible": false, "inspector_visible": false,
+        ]
+        try JSONSerialization.data(withJSONObject: preferences).write(to: settings.appendingPathComponent("settings.json"))
+        let application = Process()
+        application.executableURL = URL(fileURLWithPath: args[1])
+        application.arguments = ["--", archive.path]
+        application.environment = env.merging(["ARCFORGE_PORTABLE_HOME": settings.path]) { _, new in new }
+        try application.run()
+        var heldAt: CGPoint?
+        defer {
+            if heldAt != nil { key(53) }
+            if application.isRunning { application.terminate(); application.waitUntilExit() }
+            if let heldAt { try? post(.leftMouseUp, heldAt) }
+        }
+        let app = AXUIElementCreateApplication(application.processIdentifier)
+        AXUIElementSetMessagingTimeout(app, 0.7)
+        _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
+        let window = try wait("ArcForge did not open the original ZIP") {
+            windows(app).first { (attribute($0, "AXTitle") as? String)?.contains(archive.lastPathComponent) == true }
+        }
+        try place(window, CGRect(x: screen.minX + 6, y: screen.minY + 36, width: 900, height: 440))
+        key(19, flags: .maskCommand)
+        let (sourceFrame, targetFrame) = try wait("The two workspace frames were unavailable") {
+            guard let source = bounds(window), let target = bounds(finderWindow) else {
+                return nil as (CGRect, CGRect)?
+            }
+            return (source, target)
+        }
+        let goal = CGPoint(x: targetFrame.minX + targetFrame.width * 0.72,
+                           y: targetFrame.minY + targetFrame.height * 0.70)
+        try require(screen.contains(goal) && !sourceFrame.contains(goal),
+                    "The Finder destination was not visible outside the ArcForge window: \(sourceFrame), \(targetFrame)")
+        try require(hit(goal, owner: finder.processIdentifier), "The drop point was not in Finder")
+        func point(_ name: String) throws -> CGPoint {
+            try wait("The ArcForge row \(name) was unavailable") {
+                guard let row = namedRow(window, name), let frame = bounds(row) else { return nil as CGPoint? }
+                let point = CGPoint(x: frame.minX + min(75, frame.width / 4), y: frame.midY)
+                return sourceFrame.contains(point) && hit(point, owner: application.processIdentifier) ? point : nil
+            }
+        }
+        let guide = try point("Guide.txt")
+        let notes = try point("Bundle Notes")
+        try post(.leftMouseDown, guide)
+        try post(.leftMouseUp, guide)
+        try post(.leftMouseDown, notes, flags: .maskCommand)
+        try post(.leftMouseUp, notes, flags: .maskCommand)
+        _ = try wait("The application did not retain both selected archive rows") {
+            selected(namedRow(window, "Guide.txt")) && selected(namedRow(window, "Bundle Notes")) ? true : nil
+        }
+        func drag(cancel: Bool, captureHeld: Bool = false) throws {
+            let title = CGPoint(x: sourceFrame.minX + 275, y: sourceFrame.minY + 18)
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier != application.processIdentifier {
+                try require(hit(title, owner: application.processIdentifier), "The title bar was not available to activate ArcForge")
+                try post(.leftMouseDown, title)
+                try post(.leftMouseUp, title)
+            }
+            _ = try wait("ArcForge did not regain focus before the drag") {
+                NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier ? true : nil
+            }
+            try require(selected(namedRow(window, "Guide.txt")) && selected(namedRow(window, "Bundle Notes")),
+                        "The original two selected rows were lost between gestures")
+            print("Starting \(cancel ? "canceled" : "accepted") drag at \(guide) toward \(goal)")
+            try require(hit(guide, owner: application.processIdentifier), "The next drag does not start on the ArcForge row")
+            try post(.mouseMoved, guide)
+            try post(.leftMouseDown, guide)
+            heldAt = guide
+            let start = CGPoint(x: guide.x + 12, y: guide.y)
+            try post(.leftMouseDragged, start)
+            for step in 1...14 {
+                let fraction = CGFloat(step) / 14
+                let location = CGPoint(x: start.x + (goal.x - start.x) * fraction,
+                                       y: start.y + (goal.y - start.y) * fraction)
+                try post(.leftMouseDragged, location)
+                heldAt = location
+            }
+            if captureHeld { try capture(output, "01-arcforge-drag-over-finder") }
+            let before = try deliveredNames(in: target)
+            try require(before.isEmpty, "A destination appeared before the button was released")
+            if cancel {
+                key(53)
+                try post(.leftMouseUp, guide)
+            } else {
+                try post(.leftMouseUp, goal)
+            }
+            heldAt = nil
+        }
+        func verifyDelivery() throws {
+            try verifyPromisedFiles(in: target)
+            let unchanged = try Data(contentsOf: archive)
+            try require(unchanged == source, "The original archive changed")
+        }
+        try drag(cancel: false, captureHeld: true)
+        try verifyDelivery()
+        _ = finder.activate()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+        try capture(output, "02-finder-received-archive-selection")
+        print("Finder received the exact two selected archive items. The ZIP is unchanged.")
+        let evidence = output.appendingPathComponent("Delivered Files", isDirectory: true)
+        try FileManager.default.createDirectory(at: evidence, withIntermediateDirectories: false)
+        for name in try deliveredNames(in: target) {
+            try FileManager.default.moveItem(at: target.appendingPathComponent(name),
+                                             to: evidence.appendingPathComponent(name))
+        }
+        try drag(cancel: true)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+        let afterCancel = try deliveredNames(in: target)
+        try require(afterCancel.isEmpty, "Cancel wrote files")
+        print("Canceled the next drag without writing a destination")
+        try drag(cancel: false)
+        try verifyDelivery()
+        print("A third gesture succeeded after the canceled drag")
+    }
+}

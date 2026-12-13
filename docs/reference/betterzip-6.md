@@ -770,6 +770,9 @@ interface zoom has no effect on the Windows menu.
 [Packaged Open With replay](../../screenshots/zip-file-open/README.md#packaged-app-after-a-live-windows-scale-change)
 records the system icon and the selected Notepad handler on local drive paths
 before and after changing display scale with the archive window open.
+The [Windows live workspace scale replay](../../screenshots/windows-live-workspace-scale/README.md)
+records the fitted archive window, reachable toolbar commands, and native
+menus across 100%, 150% and the return to 100%.
 The graphical executable and CLI use the Windows GUI and console subsystems,
 respectively. Linux’s
 eframe X11 and Wayland surfaces use a client menu. System dialogs use the
@@ -1512,7 +1515,7 @@ This table records intended behavior and the boundaries of the current extractio
 | Filename evidence, review and UTF-8 conversion | ArcForge adaptation for ambiguous ZIP metadata; [filename contract](../zip-browser.md#filename-evidence-and-interpretation) and the owner’s native-dialog requirement | Inspector/Settings choices open a transactional review in the existing central workspace. Full paths, header-qualified evidence and collisions are reviewed before Apply; archive/group/entry scopes, Cancel, Reset and opt-in remembered choices retain IDs and staged edits. Separate conversion previews name/comment/flag/extra effects and stages one Undo/Redo batch; Save As uses actual system panels on every OS. The [acceptance manifest](../filename-workflow-verification.md) distinguishes controller checks, independent ZIP reading and real native scene evidence. The [filename workflow gallery](../../screenshots/zip-filename-workflow/README.md) records ten inspected macOS 26/Windows/Linux scenes, actual native Save As panels, per-image hashes and seven source-bound native capture variants. Earlier [name-evidence captures](../../screenshots/zip-name-evidence/README.md) remain historical evidence for their pinned source | The review surface is an ArcForge adaptation; overall design quality is not established by passing builds or the native scene sequence. General payload replacement, native extensions and broader ZIP variants remain separate work |
 | Open an archive file | [Viewing and Editing Files](https://macitbetter.com/library/betterzip/docs/view/) | Double-click hands a checked temporary copy of the selected regular entry to the system's default app. The status bar reports the handoff or error. [Native captures](../../screenshots/zip-file-open/README.md) show the result on all three OS families. A copy changed in another app is asked about when ArcForge quits, and copies a crashed session left are offered at the next start: [temporary copy captures](../../screenshots/temporary-copies/README.md) | Per-type overrides, watching for changes, and saving external edits back into the archive |
 | Extract All / Selected | Extraction documentation; Archive Utility, The Unarchiver, Windows Explorer and File Roller for placement and conflicts | Explicit scope into a new or an existing folder. The sheet proposes extracting directly into the chosen folder when everything is inside one top-level item (Archive Utility, The Unarchiver's default) and a new folder otherwise. Existing items take Ask, Replace, Replace if newer, Keep both or Skip, and folders Merge by default. Ask lists every item that needs a choice, with a choice per row and Apply to all, before anything is written; BetterZip, Finder and File Roller ask one item at a time instead, which hides how many remain. Explorer's per-file comparison of sizes and dates is not shown yet. [Native captures](../../screenshots/zip-extract-into/README.md) (#38) | Presets, filters, metadata restoration, sizes and dates of the existing items in the list |
-| Destination dialog | Standard macOS panel described by BetterZip, with the OpenZip source as a fallback | A parented native folder picker chooses the folder. An AppKit sheet on macOS and an owned Win32 dialog on Windows present scope, placement, conflict choices and layout. Continue opens the native extraction confirmation. An existing item changes only by an explicit choice. | Linux uses the workspace form, a [recorded exception](../verification/native-controls.md#drawn-controls): the desktop portals offer no extraction form. The conflict list is a separate AppKit sheet on macOS and an owned Win32 dialog on Windows, as is extraction progress. |
+| Destination dialog | Standard macOS panel described by BetterZip, with the OpenZip source as a fallback | A parented native folder picker chooses the folder. An AppKit sheet on macOS and an owned Win32 dialog on Windows present scope, placement, conflict choices and layout. Continue opens the native extraction confirmation. An existing item changes only by an explicit choice. | Linux uses the workspace form, a [recorded exception](../verification/native-controls.md#drawn-controls): the desktop portals offer no extraction form. The conflict list is a separate AppKit sheet on macOS and an owned Win32 dialog on Windows. The progress presentation uses those platform controls and an owned GTK window on Linux. It keeps the in-window control available when the helper or window owner is unavailable. |
 | Running / canceled / failed extraction | Documented operations; shared-core safety contract | Actual byte and entry progress, a cancelable worker, and an owned system report with retained-output details. [Native report captures](../../screenshots/macos-archive-metadata/README.md#native-extraction-report) | ETA, independent queued jobs and longer-job cancellation confirmation |
 | Empty document | Owner's `image(20261128-100624).png`, with the current v6 shell reference | The empty workspace keeps the Files pane, the archive drop target with Open Archive and New Archive, and an Inspector with a short hint. The gallery shows a fresh macOS startup and the empty state after Close on Windows and Linux | The macOS evidence covers both startup actions. Fresh-process startup and picker interactions for the other platforms remain outside these scenes |
 | Loading / filtered / error | Reference evidence per state, OpenZip where unclear | Clear status, stable selection and focus, honest action availability | Expanded visual inventory across all OS families |
@@ -1589,6 +1592,21 @@ asked for. A state that ships later joins the gallery with the change that
 adds it.
 
 ## Recording a design decision
+
+**Background extraction (#834).** Finder gives file copies a separate
+progress window that can be shown again from the Window menu. BetterZip
+collects archive operations in its Drop Bar/Queue window. Microsoft describes
+File Explorer's independent copy progress dialog as a way to let the owner
+window remain usable. [Finder copy progress](https://cartageapp.com/guides/see-copy-progress-mac) ·
+[BetterZip operations queue](https://macitbetter.com/library/betterzip/docs/queue/#the-archive-operations-queue) ·
+[Microsoft progress dialog guidance](https://learn.microsoft.com/en-us/windows/win32/uxguide/win-dialog-box)
+
+ArcForge uses its existing Activity window for progress, Stop, and the
+completed report. **Continue in Background** is a secondary action on the
+writing stage of the extraction sheet. It closes the sheet and retains the
+same operation. Destination checks and pending reviews still need their own
+controls. Closing the workspace window keeps ArcForge's existing Stop and
+wait behavior.
 
 **Compact archive controls (#314).** At a 900-point window and 2× UI zoom,
 the Windows and Linux capture showed the trailing toolbar controls clipped.

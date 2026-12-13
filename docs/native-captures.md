@@ -33,6 +33,16 @@ The local default directory is `target/native-gui/<target>`. CI writes to a fres
 the Rust cache: even an empty restored directory would correctly fail the helper's
 create-new check. The artifact upload reads the same per-run location.
 
+The background extraction replay holds the running ZIP extraction after its
+first write and captures scene `127-extract-writing-progress`. It activates the
+identified AppKit or Win32 control on macOS and Windows. On Linux the X11
+observer verifies the transient GTK window, the ArcForge owner, and the
+helper PID. It captures the actual dialog and activates the GTK mnemonic for
+**Continue in Background**. Scene `120-two-operations`
+requires the same job in the operation list, a newly started Test Archive job,
+and an available Open command. The observer also compares the source ZIP to its
+original bytes. The next scene cancels the held jobs through the queue.
+
 On Linux, use the session wrapper to start Xvfb, a real Openbox window manager,
 an isolated session D-Bus and the GTK XDG FileChooser portal. It requests Mesa
 software OpenGL and selects GTK through a temporary `portals.conf`; it does not
@@ -128,7 +138,7 @@ Command-S. It requires the saved bytes and replacement file identity before
 closing the fixture document. The extraction verifier uses the timestamp
 of the native save and checks it against the ZIP and extracted file.
 `editor_edit` in the capture manifest identifies the observed method.
-The remaining hosts retain the driver-written edit.
+The standard macOS 15 matrix uses its driver-written editor fixture.
 
 The [native TextEdit replay](https://github.com/stokaro/arcforge/actions/runs/49064694693/artifacts/16655417831)
 passed at `1690897d`, which adds only the hosted probe workflow to
@@ -173,6 +183,20 @@ at `aac22687`. Mousepad saved 71 bytes. The independent ZIP and filesystem
 check matched the saved text and modification time after extraction and
 confirmed that the source and saved ZIPs stayed unchanged during extraction.
 The standard Linux capture now requires the real editor.
+
+The standard Linux capture also sets `ARCFORGE_CAPTURE_ACCESSIBILITY=1`.
+In the private X11 session, scene `63-restored-workspace` reads the real
+AT-SPI2 tree for the captured process and window. The report must expose
+one tree table named Archive contents and the same selected, focusable
+Guide.txt row. It records this under `workspace_accessibility` without
+sending input to the window.
+
+Both [Linux x64](https://github.com/stokaro/arcforge/actions/runs/49096163455/artifacts/16669607512)
+and [Linux ARM64](https://github.com/stokaro/arcforge/actions/runs/49096163455/artifacts/16670450632)
+passed at `615d1fd68`. Each manifest matches the PID and title of the
+restored window and records Guide.txt as selected, focusable, focused, and
+showing in the real AT-SPI2 tree. The captured Outline rectangle also
+matched the corresponding pixels before the resize and zoom sequence.
 
 The X11 runtime also needs `libxkbcommon-x11-0` on Ubuntu. The general
 `libxkbcommon-dev` build dependency does not supply that dynamically loaded X11
@@ -254,10 +278,12 @@ macOS-specific.
 | `86-missing-volume-alert-native-window.png` (all OSes) | None | From the empty window, opening `Volume sets/Holiday.part1.rar`, the first volume of a three-volume RAR set whose second volume the harness leaves out (copies of rars's `rar50/multivol.part1.rar` and `part3`), presents the native alert “Holiday.part1.rar” needs its volume 2, which is missing. Its text names `Holiday.part2.rar` and the folder that was searched, and it offers Choose File… first (Choose file… on Windows), which opens the platform's open panel for that volume, then the file manager's Show action; the technical reason is attached (#84). Nothing opens and nothing beside the set is read. The harness captures the alert and answers Cancel, which leaves the window empty for scene 45, and checks that the volume files are unchanged and that `Holiday.part2.rar` did not appear |
 | `96-split-zip-missing-native-window.png` (all OSes) | None | Opening `Missing ZIP volume/Field.z01` from the empty window names missing volume 2, `Field.z02`, and offers Choose File… and the system file manager action. The observer cancels. |
 | `97-split-zip-damaged-native-window.png` (all OSes) | None | Opening `Damaged split ZIP/Field.z01` from the empty window refuses the set because volumes 1 and 2 are out of order. The alert offers the system file manager action and Cancel. The observer cancels. |
-| `107-memory-open-alert-native-window.png` (all OSes) | None | From the empty window, opening `Storage scene fixtures/Long Window.zst` (#579), which the harness writes as one Zstandard frame with a 512 MiB window, no content size and one raw block of text, as a program writing from a pipe leaves it. The capture build says 64 MiB is available through a capture-only source in the core (`arcforge_core::archive::memory::capture_memory`, compiled only with the `native-capture` feature), so the alert asks whatever the runner has. The open stops before decoding with “Long Window.zst” needs 514 MiB of memory to open., the amounts in the detail and the technical reason under Details, and offers Open Anyway (Open anyway on Windows) and the system file manager action. The readiness record requires exactly those actions, the question on the status line and no error bar. The observer cancels, so nothing is decoded and the window stays empty for scene 45. |
+| `107-memory-open-alert-native-window.png` (all OSes) | None | From the empty window, opening `Storage scene fixtures/Long Window.zst` (#579), which the harness writes as one Zstandard frame with a 512 MiB window, no content size and one raw block of text, as a program writing from a pipe leaves it. The capture build says 64 MiB is available through a capture-only source in the core (`arcforge_core::archive::memory::capture_memory`, compiled only with the `native-capture` feature), so the alert asks whatever the runner has. The open stops before decoding with “Long Window.zst” needs 514 MiB of memory to open., the amounts in the detail and the technical reason under Details, and offers Open Anyway (Open anyway on Windows) and the system file manager action. The readiness record requires exactly those actions, the question on the status line and no error bar. The observer activates Open Anyway. |
+| `128-memory-opened.png` | None | The fixture opens as a single-entry archive with the memory allowance it asked for. ArcForge then closes it so scene 45 starts with an empty window. |
 | `45-open-failure-alert-native-window.png` (all OSes) | None | From the empty window, opening `Download.zip`, which the harness cuts from the demo archive before its central directory, presents the native alert “Download.zip” is incomplete. with Scan for Entries first and the technical reason under Details (closed on macOS, #504). The readiness record requires an empty error bar, since the alert shows the reason itself. The harness captures it and answers Cancel |
 | `client/65-scanned-archive-info.png` | None | After scene 45's alert is canceled, the harness runs the scan that the alert's Scan for Entries runs on the same `Download.zip` and chooses the inspector's Info tab. The readiness record requires the `zip-scan` provider, the `zip-recovered` format, the Implementation row "Native Rust, bundled" and a reason that says saving is not supported, all read from the format support records. |
-| `108-memory-alert-native-window.png` (all OSes) | None | The same file opens in place of scene 65's archive while the capture source says 64 GiB is available, so the open passes on any runner; then the source says 64 MiB and the capture chooses Test Archive. The test stops before decoding, and the memory alert asks Allow ArcForge to use 514 MiB of memory? with Continue and Cancel; the detail names the amounts and says nothing has been written. The readiness record requires the open file, the question, the amounts, Continue as the only action before Cancel, the warning kind and the refusal on the error bar behind the alert. The observer cancels; before scene 46 the capture checks that the status says nothing was written and that the document has no agreement to the amount, and the source goes back to the platform's measurement. Tests never show the alert: they install no presenter, or one that records it. |
+| `108-memory-alert-native-window.png` (all OSes) | None | The same file opens in place of scene 65's archive while the capture source says 64 GiB is available, so the open passes on any runner; then the source says 64 MiB and the capture chooses Test Archive. The test stops before decoding, and the memory alert asks Allow ArcForge to use 514 MiB of memory? with Continue and Cancel; the detail names the amounts and says nothing has been written. The readiness record requires the open file, the question, the amounts, Continue as the only action before Cancel, the warning kind and the refusal on the error bar behind the alert. The observer activates Continue. |
+| `129-memory-test-completed-native-window.png` (macOS), `129-memory-test-completed.png` (Windows and Linux) | None | Test Archive finishes on the same snapshot with the agreed allowance and verifies every fixture byte. On macOS, the harness captures the AppKit success sheet and presses Return on its **OK** button. It verifies the original stream bytes after both approved operations. The capture then restores the platform's memory measurement. |
 | `46-test-damaged-alert-native-window.png` (all OSes) | None | Opening `Damaged.zip`, which the harness derives from the demo archive by inverting one byte in the middle of `Documents/Guide.txt`'s data, and choosing Test Archive presents the native alert “Damaged.zip” has a damaged entry. with Select Damaged Entries and OK; the readiness record names the entry in the details, the error kind (the icon the Windows task dialog shows) and OK as the last button, and the harness captures the alert and answers OK |
 | `client/47-before-add.png` | None | The original light archive outline before the review |
 | `64-write-limits-native-window.png` (all OSes) | None | The system ZIP Write Limits dialog shows No Limits as active, every Standard and Large Archives budget, and the two native actions that select them. Windows writes the title and buttons in sentence case (ZIP write limits, Use standard, Use large archives), as New Archive does, and its observer checks them with `-WriteLimits` (#502). The original archive outline remains open behind the dialog, and the harness answers Cancel. |
@@ -487,22 +513,20 @@ until the workspace's cancellation token is set. macOS captures the owned
 AppKit progress sheet and invokes its Cancel button after the snapshot.
 Windows checks the owned HWND, progress-bar class, and disabled archive owner,
 then captures the window and invokes its Cancel extraction button. Linux
-captures the workspace progress form and uses its cancellation command.
+captures the owned GTK progress window and sends the window close request to Cancel.
 Scene 113 requires the same archive and extraction stage, confirmation from
 the worker that it received cancellation, and an untouched destination and
 ZIP. The workspace closes the returned options before taking the second
 image.
 
-Scene 120 runs after scene 113 (#46). It extracts the whole demo archive
-into a new folder under `operations` beside the fixture, moves that
-extraction to the background as extracting again does, and starts Test
-Archive. A gate of the capture build holds each job before it reads, until
-its cancellation token is set, so both stay running with no measured
-progress. The validator requires **2 Operations…** in the status bar, the
-lines `Extract “workspace-demo.zip” · Running…` and `Test
-“workspace-demo.zip” · Running…`, the status line of the test and a free
-window worker. Scene 37 stops both jobs and waits until they have ended
-before it starts.
+Scenes 127 and 120 run after scene 113 (#46, #834). The ZIP extraction
+writes its first file into a new folder under `operations` beside the
+fixture. The capture then holds it at that progress sample. The observer
+activates **Continue in Background**, and the replay starts Test Archive.
+Scene 120 requires **2 Operations…**, the same running extraction and its
+progress, a separate running test, and an available Open command. The source
+ZIP must remain byte-identical. Scene 37 stops both jobs and waits for them
+to end before it starts.
 
 Scene 37 selects the moved `Documents/README.txt`, chooses Copy, selects
 `Documents` and chooses Paste. `Documents` already holds
@@ -823,6 +847,10 @@ separately from a file chooser:
   by the control ID. A failed check lists every button UI Automation
   reported. The helper records labels, automation IDs and control IDs, and
   sends `TDM_CLICK_BUTTON` for the verified Cancel control (ID 2) only.
+  Extraction reports (99 and 126) require the native **Extraction complete**
+  heading and the owned **Copy destination** and **Done** buttons. If UI Automation omits a button ID, the observer records
+  it as missing, invokes the verified **Done** element through UI Automation,
+  and waits for that dialog to close. Any supplied ID must still match.
   The Save expiry scene reads the buttons before drawing. After drawing it
   checks the same HWND, owner and bounds through Win32, then observes the
   dialog closing and its owner recovering. An expiring UI Automation server
@@ -1072,6 +1100,89 @@ The separate [scheduled ZIP64 stress run](zip64-verification.md#scheduled-stress
 exercises materialized offsets and exact entry counts under a fixed runner
 budget. The ordinary native matrix retains its bounded package verification.
 
+### ZIP editing acceptance gates
+
+The bounded `cargo xtask check` suite covers rejected ZIP passwords and volume
+selections, incomplete extraction, and interrupted saves. For example,
+`an_interrupted_zip_save_leaves_the_original_or_its_checked_output` exercises
+interrupted publication and recovery, while `a_failed_extraction_reports_retained_files_and_preserves_a_failed_replacement`
+checks the exact output left by a failed CLI extraction. The capture
+validator also rejects mismatched archive revisions and a changed viewport
+or selection after returning from the compact workspace. Scenes 01 and 63
+record the rendered outline bounds from the first visible row through the
+selected guide. The validator requires the same bounds, scale, and exact
+pixels in that rectangle in both client images. The manifest records the
+checked pixel rectangle. Later rows can still be receiving file type icons,
+and the inspector and native window chrome have separate checks.
+
+At source `615d1fd68`, the following native GUI jobs independently verified the
+created ZIP, the saved copy, and the extracted tree. All five extracted entries
+matched their expected modification times. macOS and Linux also matched all
+five POSIX permission settings. The input and saved ZIPs both stayed
+byte-identical during extraction. The outline's comparison rectangle matched
+exactly in each job.
+
+| Desktop | External save recorded by the replay | Capture manifest and frames |
+| --- | --- | --- |
+| macOS 26 ARM64 | TextEdit wrote 46 bytes and replaced the working copy | [Hosted artifact](https://github.com/stokaro/arcforge/actions/runs/49096163455/artifacts/16668304815) |
+| macOS 15 ARM64 and Intel | The capture driver wrote the fixture edit | [ARM64](https://github.com/stokaro/arcforge/actions/runs/49096163455/artifacts/16671480119) · [Intel](https://github.com/stokaro/arcforge/actions/runs/49096163455/artifacts/16672096646) |
+| Windows x64 and ARM64 | Notepad wrote 71 bytes in place | [x64](https://github.com/stokaro/arcforge/actions/runs/49096163455/artifacts/16670019687) · [ARM64](https://github.com/stokaro/arcforge/actions/runs/49096163455/artifacts/16670633553) |
+| Linux x64 and ARM64 | Mousepad wrote 71 bytes and replaced the working copy | [x64](https://github.com/stokaro/arcforge/actions/runs/49096163455/artifacts/16669607512) · [ARM64](https://github.com/stokaro/arcforge/actions/runs/49096163455/artifacts/16670450632) |
+
+The native ZIP replay generates its input from
+[its Python fixture and independent verifier](../xtask/src/gui_capture/verify_editor_extraction.py).
+The fixture uses original synthetic text. The replay compares the saved ZIP
+and extracted files against known bytes, names and times. On macOS and Linux
+it checks non-default directory and file permissions in both the ZIP and the
+extracted tree. The verifier's own tests reject changed contents, unexpected
+paths and times, and POSIX metadata silently replaced with default values.
+
+Finder, File Explorer and Nautilus have separate weekly workflows. They run
+on `main` each Monday and support a manual replay. The linked jobs give the
+maintainers the commands, evidence and runner budgets for each desktop.
+
+| Desktop | Schedule (UTC) | Last measured job time | Budget per job |
+| --- | --- | --- | --- |
+| [Finder](../.github/workflows/probe-p1-outbound-finder.yml), macOS 15 and 26 ARM64 | 04:13 | 5:47 to 5:55 | 35 min |
+| [File Explorer](../.github/workflows/probe-p1-outbound-explorer.yml), Windows x64 and ARM64 | 04:36 | 4:29 to 7:27 | 50 min |
+| [Nautilus](../.github/workflows/probe-arcforge-wayland-workspace.yml), Linux x64 Sway Wayland | 04:52 | 6:55 | 30 min |
+
+The outbound replays passed on `7cf880d61`. Finder received the exact selected
+files and folder, including its empty directory, and the ZIP stayed unchanged.
+[macOS 15](https://github.com/stokaro/arcforge/actions/runs/49088634270/artifacts/16665587506)
+and [macOS 26](https://github.com/stokaro/arcforge/actions/runs/49088634270/artifacts/16666310250).
+File Explorer verified the empty folder, the exact download mark, and staging
+cleanup on both accepted drops. Cancellation left no staging or destination
+output. [Windows x64](https://github.com/stokaro/arcforge/actions/runs/49088634272/artifacts/16665627741)
+and [Windows ARM64](https://github.com/stokaro/arcforge/actions/runs/49088634272/artifacts/16665412673).
+Nautilus verified exact payloads, cancellation, and recovery of a later
+Mousepad save after ArcForge was relaunched.
+[Sway Wayland x64](https://github.com/stokaro/arcforge/actions/runs/49088634278/artifacts/16665023927).
+
+The shared-device change passed the [Sway replay](https://github.com/stokaro/arcforge/actions/runs/49095337426/artifacts/16668965808)
+and the [GNOME round trip](https://github.com/stokaro/arcforge/actions/runs/49095337426/artifacts/16668242519)
+at `26689a283`. In GNOME, Files dropped a file into ArcForge, received a
+copy from ArcForge, and dropped a second file into the same window. The
+observer verified one Wayland data device throughout, rejected a drop of
+ArcForge's own outbound copy back onto its window, and checked that making
+the copy left the source ZIP unchanged.
+
+After #836 merged, the outgoing-drop replays also passed at `4c67be3b8`.
+Finder received the exact selection on [macOS 15](https://github.com/stokaro/arcforge/actions/runs/49116567641/artifacts/16677591588)
+and [macOS 26](https://github.com/stokaro/arcforge/actions/runs/49116567641/artifacts/16676439778).
+File Explorer checked the selected files, empty directory, download mark, and staging cleanup on
+[Windows x64](https://github.com/stokaro/arcforge/actions/runs/49116567269/artifacts/16677696192)
+and [ARM64](https://github.com/stokaro/arcforge/actions/runs/49116567269/artifacts/16677760669).
+The [GNOME Wayland replay](https://github.com/stokaro/arcforge/actions/runs/49116564000/artifacts/16677551002)
+passed the drag-in, drag-out, and drag-in-again sequence on the same connection.
+[Nautilus on Sway](https://github.com/stokaro/arcforge/actions/runs/49116564000/artifacts/16677671813)
+passed file and directory drops, cancellation, and recovery of a later Mousepad save.
+
+The ordinary six-target CI verifies the packaged programs. These separate
+desktop drag replays exercise the native capture build.
+[#540](https://github.com/stokaro/arcforge/issues/540) tracks X11 outbound
+drag and broader receiving-app coverage.
+
 The workflow retains the production renderer on each OS. Native macOS
 captures verify the Metal backend, and Windows and Linux captures use Glow.
 Runtime failures remain visible. Rendering evidence comes from an observed
@@ -1152,3 +1263,54 @@ built source `68afca856b430416539846dc353db8f9c93ca848`. Its MSI check
 script matches the acceptance branch. Each artifact has the reported launch
 method in `msi-lifecycle.json` and the opened archive in
 `05-open-archive.png`.
+
+## Outbound Finder drops from ArcForge
+
+The [combined-source replay](https://github.com/stokaro/arcforge/actions/runs/49084024979)
+passed at `e3918e89f` on macOS 15 and 26. The artifact records both
+successful drops and the canceled gesture in between.
+
+The [native replay](https://github.com/stokaro/arcforge/actions/runs/49021525521)
+used the debug ArcForge executable at `5dca73c32d0a76b2637e3a7a4df5a681b1104dd3`
+on ARM64 macOS 15.8.3 and 26.7.3. In one window it copied to Finder, pressed
+Escape while holding the next drag, and made another successful Copy. The destination stayed empty before release and after Escape. Finder
+received the exact selection, including nested files and an empty directory.
+The original ZIP matched byte for byte. See the
+[whole-display captures, fixture, and replay](../screenshots/macos-finder-archive-drop/README.md).
+Walking a held drag out of the window transfers event ownership to AppKit.
+ArcForge releases the egui gesture at that handoff so the source can start
+another drag after the native session ends.
+
+## Outbound File Explorer drops from ArcForge
+
+The [combined-source replay](https://github.com/stokaro/arcforge/actions/runs/49084024942)
+passed at `e3918e89f` on Windows x64 and ARM64. It checked the folder's
+contents, the download mark, and cancellation between copies.
+
+The [native replay](https://github.com/stokaro/arcforge/actions/runs/49032889114)
+used the debug ArcForge executable at `3d38def1` on Windows Server 2025
+x64 build 26100 and Windows 11 ARM64 build 26200. File Explorer accepted
+both copies in the same window and received the selected folder, nested
+bytes, empty directory, and exact `Zone.Identifier`. Escape and the held
+gestures left the destination and private staging empty. The source ZIP
+and its download mark were unchanged. On the ARM64 hosted desktop the
+observer waited for ArcForge and File Explorer to remain exposed after
+the first-run overlays before it sent the gesture.
+
+An earlier [x64 trace](https://github.com/stokaro/arcforge/actions/runs/49030773033/artifacts/16640194874)
+showed a successful OLE Copy response with an empty destination, including
+with the staging directory kept alive for eight seconds. Passing the drive
+or UNC spelling of the same checked staging path restored actual copying.
+The adapter verifies both spellings on the worker before offering the paths
+to the Shell. See the [native screenshot and replay](../screenshots/windows-explorer-archive-drop/README.md).
+
+## Outbound Wayland drops and editor updates
+
+The [combined-source replay](https://github.com/stokaro/arcforge/actions/runs/49084025024)
+passed at `e3918e89f` on Ubuntu 24.04 x64 with Sway 1.9 and Nautilus 46.4.
+The job built ArcForge with the Winit revision in `Cargo.lock` and checked
+file, folder and mixed selections with a canceled drag between copies. It
+also checked a real Mousepad save, recovery after quitting, and approving
+an edit after closing the archive. Python read the resulting ZIP and
+matched the edited file and unchanged sibling. See the
+[Wayland captures and fixture details](../screenshots/wayland-archive-drop/README.md).

@@ -1607,6 +1607,180 @@ pub(in crate::archive) fn reserved_device_name(component: &str) -> bool {
     })
 }
 
+/// One file or directory offered to a native drag destination. The entries
+/// of a directory are expanded by the caller against the view it dragged.
+pub struct PromisedExtraction<'a> {
+    pub archive_path: &'a str,
+    pub directory: bool,
+    pub entries: &'a [EntryId],
+    pub destination: &'a Path,
+}
+
+struct PromisedRoot<'a> {
+    archive_path: &'a str,
+    directory: bool,
+    name: &'a str,
+}
+
+/// Extract one accepted native file promise. The recipient names the new
+/// file or directory. Keep the rest of the selected directory's hierarchy
+/// and use the extraction engine's preflight, cancellation and reporting.
+pub fn extract_promised(
+    snapshot: &ArchiveSnapshot,
+    promise: PromisedExtraction<'_>,
+    limits: &ExtractionLimits,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(ExtractionProgress),
+) -> Result<ExtractionReport, ArchiveError> {
+    let invalid =
+        || ArchiveError::InvalidDestination("the drag destination needs a new filename".into());
+    let name = promise
+        .destination
+        .file_name()
+        .and_then(|leaf| leaf.to_str())
+        .ok_or_else(invalid)?;
+    let final_component = promise
+        .destination
+        .as_os_str()
+        .as_encoded_bytes()
+        .rsplit(|&byte| byte == b'/' || (cfg!(windows) && byte == b'\\'))
+        .next();
+    if !promise.destination.is_absolute() || final_component != Some(name.as_bytes()) {
+        return Err(invalid());
+    }
+    let parent = promise.destination.parent().ok_or_else(invalid)?;
+    let existing = ExistingRoot::open(parent)?;
+    if stage::reserved_name(name) {
+        return Err(invalid());
+    }
+    let options = ExtractionOptions {
+        placement: Placement::ExistingDirectory,
+        preserve_metadata: true,
+        files: ConflictChoice::Stop,
+        folders: ConflictChoice::Stop,
+        ..ExtractionOptions::default()
+    };
+    let root = PromisedRoot {
+        archive_path: promise.archive_path,
+        directory: promise.directory,
+        name,
+    };
+    let started = Instant::now();
+    progress(checking());
+    check_options(&options)?;
+    let selection = ExtractionSelection::ExactEntries(promise.entries.to_vec());
+    let Selected {
+        selection,
+        warnings,
+        spool,
+    } = apple_double_selection(
+        snapshot,
+        &selection,
+        Layout::from(&options),
+        limits,
+        cancel,
+        started,
+        &mut *progress,
+        None,
+    )?;
+    extract_selected(
+        snapshot,
+        &selection,
+        (parent, Some((root, existing))),
+        &options,
+        (limits, cancel, started),
+        progress,
+        warnings,
+        spool,
+        #[cfg(test)]
+        None,
+    )
+}
+
+fn promise_paths(
+    plan: &mut ExtractionPlan,
+    root: PromisedRoot<'_>,
+    (limits, cancel, started): (&ExtractionLimits, &CancellationToken, Instant),
+) -> Result<(), ArchiveError> {
+    let outside = || {
+        ArchiveError::Unsupported(
+            "the selected entries do not fit in the promised file or directory".into(),
+        )
+    };
+    let rebased = |path: &str| {
+        path.strip_prefix(root.archive_path)
+            .filter(|suffix| suffix.is_empty() || suffix.starts_with('/'))
+            .map(|suffix| format!("{}{suffix}", root.name))
+    };
+    let mut plan_bytes = 0;
+    if !plan
+        .outputs
+        .iter()
+        .any(|node| node.path == root.archive_path && node.directory == root.directory)
+    {
+        return Err(outside());
+    }
+    if let Some(skipped) = plan
+        .skipped
+        .iter()
+        .find(|item| item.reason != SkipReason::MacMetadataFolder)
+    {
+        return Err(ArchiveError::Unsupported(format!(
+            "the promised selection includes an entry that cannot be extracted: {:?}",
+            skipped.path
+        )));
+    }
+    for entry in &mut plan.entries {
+        check_job(started, limits, cancel)?;
+        if entry.kind == EntryKind::Symlink {
+            return Err(ArchiveError::Unsupported(
+                "use Extract for symbolic links so their target paths keep the archive layout"
+                    .into(),
+            ));
+        }
+        let path = rebased(&entry.path).ok_or_else(outside)?;
+        validate_portable_path(entry.entry_id, &path, limits)?;
+        charge_plan(&mut plan_bytes, path.len(), limits)?;
+        entry.path = path;
+    }
+    for item in &mut plan.apple_double {
+        check_job(started, limits, cancel)?;
+        if item.action == AppleDoubleAction::Apply {
+            if item.describes.is_empty() {
+                item.action = AppleDoubleAction::Skip {
+                    reason: AppleDoubleSkip::NotExtracted,
+                };
+            } else {
+                item.describes = rebased(&item.describes).ok_or_else(outside)?;
+            }
+        }
+        if let AppleDoubleAction::Keep { written } = &mut item.action {
+            *written = rebased(written).ok_or_else(outside)?;
+        }
+    }
+    plan.outputs.retain_mut(|node| {
+        if let Some(path) = rebased(&node.path) {
+            node.path = path;
+            true
+        } else {
+            // The entries were checked above. The only other nodes are
+            // implicit parents of the selected root, which Finder omits.
+            false
+        }
+    });
+    for node in &plan.outputs {
+        check_job(started, limits, cancel)?;
+        charge_plan(
+            &mut plan_bytes,
+            node.path.len() + portable_collision_key(&node.path).len(),
+            limits,
+        )?;
+    }
+    plan.output_paths = plan.outputs.len() as u64;
+    plan.single_top_level = Some(root.name.to_owned());
+    Ok(())
+}
+
 /// Extract into one new directory with the default layout. `Err` means no
 /// destination was created by this invocation. Once creation succeeds, every
 /// normal outcome is a report, including failure/cancellation with retained
@@ -1762,7 +1936,7 @@ pub fn extract_archive_reviewed(
             ReviewPoint::OnConflicts => extract_selected(
                 snapshot,
                 &selected,
-                destination,
+                (destination, None),
                 options,
                 (limits, cancel, started),
                 progress,
@@ -1830,7 +2004,7 @@ pub fn extract_archive_reviewed(
     extract_selected(
         snapshot,
         &selected,
-        destination,
+        (destination, None),
         &options,
         (limits, cancel, started),
         progress,
@@ -2568,7 +2742,7 @@ fn extract_impl(
     extract_selected(
         snapshot,
         &selection,
-        destination,
+        (destination, None),
         options,
         (limits, cancel, started),
         progress,
@@ -2606,7 +2780,7 @@ fn spool_target<'a>(destination: &'a Path, options: &ExtractionOptions) -> spool
 fn extract_selected<'s>(
     snapshot: &'s ArchiveSnapshot,
     selection: &ExtractionSelection,
-    destination: &Path,
+    (destination, promised): (&Path, Option<(PromisedRoot<'_>, ExistingRoot)>),
     options: &ExtractionOptions,
     (limits, cancel, started): (&ExtractionLimits, &CancellationToken, Instant),
     progress: &mut dyn FnMut(ExtractionProgress),
@@ -2616,6 +2790,13 @@ fn extract_selected<'s>(
 ) -> Result<ExtractionReport, ArchiveError> {
     let layout = Layout::from(options);
     let mut plan = prepare_plan(snapshot, selection, limits, cancel, started, layout)?;
+    let promised_existing = if let Some((root, existing)) = promised {
+        promise_paths(&mut plan, root, (limits, cancel, started))?;
+        Some(existing)
+    } else {
+        None
+    };
+    let pin_promised_directories = promised_existing.is_some();
     check_choices(&plan, options)?;
     // A link whose file is left out is read where that file is.
     let places = links::read_places(&plan.entries, snapshot);
@@ -2642,7 +2823,10 @@ fn extract_selected<'s>(
         Placement::ExistingDirectory => None,
     };
     let existing = match options.placement {
-        Placement::ExistingDirectory => Some(ExistingRoot::open(destination)?),
+        Placement::ExistingDirectory => Some(match promised_existing {
+            Some(root) => root,
+            None => ExistingRoot::open(destination)?,
+        }),
         Placement::NewDirectory => None,
     };
     // A changed archive fails before destination creation, even for an empty ZIP.
@@ -2818,6 +3002,7 @@ fn extract_selected<'s>(
             Root::New(_) => None,
         },
         StageHomes::new(&display_root),
+        pin_promised_directories,
     );
     let mut identity = None;
     let operation = (|| -> Result<(), ArchiveError> {
@@ -2873,6 +3058,7 @@ fn extract_selected<'s>(
                     &entry.path,
                     &verify_root,
                 )?;
+                output.placer.keep_promised_ancestors(&entry.path);
                 #[cfg(test)]
                 if let Some(hook) = hook {
                     hook(TestStage::BeforeEntry(entry.entry_id))?;
@@ -3119,7 +3305,9 @@ impl<'p> Output<'_, 'p> {
                 .not_written(&entry.path, AppleDoubleSkip::NotWritten);
             return Ok(false);
         };
-        let directory = open_output_directory(self.root, &parent_actual, anchored)?;
+        let directory = self
+            .placer
+            .open_directory(self.root, &parent_actual, anchored)?;
         #[cfg(any(unix, windows))]
         if matches!(data, FileData::Stream)
             && let Some(staging) = self.staging.clone()
@@ -3691,6 +3879,8 @@ struct Placer<'a> {
     created: HashSet<String>,
     /// The handle obtained when the current explicit folder was created.
     new_explicit_directory: Option<(EntryId, Dir)>,
+    /// Live handles for a native promise's current directory and its parents.
+    promised_directories: Option<HashMap<String, Handle>>,
     /// Where stages go when a destination folder cannot hold them.
     homes: std::rc::Rc<StageHomes>,
 }
@@ -3738,6 +3928,7 @@ impl<'a> Placer<'a> {
         snapshot: &'a ArchiveSnapshot,
         source: Option<Handle>,
         homes: StageHomes,
+        pin_promised_directories: bool,
     ) -> Self {
         Self {
             options,
@@ -3758,7 +3949,46 @@ impl<'a> Placer<'a> {
             folders: HashMap::new(),
             created: HashSet::new(),
             new_explicit_directory: None,
+            promised_directories: pin_promised_directories.then(HashMap::new),
         }
+    }
+
+    fn keep_promised_ancestors(&mut self, next_path: &str) {
+        if let Some(promised) = &mut self.promised_directories {
+            // Promises preserve metadata and therefore use subtree order. A
+            // completed sibling subtree will not be reopened for later writes.
+            promised.retain(|path, _| {
+                next_path == path
+                    || next_path
+                        .strip_prefix(path)
+                        .is_some_and(|suffix| suffix.starts_with('/'))
+            });
+        }
+    }
+
+    fn open_directory(
+        &self,
+        root: &Dir,
+        path: &str,
+        anchored: Option<&PendingDirectory<'_>>,
+    ) -> Result<Dir, ArchiveError> {
+        let Some(promised) = &self.promised_directories else {
+            return open_output_directory(root, path, anchored);
+        };
+        let mut current = root.try_clone()?;
+        let mut prefix = String::new();
+        for name in path.split('/').filter(|name| !name.is_empty()) {
+            prefix = join(&prefix, name);
+            let expected = promised
+                .get(&prefix)
+                .ok_or(ArchiveError::DestinationChanged)?;
+            current = open_search_directory(&current, name)
+                .map_err(|_| ArchiveError::DestinationChanged)?;
+            if directory_identity(&current)? != *expected {
+                return Err(ArchiveError::DestinationChanged);
+            }
+        }
+        Ok(current)
     }
 
     /// The actual path of the planned folder, created or merged as needed,
@@ -3789,7 +4019,7 @@ impl<'a> Placer<'a> {
                 None
             }
             Some(parent_actual) => {
-                let directory = open_output_directory(root, &parent_actual, anchored)?;
+                let directory = self.open_directory(root, &parent_actual, anchored)?;
                 self.place_directory(
                     &directory,
                     &parent_actual,
@@ -3816,21 +4046,28 @@ impl<'a> Placer<'a> {
         report: &mut ExtractionReport,
         marker: &mut Marker<'_>,
     ) -> Result<Option<String>, ArchiveError> {
-        let pin = directory_needs_staging(self.options, self.snapshot, entry_id);
+        let restore = directory_needs_staging(self.options, self.snapshot, entry_id);
+        let require_pin = self.promised_directories.is_some();
         let homes = std::rc::Rc::clone(&self.homes);
         for _ in 0..3 {
             let Some(existing) = probe(directory, name)? else {
                 match create_output_directory(
                     directory,
                     (parent_actual, name),
-                    pin,
+                    (restore, require_pin),
                     &homes,
                     &mut report.warnings,
                 ) {
                     Ok(created) => {
                         report.directories_created += 1;
                         self.created.insert(planned.to_owned());
-                        self.mark_created_directory(directory, name, entry_id, marker, created)?;
+                        self.mark_created_directory(
+                            directory,
+                            (parent_actual, name),
+                            entry_id.filter(|_| restore),
+                            marker,
+                            created,
+                        )?;
                         return Ok(Some(join(parent_actual, name)));
                     }
                     // Created by someone else since the check: decide again.
@@ -3852,7 +4089,7 @@ impl<'a> Placer<'a> {
                         create_output_directory(
                             directory,
                             (parent_actual, candidate),
-                            pin,
+                            (restore, require_pin),
                             &homes,
                             &mut report.warnings,
                         )
@@ -3866,7 +4103,11 @@ impl<'a> Placer<'a> {
                         written: actual.clone(),
                     });
                     self.mark_created_directory(
-                        directory, &written.0, entry_id, marker, written.1,
+                        directory,
+                        (parent_actual, &written.0),
+                        entry_id.filter(|_| restore),
+                        marker,
+                        written.1,
                     )?;
                     Ok(Some(actual))
                 }
@@ -3889,7 +4130,7 @@ impl<'a> Placer<'a> {
     fn mark_created_directory(
         &mut self,
         parent: &Dir,
-        name: &str,
+        (_parent_path, name): (&str, &str),
         _entry: Option<EntryId>,
         marker: &mut Marker<'_>,
         created: CreatedDirectory,
@@ -3899,11 +4140,13 @@ impl<'a> Placer<'a> {
             #[cfg(any(target_os = "macos", target_os = "linux", windows))]
             CreatedDirectory::Pinned(directory) => {
                 marker.directory(&directory)?;
-                debug_assert!(self.new_explicit_directory.is_none());
-                self.new_explicit_directory = Some((
-                    _entry.expect("only explicit metadata directories are pinned"),
-                    directory,
-                ));
+                if let Some(promised) = &mut self.promised_directories {
+                    promised.insert(join(_parent_path, name), directory_identity(&directory)?);
+                }
+                if let Some(entry) = _entry {
+                    debug_assert!(self.new_explicit_directory.is_none());
+                    self.new_explicit_directory = Some((entry, directory));
+                }
             }
             #[cfg(target_os = "macos")]
             CreatedDirectory::PublishedAclFailure(directory, error) => {
@@ -4135,21 +4378,35 @@ enum CreatedDirectory {
 fn create_output_directory(
     parent: &Dir,
     (_parent_path, name): (&str, &str),
-    pin: bool,
+    (restore, require_pin): (bool, bool),
     _homes: &StageHomes,
     _warnings: &mut Vec<String>,
 ) -> io::Result<CreatedDirectory> {
     #[cfg(any(target_os = "macos", target_os = "linux"))]
-    if pin {
-        return create_pinned_directory(parent, (_parent_path, name), _homes, _warnings);
+    if restore || require_pin {
+        return create_pinned_directory(
+            parent,
+            (_parent_path, name),
+            _homes,
+            _warnings,
+            require_pin,
+        );
     }
     #[cfg(windows)]
-    if pin {
+    if restore || require_pin {
         let directory = arcforge_platform_fs::create_metadata_directory(parent, name)?;
         return Ok(CreatedDirectory::Pinned(Dir::from_std_file(directory)));
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
-    debug_assert!(!pin);
+    {
+        if require_pin {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "The drop requires exclusive directory placement",
+            ));
+        }
+        debug_assert!(!restore);
+    }
     parent.create_dir_with(name, &private_directory_builder())?;
     Ok(CreatedDirectory::Direct)
 }
@@ -4160,6 +4417,7 @@ fn create_pinned_directory(
     (parent_path, name): (&str, &str),
     homes: &StageHomes,
     warnings: &mut Vec<String>,
+    require_pin: bool,
 ) -> io::Result<CreatedDirectory> {
     use cap_std::fs::MetadataExt;
     use rustix::fs::{RenameFlags, renameat_with};
@@ -4170,6 +4428,9 @@ fn create_pinned_directory(
     let folder = homes.absolute(parent_path);
     let stage = match PrivateStage::new(parent, &folder, ".arcforge-folder-", homes) {
         Ok(stage) => stage,
+        Err(StageError::Unavailable(message)) if require_pin => {
+            return Err(io::Error::other(message));
+        }
         Err(StageError::Unavailable(message)) => {
             // Without a stage the folder is made in place. Its contents are
             // extracted, but its time and permissions are not restored,

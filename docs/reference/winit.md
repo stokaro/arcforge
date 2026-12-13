@@ -1,7 +1,7 @@
 # winit source
 
 ArcForge builds `winit` 0.30.13 from the
-[`arcforge-0.30` branch of stokaro/winit](https://github.com/stokaro/winit/tree/arcforge-0.30),
+[`arcforge/wayland-drag-origin` branch of stokaro/winit](https://github.com/stokaro/winit/tree/arcforge/wayland-drag-origin),
 a fork of [rust-windowing/winit](https://github.com/rust-windowing/winit).
 The root `Cargo.toml` replaces the crates.io release through
 `[patch.crates-io]` with a pinned commit of that branch.
@@ -9,8 +9,8 @@ The root `Cargo.toml` replaces the crates.io release through
 | Item | Value |
 | --- | --- |
 | Upstream base | tag `v0.30.13`, commit `e9809ef` |
-| Pinned commit | `ad153ccb8e4ab720c310a4da98ea52c44b5214eb` |
-| License | Apache-2.0, unchanged ([`LICENSE`](https://github.com/stokaro/winit/blob/arcforge-0.30/LICENSE)) |
+| Pinned commit | `c06173c27ee171c6ddfc52f8c2ae7616432acf11` |
+| License | Apache-2.0, unchanged ([`LICENSE`](https://github.com/stokaro/winit/blob/arcforge/wayland-drag-origin/LICENSE)) |
 
 ## Modifications
 
@@ -56,7 +56,15 @@ The root `Cargo.toml` replaces the crates.io release through
    instead of the repository's older in-tree copy. The resolved `dpi` stays
    0.1.2.
 
+6. `src/platform/wayland.rs` and `src/platform_impl/linux/wayland/`: the
+   active primary-button press can be claimed once for a drag from the main
+   window surface. This exposes the compositor-issued serial, seat, and
+   connection to ArcForge's Wayland data source. Releasing the button or
+   losing pointer focus clears an unclaimed press. This is a downstream
+   addition for the native drag-out workflow ([#62](https://github.com/stokaro/arcforge/issues/62)).
+
 The dependency set in `Cargo.lock` is otherwise identical to the crates.io
-release. Drop the patch when a winit release contains both upstream changes and passes
+release. Drop the patch when an upstream release supplies the required input
+and drag behavior and passes
 `scripts/check_windows_marquee.ps1` and the step "pin folders" of
 `scripts/check_windows_keyboard_workflow.ps1`, which cover item 4.

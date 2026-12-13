@@ -28,6 +28,7 @@ zbus.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 x11rb = "=0.13.2"
+wayland-client = "=0.31.15"
 
 [lints]
 workspace = true

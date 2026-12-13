@@ -19,9 +19,10 @@ pub use macos::ask_password;
 pub use macos::save_panel;
 #[cfg(target_os = "macos")]
 pub use macos::{
-    FormWindow, NativeShell, discard_marked_text, disclosure_icons, file_path_icon, file_type_icon,
-    folder_with_subfolders_icon, generic_file_icon, persistent_scrollbars, reduce_motion,
-    review_inputs, show_alert, supports_native_shell, title_bar_height,
+    ArchiveDrag, FilePromise, FormWindow, NativeShell, discard_marked_text, disclosure_icons,
+    file_path_icon, file_type_icon, folder_with_subfolders_icon, generic_file_icon,
+    persistent_scrollbars, reduce_motion, review_inputs, show_alert, supports_native_shell,
+    title_bar_height,
 };
 #[cfg(target_os = "macos")]
 pub use macos::{ScopedAccess, ask_access, create_bookmark, start_bookmark};
@@ -806,6 +807,7 @@ pub struct ExtractionProgressForm<'a> {
     pub item: Option<&'a str>,
     pub notice: &'a str,
     pub can_cancel: bool,
+    pub can_background: bool,
 }
 
 /// The archive list's columns in the workspace's order, as View > Sort By
@@ -893,6 +895,7 @@ pub enum Command {
         action: ExtractionFormAction,
     },
     CancelExtractionProgress(u64),
+    BackgroundExtractionProgress(u64),
     ExtractionConflict {
         serial: u64,
         intent: ExtractionConflictIntent,

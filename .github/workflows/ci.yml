@@ -147,6 +147,8 @@ jobs:
         run: python3 -B -m unittest discover -s scripts -p test_update_support_evidence.py -v
       - name: Test which UnRAR the packaged write check runs
         run: python3 -B -m unittest discover -s scripts -p test_verify_packaged_writes.py -v
+      - name: Test the independent ZIP editor acceptance checks
+        run: python3 -B -m unittest discover -s xtask/src/gui_capture -p test_verify_editor_extraction.py -v
       - name: Generate native matrix
         id: targets
         run: |
@@ -541,6 +543,7 @@ jobs:
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
           ARCFORGE_CAPTURE_MOUSEPAD: "1"
+          ARCFORGE_CAPTURE_ACCESSIBILITY: "1"
           ARCFORGE_CAPTURE_DISPLAY: "Xvfb X11; Openbox; GTK XDG FileChooser portal; Mesa software OpenGL"
         run: bash scripts/run_linux_gui_capture.sh --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/$TARGET"
       # The native input and MSI checks below start the window with this

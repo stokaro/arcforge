@@ -9,8 +9,9 @@ $TargetOption = ('^{0}%($|\s*\(Recommended\)$)' -f $Percent)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
-    $env:GITHUB_REF_NAME -ne 'probe/p1-parity-replay') {
-    throw 'The scale probe is restricted to the disposable GitHub-hosted probe branch.'
+    ($env:GITHUB_REF_NAME -ne 'probe/p1-parity-replay' -and
+        $env:GITHUB_WORKFLOW_REF -notmatch '/[.]github/workflows/windows-type-scale[.]yml@')) {
+    throw 'The scale probe requires a disposable GitHub-hosted Windows scale workflow.'
 }
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
