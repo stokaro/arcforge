@@ -157,18 +157,21 @@ impl EditorCopy {
             return None;
         }
         let record = self.dragged_record.as_ref()?;
+        // Copy the files out, so the writer is not kept waiting for the
+        // lock while they are checked on disk.
         let saved = self
             .live_recovery
             .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if let Some(saved) = saved.as_ref() {
-            return Some(dragged_source_unchanged(&saved.saved.source_files));
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map(|saved| saved.saved.source_files.clone());
+        match saved {
+            Some(files) => Some(dragged_source_unchanged(&files)),
+            None => record
+                .dragged_source
+                .as_deref()
+                .map(dragged_source_unchanged),
         }
-        drop(saved);
-        record
-            .dragged_source
-            .as_deref()
-            .map(dragged_source_unchanged)
     }
 
     /// Start reading the editor's current file on a worker. `None` means it
