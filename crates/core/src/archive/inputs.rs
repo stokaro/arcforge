@@ -55,6 +55,7 @@ pub struct StagedInput {
     // Editor snapshots are private working files. The staged edit and its
     // undo history keep the directory alive even after the watch ends.
     private_folder: Option<InputFolder>,
+    recovery_save: Option<super::temporary::RecoverySaveMarker>,
 }
 
 #[derive(Clone, Debug)]
@@ -219,12 +220,31 @@ impl StagedInput {
             zone: zone.clone(),
             stamp,
             private_folder: None,
+            recovery_save: None,
         }
     }
 
     pub(super) fn with_private_folder(mut self, folder: super::temporary::PrivateFolder) -> Self {
         self.private_folder = Some(InputFolder(Arc::new(folder)));
         self
+    }
+
+    pub(super) fn with_recovery_save_marker(
+        mut self,
+        marker: super::temporary::RecoverySaveMarker,
+    ) -> Self {
+        self.recovery_save = Some(marker);
+        self
+    }
+
+    pub(super) fn acknowledge_recovered_editor_saves<'a>(
+        inputs: impl Iterator<Item = &'a Self>,
+        saved: &super::ArchiveSnapshot,
+    ) -> bool {
+        super::temporary::RecoverySaveMarker::acknowledge_all(
+            inputs.filter_map(|input| input.recovery_save.as_ref()),
+            saved,
+        )
     }
 
     #[cfg(test)]

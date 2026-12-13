@@ -55,6 +55,8 @@ pub(super) enum EditAction {
     AddInputs(InputPlan),
     /// Pin the approved editor save and replace its original entry.
     EditorReplacement(Box<super::temporary_copies::EditorReplacement>),
+    /// Stage an already pinned copy from a previous session.
+    RecoveredReplacement(Box<arcforge_core::archive::temporary::RecoveredEditorEdit>),
     /// Stage only the verified metadata artifacts approved in the review.
     PortableCleanup(String),
     /// Stage a replacement archive comment; an empty string removes it.

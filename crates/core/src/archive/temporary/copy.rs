@@ -18,17 +18,19 @@ use crate::archive::extraction::plan_with_apple_double;
 use crate::archive::folder::{ReplacementFolder, has_files_only, not_granted};
 use crate::archive::provider::{CarriedMark, copy_download_mark};
 use crate::archive::{
-    AppleDoubleChoice, ArchiveError, ArchiveSnapshot, CancellationToken, DownloadMark,
-    DownloadMarkOutcome, EntryId, EntryKind, ExtractionLimits, ExtractionOptions,
+    AppleDoubleChoice, ArchiveCapability, ArchiveError, ArchiveSnapshot, CancellationToken,
+    DownloadMark, DownloadMarkOutcome, EntryId, EntryKind, ExtractionLimits, ExtractionOptions,
     ExtractionSelection, ExtractionStatus, extract_archive_with,
 };
 
 mod editor;
 pub use editor::{EditorCopy, EditorVersion, record_editor_save};
+pub(super) use editor::{RecoveredEditorVersion, completion_binding, open_regular_at};
 
 pub(super) const RECORD_FILE: &str = "copy.json";
 pub(super) const PAYLOAD_DIR: &str = "entry";
 const RELEASE_CHECK_TIME: Duration = Duration::from_secs(10);
+pub(super) const DRAG_COPY_GRACE_MS: u64 = 24 * 60 * 60 * 1_000;
 
 /// The document a copy was made from, as the host numbers it. A host
 /// releases a document's sensitive copies when that document closes.
@@ -100,9 +102,30 @@ pub(super) struct CopyRecord {
     /// Binds an editor save notice to this exact private payload path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub completion_binding: Option<String>,
-    /// Left on disk when its session ended, because it had changed.
+    /// Time at which another application was given a dragged-out file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dragged_out_at: Option<u64>,
+    /// The original physical archive files, for safe cleanup after the drag.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dragged_source: Option<Vec<DraggedSourceFile>>,
+    /// The version that a completed recovery Save wrote to the archive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved_recovery: Option<SavedRecovery>,
+    /// Left on disk for recovery or while another application may use it.
     #[serde(default)]
     pub retained: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub(super) struct DraggedSourceFile {
+    pub path: serde_json::Value,
+    pub stamp: Written,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub(super) struct SavedRecovery {
+    pub written: Written,
+    pub source_files: Vec<DraggedSourceFile>,
 }
 
 /// Why a copy was not removed or moved.
@@ -142,6 +165,8 @@ pub struct Unkept {
 pub enum Released {
     /// Unmodified, or already gone; the folder is removed.
     Removed,
+    /// A dragged-out file that another application may still be using.
+    Retained,
     /// Changed since it was written: ask before deleting it.
     Changed(TemporaryCopy),
     /// Unmodified, but its archive is no longer on disk, so this is the
@@ -168,6 +193,7 @@ struct Details {
     relative: PathBuf,
     path: PathBuf,
     source: PathBuf,
+    can_replace: bool,
     record: CopyRecord,
     download_mark: Option<DownloadMark>,
 }
@@ -265,6 +291,9 @@ impl Session {
                                         path: self.path().join(&directory).join(&relative),
                                         relative,
                                         source: snapshot.path().to_path_buf(),
+                                        can_replace: snapshot
+                                            .require(ArchiveCapability::AddFiles)
+                                            .is_ok(),
                                         record,
                                         download_mark,
                                     }),
@@ -337,6 +366,9 @@ impl Session {
             created: now_ms(),
             written,
             completion_binding: Some(completion_binding),
+            dragged_out_at: None,
+            dragged_source: None,
+            saved_recovery: None,
             retained: false,
         };
         let bytes = serde_json::to_vec_pretty(&record).map_err(io::Error::other)?;
@@ -355,6 +387,66 @@ pub(super) fn observe(dir: &Dir, relative: &Path) -> io::Result<Written> {
         )?
         .into_std();
     observed_file(&file)
+}
+
+pub(super) fn dragged_source_files(snapshot: &ArchiveSnapshot) -> Option<Vec<DraggedSourceFile>> {
+    // Implicit cleanup needs stamps for every original file. An archive
+    // inside another one cannot supply that list from its leaf snapshot.
+    if snapshot
+        .location
+        .as_ref()
+        .is_some_and(|location| location.is_nested())
+    {
+        return None;
+    }
+    let origin = snapshot.origin.as_ref().map(|origin| &origin.source);
+    let volumes = snapshot.session.volume_files();
+    let mut paths = std::collections::BTreeSet::from([snapshot.path().to_owned()]);
+    if let Some(origin) = origin {
+        paths.extend(origin.set_files());
+    }
+    paths.extend(volumes.iter().cloned());
+    let stamps = paths
+        .into_iter()
+        .map(|path| {
+            let stamp = archive_stamp(&path).ok()?;
+            stamp.identity.as_ref()?;
+            stamp.modified?;
+            Some(DraggedSourceFile {
+                path: crate::settings::encode_native_path(&path),
+                stamp,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    if let Some(origin) = origin {
+        origin.check_unchanged().ok()?;
+    }
+    if origin.is_none() || !volumes.is_empty() {
+        // A provider returned by Save is already bound to the published
+        // archive. Check that binding even though it has no open origin.
+        snapshot
+            .session
+            .verify_metadata(
+                &crate::archive::ArchiveLimits::user_started(),
+                &CancellationToken::new(),
+            )
+            .ok()?;
+    }
+    dragged_source_unchanged(&stamps).then_some(stamps)
+}
+
+fn archive_stamp(path: &Path) -> io::Result<Written> {
+    let file = crate::archive::source::open_for_reading(path, false)?;
+    observed_file(&file)
+}
+
+pub(super) fn dragged_source_unchanged(files: &[DraggedSourceFile]) -> bool {
+    !files.is_empty()
+        && files.iter().all(|file| {
+            crate::settings::decode_native_path(&file.path)
+                .and_then(|path| archive_stamp(&path).ok())
+                .is_some_and(|current| current == file.stamp)
+        })
 }
 
 fn observed_file(file: &std::fs::File) -> io::Result<Written> {
@@ -484,6 +576,29 @@ impl TemporaryCopy {
         self.handed_off = true;
     }
 
+    /// Persist the drag handoff before publishing the local path.
+    /// The recovery scan leaves an unchanged copy in place during the grace period.
+    pub fn mark_dragged_out(&mut self, snapshot: &ArchiveSnapshot) -> io::Result<()> {
+        if snapshot.path() != self.source() || snapshot.metadata_revision != self.source_revision()
+        {
+            return Err(io::Error::other(
+                "the dragged copy belongs to a different archive",
+            ));
+        }
+        let previous_time = self.details.record.dragged_out_at.replace(now_ms());
+        let previous_source = std::mem::replace(
+            &mut self.details.record.dragged_source,
+            dragged_source_files(snapshot),
+        );
+        if let Err(error) = self.write_record() {
+            self.details.record.dragged_out_at = previous_time;
+            self.details.record.dragged_source = previous_source;
+            return Err(error);
+        }
+        self.mark_handed_off();
+        Ok(())
+    }
+
     /// The file to hand to the other application.
     pub fn path(&self) -> &Path {
         &self.details.path
@@ -557,13 +672,22 @@ impl TemporaryCopy {
         )
     }
 
-    /// Remove an unmodified copy; hand back one that changed, or whose
-    /// archive is gone, for a decision. Copies released together share a
+    /// Retain an unchanged dragged-out copy or remove an ordinary one.
+    /// Hand back a changed copy, or one whose archive is gone, for a decision. Copies released together share a
     /// start time so checking them cannot delay exit for ten seconds each.
-    pub fn release(self, started: Instant) -> Released {
+    pub fn release(mut self, started: Instant) -> Released {
         match self.state_until(&|| started.elapsed() >= RELEASE_CHECK_TIME) {
             Ok(CopyState::Modified) => Released::Changed(self),
             Ok(CopyState::Unmodified) if !self.source_present() => Released::SourceMissing(self),
+            Ok(CopyState::Unmodified) if self.details.record.dragged_out_at.is_some() => {
+                match self.retain_files() {
+                    Ok(()) => Released::Retained,
+                    Err(error) => Released::Unremoved(Unremoved {
+                        reason: RemoveFailure::of(&error),
+                        copy: self,
+                    }),
+                }
+            }
             Ok(_) => match self.remove() {
                 Ok(()) => Released::Removed,
                 Err(unremoved) => Released::Unremoved(unremoved),
@@ -690,8 +814,16 @@ impl TemporaryCopy {
     }
 
     fn retain_files(&mut self) -> io::Result<()> {
-        self.details.record.retained = true;
+        let previous = std::mem::replace(&mut self.details.record.retained, true);
+        if let Err(error) = self.write_record() {
+            self.details.record.retained = previous;
+            return Err(error);
+        }
         self.finish();
+        Ok(())
+    }
+
+    fn write_record(&self) -> io::Result<()> {
         let folder = self.session.dir()?.open_dir_nofollow(&self.directory)?;
         let bytes = serde_json::to_vec_pretty(&self.details.record).map_err(io::Error::other)?;
         write_atomic(&folder, RECORD_FILE, &bytes)

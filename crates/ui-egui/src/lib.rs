@@ -2946,7 +2946,11 @@ impl ArchiveWorkspace {
             WorkspaceCommand::CancelOperation if self.cleanup_review.is_some() => {
                 self.cancel_cleanup_review()
             }
-            #[cfg(any(target_os = "macos", windows))]
+            #[cfg(any(
+                target_os = "macos",
+                windows,
+                all(target_os = "linux", feature = "native-capture")
+            ))]
             WorkspaceCommand::CancelOperation if self.stop_archive_drag() => {}
             WorkspaceCommand::CancelOperation if self.extraction_active() => {
                 self.cancel_extraction_job();
@@ -4106,7 +4110,9 @@ impl ArchiveWorkspace {
                 self.filename_review.preparing = false;
                 self.filename_review.applying = false;
                 self.listing = listing::ListingExportState::default();
-                self.current = None;
+                if let Some(ticket) = self.current.take() {
+                    self.finish_recovery_update(ticket, false);
+                }
                 self.blocks_selection = false;
                 self.error = Some(native_path::archive_error(&error));
                 self.worker = None;
@@ -4188,10 +4194,14 @@ impl ArchiveWorkspace {
         let Some(result) = result else {
             return false;
         };
-        let editor_update = self
-            .temporary
-            .editors
-            .update_finished(reply.ticket, &result);
+        let editor_update =
+            self.temporary
+                .editors
+                .update_finished(reply.ticket, self.document_token, &result);
+        let recovered_editor_update = self.finish_recovery_update(
+            reply.ticket,
+            matches!(&result, Ok(Completed::Edited { .. })),
+        );
         // Work the user started that stopped before decoding for memory
         // asks whether it may take it, after the window shows why it
         // stopped.
@@ -4316,7 +4326,7 @@ impl ArchiveWorkspace {
                     }
                 }
                 self.apply_edit(document, rows, folder, expanded, relocation);
-                if editor_update {
+                if editor_update || recovered_editor_update {
                     self.status = "Staged the edited file. Save to update the archive.".into();
                 }
                 self.created_folder = created;
@@ -4883,7 +4893,9 @@ impl ArchiveWorkspace {
                 self.native_picker_request = None;
             }
         }
-        self.current = None;
+        if let Some(ticket) = self.current.take() {
+            self.finish_recovery_update(ticket, false);
+        }
         self.temporary.editors.cancel_update();
         self.unlock_canceled();
         self.edit_pending = false;
@@ -7944,7 +7956,11 @@ impl ArchiveWorkspace {
         false
     }
 
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(not(any(
+        target_os = "macos",
+        windows,
+        all(target_os = "linux", feature = "native-capture")
+    )))]
     fn can_stop_archive_drag(&self) -> bool {
         false
     }
@@ -10013,13 +10029,16 @@ impl ArchiveWorkspace {
                                         response.dnd_set_drag_payload(payload);
                                     }
                                     #[cfg(all(target_os = "linux", feature = "native-capture"))]
-                                    if name == "Guide café.txt"
-                                        && std::env::var_os("ARCFORGE_PROBE_WAYLAND_DRAG").is_some()
+                                    if matches!(
+                                        name.as_str(),
+                                        "Guide café.txt" | "Project café" | "Release notes.txt"
+                                    ) && std::env::var_os("ARCFORGE_PROBE_WAYLAND_DRAG")
+                                        .is_some()
                                     {
                                         let point = icon_rect.center();
                                         let scale = ui.ctx().pixels_per_point();
                                         eprintln!(
-                                            "wayland archive drag: fixture row {} {}",
+                                            "wayland archive drag: fixture row {name}\t{} {}",
                                             point.x * scale,
                                             point.y * scale
                                         );

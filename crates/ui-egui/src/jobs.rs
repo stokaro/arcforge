@@ -2902,6 +2902,7 @@ pub(super) fn execute(
                 }
                 EditAction::EditorReplacement(replacement) => {
                     replacement.check(document)?;
+                    replacement.check_reopened_source()?;
                     let checked = revalidate_archive_with_progress(
                         &document.source,
                         &ArchiveLimits::user_started(),
@@ -2917,7 +2918,25 @@ pub(super) fn execute(
                     };
                     edits.replace_input(replacement.entry(), input);
                     check_staged_files(&checked, edits.changes(), &request.cancel)?;
+                    replacement.check_reopened_source()?;
                     source = Arc::new(checked);
+                    None
+                }
+                EditAction::RecoveredReplacement(recovered) => {
+                    recovered.check_archive(&document.source)?;
+                    let entry = recovered.entry;
+                    let changes = edits.changes();
+                    if document.entry(entry).is_none()
+                        || changes.renamed.contains_key(&entry)
+                        || changes.files.replaced.contains_key(&entry)
+                    {
+                        return Err(ArchiveError::Io(
+                            "This entry already has staged changes.".into(),
+                        ));
+                    }
+                    edits.replace_input(entry, recovered.input.clone());
+                    check_staged_files(&document.source, edits.changes(), &request.cancel)?;
+                    recovered.check_archive(&document.source)?;
                     None
                 }
                 EditAction::PortableCleanup(approved) => {

@@ -2,7 +2,7 @@ name: Replay an ArcForge archive drag to Nautilus
 
 on:
   push:
-    branches: [probe/arcforge-wayland-workspace]
+    branches: [probe/p1-wayland-outbound-current]
 
 permissions:
   contents: read
@@ -23,7 +23,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev \
-            libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri xvfb xauth xdotool sway nautilus grim
+            libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri libgtk-4-dev libadwaita-1-dev \
+            xvfb xauth xdotool sway nautilus mousepad grim at-spi2-core python3-pyatspi
           rustup toolchain install 1.100.1 --profile minimal
       - name: Build the actual ArcForge app against the recorded Winit change
         run: |
@@ -45,6 +46,9 @@ jobs:
           workspace.write_text(contents.replace(pin, f'winit = {{ path = "{sys.argv[1]}" }}', 1))
           PY
           cargo +1.100.1 build -p arcforge --features native-capture
+          cargo +1.100.1 build -p arcforge-alert-gtk
+      - name: Check compositor cancellation during file preparation
+        run: cargo +1.100.1 test -p arcforge-platform-linux wayland_drag::tests
       - name: Replay Copy, cancellation, and Copy in the same windows
         run: |
           set -o pipefail
@@ -52,6 +56,44 @@ jobs:
           dbus-run-session -- xvfb-run -a -s '-screen 0 1280x850x24' \
             bash probe/check-arcforge-wayland-drop.sh "$GITHUB_WORKSPACE/target/debug/arcforge" \
             "$RUNNER_TEMP/arcforge-wayland/replay" | tee "$RUNNER_TEMP/arcforge-wayland/replay.txt"
+      - name: Copy a selected directory to Nautilus twice with a canceled drag between
+        if: always() && hashFiles('target/debug/arcforge') != ''
+        run: |
+          set -o pipefail
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1280x850x24' \
+            bash probe/check-arcforge-wayland-drop.sh "$GITHUB_WORKSPACE/target/debug/arcforge" \
+            "$RUNNER_TEMP/arcforge-wayland/directory" directory | tee "$RUNNER_TEMP/arcforge-wayland/directory.txt"
+      - name: Copy a folder and a separately selected file together to Nautilus
+        if: always() && hashFiles('target/debug/arcforge') != ''
+        run: |
+          set -o pipefail
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1280x850x24' \
+            bash probe/check-arcforge-wayland-drop.sh "$GITHUB_WORKSPACE/target/debug/arcforge" \
+            "$RUNNER_TEMP/arcforge-wayland/mixed" mixed | tee "$RUNNER_TEMP/arcforge-wayland/mixed.txt"
+      - name: Open the dragged file in Mousepad and import its real save
+        if: always() && hashFiles('target/debug/arcforge') != '' && hashFiles('target/debug/arcforge-alert-gtk') != ''
+        run: |
+          set -o pipefail
+          export ARCFORGE_ALERT_GTK="$GITHUB_WORKSPACE/target/debug/arcforge-alert-gtk"
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1280x850x24' \
+            bash probe/check-arcforge-wayland-drop.sh "$GITHUB_WORKSPACE/target/debug/arcforge" \
+            "$RUNNER_TEMP/arcforge-wayland/editor" editor | tee "$RUNNER_TEMP/arcforge-wayland/editor.txt"
+      - name: Restore an offline Mousepad edit from the native recovery alert and save the ZIP
+        if: always() && hashFiles('target/debug/arcforge') != '' && hashFiles('target/debug/arcforge-alert-gtk') != ''
+        run: |
+          set -o pipefail
+          export ARCFORGE_ALERT_GTK="$GITHUB_WORKSPACE/target/debug/arcforge-alert-gtk"
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1280x850x24' \
+            bash probe/check-arcforge-wayland-drop.sh "$GITHUB_WORKSPACE/target/debug/arcforge" \
+            "$RUNNER_TEMP/arcforge-wayland/restart" restart | tee "$RUNNER_TEMP/arcforge-wayland/restart.txt"
+      - name: Reopen a closed archive and verify editor recovery after Save
+        if: always() && hashFiles('target/debug/arcforge') != '' && hashFiles('target/debug/arcforge-alert-gtk') != ''
+        run: |
+          set -o pipefail
+          export ARCFORGE_ALERT_GTK="$GITHUB_WORKSPACE/target/debug/arcforge-alert-gtk"
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1280x850x24' \
+            bash probe/check-arcforge-wayland-drop.sh "$GITHUB_WORKSPACE/target/debug/arcforge" \
+            "$RUNNER_TEMP/arcforge-wayland/closed" closed | tee "$RUNNER_TEMP/arcforge-wayland/closed.txt"
       - name: Upload the native traces
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -63,5 +105,20 @@ jobs:
             ${{ runner.temp }}/arcforge-wayland/replay/*.txt
             ${{ runner.temp }}/arcforge-wayland/replay/*.png
             ${{ runner.temp }}/arcforge-wayland/replay/layout.json
+            ${{ runner.temp }}/arcforge-wayland/directory/*.log
+            ${{ runner.temp }}/arcforge-wayland/directory/*.png
+            ${{ runner.temp }}/arcforge-wayland/directory/layout.json
+            ${{ runner.temp }}/arcforge-wayland/mixed/*.log
+            ${{ runner.temp }}/arcforge-wayland/mixed/*.png
+            ${{ runner.temp }}/arcforge-wayland/mixed/layout.json
+            ${{ runner.temp }}/arcforge-wayland/editor/*.log
+            ${{ runner.temp }}/arcforge-wayland/editor/*.png
+            ${{ runner.temp }}/arcforge-wayland/editor/layout.json
+            ${{ runner.temp }}/arcforge-wayland/restart/*.log
+            ${{ runner.temp }}/arcforge-wayland/restart/*.png
+            ${{ runner.temp }}/arcforge-wayland/restart/layout.json
+            ${{ runner.temp }}/arcforge-wayland/closed/*.log
+            ${{ runner.temp }}/arcforge-wayland/closed/*.png
+            ${{ runner.temp }}/arcforge-wayland/closed/layout.json
           if-no-files-found: warn
           retention-days: 7

@@ -229,6 +229,20 @@ Start each indexing, search, preview, metadata, or validation job against a defi
 
 Apply results only while the captured document generation and relevant request remain current. Perform that comparison at the state-update boundary, together with checking cancellation, so a result cannot pass an earlier check and then overwrite a later edit. Request identity also matters when a user changes a search query or selected preview without changing document contents. Ignore stale progress and completion events, release resources owned by that job, and leave current UI/document state untouched. Cancellation is cooperative; its arrival does not prove a worker has stopped or undo a completed filesystem write. The inspector's SHA-256 action uses the integrity worker with a single saved entry ID. Its result is shown or copied only for that selected entry and document generation while the source remains current.
 
+The startup recovery scan classifies abandoned files before spending any
+remaining budget hashing editor updates. An update from a dragged copy
+requires its recorded payload path, the backing files of the original
+archive, its metadata revision, and the original entry ID. Staging copies
+the checked version into private working storage and compares its digest
+again. If the editor or the archive changed during recovery, ordinary file
+recovery remains available. Staging leaves both the archive and the file
+held by the editor in place. After Save publishes the update at the
+original path, ArcForge records the version written and the new archive's
+file identities. A later scan keeps that version in the grace period
+without offering it again. A new editor save remains recoverable as a
+file. Save As to a different path leaves the original recovery decision
+available.
+
 The entries a [filter](filters.md) takes belong to one state of one document. `filter_archive` in the core runs the compiled rules over the archive's records and the staged changes, and its `FilterSelection` gives the entry IDs only for the `FilterScope` it was made for: the snapshot, the metadata revision and the caller's own count. Select by Filter raises that count whenever the workspace has another prepared document, which covers a staged change, an Undo, another reading of the filenames and a reload. It stops the run it had started, turns its buttons off and starts another one. Each run has a thread of its own and not the worker's, because the worker takes no such work during an operation, and the window must answer while one runs. A button uses the selection that was on screen: if the document changed since, `StaleSelection` refuses it, so nothing happens to entries the user has not seen. Select and Extract mark the rows once the list of the same request has arrived, and then compare the rows with the selection. If the list cannot show all of it, nothing is selected.
 
 A nested layer (#53) is a snapshot of its own, with its own identity and entry IDs, opened from a parent snapshot and bound to it through its `SourceLocation`. Its private copy checks the source it was copied from, so once the selected file is replaced or changed, every operation on a nested snapshot that reads (`check_backing`, streams, previews, extraction, a test, reinterpretation) fails with `SourceChanged`, and so does opening another child from the parent. `check_entry` answers from retained metadata and reads no file, so the interface can ask it while drawing. Revalidating a nested snapshot by reopening its path is refused; the enclosing document reopens it. The budget belongs to whoever owns the chain: a desktop document or one CLI invocation. Neither a child nor a provider retry can reset it. The CLI keeps one budget for the whole invocation, across password retries, `--open-as` and every `--inner` layer. The desktop sets no traversal limits, so a later attempt, after a password or another choice, runs as a job of its own with its own budget and Cancel.
@@ -323,6 +337,8 @@ Reopen can rebind the document and keep its edits if the metadata revision is
 unchanged. Otherwise it asks what to do with the edits.
 
 Desktop opening takes an exact visible entry ID, plans it through the core extraction checks and streams it into a copy folder of the window's session (`arcforge_core::archive::temporary`). The same exclusive worker ticket spans extraction and OS dispatch, keeping the copy alive through the terminal result. Before dispatch, errors and cancellation drop the temporary copy, which removes it. After a successful dispatch, the workspace owns the copy: an ordinary copy until ArcForge quits, a decrypted copy until its document closes, another document opens, or its password is forgotten. Releasing, keeping and recovering copies run on a background thread; the workspace presents the native alerts and panels one at a time and only while it is otherwise idle. Quitting waits for that work and for the answers before it closes the window. macOS uses `/usr/bin/open`, Windows uses `ShellExecuteExW` through the `open` dependency, and Linux uses `gio open`. The launcher receives the absolute file path as a native argument.
+
+For the opt-in Wayland drag-out path, an ordinary editor copy from a writable archive carries the checked identities and stamps of the original backing files. A confirmed edit after **Close Archive** checks those stamps on a worker before reopening, then verifies the archive revision, entry, and backing again around staging. The staged input uses the exact editor version the user approved. Only the normal Save operation can publish it.
 
 Linux Open With → Other Application prepares its window identifier on the
 UI event loop. The worker keeps the export and private file alive until
