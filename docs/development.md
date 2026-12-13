@@ -151,7 +151,7 @@ The [provider conformance harness](conformance.md) runs every provider over the 
 
 ### Cross-volume download mark
 
-On macOS or Windows, pass a writable directory on a different volume from the system's temporary directory as `ARCFORGE_DOWNLOAD_MARK_TEST_VOLUME`. Both volumes must support the platform's download mark (for example, two APFS or two NTFS volumes). Run:
+On macOS or Windows, pass a writable directory on a different volume from the system's temporary directory as `ARCFORGE_DOWNLOAD_MARK_TEST_VOLUME`. The test uses the system's temporary directory as the source. Both volumes must support the platform's download mark (for example, two APFS or two NTFS volumes).
 
 ```sh
 cargo test --locked -p arcforge-core --all-features --lib \

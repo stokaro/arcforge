@@ -242,6 +242,15 @@ public static class ArchiveMenuDesktop
             throw new Win32Exception(Marshal.GetLastWin32Error(), "SendInput did not deliver the pointer button.");
     }
 
+    public static void MoveOverProcess(int processId, int x, int y)
+    {
+        GetWindowThreadProcessId(WindowFromPoint(new NativePoint(x, y)), out uint hit);
+        if (hit != processId)
+            throw new InvalidOperationException("The drag source or destination is not under the pointer.");
+        if (!SetCursorPos(x, y))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "SetCursorPos did not move the pointer.");
+    }
+
     public static void RequireWorkspaceHit(IntPtr owner, int x, int y)
     {
         if (GetForegroundWindow() != owner || WindowFromPoint(new NativePoint(x, y)) != owner)
@@ -329,6 +338,59 @@ function Wait-For([string]$Description, [scriptblock]$Probe) {
     throw "Timed out waiting for $Description."
 }
 
+function Drop-ExternalFile([string]$Path, [string]$Name, [IntPtr]$Target, [int]$TargetProcess) {
+    $status = Join-Path $Output "$Name-drag-source.log"
+    # Windows PowerShell supplies the WinForms STA source as a separate
+    # process on the inherited capture desktop. The shell clipboard is unused.
+    $powershell = Join-Path $env:WINDIR 'System32/WindowsPowerShell/v1.0/powershell.exe'
+    $start = [Diagnostics.ProcessStartInfo]::new($powershell)
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardError = $true
+    foreach ($argument in @('-NoProfile', '-NonInteractive', '-STA', '-File',
+            (Join-Path $PSScriptRoot 'windows_file_drag_fixture.ps1'),
+            '-Source', $Path, '-StatusFile', $status)) {
+        $start.ArgumentList.Add($argument)
+    }
+    $source = [Diagnostics.Process]::Start($start)
+    try {
+        $form = Wait-For 'the external WinForms drag fixture' {
+            if ($source.HasExited) { throw "The drag fixture exited before showing its window. $($source.StandardError.ReadToEnd())" }
+            $handle = [ArchiveMenuDesktop]::Find($source.Id, 'ArcForge file drag fixture')
+            if ($handle -ne [IntPtr]::Zero) { $handle }
+        }
+        $from = [ArchiveMenuDesktop]::Frame($form)
+        $to = [ArchiveMenuDesktop]::Frame($Target)
+        [ArchiveMenuDesktop]::MoveOverProcess($source.Id,
+            $from.Left + [int]($from.Width / 2), $from.Top + [int]($from.Height * 0.7))
+        [ArchiveMenuDesktop]::Button(0x0002)
+        try {
+            $null = Wait-For 'the Windows file drag to begin' {
+                (Test-Path -LiteralPath $status) -and ('began' -in (Get-Content -LiteralPath $status))
+            }
+            $x = $to.Left + [int]($to.Width * 0.65)
+            $y = $to.Top + [int]($to.Height * 0.55)
+            [ArchiveMenuDesktop]::MoveOverProcess($TargetProcess, $x, $y)
+            $null = Wait-For 'ArcForge to accept the file with Copy' {
+                'accepted-copy' -in (Get-Content -LiteralPath $status)
+            }
+            [ArchiveMenuDesktop]::MoveOverProcess($TargetProcess, $x, $y)
+        } finally {
+            [ArchiveMenuDesktop]::Button(0x0004)
+        }
+        if (-not $source.WaitForExit(5000) -or $source.ExitCode -ne 0 -or
+            'ended-copy' -cnotin (Get-Content -LiteralPath $status)) {
+            throw 'The Windows drag source did not finish with Copy.'
+        }
+    } finally {
+        if (-not $source.HasExited) {
+            $source.Kill()
+            if (-not $source.WaitForExit(5000)) { throw 'The verification drag source did not exit.' }
+        }
+        $source.Dispose()
+    }
+}
+
 function Find-Control([IntPtr]$Window, [string]$Name, [System.Windows.Automation.ControlType]$Type = $null) {
     $root = [System.Windows.Automation.AutomationElement]::FromHandle($Window)
     $condition = [System.Windows.Automation.PropertyCondition]::new(
@@ -358,7 +420,7 @@ $initialHash = (Get-FileHash -LiteralPath $Archive).Hash
 $report = [ordered]@{
     status = 'failed'; source = $env:SOURCE; os = [Environment]::OSVersion.VersionString
     architecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
-    input = 'SetCursorPos, SendInput pointer buttons, and Win32 keyboard events'
+    input = 'WinForms OLE file drag, SetCursorPos, SendInput pointer buttons, and Win32 keyboard events'
     appearance = 'light'; archive = $name; stage = 'launch'; steps = [ordered]@{}
 }
 $process = $null
@@ -439,10 +501,16 @@ try {
     $start.Environment['ARCFORGE_PORTABLE_HOME'] = $portableHome
     $start.Environment['TMP'] = $privateTemp
     $start.Environment['TEMP'] = $privateTemp
-    $start.ArgumentList.Add($Archive)
     $process = [Diagnostics.Process]::Start($start)
     $report.private_temporary_directory = $true
-    $workspace = Wait-For 'the foreground archive and both original rows' {
+    $workspace = Wait-For 'the empty ArcForge workspace' {
+        $handle = [ArchiveMenuDesktop]::Find($process.Id, 'ArcForge')
+        if ($handle -ne [IntPtr]::Zero) { $handle }
+    }
+    [ArchiveMenuDesktop]::MoveWorkspaceIntoCaptureArea($workspace)
+    $report.stage = 'external-archive-drop'
+    Drop-ExternalFile $Archive 'zip' $workspace $process.Id
+    $opened = Wait-For 'the foreground dropped archive and both original rows' {
         $handle = [ArchiveMenuDesktop]::Find($process.Id, $name)
         if ($handle -eq [IntPtr]::Zero) { return }
         if ([ArchiveMenuDesktop]::GetForegroundWindow() -ne $handle) {
@@ -451,8 +519,11 @@ try {
         if ([ArchiveMenuDesktop]::GetForegroundWindow() -eq $handle -and
             (Archive-Row $handle $alpha) -and (Archive-Row $handle $beta)) { $handle }
     }
+    if ($opened -ne $workspace -or (Get-FileHash -LiteralPath $Archive).Hash -cne $initialHash) {
+        throw 'Dropping the ZIP changed the workspace or the source archive.'
+    }
+    $report.steps.native_zip_drop_opened_in_same_workspace = $true
     $report.stage = 'composition'
-    [ArchiveMenuDesktop]::MoveWorkspaceIntoCaptureArea($workspace)
     $report.dpi = [ArchiveMenuDesktop]::GetDpiForWindow($workspace)
     $report.client_pixels = [ArchiveMenuDesktop]::ClientSize($workspace)
     $report.display_pixels = [ArchiveMenuDesktop]::DisplaySize()
@@ -526,7 +597,44 @@ try {
         throw 'The original ZIP changed during the native pointer replay.'
     }
     $report.steps.staged_path = "Docs/$alpha"
-    $report.steps.source_unchanged = $true
+    $report.steps.source_unchanged_during_pointer_replay = $true
+
+    $report.stage = 'external-add-drop'
+    [ArchiveMenuDesktop]::Key($workspace, 0x5A, 0x11)
+    $null = Wait-For 'Undo to restore the original entry path' {
+        (Archive-Row $workspace $alpha) -and -not (Archive-Row $workspace "Docs/$alpha")
+    }
+    $incoming = Join-Path $Output 'Agenda 日本語.txt'
+    [IO.File]::WriteAllText($incoming, "Dropped from a native Windows source.`n")
+    $originalIncoming = (Get-FileHash -LiteralPath $incoming).Hash
+    Drop-ExternalFile $incoming 'text' $workspace $process.Id
+    $dialog = & ([Environment]::ProcessPath) -NoProfile -File "$PSScriptRoot/capture_windows_dialog.ps1" `
+        -AppProcessId $process.Id -ExpectedOwner $workspace.ToInt64() -Title 'ArcForge' -Kind 'message-box' `
+        -Buttons 'Stage Changes|Cancel' -StageChanges -Output (Join-Path $Output '04-native-drop-add-review.png') |
+        ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0 -or -not $dialog.ownership_verified) {
+        throw 'The dropped file did not reach the owned native Add review.'
+    }
+    $report.steps.add_review = $dialog
+    $null = Wait-For 'the added file staged in the archive' {
+        Archive-Row $workspace ([IO.Path]::GetFileName($incoming))
+    }
+    if ((Get-FileHash -LiteralPath $Archive).Hash -cne $initialHash) {
+        throw 'Dropping and staging an input published the ZIP before Save.'
+    }
+    $report.steps.open_and_stage_kept_original_zip = $true
+
+    $report.stage = 'validate-saved-drop'
+    [ArchiveMenuDesktop]::Key($workspace, 0x53, 0x11)
+    $null = Wait-For 'the explicitly saved ZIP' {
+        (Get-FileHash -LiteralPath $Archive).Hash -cne $initialHash
+    }
+    & python "$PSScriptRoot/generate_archive_pointer_fixture.py" $Archive --verify-added $incoming
+    if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $incoming).Hash -cne $originalIncoming) {
+        throw 'The independently examined ZIP or dropped input did not match.'
+    }
+    $report.steps.copy_kept_dropped_file = $true
+    $report.steps.saved_payloads_verified_with = 'Python zipfile'
     $report.status = 'passed'
 } catch {
     $failure = $_.Exception.GetBaseException()

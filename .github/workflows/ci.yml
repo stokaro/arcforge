@@ -524,7 +524,7 @@ jobs:
           } else {
             ./scripts/check_windows_archive_open_scroll.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output $output
           }
-      - name: Exercise Windows archive context menus and row drag through native input
+      - name: Exercise Windows archive menus, row dragging and native file drops
         id: windows-archive-pointer
         if: runner.os == 'Windows' && runner.environment == 'github-hosted'
         continue-on-error: true
@@ -668,7 +668,7 @@ jobs:
         env:
           ARCFORGE_VERIFY_OUTLINE_SCROLL: "1"
         run: cargo xtask gui-capture --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/macos-26-$TARGET"
-      - name: Exercise AppKit archive context menus and row drag through Quartz
+      - name: Exercise AppKit archive menus, row dragging and native file drops
         id: macos-archive-pointer
         continue-on-error: true
         env:
@@ -684,7 +684,7 @@ jobs:
             '{source_commit:$source,target:$target,profile:"debug",features:["native-capture"],binary_sha256:$hash}' > "$output/build-info.json"
           python3 scripts/generate_archive_pointer_fixture.py "$output/ArchivePointer.zip"
           swiftc scripts/probe_macos_archive_pointer.swift -o "$RUNNER_TEMP/archive-pointer-probe"
-          "$RUNNER_TEMP/archive-pointer-probe" "$binary" "$output"
+          "$RUNNER_TEMP/archive-pointer-probe" "$binary" "$output" scripts/generate_archive_pointer_fixture.py
       # Last, because it may switch the display to a HiDPI mode.
       - name: Compare list text with the native list
         run: cargo xtask type-capture --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/macos-26-$TARGET/type-capture"

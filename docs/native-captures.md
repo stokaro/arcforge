@@ -997,11 +997,12 @@ Scene 26 captures and cancels the real native Save As panel. Scene 27 separately
 CI exercises the row menu and a staged archive move using the OS pointer on
 the hosted macOS 26 ARM64 and Windows x64 and ARM64 desktops. The app builds
 from the CI checkout and opens a ZIP from `scripts/generate_archive_pointer_fixture.py`
-with ordinary startup. The macOS report accompanies the native-capture debug
-binary's build record, including its source revision and SHA-256. The macOS observer sends Core Graphics HID events,
-checks the AppKit popup and row outline, and chooses Preview on secondary
-button release. The Windows observer uses `SetCursorPos` and `SendInput` on
-an isolated Win32 desktop and waits for the popup after button release.
+with a native file drop into an empty window. The macOS report accompanies
+the native-capture debug binary's build record, including its source revision
+and SHA-256. The macOS observer sends Core Graphics HID events, checks the
+AppKit popup and row outline, and chooses Preview on secondary button release.
+The Windows observer uses `SetCursorPos` and `SendInput` on an isolated Win32
+desktop and waits for the popup after button release.
 
 Each observer checks detached Preview focus, a fresh primary selection after
 Escape, and the staged `Docs/Alpha.txt` move. The original ZIP must remain
@@ -1010,6 +1011,30 @@ refuses event posting, the observer records a blocked replay and the check
 fails. `archive-pointer/replay.json` and the composited PNGs are kept in the
 macOS native GUI and Windows native marquee artifacts. The replay needs a
 hosted interactive CI desktop with access to native input and screen capture.
+
+The file source runs in a separate process. On macOS an AppKit dragging
+session offers a file URL. On Windows WinForms offers the shell file list.
+Both observers require the source to report Copy and the original workspace
+to open the ZIP. Each observer undoes the staged row move, then drops a text
+file with a Unicode name and verifies the owned Add and Replace review. The
+ZIP stays byte-identical while changes are staged. After explicit Save, the
+shared Python verifier checks the full list of ZIP members and their exact
+payloads. The dropped text file stays byte-identical.
+
+Both [Windows native replays](https://github.com/stokaro/arcforge/actions/runs/49004116690)
+passed at probe revision `0a6b1f75`, which adds a test workflow to the
+implementation at `7d97fb33`. The [Windows Server 2025 x64 artifact](https://github.com/stokaro/arcforge/actions/runs/49004116690/artifacts/16629950638)
+and [Windows 11 ARM64 artifact](https://github.com/stokaro/arcforge/actions/runs/49004116690/artifacts/16628978785)
+each record a 96-DPI light desktop, an owned 385 × 284 Add and Replace
+dialog, Copy for both drops, and the independent ZIP payload comparison.
+The Windows probe used the same checks inline before those checks moved to
+the shared Python verifier.
+
+The [macOS native replay](https://github.com/stokaro/arcforge/actions/runs/49008763801)
+passed at probe revision `34ed11d69`. Its [macOS 26.7.3 ARM64 artifact](https://github.com/stokaro/arcforge/actions/runs/49008763801/artifacts/16631806647)
+records a 1× light desktop, an attached Add and Replace sheet, native Copy
+callbacks, the workspace's successful save status and the independent ZIP
+payload comparison.
 
 ## Windows ZIP association
 
