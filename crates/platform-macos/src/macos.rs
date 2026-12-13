@@ -3731,20 +3731,42 @@ impl NativeShell {
         self.files_refresh.setHidden(!show_refresh);
     }
 
-    /// Present the system preview for a caller-owned raster file.
+    /// Present the system preview and hold its private file for the item lifetime.
     pub fn show_quick_look(
         &self,
         path: &std::path::Path,
         title: &str,
         anchor: Option<[f64; 4]>,
+        lease: Arc<dyn Send + Sync>,
+        from_preview_window: bool,
     ) -> bool {
         self.close_quick_look();
+        let (window, view) = if from_preview_window {
+            // The PDF action belongs to the standalone preview window.
+            // Quick Look looks for a controller on the active responder chain.
+            let app = NSApplication::sharedApplication(self.window.mtm());
+            let Some(window) = app.keyWindow().filter(|window| {
+                self.target
+                    .ivars()
+                    .preview_window_title
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|title| window.title().to_string() == *title)
+            }) else {
+                return false;
+            };
+            let Some(view) = window.contentView() else {
+                return false;
+            };
+            (window, view)
+        } else {
+            (self.window.clone(), self.render_view.clone())
+        };
         let target = Weak::new(&*self.target);
         let preview = quick_look::QuickLook::open(
-            &self.window,
-            &self.render_view,
-            path,
-            title,
+            &window,
+            &view,
+            quick_look::ItemFile { path, title, lease },
             anchor,
             move || {
                 if let Some(target) = target.load() {

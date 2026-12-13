@@ -1335,6 +1335,12 @@ pub(super) enum Task {
         source: Arc<arcforge_core::archive::EntryPreviewRange>,
         raster: RangedRaster,
     },
+    #[cfg(target_os = "macos")]
+    PreviewSystemPdf {
+        document: Arc<PreparedDocument>,
+        source: Arc<arcforge_core::archive::EntryPreviewRange>,
+        title: String,
+    },
     OpenFile {
         document: Arc<PreparedDocument>,
         entry: EntryId,
@@ -1476,6 +1482,8 @@ impl Task {
             | Self::Edit { .. }
             | Self::PrepareTransfer { .. }
             | Self::Integrity { .. } => {}
+            #[cfg(target_os = "macos")]
+            Self::PreviewSystemPdf { .. } => {}
         }
         paths
     }
@@ -1569,6 +1577,11 @@ pub(super) enum Completed {
     PreviewImage {
         source: Arc<arcforge_core::archive::EntryPreviewRange>,
         image: Result<Arc<egui::ColorImage>, String>,
+    },
+    #[cfg(target_os = "macos")]
+    PreviewSystemPdf {
+        source: Arc<arcforge_core::archive::EntryPreviewRange>,
+        file: super::QuickLookFile,
     },
     /// The editor copy was saved again before the approved version was pinned.
     EditorFileChanged,
@@ -2003,12 +2016,13 @@ pub(super) fn reporter(
 ) -> ReportProgress {
     let (progress, context) = (Arc::clone(progress), context.clone());
     let ticket = request.ticket;
-    let discard_on_cancel = (request.task.opens()
-        || matches!(
-            request.task,
-            Task::Preview { .. } | Task::PreviewPage { .. } | Task::PreviewImage { .. }
-        ))
-    .then(|| request.cancel.clone());
+    let preview = match request.task {
+        Task::Preview { .. } | Task::PreviewPage { .. } | Task::PreviewImage { .. } => true,
+        #[cfg(target_os = "macos")]
+        Task::PreviewSystemPdf { .. } => true,
+        _ => false,
+    };
+    let discard_on_cancel = (request.task.opens() || preview).then(|| request.cancel.clone());
     Arc::new(move |sample| {
         if discard_on_cancel
             .as_ref()
@@ -2833,6 +2847,8 @@ pub(super) fn execute(
                 .then(|| RangedRaster::from_prefix(&content.window.bytes))
                 .flatten();
             Ok(Completed::PreviewPage(super::range_preview::Page {
+                #[cfg(target_os = "macos")]
+                pdf: *offset == 0 && super::preview_pdf::recognizes(&content.window.bytes),
                 source,
                 content,
                 raster,
@@ -2852,6 +2868,29 @@ pub(super) fn execute(
             Ok(Completed::PreviewImage {
                 source: Arc::clone(source),
                 image,
+            })
+        }
+        #[cfg(target_os = "macos")]
+        Task::PreviewSystemPdf {
+            document,
+            source,
+            title,
+        } => {
+            let limits = StreamLimits {
+                decoder_memory: document.decoder_memory(),
+                ..StreamLimits::user_started()
+            };
+            let file = arcforge_core::archive::prepare_verified_pdf_file(
+                &document.source,
+                source,
+                &limits,
+                &request.cancel,
+                &preview_progress(progress),
+            )?;
+            check_cancel(&request.cancel)?;
+            Ok(Completed::PreviewSystemPdf {
+                source: Arc::clone(source),
+                file: super::QuickLookFile::verified_pdf(file, title.clone())?,
             })
         }
         Task::OpenFile {

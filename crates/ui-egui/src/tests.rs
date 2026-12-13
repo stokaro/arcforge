@@ -4338,6 +4338,121 @@ fn the_preview_window_offers_to_prepare_an_unknown_size_entry() {
     assert!(workspace.range_preview.is_none());
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn the_preview_window_offers_quick_look_for_a_large_pdf() {
+    use std::io::Write as _;
+
+    let fixture = Fixture::new(b"archive.pdf");
+    let mut payload = b"%PDF-1.4\n".to_vec();
+    payload.resize(jobs::EXTENDED_PREVIEW_BYTES as usize, b' ');
+    let stream = b"0 g 0 0 72 72 re f\n";
+    let content = format!(
+        "<< /Length {} >>\nstream\n{}endstream",
+        stream.len(),
+        std::str::from_utf8(stream).unwrap()
+    );
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 72 72] /Contents 4 0 R >>",
+        content.as_str(),
+    ];
+    let mut offsets = Vec::new();
+    for (index, object) in objects.iter().enumerate() {
+        offsets.push(payload.len());
+        writeln!(&mut payload, "{} 0 obj\n{object}\nendobj", index + 1).unwrap();
+    }
+    let xref = payload.len();
+    writeln!(&mut payload, "xref\n0 5\n0000000000 65535 f ").unwrap();
+    for offset in offsets {
+        writeln!(&mut payload, "{offset:010} 00000 n ").unwrap();
+    }
+    writeln!(
+        &mut payload,
+        "trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF"
+    )
+    .unwrap();
+    fs::write(&fixture.path, stored_zip(b"archive.pdf", &payload)).unwrap();
+
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.show_inspector = false;
+    workspace.native_toolbar_attached = true;
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    workspace.open_preview_window(&context);
+    finish_job(&mut workspace);
+    assert!(
+        workspace.preview.is_none(),
+        "starting with the original byte page is cheap"
+    );
+    configure_style(&context);
+    let size = egui::vec2(1280.0, 800.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let (button, _) = painted_text_rect(&output, "Open in Quick Look")
+        .expect("a large PDF should offer the system renderer");
+    let real_worker = workspace.worker.take();
+    let (worker, requests, _replies) = Worker::test_channels();
+    workspace.worker = Some(worker);
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        button.center(),
+        egui::PointerButton::Primary,
+        3,
+    );
+    let canceled = requests
+        .try_recv()
+        .expect("Quick Look starts explicit preparation");
+    assert!(matches!(canceled.task, Task::PreviewSystemPdf { .. }));
+    assert!(workspace.stop_preview_read());
+    assert!(canceled.cancel.is_cancelled());
+    workspace.apply(Reply {
+        ticket: canceled.ticket,
+        result: Err(ArchiveError::SourceChanged),
+    });
+    assert!(workspace.native_quick_look().is_none());
+    assert!(workspace.range_preview.is_some());
+
+    workspace.worker = real_worker;
+    let output = native_workspace_frame(&context, &mut workspace, size, 6, vec![]);
+    let (button, _) = painted_text_rect(&output, "Open in Quick Look").unwrap();
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        button.center(),
+        egui::PointerButton::Primary,
+        7,
+    );
+    finish_job(&mut workspace);
+    let presentation = workspace
+        .native_quick_look()
+        .expect("verified PDF to hand off");
+    assert!(presentation.from_preview_window);
+    let file = Arc::clone(presentation.file);
+    let path = file.path().to_owned();
+    assert_eq!(path.file_name().unwrap(), "Preview.pdf");
+    assert!(path.metadata().unwrap().permissions().readonly());
+    assert_eq!(fs::read(&path).unwrap(), payload);
+    workspace.native_quick_look_closed(&context);
+    assert!(workspace.native_quick_look().is_none());
+    assert!(workspace.preview_window.is_some());
+    assert!(workspace.range_preview.is_some());
+    assert!(path.exists(), "the native item still owns a lease");
+    drop(file);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while path.exists() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the preview lease did not release its file"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
 #[test]
 fn the_preview_window_renders_a_jpeg_above_the_whole_entry_budget() {
     let name = b"large.jpg";

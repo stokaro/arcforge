@@ -10,6 +10,8 @@ pub(super) struct Page {
     pub source: Arc<EntryPreviewRange>,
     pub content: EntryPreviewPage,
     pub raster: Option<super::preview_image::RangedRaster>,
+    #[cfg(target_os = "macos")]
+    pub pdf: bool,
     pub image: Option<Result<Arc<egui::ColorImage>, String>>,
     pub error: Option<String>,
 }

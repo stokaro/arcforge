@@ -18,7 +18,7 @@ separate preview window. [Preview limits](../reference/limits.md#previews-545).
 | Unknown decoded length | Offer explicit preparation with bytes done and Cancel. Backpressure comes from the scratch-volume reserve and the decoder's working-set limit. | The UI can show progress in bytes; a percentage and final seek range become available when the length is known. |
 | PDF | Use positional acquisition with a renderer that accepts ranges. Hayro's `PdfData` takes a stable contiguous byte view. [Core Graphics experiment](#pdf-positional-read-experiment). | A small read budget can make document navigation cheap. Embedded image decoding still needs a separate memory budget. |
 | Raster image | Decode JPEG, PNG, and TIFF in the explicit viewer through the shared checked source. [Desktop raster view](#desktop-raster-view). | Pixel limits, decoder memory and the payload-read budget are independent. |
-| macOS Quick Look | Prepare a complete file in a private location and keep its lease while the system reads the URL. | The system renderer needs an asynchronous file lifetime. Share the same preparation and cleanup policy with the built-in viewer. |
+| macOS Quick Look | Prepare the original PDF for an ordinary ZIP entry and keep a private file lease with the native item. [Desktop Quick Look](#desktop-quick-look-for-large-pdfs). | The complete CRC must pass before ArcForge hands off a file URL. |
 
 Use checked positional windows for a plain Stored ZIP file when the
 ZIP adapter can bind its payload to the current source. Use the existing
@@ -218,6 +218,23 @@ A Stored range retains its unchecked checksum status. A prepared copy
 retains its provider's verification status. The renderer checks the source
 again before returning a result and leaves Hex available after a format or
 decoder error. Other raster formats still use the whole-entry preview.
+
+## Desktop Quick Look for large PDFs
+
+On macOS, the paged preview offers **Open in Quick Look** when the original
+bytes identify a PDF in an ordinary ZIP or ZIP64 archive. It prepares the
+original file on the archive worker. **Stop** cancels preparation and leaves
+the Text and Hex pages open. ArcForge uses a fixed read-only file name in its
+private scratch folder. It hands off a file URL only after the provider's
+complete CRC check, source revalidation, and PDF signature check. It can reuse
+a matching verified copy already prepared for the byte pages.
+
+The system panel takes control from the focused preview window. The
+AppKit item retains the file lease while Quick Look uses it. The last lease
+releases scratch space off the UI thread, and closing the panel leaves the
+Text and Hex window available. Protected archive entries and entries from
+recovery copies remain in ArcForge's existing preview paths. The built-in
+PDF renderer continues to use its whole-entry path. [Quick Look item URL](https://developer.apple.com/documentation/quicklookui/qlpreviewitem/previewitemurl).
 
 ## PDF positional read experiment
 

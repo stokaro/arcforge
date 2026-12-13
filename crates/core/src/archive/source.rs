@@ -800,6 +800,17 @@ impl SpoolWriter {
         Ok(mark.set_on_file(&file, folder, Some(&name))?)
     }
 
+    #[cfg(target_os = "macos")]
+    pub(super) fn make_read_only(&self) -> io::Result<()> {
+        let file = self
+            .file
+            .as_ref()
+            .expect("spool is still open for preparation");
+        let mut permissions = file.metadata()?.permissions();
+        permissions.set_readonly(true);
+        file.set_permissions(permissions)
+    }
+
     /// The finished spool. `backing` is checked whenever the spool is,
     /// so a change to the source it was copied from invalidates it. Until
     /// it succeeds the writer still owns the file, so any failure here

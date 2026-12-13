@@ -379,6 +379,8 @@ pub(super) enum Resume {
     LoadPreview(EntryId, super::PreviewOrigin),
     /// The explicit preparation of a private, seekable Hex preview.
     PrepareHexPreview(EntryId),
+    #[cfg(target_os = "macos")]
+    PrepareSystemPdf(EntryId),
     OpenFile {
         entry: EntryId,
         handoff: super::open_file::Handoff,
@@ -1256,6 +1258,10 @@ impl ArchiveWorkspace {
             }
             Resume::PrepareHexPreview(entry) => {
                 self.load_range_page(document, entry, None, 0, context);
+            }
+            #[cfg(target_os = "macos")]
+            Resume::PrepareSystemPdf(entry) => {
+                self.load_quick_look_pdf(&document, entry, context);
             }
             Resume::OpenFile {
                 entry,

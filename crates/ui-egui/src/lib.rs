@@ -77,7 +77,7 @@ mod preview_syntax;
 #[cfg(target_os = "macos")]
 mod quick_look;
 #[cfg(target_os = "macos")]
-pub use quick_look::QuickLookImage;
+pub use quick_look::{QuickLookFile, QuickLookPresentation};
 mod pane_focus;
 mod queue;
 mod range_preview;
@@ -684,11 +684,19 @@ enum PreviewOrigin {
 }
 
 #[derive(Clone, Copy)]
+enum PreviewReadKind {
+    Whole,
+    Page,
+    #[cfg(target_os = "macos")]
+    SystemPdf,
+}
+
+#[derive(Clone, Copy)]
 struct PendingPreview {
     ticket: Ticket,
     entry: EntryId,
     origin: PreviewOrigin,
-    paged: bool,
+    kind: PreviewReadKind,
     progress: Option<arcforge_core::archive::OpenProgress>,
 }
 
@@ -4258,10 +4266,17 @@ impl ArchiveWorkspace {
                 let preview = self
                     .preview_request
                     .filter(|preview| preview.ticket == reply.ticket)?;
-                if preview.paged {
-                    password_prompt::Resume::PrepareHexPreview(preview.entry)
-                } else {
-                    password_prompt::Resume::LoadPreview(preview.entry, preview.origin)
+                match preview.kind {
+                    PreviewReadKind::Whole => {
+                        password_prompt::Resume::LoadPreview(preview.entry, preview.origin)
+                    }
+                    PreviewReadKind::Page => {
+                        password_prompt::Resume::PrepareHexPreview(preview.entry)
+                    }
+                    #[cfg(target_os = "macos")]
+                    PreviewReadKind::SystemPdf => {
+                        password_prompt::Resume::PrepareSystemPdf(preview.entry)
+                    }
                 }
             };
             Some((needed, limit, resume))
@@ -4455,6 +4470,10 @@ impl ArchiveWorkspace {
                         && Arc::ptr_eq(&previous.source, &page.source)
                     {
                         page.raster = previous.raster;
+                        #[cfg(target_os = "macos")]
+                        {
+                            page.pdf = previous.pdf;
+                        }
                         page.image = previous.image.take();
                     } else {
                         self.preview_hex = true;
@@ -4475,6 +4494,26 @@ impl ArchiveWorkspace {
                         self.status.clear();
                     }
                     page.image = Some(image);
+                }
+            }
+            #[cfg(target_os = "macos")]
+            Ok(Completed::PreviewSystemPdf { source, file }) => {
+                let entry = source.entry_id();
+                if self.selected == Some(entry)
+                    && self.preview_window == Some((reply.ticket.generation, entry))
+                    && self
+                        .range_preview
+                        .as_ref()
+                        .is_some_and(|page| Arc::ptr_eq(&page.source, &source))
+                {
+                    if self.status == READING_PREVIEW {
+                        self.status.clear();
+                    }
+                    self.quick_look_phase = quick_look::Phase::Ready {
+                        file: Arc::new(file),
+                        focus: false,
+                        pdf: true,
+                    };
                 }
             }
             Ok(Completed::OpenedFile(copy, application)) => {
@@ -5355,7 +5394,12 @@ impl ArchiveWorkspace {
     ) {
         self.preview_automatic = origin == PreviewOrigin::Selection;
         let previous = self.current;
-        let paged = matches!(task, Task::PreviewPage { .. });
+        let kind = match task {
+            Task::PreviewPage { .. } => PreviewReadKind::Page,
+            #[cfg(target_os = "macos")]
+            Task::PreviewSystemPdf { .. } => PreviewReadKind::SystemPdf,
+            _ => PreviewReadKind::Whole,
+        };
         self.submit(task, false, READING_PREVIEW, context);
         self.preview_request =
             self.current
@@ -5364,7 +5408,7 @@ impl ArchiveWorkspace {
                     ticket,
                     entry,
                     origin,
-                    paged,
+                    kind,
                     progress: None,
                 });
     }
@@ -5635,6 +5679,19 @@ impl ArchiveWorkspace {
         if loading {
             self.show_preview_loading(ui);
         }
+        #[cfg(target_os = "macos")]
+        if self.native_toolbar_attached
+            && self.range_preview.as_ref().is_some_and(|page| page.pdf)
+            && document.snapshot.supports_quick_look_pdf(entry)
+            && ui
+                .add_enabled(
+                    !loading && self.toolbar_state().can_preview,
+                    egui::Button::new("Open in Quick Look"),
+                )
+                .clicked()
+        {
+            self.load_quick_look_pdf(document, entry, ui.ctx());
+        }
         if let Some(page) = &self.range_preview {
             let requested_image =
                 page.show_header(ui, &mut self.preview_show_image, &mut self.preview_hex);
@@ -5730,6 +5787,49 @@ impl ArchiveWorkspace {
     }
 
     #[cfg(target_os = "macos")]
+    fn load_quick_look_pdf(
+        &mut self,
+        document: &Arc<PreparedDocument>,
+        entry: EntryId,
+        context: &egui::Context,
+    ) {
+        if self.preview_window != Some((self.generation, entry))
+            || self.selected != Some(entry)
+            || !self.toolbar_state().can_preview
+            || self.preview_is_loading(entry)
+            || !document.snapshot.supports_quick_look_pdf(entry)
+        {
+            return;
+        }
+        if let quick_look::Phase::Ready {
+            pdf: true, focus, ..
+        } = &mut self.quick_look_phase
+        {
+            *focus = true;
+            context.request_repaint();
+            return;
+        }
+        let Some(member) = document.entry(entry) else {
+            return;
+        };
+        let Some(page) = self.range_preview.as_mut().filter(|page| page.pdf) else {
+            return;
+        };
+        page.error = None;
+        let source = Arc::clone(&page.source);
+        self.submit_preview_read(
+            Task::PreviewSystemPdf {
+                document: Arc::clone(document),
+                source,
+                title: bounded_display(&display_basename(member)),
+            },
+            entry,
+            PreviewOrigin::Window,
+            context,
+        );
+    }
+
+    #[cfg(target_os = "macos")]
     fn prepare_quick_look(
         &mut self,
         context: &egui::Context,
@@ -5776,6 +5876,7 @@ impl ArchiveWorkspace {
                     self.quick_look_phase = Phase::Ready {
                         file: Arc::new(image),
                         focus: false,
+                        pdf: false,
                     };
                 }
                 Ok(None) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {
@@ -5787,7 +5888,10 @@ impl ArchiveWorkspace {
             },
             Phase::Ready { .. } | Phase::ArcForge => (),
         }
-        !matches!(self.quick_look_phase, Phase::ArcForge)
+        !matches!(
+            self.quick_look_phase,
+            Phase::ArcForge | Phase::Ready { pdf: true, .. }
+        )
     }
 
     #[cfg(target_os = "macos")]
@@ -5803,28 +5907,45 @@ impl ArchiveWorkspace {
 
     /// The current Quick Look image and its visible archive-row icon.
     #[cfg(target_os = "macos")]
-    pub fn native_quick_look(
-        &mut self,
-    ) -> Option<(&Arc<QuickLookImage>, Option<egui::Rect>, bool)> {
+    pub fn native_quick_look(&mut self) -> Option<QuickLookPresentation<'_>> {
         let (_, entry) = self.preview_window?;
-        let quick_look::Phase::Ready { file, focus } = &mut self.quick_look_phase else {
+        let quick_look::Phase::Ready { file, focus, pdf } = &mut self.quick_look_phase else {
             return None;
         };
         let anchor = self
             .quick_look_anchor
-            .filter(|(id, _)| *id == entry)
+            .filter(|(id, _)| !*pdf && *id == entry)
             .map(|(_, rect)| rect);
-        Some((file, anchor, std::mem::take(focus)))
+        Some(QuickLookPresentation {
+            file,
+            anchor,
+            focus: std::mem::take(focus),
+            from_preview_window: *pdf,
+        })
     }
 
     #[cfg(target_os = "macos")]
     pub fn native_quick_look_closed(&mut self, context: &egui::Context) {
-        self.close_preview_window();
+        if matches!(
+            self.quick_look_phase,
+            quick_look::Phase::Ready { pdf: true, .. }
+        ) {
+            self.quick_look_phase = quick_look::Phase::ArcForge;
+        } else {
+            self.close_preview_window();
+        }
         context.request_repaint();
     }
 
     #[cfg(target_os = "macos")]
     pub fn native_quick_look_unavailable(&mut self, context: &egui::Context) {
+        if matches!(
+            self.quick_look_phase,
+            quick_look::Phase::Ready { pdf: true, .. }
+        ) && let Some(page) = &mut self.range_preview
+        {
+            page.error = Some("Quick Look could not open this PDF.".into());
+        }
         self.quick_look_phase = quick_look::Phase::ArcForge;
         context.request_repaint();
     }

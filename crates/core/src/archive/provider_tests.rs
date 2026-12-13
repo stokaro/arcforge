@@ -724,6 +724,75 @@ fn stored_preview_windows_skip_payload_and_refuse_a_replaced_source() {
     ));
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn the_system_pdf_reuses_only_a_current_verified_private_spool() {
+    let payload = b"%PDF-1.4\nSynthetic preview bytes\n%%EOF\n";
+    let fixture = zip_fixture(
+        &[EntryFixture::deflated(
+            "nested/보고서.PDF".as_bytes(),
+            payload,
+        )],
+        b"",
+    );
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = file.open();
+    let cancel = CancellationToken::new();
+    let limits = StreamLimits::user_started();
+    let progress = OpenProgressSink::default();
+    let range = prepare_entry_preview_range(&snapshot, 0, &limits, &cancel, &progress).unwrap();
+    let prepared = range.verified_spool().unwrap().path().to_owned();
+    let pdf = prepare_verified_pdf_file(&snapshot, &range, &limits, &cancel, &progress).unwrap();
+    assert_eq!(pdf.path(), prepared);
+    assert_eq!(prepared.file_name().unwrap(), "Preview.pdf");
+    assert!(prepared.metadata().unwrap().permissions().readonly());
+    assert_eq!(fs::read(&prepared).unwrap(), payload);
+
+    fs::rename(&file.path, file.directory.join("previous.zip")).unwrap();
+    fs::write(&file.path, &fixture.bytes).unwrap();
+    assert!(matches!(
+        prepare_verified_pdf_file(&snapshot, &range, &limits, &cancel, &progress),
+        Err(ArchiveError::SourceChanged)
+    ));
+    drop(range);
+    assert!(prepared.exists());
+    drop(pdf);
+    assert!(!prepared.exists());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_system_pdf_needs_a_complete_crc_and_an_ordinary_entry() {
+    let payload = b"%PDF-1.4\nSynthetic preview bytes\n%%EOF\n";
+    let mut fixture = zip_fixture(&[EntryFixture::stored(b"a.pdf", payload)], b"");
+    fixture.bytes[fixture.data_offsets[0] + 8] ^= 1;
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = file.open();
+    let cancel = CancellationToken::new();
+    let range = open_entry_preview_range(&snapshot, 0, &ArchiveLimits::user_started(), &cancel)
+        .unwrap()
+        .unwrap();
+    assert_eq!(range.integrity(), PreviewRangeIntegrity::Partial);
+    let limits = StreamLimits::user_started();
+    let progress = OpenProgressSink::default();
+    let error = prepare_verified_pdf_file(&snapshot, &range, &limits, &cancel, &progress)
+        .expect_err("the partial reader does not establish a source checksum");
+    assert!(
+        matches!(error, ArchiveError::InvalidArchive(ref reason) if reason == "Invalid checksum"),
+        "{error}"
+    );
+    cancel.cancel();
+    assert!(matches!(
+        prepare_verified_pdf_file(&snapshot, &range, &limits, &cancel, &progress),
+        Err(ArchiveError::Cancelled)
+    ));
+    let mut encrypted = EntryFixture::stored(b"a.pdf", payload);
+    encrypted.flags = 1;
+    let encrypted = zip_fixture(&[encrypted], b"");
+    let encrypted = TempArchive::new(&encrypted.bytes);
+    assert!(!encrypted.open().supports_quick_look_pdf(0));
+}
+
 #[test]
 fn deflate_preview_reads_the_complete_small_entry() {
     let payload = b"bounded deflate preview\n".repeat(1024);

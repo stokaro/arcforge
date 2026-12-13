@@ -54,6 +54,8 @@ pub use preview_range::{
 };
 mod preview_spool;
 pub use preview_spool::prepare_entry_preview_range;
+#[cfg(target_os = "macos")]
+pub use preview_spool::{VerifiedPdfFile, prepare_verified_pdf_file};
 mod preview_host;
 mod preview_model;
 #[cfg(test)]
