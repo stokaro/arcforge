@@ -56,6 +56,7 @@ pub(crate) mod open_documents;
 mod open_path;
 mod password;
 mod quick_look;
+mod quit_event;
 mod save_panel;
 mod sidebar_surface;
 pub use access_panel::ask_access;
@@ -3262,6 +3263,14 @@ impl NativeShell {
         app.setMainMenu(Some(&main_menu));
         app.setWindowsMenu(Some(&windows_menu));
         app.setHelpMenu(Some(&help_menu));
+        // The Dock's Quit, logging out and other apps ask as Quit does.
+        let quitting = objc2::rc::Weak::from_retained(&target);
+        quit_event::route(mtm, move || {
+            quitting.load().is_some_and(|target| {
+                target.enqueue(Command::CloseWindow);
+                true
+            })
+        });
         let swipe_monitor = monitor_history_swipes(&window, &target);
         let tab_monitor = monitor_control_tabs(
             &window,
@@ -4802,6 +4811,7 @@ fn monitor_control_tabs(
 
 impl Drop for NativeShell {
     fn drop(&mut self) {
+        quit_event::unroute();
         self.close_quick_look();
         for monitor in [self.swipe_monitor.take(), self.tab_monitor.take()]
             .into_iter()
