@@ -509,7 +509,7 @@ fn check_unchanged(file: &File, input: &StagedInput) -> Result<InputStamp, Archi
         ));
     }
     input.verify_permissions(&metadata)?;
-    if input.stamp != stamp {
+    if !input.matches_reviewed_file(stamp) {
         return Err(changed(input));
     }
     Ok(stamp)

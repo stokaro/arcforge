@@ -10,8 +10,15 @@
 //! leads and what a level that is left leaves behind for Forward.
 
 use std::path::Path;
+use std::sync::Arc;
 
-use super::{ArchiveError, ArchiveSnapshot, EntryAccess, EntryId, EntryKind};
+use super::source::SourceLayer;
+use super::{
+    ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits, ArchiveSnapshot,
+    CancellationToken, EntryAccess, EntryId, EntryKind, ReviewRewrite, SaveTarget, SavedArchive,
+    StagedFiles, StagedInput, StreamLimits, WorkProgressSink, check_staged_files,
+    save_archive_reviewed_with_progress,
+};
 
 /// How many folders one level's history keeps, oldest dropped first.
 pub const HISTORY_STEPS: usize = 128;
@@ -240,6 +247,145 @@ impl NestedEntry {
     fn named_alike(&self, other: &Self) -> bool {
         self.name == other.name && self.ordinal == other.ordinal
     }
+}
+
+/// A verified Save As associated with the child that was edited. Its
+/// published file belongs to the caller, including if save-back fails.
+#[derive(Debug)]
+pub struct SavedNestedArchive {
+    child: Arc<ArchiveSnapshot>,
+    saved: SavedArchive,
+}
+
+impl SavedNestedArchive {
+    pub fn saved(&self) -> &SavedArchive {
+        &self.saved
+    }
+}
+
+fn copy_capabilities(snapshot: &ArchiveSnapshot) -> Option<super::ArchiveCapabilities> {
+    let capabilities = snapshot.origin.as_ref()?.nested_copy_capabilities.clone()?;
+    (!snapshot.inside_encrypted_layer())
+        .then(|| capabilities.for_edition(snapshot.capabilities().edition()))
+}
+
+/// Save edits of a nested ZIP to a new, caller-owned file. The child
+/// snapshot still refers to its original enclosing archive. Only the
+/// resulting copy can later replace the enclosing entry.
+pub fn save_nested_archive_copy(
+    child: Arc<ArchiveSnapshot>,
+    edits: ArchiveEdits<'_>,
+    destination: &Path,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    review: &ReviewRewrite<'_>,
+    progress: &WorkProgressSink,
+) -> Result<SavedNestedArchive, ArchiveError> {
+    cancel.check()?;
+    let capabilities = copy_capabilities(&child).ok_or_else(|| {
+        ArchiveError::Unsupported("This nested archive cannot save an edited copy.".into())
+    })?;
+    child.check_backing()?;
+    let mut writable = (*child).clone();
+    writable.capabilities = capabilities;
+    let review = |metadata: &super::RewriteMetadataPreview| {
+        let decision = review(metadata)?;
+        child.check_backing()?;
+        Ok(decision)
+    };
+    let saved = save_archive_reviewed_with_progress(
+        &writable,
+        edits,
+        SaveTarget::NewFile(destination),
+        limits,
+        cancel,
+        &review,
+        progress,
+    )?;
+    Ok(SavedNestedArchive { child, saved })
+}
+
+/// Stage the verified saved child as a replacement of the precise entry
+/// it was opened from. The provider still verifies and writes the parent
+/// separately. This borrows the saved copy so a conflict leaves it available.
+pub fn stage_nested_replacement(
+    parent: &ArchiveSnapshot,
+    child_save: &SavedNestedArchive,
+    edits: ArchiveEdits<'_>,
+    cancel: &CancellationToken,
+) -> Result<StagedFiles, ArchiveError> {
+    cancel.check()?;
+    let writable_parent = copy_capabilities(parent).map(|capabilities| {
+        let mut writable = parent.clone();
+        writable.capabilities = capabilities;
+        writable
+    });
+    let parent = writable_parent.as_ref().unwrap_or(parent);
+    parent.require(ArchiveCapability::SaveCopy)?;
+    parent.require(ArchiveCapability::AddFiles)?;
+    let child = &child_save.child;
+    let source = child.origin.as_ref().and_then(|origin| {
+        origin
+            .source
+            .identity()
+            .layers
+            .iter()
+            .rev()
+            .find_map(|layer| match layer {
+                SourceLayer::Entry {
+                    snapshot,
+                    metadata_revision,
+                    entry_id,
+                    provider,
+                    ..
+                } => Some((snapshot, metadata_revision, *entry_id, provider)),
+                _ => None,
+            })
+    });
+    let Some((snapshot, revision, entry, provider)) = source else {
+        return Err(ArchiveError::Unsupported(
+            "The child was not opened from an entry of this archive.".into(),
+        ));
+    };
+    if *snapshot != parent.id
+        || *revision != parent.metadata_revision
+        || *provider != parent.capabilities().provider
+    {
+        return Err(ArchiveError::SourceChanged);
+    }
+    let record = parent.entry(entry).ok_or(ArchiveError::SourceChanged)?;
+    if edits.removed.contains(&entry)
+        || edits.renamed.contains_key(&entry)
+        || edits.files.replaced.contains_key(&entry)
+        || edits.files.cleanup_proofs.contains_key(&entry)
+    {
+        return Err(ArchiveError::Unsupported(
+            "The enclosing entry already has a staged rename, removal, or content change. Keep the saved child separately or resolve that edit first.".into(),
+        ));
+    }
+    if record.encrypted || child.inside_encrypted_layer() {
+        return Err(ArchiveError::Unsupported(
+            "Saving a child back through a protected archive layer is unavailable. Keep the saved child separately.".into(),
+        ));
+    }
+    child.check_backing()?;
+    let saved = &child_save.saved.snapshot;
+    let replacement = StagedInput::from_saved_child(saved.path().to_owned())?;
+    saved
+        .session
+        .verify_metadata(&ArchiveLimits::user_started(), cancel)?;
+    replacement.verify_explicit_rewrite()?;
+    let mut files = edits.files.clone();
+    files.replaced.insert(entry, replacement);
+    check_staged_files(
+        parent,
+        ArchiveEdits {
+            files: &files,
+            ..edits
+        },
+        cancel,
+    )?;
+    Ok(files)
 }
 
 /// A level the window shows behind its child.

@@ -259,10 +259,15 @@ pub(super) fn rewrite(
         #[cfg(test)]
         &mut before_publish,
     );
-    // The user's approval applies to the inspected cleanup payloads or stage.
-    // A metadata-only refresh cannot carry it to a different source version.
+    // Cleanup proofs, saved children, and explicit approval bind to the
+    // exact source. A metadata-only refresh cannot carry them to a new one.
     if !matches!(result, Err(ArchiveError::SourceChanged))
         || !edits.files.cleanup_proofs.is_empty()
+        || edits
+            .files
+            .replaced
+            .values()
+            .any(StagedInput::is_saved_child)
         || stage_approved.get()
     {
         return result;

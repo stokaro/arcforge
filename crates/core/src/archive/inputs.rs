@@ -56,6 +56,7 @@ pub struct StagedInput {
     // undo history keep the directory alive even after the watch ends.
     private_folder: Option<InputFolder>,
     recovery_save: Option<super::temporary::RecoverySaveMarker>,
+    pin_change_time: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -221,6 +222,7 @@ impl StagedInput {
             stamp,
             private_folder: None,
             recovery_save: None,
+            pin_change_time: false,
         }
     }
 
@@ -281,6 +283,28 @@ impl StagedInput {
             });
         }
         Ok(())
+    }
+
+    pub(super) fn from_saved_child(source: PathBuf) -> Result<Self, ArchiveError> {
+        let (metadata, stamp) = InputStamp::read_path(&source)?;
+        if !metadata.is_file() || stamp.change_time.is_none() {
+            return Err(ArchiveError::InputUnavailable {
+                path: source.to_string_lossy().into_owned(),
+                reason: "cannot track changes to the saved child".into(),
+            });
+        }
+        let mut input = Self::new(source, &metadata, &TimeZone::UTC, stamp);
+        input.pin_change_time = true;
+        Ok(input)
+    }
+
+    pub(super) fn is_saved_child(&self) -> bool {
+        self.pin_change_time
+    }
+
+    pub(super) fn matches_reviewed_file(&self, stamp: InputStamp) -> bool {
+        self.stamp == stamp
+            && (!self.pin_change_time || self.stamp.change_time == stamp.change_time)
     }
 
     pub(super) fn zip_time(&self) -> EntryTime {
