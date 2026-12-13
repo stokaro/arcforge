@@ -546,6 +546,15 @@ fn quitting_takes_the_prepared_files_off_the_clipboard_and_removes_them_first() 
     // A Copy while it waits would make a folder that outlives the session.
     workspace.dispatch_command(WorkspaceCommand::Copy, &context);
     assert!(!workspace.has_transfer());
+    // So would a Paste of another window's rows, which takes them into a
+    // folder of the session; files from a file manager are refused alike.
+    let file = fixture.directory.join("pasted.txt");
+    fs::write(&file, b"pasted").unwrap();
+    clipboard.set_files(vec![file]);
+    assert!(!workspace.can_paste());
+    workspace.dispatch_command(WorkspaceCommand::Paste, &context);
+    assert!(workspace.current.is_none());
+    assert!(workspace.add_review.is_none());
     // Far below the limit for a folder something else still holds.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while workspace.hold_window_close() {

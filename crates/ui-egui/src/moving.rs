@@ -250,9 +250,13 @@ impl ArchiveWorkspace {
     /// an archive to open in an empty window. What the clipboard holds is
     /// read when Paste is chosen.
     pub(super) fn can_paste(&self) -> bool {
-        self.can_paste_own()
-            || (self.transfers_enabled() && self.can_add())
-            || (self.document.is_none() && self.can_open_archive() && self.has_file_clipboard())
+        // Quitting removes every transfer folder; a paste may make one.
+        !self.temporary.quitting()
+            && (self.can_paste_own()
+                || (self.transfers_enabled() && self.can_add())
+                || (self.document.is_none()
+                    && self.can_open_archive()
+                    && self.has_file_clipboard()))
     }
 
     /// The selected rows as move or copy targets.

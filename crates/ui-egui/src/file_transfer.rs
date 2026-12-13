@@ -773,6 +773,11 @@ impl ArchiveWorkspace {
     /// named there. `text` is the clipboard's text when the window layer
     /// read it already; a menu command reads it here.
     pub(super) fn paste_into_workspace(&mut self, text: Option<&str>, context: &egui::Context) {
+        // Quitting removes every transfer folder, and the rows of another
+        // window are taken into one.
+        if self.temporary.quitting() {
+            return;
+        }
         // Such an edition only opens an archive by Paste: it adds nothing.
         if self.document.is_some() && !self.has(arcforge_core::EditionFeature::Editing) {
             return;
