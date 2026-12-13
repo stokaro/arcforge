@@ -950,7 +950,10 @@ fn capture(
     let mac_helper = prepare_mac_helper(root, directory);
     let editor = NativeEditorReplay::prepare(root, directory)?;
     let editor_guide = match &editor {
-        Some(NativeEditorReplay::Notepad { guide_tag, .. }) => {
+        Some(
+            NativeEditorReplay::Notepad { guide_tag, .. }
+            | NativeEditorReplay::Mousepad { guide_tag, .. },
+        ) => {
             format!("{EDITOR_GUIDE}Replay {guide_tag}.\n")
         }
         _ => EDITOR_GUIDE.to_owned(),
@@ -5957,6 +5960,7 @@ fn agenda_cli_json(command: &mut Command, kind: &str) -> Result<Value> {
 enum NativeEditorReplay {
     TextEdit(PathBuf),
     Notepad { script: PathBuf, guide_tag: String },
+    Mousepad { script: PathBuf, guide_tag: String },
 }
 
 impl NativeEditorReplay {
@@ -5983,12 +5987,20 @@ impl NativeEditorReplay {
             {
                 return Err("the Notepad replay needs a disposable GitHub-hosted desktop".into());
             }
-            let now = std::time::SystemTime::now().duration_since(UNIX_EPOCH)?;
-            let seed = format!("{}:{}", std::process::id(), now.as_nanos());
-            let guide_tag = format!("{:x}", Sha256::digest(seed.as_bytes()))[..16].to_owned();
             return Ok(Some(Self::Notepad {
                 script: root.join("scripts/replay_windows_notepad_save.ps1"),
-                guide_tag,
+                guide_tag: unique_editor_guide_tag()?,
+            }));
+        }
+        if cfg!(target_os = "linux")
+            && std::env::var("ARCFORGE_CAPTURE_MOUSEPAD").as_deref() == Ok("1")
+        {
+            if std::env::var("ARCFORGE_CAPTURE_ISOLATED_X11").as_deref() != Ok("1") {
+                return Err("the Mousepad replay needs the isolated X11 capture session".into());
+            }
+            return Ok(Some(Self::Mousepad {
+                script: root.join("scripts/replay_linux_mousepad_save.py"),
+                guide_tag: unique_editor_guide_tag()?,
             }));
         }
         Ok(None)
@@ -6024,6 +6036,17 @@ impl NativeEditorReplay {
                     .arg(workspace_pid.to_string());
                 (command, "notepad-save", Some(id))
             }
+            Self::Mousepad { script, guide_tag } => {
+                let mut command = Command::new("/usr/bin/python3");
+                command
+                    .arg("-B")
+                    .arg(script)
+                    .arg(path)
+                    .arg(suffix)
+                    .arg(guide_tag)
+                    .arg(workspace_pid.to_string());
+                (command, "mousepad-save", None)
+            }
         };
         logged_command(&mut command, directory, stem, Duration::from_secs(30))?;
         let mut report = read_json(&directory.join(format!("{stem}.stdout.log")))?;
@@ -6037,6 +6060,12 @@ impl NativeEditorReplay {
                 report["application"] == "Notepad"
                     && report["native_document_title_and_text_matched"] == true
                     && report["saved_copy_path_verified"] == true
+            }
+            Self::Mousepad { .. } => {
+                report["application"] == "Mousepad"
+                    && report["native_document_title_and_text_matched"] == true
+                    && report["saved_copy_path_verified"] == true
+                    && report["replacement_observed"].as_bool().is_some()
             }
         };
         let expected_size = observed["opened_copy_bytes"]
@@ -6063,6 +6092,12 @@ impl NativeEditorReplay {
             json!(saved.modified()?.duration_since(UNIX_EPOCH)?.as_secs());
         Ok(report)
     }
+}
+
+fn unique_editor_guide_tag() -> Result<String> {
+    let now = std::time::SystemTime::now().duration_since(UNIX_EPOCH)?;
+    let seed = format!("{}:{}", std::process::id(), now.as_nanos());
+    Ok(format!("{:x}", Sha256::digest(seed.as_bytes()))[..16].to_owned())
 }
 
 fn windows_file_identity(directory: &Path, path: &Path, stem: &str) -> Result<String> {

@@ -154,6 +154,12 @@ ZIP and filesystem checks verified the same timestamp and payload, with
 both ZIPs unchanged during extraction.
 [Capture manifest and native frames](https://github.com/stokaro/arcforge/actions/runs/49069220087/artifacts/16657368706).
 
+Set `ARCFORGE_CAPTURE_MOUSEPAD=1` with `scripts/run_linux_gui_capture.sh`
+to require a real Mousepad save in the private X11 capture session. This
+mode needs Mousepad, `python3-pyatspi` and `at-spi2-core`. It matches the
+guide's unique text in the focused editor before sending Ctrl+S and checks
+the exact bytes, file identity, and save time used in the ZIP replay.
+
 The X11 runtime also needs `libxkbcommon-x11-0` on Ubuntu. The general
 `libxkbcommon-dev` build dependency does not supply that dynamically loaded X11
 library; a successful headless build or `--version` check cannot detect its absence.
