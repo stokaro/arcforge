@@ -978,6 +978,201 @@ fn quitting_with_a_changed_copy_asks_and_cancel_keeps_arcforge_open() {
     );
 }
 
+fn action_labels(alert: &NativeAlert) -> Vec<&str> {
+    alert.actions.iter().map(|action| &*action.label).collect()
+}
+
+/// Open the first file in an app, save an edit there, and answer the
+/// update question with Not Now, so the change stays undecided.
+fn undecided_edit(
+    workspace: &mut ArchiveWorkspace,
+    context: &egui::Context,
+    now: &mut Instant,
+) -> PathBuf {
+    let path = open_first_file(workspace, context);
+    fs::write(&path, b"changed in another app").unwrap();
+    sample_editor(workspace, now);
+    sample_editor(workspace, now);
+    show_editor_offer(workspace, context);
+    settle(workspace, context);
+    path
+}
+
+fn staged_bytes(workspace: &ArchiveWorkspace) -> Option<Vec<u8>> {
+    let document = workspace.document.as_ref()?;
+    let input = document.edits.files().replaced.get(&0)?;
+    Some(fs::read(&input.source).unwrap())
+}
+
+#[test]
+fn quitting_with_an_undecided_edit_offers_to_update_the_archive_instead() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    // Not Now for the editor's question, then Update in Archive.
+    let asked = script_alerts(
+        &mut workspace,
+        &[NativeAlertAnswer::Action(2), NativeAlertAnswer::Action(2)],
+    );
+    let original = fs::read(&fixture.path).unwrap();
+    let mut now = Instant::now();
+    let path = undecided_edit(&mut workspace, &context, &mut now);
+
+    assert!(workspace.hold_window_close());
+    settle(&mut workspace, &context);
+    {
+        let asked = asked.lock().unwrap();
+        let [_, quit] = asked.as_slice() else {
+            panic!("{asked:?}");
+        };
+        assert_eq!(
+            quit.question,
+            "Do you want to keep the changes made to “notes.txt”?"
+        );
+        assert_eq!(
+            action_labels(quit),
+            ["Keep…", "Delete", "Update in Archive"]
+        );
+        assert!(
+            quit.detail.ends_with(
+                "Update in Archive cancels quitting and stages “notes.txt” in “fixture.zip”. Save the archive to apply it."
+            ),
+            "{}",
+            quit.detail
+        );
+    }
+    // ArcForge stays open with the edit staged; Save writes it.
+    assert!(!workspace.temporary.exit_done());
+    assert_eq!(
+        staged_bytes(&workspace).as_deref(),
+        Some(&b"changed in another app"[..])
+    );
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    assert_eq!(fs::read(&path).unwrap(), b"changed in another app");
+    assert_eq!(workspace.temporary.copies().len(), 1);
+}
+
+#[test]
+fn quitting_offers_no_update_for_a_change_the_archive_cannot_take() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(&mut workspace, &[NativeAlertAnswer::Action(2)]);
+    let mut now = Instant::now();
+    undecided_edit(&mut workspace, &context, &mut now);
+    // The archive changes on disk: the edit cannot be staged any more.
+    workspace.source_changed = true;
+
+    assert!(workspace.hold_window_close());
+    settle(&mut workspace, &context);
+    let asked = asked.lock().unwrap();
+    assert_eq!(action_labels(&asked[1]), ["Keep…", "Delete"]);
+    assert!(!asked[1].detail.contains("Update in Archive"));
+}
+
+#[test]
+fn closing_with_an_undecided_edit_asks_first_and_update_keeps_the_archive_open() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(
+        &mut workspace,
+        &[NativeAlertAnswer::Action(2), NativeAlertAnswer::Action(0)],
+    );
+    let mut now = Instant::now();
+    undecided_edit(&mut workspace, &context, &mut now);
+
+    workspace.request_transition(Transition::CloseArchive, &context);
+    settle(&mut workspace, &context);
+    {
+        let asked = asked.lock().unwrap();
+        let [_, close] = asked.as_slice() else {
+            panic!("{asked:?}");
+        };
+        assert_eq!(
+            close.question,
+            "Do you want to update “notes.txt” in “fixture.zip” before closing it?"
+        );
+        assert_eq!(action_labels(close), ["Update in Archive", "Don't Update"]);
+    }
+    assert!(workspace.document.is_some());
+    assert_eq!(
+        staged_bytes(&workspace).as_deref(),
+        Some(&b"changed in another app"[..])
+    );
+}
+
+#[test]
+fn don_t_update_closes_the_archive_and_keeps_the_edited_file() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(
+        &mut workspace,
+        &[NativeAlertAnswer::Action(2), NativeAlertAnswer::Action(1)],
+    );
+    let mut now = Instant::now();
+    let path = undecided_edit(&mut workspace, &context, &mut now);
+
+    workspace.request_transition(Transition::CloseArchive, &context);
+    settle(&mut workspace, &context);
+    assert!(workspace.document.is_none());
+    assert_eq!(asked.lock().unwrap().len(), 2);
+    assert_eq!(fs::read(&path).unwrap(), b"changed in another app");
+    assert_eq!(workspace.temporary.copies().len(), 1);
+}
+
+#[test]
+fn canceling_the_question_before_closing_keeps_the_archive_and_stages_nothing() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(
+        &mut workspace,
+        &[NativeAlertAnswer::Action(2), NativeAlertAnswer::Cancel],
+    );
+    let mut now = Instant::now();
+    undecided_edit(&mut workspace, &context, &mut now);
+
+    workspace.request_transition(Transition::CloseArchive, &context);
+    settle(&mut workspace, &context);
+    assert_eq!(asked.lock().unwrap().len(), 2);
+    assert!(workspace.document.is_some());
+    assert_eq!(staged_bytes(&workspace), None);
+    assert_eq!(workspace.status, "ArcForge kept the archive open.");
+}
+
+#[test]
+fn a_staged_edit_is_not_asked_about_again_before_closing() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    // Update for the editor's question.
+    let asked = script_alerts(&mut workspace, &[NativeAlertAnswer::Action(0)]);
+    let path = open_first_file(&mut workspace, &context);
+    let mut now = Instant::now();
+    fs::write(&path, b"changed in another app").unwrap();
+    sample_editor(&mut workspace, &mut now);
+    sample_editor(&mut workspace, &mut now);
+    show_editor_offer(&mut workspace, &context);
+    settle(&mut workspace, &context);
+    assert!(staged_bytes(&workspace).is_some());
+
+    workspace.request_transition(Transition::CloseArchive, &context);
+    settle(&mut workspace, &context);
+    // The staged edit makes Close ask Save or Don't Save, not this question;
+    // the script cancels it.
+    let questions = asked
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|alert| alert.question.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(questions.len(), 2, "{questions:?}");
+    assert!(questions[1].contains("save"), "{questions:?}");
+    assert!(workspace.document.is_some());
+}
+
 /// Leave what a crashed session would have left in `root`: a changed copy
 /// of an encrypted entry and one of an ordinary entry, or only a private
 /// folder of another component.

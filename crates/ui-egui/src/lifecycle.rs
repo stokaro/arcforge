@@ -320,7 +320,7 @@ pub(super) enum Decision {
 
 impl Transition {
     /// What ArcForge did instead of the transition, for status messages.
-    fn kept(&self) -> &'static str {
+    pub(super) fn kept(&self) -> &'static str {
         match self {
             Self::NewArchive => "kept the archive open",
             Self::Open(_) => "did not open the other archive",
@@ -561,7 +561,7 @@ impl ArchiveWorkspace {
     /// transition waits for its decision or save, further requests (repeated
     /// close events, a second Open) are ignored.
     pub(super) fn request_transition(&mut self, transition: Transition, context: &egui::Context) {
-        if self.transition.is_some() {
+        if self.transition.is_some() || self.ask_before_closing(&transition) {
             return;
         }
         if self.has_unsaved_changes() {

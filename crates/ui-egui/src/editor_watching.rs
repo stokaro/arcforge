@@ -135,12 +135,48 @@ struct Watch {
     offered: Option<EditorVersion>,
     pending: Option<EditorVersion>,
     last_staged: Option<PathBuf>,
+    /// The version last staged, so a change already in the archive is not
+    /// asked about again before a close.
+    staged: Option<EditorVersion>,
     dragged_source_unchanged: Option<bool>,
     package_reported: bool,
     automatic: bool,
 }
 
 impl Watch {
+    /// The settled change the user has not decided on: one still to be
+    /// offered, or one answered with Not Now.
+    fn undecided(&self) -> Option<&EditorVersion> {
+        self.pending.as_ref().or_else(|| {
+            self.offered.as_ref().filter(|offered| {
+                !self
+                    .staged
+                    .as_ref()
+                    .is_some_and(|staged| staged.same_contents(offered))
+            })
+        })
+    }
+
+    /// Why this watch's change cannot be staged now, if it cannot.
+    fn problem(
+        &self,
+        token: u64,
+        document: Option<&PreparedDocument>,
+        source_changed: bool,
+    ) -> Option<&'static str> {
+        let original_open = self.target.origin.document == token;
+        match (original_open, self.dragged_source_unchanged) {
+            (false, Some(true)) => None,
+            (false, Some(false)) => Some(ARCHIVE_CHANGED),
+            _ => self.target.workspace_conflict(
+                token,
+                document,
+                source_changed,
+                self.last_staged.as_deref(),
+            ),
+        }
+    }
+
     fn observe(&mut self, version: Option<EditorVersion>) {
         let stable = self
             .last_checked
@@ -211,6 +247,7 @@ impl EditorWatches {
             offered: None,
             pending: None,
             last_staged: None,
+            staged: None,
             dragged_source_unchanged: None,
             package_reported: false,
             automatic: false,
@@ -343,16 +380,7 @@ impl EditorWatches {
         let eligible = |watch: &Watch| {
             let version = watch.pending.as_ref()?;
             let original_open = watch.target.origin.document == document_token;
-            let problem = match (original_open, watch.dragged_source_unchanged) {
-                (false, Some(true)) => None,
-                (false, Some(false)) => Some(ARCHIVE_CHANGED),
-                _ => watch.target.workspace_conflict(
-                    document_token,
-                    document,
-                    source_changed,
-                    watch.last_staged.as_deref(),
-                ),
-            };
+            let problem = watch.problem(document_token, document, source_changed);
             (!original_open || !watch.automatic || version.completed() || problem.is_some())
                 .then_some(problem)
         };
@@ -389,6 +417,84 @@ impl EditorWatches {
             },
             problem,
             automatic,
+        })
+    }
+
+    /// Whether the copy at `path` has an undecided change that could be
+    /// staged now.
+    pub(super) fn can_update(
+        &self,
+        path: &Path,
+        document_token: u64,
+        document: Option<&PreparedDocument>,
+        source_changed: bool,
+    ) -> bool {
+        self.watches.iter().any(|watch| {
+            watch.path == path
+                && watch.undecided().is_some()
+                && watch
+                    .problem(document_token, document, source_changed)
+                    .is_none()
+        })
+    }
+
+    /// The copies of document `token` with an undecided change that the
+    /// document could stage now.
+    pub(super) fn undecided(
+        &self,
+        document_token: u64,
+        document: Option<&PreparedDocument>,
+        source_changed: bool,
+    ) -> Vec<PathBuf> {
+        self.watches
+            .iter()
+            .filter(|watch| {
+                watch.target.origin.document == document_token
+                    && watch.undecided().is_some()
+                    && watch
+                        .problem(document_token, document, source_changed)
+                        .is_none()
+            })
+            .map(|watch| watch.path.clone())
+            .collect()
+    }
+
+    /// The undecided change of `copy` as an offer the user has accepted,
+    /// when it can be staged now.
+    pub(super) fn accepted_offer(
+        &mut self,
+        copy: &TemporaryCopy,
+        document_token: u64,
+        document: Option<&PreparedDocument>,
+        source_changed: bool,
+    ) -> Option<EditorOffer> {
+        let watch = self
+            .watches
+            .iter_mut()
+            .find(|watch| watch.path == copy.path())?;
+        if watch
+            .problem(document_token, document, source_changed)
+            .is_some()
+        {
+            return None;
+        }
+        let version = watch.undecided()?.clone();
+        watch.pending = None;
+        watch.offered = Some(version.clone());
+        Some(EditorOffer {
+            path: watch.path.clone(),
+            label: copy_label(copy),
+            archive: archive_label(copy.source()),
+            sensitive: copy.sensitivity() == Sensitivity::Sensitive,
+            replacement: EditorReplacement {
+                target: watch.target.clone(),
+                copy: watch.copy.clone(),
+                version,
+                last_staged: watch.last_staged.clone(),
+                reopened: false,
+            },
+            problem: None,
+            automatic: false,
         })
     }
 
@@ -462,6 +568,7 @@ impl EditorWatches {
                     if offer.replacement.reopened {
                         watch.target.origin.document = document_token;
                     }
+                    watch.staged = Some(offer.replacement.version.clone());
                     watch.last_staged = document
                         .edits
                         .files()
