@@ -192,6 +192,8 @@ let out = output.appendingPathComponent("Out.zip")
 try makeArchive(out, [("Docs/guide.txt", "guide\n"), ("Docs/Images/logo.png", "logo\n")])
 let move = output.appendingPathComponent("Move.zip")
 try makeArchive(move, [("notes.txt", "notes\n")])
+let pending = output.appendingPathComponent("Pending.zip")
+try makeArchive(pending, [("pending.txt", "pending\n")])
 let locked = output.appendingPathComponent("Locked.tar")
 try Data("kept\n".utf8).write(to: output.appendingPathComponent("kept.txt"))
 _ = try run("/usr/bin/tar", ["-cf", locked.path, "kept.txt"], in: output)
@@ -267,6 +269,16 @@ final class Window {
     }
 
     func sheet() -> AXUIElement? { reviewButton("Stage Changes") }
+
+    /// A button of any of this ArcForge's windows, sheets and alerts.
+    func button(_ matches: (String) -> Bool) -> AXUIElement? {
+        for window in attribute(element, "AXWindows") as? [AXUIElement] ?? [] {
+            if let button = descendants(window).first(where: { role($0) == "AXButton" && matches(name($0)) }) {
+                return button
+            }
+        }
+        return nil
+    }
 
     func quit() {
         guard process.isRunning else { return }
@@ -471,6 +483,39 @@ step("An archive that cannot be changed refuses the paste") {
     try require(window.sheet() == nil && !window.staged(), "the TAR took the paste")
     try require(digest(locked) == original, "Locked.tar changed")
     frame("tar-refuses-paste")
+    return [:]
+}
+
+step("Quit from outside asks about a minimized window's changes") {
+    let original = digest(pending)
+    let window = try Window(pending)
+    defer { window.quit() }
+    try window.activate()
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.writeObjects([outside as NSURL])
+    key(keyV, .maskCommand)
+    try finishReview(window, accept: true, "Pending")
+    _ = try awaitState("the paste was not staged") { window.staged() ? true : nil }
+    let main = try awaitState("Pending.zip has no window") { window.window() }
+    let minimized = AXUIElementSetAttributeValue(main, "AXMinimized" as CFString, kCFBooleanTrue)
+    try require(minimized == .success, "the window did not take the minimize (\(minimized.rawValue))")
+    _ = try awaitState("the window did not minimize") {
+        (attribute(main, "AXMinimized") as? NSNumber)?.boolValue == true ? true : nil
+    }
+    pause(1)
+    // What the Dock's Quit and logging out send.
+    NSRunningApplication(processIdentifier: window.process.processIdentifier)?.terminate()
+    let discard = try awaitState("the quit did not ask about the staged changes", timeout: 15) {
+        window.button { $0.hasPrefix("Don") && $0.hasSuffix("Save") }
+    }
+    pause(0.5)
+    frame("quit-asks")
+    let pressed = AXUIElementPerformAction(discard, "AXPress" as CFString)
+    try require(pressed == .success, "Don't Save did not take the press (\(pressed.rawValue))")
+    _ = try awaitState("ArcForge did not quit after Don't Save", timeout: 15) { window.process.isRunning ? nil : true }
+    try require(digest(pending) == original, "Pending.zip changed")
+    let left = sessionContents().filter { $0.hasPrefix("session-") && !$0.contains("/") }
+    try require(left.isEmpty, "the quit left \(left)")
     return [:]
 }
 
