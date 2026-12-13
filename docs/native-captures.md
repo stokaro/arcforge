@@ -174,6 +174,13 @@ check matched the saved text and modification time after extraction and
 confirmed that the source and saved ZIPs stayed unchanged during extraction.
 The standard Linux capture now requires the real editor.
 
+The standard Linux capture also sets `ARCFORGE_CAPTURE_ACCESSIBILITY=1`.
+In the private X11 session, scene `63-restored-workspace` reads the real
+AT-SPI2 tree for the captured process and window. The report must expose
+one tree table named Archive contents and the same selected, focusable
+Guide.txt row. It records this under `workspace_accessibility` without
+sending input to the window.
+
 The X11 runtime also needs `libxkbcommon-x11-0` on Ubuntu. The general
 `libxkbcommon-dev` build dependency does not supply that dynamically loaded X11
 library; a successful headless build or `--version` check cannot detect its absence.

@@ -1197,6 +1197,13 @@ fn capture(
                         let bounds =
                             verify_restored_preview_rows(&wide, &observed, &before, &after)?;
                         recorded["verified_preview_rows_pixels"] = json!(bounds);
+                        if cfg!(target_os = "linux")
+                            && *scene == "63-restored-workspace"
+                            && std::env::var("ARCFORGE_CAPTURE_ACCESSIBILITY").as_deref() == Ok("1")
+                        {
+                            recorded["workspace_accessibility"] =
+                                capture_linux_archive_accessibility(root, directory, &observed)?;
+                        }
                     }
                     if *scene == "63-pane-motion" {
                         if observed["pane_motion"]["initial_selection"]
@@ -2593,6 +2600,76 @@ fn validate_workspace_transition(scene: &str, observed: &Value, wide: &Value) ->
         validate_zoomed_archive_layout(&observed["pane_widths_points"], width)?;
     }
     Ok(())
+}
+
+fn capture_linux_archive_accessibility(
+    root: &Path,
+    directory: &Path,
+    observed: &Value,
+) -> Result<Value> {
+    if std::env::var("ARCFORGE_CAPTURE_ISOLATED_X11").as_deref() != Ok("1") {
+        return Err("the archive accessibility observer needs the isolated X11 session".into());
+    }
+    let pid = observed["process_id"]
+        .as_u64()
+        .ok_or("the restored workspace names no process")?;
+    let title = observed["window_title"]
+        .as_str()
+        .ok_or("the restored workspace names no window")?;
+    let mut command = Command::new("/usr/bin/python3");
+    command
+        .arg("-B")
+        .arg(root.join("scripts/linux_accessibility_audit.py"))
+        .arg(pid.to_string())
+        .arg(title);
+    let stem = "63-restored-workspace-at-spi";
+    logged_command(&mut command, directory, stem, Duration::from_secs(15))?;
+    let report = read_json(&directory.join(format!("{stem}.stdout.log")))?;
+    validate_linux_archive_accessibility(&report, observed)?;
+    Ok(report)
+}
+
+fn validate_linux_archive_accessibility(report: &Value, observed: &Value) -> Result<()> {
+    let list = report["lists"]
+        .as_array()
+        .and_then(|lists| match lists.as_slice() {
+            [list] => Some(list),
+            _ => None,
+        });
+    let row = report["selected_rows"]
+        .as_array()
+        .and_then(|rows| match rows.as_slice() {
+            [row] => Some(row),
+            _ => None,
+        });
+    let selected = observed["selected_entry_name"]
+        .as_str()
+        .and_then(|path| path.rsplit('/').next())
+        .ok_or("the restored workspace names no selected entry")?;
+    let has = |value: &Value, field: &str, expected: &str| {
+        value[field]
+            .as_array()
+            .is_some_and(|items| items.iter().any(|item| item.as_str() == Some(expected)))
+    };
+    if report["observer"] == "AT-SPI2"
+        && report["process_id"].is_u64()
+        && report["process_id"] == observed["process_id"]
+        && report["window_title"].is_string()
+        && report["window_title"] == observed["window_title"]
+        && list
+            .is_some_and(|list| list["role"] == "tree table" && list["name"] == "Archive contents")
+        && row.is_some_and(|row| {
+            row["role"] == "table row"
+                && row["name"] == selected
+                && has(row, "ancestors", "tree table:Archive contents")
+                && has(row, "states", "selected")
+                && has(row, "states", "focusable")
+        })
+    {
+        Ok(())
+    } else {
+        Err("AT-SPI2 did not expose the restored window's unique selected, focusable archive row; inspect 63-restored-workspace-at-spi.stdout.log".into())
+    }
 }
 
 /// Compare the same visible rows at the same scale before and after restoring
@@ -6974,6 +7051,43 @@ mod tests {
         observed = wide.clone();
         observed["selected_entry_id"] = json!(3);
         assert!(validate_workspace_transition(scene, &observed, &wide).is_err());
+    }
+
+    #[test]
+    fn restored_linux_workspace_exposes_its_selected_row_to_at_spi() {
+        let observed = json!({
+            "process_id": 327,
+            "window_title": "workspace-demo.zip — ArcForge",
+            "selected_entry_name": "Documents/Guide.txt",
+        });
+        let report = json!({
+            "observer": "AT-SPI2",
+            "process_id": 327,
+            "window_title": "workspace-demo.zip — ArcForge",
+            "lists": [{"role": "tree table", "name": "Archive contents"}],
+            "selected_rows": [{
+                "role": "table row",
+                "name": "Guide.txt",
+                "ancestors": ["tree table:Archive contents"],
+                "states": ["focusable", "selected"],
+            }],
+        });
+        assert!(validate_linux_archive_accessibility(&report, &observed).is_ok());
+        let row = report["selected_rows"][0].clone();
+        for (pointer, value) in [
+            ("/process_id", json!(144)),
+            ("/window_title", json!("ArcForge")),
+            ("/lists/0/role", json!("list")),
+            ("/selected_rows/0/name", json!("Notes.txt")),
+            ("/selected_rows/0/states", json!(["selected"])),
+            ("/selected_rows/0/states", json!(["focusable"])),
+            ("/selected_rows/0/ancestors", json!(["tree:Files"])),
+            ("/selected_rows", json!([row, row])),
+        ] {
+            let mut changed = report.clone();
+            *changed.pointer_mut(pointer).unwrap() = value;
+            assert!(validate_linux_archive_accessibility(&changed, &observed).is_err());
+        }
     }
 
     #[test]

@@ -115,7 +115,7 @@ dbus-update-activation-environment \
     > "$session_directory/logs/activation.stdout.log" \
     2> "$session_directory/logs/activation.stderr.log"
 
-if [[ ${ARCFORGE_CAPTURE_MOUSEPAD:-} == 1 ]]; then
+if [[ ${ARCFORGE_CAPTURE_MOUSEPAD:-} == 1 || ${ARCFORGE_CAPTURE_ACCESSIBILITY:-} == 1 ]]; then
     gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
         --method org.a11y.Bus.GetAddress > "$session_directory/logs/at-spi-bus.txt"
     gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \

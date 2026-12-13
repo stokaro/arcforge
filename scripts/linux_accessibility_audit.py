@@ -6,7 +6,12 @@ action, is a finding. Findings are recorded, not raised, so a replay can
 continue and report all of them.
 """
 
+import argparse
+import json
+import time
+
 import pyatspi
+from gi.repository import GLib
 
 
 INTERACTIVE = {
@@ -116,3 +121,51 @@ def audit(scope, root, *, max_depth=24):
                 stack.append((child, depth + 1, path + [label]))
     interactive = sum(1 for node in nodes if node["role"] in INTERACTIVE)
     return {"scope": scope, "interactive_nodes": interactive, "findings": findings, "nodes": nodes}
+
+
+def observe_archive_outline(pid, title):
+    """Read the real archive selection without changing focus or selection."""
+    deadline = time.monotonic() + 8
+    outline = "tree table:Archive contents"
+    report = None
+    while time.monotonic() < deadline:
+        try:
+            for app in _children(pyatspi.Registry.getDesktop(0)):
+                actual_pid = app.get_process_id()
+                if actual_pid != pid:
+                    continue
+                for window in _children(app):
+                    if window.name != title or window.getRoleName() != "frame":
+                        continue
+                    nodes = audit("restored archive workspace", window)["nodes"]
+                    report = {
+                        "observer": "AT-SPI2",
+                        "process_id": actual_pid,
+                        "window_title": window.name,
+                        "lists": [
+                            node for node in nodes
+                            if node["role"] == "tree table" and node["name"] == "Archive contents"
+                        ],
+                        "selected_rows": [
+                            node for node in nodes
+                            if node["role"] == "table row"
+                            and outline in node["ancestors"]
+                            and "selected" in node["states"]
+                        ],
+                    }
+                    if report["lists"] and report["selected_rows"]:
+                        return report
+        except (GLib.Error, LookupError, RuntimeError):
+            pass
+        time.sleep(0.1)
+    if report is None:
+        raise SystemExit(f"AT-SPI2 did not expose a frame named {title!r} for process {pid}.")
+    return report
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=observe_archive_outline.__doc__)
+    parser.add_argument("pid", type=int)
+    parser.add_argument("title")
+    args = parser.parse_args()
+    print(json.dumps(observe_archive_outline(args.pid, args.title)))
