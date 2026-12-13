@@ -6,7 +6,9 @@ and scratch space accountable. The desktop currently shares a complete
 `EntryPreviewPayload` between its whole-entry views. The automatic view
 reads up to 25 MiB and the whole-entry explicit view reads up to 64 MiB.
 Larger plain Stored ZIP entries can open a partial Text and Hex view in the
-separate preview window. [Preview limits](../reference/limits.md#previews-545).
+separate preview window. Supported sequential entries, including files
+of unknown decoded length, can prepare a paged view on explicit request.
+[Preview limits](../reference/limits.md#previews-545).
 
 ## Acquisition choices
 
@@ -265,6 +267,18 @@ cargo test --locked --release -p arcforge-core --lib \
 cargo test --locked -p arcforge-ui-egui --lib \
   the_preview_window_offers_to_prepare_an_unknown_size_entry
 ```
+
+## Windows and GNOME replay
+
+The [native Windows and GNOME gallery](../../screenshots/native-stream-preview/README.md)
+records the solid 7z and unknown-length gzip workflow using the same product
+code on Windows x64, Windows ARM64 and GNOME Wayland x64. All three replays
+confirmed that switching selection and replacing the source close the
+obsolete preview and release the temporary copy. Stop also removed the
+copy and allowed a retry to open a verified byte page. GNOME captured
+15.8 MiB of gzip progress without a total. Both Windows runs saw the
+initial Unknown size label and the verified 192 MiB result, with
+preparation completing between polls.
 
 ## Cancellation during a blocked gzip TAR read
 
@@ -540,8 +554,20 @@ Record the source revision, Rust version, OS, profile, and report when
 replaying. On macOS, `time -l` needs access to `kern.clockrate` for the
 process memory report.
 
-## Remaining experiments
+## Implementation follow-up
 
-- Verify view changes during work on the remaining desktop platforms.
-  Measure cancellation of other provider paths while their source reads are
-  blocked.
+Use positional ZIP reads when the original bytes are seekable. Use a
+bounded working set and a private, generation-bound spool for providers
+that decode in sequence. Keep full-file work explicit when a renderer
+needs a complete local copy. The native replays cover cancellation and
+obsolete work on macOS, Windows, and GNOME Wayland. The stalled-read probes
+cover ZIP and gzip TAR transport behavior.
+
+The [bounded viewer work](https://github.com/stokaro/arcforge/issues/52)
+owns fullscreen navigation, remaining renderer boundaries, and desktop
+coverage beyond these replays. The
+[macOS viewer unification](https://github.com/stokaro/arcforge/issues/542)
+owns in-window system renderer selection and fallbacks. The
+[progress contract](https://github.com/stokaro/arcforge/issues/544)
+covers applying cancellation and honest progress to more provider and I/O
+paths.

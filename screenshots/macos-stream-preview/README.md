@@ -49,5 +49,6 @@ selected, the preview closed, and the copy removed on both systems.
    The stream modes are `solid`, `gzip`, `replace`, and `switch`. The `pdf` mode
    is covered by the [Quick Look gallery](../macos-large-pdf-quick-look/README.md).
 
-The replay uses local files. A transport blocked inside a read and native
-Windows and Linux captures are outside this run.
+The replay uses local files. The [Windows and GNOME gallery](../native-stream-preview/README.md)
+and the [blocked source tests](../../docs/decisions/large-preview-acquisition.md#cancellation-during-a-blocked-gzip-tar-read)
+record separate runs.
