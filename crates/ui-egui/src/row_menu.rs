@@ -1556,7 +1556,7 @@ impl ArchiveWorkspace {
         ));
         entries.push(item(
             "Copy",
-            state.can_copy && selected,
+            self.can_copy_selection(),
             shortcut(COMMAND, egui::Key::C, true),
             MenuCommand::Workspace(WorkspaceCommand::Copy),
         ));

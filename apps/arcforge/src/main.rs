@@ -12,6 +12,7 @@ mod alert_replay;
 mod applications;
 #[cfg(feature = "native-capture")]
 mod capture;
+mod file_clipboard;
 #[cfg(target_os = "macos")]
 mod folder_access;
 #[cfg(any(windows, target_os = "macos"))]
@@ -28,6 +29,8 @@ mod post_actions;
 mod startup_failure;
 #[cfg(feature = "native-capture")]
 mod type_capture;
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+mod wayland_drop;
 mod window_size;
 #[cfg(windows)]
 mod windows_clipboard;
@@ -170,9 +173,11 @@ fn main() -> ExitCode {
             if let Some(settings) = settings {
                 workspace.load_settings(settings, &creation.egui_ctx);
             }
-            platform::install_clipboard(&creation.egui_ctx);
+            let files = file_clipboard::support();
+            platform::install_clipboard(&creation.egui_ctx, files.is_available());
             platform::install_alerts(&mut workspace);
             platform::install_credentials(&mut workspace);
+            workspace.set_file_clipboard(files);
             platform::install_file_icons(&mut workspace, &creation.egui_ctx);
             // A private folder for copies opened in other apps, and the
             // offer to recover what a session that ended unexpectedly left.
@@ -181,6 +186,8 @@ fn main() -> ExitCode {
                 workspace,
                 window_size: window_size::WindowSizeKeeper::new(restored),
                 open_requests: open_requests.connect(&creation.egui_ctx),
+                #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+                wayland_drops: wayland_drop::WaylandDrops::install(creation),
                 ..Default::default()
             }))
         }),
@@ -226,6 +233,8 @@ struct DesktopApp {
     form_windows: form_windows::FormWindows,
     window_size: window_size::WindowSizeKeeper,
     open_requests: open_requests::OpenRequestRouter,
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    wayland_drops: wayland_drop::WaylandDrops,
     #[cfg(feature = "native-capture")]
     capture: Option<capture::Session>,
     #[cfg(feature = "native-capture")]
@@ -270,7 +279,10 @@ impl eframe::App for DesktopApp {
         #[cfg(target_os = "macos")]
         ArchiveWorkspace::prepare_macos_pointer_input(context, input);
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-        self.workspace.hold_input_under_a_dialog(input);
+        {
+            self.wayland_drops.feed_input(input);
+            self.workspace.hold_input_under_a_dialog(input);
+        }
     }
 
     fn logic(&mut self, context: &eframe::egui::Context, frame: &mut eframe::Frame) {
@@ -278,6 +290,8 @@ impl eframe::App for DesktopApp {
         // which is when Finder or the Dock usually sends a file. Settings
         // and Activity can be in front then.
         self.open_requests.route(&mut self.workspace, context);
+        // Another window may wait for rows cut or copied here.
+        self.workspace.poll_background(context);
         #[cfg(any(windows, target_os = "macos"))]
         {
             let forms = &mut self.form_windows;

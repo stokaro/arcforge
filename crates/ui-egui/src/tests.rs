@@ -10897,6 +10897,13 @@ mod new_folder {
         let fixture = Fixture::new(b"unused.txt");
         let context = egui::Context::default();
         let mut workspace = moving_workspace(&fixture, &context);
+        let records = workspace
+            .document
+            .as_ref()
+            .unwrap()
+            .properties
+            .archive
+            .records;
         let (first, _) = default_names();
         assert!(workspace.toolbar_state().can_new_folder);
         workspace.selected_folders = BTreeSet::from(["Docs/".to_owned()]);
@@ -10943,11 +10950,17 @@ mod new_folder {
             finish_job(&mut workspace);
         }
         assert_eq!(staged(&workspace), ["Docs/Reports/"]);
+        // Archive info counts the directory record the save writes.
+        let entries = |workspace: &ArchiveWorkspace| {
+            crate::archive_entries(workspace.document.as_ref().unwrap())
+        };
+        assert_eq!(entries(&workspace), records + 1);
 
         workspace.dispatch_command(WorkspaceCommand::Save, &context);
         finish_job(&mut workspace);
         assert!(workspace.error.is_none(), "{:?}", workspace.error);
         assert_eq!(workspace.status, "Saved fixture.zip · 1 new folder");
+        assert_eq!(entries(&workspace), records + 1);
         let saved = fixture.document();
         let folder = saved.snapshot.entries.last().unwrap();
         assert_eq!(folder.name.display, "Docs/Reports/");
@@ -11167,6 +11180,7 @@ mod drawn_forms;
 mod editions;
 mod extraction_sheet;
 mod file_access;
+mod file_transfer;
 mod filters;
 mod forms;
 mod help;

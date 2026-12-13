@@ -29,6 +29,7 @@ mod extraction_report;
 mod file_access;
 mod file_icons;
 mod file_picker;
+mod file_transfer;
 mod filename_review;
 mod filesystem;
 mod filter_preview;
@@ -105,6 +106,7 @@ pub use extraction_conflicts::{
 pub use extraction_form::{ExtractionFormAction, ExtractionFormPolicy, ExtractionFormView};
 pub use extraction_progress::ExtractionProgressView;
 pub use file_icons::{FileIconArtwork, FileIconSource};
+pub use file_transfer::{FileClipboard, FileClipboardSupport};
 pub use filename_review::native::{
     FilenameReviewAction, FilenameReviewPreview, FilenameReviewView,
 };
@@ -122,7 +124,9 @@ pub use preferences::settings_path;
 pub use preset_use::{EDIT_PRESETS, NO_PRESET, PresetChoice, PresetMenu};
 pub use relocation::{MOVE_TO_TRASH, MovePlace, MoveTarget, Place};
 pub use row_menu::{ChecksumAlgorithm, ContextMenu, FilesAction, MenuCommand, MenuEntry};
-pub use system_clipboard::{ClipboardError, SystemClipboard, install_clipboard};
+pub use system_clipboard::{
+    ClipboardError, SystemClipboard, install_clipboard, install_paste_shortcuts,
+};
 
 pub use lifecycle::{
     AlertAction, AlertKind, AlertParent, Dismiss, NativeAlert, NativeAlertAnswer,
@@ -733,6 +737,8 @@ pub struct ArchiveWorkspace {
     comment_draft: Option<comment::CommentDraft>,
     /// Rows chosen by Cut, moved by the next Paste.
     clipboard: Option<moving::ClipboardItems>,
+    /// Items exchanged with other windows and applications (#55).
+    transfers: file_transfer::Transfers,
     /// The collapsed folder a drag rests on, which opens after a delay.
     spring: Option<moving::Spring>,
     /// A drop released while the list was updating, applied when it is ready.
@@ -1252,6 +1258,7 @@ impl ArchiveWorkspace {
             created_folder: None,
             comment_draft: None,
             clipboard: None,
+            transfers: file_transfer::Transfers::default(),
             spring: None,
             pending_drop: None,
             contents_view_generation: 0,
@@ -1586,6 +1593,15 @@ impl ArchiveWorkspace {
     /// document's edited indicator: `*name.zip - ArcForge` while edits are
     /// staged. macOS shows the archive name and the close button's edited dot
     /// through AppKit instead.
+    /// The part of a frame that must run while the window is minimized or
+    /// covered, when eframe skips the interface: background results, and
+    /// another window's request for rows cut or copied here (#55). The
+    /// interface pass runs it again; the second run finds nothing new.
+    pub fn poll_background(&mut self, context: &egui::Context) {
+        self.poll();
+        self.poll_transfers(context);
+    }
+
     pub fn portable_window_title(&self) -> String {
         let separator = if cfg!(windows) { " - " } else { " — " };
         match &self.document {
@@ -2940,6 +2956,16 @@ impl ArchiveWorkspace {
             }
             WorkspaceCommand::Cut => context.send_viewport_cmd(egui::ViewportCommand::RequestCut),
             WorkspaceCommand::Copy => context.send_viewport_cmd(egui::ViewportCommand::RequestCopy),
+            // Outside a text field Paste reads the clipboard's files and
+            // text itself: the window layer delivers a paste only when the
+            // clipboard holds text.
+            WorkspaceCommand::Paste
+                if !context.text_edit_focused()
+                    && !self.native_text_editing
+                    && self.has_file_clipboard() =>
+            {
+                self.paste_into_workspace(None, context)
+            }
             WorkspaceCommand::Paste => {
                 context.send_viewport_cmd(egui::ViewportCommand::RequestPaste)
             }
@@ -3472,6 +3498,7 @@ impl ArchiveWorkspace {
         }
         let native_titlebar = self.reserve_native_titlebar(ui);
         self.poll();
+        self.poll_transfers(ui.ctx());
         self.report_clipboard_failures(ui.ctx());
         self.poll_settings();
         self.poll_presets(ui.ctx());
@@ -3519,11 +3546,12 @@ impl ArchiveWorkspace {
         self.service_system_open(ui.ctx());
         let dropped = ui.input_mut(|input| std::mem::take(&mut input.raw.dropped_files));
         if !dropped.is_empty() {
-            self.handle_disk_drop(
+            self.receive_files(
                 dropped
                     .iter()
                     .map(|file| file.path().to_path_buf())
                     .collect(),
+                file_transfer::Arrival::Drop,
                 ui.ctx(),
             );
         } else {
@@ -3707,7 +3735,7 @@ impl ArchiveWorkspace {
                         egui::Event::Paste(text) => Some(text.as_str()),
                         _ => None,
                     };
-                    self.paste_items(text, ui.ctx());
+                    self.paste_into_workspace(text, ui.ctx());
                 }
             }
             if !self.native_text_editing
@@ -4143,6 +4171,7 @@ impl ArchiveWorkspace {
             .temporary
             .editors
             .update_finished(reply.ticket, &result);
+        let transfer_note = self.transfer_edit_finished(reply.ticket);
         // Work the user started that stopped before decoding for memory
         // asks whether it may take it, after the window shows why it
         // stopped.
@@ -4190,9 +4219,17 @@ impl ArchiveWorkspace {
                 summary,
                 sync_source,
                 write_profile,
+                transfer,
             }) => {
-                self.input_plan_ready(plan, summary, sync_source, write_profile);
+                self.input_plan_ready(plan, summary, sync_source, write_profile, transfer);
             }
+            Ok(Completed::NothingToPaste) => {
+                // Rows cut or copied earlier are no longer on the clipboard.
+                self.clipboard = None;
+                self.status = "The clipboard holds no files or archive items to paste.".into();
+            }
+            // Transfers are prepared as queued operations (#55).
+            Ok(Completed::TransferPrepared(_)) => {}
             Ok(Completed::ListingDetails(prepared)) => {
                 self.status = format!(
                     "Choose a destination for {} listing records.",
@@ -4270,6 +4307,9 @@ impl ArchiveWorkspace {
                 if editor_update {
                     self.status = "Staged the edited file. Save to update the archive.".into();
                 }
+                if let Some(note) = transfer_note {
+                    self.status = note;
+                }
                 self.created_folder = created;
                 self.select_copies(copies);
                 self.keep_visible_selection();
@@ -4288,7 +4328,11 @@ impl ArchiveWorkspace {
                 self.error = Some(native_path::archive_error(&error));
             }
             Ok(Completed::Saved { report, path, view }) => {
+                let moved = self.report_saved_transfers();
                 self.apply_save(report, &path, view);
+                if let Some(moved) = moved {
+                    self.status = format!("{} {moved}", self.status);
+                }
                 self.transition_saved();
             }
             Ok(Completed::Filter {
@@ -10546,7 +10590,7 @@ impl ArchiveWorkspace {
         inspector_section_heading(ui, "Archive info");
         ui.add_space(18.0);
         let rows = [
-            ("Entries", document.properties.archive.records.to_string()),
+            ("Entries", archive_entries(document).to_string()),
             (
                 "Size",
                 total_size(document.totals.size, document.totals.size_unknown),
@@ -10911,11 +10955,7 @@ impl ArchiveWorkspace {
         } else {
             inspector_section_heading(ui, "Archive info");
             ui.add_space(22.0);
-            inspector_property(
-                ui,
-                "Entries",
-                &document.properties.archive.records.to_string(),
-            );
+            inspector_property(ui, "Entries", &archive_entries(document).to_string());
             inspector_property(
                 ui,
                 "Size",
@@ -13776,6 +13816,16 @@ fn display_basename(entry: &ArchiveEntry) -> String {
         name.chars().take(1024).collect()
     } else {
         bounded_display(name)
+    }
+}
+
+/// The entries Archive info counts: the archive's records, or with staged
+/// edits the entries a save writes, which Size and the status line count.
+fn archive_entries(document: &PreparedDocument) -> u64 {
+    if document.edits.is_dirty() {
+        document.totals.entries
+    } else {
+        document.properties.archive.records
     }
 }
 

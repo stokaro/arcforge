@@ -177,7 +177,7 @@ pub(crate) fn run(options: Options) -> ExitCode {
                 current_scene,
             )?;
             let mut workspace = super::desktop_workspace(startup_archive);
-            crate::platform::install_clipboard(&context.egui_ctx);
+            crate::platform::install_clipboard(&context.egui_ctx, false);
             crate::platform::install_alerts(&mut workspace);
             // A store in memory with the platform's wording: the scenes show
             // the choice to remember and never touch the runner's keychain.
@@ -203,6 +203,8 @@ pub(crate) fn run(options: Options) -> ExitCode {
                 form_windows: Default::default(),
                 // A capture has no settings file, so nothing is saved.
                 window_size: Default::default(),
+                #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+                wayland_drops: Default::default(),
                 capture: Some(capture),
                 type_capture: None,
                 alert_replay: None,
