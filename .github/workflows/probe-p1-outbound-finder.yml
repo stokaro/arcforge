@@ -1,0 +1,67 @@
+name: Probe outbound archive drops on macOS
+
+on:
+  push:
+    branches: [probe/p1-outbound-current]
+
+permissions:
+  contents: read
+
+jobs:
+  finder-drop:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-26]
+    name: Drop archive selections in Finder (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: aarch64-apple-darwin
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: native-gui-${{ matrix.runner }}
+          save-if: false
+      - name: Build ArcForge
+        run: cargo build --locked --target "$TARGET" -p arcforge --features native-capture
+      - name: Exercise real outbound file and directory drops
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/arcforge-finder-evidence"
+          mkdir -p "$output"
+          git rev-parse HEAD > "$output/source.txt"
+          sw_vers > "$output/macos.txt"
+          binary="$GITHUB_WORKSPACE/target/$TARGET/debug/arcforge"
+          shasum -a 256 < "$binary" > "$output/binary-sha256.txt"
+          python3 - "$output/ArchiveDrop.zip" <<'PY'
+          import sys
+          from zipfile import ZipFile
+
+          with ZipFile(sys.argv[1], 'w') as archive:
+              archive.writestr('Guide.txt', 'guide bytes\n')
+              archive.writestr('Bundle Notes/Note.txt', 'notes bytes\n')
+              archive.writestr('Bundle Notes/Empty/', '')
+              archive.writestr('Unused.txt', 'outside the selection\n')
+          PY
+          xcrun swiftc -parse-as-library -warnings-as-errors scripts/probe_macos_archive_outbound_drop.swift -o "$RUNNER_TEMP/replay-arcforge-finder"
+          "$RUNNER_TEMP/replay-arcforge-finder" "$binary" "$output/ArchiveDrop.zip" "$output" 2>&1 | tee "$output/replay.log"
+      - name: Upload the replay evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arcforge-finder-drop-${{ matrix.runner }}
+          path: ${{ runner.temp }}/arcforge-finder-evidence/
+          if-no-files-found: warn
+          compression-level: 0
+          retention-days: 14
