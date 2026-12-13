@@ -1675,11 +1675,14 @@ impl NativeShell {
                 }
             }
         }
+        // X11 names the paths during motion and writes them after the
+        // release, so it never writes early.
         let arcforge_ui_egui::LinuxArchiveDragRequest {
             plan,
             canceled,
             feedback,
             complete,
+            early: _,
         } = request;
         let worker = self.x11_archive_drag.as_ref().unwrap();
         if worker.start(Request {
@@ -1759,8 +1762,10 @@ impl NativeShell {
             canceled,
             feedback: _,
             complete,
+            early,
         } = request;
-        // Wayland asks for the files only after the drop.
+        // Most Wayland receivers ask for the files after the drop; a GTK 3
+        // one asks during motion, and gets them then when `early` allows.
         let prepare = move || plan().and_then(|planned| (planned.write)());
         let worker = self.wayland_archive_drag.as_ref().unwrap();
         let trace = cfg!(feature = "native-capture")
@@ -1779,6 +1784,7 @@ impl NativeShell {
             canceled,
             complete,
             trace,
+            early,
         }) {
             if trace {
                 eprintln!(

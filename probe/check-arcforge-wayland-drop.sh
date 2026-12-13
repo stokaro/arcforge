@@ -1,11 +1,20 @@
 #!/usr/bin/env bash
-# Drive the actual ArcForge workspace and the same Nautilus folder three times.
+# Drive the actual ArcForge workspace and the same Nautilus (GTK 4) or Thunar
+# (GTK 3) folder three times.
 set -euo pipefail
 
 application=$1
 output=$2
 mode=${3:-nautilus}
-[[ "$mode" == editor || "$mode" == restart || "$mode" == closed || "$mode" == nautilus || "$mode" == directory || "$mode" == mixed ]]
+[[ "$mode" == editor || "$mode" == restart || "$mode" == closed || "$mode" == nautilus || "$mode" == thunar || "$mode" == directory || "$mode" == mixed ]]
+receiver_name=Nautilus
+# Thunar asks for the file list while the pointer is over it, so ArcForge
+# writes the copy then.
+early=false
+if [[ "$mode" == thunar ]]; then
+    receiver_name=Thunar
+    early=true
+fi
 mkdir -p "$output"
 output=$(realpath "$output")
 export XDG_RUNTIME_DIR="$output/runtime" TMPDIR="$output/private"
@@ -94,6 +103,8 @@ receiver_log="$output/receiver-protocol.log"
 if [[ "$mode" == editor || "$mode" == restart || "$mode" == closed ]]; then
     target_title='Mousepad'
     WAYLAND_DEBUG=client mousepad > "$output/receiver.log" 2> "$receiver_log" &
+elif [[ "$mode" == thunar ]]; then
+    WAYLAND_DEBUG=client thunar "$destination" > "$output/receiver.log" 2> "$receiver_log" &
 else
     WAYLAND_DEBUG=client nautilus --new-window "$destination" \
         > "$output/receiver.log" 2> "$receiver_log" &
@@ -273,11 +284,16 @@ for scene in "${scenes[@]}"; do
         "$src_line" 'wayland archive drag: offer '
     wait_for 'the receiver accepting the offered URI format' fresh_lines "$receiver_log" \
         "$dst_line" 'wl_data_offer[@#][0-9]+\.accept\([^)]*"text/uri-list"\)'
-    [[ $(private_copies) -eq "$existing" && ! -e "$destination/$filename" && ! -e "$destination/$standalone" ]]
-    printf '%s: hovered over the receiver without creating another private copy\n' "$scene"
+    if [[ "$early" == true ]]; then
+        [[ $(private_copies) -eq $((existing + 1)) && ! -e "$destination/$filename" ]]
+        printf '%s: %s got the list while the pointer was over it, after its copy was written\n' "$scene" "$receiver_name"
+    else
+        [[ $(private_copies) -eq "$existing" && ! -e "$destination/$filename" && ! -e "$destination/$standalone" ]]
+        printf '%s: hovered over the receiver without creating another private copy\n' "$scene"
+    fi
     if [[ "$scene" == canceled ]]; then
         xdotool mousemove --sync "$gap_x" "$drop_y"
-        wait_for 'the pointer leaving Nautilus' fresh_lines "$receiver_log" \
+        wait_for "the pointer leaving $receiver_name" fresh_lines "$receiver_log" \
             "$dst_line" 'wl_data_device[@#][0-9]+\.leave\('
     fi
     xdotool mouseup 1
@@ -393,14 +409,17 @@ for scene in "${scenes[@]}"; do
     elif [[ "$scene" == canceled ]]; then
         wait_for 'the compositor cancelling the transfer' fresh_lines "$output/arcforge-protocol.log" \
             "$src_line" 'wayland archive drag: finished Ok\(false\)'
-        [[ $(private_copies) -eq "$existing" && ! -e "$destination/$filename" && ! -e "$destination/$standalone" ]]
+        # A copy written for an early list goes when the drag is canceled.
+        copies_back() { [[ $(private_copies) -eq "$existing" ]]; }
+        wait_for 'the canceled drag removing its copies' copies_back
+        [[ ! -e "$destination/$filename" && ! -e "$destination/$standalone" ]]
         printf '%s: cancellation wrote neither staging nor destination output\n' "$scene"
     else
         if [[ "$folder_drag" == true ]]; then
-            wait_for 'the exact directory tree in Nautilus' directory_matches "$destination/$filename"
+            wait_for "the exact directory tree in $receiver_name" directory_matches "$destination/$filename"
             [[ ! -e "$destination/Unselected" ]]
         else
-            wait_for 'the exact file bytes in Nautilus' cmp -s "$output/fixture.txt" "$destination/$filename"
+            wait_for "the exact file bytes in $receiver_name" cmp -s "$output/fixture.txt" "$destination/$filename"
         fi
         if [[ "$mode" == mixed ]]; then
             wait_for 'the separately selected file bytes in Nautilus' cmp -s "$output/fixture.txt" "$destination/$standalone"
@@ -410,7 +429,10 @@ for scene in "${scenes[@]}"; do
             "$src_line" 'wayland archive drag: finished Ok\(true\)'
         ((matches += copies_per_drop))
         [[ $(private_copies) -eq "$matches" ]]
-        wait_for 'Nautilus showing the copied file' accessibility_node nautilus name "$filename"
+        # Thunar's icon view exposes no item names to accessibility.
+        if [[ "$mode" != thunar ]]; then
+            wait_for 'Nautilus showing the copied file' accessibility_node nautilus name "$filename"
+        fi
         grim "$output/$scene.png"
         if [[ "$folder_drag" == true ]]; then
             mv "$destination/$filename" "$output/$scene-directory"
