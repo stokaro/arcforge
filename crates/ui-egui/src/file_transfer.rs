@@ -256,8 +256,11 @@ impl ArchiveWorkspace {
     /// archive is saved, so its entries are what the rows show, and it can
     /// be extracted.
     pub(super) fn can_hand_out(&self) -> bool {
-        // Quitting removes every transfer folder; a new one would outlive it.
-        !self.temporary.quitting()
+        // An edition that does not change archives leaves Copy and Paste of
+        // rows out (docs/unpacker-free.md); Extract writes them to disk.
+        self.has(arcforge_core::EditionFeature::Editing)
+            // Quitting removes every transfer folder; a new one would outlive it.
+            && !self.temporary.quitting()
             && self.workspace_idle()
             && !self.blocks_selection
             && !self.source_changed
@@ -770,6 +773,10 @@ impl ArchiveWorkspace {
     /// named there. `text` is the clipboard's text when the window layer
     /// read it already; a menu command reads it here.
     pub(super) fn paste_into_workspace(&mut self, text: Option<&str>, context: &egui::Context) {
+        // Such an edition only opens an archive by Paste: it adds nothing.
+        if self.document.is_some() && !self.has(arcforge_core::EditionFeature::Editing) {
+            return;
+        }
         // An empty paste comes from a shortcut whose text was not read.
         let text = match text.filter(|text| !text.is_empty()) {
             Some(text) => Some(text.to_owned()),

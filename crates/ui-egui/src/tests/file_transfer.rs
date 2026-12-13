@@ -601,6 +601,42 @@ fn copy_is_available_in_an_archive_that_cannot_be_changed() {
     assert!(workspace.current_transfer_folder().is_none());
 }
 
+/// ArcForge Unpacker Free does not change archives, and Copy and Paste of
+/// rows are not in it (docs/unpacker-free.md): Copy hands nothing to other
+/// windows or apps, and Paste of files plans no Add and says nothing.
+#[test]
+fn an_edition_without_editing_hands_out_and_takes_in_nothing() {
+    let _serial = serial();
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    drop(moving_workspace(&fixture, &context));
+    let mut workspace = ArchiveWorkspace {
+        edition: arcforge_core::BuildVariant::UnpackerFree,
+        ..ArchiveWorkspace::default()
+    };
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    let clipboard = TestClipboard::default();
+    clipboard.install(&mut workspace);
+    select_entry(&mut workspace, "notes.txt");
+
+    assert!(!workspace.can_hand_out());
+    assert!(!workspace.can_copy_selection());
+    workspace.dispatch_command(WorkspaceCommand::Copy, &context);
+    assert!(workspace.clipboard.is_none());
+    assert!(workspace.current_transfer_folder().is_none());
+
+    let file = fixture.directory.join("pasted.txt");
+    fs::write(&file, b"pasted").unwrap();
+    clipboard.set_files(vec![file]);
+    let status = workspace.status.clone();
+    assert!(!workspace.can_paste());
+    workspace.dispatch_command(WorkspaceCommand::Paste, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.add_review.is_none());
+    assert_eq!(workspace.status, status);
+}
+
 /// A window that eframe does not draw, because it is minimized or covered,
 /// still hands its rows to the window that pastes them.
 #[test]
