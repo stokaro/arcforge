@@ -129,7 +129,7 @@ passed at `1690897d`, which adds only the hosted probe workflow to
 identity. The independent ZIP and filesystem checks verified the edited
 bytes and save time, and both ZIPs stayed unchanged during extraction.
 
-A disposable GitHub-hosted Windows job can require Notepad for scene 109
+The isolated GitHub-hosted Windows jobs require Notepad for scene 109
 with `ARCFORGE_CAPTURE_NOTEPAD=1`. ArcForge uses the system's default app
 for the text file. The observer requires a Notepad window displaying the
 guide's unique marker before it sends Ctrl+S. It closes the saved document
@@ -137,6 +137,14 @@ and verifies the expected bytes at the temporary path. The manifest records
 whether the editor changed the file identity and uses the actual save time
 for the ZIP and extraction checks. Windows captures without this setting
 keep the driver-written edit.
+
+The [Windows x64 job](https://github.com/stokaro/arcforge/actions/runs/49069220087/job/150938636967)
+passed at `25f4319c` using the focused classic Notepad Edit control. It
+matched the edited document and verified 71 saved bytes at the original
+working-copy path. Notepad kept the file identity, and the independent
+ZIP and filesystem checks verified the same timestamp and payload, with
+both ZIPs unchanged during extraction.
+[Capture manifest and native frames](https://github.com/stokaro/arcforge/actions/runs/49069220087/artifacts/16657368706).
 
 The X11 runtime also needs `libxkbcommon-x11-0` on Ubuntu. The general
 `libxkbcommon-dev` build dependency does not supply that dynamically loaded X11
