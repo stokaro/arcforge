@@ -2663,7 +2663,7 @@ fn the_menu_bar_has_the_commands_of_the_compiled_edition() {
     let expected: Vec<&str> = expected
         .iter()
         .copied()
-        .chain(Some("Help(CreatingArchives)").filter(|_| !cfg!(arcforge_variant = "unpacker-free")))
+        .chain((!cfg!(arcforge_variant = "unpacker-free")).then_some("Help(CreatingArchives)"))
         .collect();
     let sorted = |names: Vec<String>| {
         let mut names = names;
