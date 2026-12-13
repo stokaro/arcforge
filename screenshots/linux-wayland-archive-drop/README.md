@@ -81,5 +81,18 @@ and found no new staging or destination output after the intervening
 canceled drag. The source ZIP stayed byte for byte unchanged. Both private
 staging trees survived a normal quit and the next startup.
 
+## Copy a folder and a file together
+
+[The selected folder and file in Nautilus](08-nautilus-mixed-copy.png) ·
+[native artifact](https://github.com/stokaro/arcforge/actions/runs/49043392531/artifacts/16646377194)
+
+The `b2b687fe` replay added a separate `Release notes.txt` to the same
+synthetic ZIP. In the light 1× nested Sway session, the observer selected
+that file and `Project café` together in ArcForge. Nautilus received both
+items after each of two releases. The observer checked their exact bytes,
+the empty subdirectory, the unchanged ZIP, and the absence of new output
+from the intervening cancellation. The private file copies and staging
+trees still had the expected contents after normal quit and the next startup.
+
 Expiration of private staging trees, other Wayland desktops, and X11
 remain in [#540](https://github.com/stokaro/arcforge/issues/540).

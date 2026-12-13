@@ -1244,6 +1244,12 @@ no new staging or output for the intervening canceled drag. Both handed-off
 staging trees survived normal quit and startup. The [folder capture](../screenshots/linux-wayland-archive-drop/README.md#copy-a-folder-to-nautilus)
 shows Nautilus alongside the selected archive row in ArcForge.
 
+The [mixed selection replay](https://github.com/stokaro/arcforge/actions/runs/49043392531/artifacts/16646377194)
+at `b2b687fe` used real Control-click selection to drag a folder and a
+separate file together. Both items arrived with their expected contents
+in Nautilus, and both kinds of private copy survived the next startup.
+[Mixed selection screenshot](../screenshots/linux-wayland-archive-drop/README.md#copy-a-folder-and-a-file-together)
+
 These are opt-in workspace experiments. Expiration of private staging
 trees, other Wayland desktops, and X11 remain in
 [#540](https://github.com/stokaro/arcforge/issues/540).
