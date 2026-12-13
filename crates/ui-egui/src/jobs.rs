@@ -399,6 +399,13 @@ impl PreparedDocument {
             search_keys.push(entry.name.display.to_lowercase());
             totals.add(staged_totals(entry))?;
         }
+        // A save writes a directory record for each staged new folder and
+        // copied or added folder; the parents of staged items stay implied.
+        let written_folders = edits.new_folders().len() + staged_folders.len();
+        totals.add(FolderTotals {
+            entries: u64::try_from(written_folders).unwrap_or(u64::MAX),
+            ..FolderTotals::default()
+        })?;
         // Staged new folders, copied folders and the parents of staged items
         // have rows even when empty.
         let staged_paths = staged
