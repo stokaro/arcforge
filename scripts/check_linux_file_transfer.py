@@ -386,6 +386,8 @@ class Replay:
         wait("Files to paste the folder", lambda: (pasted / "Images" / "logo.png").is_file()
              and (pasted / "Images" / "logo.png").read_text() == "logo\n")
         assert (pasted / "guide.txt").read_text() == "guide\n"
+        # Files shows the folder once its monitor reports it, after the copy.
+        wait("Files to show the pasted folder", lambda: "is empty" not in self.screen_text(), 15)
         self.frame("pasted-in-files")
         self.quit(app, window)
         # Quitting takes the files off the clipboard; the pasted copies stay.
