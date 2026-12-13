@@ -1644,6 +1644,9 @@ impl ArchiveWorkspace {
         let has_archive = self.document.is_some();
         let ready = has_archive && !self.blocks_selection && !self.source_changed && idle;
         let can_history = has_archive && idle && !self.blocks_selection;
+        // A nested ZIP can still save its private child copy even when the
+        // enclosing archive changed. Save-back rechecks the enclosing file.
+        let can_save_copy = ready || (can_history && self.levels.is_nested());
         let supports = |capability| {
             self.document
                 .as_ref()
@@ -1687,7 +1690,7 @@ impl ArchiveWorkspace {
                 && dirty
                 && supports(ArchiveCapability::SaveCopy)
                 && supports(ArchiveCapability::ReplaceArchive),
-            can_save_as: ready && dirty && supports(ArchiveCapability::SaveCopy),
+            can_save_as: can_save_copy && dirty && supports(ArchiveCapability::SaveCopy),
             can_convert_archive: self.can_convert_archive(),
             can_reopen: has_archive && idle && (dirty || self.source_changed),
             // An archive inside another keeps the reading its open chose;
@@ -3159,6 +3162,9 @@ impl ArchiveWorkspace {
                 }
                 .to_owned(),
                 NativePickerPurpose::Application(_) => "Choose Application".to_owned(),
+                NativePickerPurpose::SaveAs if self.levels.is_nested() => {
+                    "Save Edited Child Copy".to_owned()
+                }
                 NativePickerPurpose::SaveAs => {
                     format!(
                         "Save {} As",
@@ -3270,7 +3276,8 @@ impl ArchiveWorkspace {
                     let (Some(document), Some(format)) = (&self.document, save_format) else {
                         return;
                     };
-                    let path = document.snapshot.path();
+                    let name = nested::extraction_name(&document.snapshot);
+                    let path = &name;
                     // A TAR is saved in the compression it was read in, so
                     // the copy keeps the source's suffix, .tar.gz or .tgz
                     // included; the panel filters by its last part.
@@ -4365,7 +4372,18 @@ impl ArchiveWorkspace {
                 self.status = "The archive was not reverted. Your changes are still staged.".into();
                 self.error = Some(native_path::archive_error(&error));
             }
-            Ok(Completed::Saved { report, path, view }) => {
+            Ok(Completed::Saved {
+                report,
+                path,
+                view,
+                nested: true,
+            }) => self.apply_nested_save(&path, &report, view),
+            Ok(Completed::Saved {
+                report,
+                path,
+                view,
+                nested: false,
+            }) => {
                 let moved = self.report_saved_transfers();
                 self.apply_save(report, &path, view);
                 if let Some(moved) = moved {

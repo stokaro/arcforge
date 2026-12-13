@@ -1118,7 +1118,7 @@ fn open_interpretation(
     });
     let read_only = match &parent {
         Some(parent) => Some(format!(
-            "This archive is inside “{}”. Saving changes back into the enclosing archive is not available yet.",
+            "This archive is inside “{}”. This kind of nested archive is read-only.",
             parent_name(parent)
         )),
         None if source.in_place_set().is_some() => Some(format!(

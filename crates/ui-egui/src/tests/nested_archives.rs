@@ -187,11 +187,7 @@ fn an_archive_opens_in_the_window_and_back_returns_to_its_folder_with_it_selecte
     assert!(state.can_go_back);
     assert!(state.can_go_to_enclosing_folder);
     assert!(!state.can_go_forward);
-    assert!(
-        workspace.status.ends_with("Read-only"),
-        "{}",
-        workspace.status
-    );
+    assert!(state.can_add && !state.can_save && !state.can_save_as);
 
     workspace.navigate(Some("sub/".into()), &context);
     finish_job(&mut workspace);
@@ -261,12 +257,12 @@ fn an_archive_opens_in_the_window_and_back_returns_to_its_folder_with_it_selecte
 }
 
 #[test]
-fn a_child_is_read_only_and_says_why() {
+fn an_unsupported_child_stays_read_only_and_says_why() {
     let context = egui::Context::default();
-    let inner = stored_zip_entries(&[(b"a.txt", b"alpha")]);
-    let fixture = outer_fixture(&[(b"inner.zip", &inner)]);
+    let inner = super::large_open::ustar(&[("a.txt", b"alpha")]);
+    let fixture = outer_fixture(&[(b"inner.tar", &inner)]);
     let mut workspace = opened_workspace(&fixture, &context);
-    let inner_id = entry_id(&workspace, "inner.zip");
+    let inner_id = entry_id(&workspace, "inner.tar");
     select(&mut workspace, inner_id, &context);
     assert!(workspace.toolbar_state().can_delete);
     go(
@@ -1563,12 +1559,8 @@ fn the_nested_capture_scenes_hold_the_copy_open_the_child_and_return() {
         child.inside.as_deref(),
         Some("Project files.zip › Releases/Field Notes 1.0.zip")
     );
-    assert_eq!(
-        child.read_only.as_deref(),
-        Some(
-            "This archive is inside “Project files.zip”. Saving changes back into the enclosing archive is not available yet."
-        )
-    );
+    assert!(child.read_only.is_none());
+    assert!(child.can_edit);
     assert!(child.can_go_back && !child.can_go_forward);
     let mut rows = child.visible_rows.clone();
     rows.sort();
@@ -1632,4 +1624,243 @@ fn a_canceled_open_removes_its_copy_after_the_next_archive_opened() {
     }
     workspace.poll();
     assert_eq!(names(&workspace), ["next.txt"]);
+}
+
+fn finish_nested_test_save(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while workspace.current.is_some() {
+        workspace.poll();
+        if workspace.save_review.is_some() {
+            workspace.answer_save_review(NativeAlertAnswer::Action(0), context);
+        }
+        assert!(std::time::Instant::now() < deadline, "save did not finish");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
+
+#[test]
+fn saving_a_child_stages_only_its_parent_entry_until_the_parent_is_saved() {
+    let context = egui::Context::default();
+    let first = stored_zip_entries(&[(b"first.txt", b"alpha")]);
+    let second = stored_zip_entries(&[(b"second.txt", b"beta")]);
+    let fixture = outer_fixture(&[(b"inner.zip", &first), (b"inner.zip", &second)]);
+    let original = fs::read(&fixture.path).unwrap();
+    let saved_child = fixture.directory.join("inner edited.zip");
+    let mut workspace = opened_workspace(&fixture, &context);
+    let ids = entry_ids(&workspace, "inner.zip");
+    workspace.open_file(ids[1], &context);
+    finish_job(&mut workspace);
+    workspace.edit(
+        EditAction::Rename {
+            key: RowKey::Entry(entry_id(&workspace, "second.txt")),
+            name: "revised.txt".into(),
+        },
+        &context,
+    );
+    finish_job(&mut workspace);
+    assert!(
+        workspace.toolbar_state().can_save_as,
+        "{:?}",
+        workspace.error
+    );
+
+    go(&mut workspace, WorkspaceCommand::GoBack, &context);
+    assert_eq!(workspace.levels.depth(), 1);
+    assert!(workspace.has_unsaved_changes());
+
+    workspace.start_save_as(saved_child.clone(), &context);
+    finish_nested_test_save(&mut workspace, &context);
+    assert_eq!(workspace.levels.depth(), 0, "{:?}", workspace.error);
+    assert_eq!(workspace.selected, Some(ids[1]));
+    let parent = workspace.document.as_ref().unwrap();
+    assert_eq!(
+        parent
+            .edits
+            .files()
+            .replaced
+            .keys()
+            .copied()
+            .collect::<Vec<_>>(),
+        [ids[1]]
+    );
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    assert!(saved_child.is_file());
+    assert!(workspace.toolbar_state().can_save);
+
+    workspace.save(&context);
+    finish_nested_test_save(&mut workspace, &context);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert!(!workspace.has_unsaved_changes());
+
+    let saved = fixture.document();
+    let mut stream = arcforge_core::archive::begin_stream(
+        &saved.snapshot,
+        &arcforge_core::archive::StreamLimits::user_started(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    stream.preflight_entries(&mut ids.iter().copied()).unwrap();
+    for (id, expected) in [(ids[0], first), (ids[1], fs::read(saved_child).unwrap())] {
+        let mut bytes = Vec::new();
+        stream.copy_entry(id, &mut bytes, &mut |_| {}).unwrap();
+        assert_eq!(bytes, expected);
+    }
+    stream.finish().unwrap();
+}
+
+#[test]
+fn a_changed_parent_leaves_the_edited_child_in_a_file_that_reopens() {
+    let context = egui::Context::default();
+    let inner = stored_zip_entries(&[(b"before.txt", b"alpha")]);
+    let fixture = outer_fixture(&[(b"inner.zip", &inner)]);
+    let copy = fixture.directory.join("inner edited.zip");
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.open_file(entry_id(&workspace, "inner.zip"), &context);
+    finish_job(&mut workspace);
+    workspace.edit(
+        EditAction::Rename {
+            key: RowKey::Entry(entry_id(&workspace, "before.txt")),
+            name: "after.txt".into(),
+        },
+        &context,
+    );
+    finish_job(&mut workspace);
+    let modified = stored_zip_entries(&[(b"different.txt", b"new parent")]);
+    let replacement = fixture.directory.join("replacement.zip");
+    fs::write(&replacement, &modified).unwrap();
+    fs::rename(&fixture.path, fixture.directory.join("previous.zip")).unwrap();
+    fs::rename(replacement, &fixture.path).unwrap();
+
+    workspace.start_save_as(copy.clone(), &context);
+    finish_nested_test_save(&mut workspace, &context);
+    assert_eq!(workspace.levels.depth(), 1);
+    assert!(workspace.has_unsaved_changes());
+    assert!(workspace.error.as_deref().is_some_and(|text| {
+        text.contains("Could not update the enclosing archive") && text.contains("inner edited.zip")
+    }));
+    assert_eq!(fs::read(&fixture.path).unwrap(), modified);
+    assert!(workspace.source_changed);
+    assert!(workspace.toolbar_state().can_save_as);
+
+    workspace.dispatch_command(WorkspaceCommand::ReopenArchive, &context);
+    assert!(matches!(
+        workspace
+            .transition
+            .as_ref()
+            .and_then(|pending| pending.prompt()),
+        Some(lifecycle::Prompt::Revert {
+            source_changed: true
+        })
+    ));
+    workspace.answer_transition(lifecycle::Decision::Cancel, &context);
+    assert!(workspace.has_unsaved_changes());
+    workspace.dispatch_command(WorkspaceCommand::ReopenArchive, &context);
+    workspace.answer_transition(lifecycle::Decision::Proceed, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.levels.depth(), 0);
+    assert_eq!(names(&workspace), ["different.txt"]);
+    drop(workspace);
+
+    let mut restarted = ArchiveWorkspace::default();
+    restarted.open(copy, &context);
+    finish_job(&mut restarted);
+    assert!(restarted.error.is_none(), "{:?}", restarted.error);
+    assert_eq!(names(&restarted), ["after.txt"]);
+}
+
+#[test]
+fn a_child_save_refuses_an_existing_destination_and_keeps_staged_edits() {
+    let context = egui::Context::default();
+    let inner = stored_zip_entries(&[(b"before.txt", b"alpha")]);
+    let fixture = outer_fixture(&[(b"inner.zip", &inner)]);
+    let original = fs::read(&fixture.path).unwrap();
+    let copy = fixture.directory.join("occupied.zip");
+    fs::write(&copy, b"another file").unwrap();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.open_file(entry_id(&workspace, "inner.zip"), &context);
+    finish_job(&mut workspace);
+    workspace.edit(
+        EditAction::Rename {
+            key: RowKey::Entry(entry_id(&workspace, "before.txt")),
+            name: "after.txt".into(),
+        },
+        &context,
+    );
+    finish_job(&mut workspace);
+
+    workspace.start_save_as(copy.clone(), &context);
+    finish_nested_test_save(&mut workspace, &context);
+    assert_eq!(workspace.levels.depth(), 1);
+    assert!(workspace.error.is_some());
+    assert!(workspace.has_unsaved_changes());
+    assert_eq!(fs::read(&copy).unwrap(), b"another file");
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
+#[test]
+fn closing_a_dirty_child_can_save_it_and_leave_the_parent_open_with_the_replacement() {
+    let context = egui::Context::default();
+    let inner = stored_zip_entries(&[(b"before.txt", b"alpha")]);
+    let fixture = outer_fixture(&[(b"inner.zip", &inner)]);
+    let copy = fixture.directory.join("inner edited.zip");
+    let original = fs::read(&fixture.path).unwrap();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.open_file(entry_id(&workspace, "inner.zip"), &context);
+    finish_job(&mut workspace);
+    workspace.edit(
+        EditAction::Rename {
+            key: RowKey::Entry(entry_id(&workspace, "before.txt")),
+            name: "after.txt".into(),
+        },
+        &context,
+    );
+    finish_job(&mut workspace);
+
+    workspace.dispatch_command(WorkspaceCommand::CloseArchive, &context);
+    assert!(matches!(
+        workspace
+            .transition
+            .as_ref()
+            .and_then(|pending| pending.prompt()),
+        Some(lifecycle::Prompt::SaveChanges)
+    ));
+    #[cfg(feature = "native-capture")]
+    assert!(
+        workspace
+            .transition_alert()
+            .unwrap()
+            .question
+            .contains("inner.zip"),
+        "the alert names the current child"
+    );
+    workspace.answer_transition(lifecycle::Decision::Cancel, &context);
+    assert_eq!(workspace.levels.depth(), 1);
+    assert!(workspace.has_unsaved_changes());
+
+    workspace.dispatch_command(WorkspaceCommand::CloseArchive, &context);
+    workspace.answer_transition(lifecycle::Decision::Save, &context);
+    let purpose = workspace
+        .native_picker_request
+        .take()
+        .expect("Save As picker");
+    workspace.native_picker = Some(PendingNativePicker {
+        generation: workspace.generation,
+        purpose,
+        future: Box::pin(std::future::ready(Ok(Some(crate::Picked::paths(vec![
+            copy.clone(),
+        ]))))),
+        waker: Waker::from(Arc::new(PickerRepaint(context.clone()))),
+    });
+    workspace.poll_native_picker(&context);
+    finish_nested_test_save(&mut workspace, &context);
+    workspace.resume_transition(&context);
+    assert_eq!(workspace.levels.depth(), 0, "{:?}", workspace.error);
+    assert!(workspace.has_unsaved_changes());
+    assert!(workspace.transition.is_none());
+    assert!(workspace.toolbar_state().can_save);
+    assert!(copy.exists());
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    go(&mut workspace, WorkspaceCommand::Undo, &context);
+    assert!(!workspace.has_unsaved_changes());
+    assert!(copy.exists());
 }

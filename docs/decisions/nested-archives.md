@@ -497,17 +497,20 @@ snapshot, revision, entry ID, backing source, and the saved child's
 file identity. Each enclosing level must be saved independently.
 Duplicate names are resolved by entry ID within the original revision.
 
-A cancel or conflict leaves the saved child file available at its
-chosen path. A replacement that changes after staging is refused at
-the parent write, even if its length and modification time match.
-A parent source change requires a new decision. The ZIP provider will
-not apply a saved child through its ordinary metadata-only Save retry.
+The desktop uses its system Save panel for a new recovery copy at each
+edited level. A cancel before publication keeps the dirty child active.
+After publication, a conflict identifies the standalone file the user
+can reopen. A parent change need not prevent saving that independent copy.
+The parent rewrite refuses a staged child whose bytes changed even when
+the file kept its length and modification time. A metadata-only Save retry
+cannot carry the replacement to another parent revision.
 
-The desktop still opens nested archives read-only. Exposing staged edits
-requires a desktop save flow and recovery ownership for any intermediate
-copies that the app creates. Those copies must remain available until
-the edit is committed to the enclosing archive or the user explicitly
-chooses to discard it.
+An in-place rewrite at each level would shorten the workflow but could
+remove the only edited copy during a failure. The separate files keep
+recovery under the user's control and make each parent Save deliberate.
+A successful stage returns to the parent with an undoable replacement.
+When saving was requested during Close, Open or Revert, the parent stays
+on screen for the next decision.
 
 ## Not checked
 

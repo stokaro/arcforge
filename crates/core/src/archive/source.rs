@@ -101,6 +101,14 @@ pub trait ReadSource: fmt::Debug + Send + Sync {
     /// from, is no longer the one that was opened.
     fn check_unchanged(&self) -> Result<(), ArchiveError>;
 
+    /// Check only a private, already materialized copy. Saving it as a new
+    /// file can recover edits even when its enclosing file was replaced.
+    fn check_private_copy(&self) -> Result<(), ArchiveError> {
+        Err(ArchiveError::Unsupported(
+            "This archive has no private copy to save.".into(),
+        ))
+    }
+
     /// The regular file holding these bytes and where in it they are, with
     /// a freshly opened handle of its own, for a provider that reads files.
     /// `None` for a source with no such file.
@@ -940,12 +948,17 @@ impl ReadSource for Spool {
         &self.identity
     }
 
-    fn check_unchanged(&self) -> Result<(), ArchiveError> {
+    fn check_private_copy(&self) -> Result<(), ArchiveError> {
         let current = SourceStamp::of(&self.file).map_err(|_| ArchiveError::SourceChanged)?;
         let named = identity_at(&self.path).map_err(|_| ArchiveError::SourceChanged)?;
         if current != self.stamp || named != self.handle {
             return Err(ArchiveError::SourceChanged);
         }
+        Ok(())
+    }
+
+    fn check_unchanged(&self) -> Result<(), ArchiveError> {
+        self.check_private_copy()?;
         match &self.backing {
             Some(backing) => backing.check_unchanged(),
             None => Ok(()),

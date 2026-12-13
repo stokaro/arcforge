@@ -168,10 +168,8 @@ pub(super) fn validate_state(value: &Value, scene: &str, entry_bytes: Option<u64
                     && value["selected_entry_name"].is_null()
                     && value["inspector_tab"] == 1
                     && nested["inside"] == format!("{NESTED_FIXTURE} › {INNER_ENTRY}")
-                    && nested["read_only"]
-                        == format!(
-                            "This archive is inside “{NESTED_FIXTURE}”. Saving changes back into the enclosing archive is not available yet."
-                        )
+                    && nested["read_only"].is_null()
+                    && nested["can_edit"] == true
                     && nested["can_go_back"] == true
                     && nested["can_go_forward"] == false
                     && rows(&["Notes/Readings.csv", "Notes/Station log.txt"])
@@ -246,7 +244,7 @@ mod tests {
                 value["selected_entry_name"] = json!(null);
                 value["inspector_tab"] = json!(1);
                 value["visible_rows"] = json!(["Notes/Readings.csv", "Notes/Station log.txt"]);
-                value["workspace_status"] = json!("Opened Field Notes 1.0.zip · Read-only");
+                value["workspace_status"] = json!("Opened Field Notes 1.0.zip");
                 let nested = &mut value["nested"];
                 nested["depth"] = json!(1);
                 nested["title"] = json!(INNER_NAME);
@@ -256,9 +254,7 @@ mod tests {
                 nested["folder"] = json!("Notes/");
                 nested["path"] = json!([NESTED_FIXTURE, "Releases", INNER_NAME, "Notes"]);
                 nested["inside"] = json!("Project files.zip › Releases/Field Notes 1.0.zip");
-                nested["read_only"] = json!(
-                    "This archive is inside “Project files.zip”. Saving changes back into the enclosing archive is not available yet."
-                );
+                nested["can_edit"] = json!(true);
                 nested["can_go_forward"] = json!(false);
             }
             _ => {}
@@ -334,7 +330,7 @@ mod tests {
                 "/nested/path/0",
                 json!("Field Notes 1.0.zip"),
             ),
-            ("116-nested-archive", "/nested/read_only", json!(null)),
+            ("116-nested-archive", "/nested/can_edit", json!(false)),
             ("116-nested-archive", "/nested/inside", json!(null)),
             ("116-nested-archive", "/inspector_tab", json!(0)),
             (

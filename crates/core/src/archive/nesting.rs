@@ -269,6 +269,26 @@ fn copy_capabilities(snapshot: &ArchiveSnapshot) -> Option<super::ArchiveCapabil
         .then(|| capabilities.for_edition(snapshot.capabilities().edition()))
 }
 
+impl ArchiveSnapshot {
+    /// Let the desktop stage edits of a copied child. Its only publication
+    /// target is a new file, and it keeps its original source identity.
+    pub fn for_nested_editing(mut self) -> Self {
+        if let Some(capabilities) = copy_capabilities(&self)
+            && capabilities.supports(ArchiveCapability::SaveCopy)
+        {
+            self.capabilities = capabilities;
+            if let Some(layer) = self
+                .location
+                .as_mut()
+                .and_then(|location| location.layers.last_mut())
+            {
+                layer.read_only = None;
+            }
+        }
+        self
+    }
+}
+
 /// Save edits of a nested ZIP to a new, caller-owned file. The child
 /// snapshot still refers to its original enclosing archive. Only the
 /// resulting copy can later replace the enclosing entry.
@@ -285,16 +305,20 @@ pub fn save_nested_archive_copy(
     let capabilities = copy_capabilities(&child).ok_or_else(|| {
         ArchiveError::Unsupported("This nested archive cannot save an edited copy.".into())
     })?;
-    child.check_backing()?;
-    let mut writable = (*child).clone();
-    writable.capabilities = capabilities;
+    let origin = child.origin.as_ref().ok_or(ArchiveError::SourceChanged)?;
+    origin.source.check_private_copy()?;
+    let writable = (child.capabilities() != &capabilities).then(|| {
+        let mut writable = (*child).clone();
+        writable.capabilities = capabilities;
+        writable
+    });
     let review = |metadata: &super::RewriteMetadataPreview| {
         let decision = review(metadata)?;
-        child.check_backing()?;
+        origin.source.check_private_copy()?;
         Ok(decision)
     };
     let saved = save_archive_reviewed_with_progress(
-        &writable,
+        writable.as_ref().unwrap_or(&child),
         edits,
         SaveTarget::NewFile(destination),
         limits,
@@ -315,11 +339,13 @@ pub fn stage_nested_replacement(
     cancel: &CancellationToken,
 ) -> Result<StagedFiles, ArchiveError> {
     cancel.check()?;
-    let writable_parent = copy_capabilities(parent).map(|capabilities| {
-        let mut writable = parent.clone();
-        writable.capabilities = capabilities;
-        writable
-    });
+    let writable_parent = copy_capabilities(parent)
+        .filter(|capabilities| capabilities != parent.capabilities())
+        .map(|capabilities| {
+            let mut writable = parent.clone();
+            writable.capabilities = capabilities;
+            writable
+        });
     let parent = writable_parent.as_ref().unwrap_or(parent);
     if parent.capabilities().provider != "zip-rs" {
         return Err(ArchiveError::Unsupported(

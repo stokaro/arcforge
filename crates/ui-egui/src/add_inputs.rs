@@ -38,6 +38,8 @@ pub(super) struct AddReview {
     alert: Option<(NativeAlertFuture, Waker)>,
     /// Items of other windows' transfers among the inputs (#55).
     transfer: Option<super::file_transfer::TransferIn>,
+    nested: bool,
+    copy_cut_items: bool,
 }
 
 impl ArchiveWorkspace {
@@ -144,8 +146,18 @@ impl ArchiveWorkspace {
         summary: PlanSummary,
         sync_source: Option<PathBuf>,
         write_profile: ZipWriteProfile,
-        transfer: Option<super::file_transfer::TransferIn>,
+        mut transfer: Option<super::file_transfer::TransferIn>,
     ) {
+        let nested = self.levels.is_nested();
+        let copy_cut_items = nested
+            && transfer
+                .as_ref()
+                .is_some_and(|transfer| transfer.tickets.iter().any(|ticket| ticket.moving));
+        if copy_cut_items && let Some(transfer) = &mut transfer {
+            // The child Save writes an independent copy. Its original
+            // enclosing entry may be saved later or never saved.
+            transfer.tickets.retain(|ticket| !ticket.moving);
+        }
         self.status = "Review the proposed changes.".into();
         self.add_review = Some(AddReview {
             generation: self.generation,
@@ -156,6 +168,8 @@ impl ArchiveWorkspace {
             page: 0,
             alert: None,
             transfer,
+            nested,
+            copy_cut_items,
         });
     }
 
@@ -318,7 +332,16 @@ impl AddReview {
             let _ = write!(detail, "\nDisk folder · {}", native_path::bounded(source));
         }
         if self.can_stage() {
-            detail.push_str("\nSave writes the staged changes to the archive.");
+            if self.copy_cut_items {
+                detail.push_str(
+                    "\nThe cut items will be copied here and kept in the source archive.",
+                );
+            }
+            detail.push_str(if self.nested {
+                "\nSave creates an edited child copy. Save each enclosing archive to publish its replacement."
+            } else {
+                "\nSave writes the staged changes to the archive."
+            });
         }
         if let Some(policy) = self.plan.metadata_policy
             && (summary.added > 0 || summary.replaced > 0)

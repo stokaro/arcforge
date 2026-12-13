@@ -315,16 +315,33 @@ drops what was ahead. Two entries with the same name open their own
 children: the window keeps the entry's ID, and Info shows which one it is
 ("2 of 2 named “dup.zip”") beside **Inside**, the nesting path.
 
-A child is read-only. Preview, Test, SHA-256, Extract and Export Listing
-work, and Test names the chain in its report. The edit commands stay in
-the menus and the row menu, turned off, and Info gives the reason ("This
-archive is inside “outer.zip”. Saving changes back into the enclosing
-archive is not available yet."). Commands that would act on the enclosing
-file are off: **Open As…**, the archive's Move, Rename and Trash, Repair,
-Rebuild Volumes and Forget Password. Open Archive needs a parent with no
-staged changes, since the entry is copied from the saved file; it is
-then off in the row menu and Go menu, and a double-click says why.
-Extraction proposes a folder named after the child, beside the file.
+Preview, Test, SHA-256, Extract and Export Listing work inside a child.
+Test names the chain in its report. ZIP and ZIP64 children support staged
+edits when they were copied as whole archives and the chain was opened
+without decrypting an enclosing entry or its filename list. Other
+children show the read-only reason in Info.
+
+**Save** and **Save As** in an editable child ask for a new file in the
+system Save panel. ArcForge writes and verifies the copy, then stages it
+in the exact enclosing ZIP entry and returns to that entry. **Save** the
+enclosing archive separately to publish the replacement. In a chain, repeat
+that step once per level. Undo in the enclosing archive removes the staged
+replacement while the separate child copy stays at the chosen path.
+The input review tells you when pasted items cut from another ArcForge
+window will be copied, with the original items kept in the source.
+
+If the enclosing archive changed, or its format cannot accept the
+replacement, the saved child remains at the chosen path and ArcForge
+reports where it is. Canceling before publication retains the staged edits
+in the current child. Save or revert them before navigating back. If a
+close request starts a child save that stages the replacement, the window
+stays open on the enclosing archive for that archive's own Save decision.
+
+Commands for the enclosing file, including **Open As…**, Move, Rename,
+Trash, Repair, Rebuild Volumes and Forget Password, are unavailable inside
+a child. Open Archive needs a parent with no staged changes because opening
+copies the entry from the saved file. Extraction proposes a folder named
+after the child, beside the file.
 
 Leaving a level releases its document, its private copy and its decrypted
 temporary copies. What an archive inside an encrypted one holds was

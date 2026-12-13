@@ -1031,10 +1031,12 @@ impl ArchiveWorkspace {
         } else {
             "Writing and verifying the archive…"
         };
+        let enclosing = self.nested_save_parent().map(Box::new);
         self.submit(
             Task::Save {
                 document,
                 destination: destination.clone(),
+                enclosing,
                 comment,
                 mode: self.view_mode,
                 review_timeout,
@@ -1060,7 +1062,7 @@ impl ArchiveWorkspace {
         {
             return;
         }
-        if self.source_changed && self.has_staged_edits() {
+        if self.source_changed && self.has_staged_edits() && !self.levels.is_nested() {
             self.edit(EditAction::Revalidate, context);
             if self.edit_pending {
                 self.revalidating = self.current;

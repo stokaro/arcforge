@@ -35,6 +35,7 @@ pub struct ReadyNested {
     /// Info's Inside row and the reason the archive is read-only.
     pub inside: Option<String>,
     pub read_only: Option<String>,
+    pub can_edit: bool,
     pub status: String,
     /// A job is running, with Stop shown.
     pub opening: bool,
@@ -258,6 +259,7 @@ impl ArchiveWorkspace {
                 .filter(|location| location.is_nested())
                 .map(|location| location.nesting_path(" › ")),
             read_only: document.snapshot.capabilities().read_only.clone(),
+            can_edit: self.toolbar_state().can_add,
             status: self.status.clone(),
             opening: self.current.is_some(),
             copied,

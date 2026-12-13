@@ -830,3 +830,61 @@ fn pasting_several_files_in_an_empty_window_says_why_nothing_opens() {
     workspace.dispatch_command(WorkspaceCommand::Paste, &context);
     assert_eq!(workspace.status, "The clipboard holds no archive to open.");
 }
+
+#[test]
+fn pasting_another_windows_cut_into_a_child_offers_to_copy_the_items() {
+    let _serial = serial();
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut source = moving_workspace(&fixture, &context);
+    let clipboard = TestClipboard::default();
+    clipboard.install(&mut source);
+    select_entry(&mut source, "Docs/guide.txt");
+    source.dispatch_command(WorkspaceCommand::Cut, &context);
+    clipboard.set_text(&copied_text(&source));
+    frames_until(&mut source, &context, true, |workspace| {
+        workspace.current_transfer_folder().is_some()
+    });
+
+    let other = egui::Context::default();
+    let mut target = ArchiveWorkspace::default();
+    let target_path = fixture.directory.join("target.zip");
+    let saved_child = fixture.directory.join("inner edited.zip");
+    let inner = stored_zip_entries(&[(b"target.txt", b"target")]);
+    fs::write(&target_path, stored_zip_entries(&[(b"inner.zip", &inner)])).unwrap();
+    target.open(target_path, &other);
+    finish_job(&mut target);
+    select_entry(&mut target, "inner.zip");
+    target.dispatch_command(WorkspaceCommand::OpenSelectedFolder, &other);
+    finish_job(&mut target);
+    assert_eq!(target.levels.depth(), 1);
+    clipboard.install(&mut target);
+    paste_from(&mut source, &mut target, &context, &other);
+    let alert = target
+        .add_review
+        .as_ref()
+        .unwrap()
+        .native_alert(target.appearance, false);
+    assert!(
+        alert
+            .detail
+            .contains("will be copied here and kept in the source archive")
+    );
+    target.answer_add_alert(NativeAlertAnswer::Action(0), &other);
+    finish_job(&mut target);
+
+    target.start_save_as(saved_child, &other);
+    finish_job(&mut target);
+    assert_eq!(target.levels.depth(), 0, "{:?}", target.error);
+    target.dispatch_command(WorkspaceCommand::Save, &other);
+    finish_job(&mut target);
+    assert!(target.error.is_none(), "{:?}", target.error);
+    select_entry(&mut target, "inner.zip");
+    target.dispatch_command(WorkspaceCommand::OpenSelectedFolder, &other);
+    finish_job(&mut target);
+    assert!(entry_paths(&target).contains(&"guide.txt".to_owned()));
+    frame(&mut source, &context, true);
+    finish_job(&mut source);
+    assert!(!source.has_staged_edits(), "{}", source.status);
+    assert!(entry_paths(&source).contains(&"Docs/guide.txt".to_owned()));
+}
