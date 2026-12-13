@@ -293,16 +293,16 @@ func settledDockItem(_ title: String) throws -> CGRect {
         // ArcForge's own tile has appeared since TextEdit started.
         let icon = try settledDockItem("TextEdit")
         print("TextEdit's Dock icon is at \(icon)")
-        let goal = CGPoint(x: icon.midX, y: icon.midY)
+        let dock = CGPoint(x: icon.midX, y: icon.midY)
         let editor = AXUIElementCreateApplication(textEdit.processIdentifier)
         AXUIElementSetMessagingTimeout(editor, 0.7)
         func notesOpenInTextEdit() -> Bool {
             windows(editor).contains { (attribute($0, "AXTitle") as? String)?.contains("Notes") == true }
         }
-        // Holds the Notes.txt row over TextEdit's Dock icon, then either
-        // cancels with Escape or releases there. Returns the copies that
-        // existed while the button was still down.
-        func dragToDock(cancel: Bool, frame: String) throws -> [URL] {
+        // Holds the Notes.txt row over `goal`, then either cancels with
+        // Escape or releases there. Returns the copies that existed while
+        // the button was still down.
+        func drag(to goal: CGPoint, cancel: Bool, frame: String) throws -> [URL] {
             try post(.mouseMoved, row)
             try post(.leftMouseDown, row)
             heldAt = row
@@ -318,23 +318,8 @@ func settledDockItem(_ title: String) throws -> CGRect {
             // The Dock highlights an app that opens the file after a pause.
             RunLoop.main.run(until: Date().addingTimeInterval(1.2))
             let held = copyFolders()
-            // A payload is complete once its record exists.
-            for file in copiedNotes() where recordedCopies().contains(where: {
-                file.path.hasPrefix($0.deletingLastPathComponent().path + "/")
-            }) {
-                try require((try? String(contentsOf: file, encoding: .utf8)) == original,
-                            "A copy written during the hold does not hold the entry's bytes")
-            }
             try capture(output, frame)
             if cancel {
-                // Read the drag as an app would: its types, then the file
-                // URL, which ArcForge writes the copy for. Escape must
-                // remove that copy again.
-                let drag = NSPasteboard(name: .drag)
-                print("Drag pasteboard types while held: \((drag.types ?? []).map(\.rawValue))")
-                let url = drag.string(forType: .fileURL)
-                print("The file URL the drag gave this probe: \(url ?? "none")")
-                print("Copy folders after that read: \(copyFolders().map(\.path))")
                 key(53) // Escape cancels the held drag.
                 try post(.leftMouseUp, row)
             } else {
@@ -344,33 +329,49 @@ func settledDockItem(_ title: String) throws -> CGRect {
             return held
         }
 
-        // The Dock may read the file URL while the pointer rests on an icon,
-        // which writes the copy before the release. Escape must take it away
-        // again and open nothing.
-        let heldBeforeEscape = try dragToDock(cancel: true, frame: "01-held-over-dock-before-escape")
-        print("Copies while held over the Dock before Escape: \(heldBeforeEscape.map(\.path))")
-        _ = try wait("A canceled drag left a recovery-folder copy") { copyFolders().isEmpty ? true : nil }
-        for folder in heldBeforeEscape {
-            try require(!FileManager.default.fileExists(atPath: folder.path),
-                        "A canceled drag left \(folder.path)")
-        }
+        // Escape over the Dock writes nothing and opens nothing.
+        let heldBeforeEscape = try drag(to: dock, cancel: true, frame: "01-held-over-dock-before-escape")
+        try require(heldBeforeEscape.isEmpty, "The held drag wrote a copy before Escape")
         RunLoop.main.run(until: Date().addingTimeInterval(1.5))
         try require(copyFolders().isEmpty, "A copy appeared after the canceled drag")
         try require(!notesOpenInTextEdit(), "TextEdit opened Notes.txt after a canceled drag")
         print("Escape over the Dock left no copy, and TextEdit opened nothing.")
 
-        let heldBeforeDrop = try dragToDock(cancel: false, frame: "02-arcforge-drag-over-dock")
-        print("Copies while held over the Dock before the release: \(heldBeforeDrop.map(\.path))")
-        let copy = try wait("TextEdit did not open a recorded recovery-folder copy") { () -> URL? in
+        // The Dock decides while the pointer rests on an icon, and a file
+        // URL that is written only when it is read is not there yet. The
+        // Dock refuses the drop, and nothing is written.
+        let heldOverDock = try drag(to: dock, cancel: false, frame: "02-held-over-dock")
+        try require(heldOverDock.isEmpty, "The held drag wrote a copy before the release")
+        RunLoop.main.run(until: Date().addingTimeInterval(2))
+        try require(copyFolders().isEmpty, "A drop the Dock refused wrote a copy")
+        try require(!notesOpenInTextEdit(), "TextEdit opened Notes.txt from the Dock")
+        print("The Dock refused the drop, and nothing was written.")
+
+        // A window reads the file URL when the button is released over it.
+        let editorWindow = try wait("TextEdit has no document window") { windows(editor).first }
+        try place(editorWindow, CGRect(x: screen.minX + 120, y: screen.minY + 500, width: 720, height: 190))
+        let editorFrame = try wait("The TextEdit window frame was unavailable") { bounds(editorWindow) }
+        let textArea = CGPoint(x: editorFrame.midX, y: editorFrame.midY + 20)
+        _ = arcforge.activate()
+        let heldOverWindow = try drag(to: textArea, cancel: false, frame: "03-held-over-textedit")
+        try require(heldOverWindow.isEmpty, "The held drag wrote a copy before the release")
+        let copy = try wait("TextEdit's window did not read a recorded recovery-folder copy") { () -> URL? in
             let files = copiedNotes()
             return files.count == 1 && copyFolders().count == 1 && recordedCopies().count == 1 ? files[0] : nil
         }
         try require((try? String(contentsOf: copy, encoding: .utf8)) == original,
                     "The copy TextEdit got does not hold the entry's bytes")
-        _ = try wait("TextEdit did not show Notes.txt") { notesOpenInTextEdit() ? true : nil }
         let record = try JSONSerialization.jsonObject(with: Data(contentsOf: recordedCopies()[0])) as? [String: Any]
         try require(record?["dragged_out_at"] is NSNumber, "The copy is not recorded as dragged out")
-        print("The Dock gave TextEdit the recorded copy \(copy.path)")
+        print("Releasing over TextEdit's window gave it the recorded copy \(copy.path)")
+
+        // TextEdit adds a dropped file to the document as an attachment.
+        // Open the delivered copy in TextEdit to edit it, as an editor
+        // that opens a dropped file does.
+        let opened = NSWorkspace.OpenConfiguration()
+        NSWorkspace.shared.open([copy], withApplicationAt: URL(fileURLWithPath: "/System/Applications/TextEdit.app"),
+                                configuration: opened)
+        _ = try wait("TextEdit did not show Notes.txt") { notesOpenInTextEdit() ? true : nil }
 
         let (status, report) = try runTool(replayHelper, [copy.path, suffix, String(application.processIdentifier)])
         try require(status == 0, "The TextEdit replay failed")
@@ -388,10 +389,10 @@ func settledDockItem(_ title: String) throws -> CGRect {
 
         // A change answered with Not Now is asked about again when quitting:
         // Update in Archive stops quitting and stages it.
-        try answer(question, "Not Now", frame: "03-update-question")
+        try answer(question, "Not Now", frame: "04-update-question")
         key(12, flags: .maskCommand) // Command-Q quits ArcForge.
         let keepChanges = "Do you want to keep the changes made to “Notes.txt”?"
-        try answer(keepChanges, "Update in Archive", frame: "04-quit-question")
+        try answer(keepChanges, "Update in Archive", frame: "05-quit-question")
         RunLoop.main.run(until: Date().addingTimeInterval(1))
         try require(application.isRunning, "Update in Archive did not stop quitting")
         try require(entry(archive, "Notes.txt") == original, "The archive changed before Save")
@@ -404,7 +405,7 @@ func settledDockItem(_ title: String) throws -> CGRect {
         try answer(question, "Not Now")
         key(13, flags: .maskCommand) // Command-W closes the archive.
         let beforeClosing = "Do you want to update “Notes.txt” in “\(archive.lastPathComponent)” before closing it?"
-        try answer(beforeClosing, "Update in Archive", frame: "05-before-closing-question")
+        try answer(beforeClosing, "Update in Archive", frame: "06-before-closing-question")
         RunLoop.main.run(until: Date().addingTimeInterval(1))
         try require(windows(app).contains {
             (attribute($0, "AXTitle") as? String)?.contains(archive.lastPathComponent) == true

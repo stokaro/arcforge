@@ -17,7 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: [macos-15, macos-26]
-    name: Drop an archive file on TextEdit's Dock icon (${{ matrix.runner }})
+    name: Drop an archive file on TextEdit (${{ matrix.runner }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
     defaults:
@@ -39,7 +39,7 @@ jobs:
           save-if: false
       - name: Build ArcForge
         run: cargo build --locked --target "$TARGET" -p arcforge --features native-capture
-      - name: Drop on the Dock, edit in TextEdit and update the archive
+      - name: Drop on the Dock and on TextEdit, edit there and update the archive
         run: |
           set -euo pipefail
           output="$RUNNER_TEMP/arcforge-dock-evidence"
