@@ -1279,7 +1279,10 @@ skipped in the review, and each file is reopened and must keep the planned
 identity, size and modification time while rars reads it. Every time rars
 opens a file it must have the change time it had the first time, so all the
 bytes rars reads come from one unchanged file, including the samples rars takes
-from a file of 1 MiB or more to see whether it compresses. A read from start to
+from a file of 1 MiB or more to see whether it compresses. A change time that
+moves during one read is checked by reading the file again, as for a ZIP, but
+the next opening still needs the first change time, so a link removed between
+two openings stops the write. A read from start to
 end in order gives the file's CRC32; a file read twice must give the same one,
 and a file rars read only in parts is read once more after writing. The archive is written into a
 stage next to its destination, then decoded completely with rars, which checks
@@ -1904,9 +1907,12 @@ permission evidence before and after reading. On Linux and macOS the inode
 change time must also stay the same while the file is read. A hard link to the
 file made or removed meanwhile also moves it: pasting files from another
 ArcForge window links them, and that window removes its own links when it
-closes. So a file whose change time alone moved during a complete read is read
-again, and kept only if it gives the same bytes with a steady change time. A
-changed input stops the write before publication. Review it again to use the current file and
+closes. So a file whose change time moved during a complete read is read again,
+and kept only if it gives the same bytes with a steady change time; a file
+rewritten with the same length and modification time is then written with its
+new bytes, as it would be had the rewrite come before the open. A read that
+started after a seek gives no bytes to compare, and a moved change time still
+stops it. A changed input stops the write before publication. Review it again to use the current file and
 its permissions. For a disk folder, publication checks its identity and
 permissions and writes the reviewed modification time. Staging an archive
 inside the selected folder can itself change that folder's live time.

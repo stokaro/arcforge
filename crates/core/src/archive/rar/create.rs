@@ -370,7 +370,7 @@ impl Read for InputReader {
         }
         let count = self
             .file
-            .read(&self.input, buffer)
+            .read(&self.input, buffer, &|| self.shared.cancel.check())
             .map_err(|error| self.shared.fail(error))?;
         if count == 0
             && let (Some(crc32), false) = (self.file.crc32(), self.reported)
@@ -1341,7 +1341,7 @@ fn expected_files(
         if first.is_some_and(|first| first != file.change_time()) {
             return Err(changed(entry.input));
         }
-        while file.read(entry.input, &mut buffer)? != 0 {
+        while file.read(entry.input, &mut buffer, &|| cancel.check())? != 0 {
             cancel.check()?;
         }
         *value = file.crc32();
