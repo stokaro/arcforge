@@ -116,6 +116,14 @@ public static class ArcForgeClipboardFiles
         finally { CloseClipboard(); }
     }
 }
+
+public static class ArcForgeWindowClose
+{
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+
+    // WM_CLOSE, as the title bar's close button sends it.
+    public static bool Close(IntPtr window) { return PostMessage(window, 0x0010, IntPtr.Zero, IntPtr.Zero); }
+}
 '@
 
 $report = [ordered]@{
@@ -214,10 +222,37 @@ function Save-Archive($Instance, [string]$Title) {
     Wait-For "$Title to finish" { -not (Test-Staged $Instance) } 30 | Out-Null
 }
 
+$sessionRoot = Join-Path ([IO.Path]::GetTempPath()) 'arcforge-sessions'
+# Windows that did not close when asked and were stopped.
+$killed = [Collections.Generic.List[string]]::new()
+
+function Get-Sessions {
+    if (-not (Test-Path -LiteralPath $sessionRoot)) { return @() }
+    @(Get-ChildItem -LiteralPath $sessionRoot -Directory -Filter 'session-*' | ForEach-Object Name)
+}
+
+# Close the window as its close button does. A stopped process leaves its
+# temporary session, and the next ArcForge would first ask to delete it.
 function Stop-ArcForge($Instance) {
-    if ($Instance -and -not $Instance.App.HasExited) {
-        Stop-Process -Id $Instance.App.Id -Force -ErrorAction SilentlyContinue
-        $Instance.App.WaitForExit(10000) | Out-Null
+    if (-not $Instance -or $Instance.App.HasExited) { return }
+    # A review left open would hold the close.
+    $review = Get-Review $Instance
+    if ($review) {
+        [void][ArcForgeDesktop]::SetForegroundWindow($review)
+        try { Send-Chord $Instance.App.Id 'Escape' } catch { }
+        Start-Sleep -Milliseconds 500
+    }
+    [void][ArcForgeWindowClose]::Close($Instance.Window)
+    if ($Instance.App.WaitForExit(10000)) { return }
+    $killed.Add($Instance.Name)
+    Stop-Process -Id $Instance.App.Id -Force -ErrorAction SilentlyContinue
+    $Instance.App.WaitForExit(10000) | Out-Null
+    # Only this check's ArcForge runs here, so with none left the sessions
+    # are its own.
+    if (-not @($started | Where-Object { -not $_.HasExited }).Count) {
+        foreach ($session in Get-Sessions) {
+            Remove-Item -LiteralPath (Join-Path $sessionRoot $session) -Recurse -Force -ErrorAction SilentlyContinue
+        }
     }
 }
 
@@ -248,6 +283,19 @@ function Show-Explorer([string]$Folder, [string]$Select = $null) {
     } | Out-Null
     Start-Sleep -Milliseconds 1200
     $handle
+}
+
+# Select the file in Explorer and copy it. Explorer selects it a moment
+# after its window shows, and Ctrl+C before that copies nothing.
+function Copy-InExplorer([string]$Folder, [string]$File) {
+    $window = Show-Explorer $Folder $File
+    Wait-For 'Explorer to put the file on the clipboard' {
+        $files = @([ArcForgeClipboardFiles]::Files())
+        if ($files -contains $File) { return , $files }
+        if ([ArcForgeDesktop]::GetForegroundWindow() -ne $window) { [void][ArcForgeDesktop]::SetForegroundWindow($window) }
+        Send-Chord 0 'Ctrl+C'
+        Start-Sleep -Milliseconds 700
+    } 30
 }
 
 function Get-Entries([string]$Archive) { @((Read-ZipEntries $Archive).entries | ForEach-Object { $_[0] } | Sort-Object) }
@@ -284,9 +332,13 @@ $lastFailure = $null
 
 function Invoke-Step([string]$Name, [scriptblock]$Body) {
     $script:lastFailure = $null
+    $stopped = $killed.Count
     try {
         $observed = & $Body
-        $report.steps.Add([ordered]@{ step = $Name; result = 'passed'; observed = $observed })
+        if ($killed.Count -gt $stopped) {
+            throw "ArcForge did not close when asked: $(@($killed)[$stopped..($killed.Count - 1)] -join ', ')."
+        }
+        $report.steps.Add([ordered]@{ step = $Name; result = 'passed'; observed = $observed; sessions_after = Get-Sessions })
     } catch {
         $state = if ($script:lastFailure) { $script:lastFailure } else { Get-FailureState }
         $report.problems.Add("${Name}: $($_.Exception.Message)")
@@ -296,12 +348,7 @@ function Invoke-Step([string]$Name, [scriptblock]$Body) {
 
 try {
     Invoke-Step 'Explorer copies a file and ArcForge pastes it as Add' {
-        $null = Show-Explorer $explorer $outside
-        Send-Chord 0 'Ctrl+C'
-        $copied = Wait-For 'Explorer to put the file on the clipboard' {
-            $files = [ArcForgeClipboardFiles]::Files()
-            if ($files -and ($files -contains $outside)) { , $files }
-        }
+        $copied = @(Copy-InExplorer $explorer $outside)
         $window = Start-ArcForge $target
         try {
             Show-Window $window
@@ -326,10 +373,10 @@ try {
             Save-Frame $window.Window 'copy-source'
             if (@([ArcForgeClipboardFiles]::Files()).Count -ne 0) { throw 'Files went on the clipboard before Explorer came to the front.' }
             $inboxWindow = Show-Explorer $inbox
-            $offered = Wait-For 'ArcForge to put the files on the clipboard' {
+            $offered = @(Wait-For 'ArcForge to put the files on the clipboard' {
                 $files = [ArcForgeClipboardFiles]::Files()
                 if ($files -and $files.Count -gt 0) { , $files }
-            } 30
+            } 30)
             if ($offered.Count -ne 1 -or [IO.Path]::GetFileName($offered[0]) -ne 'Docs') { throw "The clipboard holds $($offered -join ', ')." }
             Send-Chord 0 'Ctrl+V'
             $pasted = Join-Path $inbox 'Docs'
@@ -386,9 +433,7 @@ try {
 
     Invoke-Step 'An archive that cannot be changed refuses the paste' {
         $original = (Get-FileHash -LiteralPath $locked).Hash
-        $null = Show-Explorer $explorer $outside
-        Send-Chord 0 'Ctrl+C'
-        Wait-For 'Explorer to put the file on the clipboard' { [ArcForgeClipboardFiles]::Files() -contains $outside } | Out-Null
+        $null = Copy-InExplorer $explorer $outside
         $window = Start-ArcForge $locked
         try {
             Show-Window $window
