@@ -3041,6 +3041,16 @@ impl ArchiveWorkspace {
             return Ok(None);
         }
         let Some(alert) = self.test_alert() else {
+            // The test runs in the operation queue beside the window (#832),
+            // not as the window's job: a slow runner is still testing.
+            let testing = self.testing.running.is_some()
+                || self
+                    .document
+                    .as_ref()
+                    .is_some_and(|document| self.operations.test_of(document).is_some());
+            if testing {
+                return Ok(None);
+            }
             return Err(format!(
                 "testing {DAMAGED_FIXTURE} asked no alert: {}",
                 self.error.as_deref().unwrap_or(&self.status)

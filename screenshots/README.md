@@ -166,6 +166,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [macOS disk image install](macos-dmg/README.md) | The unsigned development image's Finder window in both appearances, Gatekeeper's verdict, the first launch and an archive opened from /Applications on Apple silicon macOS 15 and 26 and Intel macOS 15 CI runners, with Launch Services and Quick Look registrations through upgrade and uninstall |
 | [Quick Look extension lifecycle](quicklook-lifecycle/README.md) | System Settings' Quick Look sheet at the default election, off and on, on Apple silicon macOS 15 and 26 and Intel macOS 15, with pluginkit, Launch Services and Quick Look host records through install, Replace, repair, upgrade and uninstall beside a competing extension |
 | [Archive opening progress](archive-open-progress/README.md) | The phase, its counter and Stop while ArcForge searches, decodes and lists an archive |
+| [Files between ArcForge, file managers and a second window](file-transfer/README.md) | Copy and Paste with Finder, File Explorer and Files, a cut between two windows that removes the source only after the target saved, a TAR that refuses the paste, a Files drop on GNOME Wayland at 1× and 2×, and the quit question for a minimized window on macOS |
 | [ZIP extraction](zip-extraction/README.md) | Earlier Linux workspace and extraction states; known visual differences from BetterZip 6 |
 
 ## Captures from CI

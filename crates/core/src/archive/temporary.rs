@@ -24,6 +24,10 @@
 //!                              and its stage folder beside that archive
 //! ```
 //!
+//! A transfer folder (`work-<n>` with purpose `transfer`) holds archive
+//! items cut or copied for other windows and applications; its layout is
+//! in the `transfer` module (#55).
+//!
 //! A session is active while its lock is held. The system releases the lock
 //! when the process ends, however it ends, so a later session can tell an
 //! abandoned session from a running one without trusting a process ID that
@@ -51,6 +55,7 @@ mod scan;
 mod session;
 #[cfg(test)]
 mod tests;
+mod transfer;
 
 #[cfg(all(test, target_os = "macos"))]
 pub(in crate::archive) use copy::copy_into_place;
@@ -66,7 +71,10 @@ pub(in crate::archive) use save::{crash, journal_into};
 pub use scan::{
     AbandonedSession, FoundCopy, FoundState, Recovered, RecoveryScan, ScanLimits, StaleSpools,
 };
-pub use session::{Session, SessionError, in_recovery_root, recovery_root};
+pub use session::{Session, SessionError, in_recovery_root, plain_path, recovery_root};
+pub use transfer::{
+    Imported, ImportedTicket, Moved, Outgoing, Ticket, TicketState, clipboard_key, import,
+};
 
 /// The format of `session.json` and `copy.json`. A record of another format
 /// is never taken as one of this version's.

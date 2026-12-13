@@ -13,7 +13,7 @@ use arcforge_core::archive::{PasswordEvidence, PasswordStatus};
 const SENTINEL: &str = "sentinel-5d1c-Пароль";
 
 /// A copy of a rars fixture under `name` in an isolated directory.
-fn rar_copy(fixture: &str, name: &str) -> Fixture {
+pub(super) fn rar_copy(fixture: &str, name: &str) -> Fixture {
     let mut copy = Fixture::new(b"unused.txt");
     fs::remove_file(&copy.path).unwrap();
     let source = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -25,7 +25,7 @@ fn rar_copy(fixture: &str, name: &str) -> Fixture {
 }
 
 /// A prompt that records each request and gives the queued answers.
-fn prompt_answers(
+pub(super) fn prompt_answers(
     workspace: &mut ArchiveWorkspace,
     answers: &[Option<&str>],
 ) -> Arc<Mutex<Vec<PasswordRequest>>> {
@@ -148,7 +148,7 @@ fn the_window_closes_under_the_password_prompt_but_not_under_an_alert() {
 }
 
 /// Run the worker and the prompt until neither has anything left to do.
-fn settle(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
+pub(super) fn settle(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
     for _ in 0..16 {
         finish_job(workspace);
         workspace.service_native_picker(&NoNativeParent, context);

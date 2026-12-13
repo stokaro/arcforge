@@ -87,16 +87,38 @@ pub fn recovery_root() -> io::Result<PathBuf> {
     Ok(temporary.join(name))
 }
 
-/// Whether `path` is inside this user's recovery root, under the root's
-/// resolved path or under the system temporary folder's own spelling of it,
-/// such as `/var/folders/…` for `/private/var/folders/…` on macOS. A file
-/// there is a temporary copy: ArcForge keeps it out of its recent archives.
+/// Whether `path` is inside this user's recovery root, under any spelling
+/// of [`root_spellings`]. A file there is a temporary copy: ArcForge keeps
+/// it out of its recent archives.
 pub fn in_recovery_root(path: &Path) -> bool {
     let Ok(root) = recovery_root() else {
         return false;
     };
+    root_spellings(&root).any(|root| path.starts_with(root))
+}
+
+/// The resolved `root`, and the spellings other programs give it: without
+/// the `\\?\` prefix that Windows resolves a path to, as File Explorer and
+/// the clipboard name files, and below the system temporary folder's own
+/// spelling, such as `/var/folders/…` for `/private/var/folders/…` on macOS
+/// or a short `RUNNER~1` name on Windows.
+pub(super) fn root_spellings(root: &Path) -> impl Iterator<Item = PathBuf> {
+    let plain = plain_path(root);
     let alias = root.file_name().map(|name| std::env::temp_dir().join(name));
-    path.starts_with(&root) || alias.is_some_and(|alias| path.starts_with(alias))
+    std::iter::once(root.to_path_buf())
+        .chain(plain)
+        .chain(alias)
+}
+
+/// `path` without the `\\?\` prefix that Windows resolves a path to, as file
+/// managers and the clipboard spell it: `\\?\C:\x` is `C:\x`, and
+/// `\\?\UNC\server\share\x` is `\\server\share\x`. `None` for any other path.
+pub fn plain_path(path: &Path) -> Option<PathBuf> {
+    let rest = path.to_str()?.strip_prefix(r"\\?\")?;
+    if let Some(share) = rest.strip_prefix(r"UNC\") {
+        return Some(PathBuf::from(format!(r"\\{share}")));
+    }
+    (rest.as_bytes().get(1) == Some(&b':')).then(|| PathBuf::from(rest))
 }
 
 /// The private folder of this running process. Copies hold it through an
@@ -182,6 +204,17 @@ impl Session {
             held: AtomicU64::new(0),
             leftovers: Mutex::new(Vec::new()),
         }))
+    }
+
+    /// Close the session's lock as its process would by ending.
+    #[cfg(test)]
+    pub(super) fn release_lock_for_test(&self) {
+        drop(
+            self.lock
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take(),
+        );
     }
 
     /// The recovery root this session lives in.
