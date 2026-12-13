@@ -308,5 +308,64 @@ private func verifyPromisedFiles(in target: URL) throws {
         try drag(cancel: false)
         try verifyDelivery()
         print("A third gesture succeeded after the canceled drag")
+
+        // Files only: each item also offers apps a file URL, which Finder
+        // can read while the pointer crosses it. Finder still takes the
+        // promises, gets each file once, and the copies such reads wrote
+        // are removed.
+        for name in try deliveredNames(in: target) {
+            try FileManager.default.removeItem(at: target.appendingPathComponent(name))
+        }
+        let title = CGPoint(x: sourceFrame.minX + 275, y: sourceFrame.minY + 18)
+        try post(.leftMouseDown, title)
+        try post(.leftMouseUp, title)
+        _ = try wait("ArcForge did not regain focus before the files-only drag") {
+            NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier ? true : nil
+        }
+        let unused = try point("Unused.txt")
+        try post(.leftMouseDown, guide)
+        try post(.leftMouseUp, guide)
+        try post(.leftMouseDown, unused, flags: .maskCommand)
+        try post(.leftMouseUp, unused, flags: .maskCommand)
+        _ = try wait("The application did not select the two files") {
+            selected(namedRow(window, "Guide.txt")) && selected(namedRow(window, "Unused.txt"))
+                && !selected(namedRow(window, "Bundle Notes")) ? true : nil
+        }
+        try post(.mouseMoved, guide)
+        try post(.leftMouseDown, guide)
+        heldAt = guide
+        let start = CGPoint(x: guide.x + 12, y: guide.y)
+        try post(.leftMouseDragged, start)
+        for step in 1...14 {
+            let fraction = CGFloat(step) / 14
+            try post(.leftMouseDragged, CGPoint(x: start.x + (goal.x - start.x) * fraction,
+                                                y: start.y + (goal.y - start.y) * fraction))
+        }
+        heldAt = goal
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        try capture(output, "03-arcforge-files-over-finder")
+        print("Recorded copies while files were held over Finder: \(recordedCopies().count)")
+        try post(.leftMouseUp, goal)
+        heldAt = nil
+        let unusedFile = target.appendingPathComponent("Unused.txt")
+        do {
+            _ = try wait("Finder did not receive exactly the two files") {
+                (try? deliveredNames(in: target)) == ["Guide.txt", "Unused.txt"]
+                    && (try? Data(contentsOf: target.appendingPathComponent("Guide.txt"))) == Data("guide bytes\n".utf8)
+                    && (try? Data(contentsOf: unusedFile)) == Data("outside the selection\n".utf8) ? true : nil
+            }
+        } catch {
+            throw Failure("\(error). Destination: \((try? deliveredNames(in: target)) ?? [])")
+        }
+        _ = try wait("A copy written for the file URL stayed after Finder took the promises") {
+            recordedCopies().isEmpty ? true : nil
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+        try require(try deliveredNames(in: target) == ["Guide.txt", "Unused.txt"], "Finder received a file twice")
+        try require(try Data(contentsOf: archive) == source, "The original archive changed")
+        _ = finder.activate()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+        try capture(output, "04-finder-received-files-only")
+        print("Finder received the two selected files once each, and no copy stayed.")
     }
 }
