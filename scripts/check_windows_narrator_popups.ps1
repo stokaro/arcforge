@@ -15,19 +15,37 @@ function Wait-PopupValue([string]$Name, [string]$Value) {
     }
 }
 
+# Keep focus in the native menu while navigating it. The regular Press
+# helper restores the foreground window, which can dismiss a pop-up.
+function Press-MenuKey([string]$Chord) {
+    $foreground = [ArcForgeDesktop]::GetForegroundWindow()
+    $report.menu_input += [ordered]@{
+        key = $Chord
+        window_class = [ArcForgeDesktop]::ClassOf($foreground)
+        window_title = [ArcForgeDesktop]::Title($foreground)
+        focused = Describe-Element (Get-Focused $app.Id)
+    }
+    Send-Chord $app.Id $Chord
+}
+
+$report.menu_input = @()
 try {
     $report.stage = 'read the checksum menu and choose SHA-256'
     $null = Wait-PopupValue 'Checksum algorithm' 'CRC32'
     Press 'Space'
     Start-Sleep -Milliseconds 850
-    Press 'Home'
+    Press-MenuKey 'Home'
     Start-Sleep -Milliseconds 2500
-    Press 'Down'
+    Press-MenuKey 'Down'
     Start-Sleep -Milliseconds 2500
-    Press 'Enter'
-    $null = Wait-PopupValue 'Checksum algorithm' 'SHA-256'
-    Press 'Tab'
+    Press-MenuKey 'Enter'
+    $null = Wait-For 'SHA-256 as the selected checksum algorithm' {
+        $element = Find-Named $workspace 'Checksum algorithm'
+        if ((Get-ElementValue $element) -eq 'SHA-256') { $element }
+    }
+    if ((Get-Focused $app.Id).Current.Name -eq 'Checksum algorithm') { Press 'Tab' }
     $report.checksum_return_trail = Move-FocusTo $app.Id @('Checksum algorithm') -Maximum 80 -BeforeKey { Clear-NarratorWindows }
+    $null = Wait-PopupValue 'Checksum algorithm' 'SHA-256'
     $report.checksum_changed = Read-FocusedControl
     [void][ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '03-sha256-focus.png'))
 
@@ -37,9 +55,9 @@ try {
     $report.encoding_focus = Read-FocusedControl
     Press 'Space'
     Start-Sleep -Milliseconds 850
-    Press 'Home'
+    Press-MenuKey 'Home'
     Start-Sleep -Milliseconds 3000
-    Press 'Escape'
+    Press-MenuKey 'Escape'
     $null = Wait-PopupValue 'Filename encoding' $report.encoding_focus.value
     $report.encoding_return = Describe-Element (Get-Focused $app.Id)
     [void][ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '04-encoding-focus.png'))
