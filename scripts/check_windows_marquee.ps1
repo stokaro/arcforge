@@ -448,6 +448,9 @@ public sealed class ArcForgeMarquee
         int start = closing ? open : 0, end = closing ? 0 : open;
         int other = evidence.OpenWidths[1 - pane];
         var initial = PaneWidths(strip, graphics);
+        using var lastStrip = new Bitmap(strip.Width, strip.Height, PixelFormat.Format24bppRgb);
+        using var history = Graphics.FromImage(lastStrip);
+        history.DrawImageUnscaled(strip, 0, 0);
         if (initial[pane] != start || initial[1 - pane] != other)
             throw new InvalidOperationException($"Unexpected pane widths before {label}: {string.Join(", ", initial)}.");
         Move(toggle, true);
@@ -473,9 +476,16 @@ public sealed class ArcForgeMarquee
             int width = widths[pane];
             if (width != previous)
             {
-                if (closing ? width < end || width > previous : width > end || width < previous)
-                    throw new InvalidOperationException($"The divider reversed or passed its endpoint during {label}: {previous} to {width}, target {end}.");
                 transition.Samples.Add(new[] { now, width });
+                if (closing ? width < end || width > previous : width > end || width < previous)
+                {
+                    lastStrip.Save(Path.Combine(output, label + "-before-reversal-strip.png"), ImageFormat.Png);
+                    strip.Save(Path.Combine(output, label + "-reversal-strip.png"), ImageFormat.Png);
+                    Capture(label + "-following-window");
+                    var samples = string.Join("; ", transition.Samples.ConvertAll(s => $"{s[0]} ms = {s[1]} px"));
+                    throw new InvalidOperationException($"The divider reversed or passed its endpoint during {label}: {previous} to {width}, target {end}. Samples: {samples}.");
+                }
+                history.DrawImageUnscaled(strip, 0, 0);
                 previous = width;
                 if (width == end && endpoint < 0)
                     endpoint = now;
@@ -1000,7 +1010,8 @@ try {
     [ordered]@{
         status = $Report.Status
         reason = $Report.Reason
-        source_commit = $env:GITHUB_SHA
+        source_commit = if ($env:ARCFORGE_PRODUCT_COMMIT) { $env:ARCFORGE_PRODUCT_COMMIT } else { $env:GITHUB_SHA }
+        driver_commit = $env:GITHUB_SHA
         os_version = [Environment]::OSVersion.Version.ToString()
         fixture_sha256 = $FixtureHash
         fixture_rows = $FixtureRows
@@ -1029,7 +1040,8 @@ try {
         status = 'failed'
         reason = $_.Exception.Message
         exception = $_.Exception.GetBaseException().GetType().FullName
-        source_commit = $env:GITHUB_SHA
+        source_commit = if ($env:ARCFORGE_PRODUCT_COMMIT) { $env:ARCFORGE_PRODUCT_COMMIT } else { $env:GITHUB_SHA }
+        driver_commit = $env:GITHUB_SHA
         fixture_sha256 = $FixtureHash
         fixture_rows = $FixtureRows
     } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Output 'marquee.json') -Encoding utf8
