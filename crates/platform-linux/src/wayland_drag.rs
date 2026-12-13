@@ -116,7 +116,8 @@ fn deliver(
             .map(|_| ())
             .map_err(|err| err.to_string())
     });
-    eprintln!("wayland archive drag: finished {result:?}");
+    let message = format!("wayland archive drag: finished {result:?}");
+    eprintln!("{message}");
     source.destroy();
     device.release();
     let _ = queue.flush();
