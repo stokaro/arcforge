@@ -30,7 +30,13 @@ thread_local! {
     /// attached.
     static QUIT: RefCell<Option<Quit>> = const { RefCell::new(None) };
     static INSTALLED: Cell<bool> = const { Cell::new(false) };
+    /// The latest route; an older shell's drop leaves a newer one in place.
+    static LATEST: Cell<u64> = const { Cell::new(0) };
 }
+
+/// One call of [`route`], for [`unroute`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Route(u64);
 
 define_class!(
     // SAFETY: NSObject has no subclass invariants and this class has no
@@ -62,10 +68,12 @@ define_class!(
 /// Give quit events to `quit` until [`unroute`]. The handler replaces
 /// AppKit's, which it installs while the application finishes launching,
 /// before any window exists; the shell attaches later.
-pub(super) fn route(mtm: MainThreadMarker, quit: impl Fn() -> bool + 'static) {
+pub(super) fn route(mtm: MainThreadMarker, quit: impl Fn() -> bool + 'static) -> Route {
     QUIT.with(|slot| *slot.borrow_mut() = Some(Box::new(quit)));
+    let route = Route(LATEST.get() + 1);
+    LATEST.set(route.0);
     if INSTALLED.replace(true) {
-        return;
+        return route;
     }
     let allocated = QuitTarget::alloc(mtm).set_ivars(());
     // SAFETY: NSObject's designated initializer, after the (empty) Rust
@@ -87,9 +95,13 @@ pub(super) fn route(mtm: MainThreadMarker, quit: impl Fn() -> bool + 'static) {
         ];
     }
     std::mem::forget(target);
+    route
 }
 
-/// Quit events terminate the application again, as AppKit's handler did.
-pub(super) fn unroute() {
-    QUIT.with(|slot| slot.borrow_mut().take());
+/// Quit events terminate the application again, as AppKit's handler did,
+/// unless a later [`route`] replaced this one.
+pub(super) fn unroute(route: Route) {
+    if LATEST.get() == route.0 {
+        QUIT.with(|slot| slot.borrow_mut().take());
+    }
 }
