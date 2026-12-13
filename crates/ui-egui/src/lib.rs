@@ -48,12 +48,12 @@ mod listing;
 mod marquee;
 mod memory_prompt;
 mod moving;
-#[cfg(target_os = "macos")]
-pub use moving::outbound::ArchiveDragRequest;
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
-pub use moving::outbound::ArchiveDragWork;
+pub use moving::outbound::{AppCopies, ArchiveDragWork, PlannedAppCopies};
+#[cfg(target_os = "macos")]
+pub use moving::outbound::{ArchiveDragEnded, ArchiveDragRequest};
 #[cfg(target_os = "linux")]
-pub use moving::outbound::{DropFeedback, LinuxArchiveDragRequest, LinuxArchiveFiles};
+pub use moving::outbound::{DropFeedback, LinuxArchiveDragRequest};
 #[cfg(windows)]
 pub use moving::outbound::{WindowsArchiveDragRequest, WindowsArchiveDrop};
 mod native_path;

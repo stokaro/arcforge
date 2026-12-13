@@ -1,21 +1,26 @@
 //! AppKit owns the gesture and calls a writer only when a file promise is
-//! fulfilled. This adapter does not read archive data or stage a file.
+//! fulfilled. An app or the Dock that takes file URLs instead reads a
+//! promised URL, and the opener writes its copy only then. This adapter
+//! does not read archive data or stage a file itself.
 
 use std::cell::{Cell, RefCell};
 use std::ffi::CStr;
 use std::os::unix::ffi::OsStrExt as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use block2::{DynBlock, RcBlock};
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, ProtocolObject};
-use objc2::{AnyThread, DefinedClass, MainThreadOnly, Message, define_class, msg_send};
+use objc2::{
+    AnyThread, ClassType, DefinedClass, MainThreadOnly, Message, define_class, msg_send, sel,
+};
 use objc2_app_kit::{
     NSDragOperation, NSDraggingContext, NSDraggingItem, NSDraggingSession, NSDraggingSource,
     NSEvent, NSEventMask, NSEventType, NSFilePromiseProvider, NSFilePromiseProviderDelegate,
-    NSView, NSWindow, NSWorkspace,
+    NSPasteboard, NSPasteboardType, NSPasteboardTypeFileURL, NSPasteboardWriting,
+    NSPasteboardWritingOptions, NSView, NSWindow, NSWorkspace,
 };
 use objc2_foundation::{
     MainThreadMarker, NSArray, NSDictionary, NSError, NSLocalizedDescriptionKey, NSObject,
@@ -25,12 +30,85 @@ use objc2_uniform_type_identifiers::UTType;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 pub type PromiseWriter = Arc<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
+/// Write the copy an app reads by its file URL and give its path. AppKit
+/// may ask more than once; the opener gives the same path each time.
+pub type FileOpener = Arc<dyn Fn() -> Result<PathBuf, String> + Send + Sync>;
 
 pub struct FilePromise {
     pub name: String,
     pub directory: bool,
     pub write: PromiseWriter,
+    pub open: FileOpener,
 }
+
+fn file_url_type() -> &'static NSPasteboardType {
+    // SAFETY: AppKit exports this constant string for the process lifetime.
+    unsafe { NSPasteboardTypeFileURL }
+}
+
+struct ProviderState {
+    open: FileOpener,
+    directory: bool,
+}
+
+define_class!(
+    // SAFETY: NSFilePromiseProvider documents subclassing to add pasteboard
+    // types. The opener is Send + Sync and immutable after construction.
+    #[unsafe(super(NSFilePromiseProvider, NSObject))]
+    #[thread_kind = AnyThread]
+    #[ivars = ProviderState]
+    #[name = "ArcForgeOutboundFilePromiseProvider"]
+    struct PromiseProvider;
+
+    unsafe impl NSObjectProtocol for PromiseProvider {}
+
+    unsafe impl NSPasteboardWriting for PromiseProvider {
+        #[unsafe(method_id(writableTypesForPasteboard:))]
+        fn writable_types(&self, pasteboard: &NSPasteboard) -> Retained<NSArray<NSPasteboardType>> {
+            // SAFETY: NSFilePromiseProvider implements this required method
+            // of NSPasteboardWriting with this signature.
+            let promised: Retained<NSArray<NSPasteboardType>> =
+                unsafe { msg_send![super(self), writableTypesForPasteboard: pasteboard] };
+            let mut types = promised.to_vec();
+            types.push(file_url_type().retain());
+            NSArray::from_retained_slice(&types)
+        }
+
+        #[unsafe(method(writingOptionsForType:pasteboard:))]
+        fn writing_options(
+            &self,
+            kind: &NSPasteboardType,
+            pasteboard: &NSPasteboard,
+        ) -> NSPasteboardWritingOptions {
+            if kind.isEqualToString(file_url_type()) {
+                // Written only when a receiver reads it.
+                NSPasteboardWritingOptions::Promised
+            } else if NSFilePromiseProvider::class()
+                .instance_method(sel!(writingOptionsForType:pasteboard:))
+                .is_some()
+            {
+                // SAFETY: The superclass implements this optional method, as
+                // checked above, with this signature.
+                unsafe {
+                    msg_send![super(self), writingOptionsForType: kind, pasteboard: pasteboard]
+                }
+            } else {
+                NSPasteboardWritingOptions::empty()
+            }
+        }
+
+        #[unsafe(method_id(pasteboardPropertyListForType:))]
+        fn property_list(&self, kind: &NSPasteboardType) -> Option<Retained<AnyObject>> {
+            if !kind.isEqualToString(file_url_type()) {
+                // SAFETY: NSFilePromiseProvider implements this required
+                // method of NSPasteboardWriting with this signature.
+                return unsafe { msg_send![super(self), pasteboardPropertyListForType: kind] };
+            }
+            // The receiver waits for the URL, so the copy is written now.
+            self.file_url()
+        }
+    }
+);
 
 struct PromiseState {
     item: FilePromise,
@@ -98,9 +176,24 @@ define_class!(
     }
 );
 
+impl PromiseProvider {
+    fn file_url(&self) -> Option<Retained<AnyObject>> {
+        let path = (self.ivars().open)().ok()?;
+        let url = NSURL::fileURLWithPath_isDirectory(
+            &NSString::from_str(path.to_str()?),
+            self.ivars().directory,
+        );
+        url.pasteboardPropertyListForType(file_url_type())
+    }
+}
+
+type Ended = Box<dyn FnOnce(bool)>;
+
 #[derive(Default)]
 struct DragState {
     ended: Cell<bool>,
+    /// Told whether the receiver took the drop.
+    done: RefCell<Option<Ended>>,
 }
 
 define_class!(
@@ -125,8 +218,11 @@ define_class!(
         }
 
         #[unsafe(method(draggingSession:endedAtPoint:operation:))]
-        fn ended(&self, _: &NSDraggingSession, _: NSPoint, _: NSDragOperation) {
+        fn ended(&self, _: &NSDraggingSession, _: NSPoint, operation: NSDragOperation) {
             self.ivars().ended.set(true);
+            if let Some(done) = self.ivars().done.take() {
+                done(!operation.is_empty());
+            }
         }
     }
 );
@@ -217,7 +313,14 @@ impl ArchiveDrag {
     }
 
     /// Hand off a still-held drag from the workspace to the platform.
-    pub fn start(&mut self, promises: Vec<FilePromise>, wake: impl Fn() + 'static) -> bool {
+    /// `ended` learns whether the receiver took the drop, once AppKit ends
+    /// a drag that started.
+    pub fn start(
+        &mut self,
+        promises: Vec<FilePromise>,
+        wake: impl Fn() + 'static,
+        ended: impl FnOnce(bool) + 'static,
+    ) -> bool {
         let Some(mtm) = MainThreadMarker::new() else {
             return false;
         };
@@ -254,17 +357,28 @@ impl ArchiveDrag {
                 .filter(|kind| !kind.isDynamic() && kind.conformsToType(&fallback))
                 .unwrap_or(fallback);
             let icon = NSWorkspace::sharedWorkspace().iconForContentType(&content_type);
+            let opener = ProviderState {
+                open: item.open.clone(),
+                directory: item.directory,
+            };
             let delegate = Delegate::alloc().set_ivars(PromiseState {
                 item,
                 queue: queue.clone(),
             });
             // SAFETY: Initialize NSObject after installing the Rust fields.
             let delegate: Retained<Delegate> = unsafe { msg_send![super(delegate), init] };
-            let provider = NSFilePromiseProvider::initWithFileType_delegate(
-                NSFilePromiseProvider::alloc(),
-                &content_type.identifier(),
-                ProtocolObject::from_ref(&*delegate),
-            );
+            let delegate_object: &ProtocolObject<dyn NSFilePromiseProviderDelegate> =
+                ProtocolObject::from_ref(&*delegate);
+            let provider = PromiseProvider::alloc().set_ivars(opener);
+            // SAFETY: Run the superclass's designated initializer after
+            // installing the Rust fields; the delegate outlives the call.
+            let provider: Retained<PromiseProvider> = unsafe {
+                msg_send![
+                    super(provider),
+                    initWithFileType: &*content_type.identifier(),
+                    delegate: delegate_object
+                ]
+            };
             // SAFETY: userInfo retains our own delegate until AppKit disposes
             // this provider. The delegate has no owning reference back.
             unsafe { provider.setUserInfo(Some(delegate.as_ref())) };
@@ -285,7 +399,10 @@ impl ArchiveDrag {
             }
             items.push(drag);
         }
-        let source = DragSource::alloc(mtm).set_ivars(DragState::default());
+        let source = DragSource::alloc(mtm).set_ivars(DragState {
+            ended: Cell::new(false),
+            done: RefCell::new(Some(Box::new(ended))),
+        });
         // SAFETY: Initialize NSObject after installing the Rust fields.
         let source: Retained<DragSource> = unsafe { msg_send![super(source), init] };
         let session = view.beginDraggingSessionWithItems_event_source(

@@ -98,7 +98,7 @@ pub(super) fn prepare(
 }
 
 /// Where [`prepare_in`] puts the copy, found without writing anything.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 pub(super) fn planned(
     session: &Session,
     reserved: &Reserved,

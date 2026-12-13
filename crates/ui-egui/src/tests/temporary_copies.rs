@@ -2255,3 +2255,109 @@ fn filename_choices_inside_an_encrypted_archive_are_not_remembered() {
         assert!(asked.lock().unwrap().is_empty());
     }
 }
+
+/// Hold a native drag of the archive's first row, as dragging the row out
+/// of the window does.
+#[cfg(any(target_os = "macos", windows))]
+fn drag_first_row(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
+    workspace.set_native_archive_drag_attached(true);
+    let payload = workspace.drag_payload(&RowKey::Entry(0), 0).unwrap();
+    egui::DragAndDrop::set_payload(context, payload);
+}
+
+/// Edit a copy as its app would, and give the update question its turn.
+#[cfg(any(target_os = "macos", windows))]
+fn edit_in_app(workspace: &mut ArchiveWorkspace, context: &egui::Context, path: &Path) {
+    fs::write(path, b"saved in the app").unwrap();
+    let mut now = Instant::now();
+    sample_editor(workspace, &mut now);
+    sample_editor(workspace, &mut now);
+    show_editor_offer(workspace, context);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn an_app_that_reads_the_file_url_gets_one_copy_that_stays_watched_after_closing() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(&mut workspace, &[]);
+    drag_first_row(&mut workspace, &context);
+    let (requests, ended, work) = workspace.prepare_native_archive_drag(&context).unwrap();
+    workspace.native_archive_drag_started(work, &context);
+    let [request] = requests.as_slice() else {
+        panic!("one dragged row makes one item");
+    };
+    // The Dock reads the URL while the pointer is over an app's icon, and
+    // the app reads it again when it opens the file.
+    let path = (request.open)().unwrap();
+    assert_eq!((request.open)().unwrap(), path);
+    assert_eq!(path.file_name().unwrap(), "notes.txt");
+    assert!(path.starts_with(fixture.directory.join("sessions")));
+    ended(true);
+    workspace.update_archive_drag();
+    assert_eq!(workspace.status, "Gave the dropped items to the app");
+    assert_eq!(workspace.temporary.copies().len(), 1);
+
+    workspace.close(&context);
+    assert!(workspace.document.is_none());
+    assert!(path.exists());
+    edit_in_app(&mut workspace, &context, &path);
+    assert_eq!(
+        asked.lock().unwrap()[0].question,
+        "Do you want to update “notes.txt” in “fixture.zip”?"
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_file_url_read_while_the_drag_was_held_goes_when_no_app_took_the_drop() {
+    for finder_took_the_promise in [false, true] {
+        let fixture = Fixture::new(b"notes.txt");
+        let context = egui::Context::default();
+        let mut workspace = workspace_for(&fixture, &context);
+        drag_first_row(&mut workspace, &context);
+        let (requests, ended, work) = workspace.prepare_native_archive_drag(&context).unwrap();
+        workspace.native_archive_drag_started(work, &context);
+        let path = (requests[0].open)().unwrap();
+        assert!(path.exists());
+        let promised = fixture.directory.join("Finder").join("notes.txt");
+        if finder_took_the_promise {
+            fs::create_dir(promised.parent().unwrap()).unwrap();
+            (requests[0].write)(&promised).unwrap();
+        }
+        ended(finder_took_the_promise);
+        workspace.update_archive_drag();
+        assert!(!path.exists(), "{finder_took_the_promise}");
+        assert!(workspace.temporary.copies().is_empty());
+        assert_eq!(promised.exists(), finder_took_the_promise);
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn an_app_on_windows_gets_recorded_copies_that_stay_watched_after_closing() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(&mut workspace, &[]);
+    drag_first_row(&mut workspace, &context);
+    let (request, work) = workspace.prepare_windows_archive_drag(&context).unwrap();
+    workspace.native_archive_drag_started(work, &context);
+    let copies = (request.open)().unwrap();
+    let path = copies.paths()[0].clone();
+    assert_eq!(path.file_name().unwrap(), "notes.txt");
+    copies.hand_off().unwrap();
+    (request.complete)(Ok(true));
+    workspace.update_archive_drag();
+    assert_eq!(workspace.status, "Gave the dropped items to the app");
+    assert_eq!(workspace.temporary.copies().len(), 1);
+
+    workspace.close(&context);
+    assert!(path.exists());
+    edit_in_app(&mut workspace, &context, &path);
+    assert_eq!(
+        asked.lock().unwrap()[0].question,
+        "Do you want to update “notes.txt” in “fixture.zip”?"
+    );
+}

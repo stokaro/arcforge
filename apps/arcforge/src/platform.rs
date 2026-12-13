@@ -1342,7 +1342,7 @@ impl NativeShell {
             let _ = frame;
             if let Some(drag) = &mut self.archive_drag
                 && drag.has_outside_drag()
-                && let Some((items, work)) = workspace.prepare_native_archive_drag(context)
+                && let Some((items, ended, work)) = workspace.prepare_native_archive_drag(context)
             {
                 let items = items
                     .into_iter()
@@ -1350,10 +1350,11 @@ impl NativeShell {
                         name: item.name,
                         directory: item.directory,
                         write: item.write,
+                        open: item.open,
                     })
                     .collect();
                 let repaint = context.clone();
-                if drag.start(items, move || repaint.request_repaint()) {
+                if drag.start(items, move || repaint.request_repaint(), ended) {
                     workspace.native_archive_drag_started(work, context);
                     self.native_tracking_took_release = true;
                 }
@@ -1454,12 +1455,21 @@ impl NativeShell {
             {
                 let arcforge_ui_egui::WindowsArchiveDragRequest {
                     stage,
+                    open,
                     cancel,
                     complete,
                 } = request;
                 let repaint = context.clone();
                 if drag.queue(
                     move || stage().map(|drop| PreparedDrop::new(drop.paths, drop.staging)),
+                    // Recorded before the app gets the paths, so that the
+                    // copies stay and are watched.
+                    move || {
+                        let copies = open()?;
+                        let paths = copies.paths().to_vec();
+                        copies.hand_off()?;
+                        Ok(PreparedDrop::kept(paths))
+                    },
                     cancel,
                     move || repaint.has_requested_repaint(),
                     move |result| {
@@ -1636,8 +1646,8 @@ impl NativeShell {
                         paths: planned.paths,
                         write: Box::new(move || {
                             write().map(|files| PreparedFiles {
-                                paths: files.paths,
-                                hand_off: files.hand_off,
+                                paths: files.paths().to_vec(),
+                                hand_off: Box::new(move || files.hand_off()),
                             })
                         }),
                     }
@@ -1717,8 +1727,8 @@ impl NativeShell {
             },
             prepare: Box::new(move || {
                 prepare().map(|files| PreparedFiles {
-                    paths: files.paths,
-                    hand_off: files.hand_off,
+                    paths: files.paths().to_vec(),
+                    hand_off: Box::new(move || files.hand_off()),
                 })
             }),
             canceled,
