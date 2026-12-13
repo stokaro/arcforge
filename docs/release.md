@@ -999,21 +999,22 @@ source checks took 30.45 minutes, packaging 14.83 minutes, Quick Look
 of keeping the slowest of ten green runs under 45 minutes.
 [Slowest measured job](https://github.com/stokaro/arcforge/actions/runs/49084099168/job/150985788265).
 
-Two unsigned runs with this split passed all six native targets and the
+Three unsigned runs with this split passed all six native targets and the
 complete bundle set. The second commit changed only these release notes.
-Both jobs ran for less than 45 minutes in each run, giving #816 two of the
-ten required runs.
+Both Apple silicon jobs ran for less than 45 minutes in each run, giving
+#816 three of the ten required runs.
 
 | Commit | Apple silicon source checks | Apple silicon native package | Complete bundle set |
 |---|---:|---:|---|
 | `3c9b2e994` | [28:31](https://github.com/stokaro/arcforge/actions/runs/49098766035/job/151032202791) | [31:21](https://github.com/stokaro/arcforge/actions/runs/49098766035/job/151032202884) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49098766035/job/151058726935) |
 | `43fd3cb69` | [26:43](https://github.com/stokaro/arcforge/actions/runs/49108533080/job/151063009891) | [35:28](https://github.com/stokaro/arcforge/actions/runs/49108533080/job/151063010025) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49108533080/job/151088324231) |
+| `68b8a60a1` | [24:44](https://github.com/stokaro/arcforge/actions/runs/49134005876/job/151143871069) | [30:02](https://github.com/stokaro/arcforge/actions/runs/49134005876/job/151143871152) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49134005876/job/151173734661) |
 
-A third [candidate run](https://github.com/stokaro/arcforge/actions/runs/49130042219)
+An earlier [candidate run](https://github.com/stokaro/arcforge/actions/runs/49130042219)
 at `68b8a60a1` finished the Apple silicon source and package jobs in 23:32
 and 37:24. Its [Windows x64 native check](https://github.com/stokaro/arcforge/actions/runs/49130042219/job/151131110314)
 reported the opening Inspector divider going from 12 to 0 pixels before its
-297-pixel endpoint. The run failed and the count stays at two.
+297-pixel endpoint. That run failed and is excluded from the count.
 
 The [Windows diagnostic replay](https://github.com/stokaro/arcforge/actions/runs/49138966264)
 used the packaged x64 application from the same source commit on the
