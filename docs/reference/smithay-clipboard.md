@@ -12,8 +12,16 @@ removes the client's earlier device from the seat's list before it adds the
 new one, and drags and selections go only to the devices in that list. The
 clipboard's device is created after winit's, so it would get every drag and
 winit's none. A protocol trace of ArcForge in GNOME Shell 46 showed exactly
-that. So the clipboard's own device also takes drags of files, and there is
-one data device on every compositor.
+that. So the clipboard's own device also takes drags of files.
+
+eframe also creates a clipboard for each window it opens, such as a detached
+preview, and with it another data device. Mutter gives a drag to one device
+of the client, the newest. A device created while ArcForge does not have the
+keyboard focus also takes the earlier one out of the seat's list, so closing
+that window left none: no drop and no paste from another app until ArcForge
+started again. wlroots sends a drag to every device of a client, so each
+would have reported the same drop. The copy therefore gives every clipboard of one
+display the same thread and data device.
 
 The local copy under [vendor/smithay-clipboard](../../vendor/smithay-clipboard)
 comes from the
@@ -34,8 +42,9 @@ release through `[patch.crates-io]`.
    holds the handler an application sets with `set_file_drop_handler`, the
    events it gets (`Entered`, `Hovered`, `Left`, `Dropped`, each with the
    address of the surface's `wl_surface` proxy), and the decoder of a
-   `text/uri-list`, which keeps the local `file:` URIs. Unit tests cover the
-   decoder.
+   `text/uri-list`, which keeps the local `file:` URIs. The decoder is
+   public so that the tests in `apps/arcforge/src/wayland_drop.rs` cover it;
+   this crate is not a workspace member, and its own tests would not run.
 2. [`src/state.rs`](../../vendor/smithay-clipboard/src/state.rs): the data
    device handler, which ignored drags, now takes one that offers
    `text/uri-list` when the handler accepts its surface. It reads the list
@@ -45,7 +54,10 @@ release through `[patch.crates-io]`.
    over 16 MiB and a failed read are refused. Without a handler, drags are
    left alone, as in the release.
 3. [`src/lib.rs`](../../vendor/smithay-clipboard/src/lib.rs) exports the
-   `drag` module.
+   `drag` module, and `Clipboard::new` gives a display's existing worker
+   thread to every later clipboard of that display. The last clipboard to
+   drop ends the thread. A load sends its request and takes its reply under
+   one lock, so clipboards of two threads do not take each other's replies.
 
 `apps/arcforge/src/wayland_drop.rs` sets the handler for the archive
 window's surface and hands the files to egui as winit hands over a drop on

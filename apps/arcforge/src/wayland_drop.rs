@@ -188,4 +188,26 @@ mod tests {
         assert!(input.hovered_files.is_empty() && input.dropped_files.is_empty());
         assert_eq!(*drops.0.lock().unwrap(), Drops::default());
     }
+
+    #[test]
+    fn a_uri_list_gives_the_local_files() {
+        let list = b"# from a file manager\r\nfile:///home/user/A%20b.txt\r\nfile://localhost/tmp/\
+                     %C3%A9t%C3%A9\r\nhttps://example.com/x\r\nfile://other/share/x\r\nfile:/plain\n";
+        assert_eq!(
+            smithay_clipboard::drag::decode_uri_list(list),
+            [
+                PathBuf::from("/home/user/A b.txt"),
+                PathBuf::from("/tmp/été"),
+                PathBuf::from("/plain"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_malformed_escape_is_left_out() {
+        assert_eq!(
+            smithay_clipboard::drag::decode_uri_list(b"file:///a%2\r\nfile:///b%zz\r\nfile:///c"),
+            [PathBuf::from("/c")]
+        );
+    }
 }

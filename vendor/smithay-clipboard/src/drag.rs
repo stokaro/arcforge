@@ -50,8 +50,10 @@ pub(crate) fn report(event: FileDrag) -> Option<bool> {
     Some(handler(event))
 }
 
-/// The local paths of the `file:` URIs in a `text/uri-list`.
-pub(crate) fn decode_uri_list(list: &[u8]) -> Vec<PathBuf> {
+/// The local paths of the `file:` URIs in a `text/uri-list`. Public for the
+/// tests in ArcForge, which runs them; this crate is not a workspace member.
+#[doc(hidden)]
+pub fn decode_uri_list(list: &[u8]) -> Vec<PathBuf> {
     list.split(|byte| *byte == b'\n')
         .map(|line| line.strip_suffix(b"\r").unwrap_or(line))
         .filter(|line| !line.is_empty() && !line.starts_with(b"#"))
@@ -88,31 +90,4 @@ fn file_uri_path(uri: &[u8]) -> Option<PathBuf> {
         }
     }
     Some(PathBuf::from(OsString::from_vec(decoded)))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_uri_list_gives_the_local_files() {
-        let list = b"# from a file manager\r\nfile:///home/user/A%20b.txt\r\nfile://localhost/tmp/\
-                     %C3%A9t%C3%A9\r\nhttps://example.com/x\r\nfile://other/share/x\r\nfile:/plain\n";
-        assert_eq!(
-            decode_uri_list(list),
-            [
-                PathBuf::from("/home/user/A b.txt"),
-                PathBuf::from("/tmp/été"),
-                PathBuf::from("/plain"),
-            ]
-        );
-    }
-
-    #[test]
-    fn a_malformed_escape_is_left_out() {
-        assert_eq!(
-            decode_uri_list(b"file:///a%2\r\nfile:///b%zz\r\nfile:///c"),
-            [PathBuf::from("/c")]
-        );
-    }
 }
