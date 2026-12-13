@@ -86,6 +86,11 @@ The independent ZIP and filesystem checks passed, and both archive hashes
 stayed fixed during extraction. The capture driver simulates the edit by
 writing to the temporary copy after the native handoff.
 
+The [Linux ARM64 X11 capture](https://github.com/stokaro/arcforge/actions/runs/49062343444/artifacts/16655680642)
+also passed at `8baf9ddae`. It recorded the same extraction counts and
+independently verified both ZIPs and the extracted files. The archive
+association, native inbound drop, and the external-source-change checks passed.
+
 The macOS 26 hosted job now selects TextEdit for scene 109. To replay this
 mode on a macOS desktop with Accessibility and Quartz input access, set
 `ARCFORGE_CAPTURE_TEXTEDIT=1` for `cargo xtask gui-capture`. The observer
