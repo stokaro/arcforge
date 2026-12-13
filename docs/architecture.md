@@ -476,14 +476,15 @@ Provider acceptance tests must include files/ranges beyond 4 GiB, boundary arith
 
 For a direct Stored ZIP preview, the provider checks the directory,
 selected local header and descriptor before opening an entry-relative
-byte view. A request reads at most 4 KiB with its own cancellation and
-read budget. It checks the provider file and any outer backing source
+byte view. Each page holds up to 4 KiB of original bytes. Its request reads
+up to three bytes of UTF-8 context on each side under the same cancellation
+token and read budget. It checks the provider file and any outer backing source
 around the read. The view owns the source session without copying its
 index. Each window is partial and carries no checksum result. The preview
 window applies it only to the same selection and request, and releases
 the view on close. [Large preview acquisition](decisions/large-preview-acquisition.md).
 
-Sequential Hex preparation uses the existing private `SpoolWriter` and
+Sequential preview preparation uses the existing private `SpoolWriter` and
 the provider's checked stream. It keeps scratch space above the
 free-space reserve, reports predecessor and output bytes on the preview
 ticket, and honors its cancellation token. The result retains the spool

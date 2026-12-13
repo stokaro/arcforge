@@ -49,7 +49,8 @@ pub mod post_action;
 pub mod preset;
 mod preview_range;
 pub use preview_range::{
-    EntryPreviewRange, EntryPreviewWindow, PREVIEW_WINDOW_BYTES, PreviewRangeIntegrity,
+    EntryPreviewPage, EntryPreviewRange, EntryPreviewWindow, PREVIEW_WINDOW_BYTES,
+    PreviewRangeIntegrity,
 };
 mod preview_spool;
 pub use preview_spool::prepare_entry_preview_range;

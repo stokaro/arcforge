@@ -5,7 +5,7 @@ display a small part of an entry while keeping archive I/O, decoder memory,
 and scratch space accountable. The desktop currently shares a complete
 `EntryPreviewPayload` between its whole-entry views. The automatic view
 reads up to 25 MiB and the whole-entry explicit view reads up to 64 MiB.
-Larger plain Stored ZIP entries can open a partial Hex view in the
+Larger plain Stored ZIP entries can open a partial Text and Hex view in the
 separate preview window. [Preview limits](../reference/limits.md#previews-545).
 
 ## Acquisition choices
@@ -122,16 +122,21 @@ their hashes.
 
 ### Desktop Stored view
 
-The explicit preview window reads one 4 KiB Hex page at a time for a
-plain Stored ZIP entry exceeding the whole-entry budget. The Inspector
-offers **Open Hex Preview** for these entries. The page number can jump
-to the end without traversing earlier bytes. Copy Page copies only the
-displayed original-byte rows with entry-relative offsets. The view marks
-its checksum unchecked. The range reopens an independently checked
-provider handle per request, so canceling a page does not affect a later
-request's budget or token. Closing the window or changing the selection
-discards the partial bytes and invalidates the request. The executable
-range replay uses the same provider path as the desktop.
+The Inspector offers **Open Paged Preview** for a plain Stored ZIP entry
+exceeding the whole-entry budget. The separate window reads one 4 KiB page
+at a time and shows Text and Hex for that page. It can jump to the end of
+the entry without traversing earlier bytes. Each UTF-8 character belongs
+to the page on which it starts. Up to three bytes of context on each side
+keep it intact. Text replaces invalid byte sequences with U+FFFD and tells
+the user when that happens. Hex keeps the exact 4 KiB byte window and
+entry-relative offsets. **Copy Page** copies the selected representation.
+The view labels its checksum unchecked.
+
+The range reopens an independently checked provider handle per request, so
+canceling a page leaves later reads with a fresh budget and token.
+Closing the window or changing the selection discards the partial bytes
+and invalidates the request. The executable range replay measures the
+4 KiB raw-read interface of the same provider path.
 
 Three runs through the production adapter on macOS ARM64 27.2.1 read
 161 bytes for range setup and exactly 16 KiB for four 4 KiB pages of
@@ -162,13 +167,13 @@ session were removed in all six 7z runs.
 ## Desktop preparation for sequential entries
 
 For an eligible large or unknown-size entry that needs a decoder, the
-separate preview window offers **Prepare Hex Preview**. The archive worker
+separate preview window offers **Prepare Paged Preview**. The archive worker
 streams one entry into ArcForge's private spool with the normal free-space
 reserve. The window shows decoded predecessor bytes separately from the
 bytes written for the entry and offers **Stop**. If the decoded length is
 unknown, the preparation shows bytes written and learns the page count
 from the completed file. The built-in viewer waits for the entry and source
-checks to finish before serving its Hex pages.
+checks to finish before serving its Text and Hex pages.
 
 The finished view reports the provider's checksum result. It checks the
 spool and its original source before and after each read. Closing the

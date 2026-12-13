@@ -2817,10 +2817,10 @@ pub(super) fn execute(
                     }
                 })
             };
-            let window = source.read(*offset, &limits, &request.cancel)?;
+            let content = source.read_page(*offset, &limits, &request.cancel)?;
             Ok(Completed::PreviewPage(super::range_preview::Page {
                 source,
-                window,
+                content,
                 error: None,
             }))
         }

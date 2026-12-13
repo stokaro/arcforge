@@ -4451,6 +4451,9 @@ impl ArchiveWorkspace {
                     if self.status == READING_PREVIEW {
                         self.status.clear();
                     }
+                    if self.range_preview.is_none() {
+                        self.preview_hex = true;
+                    }
                     self.range_preview = Some(page);
                 }
             }
@@ -5643,7 +5646,13 @@ impl ArchiveWorkspace {
                 ui.input_mut(|input| input.events.push(egui::Event::Copy));
             }
             let can_read = !loading && self.toolbar_state().can_preview;
-            if let Some(offset) = page.show(ui, can_read, self.preview_all_text_selected, copy) {
+            if let Some(offset) = page.show(
+                ui,
+                can_read,
+                &mut self.preview_hex,
+                self.preview_all_text_selected,
+                copy,
+            ) {
                 let source = Some(Arc::clone(&page.source));
                 self.preview_all_text_selected = false;
                 self.load_range_page(document.clone(), entry, source, offset, ui.ctx());
@@ -11625,8 +11634,8 @@ impl ArchiveWorkspace {
             "Load this large file on demand."
         } else {
             match paged {
-                Some(PagedPreview::Direct) => "Open Hex to read part of this file.",
-                Some(PagedPreview::Prepare) => "Prepare a private copy to read this file in Hex.",
+                Some(PagedPreview::Direct) => "Jump to any part of this file.",
+                Some(PagedPreview::Prepare) => "Preparing this preview uses temporary disk space.",
                 None => "This file is too large to preview.",
             }
         });
@@ -11641,11 +11650,11 @@ impl ArchiveWorkspace {
                     "Load Preview"
                 } else {
                     match paged {
-                        Some(PagedPreview::Direct) => "Open Hex Preview",
+                        Some(PagedPreview::Direct) => "Open Paged Preview",
                         Some(PagedPreview::Prepare) if origin == PreviewOrigin::Window => {
-                            "Prepare Hex Preview"
+                            "Prepare Paged Preview"
                         }
-                        Some(PagedPreview::Prepare) => "Open Hex Preview",
+                        Some(PagedPreview::Prepare) => "Open Paged Preview",
                         None => "Load Full Preview",
                     }
                 }),

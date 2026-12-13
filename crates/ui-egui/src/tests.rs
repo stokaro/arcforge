@@ -4283,7 +4283,7 @@ fn the_preview_window_offers_to_prepare_an_unknown_size_entry() {
     let size = egui::vec2(1280.0, 800.0);
     native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
     let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
-    let (button, _) = painted_text_rect(&output, "Prepare Hex Preview")
+    let (button, _) = painted_text_rect(&output, "Prepare Paged Preview")
         .expect("an explicit action for the unknown-length file");
     click_workspace(
         &context,
@@ -4329,9 +4329,11 @@ fn the_preview_window_offers_to_prepare_an_unknown_size_entry() {
         arcforge_core::archive::PreviewRangeIntegrity::Verified
     );
     assert_eq!(
-        page.window.bytes,
+        page.content.window.bytes,
         content[..arcforge_core::archive::PREVIEW_WINDOW_BYTES]
     );
+    assert_eq!(page.content.text.as_bytes(), page.content.window.bytes);
+    assert!(!page.content.text_lossy);
     workspace.close_preview_window();
     assert!(workspace.range_preview.is_none());
 }
@@ -4340,6 +4342,10 @@ fn the_preview_window_offers_to_prepare_an_unknown_size_entry() {
 fn the_preview_window_reads_a_large_stored_zip_entry_in_original_byte_pages() {
     let fixture = Fixture::new(b"large.bin");
     let mut payload = vec![b'a'; jobs::EXTENDED_PREVIEW_BYTES as usize + 1];
+    let page_bytes = arcforge_core::archive::PREVIEW_WINDOW_BYTES;
+    let boundary = page_bytes - 1;
+    let wide = "🦀";
+    payload[boundary..boundary + wide.len()].copy_from_slice(wide.as_bytes());
     payload[jobs::EXTENDED_PREVIEW_BYTES as usize] = b'z';
     fs::write(&fixture.path, stored_zip(b"large.bin", &payload)).unwrap();
     let context = egui::Context::default();
@@ -4356,13 +4362,84 @@ fn the_preview_window_reads_a_large_stored_zip_entry_in_original_byte_pages() {
     );
     finish_job(&mut workspace);
     let page = workspace.range_preview.as_ref().expect("first byte page");
-    assert_eq!(page.window.offset, 0);
-    assert_eq!(
-        page.window.bytes,
-        vec![b'a'; arcforge_core::archive::PREVIEW_WINDOW_BYTES]
-    );
+    assert_eq!(page.content.window.offset, 0);
+    assert_eq!(page.content.window.bytes, payload[..page_bytes]);
     assert!(workspace.preview.is_none(), "no whole payload was loaded");
 
+    configure_style(&context);
+    let size = egui::vec2(1280.0, 800.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let (text_tab, _) =
+        painted_text_rect(&output, "Text (UTF-8)").expect("a paged UTF-8 view is available");
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        text_tab.center(),
+        egui::PointerButton::Primary,
+        3,
+    );
+    workspace.dispatch_command(WorkspaceCommand::SelectAllPreview, &context);
+    workspace.dispatch_command(WorkspaceCommand::CopyPreview, &context);
+    let output = native_workspace_frame(&context, &mut workspace, size, 6, vec![]);
+    let expected = format!("{}{wide}", "a".repeat(boundary));
+    assert!(
+        output
+            .platform_output
+            .commands
+            .contains(&egui::OutputCommand::CopyText(expected)),
+        "the first page owns the character starting before its byte boundary"
+    );
+    let (next_button, _) = painted_text_rect(&output, "Next").unwrap();
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        next_button.center(),
+        egui::PointerButton::Primary,
+        7,
+    );
+    finish_job(&mut workspace);
+    let page = workspace.range_preview.as_ref().unwrap();
+    assert_eq!(page.content.window.offset, page_bytes as u64);
+    assert_eq!(
+        page.content.window.bytes,
+        payload[page_bytes..2 * page_bytes]
+    );
+    workspace.dispatch_command(WorkspaceCommand::SelectAllPreview, &context);
+    workspace.dispatch_command(WorkspaceCommand::CopyPreview, &context);
+    let output = native_workspace_frame(&context, &mut workspace, size, 10, vec![]);
+    let expected = "a".repeat(page_bytes - (wide.len() - 1));
+    assert!(
+        output
+            .platform_output
+            .commands
+            .contains(&egui::OutputCommand::CopyText(expected)),
+        "continuation bytes from the previous page are skipped in the text view"
+    );
+    let (previous_button, _) = painted_text_rect(&output, "Previous").unwrap();
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        previous_button.center(),
+        egui::PointerButton::Primary,
+        11,
+    );
+    finish_job(&mut workspace);
+    let output = native_workspace_frame(&context, &mut workspace, size, 14, vec![]);
+    let (hex_tab, _) = painted_text_rect(&output, "Hex").unwrap();
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        hex_tab.center(),
+        egui::PointerButton::Primary,
+        15,
+    );
+
+    let page = workspace.range_preview.as_ref().unwrap();
     let source = Some(Arc::clone(&page.source));
     let document = workspace.document.clone().unwrap();
     let (worker, requests, _replies) = Worker::test_channels();
@@ -4381,7 +4458,16 @@ fn the_preview_window_reads_a_large_stored_zip_entry_in_original_byte_pages() {
         ticket: canceled.ticket,
         result: Err(ArchiveError::SourceChanged),
     });
-    assert_eq!(workspace.range_preview.as_ref().unwrap().window.offset, 0);
+    assert_eq!(
+        workspace
+            .range_preview
+            .as_ref()
+            .unwrap()
+            .content
+            .window
+            .offset,
+        0
+    );
     assert!(!workspace.source_changed);
 
     workspace.load_range_page(document, 0, source, jobs::EXTENDED_PREVIEW_BYTES, &context);
@@ -4392,19 +4478,13 @@ fn the_preview_window_reads_a_large_stored_zip_entry_in_original_byte_pages() {
         result: jobs::execute(&request, &report),
     });
     let page = workspace.range_preview.as_ref().unwrap();
-    assert_eq!(page.window.offset, jobs::EXTENDED_PREVIEW_BYTES);
-    assert_eq!(page.window.bytes, b"z");
+    assert_eq!(page.content.window.offset, jobs::EXTENDED_PREVIEW_BYTES);
+    assert_eq!(page.content.window.bytes, b"z");
 
     configure_style(&context);
     workspace.dispatch_command(WorkspaceCommand::SelectAllPreview, &context);
     workspace.dispatch_command(WorkspaceCommand::CopyPreview, &context);
-    let output = native_workspace_frame(
-        &context,
-        &mut workspace,
-        egui::vec2(1280.0, 800.0),
-        1,
-        vec![],
-    );
+    let output = native_workspace_frame(&context, &mut workspace, size, 18, vec![]);
     let mut expected = String::new();
     jobs::write_hex_row_at(&mut expected, jobs::EXTENDED_PREVIEW_BYTES, b"z");
     assert!(

@@ -654,6 +654,22 @@ fn stored_preview_windows_skip_payload_and_refuse_a_replaced_source() {
     let page = range.read(offset as u64, &limits, &cancel).unwrap();
     assert_eq!(page.offset, offset as u64);
     assert_eq!(page.bytes, payload[offset..offset + PREVIEW_WINDOW_BYTES]);
+    let text_limits = ArchiveLimits {
+        max_read_bytes: PREVIEW_WINDOW_BYTES as u64 + 6,
+        ..limits.clone()
+    };
+    let text_page = range
+        .read_page(offset as u64, &text_limits, &cancel)
+        .unwrap();
+    assert_eq!(text_page.window.bytes, page.bytes);
+    let short_context = ArchiveLimits {
+        max_read_bytes: text_limits.max_read_bytes - 1,
+        ..text_limits
+    };
+    assert!(matches!(
+        range.read_page(offset as u64, &short_context, &cancel),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
     let tail = range.read(range.size() - 3, &limits, &cancel).unwrap();
     assert_eq!(tail.bytes, payload[payload.len() - 3..]);
     assert!(
