@@ -196,9 +196,20 @@ fn pasting_files_from_a_file_manager_stages_the_plan_of_add() {
             .iter()
             .any(|item| item.path == "Docs/pasted.txt" && item.source.as_deref() == Some(&file))
     );
+    let saved = workspace
+        .document
+        .as_ref()
+        .unwrap()
+        .properties
+        .archive
+        .records;
     workspace.answer_add_alert(NativeAlertAnswer::Action(0), &context);
     finish_job(&mut workspace);
     assert!(entry_paths(&workspace).contains(&"Docs/pasted.txt".to_owned()));
+    // Archive info counts the staged entry, as its Size does.
+    let document = workspace.document.as_ref().unwrap();
+    assert_eq!(crate::archive_entries(document), saved + 1);
+    assert_eq!(crate::archive_entries(document), document.totals.entries);
 }
 
 #[test]

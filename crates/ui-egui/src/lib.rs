@@ -10561,7 +10561,7 @@ impl ArchiveWorkspace {
         inspector_section_heading(ui, "Archive info");
         ui.add_space(18.0);
         let rows = [
-            ("Entries", document.properties.archive.records.to_string()),
+            ("Entries", archive_entries(document).to_string()),
             (
                 "Size",
                 total_size(document.totals.size, document.totals.size_unknown),
@@ -10926,11 +10926,7 @@ impl ArchiveWorkspace {
         } else {
             inspector_section_heading(ui, "Archive info");
             ui.add_space(22.0);
-            inspector_property(
-                ui,
-                "Entries",
-                &document.properties.archive.records.to_string(),
-            );
+            inspector_property(ui, "Entries", &archive_entries(document).to_string());
             inspector_property(
                 ui,
                 "Size",
@@ -13791,6 +13787,16 @@ fn display_basename(entry: &ArchiveEntry) -> String {
         name.chars().take(1024).collect()
     } else {
         bounded_display(name)
+    }
+}
+
+/// The entries Archive info counts: the archive's records, or with staged
+/// edits the entries a save writes, which Size and the status line count.
+fn archive_entries(document: &PreparedDocument) -> u64 {
+    if document.edits.is_dirty() {
+        document.totals.entries
+    } else {
+        document.properties.archive.records
     }
 }
 
