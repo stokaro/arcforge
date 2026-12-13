@@ -1,6 +1,9 @@
-name: Replay an ArcForge archive drag to Nautilus
+name: Archive drops and editor updates on Wayland
 
 on:
+  schedule:
+    - cron: '52 4 * * 1'
+  workflow_dispatch:
   push:
     branches: [p1/zip-outbound-release-integration]
 
@@ -9,6 +12,7 @@ permissions:
 
 jobs:
   native-arcforge-wayland:
+    if: github.event_name != 'schedule' || github.repository == 'stokaro/arcforge'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:

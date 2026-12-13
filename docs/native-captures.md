@@ -1072,6 +1072,40 @@ The separate [scheduled ZIP64 stress run](zip64-verification.md#scheduled-stress
 exercises materialized offsets and exact entry counts under a fixed runner
 budget. The ordinary native matrix retains its bounded package verification.
 
+### ZIP editing acceptance gates
+
+The bounded `cargo xtask check` suite covers rejected ZIP passwords and volume
+selections, incomplete extraction, and interrupted saves. For example,
+`an_interrupted_zip_save_leaves_the_original_or_its_checked_output` exercises
+interrupted publication and recovery, while `a_failed_extraction_reports_retained_files_and_preserves_a_failed_replacement`
+checks the exact output left by a failed CLI extraction. The capture
+validator also rejects mismatched archive revisions and a changed viewport
+or selection after returning from the compact workspace.
+
+The native ZIP replay generates its input from
+[its Python fixture and independent verifier](../xtask/src/gui_capture/verify_editor_extraction.py).
+The fixture uses original synthetic text. The replay compares the saved ZIP
+and extracted files against known bytes, names and times. On macOS and Linux
+it checks non-default directory and file permissions in both the ZIP and the
+extracted tree. The verifier's own tests reject changed contents, unexpected
+paths and times, and POSIX metadata silently replaced with default values.
+
+Finder, File Explorer and Nautilus have separate weekly workflows. They run
+on `main` each Monday and support a manual replay. The linked jobs give the
+maintainers the commands, evidence and runner budgets for each desktop.
+
+| Desktop | Schedule (UTC) | Last measured job time | Budget per job |
+| --- | --- | --- | --- |
+| [Finder](../.github/workflows/probe-p1-outbound-finder.yml), macOS 15 and 26 ARM64 | 04:13 | 5:08 to 5:15 | 35 min |
+| [File Explorer](../.github/workflows/probe-p1-outbound-explorer.yml), Windows x64 and ARM64 | 04:36 | 4:52 to 6:26 | 50 min |
+| [Nautilus](../.github/workflows/probe-arcforge-wayland-workspace.yml), Linux x64 Sway Wayland | 04:52 | 7:56 | 30 min |
+
+The outbound evidence below is from `e3918e89f`, before the schedule was
+enabled. The ordinary six-target CI still verifies the packaged programs.
+The separate desktop drag replays exercise the native capture build.
+[#540](https://github.com/stokaro/arcforge/issues/540) tracks X11 outbound
+drag and broader receiving-app coverage.
+
 The workflow retains the production renderer on each OS. Native macOS
 captures verify the Metal backend, and Windows and Linux captures use Glow.
 Runtime failures remain visible. Rendering evidence comes from an observed
@@ -1153,6 +1187,10 @@ method in `msi-lifecycle.json` and the opened archive in
 
 ## Outbound Finder drops from ArcForge
 
+The [combined-source replay](https://github.com/stokaro/arcforge/actions/runs/49084024979)
+passed at `e3918e89f` on macOS 15 and 26. The artifact records both
+successful drops and the canceled gesture in between.
+
 The [native replay](https://github.com/stokaro/arcforge/actions/runs/49021525521)
 used the debug ArcForge executable at `5dca73c32d0a76b2637e3a7a4df5a681b1104dd3`
 on ARM64 macOS 15.8.3 and 26.7.3. In one window it copied to Finder, pressed
@@ -1165,6 +1203,10 @@ ArcForge releases the egui gesture at that handoff so the source can start
 another drag after the native session ends.
 
 ## Outbound File Explorer drops from ArcForge
+
+The [combined-source replay](https://github.com/stokaro/arcforge/actions/runs/49084024942)
+passed at `e3918e89f` on Windows x64 and ARM64. It checked the folder's
+contents, the download mark, and cancellation between copies.
 
 The [native replay](https://github.com/stokaro/arcforge/actions/runs/49032889114)
 used the debug ArcForge executable at `3d38def1` on Windows Server 2025
@@ -1182,3 +1224,14 @@ with the staging directory kept alive for eight seconds. Passing the drive
 or UNC spelling of the same checked staging path restored actual copying.
 The adapter verifies both spellings on the worker before offering the paths
 to the Shell. See the [native screenshot and replay](../screenshots/windows-explorer-archive-drop/README.md).
+
+## Outbound Wayland drops and editor updates
+
+The [combined-source replay](https://github.com/stokaro/arcforge/actions/runs/49084025024)
+passed at `e3918e89f` on Ubuntu 24.04 x64 with Sway 1.9 and Nautilus 46.4.
+The job built ArcForge with the Winit revision in `Cargo.lock` and checked
+file, folder and mixed selections with a canceled drag between copies. It
+also checked a real Mousepad save, recovery after quitting, and approving
+an edit after closing the archive. Python read the resulting ZIP and
+matched the edited file and unchanged sibling. See the
+[Wayland captures and fixture details](../screenshots/wayland-archive-drop/README.md).

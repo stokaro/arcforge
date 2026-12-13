@@ -1,14 +1,18 @@
-name: Replay ArcForge copying archive entries to Explorer
+name: Archive drops to File Explorer
 
 on:
+  schedule:
+    - cron: '36 4 * * 1'
+  workflow_dispatch:
   push:
-    branches: [probe/p1-wayland-outbound-current, p1/zip-outbound-release-integration]
+    branches: [p1/zip-outbound-release-integration]
 
 permissions:
   contents: read
 
 jobs:
   explorer-outbound:
+    if: github.event_name != 'schedule' || github.repository == 'stokaro/arcforge'
     name: ArcForge Explorer copy (${{ matrix.target }})
     strategy:
       fail-fast: false

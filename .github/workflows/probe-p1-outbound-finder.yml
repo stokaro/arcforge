@@ -1,14 +1,18 @@
-name: Probe outbound archive drops on macOS
+name: Archive drops to Finder
 
 on:
+  schedule:
+    - cron: '13 4 * * 1'
+  workflow_dispatch:
   push:
-    branches: [probe/p1-wayland-outbound-current, p1/zip-outbound-release-integration]
+    branches: [p1/zip-outbound-release-integration]
 
 permissions:
   contents: read
 
 jobs:
   finder-drop:
+    if: github.event_name != 'schedule' || github.repository == 'stokaro/arcforge'
     strategy:
       fail-fast: false
       matrix:
