@@ -13,10 +13,8 @@ pub(crate) fn support() -> FileClipboardSupport {
     // to a window that does not have focus.
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     if std::env::var_os("DISPLAY").is_none() {
-        return FileClipboardSupport::Missing(
-            "this session has no X server (Xwayland), through which ArcForge exchanges files with \
-             other apps",
-        );
+        // Short enough for the status line of a window at its minimum width.
+        return FileClipboardSupport::Missing("no X server (Xwayland) runs");
     }
     match Clipboard::new() {
         Ok(clipboard) => FileClipboardSupport::Available(Box::new(SystemFiles::new(clipboard))),

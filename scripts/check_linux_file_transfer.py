@@ -33,6 +33,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -569,8 +570,9 @@ class Replay:
     def wayland_no_x_server(self, app, pointer):
         pointer.click(self.status_bar())
         select_all_then("ctrl+c")
+        # The whole note, so that the status line shows it uncut.
         found = wait("the note that copying files needs an X server",
-                     lambda: "x server" in self.screen_text(), 15)
+                     lambda: re.search(r"xwayland\W*\s*runs", self.screen_text()), 15)
         self.frame("wayland-no-x-server")
         return {"note_seen": bool(found)}
 
