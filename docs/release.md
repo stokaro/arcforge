@@ -1006,6 +1006,29 @@ where the tests and the release build took longer too, so its limit leaves
 little room. A signed build also waits for Apple in the merge job, whose
 limit is then 90 minutes; that wait has not been measured.
 
+For unsigned Apple silicon builds, the source job runs `cargo xtask check`
+alongside the native packaging job. The complete bundle set requires both
+jobs to pass. Signed builds keep the source check in the native job.
+The source job uses its own Rust cache, and the native job retains package
+verification, Quick Look, and its desktop checks.
+
+Before the split, ten green Apple silicon legs on December 12 and 13 took
+43.18 to 74.03 minutes, with a median of 53.21 minutes. In the slowest leg,
+source checks took 30.45 minutes, packaging 14.83 minutes, Quick Look
+8.10 minutes, and GUI capture 7.03 minutes. Issue #816 tracks the target
+of keeping the slowest of ten green runs under 45 minutes.
+[Slowest measured job](https://github.com/stokaro/arcforge/actions/runs/49084099168/job/150985788265).
+
+Two unsigned runs with this split passed all six native targets and the
+complete bundle set. The second commit changed only these release notes.
+Both jobs ran for less than 45 minutes in each run, giving #816 two of the
+ten required runs.
+
+| Commit | Apple silicon source checks | Apple silicon native package | Complete bundle set |
+|---|---:|---:|---|
+| `3c9b2e994` | [28:31](https://github.com/stokaro/arcforge/actions/runs/49098766035/job/151032202791) | [31:21](https://github.com/stokaro/arcforge/actions/runs/49098766035/job/151032202884) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49098766035/job/151058726935) |
+| `43fd3cb69` | [26:43](https://github.com/stokaro/arcforge/actions/runs/49108533080/job/151063009891) | [35:28](https://github.com/stokaro/arcforge/actions/runs/49108533080/job/151063010025) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49108533080/job/151088324231) |
+
 ## macOS Developer ID signing
 
 The tag workflow calls CI with `sign_macos: true` and passes these organization

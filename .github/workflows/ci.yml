@@ -104,6 +104,7 @@ jobs:
     outputs:
       matrix: ${{ steps.targets.outputs.matrix }}
       universal: ${{ steps.targets.outputs.universal }}
+      macos_arm64_runner: ${{ steps.targets.outputs.macos_arm64_runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -151,7 +152,54 @@ jobs:
         run: |
           matrix="$(cargo xtask ci-matrix)"
           universal="$(cargo xtask ci-universal-matrix)"
-          printf 'matrix=%s\nuniversal=%s\n' "$matrix" "$universal" >> "$GITHUB_OUTPUT"
+          macos_arm64_runner="$(jq -er '.include[] | select(.target == "aarch64-apple-darwin") | .runner' <<< "$matrix")"
+          printf 'matrix=%s\nuniversal=%s\nmacos_arm64_runner=%s\n' "$matrix" "$universal" "$macos_arm64_runner" >> "$GITHUB_OUTPUT"
+  macos-arm64-check:
+    # Unsigned Apple silicon source checks can run alongside packaging.
+    name: Source checks aarch64-apple-darwin
+    needs: matrix
+    if: ${{ !inputs.sign_macos }}
+    runs-on: ${{ needs.matrix.outputs.macos_arm64_runner }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_TERM_COLOR: always
+      RUST_BACKTRACE: "1"
+      TARGET: aarch64-apple-darwin
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install the archive reference readers
+        run: |
+          command -v gtar >/dev/null || brew install gnu-tar
+          command -v zstd >/dev/null || brew install zstd
+          command -v 7zz >/dev/null || brew install sevenzip
+          for tool in python3 bzip2 xz zstd gtar; do "$tool" --version | head -n 1; done
+          bsdtar --version
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy --component rustfmt --target "$TARGET"
+      - name: Select the AppKit toolbar SDK for macOS source checks
+        id: macos-sdk
+        run: |
+          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          sdk="$(xcrun --sdk macosx --show-sdk-path)"
+          version="$(xcrun --sdk macosx --show-sdk-version)"
+          echo "Building with macOS SDK $version"
+          printf 'DEVELOPER_DIR=%s\nSDKROOT=%s\n' "$DEVELOPER_DIR" "$sdk" >> "$GITHUB_ENV"
+          printf 'cache-suffix=-sdk-%s\n' "$version" >> "$GITHUB_OUTPUT"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: aarch64-apple-darwin${{ steps.macos-sdk.outputs.cache-suffix }}-source-check
+      - name: Record support evidence in this run
+        if: inputs.record_evidence
+        run: echo "ARCFORGE_RECORDING_EVIDENCE=1" >> "$GITHUB_ENV"
+      - name: Format, layers, Clippy, tests and build
+        run: cargo xtask check --target "$TARGET"
   native:
     name: Native ${{ matrix.target }}
     needs: matrix
@@ -170,8 +218,8 @@ jobs:
     # and took 48 to 59 minutes on 10 December; runs were cancelled at 60
     # while saving the cache after every step had passed (#692). The packaged
     # checks add about 1.5 minutes per leg, so Windows gets the same
-    # half-again margin as Intel macOS: 90 minutes. The Apple silicon leg took
-    # 39 to 56 minutes on 11 December and gets 75 until it is shorter (#816).
+    # half-again margin as Intel macOS: 90 minutes. The Apple silicon leg
+    # keeps 75 minutes while we measure parallel unsigned source checks (#816).
     # Windows ARM64 used nearly 90 minutes before reaching cache publication
     # after the native tests and MSI evidence passed on 12 December.
     timeout-minutes: >-
@@ -273,6 +321,7 @@ jobs:
         if: inputs.record_evidence
         run: echo "ARCFORGE_RECORDING_EVIDENCE=1" >> "$GITHUB_ENV"
       - name: Format, layers, Clippy, tests and build
+        if: matrix.target != 'aarch64-apple-darwin' || inputs.sign_macos
         run: cargo xtask check --target "$TARGET"
       # Official UnRAR 7.23, downloaded from RARLAB at run time and checked
       # against its SHA-256, tests every archive ArcForge's RAR tests save.
@@ -1390,8 +1439,11 @@ jobs:
   # the set is the six native targets. Where they run, they must pass first.
   bundles:
     name: Complete release bundle set
-    needs: [native, macos-universal, macos-universal-check]
-    if: ${{ !cancelled() && needs.native.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    needs: [native, macos-arm64-check, macos-universal, macos-universal-check]
+    if: >-
+      ${{ !cancelled() && needs.native.result == 'success'
+      && (inputs.sign_macos || needs.macos-arm64-check.result == 'success')
+      && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
