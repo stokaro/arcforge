@@ -99,13 +99,50 @@ and removal.
 |---|---|---|---|
 | DEB | amd64 | Ubuntu 24.04.5 LTS, glibc 2.39 | Container install, upgrade, archive operations, and removal |
 | DEB | arm64 | Ubuntu 24.04.5 LTS, glibc 2.39 | Container install, upgrade, archive operations, and removal |
-| AppImage, RPM | x86-64, ARM64 | Pending | Tracked in [#60](https://github.com/stokaro/arcforge/issues/60) |
+| RPM | x86_64 | Fedora 44, glibc 2.43 | Container install, upgrade, archive operations, and removal |
+| RPM | aarch64 | Fedora 44, glibc 2.43 | Container install, upgrade, archive operations, and removal |
+| AppImage | x86-64, ARM64 | Pending | Tracked in [#60](https://github.com/stokaro/arcforge/issues/60) |
 
-Both DEB tests used the portable binaries from `d5b92dade` and installed
-libadwaita 1.5.0, libwayland-client 1.22.0, libX11 1.8.7, and libxkbcommon 1.6.0.
-These are observed runtime versions. Minimum runtime requirements, additional
-distributions, and installed desktop tests for Wayland, X11, file panels,
-and HiDPI still need their own evidence. [Portable build evidence](https://github.com/stokaro/arcforge/actions/runs/49161609078)
+The installation tests used the portable binaries from `d5b92dade`. Ubuntu
+installed libadwaita 1.5.0, libwayland-client 1.22.0, libX11 1.8.7, and
+libxkbcommon 1.6.0. Fedora installed libadwaita 1.9.4, libwayland-client 1.26.0,
+libX11 1.8.13, and libxkbcommon 1.13.1.
+These are observed runtime versions. On Fedora x86_64, the installed RPM
+opened a ZIP with spaces, Unicode, and a leading hyphen in its name through
+the desktop launcher under Xvfb. It also presented a window for the archive
+and submitted a surface buffer to headless Weston 15.0.2 through Wayland.
+Minimum runtime requirements, additional distributions, file panels, and
+installed HiDPI workflows still need their own evidence.
+[Portable build evidence](https://github.com/stokaro/arcforge/actions/runs/49161609078)
+
+### Linux development RPM
+
+On native Fedora 44, install `rpm-build` and use the checkout that supplied the
+portable Linux bundle. Pass that bundle's directory to the packaging command:
+
+```sh
+cargo xtask package-rpm --directory /path/to/portable-bundle
+```
+
+RPM's ELF dependency generator records requirements from the three inspected
+executables. The [spec](../release/linux/arcforge.spec) adds the desktop tools
+and libraries loaded at runtime. The packager verifies that the RPM contains
+the inspected executable bytes. It writes the RPM, checksum, and input build
+record to `dist/rpm/arcforge-<version>-1.<architecture>/`. The user can install
+it with `sudo dnf install /absolute/path/to/arcforge-<version>-1.<architecture>.rpm`.
+The package owns the application, GTK helper, desktop entry, icons, and
+documentation in the system directories. Notices live in
+`/usr/share/licenses/arcforge`. The Linux code, linked dependencies and
+embedded assets carry the terms recorded in the spec and shipped notices.
+
+On the build machine, run the [predecessor builder](../scripts/make_linux_rpm_predecessor.sh)
+with the current RPM and a new output directory. It needs `cpio` and
+`diffutils`. It builds release 0 with the same executable bytes and a retired
+icon. Transfer the two RPMs and their checksums to a disposable native Fedora
+system. Install `diffutils` and `util-linux` there and run the
+[lifecycle probe](../scripts/check_linux_rpm_install.sh) as root with the
+predecessor and current RPM paths, in that order. The probe checks package
+ownership, CLI archive operations, settings, and the user's ZIP default.
 
 ### Free variant
 

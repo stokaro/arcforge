@@ -36,6 +36,7 @@ Usage: cargo xtask <command> [options]
   test     Run workspace tests (requires a runnable target)
   package  Build development bundles and SHA-256 checksums (optional macOS signing)
   package-deb  Build a development DEB from the inspected native Linux bundle
+  package-rpm  Build a development RPM from the inspected native Linux bundle
   package-universal  Merge both macOS bundles into the universal one (macOS)
   ci-matrix  Print native target/runner matrix from release/targets.json
   ci-universal-matrix  Print the runners that check the universal macOS bundle
@@ -51,6 +52,7 @@ check/build/test: [--target TARGET] [--release] [--variant VARIANT]
 package: [--target TARGET] [--release] [--sign-macos] [--variant VARIANT]
          (always uses release profile)
 package-deb: [--target TARGET] [--directory BUNDLE_DIR] (default: dist; output: dist/debian)
+package-rpm: [--target TARGET] [--directory BUNDLE_DIR] (default: dist; output: dist/rpm)
 verify-package: [--target TARGET] [--directory DIR] (default: the variant's folder)
                 [--variant VARIANT] (app-store: inspects the sandboxed app and does not
                                      start it)
@@ -172,6 +174,7 @@ fn execute() -> Result<()> {
         Some(operation @ ("build" | "test")) => cargo_operation(&root, operation, &options),
         Some("package") => package::run(&root, &options),
         Some("package-deb") => release::debian::package(&root, &options),
+        Some("package-rpm") => release::rpm::package(&root, &options),
         Some("package-universal") => package::universal::run(&root, &options),
         Some("ci-matrix") => release::matrix(&root),
         Some("ci-universal-matrix") => release::universal_matrix(&root),
@@ -350,6 +353,7 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
             | "test"
             | "package"
             | "package-deb"
+            | "package-rpm"
             | "verify-package"
             | "bench-package"
             | "verify-dmg"
@@ -362,6 +366,7 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
         command,
         "verify-package"
             | "package-deb"
+            | "package-rpm"
             | "package-universal"
             | "bench-package"
             | "verify-dmg"

@@ -7,9 +7,11 @@ pub(crate) mod debian;
 pub(crate) mod disk_image;
 pub(crate) mod exclusions;
 pub(crate) mod extensions;
+mod linux_package;
 pub(crate) mod macos_signing;
 mod manifest;
 pub(crate) mod msi;
+pub(crate) mod rpm;
 pub(crate) mod universal;
 pub(crate) mod unpack;
 

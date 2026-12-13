@@ -5,8 +5,11 @@ use std::io::Write;
 use std::path::Path;
 use std::process::Command;
 
-use super::{Manifest, Target, VERSION, inspect, source_state, unpack::Directory};
-use crate::package::{application_icon_files, copy_directory, copy_file, hash_file, host_target};
+#[cfg(unix)]
+use super::linux_package::set_payload_directory_modes;
+use super::linux_package::{command_output, publish, stage_payload};
+use super::{Manifest, VERSION, inspect, source_state, unpack::Directory};
+use crate::package::{copy_file, host_target};
 use crate::{Options, Result};
 
 const MAINTAINER: &str = "Stokaro <5462781+denisvmedia@users.noreply.github.com>";
@@ -51,6 +54,12 @@ pub fn package(root: &Path, options: &Options) -> Result<()> {
     let temporary = Directory::new_in(&destination)?;
     let payload = temporary.0.join("debian/arcforge");
     let executables = stage_payload(&delivery.directory.0, &payload, target)?;
+    let copyright = payload.join("usr/share/doc/arcforge/copyright");
+    copy_file(&delivery.directory.0.join("LICENSE"), &copyright)?;
+    writeln!(
+        OpenOptions::new().append(true).open(copyright)?,
+        "\nSee /usr/share/arcforge/THIRD_PARTY_NOTICES.md for bundled components and licenses."
+    )?;
     let control = payload.join("DEBIAN");
     fs::create_dir(&control)?;
     let dependencies = linked_dependencies(&temporary.0, &payload, &executables)?;
@@ -78,43 +87,7 @@ pub fn package(root: &Path, options: &Options) -> Result<()> {
             .arg(&payload)
             .arg(&archive),
     )?;
-    let digest = hash_file(&archive)?;
-    fs::write(
-        output.join(format!("{filename}.sha256")),
-        format!("{digest}  {filename}\n"),
-    )?;
-    fs::write(
-        output.join("DEB-BUILD-INFO.json"),
-        serde_json::to_vec_pretty(&serde_json::json!({
-            "schema_version": 1,
-            "package": "arcforge",
-            "version": version,
-            "architecture": architecture,
-            "sha256": digest,
-            "portable_bundle_sha256": delivery.digest,
-            "portable_bundle_build": delivery.build,
-        }))?,
-    )?;
-    fs::rename(output, &published)?;
-    println!(
-        "Created {}\nSHA-256 {digest}",
-        published.join(filename).display()
-    );
-    Ok(())
-}
-
-#[cfg(unix)]
-fn set_payload_directory_modes(directory: &Path) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-
-    fs::set_permissions(directory, fs::Permissions::from_mode(0o755))?;
-    for entry in fs::read_dir(directory)? {
-        let entry = entry?;
-        if entry.file_type()?.is_dir() {
-            set_payload_directory_modes(&entry.path())?;
-        }
-    }
-    Ok(())
+    publish(&archive, &published, &version, architecture, &delivery)
 }
 
 fn architecture(target: &str) -> Result<&'static str> {
@@ -128,44 +101,6 @@ fn architecture(target: &str) -> Result<&'static str> {
 fn version(upstream: &str) -> String {
     let upstream = upstream.replacen('-', "~", 1);
     format!("{upstream}-1")
-}
-
-fn stage_payload<'a>(source: &Path, payload: &Path, target: &'a Target) -> Result<Vec<&'a str>> {
-    let executables = target
-        .cli
-        .iter()
-        .chain([&target.gui])
-        .map(String::as_str)
-        .chain(target.helpers().iter().copied())
-        .collect::<Vec<_>>();
-    for executable in &executables {
-        copy_file(
-            &source.join(executable),
-            &payload.join("usr/bin").join(executable),
-        )?;
-    }
-    for (_, relative) in application_icon_files(&target.target, target.variant) {
-        copy_file(&source.join(relative), &payload.join("usr").join(relative))?;
-    }
-    let docs = payload.join("usr/share/doc/arcforge");
-    let copyright = docs.join("copyright");
-    copy_file(&source.join("LICENSE"), &copyright)?;
-    writeln!(
-        OpenOptions::new().append(true).open(copyright)?,
-        "\nSee /usr/share/arcforge/THIRD_PARTY_NOTICES.md for bundled components and licenses."
-    )?;
-    for filename in ["README.md", "BUILD-INFO.json", "DEPENDENCIES.json"] {
-        copy_file(&source.join(filename), &docs.join(filename))?;
-    }
-    copy_directory(&source.join("docs"), &docs.join("docs"))?;
-    // Keep the notices and their relative license links available when the
-    // installation excludes optional documentation from /usr/share/doc.
-    let notices = payload.join("usr/share/arcforge");
-    for filename in ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"] {
-        copy_file(&source.join(filename), &notices.join(filename))?;
-    }
-    copy_directory(&source.join("licenses"), &notices.join("licenses"))?;
-    Ok(executables)
 }
 
 fn linked_dependencies(build: &Path, payload: &Path, executables: &[&str]) -> Result<String> {
@@ -191,19 +126,6 @@ fn parse_dependencies(output: &str) -> Result<&str> {
         .strip_prefix("shlibs:Depends=")
         .filter(|value| !value.is_empty() && !value.contains(['\n', '\r']))
         .ok_or_else(|| "dpkg-shlibdeps did not report one nonempty Depends field".into())
-}
-
-fn command_output(command: &mut Command) -> Result<String> {
-    let output = command
-        .output()
-        .map_err(|error| format!("could not run {command:?}: {error}"))?;
-    if !output.stderr.is_empty() {
-        eprint!("{}", String::from_utf8_lossy(&output.stderr));
-    }
-    if !output.status.success() {
-        return Err(format!("{command:?} exited with {}", output.status).into());
-    }
-    Ok(String::from_utf8(output.stdout)?)
 }
 
 #[cfg(test)]
