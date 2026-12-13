@@ -1080,7 +1080,9 @@ impl Session {
                     | Scene::EditorExtractReview
                     | Scene::EditorExtractReport
                     | Scene::TestFailure => AlertAnswer::Button(0),
-                    Scene::MemoryOpenAlert | Scene::MemoryAlert => AlertAnswer::Return,
+                    Scene::MemoryOpenAlert | Scene::MemoryAlert | Scene::MemoryTestCompleted => {
+                        AlertAnswer::Return
+                    }
                     // A save review that replaces a file makes Cancel the
                     // default button, and Escape still has to choose it.
                     Scene::RarSaveReview | Scene::ConversionReview => AlertAnswer::Escape,

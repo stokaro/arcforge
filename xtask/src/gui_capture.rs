@@ -243,7 +243,7 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "90-new-rar-recovery-volumes"
             | "91-rebuild-volumes-check"
             | "92-repair-result"
-    )
+    ) || (cfg!(target_os = "macos") && scene == "129-memory-test-completed")
 }
 
 /// Scenes whose subject is the alert after checking a RAR set against its
@@ -1039,6 +1039,13 @@ fn capture(
                 recorded["temporary_copies"] =
                     verify_temporary_scene(&temporary, &opened_copies, scene, &observed)?;
             }
+            if matches!(*scene, "128-memory-opened" | "129-memory-test-completed") {
+                if *scene == "129-memory-test-completed" {
+                    let before = read_json(&clients.join("108-memory-alert.json"))?;
+                    memory::validate_test_document(&observed, &before)?;
+                }
+                memory::verify_unchanged(&storage_directory, &evidence["memory_fixture"])?;
+            }
             if alert_scene(scene) {
                 let mut alert = if cfg!(target_os = "macos") {
                     let alert_id = validate_alert_sheet(&observed, scene)?;
@@ -1156,13 +1163,6 @@ fn capture(
                 let png = clients.join(format!("{scene}.png"));
                 let dimensions = png_dimensions(&png)?;
                 validate_scene(&observed, scene, *entry, dimensions)?;
-                if matches!(*scene, "128-memory-opened" | "129-memory-test-completed") {
-                    if *scene == "129-memory-test-completed" {
-                        let before = read_json(&clients.join("108-memory-alert.json"))?;
-                        memory::validate_test_document(&observed, &before)?;
-                    }
-                    memory::verify_unchanged(&storage_directory, &evidence["memory_fixture"])?;
-                }
                 if matches!(*scene, "121-editor-created" | "109-editor-handoff")
                     && observed["preview_bytes"] != editor_guide.len()
                 {
@@ -3723,13 +3723,14 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
     let memory_default = match scene {
         "107-memory-open-alert" => Some("Open Anyway"),
         "108-memory-alert" => Some("Continue"),
+        "129-memory-test-completed" => Some("OK"),
         _ => None,
     };
     if memory_default.is_some_and(|expected| alert["default_button"] != expected) {
         return Err(format!("the {scene} sheet lacks its expected default action").into());
     }
     let answer = match scene {
-        "107-memory-open-alert" | "108-memory-alert" => "return",
+        "107-memory-open-alert" | "108-memory-alert" | "129-memory-test-completed" => "return",
         "50-save-review" => "expiry",
         "76-rar-save-review" | "119-archive-conversion-review" => "escape",
         // AppKit puts Cancel after the first action of the recovery steps,
@@ -3777,6 +3778,9 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     }
     if scene == "108-memory-alert" {
         return memory::validate_alert(value);
+    }
+    if scene == "129-memory-test-completed" {
+        return memory::validate_result(value, true);
     }
     if scene == "98-appledouble-review" {
         return storage::validate_apple_double_review(value);
@@ -6711,6 +6715,7 @@ fn mac_sheet_flag(scene: &str) -> Option<&'static str> {
             | "97-split-zip-damaged"
             | "107-memory-open-alert"
             | "108-memory-alert"
+            | "129-memory-test-completed"
             | "46-test-damaged-alert"
             | "91-rebuild-volumes-check"
             | "92-repair-result"

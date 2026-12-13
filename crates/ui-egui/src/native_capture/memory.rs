@@ -176,6 +176,23 @@ impl ArchiveWorkspace {
                     self.status
                 ));
             };
+            if cfg!(target_os = "macos") {
+                let alert = self
+                    .test_alert()
+                    .ok_or("Test Archive did not present its success sheet")?;
+                if !self.test_alert_on_screen() {
+                    return Ok(None);
+                }
+                if alert.question != format!("The entry in “{MEMORY_FIXTURE}” is intact.")
+                    || !alert.actions.is_empty()
+                    || alert.dismiss.label() != "OK"
+                {
+                    return Err(format!(
+                        "unexpected Test Archive success sheet: {}",
+                        alert.question
+                    ));
+                }
+            }
             Some(*bytes)
         } else {
             None

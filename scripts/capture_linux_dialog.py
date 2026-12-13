@@ -36,11 +36,11 @@ import time
 MEMORY_ACTIONS = {
     "OpenAnyway": (
         "“Long Window.zst” needs 514 MiB of memory to open.",
-        "action-0:suggested:Open _Anyway", "a", "Open Anyway",
+        "action-0:suggested:Open _Anyway", "Open Anyway",
     ),
     "Continue": (
         "Allow ArcForge to use 514 MiB of memory?",
-        "action-0:suggested:_Continue", "c", "Continue",
+        "action-0:suggested:_Continue", "Continue",
     ),
 }
 
@@ -451,7 +451,7 @@ class X11Capture:
 
     def activate_alert_action(self, window, observed, heading, response, key, method, default=None):
         if not is_helper(self.backend):
-            raise CaptureError("the native mnemonic requires ArcForge's GTK alert")
+            raise CaptureError("the native action requires ArcForge's GTK alert")
         with (Path("/proc") / str(self.backend["pid"]) / "cmdline").open("rb") as source:
             command = source.read(8193)
         arguments = command.split(b"\0")
@@ -459,7 +459,14 @@ class X11Capture:
                 or f"--response={response}".encode() not in arguments
                 or (default is not None and f"--default={default}".encode() not in arguments)):
             raise CaptureError("the owned GTK alert does not have the requested heading and action")
-        self.press(window, observed, "key", "--clearmodifiers", f"alt+{key}")
+        if key is None:
+            if default is None:
+                raise CaptureError("Return requires a verified default response")
+            # Continue and Cancel can share a mnemonic. Activate the default.
+            shortcut = "Return"
+        else:
+            shortcut = f"alt+{key}"
+        self.press(window, observed, "key", "--clearmodifiers", shortcut)
         return self.wait_for_close(window, CANCEL_SECONDS, method)
 
     def cancel(self, window, observed):
@@ -550,9 +557,9 @@ def capture(arguments):
             session.press(window, observed, "key", "--clearmodifiers", "alt+c")
             cancellation = session.wait_for_close(window, CANCEL_SECONDS, "GTK Continue in Background")
         elif arguments.memory_action:
-            heading, response, key, label = MEMORY_ACTIONS[arguments.memory_action]
+            heading, response, label = MEMORY_ACTIONS[arguments.memory_action]
             cancellation = session.activate_alert_action(
-                window, observed, heading, response, key, f"GTK {label}", default="action-0")
+                window, observed, heading, response, None, f"GTK {label}", default="action-0")
         elif arguments.creation_action:
             heading, response, key, label = CREATION_ACTIONS[arguments.creation_action]
             cancellation = session.activate_alert_action(window, observed, heading, response, key, f"GTK {label}")

@@ -185,12 +185,12 @@ class ZenityCancellationTests(unittest.TestCase):
 
     def test_memory_consent_checks_the_owned_question_and_matching_button(self):
         self.session.backend["executable"] = "/build/arcforge-alert-gtk"
-        for action, heading, button, key in (
+        for action, heading, button in (
             ("OpenAnyway", "“Long Window.zst” needs 514 MiB of memory to open.",
-             "Open _Anyway", "a"),
-            ("Continue", "Allow ArcForge to use 514 MiB of memory?", "_Continue", "c"),
+             "Open _Anyway"),
+            ("Continue", "Allow ArcForge to use 514 MiB of memory?", "_Continue"),
         ):
-            expected_heading, response, mnemonic, label = capture.MEMORY_ACTIONS[action]
+            expected_heading, response, label = capture.MEMORY_ACTIONS[action]
             for actual_button in (button, "_Cancel"):
                 command = (
                     f"--heading={heading}\0--response=action-0:suggested:{actual_button}\0"
@@ -203,12 +203,12 @@ class ZenityCancellationTests(unittest.TestCase):
                 ) as wait:
                     def activate():
                         self.session.activate_alert_action(
-                            self.window, {}, expected_heading, response, mnemonic,
+                            self.window, {}, expected_heading, response, None,
                             f"GTK {label}", default="action-0")
                     if actual_button == button:
                         activate()
                         press.assert_called_once_with(
-                            self.window, {}, "key", "--clearmodifiers", f"alt+{key}")
+                            self.window, {}, "key", "--clearmodifiers", "Return")
                         wait.assert_called_once_with(
                             self.window, capture.CANCEL_SECONDS, f"GTK {label}")
                     else:

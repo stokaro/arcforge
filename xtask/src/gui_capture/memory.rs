@@ -217,6 +217,24 @@ mod tests {
     }
 
     #[test]
+    fn macos_memory_test_dismisses_the_native_success_sheet() {
+        let scene = "129-memory-test-completed";
+        assert_eq!(super::super::alert_scene(scene), cfg!(target_os = "macos"));
+        assert_eq!(super::super::mac_sheet_flag(scene), Some("--sheet"));
+        for (default, answer, accepted) in [
+            ("OK", "return", true),
+            ("Cancel", "return", false),
+            ("OK", "button 0", false),
+        ] {
+            let alert = json!({"default_button": default, "answer": answer});
+            assert_eq!(
+                super::super::validate_sheet_buttons(&alert, scene).is_ok(),
+                accepted
+            );
+        }
+    }
+
+    #[test]
     fn the_frame_declares_a_512_mib_window_and_no_content_size() {
         let frame = frame();
         assert_eq!(frame[..4], [0x28, 0xb5, 0x2f, 0xfd]);

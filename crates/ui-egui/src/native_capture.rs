@@ -688,7 +688,7 @@ impl Scene {
                 | Self::NewRarRecoveryVolumes
                 | Self::RebuildVolumesCheck
                 | Self::RepairResult
-        )
+        ) || (cfg!(target_os = "macos") && self == Self::MemoryTestCompleted)
     }
 
     /// A scene whose subject is the platform's password prompt, which
@@ -3033,8 +3033,11 @@ impl ArchiveWorkspace {
         context: &egui::Context,
         fixture: &Path,
     ) -> Result<Option<ReadyScene>, String> {
-        // Scene 45's alert closes first.
-        if self.current.is_some() || self.open_failure.is_some() {
+        // The preceding native alert closes before the next test can start.
+        if self.current.is_some()
+            || self.open_failure.is_some()
+            || (!self.capture_test_requested && self.test_alert().is_some())
+        {
             return Ok(None);
         }
         let Some(document) = self
