@@ -982,6 +982,206 @@ fn a_choice_made_before_a_new_conflict_appears_is_kept() {
     assert_eq!(fs::read(out.join("Project/b.txt")).unwrap(), b"theirs");
 }
 
+fn late_background_conflict(
+    context: &egui::Context,
+) -> (
+    Fixture,
+    PathBuf,
+    ArchiveWorkspace,
+    HeldJobs,
+    arcforge_core::jobs::JobId,
+) {
+    let fixture = archive(&[(b"Project/a.txt", b"new"), (b"Project/b.txt", b"b")]);
+    let out = folder(&fixture);
+    fs::create_dir(out.join("Project")).unwrap();
+    fs::write(out.join("Project/a.txt"), b"old").unwrap();
+    let mut workspace = open(&fixture);
+    workspace.set_native_extraction_progress_attached(true);
+    workspace.set_native_extraction_conflicts_attached(true);
+    workspace.review_extraction_parent(ExtractionScope::All, out.clone(), false);
+    extract(&mut workspace, context);
+    conflicts(&mut workspace).apply_to_all(ConflictChoice::Replace);
+
+    let tasks = hold_jobs(&mut workspace);
+    workspace.apply_conflict_step(ConflictStep::Extract, context);
+    let write = tasks.try_recv().expect("the write was queued");
+    assert!(matches!(write.task, Task::Extract { .. }));
+    let id = tasks.job(write.ticket);
+    let serial = workspace.native_extraction_progress().unwrap().serial;
+    workspace.background_native_extraction_progress(serial, context);
+    assert!(!workspace.extraction.open);
+
+    fs::write(out.join("Project/b.txt"), b"theirs").unwrap();
+    tasks.run(&write, context);
+    (fixture, out, workspace, tasks, id)
+}
+
+#[test]
+fn stopping_a_background_extraction_records_cancellation_even_with_a_buffered_question() {
+    use arcforge_core::activity::ActivityOutcome;
+
+    for rechecks in [false, true] {
+        let context = egui::Context::default();
+        let (_fixture, out, mut workspace, tasks, id) = late_background_conflict(&context);
+        if rechecks {
+            workspace.poll();
+            workspace.review_background_extraction(id, &context);
+            let check = tasks.try_recv().expect("the destination recheck began");
+            tasks.run(&check, &context);
+        }
+        workspace.cancel_operation(id);
+        workspace.poll();
+
+        assert!(workspace.operations.is_idle());
+        assert!(!workspace.extraction.open);
+        let entries = workspace.activity.entries();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].1.outcome, ActivityOutcome::Canceled);
+        assert_eq!(fs::read(out.join("Project/a.txt")).unwrap(), b"old");
+        assert_eq!(fs::read(out.join("Project/b.txt")).unwrap(), b"theirs");
+    }
+}
+
+#[test]
+fn a_late_conflict_waits_for_the_background_extraction_in_activity() {
+    use crate::forms::FormWindow;
+    use arcforge_core::jobs::JobState;
+    use arcforge_form::{Control, FormEvent};
+
+    let context = egui::Context::default();
+    let (_fixture, out, mut workspace, tasks, id) = late_background_conflict(&context);
+    workspace.poll();
+
+    assert_eq!(fs::read(out.join("Project/a.txt")).unwrap(), b"old");
+    assert_eq!(fs::read(out.join("Project/b.txt")).unwrap(), b"theirs");
+    assert!(workspace.toolbar_state().can_open);
+    assert_eq!(
+        workspace.operations.state(id),
+        Some(JobState::WaitingForInput)
+    );
+
+    let other = archive(&[(b"another.txt", b"another archive")]);
+    workspace.open(other.path.clone(), &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.document.as_ref().unwrap().snapshot.path(),
+        other.path
+    );
+
+    workspace.open_activity(None);
+    let form = workspace.form(FormWindow::Activity, &context).unwrap();
+    let row = &form.pages[0].rows[0];
+    let Control::Table(table) = &row.control else {
+        panic!("Activity is a table");
+    };
+    let row_key = row.key;
+    let selection = Some(table.rows[0].key);
+    workspace.apply_form_event(
+        FormWindow::Activity,
+        FormEvent::Select {
+            row: row_key,
+            item: selection,
+        },
+        &context,
+    );
+    let form = workspace.form(FormWindow::Activity, &context).unwrap();
+    let Control::Table(table) = &form.pages[0].rows[0].control else {
+        panic!("Activity is a table");
+    };
+    let review = table
+        .buttons
+        .iter()
+        .find(|button| button.title == "Review…")
+        .unwrap();
+    assert!(review.enabled);
+    let open_review = FormEvent::TableButton {
+        row: row_key,
+        button: review.key,
+        item: selection,
+    };
+    workspace.extraction.open = true;
+    let form = workspace.form(FormWindow::Activity, &context).unwrap();
+    let Control::Table(table) = &form.pages[0].rows[0].control else {
+        panic!("Activity is a table");
+    };
+    assert!(
+        !table
+            .buttons
+            .iter()
+            .find(|button| button.key == review.key)
+            .unwrap()
+            .enabled
+    );
+    workspace.extraction.open = false;
+    workspace.apply_form_event(FormWindow::Activity, open_review.clone(), &context);
+    let check = tasks
+        .try_recv()
+        .expect("review checks the original destination again");
+    assert_eq!(tasks.job(check.ticket), id);
+    tasks.run(&check, &context);
+    workspace.poll();
+
+    let review = workspace.native_extraction_conflicts().unwrap();
+    assert_eq!(review.rows.count, 1);
+    assert_eq!(review.rows.row(0).unwrap().path, "Project/b.txt");
+    // A Revert that was already running can finish during this review.
+    let document = workspace.document.clone().unwrap();
+    workspace.finish_revert(
+        document.clone(),
+        workspace.rows.clone(),
+        &document.snapshot.metadata_revision,
+    );
+    assert_eq!(
+        workspace.native_extraction_conflicts().unwrap().rows.serial,
+        review.rows.serial
+    );
+    workspace.answer_native_extraction_conflict(
+        review.rows.serial,
+        ExtractionConflictAction::Back,
+        &context,
+    );
+    assert!(workspace.native_extraction_conflicts().is_none());
+    workspace.apply_form_event(FormWindow::Activity, open_review, &context);
+    let reopened = workspace.native_extraction_conflicts().unwrap();
+    assert_ne!(review.rows.serial, reopened.rows.serial);
+    workspace.answer_native_extraction_conflict(
+        review.rows.serial,
+        ExtractionConflictAction::ApplyToAll(ConflictChoice::Replace),
+        &context,
+    );
+    assert_eq!(workspace.native_extraction_conflicts().unwrap().chosen, 0);
+    workspace.answer_native_extraction_conflict(
+        reopened.rows.serial,
+        ExtractionConflictAction::Choose {
+            row: 0,
+            choice: ConflictChoice::KeepBoth,
+        },
+        &context,
+    );
+    workspace.answer_native_extraction_conflict(
+        reopened.rows.serial,
+        ExtractionConflictAction::Continue,
+        &context,
+    );
+    let resumed = tasks.try_recv().expect("answers resume the original write");
+    assert_eq!(tasks.job(resumed.ticket), id);
+    assert!(!workspace.extraction.open);
+    tasks.run(&resumed, &context);
+    workspace.poll();
+
+    assert!(workspace.operations.is_idle());
+    assert_eq!(
+        workspace.document.as_ref().unwrap().snapshot.path(),
+        other.path
+    );
+    assert_eq!(fs::read(out.join("Project/a.txt")).unwrap(), b"new");
+    assert_eq!(fs::read(out.join("Project/b.txt")).unwrap(), b"theirs");
+    assert_eq!(
+        fs::read(out.join("Project").join(keep_both_name("b", ".txt"))).unwrap(),
+        b"b"
+    );
+}
+
 #[test]
 fn a_folder_in_the_way_can_only_be_skipped_or_kept_beside() {
     let fixture = archive(&[(b"report.txt", b"new")]);

@@ -292,6 +292,23 @@ impl JobQueue {
         }
     }
 
+    /// Replan a retry after the previous run ended with a question. A copy
+    /// chosen under a new name can need a wider claim than the first run.
+    pub fn requeue(&mut self, id: JobId, claims: Claims, request: Request) -> bool {
+        let Some(job) = self.jobs.get_mut(&id).filter(|job| !job.thread) else {
+            return false;
+        };
+        if self.scheduler.requeue(id, claims).is_err() {
+            return false;
+        }
+        job.cancel = request.cancel.clone();
+        job.request = Some(request);
+        job.view = None;
+        job.measured = false;
+        self.start_ready();
+        true
+    }
+
     /// Job `id`'s run ended with a question for the user; it waits for the
     /// answer without holding a place.
     pub fn waits(&mut self, id: JobId) {

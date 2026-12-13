@@ -265,6 +265,15 @@ The window keeps what each job is for in `operations::Operations`, with the tick
 
 Progress goes through a latest-report slot per job, read once a frame. `jobs::ProgressMeter` turns the reports into a `ProgressView` that says only what was measured: the bytes done, a fraction only when the total is known, the current entry, the throughput over the last 5 seconds once a second of reports exists, and a time left only when the total is known, the job does not read a solid stream, it has run 5 seconds in this phase, and the speed of the two halves of the window differs by at most half their mean. The status bar shows the one running operation, or "N Operations…", which opens Activity. Activity lists running and queued operations above the log, with Stop.
 
+After **Continue in Background**, an extraction keeps its original source,
+destination, choices, and job ID. A new conflict waits in Activity. Review
+either uses the decoder already held by the extraction or puts the job back
+in the scheduler with a claim on the destination folder before checking it
+again. The broader claim covers the sibling names that Keep Both can create.
+An extraction that can hold an AppleDouble decoder for review claims the
+destination folder from the start. Replacing the document in the window
+does not discard a review for a background job.
+
 Operations run in the process. They start no helper processes; programs that run after an operation are [post actions](post-actions.md), with their own cancellation. Pause and resume are not offered: no provider supports them under test. Queued and running operations do not survive a restart. Quitting stops them, and the activity log keeps the outcome of each one that ended.
 
 ### Post-actions

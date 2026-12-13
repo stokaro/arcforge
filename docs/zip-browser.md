@@ -2300,6 +2300,14 @@ In the conflict list, **Choose…** uses the same system menu and shows the chos
 action on the button. On Linux these choices use workspace popups, since the
 current Linux window does not provide a native menu presenter.
 
+While ArcForge writes an extraction, **Continue in Background** closes the
+progress sheet so you can use the window again. Activity shows the same job's
+progress, **Stop**, and its final report. If another file needs a choice,
+select the waiting job in Activity and choose **Review…**. ArcForge uses the
+original archive and destination even if the window shows a different archive.
+**Back** returns the question to Activity. Closing the workspace or quitting
+stops its running jobs and waits for them to finish.
+
 With `--output`, select a **new directory under an existing parent**. The output itself must not exist: an existing file, directory, symlink, or other object causes failure rather than merge, rename, overwrite, or reuse. The CLI retains native OS bytes for both archive and `--output` paths. Display text is never reopened as a filesystem path.
 
 Before creating output, validate the complete selected set. Require resolved filenames; an undeclared non-ASCII CP437 fallback remains provisional until the user chooses an encoding. The fallback, explicit representation, raw-recovery and optional metadata-revision rules apply. Source and selected local structural preflight complete before creating the output root. Reject unsupported/encrypted entries, special files, links the archive does not identify, inconsistent file types, and directory records with data.

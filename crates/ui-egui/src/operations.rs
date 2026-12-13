@@ -14,7 +14,16 @@ use arcforge_core::jobs::{Claims, JobId, JobKind, JobOutcome, JobState, Progress
 
 use super::jobs::{Completed, PreparedDocument, Reply, Request, Task, Ticket};
 use super::queue::JobQueue;
-use super::{ArchiveWorkspace, ExtractionRequest, format_bytes};
+use super::{ArchiveWorkspace, ExtractionDialog, ExtractionRequest, ExtractionState, format_bytes};
+
+enum ExtractionQuestion {
+    Recheck,
+    Held(Box<super::held_extraction::Request>),
+    Review {
+        conflicts: Box<super::extract_into::Conflicts>,
+        held: Option<super::held_extraction::Held>,
+    },
+}
 
 /// What a job was started for.
 pub(super) enum Operation {
@@ -138,6 +147,7 @@ pub(super) struct OperationRow {
 pub(super) struct Operations {
     pub queue: Option<JobQueue>,
     started: HashMap<JobId, (Ticket, Operation)>,
+    extraction_questions: HashMap<JobId, ExtractionQuestion>,
 }
 
 impl Operations {
@@ -153,6 +163,15 @@ impl Operations {
 
     pub fn state(&self, id: JobId) -> Option<JobState> {
         self.queue.as_ref()?.state(id)
+    }
+
+    pub fn has_extraction_questions(&self) -> bool {
+        !self.extraction_questions.is_empty()
+    }
+
+    pub fn has_extraction_question(&self, id: JobId) -> bool {
+        self.state(id) == Some(JobState::WaitingForInput)
+            && self.extraction_questions.contains_key(&id)
     }
 
     /// The test of `document` that has not ended.
@@ -269,13 +288,17 @@ impl ArchiveWorkspace {
 
     /// Run job `id` again after its question was answered.
     pub(super) fn resume_operation(&mut self, id: JobId) {
+        self.retry_operation(id, None);
+    }
+
+    fn retry_operation(&mut self, id: JobId, claims: Option<Claims>) -> bool {
         let Some((ticket, operation)) = self.operations.started.get_mut(&id) else {
-            return;
+            return false;
         };
         let ticket = *ticket;
         let Some(task) = operation.task() else {
             self.drop_operation(id);
-            return;
+            return false;
         };
         let request = Request {
             ticket,
@@ -286,9 +309,138 @@ impl ArchiveWorkspace {
             edition: self.edition,
             task,
         };
-        if let Some(queue) = &mut self.operations.queue {
+        let Some(queue) = &mut self.operations.queue else {
+            return false;
+        };
+        if let Some(claims) = claims {
+            queue.requeue(id, claims, request)
+        } else {
             queue.rerun(id, request);
+            true
         }
+    }
+
+    pub(super) fn can_present_background_extraction_review(&self) -> bool {
+        !self.extraction.open
+            && !self.native_picker_pending()
+            && !self.password_pending()
+            && !self.modal_archive_alert_pending()
+    }
+
+    /// Ask about the original job, even when the window has changed archives.
+    pub(super) fn review_background_extraction(&mut self, id: JobId, context: &egui::Context) {
+        if !self.can_present_background_extraction_review()
+            || !self.operations.has_extraction_question(id)
+        {
+            return;
+        }
+        let Some((ticket, Operation::Extract { request, .. })) = self.operations.started.get(&id)
+        else {
+            return;
+        };
+        let Some(question) = self.operations.extraction_questions.remove(&id) else {
+            return;
+        };
+        let ticket = *ticket;
+        self.extraction = ExtractionDialog {
+            open: true,
+            background_review: true,
+            request: Some(request.as_ref().clone()),
+            job: Some((id, ticket)),
+            ..Default::default()
+        };
+        match question {
+            ExtractionQuestion::Recheck => {
+                if !self.run_background_extraction(true, context) {
+                    self.extraction = ExtractionDialog::default();
+                    self.operations
+                        .extraction_questions
+                        .insert(id, ExtractionQuestion::Recheck);
+                }
+            }
+            ExtractionQuestion::Held(request) => {
+                self.begin_extraction_progress(false);
+                self.receive_extraction_review(ticket, *request);
+            }
+            ExtractionQuestion::Review { conflicts, held } => {
+                self.extraction_conflict_serial = self.extraction_conflict_serial.wrapping_add(1);
+                self.extraction.state = ExtractionState::Conflicts(conflicts);
+                self.extraction.held = held;
+            }
+        }
+        context.request_repaint();
+    }
+
+    pub(super) fn run_background_extraction(
+        &mut self,
+        check: bool,
+        context: &egui::Context,
+    ) -> bool {
+        let (Some((id, _)), Some(request)) =
+            (self.extraction.job, self.extraction.request.as_ref())
+        else {
+            return false;
+        };
+        let Some((
+            _,
+            Operation::Extract {
+                request: saved,
+                check: saved_check,
+                ..
+            },
+        )) = self.operations.started.get_mut(&id)
+        else {
+            return false;
+        };
+        saved.as_mut().clone_from(request);
+        *saved_check = check;
+        let claims = Claims::default()
+            .read(request.document.source.path())
+            .write(&request.destination);
+        let held = self.extraction.held.is_some();
+        if held {
+            if !self.answer_held_extraction(check) {
+                return false;
+            }
+        } else if !self.retry_operation(id, Some(claims)) {
+            return false;
+        }
+        if check && !held {
+            self.begin_extraction_progress(true);
+            self.status = "Checking the extraction destination…".into();
+        } else if !check {
+            self.extraction = ExtractionDialog::default();
+            self.status = "The extraction goes on in the background. Activity lists it.".into();
+        }
+        self.error = None;
+        context.request_repaint();
+        true
+    }
+
+    pub(super) fn return_background_conflicts_to_activity(&mut self) {
+        let Some((id, _)) = self.extraction.job else {
+            return;
+        };
+        let ExtractionState::Conflicts(conflicts) = std::mem::take(&mut self.extraction.state)
+        else {
+            return;
+        };
+        self.operations.extraction_questions.insert(
+            id,
+            ExtractionQuestion::Review {
+                conflicts,
+                held: self.extraction.held.take(),
+            },
+        );
+        self.extraction = ExtractionDialog::default();
+        self.status = "The extraction is waiting for your choices in Activity.".into();
+    }
+
+    pub(super) fn cancel_background_review(&mut self) {
+        if let Some((id, _)) = self.extraction.job {
+            self.cancel_operation(id);
+        }
+        self.extraction = ExtractionDialog::default();
     }
 
     /// The question of job `id` was declined. Its last run has ended, so
@@ -325,6 +477,7 @@ impl ArchiveWorkspace {
     /// ends canceled when its reply comes.
     pub(super) fn cancel_operation(&mut self, id: JobId) {
         self.forget_memory_question(id);
+        self.operations.extraction_questions.remove(&id);
         if let Some(queue) = &mut self.operations.queue {
             queue.cancel(id);
         }
@@ -428,8 +581,8 @@ impl ArchiveWorkspace {
         };
         let replies = queue.poll();
         // The extraction the sheet presents shows its progress and asks its
-        // questions there. The others' reports only feed their meters; a
-        // question that needs the sheet is dropped, which ends the job.
+        // questions there. A background extraction keeps its question in
+        // Activity, including a review that still holds a decoder.
         let ids: Vec<JobId> = self.operations.started.keys().copied().collect();
         for id in ids {
             let Some(report) = self
@@ -455,18 +608,32 @@ impl ArchiveWorkspace {
                 }
                 continue;
             }
-            let Some(ticket) = self
+            let ticket = self
                 .extraction_ticket()
-                .filter(|_| self.presents_extraction(id))
-            else {
-                continue;
-            };
-            match report {
-                super::jobs::JobProgress::Extraction(sample) => {
+                .filter(|_| self.presents_extraction(id));
+            match (ticket, report) {
+                (Some(_), super::jobs::JobProgress::Extraction(sample)) => {
                     self.show_extraction_progress(sample);
                 }
-                super::jobs::JobProgress::ExtractionReview(request) => {
+                (Some(ticket), super::jobs::JobProgress::ExtractionReview(request)) => {
                     self.receive_extraction_review(ticket, *request);
+                }
+                (None, super::jobs::JobProgress::ExtractionReview(request))
+                    if self.operations.state(id) == Some(JobState::WaitingForInput)
+                        && matches!(
+                            self.operations.started.get(&id),
+                            Some((
+                                _,
+                                Operation::Extract {
+                                    background: true,
+                                    ..
+                                }
+                            ))
+                        ) =>
+                {
+                    self.operations
+                        .extraction_questions
+                        .insert(id, ExtractionQuestion::Held(request));
                 }
                 _ => {}
             }
@@ -489,6 +656,7 @@ impl ArchiveWorkspace {
         };
         // A job ends with its reply; a question it asked goes with it.
         self.forget_memory_question(id);
+        self.operations.extraction_questions.remove(&id);
         let presented = matches!(
             operation,
             Operation::Extract {
@@ -497,10 +665,56 @@ impl ArchiveWorkspace {
             }
         ) && self.presents_extraction(id);
         let stopping = self.operation_stopping(id);
+        let background = matches!(
+            operation,
+            Operation::Extract {
+                background: true,
+                ..
+            }
+        );
+        let reviewing = self.extraction.background_review && self.presents_extraction(id);
+        if background && !stopping {
+            reply.result = match reply.result {
+                Err(ArchiveError::OutputConflicts { .. }) => {
+                    if reviewing {
+                        self.extraction = ExtractionDialog::default();
+                    }
+                    self.operations.started.insert(id, (ticket, operation));
+                    self.operations
+                        .extraction_questions
+                        .insert(id, ExtractionQuestion::Recheck);
+                    if let Some(queue) = &mut self.operations.queue {
+                        queue.waits(id);
+                    }
+                    self.status = "The extraction is waiting for your choices in Activity.".into();
+                    return;
+                }
+                Ok(Completed::ExtractionPreview(preview)) if reviewing => {
+                    self.operations.started.insert(id, (ticket, operation));
+                    if let Some(queue) = &mut self.operations.queue {
+                        queue.waits(id);
+                    }
+                    self.apply_extraction_preview(*preview);
+                    return;
+                }
+                result => result,
+            };
+        }
+        if reviewing {
+            self.extraction = ExtractionDialog::default();
+        }
         let memory = super::memory_prompt::needed(&reply.result);
-        // A job asked to stop that stopped for memory before writing
-        // anything was canceled: it asks nothing.
-        if stopping && memory.is_some() {
+        // A buffered question has no writes to preserve. Stop records a
+        // cancellation instead of opening a prompt or discarding the history.
+        if stopping
+            && (memory.is_some()
+                || background
+                    && matches!(
+                        reply.result,
+                        Err(ArchiveError::OutputConflicts { .. })
+                            | Ok(Completed::ExtractionPreview(_))
+                    ))
+        {
             reply.result = Err(ArchiveError::Cancelled);
         }
         // Work that stopped before decoding for memory asks whether it may

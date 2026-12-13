@@ -103,13 +103,15 @@ impl ArchiveWorkspace {
         let Some(held) = &self.extraction.held else {
             return false;
         };
-        let (Some(document), Some(request), Some(answer)) =
-            (&self.document, &self.extraction.request, &held.answer)
-        else {
+        let (Some(request), Some(answer)) = (&self.extraction.request, &held.answer) else {
             return false;
         };
         if self.extraction_ticket() != Some(held.ticket)
-            || !Arc::ptr_eq(document, &request.document)
+            || (!self.extraction.background_review
+                && self
+                    .document
+                    .as_ref()
+                    .is_none_or(|document| !Arc::ptr_eq(document, &request.document)))
         {
             self.release_held_extraction();
             return false;

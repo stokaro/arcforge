@@ -524,6 +524,8 @@ enum ExtractionState {
 #[derive(Default)]
 struct ExtractionDialog {
     open: bool,
+    /// Activity is showing a question from the pinned background request.
+    background_review: bool,
     /// The preset the form was filled in with (#48).
     preset: Option<preset_use::ExtractionPreset>,
     scope: ExtractionScope,
@@ -561,6 +563,11 @@ struct ExtractionDialog {
 impl ExtractionDialog {
     /// The folder the chosen placement writes into.
     fn target(&self) -> PathBuf {
+        if self.background_review
+            && let Some(request) = &self.request
+        {
+            return request.destination.clone();
+        }
         match self.placement {
             Placement::NewDirectory => self.destination.clone(),
             Placement::ExistingDirectory => self.parent(),
@@ -4723,7 +4730,9 @@ impl ArchiveWorkspace {
         self.applied_expanded_folders.clear();
         self.history = FolderHistory::default();
         self.forget_extraction_preset();
-        self.extraction = ExtractionDialog::default();
+        if !self.extraction.background_review {
+            self.extraction = ExtractionDialog::default();
+        }
         self.listing = listing::ListingExportState::default();
         self.filename_review = filename_review::FilenameReview::default();
         self.add_review = None;
@@ -6034,6 +6043,11 @@ impl ArchiveWorkspace {
 
     /// Whether an extraction or its check can start now.
     fn can_run_extraction(&self) -> bool {
+        if self.extraction.background_review {
+            return self.extraction.job.is_some_and(|(id, _)| {
+                self.operations.state(id) == Some(arcforge_core::jobs::JobState::WaitingForInput)
+            });
+        }
         // A job holding its decoder for the review takes the answer itself.
         let waiting = self
             .extraction
@@ -6049,6 +6063,10 @@ impl ArchiveWorkspace {
             return;
         }
         self.dismiss_extraction_options_menu();
+        if self.extraction.background_review {
+            self.cancel_background_review();
+            return;
+        }
         self.extraction.open = false;
         self.extraction.report_presentation = extraction_report::Presentation::default();
         if matches!(self.extraction.state, ExtractionState::Conflicts(_)) {
@@ -6207,6 +6225,9 @@ impl ArchiveWorkspace {
     /// Submit the kept extraction request, or a check of its destination.
     /// Returns whether the worker took it.
     fn run_extraction(&mut self, check: bool, context: &egui::Context) -> bool {
+        if self.extraction.background_review {
+            return self.run_background_extraction(check, context);
+        }
         // A job waiting on the review goes on with the answer.
         if self.answer_held_extraction(check) {
             context.request_repaint();
@@ -6257,7 +6278,9 @@ impl ArchiveWorkspace {
         let mut claims = arcforge_core::jobs::Claims::default().read(document.source.path());
         claims = match (&self.extraction.placement, &self.extraction.top_level) {
             (Placement::ExistingDirectory, extract_into::TopLevel::One { name, .. })
-                if !request.options.flatten && !renames =>
+                if !request.options.flatten
+                    && !renames
+                    && !document.snapshot.has_apple_double() =>
             {
                 claims
                     .write(&request.destination.join(name))
@@ -6336,6 +6359,9 @@ impl ArchiveWorkspace {
                 }
             }
             extract_into::ConflictStep::Extract => self.extract_with_choices(context),
+            extract_into::ConflictStep::Back if self.extraction.background_review => {
+                self.return_background_conflicts_to_activity();
+            }
             extract_into::ConflictStep::Back => {
                 self.release_held_extraction();
                 self.extraction.state = ExtractionState::Editing;
