@@ -245,6 +245,11 @@ fn failure_text(failure: PreviewFailure) -> FailureText {
         detail,
     };
     match failure {
+        PreviewFailure::ExcludedBySettings => text(
+            "Archive preview is off for this file type",
+            "this file type is excluded in Settings",
+            Detail::Advice("This file type is listed under Not Archives in ArcForge Settings."),
+        ),
         PreviewFailure::Unsupported => text(
             "ArcForge can't preview this file",
             "the rest is not supported",

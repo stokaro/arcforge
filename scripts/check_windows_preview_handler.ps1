@@ -1956,6 +1956,46 @@ try {
     $Report.lowFolderDuringCopies = Get-LowFolder
     $null = Show-Scene 'Solid.7z' '7z-copy' { param($s) $s.ListVisible }
     $null = Show-Scene 'Field Notes.rar' 'rar-copy' { param($s) $s.ListVisible }
+    # Read the installed profile anew on each selection. Keeping this
+    # temporary change inside the disposable runner also exercises prevhost
+    # at its usual integrity level, across a change and its reversal.
+    $profileFolder = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'ArcForge'
+    $profileSettings = Join-Path $profileFolder 'settings.json'
+    $folderExisted = Test-Path -LiteralPath $profileFolder -PathType Container
+    $settingsExisted = Test-Path -LiteralPath $profileSettings -PathType Leaf
+    if ($settingsExisted) { $originalSettings = [IO.File]::ReadAllBytes($profileSettings) }
+    try {
+        $null = [IO.Directory]::CreateDirectory($profileFolder)
+        [IO.File]::WriteAllText($profileSettings, '{"schema_version":1,"not_archives":["zip"]}')
+        $excluded = Show-Scene 'Vacation Photos.zip' 'zip-excluded-by-settings' {
+            param($s) $s.StatusVisible -and $s.Title -eq 'Archive preview is off for this file type'
+        }
+        if (-not $script:Settled -or -not $excluded -or $excluded.ListVisible -or
+            $excluded.Title -ne 'Archive preview is off for this file type') {
+            $Report.errors.Add('Not Archives: Explorer did not honor the ZIP exclusion.')
+        }
+        $unlisted = Show-Scene 'Solid.7z' '7z-with-zip-excluded' { param($s) $s.ListVisible }
+        if (-not $script:Settled -or -not $unlisted -or -not $unlisted.ListVisible) {
+            $Report.errors.Add('Not Archives: the unlisted 7z lost its archive outline.')
+        }
+        [IO.File]::WriteAllText($profileSettings, '{"schema_version":1,"not_archives":[]}')
+        $restored = Show-Scene 'Vacation Photos.zip' 'zip-after-removing-exclusion' {
+            param($s) $s.ListVisible
+        }
+        if (-not $script:Settled -or -not $restored -or -not $restored.ListVisible) {
+            $Report.errors.Add('Not Archives: removing the ZIP exclusion did not restore its outline.')
+        }
+    } finally {
+        if ($settingsExisted) {
+            [IO.File]::WriteAllBytes($profileSettings, $originalSettings)
+        } elseif (Test-Path -LiteralPath $profileSettings -PathType Leaf) {
+            Remove-Item -LiteralPath $profileSettings
+        }
+        if (-not $folderExisted -and (Test-Path -LiteralPath $profileFolder -PathType Container) -and
+            -not (Get-ChildItem -LiteralPath $profileFolder -Force | Select-Object -First 1)) {
+            Remove-Item -LiteralPath $profileFolder
+        }
+    }
     $null = Show-Scene 'Over the Copy Limit.tar' 'tar-over-copy-limit' { param($s) $s.StatusVisible }
     $null = Show-Scene 'Locked Headers.rar' 'rar-password' { param($s) $s.StatusVisible }
     $null = Show-Scene 'Encrypted.zip' 'zip-encrypted-entry' { param($s) $s.ListVisible }
