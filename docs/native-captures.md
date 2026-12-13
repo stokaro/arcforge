@@ -501,16 +501,14 @@ the worker that it received cancellation, and an untouched destination and
 ZIP. The workspace closes the returned options before taking the second
 image.
 
-Scene 120 runs after scene 113 (#46). It extracts the whole demo archive
-into a new folder under `operations` beside the fixture, moves that
-extraction to the background as extracting again does, and starts Test
-Archive. A gate of the capture build holds each job before it reads, until
-its cancellation token is set, so both stay running with no measured
-progress. The validator requires **2 Operations…** in the status bar, the
-lines `Extract “workspace-demo.zip” · Running…` and `Test
-“workspace-demo.zip” · Running…`, the status line of the test and a free
-window worker. Scene 37 stops both jobs and waits until they have ended
-before it starts.
+Scenes 127 and 120 run after scene 113 (#46, #834). The ZIP extraction
+writes its first file into a new folder under `operations` beside the
+fixture. The capture then holds it at that progress sample. The observer
+activates **Continue in Background**, and the replay starts Test Archive.
+Scene 120 requires **2 Operations…**, the same running extraction and its
+progress, a separate running test, and an available Open command. The source
+ZIP must remain byte-identical. Scene 37 stops both jobs and waits for them
+to end before it starts.
 
 Scene 37 selects the moved `Documents/README.txt`, chooses Copy, selects
 `Documents` and chooses Paste. `Documents` already holds

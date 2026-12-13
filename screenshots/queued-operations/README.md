@@ -57,3 +57,29 @@ background work there, so it is drawn, as the rest of the status bar is.
 The Activity window that the button opens is a native window; its list of
 running operations has no capture yet, which is a known gap
 ([#833](https://github.com/stokaro/arcforge/issues/833)).
+
+
+## Continue an extraction in the background
+
+The replay for #834 holds the extraction after it writes the first
+`workspace-demo.zip` entry, `Documents/Guide.txt`. Scene 127 captures
+**Continue in Background** after 170 bytes have been written. The observer
+activates that button and scene 120 shows the main window with **2 Operations…**.
+The report requires the same extraction job and progress, a separate Test
+Archive job, an available Open command, and an unchanged source ZIP.
+
+| Desktop | Writing progress | After continuing in the background | Capture evidence |
+| --- | --- | --- | --- |
+| macOS 26 ARM64 | [AppKit progress sheet](macos-26-aarch64-apple-darwin/127-extract-writing-progress-native-window.png) | [AppKit window](macos-26-aarch64-apple-darwin/120-after-continue-in-background-native-window.png) | [Hosted artifact](https://github.com/stokaro/arcforge/actions/runs/49094476322/artifacts/16668745866) |
+| Ubuntu 24.04 ARM64, Openbox/X11 | [In-app progress form](aarch64-unknown-linux-gnu/127-extract-writing-progress.png) | [Workspace client area](aarch64-unknown-linux-gnu/120-after-continue-in-background.png) | [Hosted artifact](https://github.com/stokaro/arcforge/actions/runs/49094476322/artifacts/16668812264) |
+
+These are unaltered 1280 × 800 PNGs in light appearance at 1× from
+`495b8965a`. The native capture build uses Metal on macOS and Glow on
+Linux. The macOS frames show the rounded toolbar and owned progress sheet.
+The Linux frames show the compact command bar and the workspace-drawn
+progress form. Both restored frames show the same selected Documents folder,
+its expanded Outline rows, the Info card and the Activity entry point.
+
+The Windows x64 observer stopped at its argument check before it invoked
+the button. The [updated Windows replay](https://github.com/stokaro/arcforge/actions/runs/49097596954)
+is the next verification for that platform.
