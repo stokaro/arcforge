@@ -94,6 +94,11 @@ APP_ID = "com.stokaro.arcforge"
 EXTENSION_ID = "com.stokaro.arcforge.quicklook"
 VOLUME = "ArcForge Unsigned"
 INSTALLED = Path("/Applications") / APP_NAME
+# Launch Services offers only Installer for installer packages, whatever
+# another app declares: test apps at Alternate and Default, as Viewer and as
+# Editor, were not offered on macOS 15.7.7 and 26.6.2. ArcForge declares the
+# type all the same and must not be offered either.
+RESERVED_TYPES = {"com.apple.installer-package-archive": "Installer"}
 EXECUTABLE = "Contents/MacOS/arcforge"
 SETTINGS = Path.home() / "Library/Application Support/ArcForge/settings.json"
 # One file per extension whose type ArcForge declares.
@@ -1114,7 +1119,11 @@ return "absent"''', timeout=120)
                     f"to {current.get('default')}",
                 )
             arcforge = [path for path in current.get("handlers", []) if path.endswith(f"/{APP_NAME}")]
-            if installed and current.get("known"):
+            if identifier in RESERVED_TYPES:
+                self.require(scene, not arcforge,
+                             f"ArcForge is offered for {identifier}, which macOS kept for "
+                             f"{RESERVED_TYPES[identifier]}: {arcforge}")
+            elif installed and current.get("known"):
                 self.require(scene, arcforge == [str(INSTALLED)],
                              f"ArcForge is not offered once, from /Applications, for {identifier}: {arcforge}")
             if not installed:

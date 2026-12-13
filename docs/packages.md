@@ -157,7 +157,9 @@ sidebar, in the macOS bundle's document types and in the Windows
 registration, at the same rank as the other formats: ArcForge is offered in
 Open With and never becomes the default. The open panel lists every file,
 as it does for the other formats, and the open goes by content. A double-click on a
-`.pkg` still opens Installer. macOS declares `.cpio`, `.cpgz`, `.xar` and
+`.pkg` still opens Installer, and macOS offers no other app for installer
+packages, so ArcForge is not in their Open With menu on macOS
+([the decision](decisions/macos-dmg.md#file-types-and-default-apps)). macOS declares `.cpio`, `.cpgz`, `.xar` and
 `.pkg`; ArcForge imports `com.redhat.rpm-archive` and
 `org.debian.deb-archive` as other archive apps do, and gives `.a` no type.
 The Linux desktop file is unchanged; it lists ZIP alone.

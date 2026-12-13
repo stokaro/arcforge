@@ -161,8 +161,14 @@ The app declares one `CFBundleDocumentTypes` entry with the 24 content types
 the core opens and the Quick Look extension previews, role `Editor`, rank
 `Alternate`. It keeps importing the nine types macOS does not declare
 (RAR, Zstandard, Zstandard TAR, Brotli, lzip, LZMA, zlib, RPM and Debian
-packages), so those files get a type. Installer keeps `.pkg`, which it
-claims above `Alternate` (#85).
+packages), so those files get a type. Installer keeps `.pkg`: Launch
+Services offers no other app for installer packages, whatever rank it
+declares. Test apps that declared `com.apple.installer-package-archive` at
+`Alternate` and at `Default`, as Viewer and as Editor, were not offered on
+macOS 15.7.7 and 26.6.2, where the same apps were offered for ZIP. A `.pkg`
+file's Open With menu therefore has no ArcForge; ArcForge opens one from its
+Open panel (#85). The install check requires that ArcForge is not offered
+for that type, so a change in macOS shows up there.
 
 Launch Services picks a default app by the user's choice first, then by
 rank: `Owner`, then `Default`, then `Alternate`. An `Alternate` app is
