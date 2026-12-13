@@ -184,12 +184,14 @@ impl ArchiveWorkspace {
                     return Ok(None);
                 }
                 if alert.question != format!("The entry in “{MEMORY_FIXTURE}” is intact.")
+                    || alert.detail
+                        != "ArcForge verified the entries using the archive's integrity checks."
                     || !alert.actions.is_empty()
                     || alert.dismiss.label() != "OK"
                 {
                     return Err(format!(
-                        "unexpected Test Archive success sheet: {}",
-                        alert.question
+                        "unexpected Test Archive success sheet: {} {}",
+                        alert.question, alert.detail
                     ));
                 }
             }

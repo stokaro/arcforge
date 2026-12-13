@@ -759,7 +759,7 @@ The **CRC32** choice continues to show the checksum recorded in the archive.
 
 ### Test an archive
 
-**Test Archive** (the toolbar's Test button and File > Test Archive on macOS, the Archive menu on Windows and Linux) reads every entry of the file on disk to its end and checks its size and CRC32, without writing anything. It runs in the background like an extraction: the status bar counts the entries, and Cancel Operation (Command-period or Escape) stops it. Staged edits are not part of the file yet, so the test covers the archive as saved.
+**Test Archive** (the toolbar's Test button and File > Test Archive on macOS, the Archive menu on Windows and Linux) reads every entry of the file on disk to its end without writing anything. It checks the uncompressed size where recorded and uses the archive's integrity checks. It runs in the background like an extraction: the status bar counts the entries, and Cancel Operation (Command-period or Escape) stops it. Staged edits are not part of the file yet, so the test covers the archive as saved.
 
 A test that finds nothing wrong uses a native completion report on macOS, where the idle workspace has no persistent status strip. Windows and Linux say so in the status bar, for example “Tested “report.zip”: all 12 entries are intact.” Damaged entries, entries that could not be checked, or a test that stopped at a limit are reported in the platform's alert:
 
@@ -1643,15 +1643,15 @@ platforms, actual offsets, and source-preservation evidence.
 
 ### Integrity and entry hashes
 
-`test` reads every record when invoked without `--entry`. Repeat `--entry ID` for an exact selection, read in directory order. Each entry is read to its end through the provider's stream, which checks its local metadata, its size and its CRC32. A damaged entry does not stop the test: the stream goes on with the next entry, so an archive with many damaged entries costs about as much to test as an intact one. Each entry gets one result:
+`test` reads every record when invoked without `--entry`. Repeat `--entry ID` for an exact selection, read in directory order. Each entry is read to its end through the provider's stream, which checks its recorded metadata, size, and integrity information. A damaged entry does not stop the test: the stream goes on with the next entry, so an archive with many damaged entries costs about as much to test as an intact one. Each entry gets one result:
 
 | Result | Meaning |
 | --- | --- |
-| `verified` | Read to the end; size and CRC32 match. |
-| `damaged` | The data does not decode to the declared size and CRC32, or ends early. |
+| `verified` | Read to the end and passed the format's integrity checks. |
+| `damaged` | The data fails an integrity check, disagrees with the declared size, or ends early. |
 | `unreadable` | The file could not be read at this entry. |
 | `encrypted` | Encrypted; ArcForge cannot read encrypted entries yet. |
-| `unsupported` | A compression method or entry kind ArcForge does not read, or an entry without a CRC. |
+| `unsupported` | A compression method or entry kind ArcForge does not read, or an entry whose data the format cannot verify. |
 | `skipped` | Larger than the limit for one entry. |
 | `not_tested` | Not reached, because a limit for the whole test stopped it. |
 
