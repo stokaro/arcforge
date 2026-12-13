@@ -156,6 +156,7 @@ $start.RedirectStandardError = $true
 $start.Environment['ARCFORGE_PORTABLE_HOME'] = $profile.FullName
 $start.Environment['TMP'] = $private.FullName
 $start.Environment['TEMP'] = $private.FullName
+if ($env:ARCFORGE_DIAG_SHORTCUT -eq '1') { $start.Environment['ARCFORGE_TRACE_DROP_FEEDBACK'] = '1' }
 $start.ArgumentList.Add($archive)
 $process = [Diagnostics.Process]::Start($start)
 $diagnostics = @($process.StandardOutput.ReadToEndAsync(), $process.StandardError.ReadToEndAsync())
@@ -312,6 +313,30 @@ try {
                 ForEach-Object { Write-Output "  shortcut folder: $($_.Name)" }
         }
         Capture-Desktop 'diag-03-after-shortcut-drop'
+        Get-Process -Name Notepad -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Id } | Stop-Process -Force
+        Write-Output '== drop on the empty part of the same Explorer window'
+        $null = [AppDropDesktop]::SetWindowPos($explorerHandle, $topmost, [int]($width * .55), 60, [int]($width * .42), ($height - 160), 0x50)
+        Start-Sleep -Seconds 1
+        $windowBounds = $explorerWindow.Current.BoundingRectangle
+        $dropX = [int]($windowBounds.Left + $windowBounds.Width * .6)
+        $dropY = [int]($windowBounds.Top + $windowBounds.Height * .75)
+        $null = [ArcForgeDesktop]::SetForegroundWindow($source)
+        $null = [AppDropDesktop]::SetCursorPos($x, $y)
+        [AppDropDesktop]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+        try {
+            Start-Sleep -Milliseconds 170
+            for ($step = 1; $step -le 15; $step++) {
+                $null = [AppDropDesktop]::SetCursorPos([int]($x + ($dropX - $x) * $step / 15), [int]($y + ($dropY - $y) * $step / 15))
+                Start-Sleep -Milliseconds 62
+            }
+            Start-Sleep -Milliseconds 900
+            Capture-Desktop 'diag-04-held-over-folder'
+        } finally { [AppDropDesktop]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
+        Start-Sleep -Seconds 4
+        Get-ChildItem -LiteralPath $folder.FullName -Force -ErrorAction SilentlyContinue |
+            ForEach-Object { Write-Output "  shortcut folder after the folder drop: $($_.Name)" }
+        Write-Output "Copy folders: $(@(Get-CopyFolders | ForEach-Object FullName) -join ', ')"
+        Capture-Desktop 'diag-05-after-folder-drop'
         return
     }
 

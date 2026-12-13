@@ -398,6 +398,14 @@ func settledDockItem(_ title: String) throws -> CGRect {
             }
             try place(finderWindow, CGRect(x: screen.minX + 8, y: screen.minY + 480, width: screen.width - 16, height: 270))
             RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+            // Type-select scrolls TextEdit into view and selects it.
+            _ = finderApp.activate()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+            for code: CGKeyCode in [17, 14, 7, 17, 14, 2, 34, 17] {
+                key(code)
+                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            }
+            RunLoop.main.run(until: Date().addingTimeInterval(1.2))
             let item = try wait("TextEdit's icon in the Finder window was not found") { () -> AXUIElement? in
                 everything(finderWindow).first { node in
                     let names = ["AXTitle", "AXValue", "AXDescription", "AXFilename"].compactMap { attribute(node, $0) as? String }

@@ -394,6 +394,13 @@ impl IDataObject_Impl for Offer_Impl {
         let Some(format) = (unsafe { format.as_ref() }) else {
             return E_POINTER;
         };
+        if format.cfFormat != self.in_drag {
+            trace_format(
+                &format!("QueryGetData receiver={:?}", self.released.get()),
+                format.cfFormat,
+                null_mut(),
+            );
+        }
         if (format.cfFormat == CF_HDROP.0 || format.cfFormat == self.in_drag)
             && format.dwAspect == DVASPECT_CONTENT.0
             && format.lindex == -1
@@ -430,6 +437,11 @@ impl IDataObject_Impl for Offer_Impl {
         let Some(format) = (unsafe { format.as_ref() }) else {
             return Err(E_POINTER.into());
         };
+        trace_format(
+            &format!("SetData receiver={:?}", self.released.get()),
+            format.cfFormat,
+            data,
+        );
         if data.is_null() || !self.feedback.contains(&format.cfFormat) {
             return Err(DV_E_FORMATETC.into());
         }
@@ -523,10 +535,17 @@ fn copy_to_receiver(
         wants_frame,
     }
     .into();
-    let source: IDropSource = Source::new(released, owner).into();
+    let source: IDropSource = Source::new(released.clone(), owner).into();
     let mut effect = DROPEFFECT_NONE;
     // SAFETY: The interfaces live through the modal loop, and effect is writable.
     let outcome = unsafe { DoDragDrop(&data, &source, DROPEFFECT_COPY, &raw mut effect) };
+    if std::env::var_os("ARCFORGE_TRACE_DROP_FEEDBACK").is_some() {
+        eprintln!(
+            "arcforge drop trace: DoDragDrop {outcome:?} effect={} receiver={:?}",
+            effect.0,
+            released.get()
+        );
+    }
     let prepared = prepared.borrow();
     match prepared.as_ref() {
         Some(Ok(_)) if outcome == DRAGDROP_S_DROP && effect == DROPEFFECT_COPY => {
@@ -663,6 +682,40 @@ fn file_list(paths: &[PathBuf]) -> Option<Vec<u8>> {
     }
     bytes.extend(0u16.to_le_bytes());
     Some(bytes)
+}
+
+/// DIAGNOSIS ONLY (probe branch): name a clipboard format for the trace.
+fn trace_format(what: &str, format: u16, data: *const STGMEDIUM) {
+    if std::env::var_os("ARCFORGE_TRACE_DROP_FEEDBACK").is_none() {
+        return;
+    }
+    let mut name = [0_u16; 128];
+    // SAFETY: GetClipboardFormatNameW writes at most the buffer's length.
+    let count = unsafe {
+        windows_api::Win32::System::DataExchange::GetClipboardFormatNameW(
+            u32::from(format),
+            &mut name,
+        )
+    };
+    let name = String::from_utf16_lossy(&name[..count.max(0) as usize]);
+    let mut value = String::new();
+    // SAFETY: A non-null medium is the caller's live record for this call.
+    if let Some(medium) = unsafe { data.as_ref() }
+        && medium.tymed == TYMED_HGLOBAL.0 as u32
+    {
+        // SAFETY: The caller's HGLOBAL stays live during SetData.
+        unsafe {
+            let memory = medium.u.hGlobal;
+            let size = windows_api::Win32::System::Memory::GlobalSize(memory);
+            let bytes = GlobalLock(memory).cast::<u8>();
+            if !bytes.is_null() {
+                let shown = std::slice::from_raw_parts(bytes, size.min(48));
+                value = format!(" size={size} bytes={shown:02x?}");
+                let _ = GlobalUnlock(memory);
+            }
+        }
+    }
+    eprintln!("arcforge drop trace: {what} {format} {name:?}{value}");
 }
 
 fn medium(bytes: &[u8]) -> windows_core::Result<STGMEDIUM> {
