@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use arcforge_core::archive::{CancellationToken, ExtractionPhase};
+use arcforge_core::archive::{CancellationToken, ExtractionPhase, ExtractionProgress};
 use arcforge_core::jobs::{JobId, JobKind, JobState};
 
 use super::{ReadyExtractionProgress, ReadyScene, Scene};
@@ -49,15 +49,20 @@ impl CaptureGate {
         cancel: CancellationToken,
     ) -> ReportProgress {
         Arc::new(move |sample| {
-            let writing = matches!(&sample, JobProgress::Extraction(progress)
-                if progress.phase == ExtractionPhase::Extracting
-                    && progress.bytes_written > 0 && progress.bytes_written < progress.total_bytes);
+            let writing =
+                matches!(&sample, JobProgress::Extraction(progress) if is_partial_write(progress));
             report(sample);
             if writing && !self.writing.swap(true, Ordering::AcqRel) {
                 self.hold(&cancel);
             }
         })
     }
+}
+
+fn is_partial_write(progress: &ExtractionProgress) -> bool {
+    progress.phase == ExtractionPhase::Extracting
+        && progress.bytes_written > 0
+        && progress.bytes_written < progress.total_bytes
 }
 
 /// What the scene has done so far.
@@ -166,7 +171,6 @@ impl ArchiveWorkspace {
             if !capture.gate.writing.load(Ordering::Acquire)
                 || capture.gate.held() != 1
                 || !view.can_background
-                || view.fraction.is_none()
                 || (!self.native_extraction_progress_attached
                     && !self.extraction_sheet_settled(context))
             {
@@ -179,6 +183,11 @@ impl ArchiveWorkspace {
             else {
                 return Ok(None);
             };
+            // The worker can reach the gate between the UI's poll and this check.
+            // Wait until the sheet is showing the writing sample too.
+            if !is_partial_write(progress) {
+                return Ok(None);
+            }
             return Ok(Some(ReadyScene::ExtractionProgress(
                 ReadyExtractionProgress {
                     snapshot_id: document.snapshot.id.clone(),

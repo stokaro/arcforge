@@ -2703,6 +2703,30 @@ fn captured_operations_run_together_and_stop_before_the_next_scene() {
         std::thread::sleep(std::time::Duration::from_millis(2));
     };
     assert!(progress.bytes_written > 0);
+    // The worker can reach the gate after a poll that consumed only its
+    // initial zero-byte sample. The scene must wait for the writing sample.
+    let ExtractionState::Running {
+        progress: Some(sample),
+        ..
+    } = &mut workspace.extraction.state
+    else {
+        panic!("writing stage has no progress sample");
+    };
+    let written = std::mem::take(&mut sample.bytes_written);
+    assert!(
+        workspace
+            .prepare_operations_capture(Scene::ExtractWritingProgress, &context)
+            .unwrap()
+            .is_none()
+    );
+    let ExtractionState::Running {
+        progress: Some(sample),
+        ..
+    } = &mut workspace.extraction.state
+    else {
+        panic!("waiting for the writing sample changed the extraction stage");
+    };
+    sample.bytes_written = written;
     let written_bytes: u64 = walk(&output)
         .iter()
         .filter_map(|path| path.metadata().ok().filter(|metadata| metadata.is_file()))
