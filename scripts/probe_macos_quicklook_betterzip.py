@@ -23,11 +23,6 @@ BETTERZIP_APPEX = BETTERZIP / "Contents/PlugIns/Quick Look Extension.appex"
 WATCHED = {lifecycle.EXTENSION_ID, EXTENSION_ID}
 
 
-def stop_and_unregister(app, extension):
-    lifecycle.run("pluginkit", "-e", "default", "-i", extension, check=False)
-    lifecycle.run(lifecycle.LSREGISTER, "-u", app, check=False)
-
-
 def install_betterzip(options, probe):
     digest = lifecycle.install.file_digest(options.betterzip)
     if digest != options.betterzip_sha256:
@@ -53,8 +48,7 @@ def install_betterzip(options, probe):
     }
     lifecycle.run("ditto", app, BETTERZIP, timeout=120)
     lifecycle.run("open", "-a", BETTERZIP)
-    if not probe.wait(lambda: probe.election(EXTENSION_ID) is not None, 45):
-        raise lifecycle.Failure("the installed BetterZip extension did not register")
+    wait_for_registration(probe, EXTENSION_ID, BETTERZIP_APPEX, extension["CFBundleShortVersionString"])
     lifecycle.osascript(f'tell application id "{APP_ID}" to quit', timeout=30)
 
 
@@ -62,8 +56,18 @@ def registration(probe):
     return probe.pluginkit_entries("-p", lifecycle.QUICK_LOOK)
 
 
+def wait_for_registration(probe, identifier, appex, version):
+    def installed():
+        matching = [entry for entry in registration(probe) if entry["id"] == identifier]
+        return (len(matching) == 1 and matching[0]["version"] == version
+                and matching[0]["fields"].get("Path") == str(appex))
+
+    if not probe.wait(installed, 45):
+        raise lifecycle.Failure(f"{identifier} did not register from {appex}: {registration(probe)}")
+
+
 def switch(probe, scene, extension, on):
-    label = "BetterZip" if extension == EXTENSION_ID else "ArcForge"
+    label = "BetterZip Quick Look Extension" if extension == EXTENSION_ID else "ArcForge"
     result = probe.settings(on, f"{scene}-settings", extension_name=label, extension_id=extension)
     mark = "+" if on else "-"
     probe.require(scene, result.get("switch_after") == ("1" if on else "0")
@@ -71,17 +75,19 @@ def switch(probe, scene, extension, on):
     return result
 
 
-def observed_provider(finder, title, launched):
+def observed_provider(finder, title):
     panel = finder.get("panel") or {}
     capture = title.get("capture", {})
     if not (panel and title.get("shows") and capture.get("capture_kind") == "native-window"
             and capture.get("window_id") == panel["id"]):
         return "unobserved"
+    # The native BetterZip panel shows this control even when its list is empty.
+    # Host launches are saved separately because a launch does not prove a view drew.
+    if quicklook.names(title, "Extract with Preset"):
+        return "betterzip"
     entry_visible = quicklook.names(title, "source.txt") or quicklook.names(title, "Notes")
     if entry_visible and any(request["state"] == "Complete" for request in finder.get("shown", [])):
         return "arcforge"
-    if entry_visible and EXTENSION_ID in launched:
-        return "betterzip"
     if not entry_visible and quicklook.names(title, "Last modified"):
         return "system"
     return "unidentified"
@@ -104,11 +110,12 @@ def observe(probe, helper, scene, kind, expected):
     finally:
         lifecycle.osascript('tell application "System Events" to key code 53', timeout=30)
         lifecycle.osascript('tell application "Finder" to close every window', timeout=30)
-    provider = observed_provider(finder, title, launched)
+    provider = observed_provider(finder, title)
+    member_visible = quicklook.names(title, "source.txt") or quicklook.names(title, "Notes")
     probe.require(scene, provider in ("arcforge", "betterzip", "system"), f"{kind}: {provider}")
     if expected is not None:
         probe.require(scene, provider == expected, f"{kind}: expected {expected}, observed {provider}")
-    return {"finder": finder, "title": title, "launched": launched, "provider": provider}
+    return {"finder": finder, "title": title, "launched": launched, "provider": provider, "member_visible": member_visible}
 
 
 def previews(probe, helper, scene, expected=None):
@@ -137,13 +144,14 @@ def check(probe):
         raise lifecycle.Failure("could not compile the Finder panel capture helper")
     probe.fixtures_and_types()
     install_betterzip(options, probe)
-    if probe.election(EXTENSION_ID) == "-":
-        probe.report["betterzip"]["enabled_before_baseline"] = switch(probe, "baseline", EXTENSION_ID, True)
+    probe.report["betterzip"]["registration_before_settings"] = registration(probe)
+    # The sheet can turn default elections into explicit ones when it commits.
+    # Open and close it during BetterZip setup before measuring ArcForge's effects.
+    probe.report["betterzip"]["setup_settings"] = switch(probe, "baseline", EXTENSION_ID, True)
     baseline = previews(probe, helper, "01-betterzip-only", "betterzip")
 
     probe.report["install"] = probe.install_from_image("install", before_open=False)
-    if not probe.wait(lambda: probe.election() is not None, 30):
-        raise lifecycle.Failure("the installed ArcForge extension did not register")
+    wait_for_registration(probe, lifecycle.EXTENSION_ID, lifecycle.INSTALLED / lifecycle.APPEX, probe.image_version)
     previews(probe, helper, "02-installed")
     arcforge_on = switch(probe, "03-arcforge-on", lifecycle.EXTENSION_ID, True)
     previews(probe, helper, "03-arcforge-on")["settings"] = arcforge_on
@@ -202,13 +210,15 @@ def main():
     finally:
         try:
             if clean_start:
+                for extension in WATCHED:
+                    lifecycle.run("pluginkit", "-e", "default", "-i", extension, check=False)
                 if BETTERZIP.exists():
                     lifecycle.osascript(f'tell application id "{APP_ID}" to quit', timeout=30)
-                    stop_and_unregister(BETTERZIP, EXTENSION_ID)
+                    lifecycle.run(lifecycle.LSREGISTER, "-u", BETTERZIP, check=False)
                     lifecycle.run("pluginkit", "-r", BETTERZIP_APPEX, check=False)
                     shutil.rmtree(BETTERZIP)
                 if lifecycle.INSTALLED.exists():
-                    stop_and_unregister(lifecycle.INSTALLED, lifecycle.EXTENSION_ID)
+                    lifecycle.run(lifecycle.LSREGISTER, "-u", lifecycle.INSTALLED, check=False)
                 probe.cleanup()
             else:
                 shutil.rmtree(probe.work)

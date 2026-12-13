@@ -913,8 +913,8 @@ end tell'''
         wanted = "1" if enable else "0"
         current = before
         election = self.election(extension_id)
-        # Off from the default election takes on, then off.
-        if not enable and before == "0" and election != "-":
+        # An explicit election needs a press even if the default looks the same.
+        if election == "" and before == wanted:
             osascript(click, timeout=60)
             clicks += 1
             time.sleep(2)
