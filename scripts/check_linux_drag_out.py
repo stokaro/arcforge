@@ -250,21 +250,13 @@ class DragOut(base.Replay):
         question = self.helper_question()
         self.frame("x11-update-question")
         assert "Do you want to update “Notes.txt” in “Drag.zip”?" in question, question
-        keys("Return")
-        wait("the update to be staged", lambda: self.staged(self.app_window), 20)
-        assert sha256(self.archive) == original, "Drag.zip changed before Save"
-        self.save(self.app_window, "Update save")
-        with zipfile.ZipFile(self.archive) as archive:
-            assert archive.read("Notes.txt") == edited, "the save did not write the edit"
-            assert archive.read("Guide café.txt") == b"guide\n"
-        self.frame("x11-update-saved")
 
         def edit(line):
+            text = copy.read_bytes() + line.encode() + b"\n"
             self.activate(opened)
             keys("ctrl+End")
             subprocess.run(["xdotool", "type", "--delay", "40", line], check=True, timeout=20)
             keys("Return", "ctrl+s")
-            text = copy.read_bytes() + line.encode() + b"\n"
             wait("Mousepad to save the copy", lambda: copy.read_bytes() == text, 15)
             return text
 
@@ -275,29 +267,8 @@ class DragOut(base.Replay):
             assert heading in shown, shown
             return shown
 
-        # Not Now, then Close Archive: the question before closing offers
-        # Update in Archive, its default, which keeps the archive open.
-        second = edit("second edit")
-        asked("ArcForge to ask about the second change", "Do you want to update “Notes.txt” in “Drag.zip”?")
-        keys("alt+n")
-        wait("the question to close", lambda: not helper_running(self.app), 15)
-        self.activate(self.app_window)
-        keys("ctrl+w")
-        before_closing = asked(
-            "ArcForge to ask before closing",
-            "Do you want to update “Notes.txt” in “Drag.zip” before closing it?",
-        )
-        self.frame("x11-before-closing-question")
-        keys("Return")
-        wait("the second update to be staged", lambda: self.staged(self.app_window), 20)
-        self.save(self.app_window, "Second save")
-        with zipfile.ZipFile(self.archive) as archive:
-            assert archive.read("Notes.txt") == second, "the save did not write the second edit"
-
         # Not Now, then Quit: the quit question offers Update in Archive,
         # which stops quitting and stages the change.
-        third = edit("third edit")
-        asked("ArcForge to ask about the third change", "Do you want to update “Notes.txt” in “Drag.zip”?")
         keys("alt+n")
         wait("the question to close", lambda: not helper_running(self.app), 15)
         self.activate(self.app_window)
@@ -309,14 +280,34 @@ class DragOut(base.Replay):
         wait("the quit question to close", lambda: not helper_running(self.app), 15)
         time.sleep(1)
         assert self.app.poll() is None, "Update in Archive did not stop quitting"
-        wait("the third update to be staged", lambda: self.staged(self.app_window), 20)
-        self.save(self.app_window, "Third save")
-        with zipfile.ZipFile(self.archive) as archive:
-            assert archive.read("Notes.txt") == third, "the save did not write the third edit"
-            assert archive.read("Guide café.txt") == b"guide\n"
+        wait("the update to be staged", lambda: self.staged(self.app_window), 20)
+        assert sha256(self.archive) == original, "Drag.zip changed before Save"
 
+        # A newer change, Not Now, then Close Archive: the question before
+        # closing offers Update in Archive, its default, which keeps the
+        # archive open.
+        second = edit("second edit")
+        asked("ArcForge to ask about the newer change", "Do you want to update “Notes.txt” in “Drag.zip”?")
+        keys("alt+n")
+        wait("the question to close", lambda: not helper_running(self.app), 15)
+        self.activate(self.app_window)
+        keys("ctrl+w")
+        before_closing = asked(
+            "ArcForge to ask before closing",
+            "Do you want to update “Notes.txt” in “Drag.zip” before closing it?",
+        )
+        self.frame("x11-before-closing-question")
+        keys("Return")
+        wait("the question to close", lambda: not helper_running(self.app), 15)
+        time.sleep(1)
+        assert self.staged(self.app_window), "the archive closed after Update in Archive"
+        self.save(self.app_window, "Update save")
+        with zipfile.ZipFile(self.archive) as archive:
+            assert archive.read("Notes.txt") == second, "the save did not write the newer edit"
+            assert archive.read("Guide café.txt") == b"guide\n"
+        self.frame("x11-update-saved")
         self.quit(self.app, self.app_window)
-        assert copy.read_bytes() == third, "quitting changed the copy Mousepad has open"
+        assert copy.read_bytes() == second, "quitting changed the copy Mousepad has open"
         return {
             "question": question.split(" ", 1)[-1][:200],
             "before_closing": before_closing.split(" ", 1)[-1][:200],

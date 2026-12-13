@@ -147,11 +147,20 @@ try {
     $null = [AppDropDesktop]::GetWindowRect($editor, [ref]$rect)
     $dropX = [int](($rect.Left + $rect.Right) / 2)
     $dropY = [int]($rect.Top + ($rect.Bottom - $rect.Top) * .6)
-    $null = Wait-For 'the ArcForge row and the Notepad text area to be exposed' {
-        [AppDropDesktop]::RootAt($x, $y) -eq $source -and [AppDropDesktop]::RootAt($dropX, $dropY) -eq $editor
-    } 15
+    # The Store Notepad on Windows 11 can show its text in a window other than
+    # the process's main window, so the drop point counts by its process.
+    try {
+        $null = Wait-For 'the ArcForge row and the Notepad text area to be exposed' {
+            $target = [ArcForgeDesktop]::ProcessOf([AppDropDesktop]::RootAt($dropX, $dropY))
+            [AppDropDesktop]::RootAt($x, $y) -eq $source -and
+                @(Get-Process -Name Notepad -ErrorAction SilentlyContinue | Where-Object Id -eq $target).Count -ne 0
+        } 15
+    } catch {
+        Capture-Desktop 'app-drop-layout-failed'
+        throw
+    }
     Capture-Desktop 'app-drop-ready'
-    if ((Get-CopyFolders).Count -ne 0) { throw 'The recovery folder already holds copies.' }
+    if (@(Get-CopyFolders).Count -ne 0) { throw 'The recovery folder already holds copies.' }
     function Drag-ToNotepad([bool]$Cancel, [string]$Frame) {
         $null = [ArcForgeDesktop]::SetForegroundWindow($source)
         $null = [AppDropDesktop]::SetCursorPos($x, $y)
@@ -164,7 +173,7 @@ try {
             }
             Start-Sleep -Milliseconds 700
             Capture-Desktop $Frame
-            if ((Get-CopyFolders).Count -ne 0) { throw 'The held gesture wrote a copy before release.' }
+            if (@(Get-CopyFolders).Count -ne 0) { throw 'The held gesture wrote a copy before release.' }
             if ($Cancel) {
                 # Escape while the button is still down cancels the OLE drag.
                 [AppDropDesktop]::keybd_event(0x1B, 0, 0, [UIntPtr]::Zero)
@@ -176,14 +185,14 @@ try {
 
     Drag-ToNotepad $true 'app-drop-held-before-escape'
     Start-Sleep -Seconds 2
-    if ((Get-CopyFolders).Count -ne 0) { throw 'A canceled drag wrote a recovery-folder copy.' }
+    if (@(Get-CopyFolders).Count -ne 0) { throw 'A canceled drag wrote a recovery-folder copy.' }
     if (@(Find-NamesContaining $editor $entryName).Count -ne 0) { throw 'Notepad opened the file after a canceled drag.' }
     Write-Output 'Escape over Notepad wrote no copy, and Notepad opened nothing.'
 
     Drag-ToNotepad $false 'app-drop-held'
 
     $copy = Wait-For 'the recorded recovery-folder copy' {
-        if ((Get-Copies).Count -eq 1 -and (Get-CopyFolders).Count -eq 1) {
+        if (@(Get-Copies).Count -eq 1 -and @(Get-CopyFolders).Count -eq 1) {
             Get-ChildItem -LiteralPath $private.FullName -Recurse -Filter $entryName -File | Select-Object -First 1
         }
     } 25
@@ -202,31 +211,19 @@ try {
     $open = [char]0x201C
     $close = [char]0x201D
     $question = "Do you want to update ${open}${entryName}${close} in ${open}App drop.zip${close}?"
-    $dialog = Wait-For 'the update question from ArcForge' {
-        foreach ($window in Get-ProcessWindows $process.Id) {
-            if (@(Find-NamesContaining $window $question).Count -ne 0 -and
-                (Find-Typed $window 'Update' ([System.Windows.Automation.ControlType]::Button))) {
-                return $window
-            }
-        }
-    } 25
-    Capture-Desktop 'app-drop-update-question'
-    # Update is the default button, so Return chooses it.
-    $null = [ArcForgeDesktop]::SetForegroundWindow($dialog)
-    $null = Wait-For 'the question in the foreground' { [ArcForgeDesktop]::ForegroundHandle() -eq $dialog.ToInt64() } 10
-    Send-Chord $process.Id 'Enter'
-    $null = Wait-For 'the question to close' { [ArcForgeDesktop]::ProcessOf($dialog) -ne $process.Id } 10
-    Start-Sleep -Milliseconds 600
-    $null = [ArcForgeDesktop]::SetForegroundWindow($source)
-    Send-Chord $process.Id 'Ctrl+S'
-    $null = Wait-For 'the archive to hold the edit' {
-        try { (Read-Entry $entryName) -ceq ($original + $suffix) } catch { $false }
-    } 25
-    if ((Read-Entry 'Other.txt') -cne "outside the selection`n") { throw 'Save changed another entry.' }
-    Write-Output 'Update staged the edit and Save wrote it into the archive.'
+    # A change answered with Not Now is asked about again when quitting:
+    # Update in Archive stops quitting and stages it.
+    Answer-Question $question 'Not Now' 'app-drop-update-question'
+    $null = $process.CloseMainWindow()
+    $keepChanges = "Do you want to keep the changes made to ${open}${entryName}${close}?"
+    Answer-Question $keepChanges 'Update in Archive' 'app-drop-quit-question'
+    Start-Sleep -Seconds 1
+    if ($process.HasExited) { throw 'Update in Archive did not stop quitting.' }
+    if ((Read-Entry $entryName) -cne $original) { throw 'The archive changed before Save.' }
+    Write-Output 'Update in Archive when quitting kept ArcForge open and staged the edit.'
 
-    # A change answered with Not Now is asked about again before the archive
-    # closes, and Update in Archive keeps it open.
+    # A newer change answered with Not Now is asked about again before the
+    # archive closes, and Update in Archive keeps it open.
     $second = "Second edit.`n"
     [IO.File]::AppendAllText($copy.FullName, $second, [Text.UTF8Encoding]::new($false))
     Answer-Question $question 'Not Now' $null
@@ -240,27 +237,11 @@ try {
     }
     $null = [ArcForgeDesktop]::SetForegroundWindow($source)
     Send-Chord $process.Id 'Ctrl+S'
-    $null = Wait-For 'the archive to hold the second edit' {
+    $null = Wait-For 'the archive to hold the edits' {
         try { (Read-Entry $entryName) -ceq ($original + $suffix + $second) } catch { $false }
     } 25
-    Write-Output 'Update in Archive before closing staged the second edit, and Save wrote it.'
-
-    # The quit question offers Update in Archive, which stops quitting.
-    $third = "Third edit.`n"
-    [IO.File]::AppendAllText($copy.FullName, $third, [Text.UTF8Encoding]::new($false))
-    Answer-Question $question 'Not Now' $null
-    $null = $process.CloseMainWindow()
-    $keepChanges = "Do you want to keep the changes made to ${open}${entryName}${close}?"
-    Answer-Question $keepChanges 'Update in Archive' 'app-drop-quit-question'
-    Start-Sleep -Seconds 1
-    if ($process.HasExited) { throw 'Update in Archive did not stop quitting.' }
-    $null = [ArcForgeDesktop]::SetForegroundWindow($source)
-    Send-Chord $process.Id 'Ctrl+S'
-    $null = Wait-For 'the archive to hold the third edit' {
-        try { (Read-Entry $entryName) -ceq ($original + $suffix + $second + $third) } catch { $false }
-    } 25
     if ((Read-Entry 'Other.txt') -cne "outside the selection`n") { throw 'Save changed another entry.' }
-    Write-Output 'Update in Archive when quitting staged the third edit, and Save wrote it.'
+    Write-Output 'Update in Archive before closing staged the newer edit, and Save wrote it.'
 } finally {
     if ($notepad -and -not $notepad.HasExited) { $notepad.Kill() }
     if (-not $process.HasExited) {

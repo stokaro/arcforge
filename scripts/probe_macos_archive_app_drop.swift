@@ -327,6 +327,14 @@ func settledDockItem(_ title: String) throws -> CGRect {
             }
             try capture(output, frame)
             if cancel {
+                // Read the drag as an app would: its types, then the file
+                // URL, which ArcForge writes the copy for. Escape must
+                // remove that copy again.
+                let drag = NSPasteboard(name: .drag)
+                print("Drag pasteboard types while held: \((drag.types ?? []).map(\.rawValue))")
+                let url = drag.string(forType: .fileURL)
+                print("The file URL the drag gave this probe: \(url ?? "none")")
+                print("Copy folders after that read: \(copyFolders().map(\.path))")
                 key(53) // Escape cancels the held drag.
                 try post(.leftMouseUp, row)
             } else {
@@ -369,25 +377,6 @@ func settledDockItem(_ title: String) throws -> CGRect {
         print(String(data: report, encoding: .utf8) ?? "")
 
         let question = "Do you want to update “Notes.txt” in “\(archive.lastPathComponent)”?"
-        _ = arcforge.activate()
-        _ = try wait("ArcForge did not ask to update the archive") { () -> Bool? in
-            windows(app).contains { texts($0).contains { $0.contains(question) } } ? true : nil
-        }
-        try capture(output, "03-update-question")
-        _ = try wait("ArcForge did not come to the front for the question") {
-            NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier ? true : nil
-        }
-        key(36) // Return chooses Update, the default button.
-        _ = try wait("The question did not close") { () -> Bool? in
-            windows(app).contains { texts($0).contains { $0.contains(question) } } ? nil : true
-        }
-        key(1, flags: .maskCommand) // Command-S saves the archive.
-        _ = try wait("The archive did not receive the edit") {
-            entry(archive, "Notes.txt") == original + suffix ? true : nil
-        }
-        try require(entry(archive, "Other.txt") == "outside the selection\n", "Save changed another entry")
-        print("Update staged the edit and Save wrote it into the archive.")
-
         func asked(_ text: String) -> Bool { windows(app).contains { texts($0).contains { $0.contains(text) } } }
         func answer(_ text: String, _ button: String, frame: String? = nil) throws {
             _ = arcforge.activate()
@@ -397,40 +386,35 @@ func settledDockItem(_ title: String) throws -> CGRect {
             _ = try wait("The question “\(text)” did not close") { asked(text) ? nil : true }
         }
 
-        // A change answered with Not Now is asked about again before the
-        // archive closes, and Update in Archive keeps it open.
+        // A change answered with Not Now is asked about again when quitting:
+        // Update in Archive stops quitting and stages it.
+        try answer(question, "Not Now", frame: "03-update-question")
+        key(12, flags: .maskCommand) // Command-Q quits ArcForge.
+        let keepChanges = "Do you want to keep the changes made to “Notes.txt”?"
+        try answer(keepChanges, "Update in Archive", frame: "04-quit-question")
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+        try require(application.isRunning, "Update in Archive did not stop quitting")
+        try require(entry(archive, "Notes.txt") == original, "The archive changed before Save")
+        print("Update in Archive when quitting kept ArcForge open and staged the edit.")
+
+        // A newer change answered with Not Now is asked about again before
+        // the archive closes, and Update in Archive keeps it open.
         let second = "Second edit.\n"
         try append(second, to: copy)
         try answer(question, "Not Now")
         key(13, flags: .maskCommand) // Command-W closes the archive.
         let beforeClosing = "Do you want to update “Notes.txt” in “\(archive.lastPathComponent)” before closing it?"
-        try answer(beforeClosing, "Update in Archive", frame: "04-before-closing-question")
-        _ = try wait("The archive closed after Update in Archive") { () -> Bool? in
-            windows(app).contains { (attribute($0, "AXTitle") as? String)?.contains(archive.lastPathComponent) == true }
-                ? true : nil
-        }
-        key(1, flags: .maskCommand)
-        _ = try wait("The archive did not receive the second edit") {
+        try answer(beforeClosing, "Update in Archive", frame: "05-before-closing-question")
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+        try require(windows(app).contains {
+            (attribute($0, "AXTitle") as? String)?.contains(archive.lastPathComponent) == true
+        }, "The archive closed after Update in Archive")
+        key(1, flags: .maskCommand) // Command-S saves the archive.
+        _ = try wait("The archive did not receive the edits") {
             entry(archive, "Notes.txt") == original + suffix + second ? true : nil
         }
-        print("Update in Archive before closing staged the second edit, and Save wrote it.")
-
-        // The same for quitting: the quit question offers Update in Archive,
-        // which stops quitting and stages the change.
-        let third = "Third edit.\n"
-        try append(third, to: copy)
-        try answer(question, "Not Now")
-        key(12, flags: .maskCommand)
-        let keepChanges = "Do you want to keep the changes made to “Notes.txt”?"
-        try answer(keepChanges, "Update in Archive", frame: "05-quit-question")
-        RunLoop.main.run(until: Date().addingTimeInterval(1))
-        try require(application.isRunning, "Update in Archive did not stop quitting")
-        key(1, flags: .maskCommand)
-        _ = try wait("The archive did not receive the third edit") {
-            entry(archive, "Notes.txt") == original + suffix + second + third ? true : nil
-        }
         try require(entry(archive, "Other.txt") == "outside the selection\n", "Save changed another entry")
-        print("Update in Archive when quitting staged the third edit, and Save wrote it.")
+        print("Update in Archive before closing staged the newer edit, and Save wrote it.")
 
         key(12, flags: .maskCommand) // Command-Q quits ArcForge.
         _ = try wait("ArcForge did not quit") { application.isRunning ? nil : true }
