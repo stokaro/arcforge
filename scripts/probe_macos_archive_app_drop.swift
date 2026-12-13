@@ -1,0 +1,441 @@
+// Drag an archive file from ArcForge onto TextEdit's Dock icon, edit it in
+// TextEdit, and update the archive from the question ArcForge asks (#540).
+import AppKit
+import ApplicationServices
+
+struct Failure: Error, CustomStringConvertible {
+    let description: String
+    init(_ description: String) { self.description = description }
+}
+
+func require(_ condition: Bool, _ message: String) throws {
+    if !condition { throw Failure(message) }
+}
+
+func wait<T>(_ message: String, _ poll: () -> T?) throws -> T {
+    let deadline = Date().addingTimeInterval(16)
+    repeat {
+        if let result = poll() { return result }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.08))
+    } while Date() < deadline
+    throw Failure(message)
+}
+
+func attribute(_ node: AXUIElement, _ name: String) -> CFTypeRef? {
+    var value: CFTypeRef?
+    return AXUIElementCopyAttributeValue(node, name as CFString, &value) == .success ? value : nil
+}
+
+func windows(_ app: AXUIElement) -> [AXUIElement] {
+    attribute(app, "AXWindows") as? [AXUIElement] ?? []
+}
+
+func bounds(_ node: AXUIElement) -> CGRect? {
+    guard let position = attribute(node, "AXPosition"), let size = attribute(node, "AXSize"),
+          CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID()
+    else { return nil }
+    var origin = CGPoint.zero
+    var dimensions = CGSize.zero
+    guard AXValueGetValue(position as! AXValue, .cgPoint, &origin),
+          AXValueGetValue(size as! AXValue, .cgSize, &dimensions),
+          dimensions.width > 0, dimensions.height > 0 else { return nil }
+    return CGRect(origin: origin, size: dimensions)
+}
+
+func place(_ window: AXUIElement, _ frame: CGRect) throws {
+    var origin = frame.origin
+    var size = frame.size
+    guard let sizeValue = AXValueCreate(.cgSize, &size), let originValue = AXValueCreate(.cgPoint, &origin)
+    else { throw Failure("Could not encode the fixture window frame") }
+    try require(AXUIElementSetAttributeValue(window, "AXSize" as CFString, sizeValue) == .success,
+                "The fixture window did not accept a size")
+    try require(AXUIElementSetAttributeValue(window, "AXPosition" as CFString, originValue) == .success,
+                "The fixture window did not accept a position")
+}
+
+func namedRow(_ window: AXUIElement, _ name: String) -> AXUIElement? {
+    var nodes = [window]
+    for index in 0..<768 {
+        guard index < nodes.count else { break }
+        let node = nodes[index]
+        if attribute(node, "AXRole") as? String == "AXRow" {
+            let labels = ["AXTitle", "AXDescription", "AXValue"].compactMap { attribute(node, $0) as? String }
+            if labels.contains(where: { $0 == name || $0.hasPrefix(name + ", ") }) { return node }
+        }
+        let children = attribute(node, "AXChildren") as? [AXUIElement] ?? []
+        nodes += children.prefix(max(0, 768 - nodes.count))
+    }
+    return nil
+}
+
+func selected(_ node: AXUIElement?) -> Bool {
+    guard let node else { return false }
+    return (attribute(node, "AXSelected") as? NSNumber)?.boolValue ?? false
+}
+
+func hit(_ point: CGPoint, owner: pid_t) -> Bool {
+    var element: AXUIElement?
+    guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(),
+                                           Float(point.x), Float(point.y), &element) == .success,
+          let element else { return false }
+    var pid: pid_t = 0
+    return AXUIElementGetPid(element, &pid) == .success && pid == owner
+}
+
+func post(_ type: CGEventType, _ at: CGPoint, flags: CGEventFlags = []) throws {
+    guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: at, mouseButton: .left)
+    else { throw Failure("Could not build the pointer event") }
+    event.flags = flags
+    event.post(tap: .cghidEventTap)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.09))
+}
+
+func key(_ code: CGKeyCode, flags: CGEventFlags = []) {
+    for down in [true, false] {
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)
+        event?.flags = flags
+        event?.post(tap: .cghidEventTap)
+    }
+    RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+}
+
+func capture(_ output: URL, _ name: String) throws {
+    let command = Process()
+    command.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+    command.arguments = ["-x", output.appendingPathComponent(name + ".png").path]
+    try command.run()
+    command.waitUntilExit()
+    try require(command.terminationStatus == 0, "Could not capture the composed desktop")
+}
+
+func runTool(_ executable: String, _ arguments: [String]) throws -> (Int32, Data) {
+    let command = Process()
+    let pipe = Pipe()
+    command.executableURL = URL(fileURLWithPath: executable)
+    command.arguments = arguments
+    command.standardOutput = pipe
+    try command.run()
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    command.waitUntilExit()
+    return (command.terminationStatus, data)
+}
+
+func entry(_ archive: URL, _ name: String) -> String? {
+    guard let (status, data) = try? runTool("/usr/bin/unzip", ["-p", archive.path, name]), status == 0 else {
+        return nil
+    }
+    return String(data: data, encoding: .utf8)
+}
+
+/// The copies ArcForge recorded in its recovery root.
+func recordedCopies() -> [URL] {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("arcforge-\(getuid())", isDirectory: true)
+    guard let walk = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil) else { return [] }
+    return walk.compactMap { $0 as? URL }.filter { $0.lastPathComponent == "copy.json" }
+}
+
+/// Every copy-N folder in the recovery root. ArcForge reserves folder
+/// numbers without touching the disk and writes a copy's payload before its
+/// record, so a folder is the first trace of a write.
+func copyFolders() -> [URL] {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("arcforge-\(getuid())", isDirectory: true)
+    guard let walk = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey])
+    else { return [] }
+    return walk.compactMap { $0 as? URL }.filter {
+        $0.lastPathComponent.hasPrefix("copy-")
+            && (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+    }
+}
+
+/// The Notes.txt payloads in copy folders, with or without a record yet.
+func copiedNotes() -> [URL] {
+    copyFolders().compactMap { folder in
+        guard let walk = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil) else { return nil }
+        return walk.compactMap { $0 as? URL }.first { $0.lastPathComponent == "Notes.txt" }
+    }
+}
+
+/// Press a button of an ArcForge alert by its title.
+func press(_ app: AXUIElement, _ title: String) -> Bool {
+    for window in windows(app) {
+        var nodes = [window]
+        var index = 0
+        while index < nodes.count && index < 400 {
+            let node = nodes[index]
+            index += 1
+            if attribute(node, "AXRole") as? String == "AXButton", attribute(node, "AXTitle") as? String == title {
+                return AXUIElementPerformAction(node, "AXPress" as CFString) == .success
+            }
+            nodes += attribute(node, "AXChildren") as? [AXUIElement] ?? []
+        }
+    }
+    return false
+}
+
+func append(_ text: String, to file: URL) throws {
+    let handle = try FileHandle(forWritingTo: file)
+    defer { try? handle.close() }
+    try handle.seekToEnd()
+    try handle.write(contentsOf: Data(text.utf8))
+}
+
+func texts(_ node: AXUIElement, limit: Int = 400) -> [String] {
+    var nodes = [node]
+    var found: [String] = []
+    var index = 0
+    while index < nodes.count && index < limit {
+        let current = nodes[index]
+        index += 1
+        for name in ["AXValue", "AXTitle", "AXDescription"] {
+            if let text = attribute(current, name) as? String, !text.isEmpty { found.append(text) }
+        }
+        nodes += attribute(current, "AXChildren") as? [AXUIElement] ?? []
+    }
+    return found
+}
+
+func dockItem(_ title: String) -> CGRect? {
+    guard let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first
+    else { return nil }
+    let root = AXUIElementCreateApplication(dock.processIdentifier)
+    for list in attribute(root, "AXChildren") as? [AXUIElement] ?? [] {
+        for item in attribute(list, "AXChildren") as? [AXUIElement] ?? [] {
+            if attribute(item, "AXTitle") as? String == title, let frame = bounds(item) { return frame }
+        }
+    }
+    return nil
+}
+
+/// The Dock grows a new tile from nothing and moves the others aside, so the
+/// frame counts only once it has an icon's size and stays put.
+func settledDockItem(_ title: String) throws -> CGRect {
+    try wait("\(title) did not settle in the Dock") { () -> CGRect? in
+        guard let first = dockItem(title), first.width >= 24, first.height >= 24 else { return nil }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+        return dockItem(title) == first ? first : nil
+    }
+}
+
+@main struct AppDropReplay {
+    @MainActor static func main() {
+        do { try run() }
+        catch {
+            fputs("ArcForge app drop replay: \(error)\n", stderr)
+            exit(1)
+        }
+    }
+
+    @MainActor private static func run() throws {
+        let env = ProcessInfo.processInfo.environment
+        try require(env["GITHUB_ACTIONS"] == "true" && env["RUNNER_ENVIRONMENT"] == "github-hosted",
+                    "Use the isolated hosted desktop")
+        try require(AXIsProcessTrusted() && CGPreflightPostEventAccess() && CGPreflightScreenCaptureAccess(),
+                    "Hosted accessibility, input, or capture is unavailable")
+        let args = CommandLine.arguments
+        try require(args.count == 6,
+                    "Pass ArcForge, a ZIP fixture, its original Notes.txt text, the TextEdit replay helper, and an output directory")
+        let archive = URL(fileURLWithPath: args[2])
+        let original = args[3]
+        let replayHelper = args[4]
+        let output = URL(fileURLWithPath: args[5], isDirectory: true)
+        let suffix = "Edited after the drop.\n"
+        try require(entry(archive, "Notes.txt") == original, "The fixture does not hold the expected text")
+        try require(copyFolders().isEmpty, "The recovery root already holds copies")
+
+        // A running TextEdit has a Dock icon. Start it with an untitled
+        // document instead of its open panel.
+        let textEdit = Process()
+        textEdit.executableURL = URL(fileURLWithPath: "/System/Applications/TextEdit.app/Contents/MacOS/TextEdit")
+        textEdit.arguments = ["-NSShowAppCentricOpenPanelInsteadOfUntitledFile", "NO"]
+        try textEdit.run()
+        defer { if textEdit.isRunning { textEdit.terminate() } }
+        _ = try settledDockItem("TextEdit")
+
+        let settings = output.appendingPathComponent("settings", isDirectory: true)
+        try FileManager.default.createDirectory(at: settings, withIntermediateDirectories: false)
+        let preferences: [String: Any] = [
+            "appearance": "light", "favorites_visible": false, "inspector_visible": false,
+        ]
+        try JSONSerialization.data(withJSONObject: preferences).write(to: settings.appendingPathComponent("settings.json"))
+        let application = Process()
+        application.executableURL = URL(fileURLWithPath: args[1])
+        application.arguments = ["--", archive.path]
+        application.environment = env.merging(["ARCFORGE_PORTABLE_HOME": settings.path]) { _, new in new }
+        try application.run()
+        var heldAt: CGPoint?
+        defer {
+            if let heldAt { try? post(.leftMouseUp, heldAt) }
+            if application.isRunning { application.terminate(); application.waitUntilExit() }
+        }
+        let app = AXUIElementCreateApplication(application.processIdentifier)
+        AXUIElementSetMessagingTimeout(app, 0.7)
+        let arcforge = try wait("ArcForge did not register") {
+            NSRunningApplication(processIdentifier: application.processIdentifier)
+        }
+        _ = arcforge.activate()
+        let window = try wait("ArcForge did not open the ZIP") {
+            windows(app).first { (attribute($0, "AXTitle") as? String)?.contains(archive.lastPathComponent) == true }
+        }
+        let screen = CGDisplayBounds(CGMainDisplayID())
+        try place(window, CGRect(x: screen.minX + 6, y: screen.minY + 36, width: 900, height: 440))
+        let sourceFrame = try wait("The ArcForge frame was unavailable") { bounds(window) }
+        let row = try wait("The Notes.txt row was unavailable") { () -> CGPoint? in
+            guard let row = namedRow(window, "Notes.txt"), let frame = bounds(row) else { return nil }
+            let point = CGPoint(x: frame.minX + min(75, frame.width / 4), y: frame.midY)
+            return sourceFrame.contains(point) && hit(point, owner: application.processIdentifier) ? point : nil
+        }
+        try post(.leftMouseDown, row)
+        try post(.leftMouseUp, row)
+        _ = try wait("The Notes.txt row was not selected") { selected(namedRow(window, "Notes.txt")) ? true : nil }
+
+        // ArcForge's own tile has appeared since TextEdit started.
+        let icon = try settledDockItem("TextEdit")
+        print("TextEdit's Dock icon is at \(icon)")
+        let goal = CGPoint(x: icon.midX, y: icon.midY)
+        let editor = AXUIElementCreateApplication(textEdit.processIdentifier)
+        AXUIElementSetMessagingTimeout(editor, 0.7)
+        func notesOpenInTextEdit() -> Bool {
+            windows(editor).contains { (attribute($0, "AXTitle") as? String)?.contains("Notes") == true }
+        }
+        // Holds the Notes.txt row over TextEdit's Dock icon, then either
+        // cancels with Escape or releases there. Returns the copies that
+        // existed while the button was still down.
+        func dragToDock(cancel: Bool, frame: String) throws -> [URL] {
+            try post(.mouseMoved, row)
+            try post(.leftMouseDown, row)
+            heldAt = row
+            let start = CGPoint(x: row.x + 12, y: row.y)
+            try post(.leftMouseDragged, start)
+            for step in 1...18 {
+                let fraction = CGFloat(step) / 18
+                let location = CGPoint(x: start.x + (goal.x - start.x) * fraction,
+                                       y: start.y + (goal.y - start.y) * fraction)
+                try post(.leftMouseDragged, location)
+                heldAt = location
+            }
+            // The Dock highlights an app that opens the file after a pause.
+            RunLoop.main.run(until: Date().addingTimeInterval(1.2))
+            let held = copyFolders()
+            // A payload is complete once its record exists.
+            for file in copiedNotes() where recordedCopies().contains(where: {
+                file.path.hasPrefix($0.deletingLastPathComponent().path + "/")
+            }) {
+                try require((try? String(contentsOf: file, encoding: .utf8)) == original,
+                            "A copy written during the hold does not hold the entry's bytes")
+            }
+            try capture(output, frame)
+            if cancel {
+                key(53) // Escape cancels the held drag.
+                try post(.leftMouseUp, row)
+            } else {
+                try post(.leftMouseUp, goal)
+            }
+            heldAt = nil
+            return held
+        }
+
+        // The Dock may read the file URL while the pointer rests on an icon,
+        // which writes the copy before the release. Escape must take it away
+        // again and open nothing.
+        let heldBeforeEscape = try dragToDock(cancel: true, frame: "01-held-over-dock-before-escape")
+        print("Copies while held over the Dock before Escape: \(heldBeforeEscape.map(\.path))")
+        _ = try wait("A canceled drag left a recovery-folder copy") { copyFolders().isEmpty ? true : nil }
+        for folder in heldBeforeEscape {
+            try require(!FileManager.default.fileExists(atPath: folder.path),
+                        "A canceled drag left \(folder.path)")
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+        try require(copyFolders().isEmpty, "A copy appeared after the canceled drag")
+        try require(!notesOpenInTextEdit(), "TextEdit opened Notes.txt after a canceled drag")
+        print("Escape over the Dock left no copy, and TextEdit opened nothing.")
+
+        let heldBeforeDrop = try dragToDock(cancel: false, frame: "02-arcforge-drag-over-dock")
+        print("Copies while held over the Dock before the release: \(heldBeforeDrop.map(\.path))")
+        let copy = try wait("TextEdit did not open a recorded recovery-folder copy") { () -> URL? in
+            let files = copiedNotes()
+            return files.count == 1 && copyFolders().count == 1 && recordedCopies().count == 1 ? files[0] : nil
+        }
+        try require((try? String(contentsOf: copy, encoding: .utf8)) == original,
+                    "The copy TextEdit got does not hold the entry's bytes")
+        _ = try wait("TextEdit did not show Notes.txt") { notesOpenInTextEdit() ? true : nil }
+        let record = try JSONSerialization.jsonObject(with: Data(contentsOf: recordedCopies()[0])) as? [String: Any]
+        try require(record?["dragged_out_at"] is NSNumber, "The copy is not recorded as dragged out")
+        print("The Dock gave TextEdit the recorded copy \(copy.path)")
+
+        let (status, report) = try runTool(replayHelper, [copy.path, suffix, String(application.processIdentifier)])
+        try require(status == 0, "The TextEdit replay failed")
+        print(String(data: report, encoding: .utf8) ?? "")
+
+        let question = "Do you want to update “Notes.txt” in “\(archive.lastPathComponent)”?"
+        _ = arcforge.activate()
+        _ = try wait("ArcForge did not ask to update the archive") { () -> Bool? in
+            windows(app).contains { texts($0).contains { $0.contains(question) } } ? true : nil
+        }
+        try capture(output, "03-update-question")
+        _ = try wait("ArcForge did not come to the front for the question") {
+            NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier ? true : nil
+        }
+        key(36) // Return chooses Update, the default button.
+        _ = try wait("The question did not close") { () -> Bool? in
+            windows(app).contains { texts($0).contains { $0.contains(question) } } ? nil : true
+        }
+        key(1, flags: .maskCommand) // Command-S saves the archive.
+        _ = try wait("The archive did not receive the edit") {
+            entry(archive, "Notes.txt") == original + suffix ? true : nil
+        }
+        try require(entry(archive, "Other.txt") == "outside the selection\n", "Save changed another entry")
+        print("Update staged the edit and Save wrote it into the archive.")
+
+        func asked(_ text: String) -> Bool { windows(app).contains { texts($0).contains { $0.contains(text) } } }
+        func answer(_ text: String, _ button: String, frame: String? = nil) throws {
+            _ = arcforge.activate()
+            _ = try wait("ArcForge did not ask “\(text)”") { asked(text) ? true : nil }
+            if let frame { try capture(output, frame) }
+            _ = try wait("ArcForge's question has no \(button) button") { press(app, button) ? true : nil }
+            _ = try wait("The question “\(text)” did not close") { asked(text) ? nil : true }
+        }
+
+        // A change answered with Not Now is asked about again before the
+        // archive closes, and Update in Archive keeps it open.
+        let second = "Second edit.\n"
+        try append(second, to: copy)
+        try answer(question, "Not Now")
+        key(13, flags: .maskCommand) // Command-W closes the archive.
+        let beforeClosing = "Do you want to update “Notes.txt” in “\(archive.lastPathComponent)” before closing it?"
+        try answer(beforeClosing, "Update in Archive", frame: "04-before-closing-question")
+        _ = try wait("The archive closed after Update in Archive") { () -> Bool? in
+            windows(app).contains { (attribute($0, "AXTitle") as? String)?.contains(archive.lastPathComponent) == true }
+                ? true : nil
+        }
+        key(1, flags: .maskCommand)
+        _ = try wait("The archive did not receive the second edit") {
+            entry(archive, "Notes.txt") == original + suffix + second ? true : nil
+        }
+        print("Update in Archive before closing staged the second edit, and Save wrote it.")
+
+        // The same for quitting: the quit question offers Update in Archive,
+        // which stops quitting and stages the change.
+        let third = "Third edit.\n"
+        try append(third, to: copy)
+        try answer(question, "Not Now")
+        key(12, flags: .maskCommand)
+        let keepChanges = "Do you want to keep the changes made to “Notes.txt”?"
+        try answer(keepChanges, "Update in Archive", frame: "05-quit-question")
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+        try require(application.isRunning, "Update in Archive did not stop quitting")
+        key(1, flags: .maskCommand)
+        _ = try wait("The archive did not receive the third edit") {
+            entry(archive, "Notes.txt") == original + suffix + second + third ? true : nil
+        }
+        try require(entry(archive, "Other.txt") == "outside the selection\n", "Save changed another entry")
+        print("Update in Archive when quitting staged the third edit, and Save wrote it.")
+
+        key(12, flags: .maskCommand) // Command-Q quits ArcForge.
+        _ = try wait("ArcForge did not quit") { application.isRunning ? nil : true }
+        try require(application.terminationStatus == 0, "ArcForge exited with \(application.terminationStatus)")
+        try require(FileManager.default.fileExists(atPath: copy.path), "Quitting removed the copy TextEdit was given")
+        print("Quitting kept the copy that was given to TextEdit.")
+    }
+}

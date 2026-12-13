@@ -1,0 +1,60 @@
+name: Archive drags out on X11
+
+on:
+  schedule:
+    - cron: '22 5 * * 1'
+  workflow_dispatch:
+  push:
+    branches: [feat/540-drag-out]
+
+permissions:
+  contents: read
+
+jobs:
+  openbox-thunar-mousepad:
+    if: github.event_name != 'schedule' || github.repository == 'stokaro/arcforge'
+    name: Drag entries to Thunar and Mousepad on X11
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install native X11 replay packages
+        run: |
+          sudo apt-get -o Acquire::https::Timeout=45 -o Acquire::Retries=2 update
+          sudo apt-get -o Acquire::https::Timeout=45 -o Acquire::Retries=2 install -y --no-install-recommends \
+            pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev \
+            libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri libgtk-4-dev libadwaita-1-dev \
+            xvfb xauth x11-utils x11-xkb-utils libxkbcommon-x11-0 dbus-x11 libglib2.0-bin openbox python3-xlib \
+            xdg-desktop-portal xdg-desktop-portal-gtk xdotool xclip libxtst6 libxfixes3 libxcursor1 \
+            adwaita-icon-theme thunar mousepad imagemagick tesseract-ocr tesseract-ocr-eng \
+            at-spi2-core python3-pyatspi
+          rustup toolchain install 1.100.1 --profile minimal
+      - name: Build ArcForge and the GTK alert helper
+        run: cargo +1.100.1 build --locked -p arcforge -p arcforge-alert-gtk
+      - name: Check the XDND source with a scripted display
+        run: cargo +1.100.1 test --locked -p arcforge-platform-linux x11_drag::tests
+      - name: Replay drags to Thunar and Mousepad
+        env:
+          # The copy and no-drop cursors come from the theme by name.
+          XCURSOR_THEME: Adwaita
+        run: |
+          export ARCFORGE_ALERT_GTK="$GITHUB_WORKSPACE/target/debug/arcforge-alert-gtk"
+          dpkg-query -W thunar mousepad openbox > "$RUNNER_TEMP/x11-versions.txt"
+          bash scripts/run_linux_desktop_replay.sh x11 "$GITHUB_WORKSPACE/target/debug/arcforge" \
+            "$RUNNER_TEMP/arcforge-x11-drag" "$GITHUB_SHA" check_linux_drag_out.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.1
+        if: always() && !cancelled()
+        with:
+          name: arcforge-x11-drag-out
+          path: |
+            ${{ runner.temp }}/x11-versions.txt
+            ${{ runner.temp }}/arcforge-x11-drag/*.log
+            ${{ runner.temp }}/arcforge-x11-drag/*.txt
+            ${{ runner.temp }}/arcforge-x11-drag/flow/*.log
+            ${{ runner.temp }}/arcforge-x11-drag/flow/*.png
+            ${{ runner.temp }}/arcforge-x11-drag/flow/report.json
+          retention-days: 14

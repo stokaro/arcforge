@@ -247,7 +247,19 @@ fn opt_in_cannot_hide_a_conflict_with_an_unconfirmed_editor_save() {
         }
     )));
     show_editor_offer(&mut workspace, &context);
-    assert_eq!(asked.lock().unwrap()[0].actions[0].label, "Save Copy…");
+    let alert = asked.lock().unwrap()[0].clone();
+    assert_eq!(alert.actions[0].label, "Keep…");
+    assert_eq!(
+        alert.question,
+        "Do you want to keep the changes to “notes.txt”?"
+    );
+    assert!(
+        alert
+            .detail
+            .starts_with("“fixture.zip” cannot be updated. The original archive has changed."),
+        "{}",
+        alert.detail
+    );
     assert!(!workspace.toolbar_state().dirty);
 }
 
@@ -317,7 +329,7 @@ fn only_a_completed_save_is_staged_automatically_after_opt_in() {
     sample_editor(&mut workspace, &mut now);
     sample_editor(&mut workspace, &mut now);
     show_editor_offer(&mut workspace, &context);
-    assert_eq!(asked.lock().unwrap()[0].actions[0].label, "Update Archive");
+    assert_eq!(asked.lock().unwrap()[0].actions[0].label, "Update");
 }
 
 #[test]
@@ -397,7 +409,7 @@ fn a_large_editor_save_is_offered_only_after_its_contents_settle() {
             break;
         }
     }
-    assert_eq!(asked.lock().unwrap()[0].actions[0].label, "Update Archive");
+    assert_eq!(asked.lock().unwrap()[0].actions[0].label, "Update");
     settle(&mut workspace, &context);
     let document = workspace.document.as_ref().unwrap();
     let pinned = &document.edits.files().replaced[&0];
@@ -438,9 +450,10 @@ fn editor_save_stages_the_approved_bytes_for_one_entry_and_can_be_undone() {
         .iter()
         .map(|action| crate::zenity::with_mnemonic(&action.label, action.access_key))
         .collect();
+    assert_eq!(update_mnemonics, ["_Update", "Stop _Watching", "_Not Now"]);
     assert_eq!(
-        update_mnemonics,
-        ["_Update Archive", "Stop _Watching", "_Ignore Once"]
+        asked.lock().unwrap()[0].question,
+        "Do you want to update “notes.txt” in “fixture.zip”?"
     );
     settle(&mut workspace, &context);
     assert!(workspace.toolbar_state().dirty, "{:?}", workspace.error);
@@ -554,8 +567,8 @@ fn editor_follows_a_folder_rename_and_preserves_its_copy_after_deletion() {
 
     let asked = asked.lock().unwrap();
     assert_eq!(asked.len(), 2);
-    assert_eq!(asked[0].actions[0].label, "Update Archive");
-    assert_eq!(asked[1].actions[0].label, "Save Copy…");
+    assert_eq!(asked[0].actions[0].label, "Update");
+    assert_eq!(asked[1].actions[0].label, "Keep…");
     assert!(asked[1].detail.contains("original entry has been removed"));
     assert_eq!(fs::read(destination).unwrap(), b"edit after deletion");
     assert_eq!(fs::read(path).unwrap(), b"edit after deletion");
@@ -621,7 +634,7 @@ fn ignoring_an_editor_save_watches_for_the_next_and_stopping_preserves_the_copy(
     show_editor_offer(&mut workspace, &context);
     assert_eq!(asked.lock().unwrap().len(), 1);
 
-    // Restore the baseline, then make the first edit again. Ignore Once
+    // Restore the baseline, then make the first edit again. Not Now
     // applies only until an intervening stable save.
     fs::write(&path, original).unwrap();
     sample_editor(&mut workspace, &mut now);
@@ -663,7 +676,7 @@ fn external_archive_change_routes_editor_bytes_to_save_copy() {
     settle(&mut workspace, &context);
     let asked = asked.lock().unwrap();
     assert_eq!(asked.len(), 2);
-    assert_eq!(asked[1].actions[0].label, "Save Copy…");
+    assert_eq!(asked[1].actions[0].label, "Keep…");
     assert!(asked[1].detail.contains("original archive has changed"));
     assert_eq!(fs::read(destination).unwrap(), b"editor contents");
     assert_eq!(fs::read(&path).unwrap(), b"editor contents");
@@ -698,7 +711,7 @@ fn a_new_editor_save_during_confirmation_gets_its_own_update_offer() {
     settle(&mut workspace, &context);
     let asked = asked.lock().unwrap();
     assert_eq!(asked.len(), 2);
-    assert_eq!(asked[1].actions[0].label, "Update Archive");
+    assert_eq!(asked[1].actions[0].label, "Update");
     let files = workspace.document.as_ref().unwrap().edits.files();
     assert_eq!(
         fs::read(&files.replaced[&0].source).unwrap(),
@@ -727,6 +740,43 @@ fn a_decrypted_copy_is_removed_when_its_archive_closes() {
         asked.lock().unwrap().is_empty(),
         "an unchanged copy needs no question"
     );
+}
+
+/// RAR archives cannot be rewritten, so the question says that and offers
+/// Keep… without naming the decrypted file.
+#[test]
+fn a_decrypted_copy_from_an_archive_that_cannot_be_rewritten_offers_keep() {
+    let fixture = encrypted_fixture();
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let name = first_name(&workspace);
+    let asked = script_alerts(&mut workspace, &[]);
+    let path = open_first_file(&mut workspace, &context);
+    let mut now = Instant::now();
+    fs::write(&path, b"edited in another app").unwrap();
+    sample_editor(&mut workspace, &mut now);
+    sample_editor(&mut workspace, &mut now);
+    show_editor_offer(&mut workspace, &context);
+
+    let asked = asked.lock().unwrap();
+    let [alert] = asked.as_slice() else {
+        panic!("one question: {asked:?}");
+    };
+    assert_eq!(
+        alert.question,
+        "Do you want to keep the changes to a decrypted file from “files.rar”?"
+    );
+    assert!(
+        alert.detail.starts_with(
+            "“files.rar” cannot be updated. ArcForge cannot rewrite archives in this format."
+        ),
+        "{}",
+        alert.detail
+    );
+    // The alert's text can reach a helper process's command line.
+    assert!(!alert.question.contains(&name) && !alert.detail.contains(&name));
+    let labels: Vec<_> = alert.actions.iter().map(|action| &action.label).collect();
+    assert_eq!(labels, ["Keep…", "Stop Watching", "Not Now"]);
 }
 
 #[test]
@@ -928,6 +978,201 @@ fn quitting_with_a_changed_copy_asks_and_cancel_keeps_arcforge_open() {
     );
 }
 
+fn action_labels(alert: &NativeAlert) -> Vec<&str> {
+    alert.actions.iter().map(|action| &*action.label).collect()
+}
+
+/// Open the first file in an app, save an edit there, and answer the
+/// update question with Not Now, so the change stays undecided.
+fn undecided_edit(
+    workspace: &mut ArchiveWorkspace,
+    context: &egui::Context,
+    now: &mut Instant,
+) -> PathBuf {
+    let path = open_first_file(workspace, context);
+    fs::write(&path, b"changed in another app").unwrap();
+    sample_editor(workspace, now);
+    sample_editor(workspace, now);
+    show_editor_offer(workspace, context);
+    settle(workspace, context);
+    path
+}
+
+fn staged_bytes(workspace: &ArchiveWorkspace) -> Option<Vec<u8>> {
+    let document = workspace.document.as_ref()?;
+    let input = document.edits.files().replaced.get(&0)?;
+    Some(fs::read(&input.source).unwrap())
+}
+
+#[test]
+fn quitting_with_an_undecided_edit_offers_to_update_the_archive_instead() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    // Not Now for the editor's question, then Update in Archive.
+    let asked = script_alerts(
+        &mut workspace,
+        &[NativeAlertAnswer::Action(2), NativeAlertAnswer::Action(2)],
+    );
+    let original = fs::read(&fixture.path).unwrap();
+    let mut now = Instant::now();
+    let path = undecided_edit(&mut workspace, &context, &mut now);
+
+    assert!(workspace.hold_window_close());
+    settle(&mut workspace, &context);
+    {
+        let asked = asked.lock().unwrap();
+        let [_, quit] = asked.as_slice() else {
+            panic!("{asked:?}");
+        };
+        assert_eq!(
+            quit.question,
+            "Do you want to keep the changes made to “notes.txt”?"
+        );
+        assert_eq!(
+            action_labels(quit),
+            ["Keep…", "Delete", "Update in Archive"]
+        );
+        assert!(
+            quit.detail.ends_with(
+                "Update in Archive cancels quitting and stages “notes.txt” in “fixture.zip”. Save the archive to apply it."
+            ),
+            "{}",
+            quit.detail
+        );
+    }
+    // ArcForge stays open with the edit staged; Save writes it.
+    assert!(!workspace.temporary.exit_done());
+    assert_eq!(
+        staged_bytes(&workspace).as_deref(),
+        Some(&b"changed in another app"[..])
+    );
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    assert_eq!(fs::read(&path).unwrap(), b"changed in another app");
+    assert_eq!(workspace.temporary.copies().len(), 1);
+}
+
+#[test]
+fn quitting_offers_no_update_for_a_change_the_archive_cannot_take() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(&mut workspace, &[NativeAlertAnswer::Action(2)]);
+    let mut now = Instant::now();
+    undecided_edit(&mut workspace, &context, &mut now);
+    // The archive changes on disk: the edit cannot be staged any more.
+    workspace.source_changed = true;
+
+    assert!(workspace.hold_window_close());
+    settle(&mut workspace, &context);
+    let asked = asked.lock().unwrap();
+    assert_eq!(action_labels(&asked[1]), ["Keep…", "Delete"]);
+    assert!(!asked[1].detail.contains("Update in Archive"));
+}
+
+#[test]
+fn closing_with_an_undecided_edit_asks_first_and_update_keeps_the_archive_open() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(
+        &mut workspace,
+        &[NativeAlertAnswer::Action(2), NativeAlertAnswer::Action(0)],
+    );
+    let mut now = Instant::now();
+    undecided_edit(&mut workspace, &context, &mut now);
+
+    workspace.request_transition(Transition::CloseArchive, &context);
+    settle(&mut workspace, &context);
+    {
+        let asked = asked.lock().unwrap();
+        let [_, close] = asked.as_slice() else {
+            panic!("{asked:?}");
+        };
+        assert_eq!(
+            close.question,
+            "Do you want to update “notes.txt” in “fixture.zip” before closing it?"
+        );
+        assert_eq!(action_labels(close), ["Update in Archive", "Don't Update"]);
+    }
+    assert!(workspace.document.is_some());
+    assert_eq!(
+        staged_bytes(&workspace).as_deref(),
+        Some(&b"changed in another app"[..])
+    );
+}
+
+#[test]
+fn don_t_update_closes_the_archive_and_keeps_the_edited_file() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(
+        &mut workspace,
+        &[NativeAlertAnswer::Action(2), NativeAlertAnswer::Action(1)],
+    );
+    let mut now = Instant::now();
+    let path = undecided_edit(&mut workspace, &context, &mut now);
+
+    workspace.request_transition(Transition::CloseArchive, &context);
+    settle(&mut workspace, &context);
+    assert!(workspace.document.is_none());
+    assert_eq!(asked.lock().unwrap().len(), 2);
+    assert_eq!(fs::read(&path).unwrap(), b"changed in another app");
+    assert_eq!(workspace.temporary.copies().len(), 1);
+}
+
+#[test]
+fn canceling_the_question_before_closing_keeps_the_archive_and_stages_nothing() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(
+        &mut workspace,
+        &[NativeAlertAnswer::Action(2), NativeAlertAnswer::Cancel],
+    );
+    let mut now = Instant::now();
+    undecided_edit(&mut workspace, &context, &mut now);
+
+    workspace.request_transition(Transition::CloseArchive, &context);
+    settle(&mut workspace, &context);
+    assert_eq!(asked.lock().unwrap().len(), 2);
+    assert!(workspace.document.is_some());
+    assert_eq!(staged_bytes(&workspace), None);
+    assert_eq!(workspace.status, "ArcForge kept the archive open.");
+}
+
+#[test]
+fn a_staged_edit_is_not_asked_about_again_before_closing() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    // Update for the editor's question.
+    let asked = script_alerts(&mut workspace, &[NativeAlertAnswer::Action(0)]);
+    let path = open_first_file(&mut workspace, &context);
+    let mut now = Instant::now();
+    fs::write(&path, b"changed in another app").unwrap();
+    sample_editor(&mut workspace, &mut now);
+    sample_editor(&mut workspace, &mut now);
+    show_editor_offer(&mut workspace, &context);
+    settle(&mut workspace, &context);
+    assert!(staged_bytes(&workspace).is_some());
+
+    workspace.request_transition(Transition::CloseArchive, &context);
+    settle(&mut workspace, &context);
+    // The staged edit makes Close ask Save or Don't Save, not this question;
+    // the script cancels it.
+    let questions = asked
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|alert| alert.question.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(questions.len(), 2, "{questions:?}");
+    assert!(questions[1].contains("save"), "{questions:?}");
+    assert!(workspace.document.is_some());
+}
+
 /// Leave what a crashed session would have left in `root`: a changed copy
 /// of an encrypted entry and one of an ordinary entry, or only a private
 /// folder of another component.
@@ -1030,7 +1275,7 @@ fn updating_a_dragged_file_reopens_the_closed_archive_without_saving_it() {
     sample_editor(&mut workspace, &mut now);
     sample_editor(&mut workspace, &mut now);
     show_editor_offer(&mut workspace, &context);
-    assert_eq!(asked.lock().unwrap()[0].actions[0].label, "Update Archive");
+    assert_eq!(asked.lock().unwrap()[0].actions[0].label, "Update");
     settle(&mut workspace, &context);
 
     let document = workspace.document.as_ref().unwrap();
@@ -1084,7 +1329,7 @@ fn replacing_the_closed_archive_with_identical_bytes_offers_to_keep_the_edit() {
     show_editor_offer(&mut workspace, &context);
     {
         let alert = &asked.lock().unwrap()[0];
-        assert_eq!(alert.actions[0].label, "Save Copy…");
+        assert_eq!(alert.actions[0].label, "Keep…");
         assert!(alert.detail.contains("The original archive has changed."));
     }
     settle(&mut workspace, &context);
@@ -1119,11 +1364,7 @@ fn a_second_settled_drag_copy_waits_until_the_first_reopen_is_staged() {
 
     let asked = asked.lock().unwrap();
     assert_eq!(asked.len(), 2);
-    assert!(
-        asked
-            .iter()
-            .all(|alert| alert.actions[0].label == "Update Archive")
-    );
+    assert!(asked.iter().all(|alert| alert.actions[0].label == "Update"));
     let document = workspace.document.as_ref().unwrap();
     let files = document.edits.files();
     assert_eq!(files.replaced.len(), 2);
@@ -1170,7 +1411,7 @@ fn reopening_for_an_edit_asks_again_before_leaving_a_different_dirty_archive() {
     settle(&mut workspace, &context);
 
     let asked = asked.lock().unwrap();
-    assert_eq!(asked[0].actions[0].label, "Update Archive");
+    assert_eq!(asked[0].actions[0].label, "Update");
     assert!(asked[1].actions.iter().any(|action| action.label == "Save"));
     let document = workspace.document.as_ref().unwrap();
     assert_eq!(document.source.path(), other.path);
@@ -2013,4 +2254,178 @@ fn filename_choices_inside_an_encrypted_archive_are_not_remembered() {
         assert!(!preferences.exists(), "names: {encrypt_names}");
         assert!(asked.lock().unwrap().is_empty());
     }
+}
+
+/// Hold a native drag of the archive's first row, as dragging the row out
+/// of the window does.
+#[cfg(any(target_os = "macos", windows))]
+fn drag_first_row(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
+    workspace.set_native_archive_drag_attached(true);
+    let payload = workspace.drag_payload(&RowKey::Entry(0), 0).unwrap();
+    egui::DragAndDrop::set_payload(context, payload);
+}
+
+/// Edit a copy as its app would, and give the update question its turn.
+#[cfg(any(target_os = "macos", windows))]
+fn edit_in_app(workspace: &mut ArchiveWorkspace, context: &egui::Context, path: &Path) {
+    fs::write(path, b"saved in the app").unwrap();
+    let mut now = Instant::now();
+    sample_editor(workspace, &mut now);
+    sample_editor(workspace, &mut now);
+    show_editor_offer(workspace, context);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn an_app_that_reads_the_file_url_gets_one_copy_that_stays_watched_after_closing() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(&mut workspace, &[]);
+    drag_first_row(&mut workspace, &context);
+    let (requests, ended, work) = workspace.prepare_native_archive_drag(&context).unwrap();
+    workspace.native_archive_drag_started(work, &context);
+    let [request] = requests.as_slice() else {
+        panic!("one dragged row makes one item");
+    };
+    // The Dock reads the URL while the pointer is over an app's icon, and
+    // the app reads it again when it opens the file.
+    let path = (request.open)().unwrap();
+    assert_eq!((request.open)().unwrap(), path);
+    assert_eq!(path.file_name().unwrap(), "notes.txt");
+    assert!(path.starts_with(fixture.directory.join("sessions")));
+    ended(true);
+    workspace.update_archive_drag();
+    assert_eq!(workspace.status, "Gave the dropped items to the app");
+    assert_eq!(workspace.temporary.copies().len(), 1);
+
+    workspace.close(&context);
+    assert!(workspace.document.is_none());
+    assert!(path.exists());
+    edit_in_app(&mut workspace, &context, &path);
+    assert_eq!(
+        asked.lock().unwrap()[0].question,
+        "Do you want to update “notes.txt” in “fixture.zip”?"
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_file_url_read_while_the_drag_was_held_goes_when_no_app_took_the_drop() {
+    for finder_took_the_promise in [false, true] {
+        let fixture = Fixture::new(b"notes.txt");
+        let context = egui::Context::default();
+        let mut workspace = workspace_for(&fixture, &context);
+        drag_first_row(&mut workspace, &context);
+        let (requests, ended, work) = workspace.prepare_native_archive_drag(&context).unwrap();
+        workspace.native_archive_drag_started(work, &context);
+        let path = (requests[0].open)().unwrap();
+        assert!(path.exists());
+        // Finder asks for the file's name when it takes the promise; it
+        // may write it only after AppKit has ended the drag.
+        if finder_took_the_promise {
+            (requests[0].claimed)();
+        }
+        ended(finder_took_the_promise);
+        workspace.update_archive_drag();
+        assert!(!path.exists(), "{finder_took_the_promise}");
+        assert!(workspace.temporary.copies().is_empty());
+        let promised = fixture.directory.join("Finder").join("notes.txt");
+        if finder_took_the_promise {
+            fs::create_dir(promised.parent().unwrap()).unwrap();
+            (requests[0].write)(&promised).unwrap();
+            workspace.update_archive_drag();
+            assert_eq!(fs::read(&promised).unwrap(), b"Fixture preview\n");
+            assert_eq!(workspace.status, "Extracted to the drop destination");
+        }
+    }
+}
+
+/// A file that can run as a program gets no copy for an app. When the drop
+/// then goes to Finder, which extracts it, the drag reports no failure.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_file_url_refused_while_held_is_reported_only_for_a_drop_on_an_app() {
+    for finder_took_the_promise in [true, false] {
+        let fixture = Fixture::new(b"build.sh");
+        let context = egui::Context::default();
+        let mut workspace = workspace_for(&fixture, &context);
+        drag_first_row(&mut workspace, &context);
+        let (requests, ended, work) = workspace.prepare_native_archive_drag(&context).unwrap();
+        workspace.native_archive_drag_started(work, &context);
+        assert!((requests[0].open)().is_err());
+        workspace.update_archive_drag();
+        assert!(
+            workspace.error.is_none(),
+            "reported while the button was held"
+        );
+        if finder_took_the_promise {
+            (requests[0].claimed)();
+            let promised = fixture.directory.join("Finder").join("build.sh");
+            fs::create_dir(promised.parent().unwrap()).unwrap();
+            (requests[0].write)(&promised).unwrap();
+        }
+        ended(true);
+        workspace.update_archive_drag();
+        assert_eq!(
+            workspace.error.is_some(),
+            !finder_took_the_promise,
+            "{:?}",
+            workspace.error
+        );
+        assert!(workspace.temporary.copies().is_empty());
+    }
+}
+
+/// A receiver may read the file URL after AppKit has ended the drag. It
+/// uses the copy, so the copy is recorded and watched at once.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_file_url_read_after_the_drag_ended_gives_a_watched_copy() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    drag_first_row(&mut workspace, &context);
+    let (requests, ended, work) = workspace.prepare_native_archive_drag(&context).unwrap();
+    workspace.native_archive_drag_started(work, &context);
+    ended(true);
+    workspace.update_archive_drag();
+    let path = (requests[0].open)().unwrap();
+    workspace.update_archive_drag();
+    assert!(path.exists());
+    assert_eq!(workspace.status, "Gave the dropped items to the app");
+    let [copy] = workspace.temporary.copies() else {
+        panic!("the late copy is watched");
+    };
+    assert_eq!(copy.path(), path);
+    workspace.close(&context);
+    assert!(path.exists(), "an app may have the late copy open");
+}
+
+#[cfg(windows)]
+#[test]
+fn an_app_on_windows_gets_recorded_copies_that_stay_watched_after_closing() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(&mut workspace, &[]);
+    drag_first_row(&mut workspace, &context);
+    let (request, work) = workspace.prepare_windows_archive_drag(&context).unwrap();
+    workspace.native_archive_drag_started(work, &context);
+    let copies = (request.open)().unwrap();
+    let path = copies.paths()[0].clone();
+    assert_eq!(path.file_name().unwrap(), "notes.txt");
+    copies.hand_off().unwrap();
+    (request.complete)(Ok(true));
+    workspace.update_archive_drag();
+    assert_eq!(workspace.status, "Gave the dropped items to the app");
+    assert_eq!(workspace.temporary.copies().len(), 1);
+
+    workspace.close(&context);
+    assert!(path.exists());
+    edit_in_app(&mut workspace, &context, &path);
+    assert_eq!(
+        asked.lock().unwrap()[0].question,
+        "Do you want to update “notes.txt” in “fixture.zip”?"
+    );
 }
