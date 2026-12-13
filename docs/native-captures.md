@@ -181,6 +181,13 @@ one tree table named Archive contents and the same selected, focusable
 Guide.txt row. It records this under `workspace_accessibility` without
 sending input to the window.
 
+Both [Linux x64](https://github.com/stokaro/arcforge/actions/runs/49096163455/artifacts/16669607512)
+and [Linux ARM64](https://github.com/stokaro/arcforge/actions/runs/49096163455/artifacts/16670450632)
+passed at `615d1fd68`. Each manifest matches the PID and title of the
+restored window and records Guide.txt as selected, focusable, focused, and
+showing in the real AT-SPI2 tree. The captured Outline rectangle also
+matched the corresponding pixels before the resize and zoom sequence.
+
 The X11 runtime also needs `libxkbcommon-x11-0` on Ubuntu. The general
 `libxkbcommon-dev` build dependency does not supply that dynamically loaded X11
 library; a successful headless build or `--version` check cannot detect its absence.
