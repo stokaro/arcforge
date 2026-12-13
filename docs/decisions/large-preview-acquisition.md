@@ -250,9 +250,6 @@ same snapshot, then releases the canceled decoder. A separate test checks
 that an identical file with the same modification time is refused when it
 replaces the opened source.
 [Desktop scheduling](open-progress.md#large-file-preview-preparation-545).
-The existing compressed TAR listing test returned in 27.9 ms on the same
-build while its decoder was still blocked. It exercises listing and the
-decoder channel. Preview-spool cleanup during that wait remains unmeasured.
 
 The preview controller test uses a separate race. A verified page finishes
 before Stop, but its reply arrives after a retry has been queued. The old
@@ -267,6 +264,38 @@ cargo test --locked --release -p arcforge-core --lib \
   -- --ignored --nocapture
 cargo test --locked -p arcforge-ui-egui --lib \
   the_preview_window_offers_to_prepare_an_unknown_size_entry
+```
+
+## Cancellation during a blocked gzip TAR read
+
+This probe opens a generated gzip TAR and runs the normal paged preview
+preparation for its first 4 MiB member. The real file and normal decoder
+run on the compressed TAR worker. A test-only gate pauses one read after
+1 MiB of compressed input, by which point the preview has written part of
+the member. Stop must return `Cancelled` and remove that partial copy while
+the decoder is still blocked. A second preparation on the same snapshot
+must complete before the test releases the first decoder. The probe checks
+the first and last byte windows, drops the retry copy, and verifies that
+the source archive bytes remain intact. The UI shows **Data not verified**
+for the retry: ordinary TAR member reads can stop before the outer gzip
+trailer.
+
+Five isolated runs on macOS 27.2.1 (26B131) ARM64 used Rust 1.100.1 in the
+optimized test profile with LTO off and 16 codegen units, on the product
+paths from `2a3c28573`. The test observed 720,384–982,528 bytes in the
+partial copy. After cancellation the preparation returned with the copy
+already removed in 0.48–29.23 ms. The retry completed, returned both
+byte windows and released its copy in 8.56–11.09 ms while the first read
+remained blocked. The test then released the read and observed the old
+reader begin dropping within 26–116 µs. That signal records the start of
+reader cleanup. The blocked read is simulated, so these times do not
+characterize a particular file system or network share.
+
+```sh
+CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
+cargo test --locked --release -p arcforge-core --lib \
+  canceled_tar_preview_removes_its_copy_before_a_blocked_read_returns \
+  -- --ignored --nocapture
 ```
 
 ## Desktop raster view
