@@ -1250,6 +1250,13 @@ separate file together. Both items arrived with their expected contents
 in Nautilus, and both kinds of private copy survived the next startup.
 [Mixed selection screenshot](../screenshots/linux-wayland-archive-drop/README.md#copy-a-folder-and-a-file-together)
 
+The [live close replay](https://github.com/stokaro/arcforge/actions/runs/49044474794/artifacts/16645949143)
+at `f4bc3ba3` closed the archive while ArcForge kept running, then saved a
+change in Mousepad. The native Update Archive action reopened the original
+ZIP, staged the edit without writing the ZIP, and left both the approved
+bytes and the unchanged sibling for the independent check after Save.
+[Update and reopened archive captures](../screenshots/linux-wayland-archive-drop/README.md#reopen-the-archive-after-an-editor-save)
+
 These are opt-in workspace experiments. Expiration of private staging
 trees, other Wayland desktops, and X11 remain in
 [#540](https://github.com/stokaro/arcforge/issues/540).

@@ -94,5 +94,19 @@ the empty subdirectory, the unchanged ZIP, and the absence of new output
 from the intervening cancellation. The private file copies and staging
 trees still had the expected contents after normal quit and the next startup.
 
+## Reopen the archive after an editor save
+
+[Update question after Close Archive](09-editor-update-after-close.png) ·
+[Reopened archive with a staged replacement](10-editor-reopened-archive.png) ·
+[native artifact](https://github.com/stokaro/arcforge/actions/runs/49044474794/artifacts/16645949143)
+
+The `f4bc3ba3` replay ran in the same light 1× nested Sway session on
+Ubuntu 24.04 with the opt-in Wayland build. Mousepad received the synthetic
+ZIP's text file. The observer used Close Archive and left ArcForge running,
+saved different bytes in Mousepad, and activated Update Archive in the
+native GTK question. The same ArcForge process reopened the source ZIP and
+staged the replacement while the ZIP on disk stayed unchanged. After Save,
+Python’s ZIP reader found the new text and the untouched sibling.
+
 Expiration of private staging trees, other Wayland desktops, and X11
 remain in [#540](https://github.com/stokaro/arcforge/issues/540).
