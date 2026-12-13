@@ -69,14 +69,22 @@ function Get-CopyFolders {
 
 # Press a button of an ArcForge question, found by its name.
 function Answer-Question([string]$Text, [string]$Button, [string]$Frame) {
-    $found = Wait-For "the question $Text" {
-        foreach ($window in Get-ProcessWindows $process.Id) {
-            if (@(Find-NamesContaining $window $Text).Count -ne 0) {
-                $control = Find-Typed $window $Button ([System.Windows.Automation.ControlType]::Button)
-                if ($control) { return , @($window, $control) }
+    try {
+        $found = Wait-For "the question $Text" {
+            foreach ($window in Get-ProcessWindows $process.Id) {
+                if (@(Find-NamesContaining $window $Text).Count -ne 0) {
+                    $control = Find-Typed $window $Button ([System.Windows.Automation.ControlType]::Button)
+                    if ($control) { return , @($window, $control) }
+                }
             }
+        } 25
+    } catch {
+        Capture-Desktop 'app-drop-question-missing'
+        foreach ($window in Get-ProcessWindows $process.Id) {
+            [Console]::Error.WriteLine("ArcForge window $window $([ArcForgeDesktop]::ClassOf($window)): $([ArcForgeDesktop]::Title($window))")
         }
-    } 25
+        throw
+    }
     if ($Frame) { Capture-Desktop $Frame }
     $found[1].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     $null = Wait-For "the question $Text to close" {
@@ -130,7 +138,8 @@ try {
     # Some hosted Windows 11 images show the first-run privacy screen over
     # the desktop. It belongs to the disposable runner's setup, not to the
     # replay, so it is closed before the windows are placed.
-    Get-Process -Name UserOOBEBroker, CloudExperienceHostBroker -ErrorAction SilentlyContinue |
+    # The screen itself is a WWAHost window.
+    Get-Process -Name UserOOBEBroker, CloudExperienceHostBroker, WWAHost -ErrorAction SilentlyContinue |
         ForEach-Object { Write-Output "Closing the first-run setup process $($_.ProcessName)."; Stop-Process -Id $_.Id -Force }
     $notepad = Start-Process notepad.exe -PassThru
     $editor = Wait-For 'an empty Notepad window' {
