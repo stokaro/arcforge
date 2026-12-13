@@ -27,20 +27,20 @@ struct Failure: Error, CustomStringConvertible {
 }
 
 func require(_ condition: Bool, _ message: String) throws {
-    if !condition { throw Failure(message) }
+    if !condition { throw failed(message) }
 }
 
 func pause(_ seconds: TimeInterval) {
     RunLoop.main.run(until: Date().addingTimeInterval(seconds))
 }
 
-func awaitState<T>(_ description: String, timeout: TimeInterval = 30, _ state: () -> T?) throws -> T {
+func awaitState<T>(_ description: String, timeout: TimeInterval = 30, quiet: Bool = false, _ state: () -> T?) throws -> T {
     let deadline = Date().addingTimeInterval(timeout)
     while Date() < deadline {
         if let result = state() { return result }
         pause(0.1)
     }
-    throw Failure(description)
+    throw quiet ? Failure(description) : failed(description)
 }
 
 func attribute(_ node: AXUIElement, _ name: String) -> CFTypeRef? {
@@ -97,6 +97,21 @@ try fileManager.createDirectory(at: output, withIntermediateDirectories: true)
 var steps: [[String: Any]] = []
 var failures: [String] = []
 var frames: [String] = []
+var windows: [Window] = []
+/// Windows that did not quit when asked and were stopped.
+var killed: [String] = []
+var failureCount = 0
+
+/// A failure, with the screen and the ArcForge windows as they are now,
+/// before any window quits.
+func failed(_ message: String) -> Failure {
+    failureCount += 1
+    frame("failed-\(failureCount)")
+    let state = windows.filter { $0.process.isRunning }.flatMap { ["\($0.archive.lastPathComponent):"] + $0.describe() }
+    try? Data(([message] + state).joined(separator: "\n").utf8)
+        .write(to: output.appendingPathComponent("failed-\(failureCount).txt"))
+    return Failure(message)
+}
 
 /// The whole screen, with the native sheets, Finder and both windows.
 func frame(_ name: String) {
@@ -191,10 +206,28 @@ final class Window {
         element = AXUIElementCreateApplication(process.processIdentifier)
         AXUIElementSetMessagingTimeout(element, 5)
         _ = try awaitState("the window of \(archive.lastPathComponent) did not open") { window() }
+        windows.append(self)
     }
 
+    /// The buttons and texts of the window and its dialogs, for a failure.
+    func describe() -> [String] {
+        let roots = (attribute(element, "AXWindows") as? [AXUIElement] ?? [])
+        return roots.flatMap { root in
+            ["window \(name(root))"] + descendants(root).compactMap { node -> String? in
+                let kind = role(node)
+                guard ["AXButton", "AXStaticText", "AXMenuButton", "AXRow"].contains(kind) else { return nil }
+                let value = attribute(node, "AXValue") as? String ?? ""
+                return "  \(kind) \(name(node)) \(value) \(enabled(node) ? "" : "(disabled)")"
+            }
+        }
+    }
+
+    /// The archive window; its title gains “– Edited” with staged edits.
     func window() -> AXUIElement? {
-        (attribute(element, "AXWindows") as? [AXUIElement] ?? []).first { name($0) == archive.lastPathComponent }
+        let title = archive.lastPathComponent
+        return (attribute(element, "AXWindows") as? [AXUIElement] ?? []).first {
+            name($0) == title || name($0).hasPrefix("\(title) – ")
+        }
     }
 
     func activate() throws {
@@ -211,18 +244,63 @@ final class Window {
         return descendants(window).contains { name($0) == "Save" && enabled($0) }
     }
 
-    /// A sheet or dialog in front of the window, such as the Add review.
-    func sheet() -> AXUIElement? {
-        guard let window = window() else { return nil }
-        return elements(window).first { role($0) == "AXSheet" }
-            ?? (attribute(element, "AXWindows") as? [AXUIElement] ?? []).first { role($0) == "AXWindow" && attribute($0, "AXSubrole") as? String == "AXDialog" }
+    /// The button of the Add review: an app-modal alert or a sheet whose
+    /// default button is Stage Changes.
+    func reviewButton(_ title: String) -> AXUIElement? {
+        let windows = attribute(element, "AXWindows") as? [AXUIElement] ?? []
+        let dialogs = windows.filter { attribute($0, "AXSubrole") as? String == "AXDialog" }
+            + (window().map { elements($0).filter { role($0) == "AXSheet" } } ?? [])
+        for dialog in dialogs {
+            let buttons = descendants(dialog).filter { role($0) == "AXButton" }
+            if buttons.contains(where: { name($0) == "Stage Changes" }) {
+                return buttons.first { name($0) == title }
+            }
+        }
+        return nil
     }
+
+    func sheet() -> AXUIElement? { reviewButton("Stage Changes") }
 
     func quit() {
         guard process.isRunning else { return }
+        // A review left open would hold the quit.
+        if let cancel = reviewButton("Cancel") {
+            AXUIElementPerformAction(cancel, "AXPress" as CFString)
+            pause(0.5)
+        }
         NSRunningApplication(processIdentifier: process.processIdentifier)?.terminate()
-        _ = try? awaitState("ArcForge does not quit", timeout: 10) { process.isRunning ? nil : true }
-        if process.isRunning { process.terminate() }
+        _ = try? awaitState("ArcForge does not quit", timeout: 10, quiet: true) { process.isRunning ? nil : true }
+        if process.isRunning {
+            killed.append(archive.lastPathComponent)
+            process.terminate()
+            process.waitUntilExit()
+            forgetLeftovers()
+        }
+    }
+}
+
+/// A window that had to be stopped leaves its temporary session, and the
+/// next ArcForge would offer to delete it before anything else. Only this
+/// check's ArcForge processes run on the runner, so with none left the
+/// sessions are theirs.
+let temporaryRoot = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("arcforge-\(getuid())")
+
+/// What the sessions in the temporary root hold, two levels down.
+func sessionContents() -> [String] {
+    let sessions = (try? fileManager.contentsOfDirectory(atPath: temporaryRoot.path)) ?? []
+    return sessions.sorted().flatMap { session -> [String] in
+        let folder = temporaryRoot.appendingPathComponent(session)
+        let inside = (try? fileManager.contentsOfDirectory(atPath: folder.path)) ?? []
+        return [session] + inside.sorted().map { "\(session)/\($0)" }
+    }
+}
+
+func forgetLeftovers() {
+    guard !windows.contains(where: { $0.process.isRunning }) else { return }
+    let root = temporaryRoot
+    let sessions = (try? fileManager.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+    for session in sessions where session.lastPathComponent.hasPrefix("session-") {
+        try? fileManager.removeItem(at: session)
     }
 }
 
@@ -251,7 +329,13 @@ func finishReview(_ window: Window, accept: Bool, _ title: String) throws {
     _ = try awaitState("\(title): no review appeared") { window.sheet() }
     pause(0.5)
     frame("\(title.lowercased())-review")
-    key(accept ? keyReturn : keyEscape)
+    // The default button and Cancel, as a click gives them: keys depend on
+    // which control of the alert has the keyboard.
+    let button = try awaitState("\(title): the review has no button") {
+        window.reviewButton(accept ? "Stage Changes" : "Cancel")
+    }
+    let pressed = AXUIElementPerformAction(button, "AXPress" as CFString)
+    try require(pressed == .success, "\(title): the button did not take the press (\(pressed.rawValue))")
     _ = try awaitState("\(title): the review stays open", timeout: 10) { window.sheet() == nil ? true : nil }
 }
 
@@ -266,10 +350,11 @@ func step(_ title: String, _ body: () throws -> [String: Any]) {
         var result = try body()
         result["step"] = title
         result["result"] = "passed"
+        result["sessions_after"] = sessionContents()
         steps.append(result)
     } catch {
         failures.append("\(title): \(error)")
-        steps.append(["step": title, "result": "failed", "error": "\(error)"])
+        steps.append(["step": title, "result": "failed", "error": "\(error)", "sessions_after": sessionContents()])
     }
 }
 
@@ -377,6 +462,7 @@ let report: [String: Any] = [
     "macos": ProcessInfo.processInfo.operatingSystemVersionString,
     "steps": steps,
     "frames": frames,
+    "killed": killed,
     "failures": failures,
     "result": failures.isEmpty ? "passed" : "failed",
 ]

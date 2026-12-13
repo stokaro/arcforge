@@ -48,6 +48,15 @@ def keys(*names):
     subprocess.run(["xdotool", "key", "--clearmodifiers", *names], check=True, timeout=5)
 
 
+def select_all_then(shortcut):
+    """Select All, then Cut or Copy as a person does, a moment apart: Files
+    applies Select All after the key, so a Copy right after it copies the
+    selection as it was, often nothing."""
+    keys("ctrl+a")
+    time.sleep(0.4)
+    keys(shortcut)
+
+
 class Pointer:
     """XTEST on the outer X server; a nested compositor takes it as its own."""
 
@@ -335,8 +344,7 @@ class Replay:
         # Until Files has listed the folder, Select All and Ctrl+C find
         # nothing, so they are pressed again.
         for attempt in range(10):
-            keys("ctrl+a")
-            keys("ctrl+c")
+            select_all_then("ctrl+c")
             if attempt == 0:
                 time.sleep(0.5)
                 self.frame("files-copy")
@@ -364,8 +372,7 @@ class Replay:
         app = self.start(self.out)
         window = self.archive_window(self.out)
         self.activate(window)
-        keys("ctrl+a")
-        keys("ctrl+c")
+        select_all_then("ctrl+c")
         time.sleep(1.5)
         assert not self.clipboard_files(), "files went on the clipboard before Files came to the front"
         text_only = self.targets()
@@ -392,8 +399,7 @@ class Replay:
         source = self.start(self.move)
         source_window = self.archive_window(self.move)
         self.activate(source_window)
-        keys("ctrl+a")
-        keys("ctrl+x")
+        select_all_then("ctrl+x")
         other = self.start(self.target)
         other_window = self.archive_window(self.target)
         self.activate(other_window)
@@ -552,8 +558,7 @@ class Replay:
 
     def wayland_no_x_server(self, app, pointer):
         pointer.click(self.status_bar())
-        keys("ctrl+a")
-        keys("ctrl+c")
+        select_all_then("ctrl+c")
         found = wait("the note that copying files needs an X server",
                      lambda: "x server" in self.screen_text(), 15)
         self.frame("wayland-no-x-server")
