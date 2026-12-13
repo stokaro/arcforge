@@ -236,11 +236,11 @@ func settledDockItem(_ title: String) throws -> CGRect {
                     "Hosted accessibility, input, or capture is unavailable")
         let args = CommandLine.arguments
         try require(args.count == 7,
-                    "Pass ArcForge, a ZIP fixture, its original Notes.txt text, the TextEdit replay helper, the file URL receiver, and an output directory")
+                    "Pass ArcForge, a ZIP fixture, its original Notes.txt text, the TextEdit replay helper, the file URL receiver app, and an output directory")
         let archive = URL(fileURLWithPath: args[2])
         let original = args[3]
         let replayHelper = args[4]
-        let receiverTool = args[5]
+        let receiverBundle = URL(fileURLWithPath: args[5], isDirectory: true)
         let output = URL(fileURLWithPath: args[6], isDirectory: true)
         let suffix = "Edited after the drop.\n"
         try require(entry(archive, "Notes.txt") == original, "The fixture does not hold the expected text")
@@ -347,12 +347,16 @@ func settledDockItem(_ title: String) throws -> CGRect {
         // on the hosted runners, even one with only a plain file URL
         // (TextEdit logs CoreDrag error -1850), so a minimal AppKit window
         // that reads dropped file URLs as most apps do takes the drop.
-        let received = output.appendingPathComponent("received-urls.json")
-        let receiver = Process()
-        receiver.executableURL = URL(fileURLWithPath: receiverTool)
-        receiver.arguments = [received.path]
-        try receiver.run()
-        defer { if receiver.isRunning { receiver.terminate() } }
+        // Launch Services starts it, so the Dock sends a drop on its icon
+        // to this instance. It records what it gets beside its bundle.
+        let received = receiverBundle.deletingLastPathComponent().appendingPathComponent("received-urls.json")
+        let receiverID = "com.stokaro.arcforge.probe.url-receiver"
+        let (launched, _) = try runTool("/usr/bin/open", [receiverBundle.path])
+        try require(launched == 0, "Launch Services did not start the file URL receiver")
+        let receiver = try wait("The file URL receiver did not start") {
+            NSRunningApplication.runningApplications(withBundleIdentifier: receiverID).first
+        }
+        defer { receiver.terminate() }
         let receiverApp = AXUIElementCreateApplication(receiver.processIdentifier)
         let receiverWindow = try wait("The file URL receiver has no window") {
             windows(receiverApp).first { attribute($0, "AXTitle") as? String == "File URL Receiver" }

@@ -81,8 +81,12 @@ jobs:
           PLIST
           /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$receiver"
           xcrun swiftc -parse-as-library -warnings-as-errors scripts/probe_macos_archive_app_drop.swift -o "$RUNNER_TEMP/replay-arcforge-dock"
+          set +e
           "$RUNNER_TEMP/replay-arcforge-dock" "$GITHUB_WORKSPACE/target/$TARGET/debug/arcforge" \
-            "$output/App Drop.zip" "$original" "$RUNNER_TEMP/replay-textedit" "$receiver/Contents/MacOS/url-receiver" "$output" 2>&1 | tee "$output/replay.log"
+            "$output/App Drop.zip" "$original" "$RUNNER_TEMP/replay-textedit" "$receiver" "$output" 2>&1 | tee "$output/replay.log"
+          status=${PIPESTATUS[0]}
+          cp "$RUNNER_TEMP/received-urls.json" "$output/" 2>/dev/null || true
+          exit "$status"
       - name: Upload the replay evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
