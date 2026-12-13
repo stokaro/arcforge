@@ -998,13 +998,15 @@ source checks took 30.45 minutes, packaging 14.83 minutes, Quick Look
 of keeping the slowest of ten green runs under 45 minutes.
 [Slowest measured job](https://github.com/stokaro/arcforge/actions/runs/49084099168/job/150985788265).
 
-The first green unsigned run with this split, at `3c9b2e994`, took
-31:21 for native packaging and 28:31 for source checks. Both jobs started
-at the same time. All six native targets and the complete bundle set passed.
-This records one of the ten green runs required by #816.
-[Native job](https://github.com/stokaro/arcforge/actions/runs/49098766035/job/151032202884) ·
-[Source job](https://github.com/stokaro/arcforge/actions/runs/49098766035/job/151032202791) ·
-[Complete bundle set](https://github.com/stokaro/arcforge/actions/runs/49098766035/job/151058726935).
+Two unsigned runs with this split passed all six native targets and the
+complete bundle set. The second commit changed only these release notes.
+Both jobs ran for less than 45 minutes in each run, giving #816 two of the
+ten required runs.
+
+| Commit | Apple silicon source checks | Apple silicon native package | Complete bundle set |
+|---|---:|---:|---|
+| `3c9b2e994` | [28:31](https://github.com/stokaro/arcforge/actions/runs/49098766035/job/151032202791) | [31:21](https://github.com/stokaro/arcforge/actions/runs/49098766035/job/151032202884) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49098766035/job/151058726935) |
+| `43fd3cb69` | [26:43](https://github.com/stokaro/arcforge/actions/runs/49108533080/job/151063009891) | [35:28](https://github.com/stokaro/arcforge/actions/runs/49108533080/job/151063010025) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49108533080/job/151088324231) |
 
 ## macOS Developer ID signing
 
