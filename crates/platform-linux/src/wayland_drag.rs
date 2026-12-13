@@ -42,11 +42,9 @@ pub struct Request {
 pub struct ArchiveDrag(Sender<Request>);
 
 impl ArchiveDrag {
-    pub fn spawn(
+    pub fn spawn<Device: AsRef<WlDataDevice> + Send + 'static>(
         connection: Connection,
-        drag_device: impl Fn(&wl_surface::WlSurface, u32) -> Result<WlDataDevice, String>
-        + Send
-        + 'static,
+        drag_device: impl Fn(&wl_surface::WlSurface, u32) -> Result<Device, String> + Send + 'static,
     ) -> std::io::Result<Self> {
         let (sender, jobs) = mpsc::channel::<Request>();
         std::thread::Builder::new()
@@ -56,9 +54,13 @@ impl ArchiveDrag {
                 match ready {
                     Ok((manager, mut queue)) => {
                         for request in jobs {
+                            if (request.canceled)() {
+                                (request.complete)(Ok(false));
+                                continue;
+                            }
                             match drag_device(&request.origin.surface, request.origin.serial) {
-                                Ok(device) if device.is_alive() => {
-                                    deliver(&device, &manager, &mut queue, request);
+                                Ok(device) if device.as_ref().is_alive() => {
+                                    deliver(device.as_ref(), &manager, &mut queue, request);
                                 }
                                 Ok(_) => (request.complete)(Err(
                                     "The Wayland clipboard device closed before the drag started."
@@ -113,6 +115,10 @@ fn deliver(
         complete,
         trace,
     } = request;
+    if canceled() {
+        complete(Ok(false));
+        return;
+    }
     let handle = queue.handle();
     let source = manager.create_data_source(&handle, ());
     source.offer(URI_LIST.into());

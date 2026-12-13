@@ -1,4 +1,5 @@
 use std::io::{Error, Result};
+use std::sync::Weak;
 use std::sync::mpsc::Sender;
 
 use sctk::reexports::calloop::channel::Channel;
@@ -40,6 +41,7 @@ pub enum Command {
     DragDevice {
         surface: WlSurface,
         serial: u32,
+        active: Weak<()>,
         reply: Sender<Option<WlDataDevice>>,
     },
     /// Shutdown the worker.
@@ -94,9 +96,10 @@ fn worker_impl(
                     Command::DragDevice {
                         surface,
                         serial,
+                        active,
                         reply,
                     } => {
-                        let _ = reply.send(state.drag_device(&surface, serial));
+                        let _ = reply.send(state.drag_device(&surface, serial, active));
                     },
                     Command::Exit => state.exit = true,
                 }

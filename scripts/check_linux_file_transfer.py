@@ -88,6 +88,9 @@ class Pointer:
     def click(self, point):
         self._send([("move", point, 0.15), ("button", True, 0.08), ("button", False, 0.2)])
 
+    def move(self, point):
+        self._send([("move", point, 0.6)])
+
     def press_and_move(self, start, end, steps=24):
         """Press on start and move to end in steps, holding the button."""
         actions = [("move", start, 0.2), ("button", True, 0.3)]
@@ -124,7 +127,7 @@ def entries(path):
         return sorted(info.filename for info in archive.infolist())
 
 
-def shared_drag_device(trace):
+def shared_drag_device(trace, drag_count):
     """The nested GNOME replay has one seat and uses one data device."""
     devices = []
     starts = []
@@ -133,7 +136,7 @@ def shared_drag_device(trace):
             devices.append(created[1])
         if started := re.search(r"(wl_data_device@\d+)\.start_drag\(", line):
             starts.append(started[1])
-    assert len(devices) == 1 and starts == devices, (
+    assert len(devices) == 1 and starts == devices * drag_count, (
         f"Expected a single clipboard data device to start the drag, got devices {devices} and starts {starts}"
     )
     return devices[0]
@@ -566,13 +569,28 @@ class Replay:
         wait("target.txt copied into Files", lambda: received.is_file() and received.read_bytes() == b"target\n")
         assert sha256(self.target) == original, "The outbound drag changed Target.zip"
         self.frame("wayland-outbound-copy")
+        trace, = self.output.glob("arcforge-Target-*.log")
+
+        # A drag that has already gone to the compositor must not become an
+        # Add when it returns to the same ArcForge window.
+        pointer.press_and_move(source, destination)
+        wait("a second outbound drag request", lambda: trace.read_text(errors="replace").count(".start_drag(") >= 2)
+        pointer.move(self.over_arcforge())
+        pointer.release(self.rest())
+        for _ in range(10):
+            assert app.poll() is None, "ArcForge exited on its own drop"
+            assert not helper_running(app), "ArcForge offered to add its own exported item"
+            time.sleep(0.25)
+        assert sha256(self.target) == original, "Dropping back into ArcForge changed Target.zip"
+        self.frame("wayland-own-drop-refused")
+
         after = self.shelf / "After.txt"
         after.write_text("second inbound drop\n")
         incoming = self.wayland_drop(app, pointer, after)
-        trace, = self.output.glob("arcforge-Target-*.log")
         with trace.open(errors="replace") as log:
-            device = shared_drag_device(log)
-        return {**incoming, "wayland_data_device": device, "source_unchanged_after_copy": True}
+            device = shared_drag_device(log, 2)
+        return {**incoming, "wayland_data_device": device, "source_unchanged_after_copy": True,
+                "own_drop_refused": True}
 
     def wayland_cancel(self, app, pointer):
         original = sha256(self.target)

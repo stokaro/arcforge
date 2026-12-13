@@ -62,7 +62,9 @@ release through `[patch.crates-io]`.
    for the initiating pointer seat. It owns the drag source and its event
    queue. The clipboard worker keeps ownership of the device, so the inbound
    handlers and selection stay registered after the drag. With several
-   pointer seats, an ambiguous origin is refused.
+   pointer seats, an ambiguous origin is refused. The outbound lease keeps
+   the worker alive and rejects file offers that return to ArcForge on that
+   seat before the drag ends.
 
 `apps/arcforge/src/wayland_drop.rs` sets the handler for the archive
 window's surface and hands the files to egui as winit hands over a drop on
@@ -74,6 +76,6 @@ its GNOME Shell steps at 1× and 2×.
 
 The Wayland archive drag workflow also runs the GNOME replay with
 `ARCFORGE_REPLAY_ROUND_TRIP_DRAG=1`. It observes a file entering the
-archive, a file copied out to Files, and another file entering the same
-archive. The Wayland trace must show exactly one data device and that
-device must issue the drag request.
+archive, a file copied out to Files, the refusal of an outbound drag dropped
+back into ArcForge, and another file entering the same archive. The Wayland
+trace must show exactly one data device issuing both drag requests.

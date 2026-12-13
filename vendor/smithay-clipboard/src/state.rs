@@ -7,6 +7,7 @@ use std::os::unix::io::{AsRawFd, RawFd};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc::Sender;
+use std::sync::Weak;
 
 use sctk::data_device_manager::data_device::{DataDevice, DataDeviceData, DataDeviceHandler};
 use sctk::data_device_manager::data_offer::{DataOfferError, DataOfferHandler, DragOffer};
@@ -83,26 +84,29 @@ struct Drag {
 }
 
 impl State {
-    pub fn drag_device(&self, surface: &WlSurface, serial: u32) -> Option<WlDataDevice> {
-        let mut seats = self
-            .seats
-            .values()
-            .filter(|seat| seat.pointer.is_some())
-            .peekable();
-        let first = seats.next()?;
+    pub fn drag_device(
+        &mut self,
+        surface: &WlSurface,
+        serial: u32,
+        active: Weak<()>,
+    ) -> Option<WlDataDevice> {
+        let one_pointer_seat = self.seats.values().filter(|seat| seat.pointer.is_some()).count() == 1;
         // A compositor can give each wl_pointer binding its own serial.
-        // With several pointer seats, require a matching on-surface press
-        // rather than choosing an unrelated seat.
-        let seat = if seats.peek().is_none() {
-            first
-        } else {
-            std::iter::once(first).chain(seats).find(|seat| {
-                seat.drag_press
-                    .as_ref()
-                    .is_some_and(|press| &press.0 == surface && press.1 == serial)
-            })?
-        };
-        Some(seat.data_device.as_ref()?.inner().clone())
+        // A single pointer still needs an active press on the origin surface.
+        // Several pointer seats also need an unambiguous serial match.
+        let mut seats = self.seats.values_mut().filter(|seat| {
+            seat.pointer.is_some()
+                && seat.drag_press.as_ref().is_some_and(|(origin, pressed)| {
+                    origin == surface && (one_pointer_seat || *pressed == serial)
+                })
+        });
+        let seat = seats.next()?;
+        if seats.next().is_some() || seat.outbound_drag.strong_count() != 0 {
+            return None;
+        }
+        let device = seat.data_device.as_ref()?.inner().clone();
+        seat.outbound_drag = active;
+        Some(device)
     }
 
     #[must_use]
@@ -491,10 +495,16 @@ impl DataDeviceHandler for State {
                 crate::drag::report(FileDrag::Left { surface: earlier.surface });
             }
         }
-        let Some(offer) = data_device.data::<DataDeviceData>().and_then(DataDeviceData::drag_offer)
-        else {
+        let Some(data) = data_device.data::<DataDeviceData>() else {
             return;
         };
+        let Some(offer) = data.drag_offer() else {
+            return;
+        };
+        if self.seats.get(&data.seat().id()).is_some_and(|seat| seat.outbound_drag.strong_count() != 0) {
+            refuse(&offer);
+            return;
+        }
         if !offer.with_mime_types(|types| types.iter().any(|mime| mime == URI_LIST)) {
             return;
         }
@@ -733,6 +743,7 @@ struct ClipboardSeatState {
     primary_device: Option<PrimarySelectionDevice>,
     has_focus: bool,
     drag_press: Option<(WlSurface, u32)>,
+    outbound_drag: Weak<()>,
 
     /// The latest serial used to set the selection content.
     latest_serial: u32,
