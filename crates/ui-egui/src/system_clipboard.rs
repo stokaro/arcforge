@@ -254,14 +254,17 @@ fn clipboard_shortcut(key: egui::Key, modifiers: egui::Modifiers) -> Option<Shor
 /// Take Cut, Copy and Paste key presses from the window layer, which on
 /// Linux turns Ctrl+V into a paste only when the clipboard holds text: files
 /// copied in a file manager may come with none (#55). Text fields still
-/// get the window layer's text; elsewhere Paste reaches the archive, which
-/// reads the clipboard's files itself. The window must be made without the
-/// window layer's clipboard shortcuts.
-pub fn install_paste_shortcuts(context: &egui::Context) {
-    context.add_plugin(PasteShortcuts);
+/// get the window layer's text; elsewhere, when `files` says the workspace
+/// reads the clipboard's files itself, Paste reaches the archive with no
+/// text, and otherwise with the window layer's text as before. The window
+/// must be made without the window layer's clipboard shortcuts.
+pub fn install_paste_shortcuts(context: &egui::Context, files: bool) {
+    context.add_plugin(PasteShortcuts { files });
 }
 
-struct PasteShortcuts;
+struct PasteShortcuts {
+    files: bool,
+}
 
 impl egui::Plugin for PasteShortcuts {
     fn debug_name(&self) -> &'static str {
@@ -295,7 +298,7 @@ impl egui::Plugin for PasteShortcuts {
             *event = match shortcut {
                 Shortcut::Cut => egui::Event::Cut,
                 Shortcut::Copy => egui::Event::Copy,
-                Shortcut::Paste if text_field => {
+                Shortcut::Paste if text_field || !self.files => {
                     context.send_viewport_cmd_to(viewport, egui::ViewportCommand::RequestPaste);
                     return false;
                 }

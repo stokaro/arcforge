@@ -512,7 +512,12 @@ impl ArchiveWorkspace {
         self.status = if within {
             format!("{verb} {items}. Select a folder and choose Paste to {action} {them}.{note}")
         } else {
-            format!("{verb} {items}. Paste {them} in another archive or app.{note}")
+            let elsewhere = if self.file_clipboard_missing().is_some() {
+                "another archive"
+            } else {
+                "another archive or app"
+            };
+            format!("{verb} {items}. Paste {them} in {elsewhere}.{note}")
         };
         let locked = transfer.as_ref().is_some_and(|transfer| transfer.locked());
         self.clipboard = Some(ClipboardItems {

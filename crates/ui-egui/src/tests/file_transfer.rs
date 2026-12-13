@@ -540,6 +540,7 @@ fn quitting_takes_the_prepared_files_off_the_clipboard() {
 
 #[test]
 fn a_window_without_a_file_clipboard_still_hands_rows_to_other_windows() {
+    let _serial = serial();
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
     let mut workspace = moving_workspace(&fixture, &context);
@@ -551,7 +552,7 @@ fn a_window_without_a_file_clipboard_still_hands_rows_to_other_windows() {
     assert!(
         workspace
             .status
-            .ends_with("Other ArcForge windows can paste them too."),
+            .ends_with("Other apps cannot get them: this Wayland session has no X server."),
         "{}",
         workspace.status
     );

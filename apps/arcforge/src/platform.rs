@@ -168,13 +168,17 @@ pub(crate) fn install_credentials(workspace: &mut ArchiveWorkspace) {
 /// Every window made from [`native_options`] needs this. On Windows another
 /// process can keep the clipboard open for longer than the window layer
 /// waits, and the copy or paste is then lost without a word (#709).
-pub(crate) fn install_clipboard(context: &eframe::egui::Context) {
+///
+/// `files` says whether the workspace reads the clipboard's files itself.
+pub(crate) fn install_clipboard(context: &eframe::egui::Context, files: bool) {
     #[cfg(windows)]
     arcforge_ui_egui::install_clipboard(context, crate::windows_clipboard::WindowsClipboard);
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-    arcforge_ui_egui::install_paste_shortcuts(context);
+    arcforge_ui_egui::install_paste_shortcuts(context, files);
     #[cfg(not(any(windows, target_os = "linux", target_os = "freebsd")))]
     let _ = context;
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+    let _ = files;
 }
 
 pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {

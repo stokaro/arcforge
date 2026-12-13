@@ -63,8 +63,15 @@ pub trait FileClipboard: Send + 'static {
 /// The platform's file clipboard, or why the window has none.
 pub enum FileClipboardSupport {
     Available(Box<dyn FileClipboard>),
-    /// Completes "Other applications cannot paste them: …".
+    /// Completes "Other apps cannot get them: …".
     Missing(&'static str),
+}
+
+impl FileClipboardSupport {
+    /// Whether the window reads the clipboard's files itself.
+    pub fn is_available(&self) -> bool {
+        matches!(self, Self::Available(_))
+    }
 }
 
 /// Messages from a transfer's thread.
@@ -202,7 +209,7 @@ impl ArchiveWorkspace {
     }
 
     /// Why other applications cannot get files from this window, if so.
-    fn file_clipboard_missing(&self) -> Option<&'static str> {
+    pub(super) fn file_clipboard_missing(&self) -> Option<&'static str> {
         match &self.transfers.clipboard {
             Some(FileClipboardSupport::Available(_)) => None,
             Some(FileClipboardSupport::Missing(reason)) => Some(reason),
@@ -946,9 +953,16 @@ impl ArchiveWorkspace {
 
     /// A sentence for the status line after Cut or Copy, about other
     /// windows and applications.
-    pub(super) fn transfer_note(&self, transfer: Option<&Transfer>) -> &'static str {
+    pub(super) fn transfer_note(&self, transfer: Option<&Transfer>) -> String {
+        self.transfer_note_text(transfer).into()
+    }
+
+    fn transfer_note_text(&self, transfer: Option<&Transfer>) -> std::borrow::Cow<'static, str> {
         if self.transfers.clipboard.is_none() {
-            return "";
+            return "".into();
+        }
+        if let Some(reason) = self.file_clipboard_missing() {
+            return format!(" Other apps cannot get them: {reason}.").into();
         }
         let Some(transfer) = transfer else {
             return if self
@@ -956,21 +970,18 @@ impl ArchiveWorkspace {
                 .as_ref()
                 .is_some_and(|document| document.edits.is_dirty())
             {
-                " Save the archive to paste them in other apps."
+                " Save the archive to paste them in other apps.".into()
             } else {
-                ""
+                "".into()
             };
         };
         if transfer.stage == Stage::Locked {
-            return " Other apps can paste them once the password is entered.";
-        }
-        if self.file_clipboard_missing().is_some() {
-            return " Other ArcForge windows can paste them too.";
+            return " Other apps can paste them once the password is entered.".into();
         }
         if transfer.cut {
-            " Other apps receive copies."
+            " Other apps receive copies.".into()
         } else {
-            ""
+            "".into()
         }
     }
 }

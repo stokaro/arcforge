@@ -46,7 +46,7 @@ pub(crate) fn run(options: Options) -> ExitCode {
         super::platform::native_options(None),
         Box::new(move |context| {
             let mut workspace = super::desktop_workspace(Some(options.archive));
-            super::platform::install_clipboard(&context.egui_ctx);
+            super::platform::install_clipboard(&context.egui_ctx, false);
             super::platform::install_alerts(&mut workspace);
             super::platform::install_file_icons(&mut workspace, &context.egui_ctx);
             Ok(Box::new(super::DesktopApp {
