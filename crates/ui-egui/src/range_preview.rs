@@ -1,4 +1,4 @@
-//! Text and Hex paging. All entry reads run on the archive worker.
+//! Bounded previews and original-byte paging. All entry reads run on the archive worker.
 
 use std::sync::Arc;
 
@@ -9,23 +9,28 @@ use arcforge_core::archive::{
 pub(super) struct Page {
     pub source: Arc<EntryPreviewRange>,
     pub content: EntryPreviewPage,
+    pub jpeg: bool,
+    pub image: Option<Result<Arc<egui::ColorImage>, String>>,
     pub error: Option<String>,
 }
 
 impl Page {
-    pub fn show(
-        &self,
-        ui: &mut egui::Ui,
-        can_read: bool,
-        hex: &mut bool,
-        all_selected: bool,
-        mut copy: bool,
-    ) -> Option<u64> {
+    pub fn show_header(&self, ui: &mut egui::Ui, image: &mut bool, hex: &mut bool) -> bool {
+        let mut requested_image = false;
         ui.horizontal(|ui| {
-            if ui.selectable_label(!*hex, "Text (UTF-8)").clicked() {
+            if self.jpeg && ui.selectable_label(*image, "Image").clicked() {
+                requested_image = true;
+                *image = true;
+            }
+            if ui
+                .selectable_label(!*image && !*hex, "Text (UTF-8)")
+                .clicked()
+            {
+                *image = false;
                 *hex = false;
             }
-            if ui.selectable_label(*hex, "Hex").clicked() {
+            if ui.selectable_label(!*image && *hex, "Hex").clicked() {
+                *image = false;
                 *hex = true;
             }
         });
@@ -34,11 +39,22 @@ impl Page {
             PreviewRangeIntegrity::CompleteUnverified => "Data not verified",
             PreviewRangeIntegrity::Verified => "Data verified",
         });
-        if !*hex && self.content.text_lossy {
-            ui.small("Invalid UTF-8 appears as �.");
-        }
         if let Some(error) = &self.error {
             ui.colored_label(ui.visuals().error_fg_color, error);
+        }
+        requested_image
+    }
+
+    pub fn show_bytes(
+        &self,
+        ui: &mut egui::Ui,
+        can_read: bool,
+        hex: bool,
+        all_selected: bool,
+        mut copy: bool,
+    ) -> Option<u64> {
+        if !hex && self.content.text_lossy {
+            ui.small("Invalid UTF-8 appears as �.");
         }
         let page_bytes = PREVIEW_WINDOW_BYTES as u64;
         let current = self.content.window.offset / page_bytes + 1;
@@ -67,7 +83,7 @@ impl Page {
             copy |= ui.button("Copy Page").clicked();
         });
         if copy {
-            let text = if *hex {
+            let text = if hex {
                 let mut text = String::new();
                 for (line, bytes) in self.content.window.bytes.chunks(16).enumerate() {
                     if line != 0 {
@@ -81,7 +97,7 @@ impl Page {
             };
             ui.ctx().copy_text(text);
         }
-        if *hex {
+        if hex {
             self.show_hex(ui, all_selected);
         } else {
             egui::ScrollArea::vertical()

@@ -113,7 +113,7 @@ cargo test --locked -p arcforge-core --all-features --lib \
 
 ## Previews ([#545](https://github.com/stokaro/arcforge/issues/545))
 
-A whole-entry preview holds verified entry bytes in memory so Text, Hex, Image and PDF can share them. Its size limits bound that memory. Larger plain Stored ZIP entries can open Text and Hex using a 4 KiB page with up to six additional bytes of UTF-8 context. The whole-entry checksum stays unchecked. For eligible sequential entries, **Prepare Paged Preview** streams large and unknown-size files to private scratch space with a free-space reserve, progress and Stop. #545 owns the remaining renderer and CLI preview work. The whole file is available without a size limit through Extract, Open in Default App, Open With, `arcforge-cli extract` and `arcforge-cli export-entry`.
+A whole-entry preview holds verified entry bytes in memory so Text, Hex, Image and PDF can share them. Its size limits bound that memory. Larger plain Stored ZIP entries can open Text and Hex using a 4 KiB page with up to six additional bytes of UTF-8 context. The whole-entry checksum stays unchecked. In the paged window, the Image tab can decode JPEG through the same range or prepared file in reads of at most 128 KiB. Decoder and texture limits still apply. For eligible sequential entries, **Prepare Paged Preview** streams large and unknown-size files to private scratch space with a free-space reserve, progress and Stop. #545 owns the remaining renderer and CLI preview work. The whole file is available without a size limit through Extract, Open in Default App, Open With, `arcforge-cli extract` and `arcforge-cli export-entry`.
 
 | Limit | Owner (source) | What the user sees |
 | --- | --- | --- |

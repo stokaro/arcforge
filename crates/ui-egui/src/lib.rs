@@ -4443,7 +4443,7 @@ impl ArchiveWorkspace {
                     self.preview = Some(preview);
                 }
             }
-            Ok(Completed::PreviewPage(page)) => {
+            Ok(Completed::PreviewPage(mut page)) => {
                 let entry = page.source.entry_id();
                 if self.selected == Some(entry)
                     && self.preview_window == Some((reply.ticket.generation, entry))
@@ -4451,10 +4451,30 @@ impl ArchiveWorkspace {
                     if self.status == READING_PREVIEW {
                         self.status.clear();
                     }
-                    if self.range_preview.is_none() {
+                    if let Some(previous) = &mut self.range_preview
+                        && Arc::ptr_eq(&previous.source, &page.source)
+                    {
+                        page.jpeg = previous.jpeg;
+                        page.image = previous.image.take();
+                    } else {
                         self.preview_hex = true;
+                        self.preview_show_image = false;
+                        self.preview_texture = None;
                     }
                     self.range_preview = Some(page);
+                }
+            }
+            Ok(Completed::PreviewImage { source, image }) => {
+                let entry = source.entry_id();
+                if self.selected == Some(entry)
+                    && self.preview_window == Some((reply.ticket.generation, entry))
+                    && let Some(page) = &mut self.range_preview
+                    && Arc::ptr_eq(&page.source, &source)
+                {
+                    if self.status == READING_PREVIEW {
+                        self.status.clear();
+                    }
+                    page.image = Some(image);
                 }
             }
             Ok(Completed::OpenedFile(copy, application)) => {
@@ -4589,7 +4609,7 @@ impl ArchiveWorkspace {
             Err(error) => {
                 if matches!(error, ArchiveError::SourceChanged) {
                     self.source_changed = true;
-                    self.range_preview = None;
+                    self.clear_range_preview();
                 } else if let Some(page) = &mut self.range_preview
                     && self
                         .preview_request
@@ -5472,11 +5492,17 @@ impl ArchiveWorkspace {
             self.stop_preview_read();
         }
         self.preview_window = None;
-        self.range_preview = None;
+        self.clear_range_preview();
         self.preview_hex_copy = None;
         #[cfg(target_os = "macos")]
         {
             self.quick_look_phase = quick_look::Phase::default();
+        }
+    }
+
+    fn clear_range_preview(&mut self) {
+        if self.range_preview.take().is_some() {
+            self.preview_texture = None;
         }
     }
 
@@ -5610,6 +5636,46 @@ impl ArchiveWorkspace {
             self.show_preview_loading(ui);
         }
         if let Some(page) = &self.range_preview {
+            let requested_image =
+                page.show_header(ui, &mut self.preview_show_image, &mut self.preview_hex);
+            if self.preview_show_image {
+                self.preview_all_text_selected = false;
+                self.preview_select_all_requested = false;
+                self.preview_copy_requested = false;
+                match &page.image {
+                    Some(Ok(image)) => {
+                        let texture = self.preview_texture.get_or_insert_with(|| {
+                            ui.ctx().load_texture(
+                                format!("archive-image-{}-{entry}", self.generation),
+                                Arc::clone(image),
+                                egui::TextureOptions::LINEAR,
+                            )
+                        });
+                        show_preview_texture(ui, texture, false);
+                    }
+                    Some(Err(error)) => {
+                        ui.colored_label(ui.visuals().warn_fg_color, error);
+                    }
+                    None if !loading
+                        && self.toolbar_state().can_preview
+                        && (requested_image || ui.button("Load Image").clicked()) =>
+                    {
+                        let source = Arc::clone(&page.source);
+                        self.submit_preview_read(
+                            Task::PreviewImage {
+                                document: Arc::clone(document),
+                                source,
+                            },
+                            entry,
+                            PreviewOrigin::Window,
+                            ui.ctx(),
+                        );
+                    }
+                    None => {}
+                }
+                return;
+            }
+
             let editing_page = ui.ctx().text_edit_focused();
             let select_all = std::mem::take(&mut self.preview_select_all_requested);
             if editing_page {
@@ -5646,10 +5712,10 @@ impl ArchiveWorkspace {
                 ui.input_mut(|input| input.events.push(egui::Event::Copy));
             }
             let can_read = !loading && self.toolbar_state().can_preview;
-            if let Some(offset) = page.show(
+            if let Some(offset) = page.show_bytes(
                 ui,
                 can_read,
-                &mut self.preview_hex,
+                self.preview_hex,
                 self.preview_all_text_selected,
                 copy,
             ) {
@@ -11829,17 +11895,7 @@ impl ArchiveWorkspace {
             ui.colored_label(ui.visuals().warn_fg_color, error);
         }
         if show_image && let Some(texture) = &self.preview_texture {
-            let inline = display == PreviewDisplay::ImageOrText;
-            let available = ui.available_size().max(egui::Vec2::splat(1.0));
-            let dimensions = texture.size_vec2();
-            let scale = (available.x / dimensions.x).min(available.y / dimensions.y);
-            let size = dimensions * scale;
-            ui.vertical_centered(|ui| {
-                if !inline {
-                    ui.add_space(((available.y - size.y) * 0.5).max(0.0));
-                }
-                ui.image((texture.id(), size));
-            });
+            show_preview_texture(ui, texture, display == PreviewDisplay::ImageOrText);
             return;
         }
         ui.label(
@@ -14365,6 +14421,19 @@ fn sentences(warnings: &[String]) -> String {
 }
 
 /// The status line while `preview` is shown.
+fn show_preview_texture(ui: &mut egui::Ui, texture: &egui::TextureHandle, inline: bool) {
+    let available = ui.available_size().max(egui::Vec2::splat(1.0));
+    let dimensions = texture.size_vec2();
+    let scale = (available.x / dimensions.x).min(available.y / dimensions.y);
+    let size = dimensions * scale;
+    ui.vertical_centered(|ui| {
+        if !inline {
+            ui.add_space(((available.y - size.y) * 0.5).max(0.0));
+        }
+        ui.image((texture.id(), size));
+    });
+}
+
 fn preview_status(preview: &arcforge_core::archive::EntryPreviewPayload) -> String {
     format!("Previewed {}", preview_summary(preview))
 }

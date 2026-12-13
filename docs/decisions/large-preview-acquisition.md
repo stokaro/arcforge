@@ -17,7 +17,7 @@ separate preview window. [Preview limits](../reference/limits.md#previews-545).
 | Sequential or solid provider | Use the same spool after reading the bytes that precede the selected member. Record the predecessor work and the selected member's output separately. | Reaching a late member can dominate the time to the first page. Preserve the provider's source and decoder budgets. |
 | Unknown decoded length | Offer explicit preparation with bytes done and Cancel. Backpressure comes from the scratch-volume reserve and the decoder's working-set limit. | The UI can show progress in bytes; a percentage and final seek range become available when the length is known. |
 | PDF | Use positional acquisition with a renderer that accepts ranges. Hayro's `PdfData` takes a stable contiguous byte view. [Core Graphics experiment](#pdf-positional-read-experiment). | A small read budget can make document navigation cheap. Embedded image decoding still needs a separate memory budget. |
-| Raster image | Measure bounded downsampling from sequential input separately from the decoders that need a seekable file. | Pixel limits, decoder memory and the payload-read budget are independent. |
+| Raster image | Decode a large JPEG in the explicit viewer through the shared checked source and the bounded JPEG decoder. [Desktop JPEG view](#desktop-jpeg-view). | Pixel limits, decoder memory and the payload-read budget are independent. |
 | macOS Quick Look | Prepare a complete file in a private location and keep its lease while the system reads the URL. | The system renderer needs an asynchronous file lifetime. Share the same preparation and cleanup policy with the built-in viewer. |
 
 Use checked positional windows for a plain Stored ZIP file when the
@@ -197,6 +197,23 @@ were removed in all six runs.
 The user-visible progress for an entry in this state can show bytes
 prepared while the reader learns the length. The missing initial size
 does not prevent the worker from providing a pending first page.
+
+## Desktop JPEG view
+
+A paged preview recognizes JPEG from the first original-byte page. It
+offers an Image tab while keeping Text and Hex available. Selecting Image
+starts a cancellable renderer job on the archive worker. Stop retains the
+original page. An already decoded thumbnail remains available when the
+user moves between byte pages.
+
+The JPEG renderer reads through a seekable cursor over the checked Stored
+range or the completed private spool. Each source read is at most 128 KiB.
+The metadata budget may scan entropy through the end-of-image marker, then
+the decoder rewinds and decodes with independent limits for working
+memory, image dimensions, and the final thumbnail. A Stored range retains
+its unchecked checksum status. A prepared copy retains its provider's
+verification status. The renderer checks the source again before returning
+a result and leaves Hex available after a format or decoder error.
 
 ## PDF positional read experiment
 

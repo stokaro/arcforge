@@ -4339,6 +4339,195 @@ fn the_preview_window_offers_to_prepare_an_unknown_size_entry() {
 }
 
 #[test]
+fn the_preview_window_renders_a_jpeg_above_the_whole_entry_budget() {
+    let name = b"large.jpg";
+    let fixture = Fixture::new(name);
+    let mut encoded = Vec::new();
+    let pixels = image::RgbImage::from_pixel(2400, 1600, image::Rgb([30, 120, 210]));
+    image::codecs::jpeg::JpegEncoder::new(&mut encoded)
+        .encode_image(&pixels)
+        .unwrap();
+    // A JPEG comment is skipped by the decoder. Repeated legal comments
+    // separate a large original file from a large decoded pixel buffer.
+    const COMMENT_DATA: usize = 65_533;
+    let whole_entry_limit = jobs::EXTENDED_PREVIEW_BYTES as usize;
+    let mut payload = Vec::with_capacity(whole_entry_limit + 2 * COMMENT_DATA);
+    payload.extend_from_slice(&encoded[..2]);
+    while payload.len() + encoded.len() - 2 <= whole_entry_limit {
+        payload.extend_from_slice(&[0xff, 0xfe, 0xff, 0xff]);
+        payload.resize(payload.len() + COMMENT_DATA, b' ');
+    }
+    payload.extend_from_slice(&encoded[2..]);
+    fs::write(&fixture.path, stored_zip(name, &payload)).unwrap();
+
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    assert!(
+        workspace.current.is_none(),
+        "selection keeps the automatic budget"
+    );
+    workspace.open_preview_window(&context);
+    finish_job(&mut workspace);
+    assert!(workspace.preview.is_none(), "no whole payload was loaded");
+    configure_style(&context);
+    let size = egui::vec2(1280.0, 800.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let (tab, _) = painted_text_rect(&output, "Image")
+        .expect("the detached viewer offers the image above its whole-entry byte limit");
+    let page = workspace.range_preview.as_ref().unwrap();
+    let page_bytes = arcforge_core::archive::PREVIEW_WINDOW_BYTES;
+    assert_eq!(page.content.window.bytes, payload[..page_bytes]);
+    assert!(
+        page.image.is_none(),
+        "Hex is available before decoding the image"
+    );
+
+    let real_worker = workspace.worker.take();
+    let (worker, requests, _replies) = Worker::test_channels();
+    workspace.worker = Some(worker);
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        tab.center(),
+        egui::PointerButton::Primary,
+        3,
+    );
+    let request = requests
+        .try_recv()
+        .expect("the Image tab starts a separate job");
+    assert!(matches!(request.task, Task::PreviewImage { .. }));
+    assert!(workspace.stop_preview_read());
+    assert!(request.cancel.is_cancelled());
+    workspace.apply(Reply {
+        ticket: request.ticket,
+        result: Err(ArchiveError::SourceChanged),
+    });
+    assert!(!workspace.source_changed);
+    let page = workspace.range_preview.as_ref().unwrap();
+    assert_eq!(page.content.window.bytes, payload[..page_bytes]);
+    assert!(page.image.is_none());
+
+    workspace.worker = real_worker;
+    let output = native_workspace_frame(&context, &mut workspace, size, 6, vec![]);
+    let (button, _) = painted_text_rect(&output, "Load Image").unwrap();
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        button.center(),
+        egui::PointerButton::Primary,
+        7,
+    );
+    finish_job(&mut workspace);
+    let page = workspace.range_preview.as_ref().unwrap();
+    let image = Arc::clone(page.image.as_ref().unwrap().as_ref().expect("JPEG decodes"));
+    assert_eq!(image.size, [2048, 1365]);
+    let sample = image.pixels[image.pixels.len() / 2];
+    assert!(sample.r().abs_diff(30) < 4);
+    assert!(sample.g().abs_diff(120) < 4);
+    assert!(sample.b().abs_diff(210) < 4);
+    assert_eq!(
+        page.source.integrity(),
+        arcforge_core::archive::PreviewRangeIntegrity::Partial
+    );
+
+    let output = native_workspace_frame(&context, &mut workspace, size, 10, vec![]);
+    assert!(workspace.preview_texture.is_some());
+    let (hex_tab, _) = painted_text_rect(&output, "Hex").unwrap();
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        hex_tab.center(),
+        egui::PointerButton::Primary,
+        11,
+    );
+    let output = native_workspace_frame(&context, &mut workspace, size, 14, vec![]);
+    let (next_button, _) = painted_text_rect(&output, "Next").unwrap();
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        next_button.center(),
+        egui::PointerButton::Primary,
+        15,
+    );
+    finish_job(&mut workspace);
+    let page = workspace.range_preview.as_ref().unwrap();
+    assert_eq!(page.content.window.offset, page_bytes as u64);
+    assert_eq!(
+        page.content.window.bytes,
+        payload[page_bytes..2 * page_bytes]
+    );
+    assert!(Arc::ptr_eq(
+        page.image.as_ref().unwrap().as_ref().unwrap(),
+        &image
+    ));
+    workspace.close_preview_window();
+    assert!(
+        workspace.preview_texture.is_none(),
+        "closing the window releases its texture"
+    );
+}
+
+#[test]
+fn the_preview_window_renders_a_jpeg_from_a_verified_spool() {
+    use std::io::Write;
+
+    let fixture = Fixture::new(b"unused.txt");
+    let path = fixture.directory.join("photo.jpg.gz");
+    let mut encoded = Vec::new();
+    let pixels = image::RgbImage::from_pixel(3, 2, image::Rgb([30, 120, 210]));
+    image::codecs::jpeg::JpegEncoder::new(&mut encoded)
+        .encode_image(&pixels)
+        .unwrap();
+    let mut encoder = flate2::write::GzEncoder::new(
+        fs::File::create(&path).unwrap(),
+        flate2::Compression::fast(),
+    );
+    encoder.write_all(&encoded).unwrap();
+    encoder.finish().unwrap();
+
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(path, &context);
+    finish_job(&mut workspace);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    workspace.open_preview_window(&context);
+    let document = workspace.document.clone().unwrap();
+    workspace.load_range_page(document.clone(), 0, None, 0, &context);
+    finish_job(&mut workspace);
+    let page = workspace.range_preview.as_ref().unwrap();
+    let source = Arc::clone(&page.source);
+    assert!(page.jpeg);
+    assert!(page.image.is_none());
+    assert_eq!(page.content.window.bytes, encoded);
+    workspace.submit_preview_read(
+        Task::PreviewImage { document, source },
+        0,
+        super::PreviewOrigin::Window,
+        &context,
+    );
+    finish_job(&mut workspace);
+    let page = workspace.range_preview.as_ref().unwrap();
+    let image = page
+        .image
+        .as_ref()
+        .unwrap()
+        .as_ref()
+        .expect("spooled JPEG decodes");
+    assert_eq!(image.size, [3, 2]);
+    assert_eq!(
+        page.source.integrity(),
+        arcforge_core::archive::PreviewRangeIntegrity::Verified
+    );
+    assert_eq!(page.content.window.bytes, encoded);
+}
+
+#[test]
 fn the_preview_window_reads_a_large_stored_zip_entry_in_original_byte_pages() {
     let fixture = Fixture::new(b"large.bin");
     let mut payload = vec![b'a'; jobs::EXTENDED_PREVIEW_BYTES as usize + 1];

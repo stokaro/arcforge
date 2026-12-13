@@ -1,8 +1,8 @@
 //! Small image previews decoded on the archive worker, never on the UI thread.
 
-use std::io::Cursor;
+use std::io::{BufReader, Cursor};
 
-use arcforge_core::archive::CancellationToken;
+use arcforge_core::archive::{ArchiveError, CancellationToken, EntryPreviewRange};
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
 
 #[path = "preview_image_jpeg.rs"]
@@ -33,6 +33,18 @@ pub(super) fn decode(
     format
         .reading_enabled()
         .then(|| decode_image(bytes, format, cancel).map(color_image))
+}
+
+/// Decode an explicit JPEG from the checked source without collecting the entry.
+pub(super) fn decode_ranged_jpeg(
+    source: &EntryPreviewRange,
+    cancel: &CancellationToken,
+) -> Result<Result<egui::ColorImage, String>, ArchiveError> {
+    let mut cursor = source.render_reader(cancel);
+    let reader = BufReader::with_capacity(128 * 1024, &mut cursor);
+    let decoded = jpeg::decode_from_reader(reader, cancel).map(color_image);
+    cursor.finish()?;
+    Ok(decoded)
 }
 
 /// Whether the name is that of an image this build decodes.

@@ -14,17 +14,17 @@ use arcforge_core::archive::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveItem, ArchiveLimits, ArchivePassword,
     ArchiveProperties, ArchiveSnapshot, CancellationToken, CreateBatchProgress, CreateFormat,
     CreateOptions, CreateProgress, CreateReport, CreatedArchiveBatch, DecoderMemory, EditReport,
-    EntryId, EntryPreviewPayload, ExtractionLimits, ExtractionOptions, ExtractionPhase,
-    ExtractionPreview, ExtractionProgress, ExtractionReport, ExtractionSelection, ExtractionStatus,
-    FilenamePolicy, InputLimits, InputPlan, InputRequest, IntegrityMode, ListingFormat,
-    ListingLimits, ListingReport, ListingRequest, ModifiedTime, NameProvenance, NameResolution,
-    NameState, NewFolders, OpenPhase, OpenProgress, OpenProgressSink, PasswordChange, PlanSummary,
-    RenameTarget, ReviewPoint, Reviewed, SaveTarget, StagedFiles, StreamLimits, WorkPhase,
-    WorkProgress, WorkProgressSink, archive_properties, check_create_batch_options,
-    check_creation_options, check_staged_files, create_archive_batch_encrypted,
-    export_listing_with_progress, extract_archive_reviewed, plan_copy, plan_create_batch,
-    plan_filtered_archive_inputs, plan_inputs, plan_move, plan_new_folder,
-    plan_portable_cleanup_with_progress, plan_rename_with_edits,
+    EntryAccess, EntryId, EntryPreviewPayload, ExtractionLimits, ExtractionOptions,
+    ExtractionPhase, ExtractionPreview, ExtractionProgress, ExtractionReport, ExtractionSelection,
+    ExtractionStatus, FilenamePolicy, InputLimits, InputPlan, InputRequest, IntegrityMode,
+    ListingFormat, ListingLimits, ListingReport, ListingRequest, ModifiedTime, NameProvenance,
+    NameResolution, NameState, NewFolders, OpenPhase, OpenProgress, OpenProgressSink,
+    PasswordChange, PlanSummary, RenameTarget, ReviewPoint, Reviewed, SaveTarget, StagedFiles,
+    StreamLimits, WorkPhase, WorkProgress, WorkProgressSink, archive_properties,
+    check_create_batch_options, check_creation_options, check_staged_files,
+    create_archive_batch_encrypted, export_listing_with_progress, extract_archive_reviewed,
+    plan_copy, plan_create_batch, plan_filtered_archive_inputs, plan_inputs, plan_move,
+    plan_new_folder, plan_portable_cleanup_with_progress, plan_rename_with_edits,
     preview_entry_payload_with_progress, project_names, reinterpret,
     revalidate_archive_with_progress, save_archive_reviewed_with_progress, test_archive,
     validate_archive_comment,
@@ -1329,6 +1329,10 @@ pub(super) enum Task {
         source: Option<Arc<arcforge_core::archive::EntryPreviewRange>>,
         offset: u64,
     },
+    PreviewImage {
+        document: Arc<PreparedDocument>,
+        source: Arc<arcforge_core::archive::EntryPreviewRange>,
+    },
     OpenFile {
         document: Arc<PreparedDocument>,
         entry: EntryId,
@@ -1465,6 +1469,7 @@ impl Task {
             | Self::Filter { .. }
             | Self::Preview { .. }
             | Self::PreviewPage { .. }
+            | Self::PreviewImage { .. }
             | Self::OpenFile { .. }
             | Self::Edit { .. }
             | Self::PrepareTransfer { .. }
@@ -1559,6 +1564,10 @@ pub(super) enum Completed {
     },
     Preview(PreparedPreview),
     PreviewPage(super::range_preview::Page),
+    PreviewImage {
+        source: Arc<arcforge_core::archive::EntryPreviewRange>,
+        image: Result<Arc<egui::ColorImage>, String>,
+    },
     /// The editor copy was saved again before the approved version was pinned.
     EditorFileChanged,
     /// The copy, and the application it went to (see `Handoff::run`).
@@ -1995,7 +2004,7 @@ pub(super) fn reporter(
     let discard_on_cancel = (request.task.opens()
         || matches!(
             request.task,
-            Task::Preview { .. } | Task::PreviewPage { .. }
+            Task::Preview { .. } | Task::PreviewPage { .. } | Task::PreviewImage { .. }
         ))
     .then(|| request.cancel.clone());
     Arc::new(move |sample| {
@@ -2818,11 +2827,25 @@ pub(super) fn execute(
                 })
             };
             let content = source.read_page(*offset, &limits, &request.cancel)?;
+            let jpeg = *offset == 0 && content.window.bytes.starts_with(&[0xff, 0xd8, 0xff]);
             Ok(Completed::PreviewPage(super::range_preview::Page {
                 source,
                 content,
+                jpeg,
+                image: None,
                 error: None,
             }))
+        }
+        Task::PreviewImage { document, source } => {
+            document
+                .snapshot
+                .check_entry(EntryAccess::Preview, source.entry_id())?;
+            let image =
+                super::preview_image::decode_ranged_jpeg(source, &request.cancel)?.map(Arc::new);
+            Ok(Completed::PreviewImage {
+                source: Arc::clone(source),
+                image,
+            })
         }
         Task::OpenFile {
             document,

@@ -623,7 +623,9 @@ fn stored_previews_return_complete_text_or_binary_and_verified_crc() {
 
 #[test]
 fn stored_preview_windows_skip_payload_and_refuse_a_replaced_source() {
-    let payload: Vec<u8> = (0..5 * PREVIEW_WINDOW_BYTES)
+    use std::io::{Read, Seek, SeekFrom};
+
+    let payload: Vec<u8> = (0..37 * PREVIEW_WINDOW_BYTES)
         .map(|index| (index >> 8) as u8)
         .collect();
     let mut entry = EntryFixture::stored(b"large.bin", &payload);
@@ -687,6 +689,17 @@ fn stored_preview_windows_skip_payload_and_refuse_a_replaced_source() {
         range.read(offset as u64, &one_byte_short, &cancel),
         Err(ArchiveError::LimitExceeded(_))
     ));
+    let mut render = range.render_reader(&cancel);
+    assert_eq!(render.seek(SeekFrom::Start(1)).unwrap(), 1);
+    let mut buffer = vec![0; payload.len()];
+    let count = render.read(&mut buffer).unwrap();
+    assert_eq!(count, 128 * 1024);
+    assert_eq!(buffer[..count], payload[1..1 + count]);
+    assert_eq!(render.seek(SeekFrom::End(-3)).unwrap(), range.size() - 3);
+    render.read_exact(&mut buffer[..3]).unwrap();
+    assert_eq!(buffer[..3], payload[payload.len() - 3..]);
+    assert_eq!(render.read(&mut buffer).unwrap(), 0);
+
     let canceled = CancellationToken::new();
     canceled.cancel();
     assert!(matches!(
@@ -694,8 +707,13 @@ fn stored_preview_windows_skip_payload_and_refuse_a_replaced_source() {
         Err(ArchiveError::Cancelled)
     ));
 
+    let mut canceled_render = range.render_reader(&canceled);
+    assert!(canceled_render.read(&mut buffer).is_err());
+    assert_eq!(canceled_render.finish(), Err(ArchiveError::Cancelled));
+
     fs::rename(&file.path, file.directory.join("previous.zip")).unwrap();
     fs::write(&file.path, &fixture.bytes).unwrap();
+    assert_eq!(render.finish(), Err(ArchiveError::SourceChanged));
     assert!(matches!(
         range.read(0, &limits, &cancel),
         Err(ArchiveError::SourceChanged)

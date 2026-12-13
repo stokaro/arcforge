@@ -1,11 +1,16 @@
 //! Checked original-byte windows and UTF-8 previews.
 
 use std::fmt;
+use std::io::{self, Read, Seek, SeekFrom};
 
 use super::{ArchiveError, ArchiveLimits, CancellationToken, EntryId, Origin, check_origin};
 
 /// The number of original entry bytes in a page.
 pub const PREVIEW_WINDOW_BYTES: usize = 4096;
+
+// A renderer supplies its own buffer. Check and read at most one block
+// at a time even when it asks for more.
+const RENDERER_READ_BYTES: usize = 128 * 1024;
 
 /// A UTF-8 code point uses at most four bytes. A code point that starts
 /// on another page can overlap this page by at most three bytes.
@@ -139,13 +144,35 @@ impl EntryPreviewRange {
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
     ) -> Result<Vec<u8>, ArchiveError> {
-        cancel.check()?;
-        check_origin(self.origin.as_ref())?;
         let mut bytes = vec![0; size];
-        self.reader.read_at(offset, &mut bytes, limits, cancel)?;
-        check_origin(self.origin.as_ref())?;
-        cancel.check()?;
+        self.read_into(offset, &mut bytes, limits, cancel)?;
         Ok(bytes)
+    }
+
+    fn read_into(
+        &self,
+        offset: u64,
+        bytes: &mut [u8],
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        cancel.check()?;
+        check_origin(self.origin.as_ref())?;
+        self.reader.read_at(offset, bytes, limits, cancel)?;
+        check_origin(self.origin.as_ref())?;
+        cancel.check()
+    }
+
+    /// Open a cursor for a user-requested renderer on a worker. Reads are
+    /// canceled cooperatively and never carry more than 128 KiB per call.
+    pub fn render_reader<'a>(&'a self, cancel: &'a CancellationToken) -> EntryPreviewReader<'a> {
+        EntryPreviewReader {
+            source: self,
+            limits: ArchiveLimits::user_started(),
+            cancel,
+            offset: 0,
+            error: None,
+        }
     }
 
     pub(super) fn with_integrity(mut self, integrity: PreviewRangeIntegrity) -> Self {
@@ -156,6 +183,64 @@ impl EntryPreviewRange {
     pub(super) fn with_origin(mut self, origin: Option<Origin>) -> Self {
         self.origin = origin;
         self
+    }
+}
+
+/// A renderer's original-byte cursor. Call `finish` before publishing a
+/// result so the source check also covers any bytes buffered by the decoder.
+pub struct EntryPreviewReader<'a> {
+    source: &'a EntryPreviewRange,
+    limits: ArchiveLimits,
+    cancel: &'a CancellationToken,
+    offset: u64,
+    error: Option<ArchiveError>,
+}
+
+impl EntryPreviewReader<'_> {
+    /// Recover a typed source failure even if the decoder translated it into
+    /// a format error, then check the source and cancellation one last time.
+    pub fn finish(self) -> Result<(), ArchiveError> {
+        if let Some(error) = self.error {
+            return Err(error);
+        }
+        self.source
+            .read_into(self.offset, &mut [], &self.limits, self.cancel)
+    }
+}
+
+impl Read for EntryPreviewReader<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        if let Some(error) = &self.error {
+            return Err(io::Error::other(error.clone()));
+        }
+        let length = self
+            .source
+            .size()
+            .saturating_sub(self.offset)
+            .min(buffer.len().min(RENDERER_READ_BYTES) as u64) as usize;
+        if let Err(error) = self.source.read_into(
+            self.offset,
+            &mut buffer[..length],
+            &self.limits,
+            self.cancel,
+        ) {
+            self.error = Some(error.clone());
+            return Err(io::Error::other(error));
+        }
+        self.offset += length as u64;
+        Ok(length)
+    }
+}
+
+impl Seek for EntryPreviewReader<'_> {
+    fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+        self.offset = match position {
+            SeekFrom::Start(offset) => Some(offset),
+            SeekFrom::Current(delta) => self.offset.checked_add_signed(delta),
+            SeekFrom::End(delta) => self.source.size().checked_add_signed(delta),
+        }
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid preview offset"))?;
+        Ok(self.offset)
     }
 }
 
