@@ -303,6 +303,13 @@ func dropFile(_ file: URL, onto workspace: CGRect, label: String) throws {
     _ = try awaitState("The file source did not report a completed Copy") {
         events() == "ready\npressed\nbegan\nended-copy\n" ? true : nil
     }
+    _ = try awaitState("The AppKit drag fixture did not exit after Copy") {
+        source.isRunning ? nil : true
+    }
+    _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
+    _ = try awaitState("ArcForge did not regain focus after the file drop") {
+        foreground() ? true : nil
+    }
 }
 
 func acceptAddReview(in window: AXUIElement) throws {
@@ -449,7 +456,6 @@ do {
     report["workspace_points"] = [frame.width, frame.height]
     stage = "drop ZIP in the empty workspace"
     try dropFile(fixture, onto: frame, label: "zip")
-    _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
     _ = try awaitState("The dropped ZIP did not open in the original window") {
         (attribute(window, "AXTitle") as? String)?.contains(fixture.lastPathComponent) == true ? true : nil
     }
@@ -593,7 +599,6 @@ do {
     let added = Data("Dropped from a native AppKit source.\n".utf8)
     try added.write(to: incoming, options: .withoutOverwriting)
     try dropFile(incoming, onto: frame, label: "text")
-    _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
     try acceptAddReview(in: window)
     _ = try awaitState("The dropped file did not stage") {
         namedRow(window, incoming.lastPathComponent) != nil ? true : nil
