@@ -35,16 +35,42 @@ pub(super) fn decode(
         .then(|| decode_image(bytes, format, cancel).map(color_image))
 }
 
-/// Decode an explicit JPEG from the checked source without collecting the entry.
-pub(super) fn decode_ranged_jpeg(
-    source: &EntryPreviewRange,
-    cancel: &CancellationToken,
-) -> Result<Result<egui::ColorImage, String>, ArchiveError> {
-    let mut cursor = source.render_reader(cancel);
-    let reader = BufReader::with_capacity(128 * 1024, &mut cursor);
-    let decoded = jpeg::decode_from_reader(reader, cancel).map(color_image);
-    cursor.finish()?;
-    Ok(decoded)
+/// Raster decoders that can read a checked source a part at a time.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum RangedRaster {
+    Jpeg,
+    Png,
+    Tiff,
+}
+
+impl RangedRaster {
+    pub fn from_prefix(bytes: &[u8]) -> Option<Self> {
+        match image::guess_format(bytes).ok() {
+            Some(ImageFormat::Jpeg) => Some(Self::Jpeg),
+            Some(ImageFormat::Png) => Some(Self::Png),
+            Some(ImageFormat::Tiff) => Some(Self::Tiff),
+            _ if bytes.starts_with(b"II+\0") || bytes.starts_with(b"MM\0+") => Some(Self::Tiff),
+            _ => None,
+        }
+    }
+
+    /// Keep a typed source failure even if the decoder reports invalid image data.
+    pub fn decode(
+        self,
+        source: &EntryPreviewRange,
+        cancel: &CancellationToken,
+    ) -> Result<Result<egui::ColorImage, String>, ArchiveError> {
+        let mut cursor = source.render_reader(cancel);
+        let reader = BufReader::with_capacity(128 * 1024, &mut cursor);
+        let decoded = match self {
+            Self::Jpeg => jpeg::decode_from_reader(reader, cancel),
+            Self::Png => reduce::png(reader, MAX_PREVIEW_SIDE as u16, cancel),
+            Self::Tiff => reduce::tiff(reader, MAX_PREVIEW_SIDE as u16, cancel),
+        }
+        .map(color_image);
+        cursor.finish()?;
+        Ok(decoded)
+    }
 }
 
 /// Whether the name is that of an image this build decodes.
@@ -100,18 +126,17 @@ fn decode_image(
     if width == 0 || height == 0 {
         return Err("The image has no pixels: its width or height is 0.".into());
     }
-    let orientation = decoder.orientation().map_err(image_error)?;
     let needed = decoder.total_bytes();
-    let mut decoded = if needed <= MAX_DECODED_BYTES {
-        DynamicImage::from_decoder(decoder).map_err(image_error)?
-    } else {
+    if needed > MAX_DECODED_BYTES {
         drop(decoder);
-        match format {
-            ImageFormat::Png => reduce::png(bytes, MAX_PREVIEW_SIDE as u16, cancel)?,
-            ImageFormat::Tiff => reduce::tiff(bytes, MAX_PREVIEW_SIDE as u16, cancel)?,
-            _ => return Err(too_large(format, [width, height], needed)),
-        }
-    };
+        return match format {
+            ImageFormat::Png => reduce::png(Cursor::new(bytes), MAX_PREVIEW_SIDE as u16, cancel),
+            ImageFormat::Tiff => reduce::tiff(Cursor::new(bytes), MAX_PREVIEW_SIDE as u16, cancel),
+            _ => Err(too_large(format, [width, height], needed)),
+        };
+    }
+    let orientation = decoder.orientation().map_err(image_error)?;
+    let mut decoded = DynamicImage::from_decoder(decoder).map_err(image_error)?;
     decoded.apply_orientation(orientation);
     Ok(decoded)
 }

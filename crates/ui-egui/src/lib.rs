@@ -4454,7 +4454,7 @@ impl ArchiveWorkspace {
                     if let Some(previous) = &mut self.range_preview
                         && Arc::ptr_eq(&previous.source, &page.source)
                     {
-                        page.jpeg = previous.jpeg;
+                        page.raster = previous.raster;
                         page.image = previous.image.take();
                     } else {
                         self.preview_hex = true;
@@ -5638,7 +5638,9 @@ impl ArchiveWorkspace {
         if let Some(page) = &self.range_preview {
             let requested_image =
                 page.show_header(ui, &mut self.preview_show_image, &mut self.preview_hex);
-            if self.preview_show_image {
+            if self.preview_show_image
+                && let Some(raster) = page.raster
+            {
                 self.preview_all_text_selected = false;
                 self.preview_select_all_requested = false;
                 self.preview_copy_requested = false;
@@ -5665,6 +5667,7 @@ impl ArchiveWorkspace {
                             Task::PreviewImage {
                                 document: Arc::clone(document),
                                 source,
+                                raster,
                             },
                             entry,
                             PreviewOrigin::Window,

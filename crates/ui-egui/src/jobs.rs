@@ -36,6 +36,7 @@ use super::edits::{EditAction, EditHistory, FolderRelocation};
 use super::folder_list::{FolderList, FolderListBuilder};
 use super::new_archive::CreationPlan;
 use super::preset_use::FollowUp;
+use super::preview_image::RangedRaster;
 
 pub(super) const DESKTOP_PREVIEW_BYTES: u64 = 25 * 1024 * 1024;
 pub(super) const EXTENDED_PREVIEW_BYTES: u64 = 64 * 1024 * 1024;
@@ -1332,6 +1333,7 @@ pub(super) enum Task {
     PreviewImage {
         document: Arc<PreparedDocument>,
         source: Arc<arcforge_core::archive::EntryPreviewRange>,
+        raster: RangedRaster,
     },
     OpenFile {
         document: Arc<PreparedDocument>,
@@ -2827,21 +2829,26 @@ pub(super) fn execute(
                 })
             };
             let content = source.read_page(*offset, &limits, &request.cancel)?;
-            let jpeg = *offset == 0 && content.window.bytes.starts_with(&[0xff, 0xd8, 0xff]);
+            let raster = (*offset == 0)
+                .then(|| RangedRaster::from_prefix(&content.window.bytes))
+                .flatten();
             Ok(Completed::PreviewPage(super::range_preview::Page {
                 source,
                 content,
-                jpeg,
+                raster,
                 image: None,
                 error: None,
             }))
         }
-        Task::PreviewImage { document, source } => {
+        Task::PreviewImage {
+            document,
+            source,
+            raster,
+        } => {
             document
                 .snapshot
                 .check_entry(EntryAccess::Preview, source.entry_id())?;
-            let image =
-                super::preview_image::decode_ranged_jpeg(source, &request.cancel)?.map(Arc::new);
+            let image = raster.decode(source, &request.cancel)?.map(Arc::new);
             Ok(Completed::PreviewImage {
                 source: Arc::clone(source),
                 image,

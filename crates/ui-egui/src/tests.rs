@@ -4502,11 +4502,16 @@ fn the_preview_window_renders_a_jpeg_from_a_verified_spool() {
     finish_job(&mut workspace);
     let page = workspace.range_preview.as_ref().unwrap();
     let source = Arc::clone(&page.source);
-    assert!(page.jpeg);
+    let raster = page.raster.expect("JPEG recognized");
+    assert_eq!(raster, super::preview_image::RangedRaster::Jpeg);
     assert!(page.image.is_none());
     assert_eq!(page.content.window.bytes, encoded);
     workspace.submit_preview_read(
-        Task::PreviewImage { document, source },
+        Task::PreviewImage {
+            document,
+            source,
+            raster,
+        },
         0,
         super::PreviewOrigin::Window,
         &context,
@@ -4525,6 +4530,120 @@ fn the_preview_window_renders_a_jpeg_from_a_verified_spool() {
         arcforge_core::archive::PreviewRangeIntegrity::Verified
     );
     assert_eq!(page.content.window.bytes, encoded);
+}
+
+const RANGED_RASTER_PIXELS: [u8; 18] = [
+    230, 20, 10, 230, 20, 10, 230, 20, 10, 10, 20, 230, 10, 20, 230, 10, 20, 230,
+];
+
+fn check_large_ranged_raster(name: &[u8], payload: &[u8]) {
+    assert!(payload.len() as u64 > jobs::EXTENDED_PREVIEW_BYTES);
+    let fixture = Fixture::new(name);
+    fs::write(&fixture.path, stored_zip(name, payload)).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    assert!(workspace.current.is_none());
+    workspace.open_preview_window(&context);
+    finish_job(&mut workspace);
+    let page_bytes = arcforge_core::archive::PREVIEW_WINDOW_BYTES;
+    let page = workspace.range_preview.as_ref().unwrap();
+    assert_eq!(&page.content.window.bytes, &payload[..page_bytes]);
+    assert!(
+        page.image.is_none(),
+        "the original bytes are available first"
+    );
+
+    configure_style(&context);
+    let size = egui::vec2(1280.0, 800.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let (tab, _) =
+        painted_text_rect(&output, "Image").expect("the raster has a range-backed Image tab");
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        tab.center(),
+        egui::PointerButton::Primary,
+        3,
+    );
+    finish_job(&mut workspace);
+    assert!(workspace.preview.is_none(), "no whole payload was loaded");
+    let page = workspace.range_preview.as_ref().unwrap();
+    assert_eq!(
+        page.source.integrity(),
+        arcforge_core::archive::PreviewRangeIntegrity::Partial
+    );
+    let image = page
+        .image
+        .as_ref()
+        .unwrap()
+        .as_ref()
+        .expect("raster decodes");
+    assert_eq!(
+        image.size,
+        [2, 3],
+        "EXIF orientation rotates the 3 × 2 raster"
+    );
+    assert_eq!(image.pixels[0], egui::Color32::from_rgb(10, 20, 230));
+    assert_eq!(image.pixels[1], egui::Color32::from_rgb(230, 20, 10));
+    assert_eq!(&page.content.window.bytes, &payload[..page_bytes]);
+}
+
+#[test]
+fn the_preview_window_renders_a_large_png_without_collecting_its_chunks() {
+    // Little-endian EXIF IFD with a single Orientation value of 6.
+    let exif = b"II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0";
+    let mut info = png::Info::with_size(3, 2);
+    info.color_type = png::ColorType::Rgb;
+    info.exif_metadata = Some(std::borrow::Cow::Borrowed(exif));
+    let mut payload = Vec::new();
+    let mut png = png::Encoder::with_info(&mut payload, info)
+        .unwrap()
+        .write_header()
+        .unwrap();
+    let comment = [0; 64 * 1024];
+    for _ in 0..=jobs::EXTENDED_PREVIEW_BYTES as usize / comment.len() {
+        png.write_chunk(png::chunk::ChunkType(*b"vpAg"), &comment)
+            .unwrap();
+    }
+    png.write_image_data(&RANGED_RASTER_PIXELS).unwrap();
+    png.finish().unwrap();
+    check_large_ranged_raster(b"photo.png", &payload);
+}
+
+#[test]
+fn the_preview_window_seeks_to_the_strip_of_a_large_tiff() {
+    let strip = jobs::EXTENDED_PREVIEW_BYTES as u32 + 1;
+    let bits = 8 + 2 + 11 * 12 + 4;
+    let mut payload = b"II*\0\x08\0\0\0".to_vec();
+    let tags: [(u16, u16, u32, u32); 11] = [
+        (256, 4, 1, 3),     // ImageWidth
+        (257, 4, 1, 2),     // ImageLength
+        (258, 3, 3, bits),  // BitsPerSample
+        (259, 3, 1, 1),     // Compression
+        (262, 3, 1, 2),     // PhotometricInterpretation
+        (273, 4, 1, strip), // StripOffsets
+        (274, 3, 1, 6),     // Orientation
+        (277, 3, 1, 3),     // SamplesPerPixel
+        (278, 4, 1, 2),     // RowsPerStrip
+        (279, 4, 1, 18),    // StripByteCounts
+        (284, 3, 1, 1),     // PlanarConfiguration
+    ];
+    payload.extend_from_slice(&(tags.len() as u16).to_le_bytes());
+    for (tag, kind, count, value) in tags {
+        payload.extend_from_slice(&tag.to_le_bytes());
+        payload.extend_from_slice(&kind.to_le_bytes());
+        payload.extend_from_slice(&count.to_le_bytes());
+        payload.extend_from_slice(&value.to_le_bytes());
+    }
+    payload.extend_from_slice(&0u32.to_le_bytes());
+    assert_eq!(payload.len(), bits as usize);
+    payload.extend_from_slice(&[8, 0, 8, 0, 8, 0]);
+    payload.resize(strip as usize, 0);
+    payload.extend_from_slice(&RANGED_RASTER_PIXELS);
+    check_large_ranged_raster(b"photo.tiff", &payload);
 }
 
 #[test]

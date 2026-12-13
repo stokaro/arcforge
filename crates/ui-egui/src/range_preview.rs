@@ -9,7 +9,7 @@ use arcforge_core::archive::{
 pub(super) struct Page {
     pub source: Arc<EntryPreviewRange>,
     pub content: EntryPreviewPage,
-    pub jpeg: bool,
+    pub raster: Option<super::preview_image::RangedRaster>,
     pub image: Option<Result<Arc<egui::ColorImage>, String>>,
     pub error: Option<String>,
 }
@@ -18,7 +18,7 @@ impl Page {
     pub fn show_header(&self, ui: &mut egui::Ui, image: &mut bool, hex: &mut bool) -> bool {
         let mut requested_image = false;
         ui.horizontal(|ui| {
-            if self.jpeg && ui.selectable_label(*image, "Image").clicked() {
+            if self.raster.is_some() && ui.selectable_label(*image, "Image").clicked() {
                 requested_image = true;
                 *image = true;
             }
