@@ -34,7 +34,8 @@ jobs:
       - name: Generate the solid and unknown-length stream fixtures
         run: |
           fixtures="$RUNNER_TEMP/large-preview-fixtures"
-          python3 -B scripts/generate_native_large_preview_fixtures.py "$fixtures" --seven-zip 7zz
+          seven_zip=$(command -v 7zz || command -v 7z)
+          python3 -B scripts/generate_native_large_preview_fixtures.py "$fixtures" --seven-zip "$seven_zip" --stored-gzip
           echo "ARCFORGE_LARGE_PREVIEW_FIXTURES=$fixtures" >> "$GITHUB_ENV"
       - name: Exercise preparation, Stop, selection, and source replacement
         run: |
