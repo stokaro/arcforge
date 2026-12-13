@@ -8,6 +8,8 @@ use arcforge_core::archive::credentials::{
     CredentialKey, MemoryStore, RememberedPasswords, StoreKind,
 };
 use arcforge_core::archive::post_action::{Placeholder, ProgramArgument, SourceAction};
+#[cfg(arcforge_variant = "app-store")]
+use arcforge_core::archive::post_action::{PostActionPlan, ProgramAction};
 use arcforge_core::archive::preset::{
     CreateOutputs, DestinationPolicy, PasswordPolicy, Preset, PresetFile, PresetFormat, PresetKind,
     PresetLevel,
@@ -308,6 +310,11 @@ fn another_format_takes_the_options_it_cannot_use_with_it() {
     desk.choose("Password", "Ask each time");
     desk.choose("Encrypt the names", "On");
     desk.choose("Format", "ZIP");
+    // A ZIP keeps the password, and cannot hide the names.
+    assert_eq!(selected(&desk.row(PRESET, "Password")), "Ask each time");
+    let names = desk.row(PRESET, "Encrypt the names");
+    assert!(!names.enabled);
+    assert!(names.detail.contains("cannot hide"), "{}", names.detail);
     desk.choose("Archives", "One archive for each item");
     desk.choose("Format", "7z");
     let Preset::Create(values) = desk.preset("New archive") else {
@@ -317,10 +324,13 @@ fn another_format_takes_the_options_it_cannot_use_with_it() {
         values,
         arcforge_core::archive::preset::CreatePreset {
             format: Some(PresetFormat::SevenZip),
+            password: Some(PasswordPolicy::Ask),
             ..Default::default()
         }
     );
-    assert!(!desk.row(PRESET, "Password").enabled);
+    let password = desk.row(PRESET, "Password");
+    assert!(password.enabled);
+    assert_eq!(selected(&password), "Ask each time");
     assert!(!desk.row(PRESET, "Archives").detail.contains("Cannot"));
 
     // What cannot work is said at its setting and can be taken out.
@@ -339,6 +349,7 @@ fn another_format_takes_the_options_it_cannot_use_with_it() {
     assert_eq!(values.outputs, None::<CreateOutputs>);
 }
 
+#[cfg_attr(arcforge_variant = "app-store", ignore = "it runs no programs")]
 #[test]
 fn programs_are_chosen_ordered_and_given_arguments() {
     let mut desk = Desk::new(FormHost::Modeless);
@@ -417,6 +428,7 @@ fn the_sources_go_to_a_chosen_folder() {
     assert_eq!(desk.preset("New archive").after(), None);
 }
 
+#[cfg_attr(arcforge_variant = "app-store", ignore = "it runs no programs")]
 #[test]
 fn an_imported_preset_runs_no_program_before_the_user_allows_it() {
     let source = {
@@ -517,7 +529,7 @@ fn a_remembered_password_is_only_in_the_store_and_goes_with_its_preset() {
     };
     let kept = |desk: &Desk, name: &str| match desk.preset(name).password() {
         Some(PasswordPolicy::Stored(id)) => id.clone(),
-        other => panic!("{other:?}"),
+        _ => panic!("expected a stored credential"),
     };
     let found = |id| {
         store
@@ -532,7 +544,7 @@ fn a_remembered_password_is_only_in_the_store_and_goes_with_its_preset() {
     assert_eq!(desk.workspace.question_window(), Some(PRESET));
     // The two fields differ, so it is asked again.
     answer(&mut desk);
-    assert_eq!(desk.preset("New archive").password(), None);
+    assert!(desk.preset("New archive").password().is_none());
     answer(&mut desk);
     let first = kept(&desk, "New archive");
     assert!(found(&first));
@@ -607,7 +619,9 @@ fn a_password_no_preset_uses_any_more_leaves_the_store() {
             desk.choose("Password", &ask);
         }),
         ("not set", |desk| desk.choose("Password", "Not set")),
-        ("another format", |desk| desk.choose("Format", "7z")),
+        ("a format without passwords", |desk| {
+            desk.choose("Format", "CAB");
+        }),
         ("a reset", |desk| {
             desk.workspace.set_native_alerts(Box::new(|_, _| {
                 Box::pin(std::future::ready(NativeAlertAnswer::Action(0)))
@@ -628,12 +642,27 @@ fn a_password_no_preset_uses_any_more_leaves_the_store() {
         assert!(desk.workspace.error.is_none(), "{what}");
     }
 
-    // A change of something else keeps it.
+    // An unrelated setting or another format that supports passwords keeps it.
     let (mut desk, store) = start();
     desk.workspace.finish_preset_jobs(&desk.context);
+    let preset = desk.preset("New archive");
+    let Some(PasswordPolicy::Stored(credential)) = preset.password() else {
+        panic!("the preset should refer to a stored password");
+    };
     desk.choose("Level", "Smallest");
     desk.workspace.finish_preset_jobs(&desk.context);
     assert!(store.holds(b"secret"));
+    desk.choose("Format", "7z");
+    desk.workspace.finish_preset_jobs(&desk.context);
+    assert!(store.holds(b"secret"));
+    let Preset::Create(values) = desk.preset("New archive") else {
+        panic!("it is for new archives");
+    };
+    assert_eq!(values.format, Some(PresetFormat::SevenZip));
+    assert_eq!(
+        values.password,
+        Some(PasswordPolicy::Stored(credential.clone()))
+    );
 
     // The preset is removed while its password is on the way to the store.
     let (mut desk, store) = start();
@@ -782,4 +811,55 @@ fn a_preset_of_a_newer_version_is_listed_with_the_reason_and_kept() {
     })
     .unwrap();
     assert!(text.contains("99"), "{text}");
+}
+
+/// A preset made in another edition keeps its programs until the user takes
+/// them out, and nothing here adds one.
+#[cfg(arcforge_variant = "app-store")]
+#[test]
+fn a_sandboxed_edition_offers_no_programs() {
+    let mut desk = Desk::new(FormHost::Modeless);
+    desk.press(SETTINGS, "Presets", "New…");
+    let labels = |desk: &mut Desk| -> Vec<String> {
+        let rows = desk.rows(PRESET).into_iter();
+        rows.map(|row| row.label).collect()
+    };
+    let without = labels(&mut desk);
+    for label in ["Programs to run", "Arguments", "Time limit"] {
+        assert!(without.iter().all(|shown| shown != label), "{label}");
+    }
+
+    let mut item = desk.saved("New archive");
+    let Ok(Preset::Create(values)) = &mut item.value else {
+        panic!("it is for new archives")
+    };
+    values.after = Some(PostActionPlan {
+        programs: vec![ProgramAction::new(full("upload"))],
+        notify: true,
+        ..PostActionPlan::default()
+    });
+    let text = PresetFile::export(&[&item]).unwrap();
+    let file = desk.folder.path().join("from another edition.json");
+    fs::write(&file, text).unwrap();
+    desk.press(SETTINGS, "Presets", "Remove");
+    let import = desk.row(SETTINGS, "Presets from a file");
+    assert!(!import.detail.contains("programs"), "{}", import.detail);
+    desk.send(SETTINGS, FormEvent::Press { row: import.key });
+    desk.pick(Some(file));
+    let list = desk.row(SETTINGS, "Presets");
+    assert!(
+        list.detail.contains("does not run their programs"),
+        "{}",
+        list.detail
+    );
+    desk.press(SETTINGS, "Presets", "Edit…");
+    let row = desk.row(PRESET, "Programs to run");
+    assert_eq!(
+        row.detail,
+        "Cannot be used: this edition of ArcForge does not run programs."
+    );
+    desk.send(PRESET, FormEvent::Press { row: row.key });
+    assert_eq!(labels(&mut desk), without);
+    let after = desk.preset("New archive").after().cloned().unwrap();
+    assert!(after.programs.is_empty() && after.notify);
 }

@@ -8,9 +8,11 @@ mod alert_inventory;
 mod alert_process;
 mod appearance;
 mod apple_double_view;
+mod archive_password;
 mod changes;
 mod columns;
 mod comment;
+mod conversion;
 mod credentials;
 mod disk_drop;
 mod display;
@@ -20,9 +22,11 @@ mod entry_views;
 mod extract_into;
 mod extraction_conflicts;
 mod extraction_form;
+mod extraction_job;
 mod extraction_metadata;
 mod extraction_progress;
 mod extraction_report;
+mod file_access;
 mod file_icons;
 mod file_picker;
 mod filename_review;
@@ -52,6 +56,7 @@ mod open_failure;
 mod open_file;
 mod open_path;
 mod open_with;
+mod operations;
 mod password_prompt;
 mod portable_cleanup;
 mod post_actions;
@@ -65,6 +70,7 @@ mod quick_look;
 #[cfg(target_os = "macos")]
 pub use quick_look::QuickLookImage;
 mod pane_focus;
+mod queue;
 mod recovery;
 mod relocation;
 mod rename;
@@ -136,8 +142,8 @@ pub mod native_capture;
 mod tests;
 
 pub use file_picker::{
-    FilePickerFuture, FilePickerMode, FilePickerPresenter, FilePickerRequest, Picked, SaveFormat,
-    SaveFormats,
+    AccessQuestion, FilePickerFuture, FilePickerMode, FilePickerPresenter, FilePickerRequest,
+    Picked, SaveFormat, SaveFormats,
 };
 
 use std::borrow::Cow;
@@ -148,17 +154,19 @@ use std::sync::{Arc, mpsc};
 use std::task::{Context as TaskContext, Poll, Wake, Waker};
 
 use arcforge_core::archive::nesting::{FolderHistory, Levels, NestedEntry};
+use arcforge_core::archive::post_action::SourceAction;
 use arcforge_core::archive::preset::proposed_extraction_folder;
 use arcforge_core::archive::{
     AppleDoubleChoice, ArchiveCapability, ArchiveEntry, ArchiveError, CancellationToken,
-    DownloadMarkOutcome, EntryAccess, EntryId, EntryKind, ExtractionOptions, ExtractionPhase,
-    ExtractionProgress, ExtractionReport, ExtractionSelection, ExtractionStatus, FilenameChoice,
-    FilenameEncoding, FilenamePolicy, ListingFormat, ListingScope, NameCandidateId, NameProvenance,
-    NameState, Placement, UpdateMode, escape_display,
+    EntryAccess, EntryId, EntryKind, ExtractionOptions, ExtractionPhase, ExtractionProgress,
+    ExtractionReport, ExtractionSelection, ExtractionStatus, FilenameChoice, FilenameEncoding,
+    FilenamePolicy, ListingFormat, ListingScope, NameCandidateId, NameProvenance, NameState,
+    Placement, UpdateMode, escape_display,
 };
 use arcforge_core::{EditionFeature, VERSION};
 use display::format_bytes;
 use edits::EditAction;
+use file_access::Need;
 use filesystem::FilesystemBrowser;
 use jobs::{
     Completed, PreparedDocument, PreparedPreview, ProgressReply, Reply, Request, Task, Ticket,
@@ -231,6 +239,8 @@ pub enum WorkspaceCommand {
     Redo,
     Save,
     SaveAs,
+    /// Save a verified new archive in a different format.
+    ConvertArchive,
     /// Revert to Saved: reload the archive from disk. Staged edits ask first;
     /// after a source conflict they are kept when the file's entries did not
     /// change.
@@ -244,6 +254,9 @@ pub enum WorkspaceCommand {
     ExtractAll,
     ExtractSelected,
     TestArchive,
+    /// File > Set Password…: stage a new password for every file of the
+    /// open ZIP, or none (#77).
+    ArchivePassword,
     /// Remove the open archive's password from the system's credential
     /// store (#49). The session keeps it while the archive stays open.
     ForgetRememberedPassword,
@@ -345,6 +358,7 @@ pub struct ToolbarState {
     pub can_redo: bool,
     pub can_save: bool,
     pub can_save_as: bool,
+    pub can_convert_archive: bool,
     pub can_reopen: bool,
     /// The open file can be read another way, and the document can be
     /// replaced: it has no staged changes and nothing is running.
@@ -352,6 +366,9 @@ pub struct ToolbarState {
     pub can_filename_encoding: bool,
     pub can_cleanup: bool,
     pub can_convert_filenames: bool,
+    /// File > Set Password…: the provider changes the password of the open
+    /// archive's files.
+    pub can_change_password: bool,
     pub can_export_listing: bool,
     pub can_export_listing_selection: bool,
     pub can_open: bool,
@@ -458,6 +475,7 @@ enum NativePickerPurpose {
     /// macOS Open With > Other…: an application to open the entry with.
     Application(EntryId),
     SaveAs,
+    ConvertArchive,
     ExportListing,
     ExtractionParent {
         scope: ExtractionScope,
@@ -531,6 +549,8 @@ struct ExtractionDialog {
     /// The review a job waits on with the decoder of a solid archive open.
     /// Its answer goes to that job.
     held: Option<held_extraction::Held>,
+    /// The queued job the sheet presents (#46), and its request's ticket.
+    job: Option<(arcforge_core::jobs::JobId, Ticket)>,
     /// The worker is checking the destination for the conflict list.
     checking: bool,
     /// A check to submit on the next frame, after the extraction found items
@@ -802,6 +822,12 @@ pub struct ArchiveWorkspace {
     favorite_places: Vec<FavoritePlace>,
     favorite_label_edit: Option<(usize, String)>,
     filesystem: Option<FilesystemBrowser>,
+    /// The folders the user lets an edition in the App Sandbox use.
+    access: arcforge_core::access::Access,
+    /// A command that waits for the user to allow a file or folder.
+    file_access: Option<file_access::Waiting>,
+    /// The folder the user opened in Files last, until its listing is here.
+    opened_place: Option<PathBuf>,
     filesystem_initialized: bool,
     filesystem_startup_expanded: bool,
     filesystem_error: Option<String>,
@@ -883,6 +909,8 @@ pub struct ArchiveWorkspace {
     #[cfg(feature = "native-capture")]
     capture_extraction_progress: Option<native_capture::ProgressCapture>,
     #[cfg(feature = "native-capture")]
+    capture_operations: Option<native_capture::OperationsCapture>,
+    #[cfg(feature = "native-capture")]
     capture_earlier_forms: native_capture::EarlierForms,
     extraction_conflict_serial: u64,
     extraction_form_serial: u64,
@@ -909,10 +937,15 @@ pub struct ArchiveWorkspace {
     native_shell_failure: Option<shell_failure::ShellFailure>,
     /// Work that stopped for memory, asking whether it may take it.
     memory_prompt: Option<memory_prompt::MemoryPrompt>,
+    /// Memory questions that wait for the one asked (#46).
+    memory_questions: std::collections::VecDeque<memory_prompt::MemoryPrompt>,
+    /// Tests and other operations that run beside the worker (#46).
+    operations: operations::Operations,
     deferred_disk_drop: Option<(u64, Vec<PathBuf>)>,
     add_review: Option<add_inputs::AddReview>,
     cleanup_review: Option<portable_cleanup::CleanupReview>,
     new_archive: Option<new_archive::NewArchive>,
+    conversion: conversion::Conversion,
     native_input_review: Option<lifecycle::NativeAlertPresenter>,
     /// The alert about a file that did not open (#150).
     open_failure: Option<open_failure::Pending>,
@@ -934,6 +967,8 @@ pub struct ArchiveWorkspace {
     native_capture_alert: bool,
     /// File > Forget All Remembered Passwords is asking to confirm.
     forget_all_dialog: Option<credentials::ForgetAllDialog>,
+    /// File > Set Password… is asking.
+    archive_password: Option<archive_password::Dialog>,
     /// The archive opening with a password, to say where it came from.
     password_open: Option<password_prompt::OpenAttempt>,
     /// Where the password of the document with this token came from, so
@@ -1069,7 +1104,9 @@ pub struct ArchiveWorkspace {
     /// Why the default preset was left out of the operation that starts.
     preset_left_out: Option<String>,
     /// The actions after an operation whose result was just applied.
-    actions_ready: Option<arcforge_core::archive::post_action::PostActions>,
+    /// The actions of operations that ended, to start with the next frame.
+    /// Several operations can end in one poll (#46).
+    actions_ready: Vec<arcforge_core::archive::post_action::PostActions>,
     /// The window had the keyboard in the last frame. When it comes back
     /// the command line may have changed the presets.
     had_focus: bool,
@@ -1281,6 +1318,9 @@ impl ArchiveWorkspace {
             favorite_places: Vec::new(),
             favorite_label_edit: None,
             filesystem: None,
+            access: arcforge_core::access::Access::default(),
+            file_access: None,
+            opened_place: None,
             filesystem_initialized: false,
             filesystem_startup_expanded: false,
             filesystem_error: None,
@@ -1348,6 +1388,8 @@ impl ArchiveWorkspace {
             #[cfg(feature = "native-capture")]
             capture_extraction_progress: None,
             #[cfg(feature = "native-capture")]
+            capture_operations: None,
+            #[cfg(feature = "native-capture")]
             capture_earlier_forms: Default::default(),
             extraction_conflict_serial: 0,
             extraction_form_serial: 0,
@@ -1369,10 +1411,13 @@ impl ArchiveWorkspace {
             document_choice: None,
             native_shell_failure: None,
             memory_prompt: None,
+            memory_questions: Default::default(),
+            operations: Default::default(),
             deferred_disk_drop: None,
             add_review: None,
             cleanup_review: None,
             new_archive: None,
+            conversion: conversion::Conversion::default(),
             native_input_review: None,
             open_failure: None,
             sidecar_choice: None,
@@ -1384,6 +1429,7 @@ impl ArchiveWorkspace {
             #[cfg(feature = "native-capture")]
             native_capture_alert: false,
             forget_all_dialog: None,
+            archive_password: None,
             password_open: None,
             password_source: None,
             remember_when_checked: None,
@@ -1469,7 +1515,7 @@ impl ArchiveWorkspace {
             next_preset: None,
             next_extraction_preset: None,
             preset_left_out: None,
-            actions_ready: None,
+            actions_ready: Vec::new(),
             had_focus: true,
             show_hidden_files: false,
             opening_file: None,
@@ -1599,6 +1645,7 @@ impl ArchiveWorkspace {
                 && supports(ArchiveCapability::SaveCopy)
                 && supports(ArchiveCapability::ReplaceArchive),
             can_save_as: ready && dirty && supports(ArchiveCapability::SaveCopy),
+            can_convert_archive: self.can_convert_archive(),
             can_reopen: has_archive && idle && (dirty || self.source_changed),
             // An archive inside another keeps the reading its open chose;
             // the alert offers the others when its content needs a choice
@@ -1621,6 +1668,7 @@ impl ArchiveWorkspace {
                 && supports(ArchiveCapability::SaveCopy)
                 && supports(ArchiveCapability::Extract),
             can_convert_filenames: ready && supports(ArchiveCapability::ConvertFilenames),
+            can_change_password: self.can_change_password(ready),
             can_export_listing: ready && supports(ArchiveCapability::Info),
             can_export_listing_selection: ready
                 && supports(ArchiveCapability::Info)
@@ -1650,7 +1698,8 @@ impl ArchiveWorkspace {
             can_select_all: has_archive && !self.blocks_selection && idle,
             can_clear_selection: self.selection_count() != 0 && !self.blocks_selection && idle,
             can_select_by_filter: has_archive && self.can_open_settings(),
-            can_cancel: (self.add_review.is_some() && !self.add_confirmation_open())
+            can_cancel: self.can_stop_presented_operation()
+                || (self.add_review.is_some() && !self.add_confirmation_open())
                 || self
                     .cleanup_review
                     .as_ref()
@@ -1660,6 +1709,7 @@ impl ArchiveWorkspace {
                 || (self.current.is_some()
                     && !self.native_picker_pending()
                     && self.saving != Some(true)
+                    && !self.conversion.cancel_requested()
                     && !self
                         .new_archive
                         .as_ref()
@@ -1750,6 +1800,7 @@ impl ArchiveWorkspace {
                 browser.set_show_hidden(self.show_hidden_files);
                 browser.set_list_every_volume(self.list_every_volume);
                 browser.set_not_archives(self.not_archives.clone());
+                browser.set_access(self.access.clone());
                 if let Err(error) = browser.set_custom_places(&self.favorite_places) {
                     self.filesystem_error = Some(error);
                 }
@@ -1821,6 +1872,35 @@ impl ArchiveWorkspace {
             }
             self.rebuild_favorites_rows();
         }
+        self.ask_for_opened_place();
+    }
+
+    /// Ask for the folder that the user opened in Files and the App Sandbox
+    /// refuses. A folder that was open before is not asked for: it says why
+    /// it is empty, and opening or refreshing it asks.
+    fn ask_for_opened_place(&mut self) {
+        let (Some(path), Some(browser)) = (&self.opened_place, &self.filesystem) else {
+            return;
+        };
+        if browser.pending(path) || self.native_picker_pending() {
+            return;
+        }
+        let refused = browser.listing(path).is_some_and(|listing| listing.refused);
+        let path = self.opened_place.take().expect("checked above");
+        if !refused {
+            return;
+        }
+        let need = Need::read_folder(&path, "show the archives in it");
+        self.ask_access([need], move |workspace, allowed, _| {
+            if allowed {
+                workspace.refresh_place(path);
+            } else if workspace.expanded_places.remove(&path) {
+                if let Some(browser) = &mut workspace.filesystem {
+                    workspace.filesystem_error = browser.watch(&workspace.expanded_places).err();
+                }
+                workspace.rebuild_favorites_rows();
+            }
+        });
     }
 
     fn rebuild_favorites_rows(&mut self) {
@@ -1849,8 +1929,17 @@ impl ArchiveWorkspace {
                     let _ = browser.request(expanded.clone());
                 }
             }
-            match browser.request(path.clone()) {
+            let refused = browser
+                .listing(&path)
+                .is_some_and(|listing| listing.refused);
+            let requested = if refused {
+                browser.refresh(path.clone())
+            } else {
+                browser.request(path.clone())
+            };
+            match requested {
                 Ok(()) => {
+                    self.opened_place = Some(path.clone());
                     self.expanded_places.insert(path);
                     self.filesystem_error = None;
                 }
@@ -2011,6 +2100,7 @@ impl ArchiveWorkspace {
 
     fn refresh_place(&mut self, path: PathBuf) {
         if let Some(browser) = &mut self.filesystem {
+            self.opened_place = Some(path.clone());
             self.filesystem_error = browser.refresh(path).err();
             self.rebuild_favorites_rows();
         }
@@ -2067,6 +2157,7 @@ impl ArchiveWorkspace {
             path: path.clone(),
             label,
         });
+        self.keep_folder(path.clone());
         self.select_files_folder(path);
         self.persist_favorites(context);
     }
@@ -2079,6 +2170,7 @@ impl ArchiveWorkspace {
 
     fn remove_favorite(&mut self, index: usize, context: &egui::Context) {
         let removed = self.favorite_places.remove(index).path;
+        self.forget_folder(removed.clone());
         self.favorite_label_edit = None;
         self.expanded_places
             .retain(|path| !path.starts_with(&removed));
@@ -2573,6 +2665,7 @@ impl ArchiveWorkspace {
             }
             WorkspaceCommand::Save => self.save(context),
             WorkspaceCommand::SaveAs => self.request_save_as(),
+            WorkspaceCommand::ConvertArchive => self.choose_conversion_destination(context),
             WorkspaceCommand::ReopenArchive => self.reopen(context),
             WorkspaceCommand::FilenameEncoding if self.toolbar_state().can_filename_encoding => {
                 self.begin_filename_review(
@@ -2601,6 +2694,7 @@ impl ArchiveWorkspace {
             WorkspaceCommand::ExtractAll => self.open_extraction(ExtractionScope::All),
             WorkspaceCommand::ExtractSelected => self.open_extraction(ExtractionScope::Selected),
             WorkspaceCommand::TestArchive => self.start_test(context),
+            WorkspaceCommand::ArchivePassword => self.request_archive_password(),
             WorkspaceCommand::ForgetRememberedPassword => self.forget_remembered_password(),
             WorkspaceCommand::ForgetAllRememberedPasswords => self.request_forget_all_passwords(),
             WorkspaceCommand::RepairArchive if self.toolbar_state().can_repair => {
@@ -2811,7 +2905,13 @@ impl ArchiveWorkspace {
             WorkspaceCommand::CancelOperation if self.cleanup_review.is_some() => {
                 self.cancel_cleanup_review()
             }
+            WorkspaceCommand::CancelOperation if self.extraction_active() => {
+                self.cancel_extraction_job();
+            }
+            WorkspaceCommand::CancelOperation if self.cancel_creation_job() => {}
             WorkspaceCommand::CancelOperation if self.current.is_some() => self.cancel(),
+            WorkspaceCommand::CancelOperation if self.cancel_test_job() => {}
+            WorkspaceCommand::CancelOperation if self.cancel_conversion_job() => {}
             WorkspaceCommand::CancelOperation if self.relocating.is_some() => {
                 self.cancel_relocation()
             }
@@ -2883,6 +2983,7 @@ impl ArchiveWorkspace {
         self.service_password_prompt(parent, context);
         self.service_store_jobs();
         self.service_forget_all(parent, context);
+        self.service_archive_password(parent, context);
         self.service_preset_password(parent, context);
         self.service_test_alert(parent, context);
         self.service_post_action_alert(parent, context);
@@ -2890,16 +2991,18 @@ impl ArchiveWorkspace {
         self.service_add_alert(parent, context);
         self.service_cleanup_review(parent, context);
         self.service_creation_alert(parent, context);
+        self.service_conversion_review(parent, context);
         self.service_write_limits(parent, context);
         self.service_mac_metadata(parent, context);
         self.service_reset_settings(parent, context);
         self.service_clear_log(parent, context);
         self.service_extraction_metadata(parent, context);
-        if let Some(actions) = self.actions_ready.take() {
+        for actions in std::mem::take(&mut self.actions_ready) {
             self.run_post_actions(actions, context);
         }
         self.service_extraction_report(parent, context);
         self.service_temporary_work(parent, context);
+        self.service_file_access(parent, context);
         self.present_native_picker(parent, context);
         let window = AlertParent::of(parent);
         self.service_open_path_dialog(window, context);
@@ -2917,6 +3020,7 @@ impl ArchiveWorkspace {
         context: &egui::Context,
     ) {
         if self.native_picker.is_none()
+            && !self.file_access_pending()
             && let Some(purpose) = self.native_picker_request.take()
         {
             if self.file_job_active()
@@ -3004,6 +3108,9 @@ impl ArchiveWorkspace {
                         "Save {} As",
                         save_format.map_or("Archive", |format| format.label.as_str())
                     )
+                }
+                NativePickerPurpose::ConvertArchive => {
+                    new_archive::platform_case("Save Converted Archive")
                 }
                 NativePickerPurpose::ExportListing => self.listing_picker_title(),
                 NativePickerPurpose::ExtractionParent { .. } => {
@@ -3128,6 +3235,13 @@ impl ArchiveWorkspace {
                         name: format!("{stem} edited.{suffix}"),
                     }
                 }
+                NativePickerPurpose::ConvertArchive => {
+                    let Some((name, types)) = self.conversion_picker_request() else {
+                        return;
+                    };
+                    formats = Some(types);
+                    Save { name }
+                }
                 NativePickerPurpose::ExportListing => {
                     let Some(prepared) = &self.listing.prepared else {
                         return;
@@ -3190,6 +3304,7 @@ impl ArchiveWorkspace {
                 mode,
                 filter,
                 formats,
+                access: None,
             };
             let future = self
                 .native_picker_presenter
@@ -3216,6 +3331,7 @@ impl ArchiveWorkspace {
     fn native_picker_pending(&self) -> bool {
         self.native_picker_request.is_some()
             || self.native_picker.is_some()
+            || self.file_access_pending()
             || self.open_with_chooser.is_some()
     }
 
@@ -3276,6 +3392,9 @@ impl ArchiveWorkspace {
                         self.open_with_picked(entry, &path, context)
                     }
                     (NativePickerPurpose::SaveAs, Some(path)) => self.start_save_as(path, context),
+                    (NativePickerPurpose::ConvertArchive, path) => {
+                        self.conversion_destination_picked(path, format, context);
+                    }
                     (NativePickerPurpose::ExportListing, Some(path)) => {
                         self.start_listing_export(path, context)
                     }
@@ -3696,6 +3815,8 @@ impl ArchiveWorkspace {
                 self.cancel_add_review();
             } else if self.cleanup_review.is_some() {
                 self.cancel_cleanup_review();
+            } else if self.extraction_active() {
+                self.cancel_extraction_job();
             } else if self.file_job_active() {
                 self.cancel();
             } else if self.extraction.open {
@@ -3704,6 +3825,7 @@ impl ArchiveWorkspace {
                 self.show_open_path = false;
             } else if self.current.is_some() {
                 self.cancel();
+            } else if self.cancel_test_job() || self.cancel_conversion_job() {
             }
         }
         #[cfg(windows)]
@@ -3891,19 +4013,13 @@ impl ArchiveWorkspace {
     }
 
     fn poll(&mut self) {
+        self.poll_operations();
         if let Some(progress) = self.worker.as_ref().and_then(Worker::take_progress) {
             self.apply_progress(progress);
         }
         let replies = match self.worker.as_mut().map(Worker::poll) {
             Some(Ok(replies)) => replies,
             Some(Err(error)) => {
-                if self.extraction_active() {
-                    self.extraction.state = ExtractionState::Interrupted(error.to_string());
-                    self.extraction.open = true;
-                    self.status =
-                        "Extraction worker stopped; inspect the destination for retained output."
-                            .into();
-                }
                 if self.saving.take().is_some() {
                     self.finish_save_review();
                     self.status = "Save worker stopped. Check the requested filename; your changes are still staged.".into();
@@ -3911,6 +4027,7 @@ impl ArchiveWorkspace {
                 if self.new_archive.take().is_some() {
                     self.status = "Creation worker stopped. Check the chosen destination.".into();
                 }
+                self.conversion_worker_stopped();
                 if self.exporting_listing.take().is_some() {
                     self.status = "Listing worker stopped; check the requested destination.".into();
                 }
@@ -3987,25 +4104,7 @@ impl ArchiveWorkspace {
         if self.current != Some(reply.ticket) {
             return false;
         }
-        if self.end_held_extraction(reply.ticket) {
-            // The review was closed, and the sheet says so already.
-            self.current = None;
-            self.blocks_selection = false;
-            return false;
-        }
-        let extracting = self.extraction_active();
-        let canceled_extraction_check = self.extraction.checking
-            && matches!(
-                self.extraction.state,
-                ExtractionState::Running {
-                    cancel_requested: true,
-                    ..
-                }
-            );
-        let creating = self
-            .new_archive
-            .as_ref()
-            .is_some_and(new_archive::NewArchive::writing);
+        let conversion = self.conversion.running.take();
         let saving = self.saving.take().is_some();
         if saving {
             self.finish_save_review();
@@ -4033,11 +4132,6 @@ impl ArchiveWorkspace {
         }
         self.current = None;
         self.blocks_selection = false;
-        if canceled_extraction_check {
-            self.source_changed |= matches!(reply.result, Err(ArchiveError::SourceChanged));
-            self.cancel_extraction_review();
-            return false;
-        }
         let mut result = Some(reply.result);
         if self.apply_password_reply(reply.ticket, &mut result) {
             return false;
@@ -4053,9 +4147,7 @@ impl ArchiveWorkspace {
         // asks whether it may take it, after the window shows why it
         // stopped.
         let memory = memory_prompt::needed(&result).and_then(|(needed, limit)| {
-            let resume = if extracting {
-                password_prompt::Resume::Extract
-            } else if let Some(entry) = hash_entry {
+            let resume = if let Some(entry) = hash_entry {
                 password_prompt::Resume::HashEntry(entry)
             } else if testing {
                 password_prompt::Resume::Test
@@ -4068,6 +4160,8 @@ impl ArchiveWorkspace {
                     destination,
                     review_timeout,
                 }
+            } else if let Some(resume) = conversion.as_ref().and_then(conversion::Running::resume) {
+                resume
             } else {
                 let (_, entry) = self
                     .preview_request
@@ -4085,19 +4179,9 @@ impl ArchiveWorkspace {
                 self.creation_plan_ready(inputs, summary, preset)
             }
             Ok(Completed::CreationChecked) => self.creation_checked(),
-            Ok(Completed::CreatedBatch(batch)) => {
-                self.hold_creation_actions();
-                self.creation_batch_finished(batch);
-            }
-            Ok(Completed::Created {
-                report,
-                path,
-                mode,
-                view,
-            }) => {
-                self.hold_creation_actions();
-                self.creation_finished(report, &path, mode, view);
-            }
+            // Creations run as queued operations (#46).
+            Ok(Completed::CreatedBatch(_) | Completed::Created { .. }) => {}
+            Ok(Completed::Conversion(completed)) => self.finish_conversion(*completed, conversion),
             Ok(Completed::Filenames(completed)) => self.apply_filename_completion(completed),
             Ok(Completed::CleanupPlanned(plan)) => self.cleanup_ready(plan),
             Ok(Completed::DroppedArchive(path)) => self.ask_disk_drop(path),
@@ -4276,33 +4360,8 @@ impl ArchiveWorkspace {
                         .is_some_and(|document| document.entry(copy.entry()).is_some());
                 self.temporary.adopt(copy, watch);
             }
-            Ok(Completed::Extraction(report)) => {
-                if matches!(report.error, Some(ArchiveError::SourceChanged)) {
-                    self.source_changed = true;
-                }
-                self.status = match &report.status {
-                    ExtractionStatus::Completed if matches!(report.download_mark, DownloadMarkOutcome::NotStored | DownloadMarkOutcome::LeftOut) => format!(
-                        "Extracted {} · {} · Without the download mark",
-                        counted(report.files_written, "file", "files"), format_bytes(report.bytes_written)
-                    ),
-                    ExtractionStatus::Completed => format!(
-                        "Extracted {} · {} · Source archive unchanged",
-                        counted(report.files_written, "file", "files"), format_bytes(report.bytes_written)
-                    ),
-                    ExtractionStatus::Cancelled if report.destination_created => "Extraction canceled; the new directory retains completed and partial output.".into(),
-                    ExtractionStatus::Cancelled => "Extraction canceled; files written before it remain in the folder.".into(),
-                    ExtractionStatus::Failed if report.destination_created => "Extraction failed; inspect the retained output in the new directory.".into(),
-                    ExtractionStatus::Failed => "Extraction failed; files written before the failure remain in the folder.".into(),
-                };
-                self.error = (!report.warnings.is_empty()).then(|| sentences(&report.warnings));
-                self.hold_extraction_actions();
-                self.extraction.open = true;
-                self.extraction.checking = false;
-                self.extraction.state = ExtractionState::Finished(Ok(Box::new(report)));
-            }
-            Ok(Completed::ExtractionPreview(preview)) => {
-                self.apply_extraction_preview(*preview);
-            }
+            // Extractions run as queued operations (#46).
+            Ok(Completed::Extraction(_) | Completed::ExtractionPreview(_)) => {}
             Err(error) if preparing_filenames || applying_filenames => {
                 self.source_changed |= error == ArchiveError::SourceChanged;
                 self.filename_review.prepared = None;
@@ -4329,6 +4388,10 @@ impl ArchiveWorkspace {
             Err(error) if testing => self.test_failed(&error),
             Ok(Completed::Recovery(completed)) => self.finish_recovery(Ok(completed)),
             Err(error) if recovering => self.finish_recovery(Err(error)),
+            Err(error) if conversion.is_some() => {
+                return !runs_again
+                    && self.conversion_failed(error, conversion.expect("a conversion is running"));
+            }
             Err(error) if exporting_listing => {
                 self.source_changed |= error == ArchiveError::SourceChanged;
                 self.status =
@@ -4342,33 +4405,6 @@ impl ArchiveWorkspace {
                 self.source_changed |= error == ArchiveError::SourceChanged;
                 self.status = "Listing preparation did not complete.".into();
                 self.error = Some(native_path::archive_error(&error));
-            }
-            Err(ArchiveError::OutputConflicts { .. })
-                if extracting
-                    && !self.extraction.checking
-                    && self.extraction.placement == Placement::ExistingDirectory =>
-            {
-                // Nothing was written. List the items in the way on the next
-                // frame, where a check can be submitted.
-                self.status = "Checking which items already exist…".into();
-                self.error = None;
-                self.extraction.open = true;
-                self.extraction.state = ExtractionState::Editing;
-                self.extraction.recheck = true;
-            }
-            Err(error) if extracting => {
-                if matches!(error, ArchiveError::SourceChanged) {
-                    self.source_changed = true;
-                }
-                self.extraction.checking = false;
-                self.status = match self.extraction.placement {
-                    Placement::NewDirectory => "Extraction did not create a destination directory.",
-                    Placement::ExistingDirectory => "Extraction wrote nothing to the folder.",
-                }
-                .into();
-                self.extraction.open = true;
-                self.extraction.state = ExtractionState::Finished(Err(error));
-                self.error = None;
             }
             Err(error) if saving => {
                 if error == ArchiveError::SourceChanged {
@@ -4409,20 +4445,11 @@ impl ArchiveWorkspace {
                     self.error = Some(native_path::archive_error(&error));
                 }
             }
-            Err(ArchiveError::Cancelled) if creating => self.cancel_new_archive(),
-            Err(ArchiveError::CreateBatchIncomplete {
-                published,
-                destination_verified,
-                cause,
-            }) if creating => {
-                self.creation_batch_stopped(published, destination_verified, &cause);
-            }
             Err(error)
-                if creating
-                    || self
-                        .new_archive
-                        .as_ref()
-                        .is_some_and(new_archive::NewArchive::checking) =>
+                if self
+                    .new_archive
+                    .as_ref()
+                    .is_some_and(new_archive::NewArchive::checking) =>
             {
                 self.review_creation_problem(&error)
             }
@@ -4542,7 +4569,7 @@ impl ArchiveWorkspace {
             request,
         };
         if self.worker.is_none() {
-            match Worker::new(context.clone()) {
+            match Worker::new(context.clone(), self.access.clone()) {
                 Ok(worker) => self.worker = Some(worker),
                 Err(error) => {
                     if let Some(document) = &self.document {
@@ -4795,12 +4822,6 @@ impl ArchiveWorkspace {
             self.cancel();
             return;
         }
-        // A job waiting on the review is a file operation too: it ends, and
-        // its result is awaited.
-        if self.extraction.held.is_some() {
-            self.release_held_extraction();
-            return;
-        }
         if let Some(worker) = &mut self.worker {
             worker.cancel();
         }
@@ -4833,7 +4854,7 @@ impl ArchiveWorkspace {
     }
 
     fn cancel(&mut self) {
-        if self.request_test_cancel() || self.request_recovery_cancel() {
+        if self.stop_conversion() || self.request_test_cancel() || self.request_recovery_cancel() {
             return;
         }
         if self.filename_review.applying {
@@ -4869,25 +4890,7 @@ impl ArchiveWorkspace {
             self.status = "Cancellation requested; waiting for the save result…".into();
             return;
         }
-        if let Some(creation) = &mut self.new_archive
-            && creation.writing()
-        {
-            if let Some(worker) = &mut self.worker {
-                worker.cancel();
-            }
-            creation.cancel_requested = true;
-            self.status = "Cancellation requested; waiting for the creation result…".into();
-            return;
-        }
-        if let ExtractionState::Running {
-            cancel_requested, ..
-        } = &mut self.extraction.state
-        {
-            if let Some(worker) = &mut self.worker {
-                worker.cancel();
-            }
-            *cancel_requested = true;
-            self.status = "Cancellation requested; waiting for the extraction result…".into();
+        if self.cancel_creation_job() {
             return;
         }
         if self.cancel_nested_open() {
@@ -5692,8 +5695,10 @@ impl ArchiveWorkspace {
         matches!(self.extraction.state, ExtractionState::Running { .. })
     }
 
+    /// Whether the worker runs a file operation. Extractions and tests run
+    /// as queued operations beside it (#46).
     fn file_job_active(&self) -> bool {
-        self.extraction_active()
+        self.conversion.running.is_some()
             || self.saving.is_some()
             || self.save_review.is_some()
             || self
@@ -5758,7 +5763,9 @@ impl ArchiveWorkspace {
             || self.reset_settings_dialog.is_some()
             || self.clear_log.is_some()
             || self.forget_all_dialog.is_some()
+            || self.archive_password.is_some()
             || self.save_review.is_some()
+            || self.conversion.reviewing()
             || self.extraction.metadata_review.is_some()
             || self.add_confirmation_open()
             || self
@@ -5832,6 +5839,9 @@ impl ArchiveWorkspace {
         {
             self.error = Some("Wait for the creation result, or request cancellation.".into());
             true
+        } else if self.conversion.running.is_some() {
+            self.error = Some("Wait for the conversion result, or request cancellation.".into());
+            true
         } else if self.exporting_listing.is_some() {
             self.error = Some("Wait for the listing result, or request cancellation.".into());
             true
@@ -5863,6 +5873,10 @@ impl ArchiveWorkspace {
         change: impl FnOnce(&mut arcforge_core::archive::preset::ExtractPreset),
     ) {
         if !self.can_open_extraction(scope) {
+            return;
+        }
+        // The running extraction goes on in the background (#46).
+        if self.extraction_active() && !self.detach_extraction() {
             return;
         }
         self.preset_left_out = None;
@@ -6068,7 +6082,29 @@ impl ArchiveWorkspace {
         )
     }
 
+    /// Extract, once ArcForge may use the folder the output goes into and
+    /// the one the archive moves to afterward.
     fn start_extraction(&mut self, context: &egui::Context) {
+        if !self.can_run_extraction() {
+            return;
+        }
+        let mut needs = vec![Need::change_folder(
+            &self.extraction.parent(),
+            "extract the files there",
+        )];
+        if let Some(preset) = &self.extraction.preset
+            && let SourceAction::Move { folder } = &preset.plan().sources
+        {
+            needs.push(Need::change_folder(folder, "move the archive there"));
+        }
+        self.with_access(needs, context, |workspace, allowed, context| {
+            if allowed {
+                workspace.start_allowed_extraction(context);
+            }
+        });
+    }
+
+    fn start_allowed_extraction(&mut self, context: &egui::Context) {
         if !self.can_run_extraction() {
             return;
         }
@@ -6192,39 +6228,7 @@ impl ArchiveWorkspace {
                     .into();
             return false;
         }
-        self.cancel_worker();
         let checking_metadata = check && request.options.preserve_metadata;
-        let task = if check {
-            Task::PreviewExtraction {
-                document,
-                selection: request.selection,
-                folders: request.folders,
-                destination: request.destination,
-                options: request.options,
-                filter: request.filter,
-                after: request.after,
-                #[cfg(feature = "native-capture")]
-                capture_checkpoint: self
-                    .capture_extraction_progress
-                    .as_ref()
-                    .and_then(|capture| {
-                        capture
-                            .checkpoint
-                            .pending()
-                            .then(|| Arc::clone(&capture.checkpoint))
-                    }),
-            }
-        } else {
-            Task::Extract {
-                document,
-                selection: request.selection,
-                folders: request.folders,
-                destination: request.destination,
-                options: request.options,
-                filter: request.filter,
-                after: request.after,
-            }
-        };
         let status = if checking_metadata {
             "Preparing the extraction review…"
         } else if check {
@@ -6232,14 +6236,66 @@ impl ArchiveWorkspace {
         } else {
             "Checking extraction names and destination…"
         };
-        let before = self.request;
-        self.submit(task, true, status, context);
-        // Only a new ticket means the worker took this request.
-        let submitted = self.current.is_some_and(|ticket| ticket.request != before);
-        if submitted {
-            self.begin_extraction_progress(check);
+        // It reads the archive and writes its outputs: another job that
+        // writes either, or reads an output, waits for it (#46). A single
+        // item that goes directly into an existing folder under its own
+        // name claims only that name and the folder of macOS metadata
+        // beside it, so that two extractions into one folder run at once.
+        // Flattened files and new names chosen for conflicts land beside
+        // it, so those claim the folder.
+        let renames = request.options.files == arcforge_core::archive::ConflictChoice::KeepBoth
+            || request.options.folders == arcforge_core::archive::ConflictChoice::KeepBoth
+            || request
+                .options
+                .choices
+                .values()
+                .any(|choice| *choice == arcforge_core::archive::ConflictChoice::KeepBoth);
+        let mut claims = arcforge_core::jobs::Claims::default().read(document.source.path());
+        claims = match (&self.extraction.placement, &self.extraction.top_level) {
+            (Placement::ExistingDirectory, extract_into::TopLevel::One { name, .. })
+                if !request.options.flatten && !renames =>
+            {
+                claims
+                    .write(&request.destination.join(name))
+                    .write(&request.destination.join("__MACOSX"))
+            }
+            _ => claims.write(&request.destination),
+        };
+        let label = nested::chain_label(&document.snapshot);
+        let operation = operations::Operation::Extract {
+            label: label.clone(),
+            request: Box::new(request),
+            check,
+            background: false,
+            #[cfg(feature = "native-capture")]
+            capture_checkpoint: self
+                .capture_extraction_progress
+                .as_ref()
+                .and_then(|capture| {
+                    capture
+                        .checkpoint
+                        .pending()
+                        .then(|| Arc::clone(&capture.checkpoint))
+                }),
+        };
+        match self.submit_operation(operation, &format!("Extract “{label}”"), claims, context) {
+            Ok((id, ticket)) => {
+                self.extraction.job = Some((id, ticket));
+                self.status =
+                    if self.operations.state(id) == Some(arcforge_core::jobs::JobState::Queued) {
+                        format!("The extraction of “{label}” waits for the operations before it.")
+                    } else {
+                        status.into()
+                    };
+                self.error = None;
+                self.begin_extraction_progress(check);
+                true
+            }
+            Err(reason) => {
+                self.error = Some(reason);
+                false
+            }
         }
-        submitted
     }
 
     /// Act on a button of the conflict list. Back returns to the options,
@@ -6347,6 +6403,10 @@ impl ArchiveWorkspace {
                 self.receive_extraction_review(reply.ticket, *request);
                 return;
             }
+            jobs::JobProgress::Conversion(sample) => {
+                self.show_conversion_progress(sample);
+                return;
+            }
             jobs::JobProgress::Creation(sample) => {
                 self.show_creation_progress(sample, None);
                 return;
@@ -6379,32 +6439,6 @@ impl ArchiveWorkspace {
                 entries_total: sample.total_entries as usize,
                 bytes_done: sample.bytes_written,
             });
-            return;
-        }
-        if let ExtractionState::Running {
-            progress,
-            cancel_requested,
-        } = &mut self.extraction.state
-        {
-            if !*cancel_requested {
-                self.status = match sample.phase {
-                    ExtractionPhase::Checking => {
-                        "Checking extraction names and destination…".into()
-                    }
-                    ExtractionPhase::ReadingMetadata => format!(
-                        "Reading macOS metadata… {} of {} ._ files · {}",
-                        sample.completed_entries,
-                        sample.total_entries,
-                        format_bytes(sample.bytes_written)
-                    ),
-                    ExtractionPhase::Extracting => format!(
-                        "Extracting entries… {}",
-                        bytes_progress(sample.bytes_written, sample.total_bytes)
-                    ),
-                    ExtractionPhase::Finalizing => "Verifying extraction output…".into(),
-                };
-            }
-            *progress = Some(sample);
         }
     }
 
@@ -7692,6 +7726,7 @@ impl ArchiveWorkspace {
             }
         }
         self.post_action_row(ui);
+        self.operations_row(ui);
         let mut toggle_changes = false;
         // A separator goes between two items, never after the
         // last one: the status may be empty.
@@ -7796,6 +7831,7 @@ impl ArchiveWorkspace {
             || self.source_changed
             || self.testing.running.is_some()
             || self.post_actions.progress_shown()
+            || !self.operations.is_idle()
             // A preview request is deliberately non-blocking and must not
             // make the client area jump when the first click starts it. Show
             // transient progress only for work that actually blocks the
@@ -11684,7 +11720,7 @@ impl ArchiveWorkspace {
         if form_actions.start {
             self.start_extraction(context);
         }
-        if cancel {
+        if cancel && !self.cancel_extraction_job() {
             self.cancel();
         }
     }

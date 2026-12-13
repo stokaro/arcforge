@@ -858,7 +858,7 @@ fn replacing_saves_report_unchanged_outcomes_and_reject_ambiguous_targets() {
         (
             "list",
             vec!["--in-place"],
-            "delete, rename, move, copy, new-folder, comment, convert-filenames and update options",
+            "delete, rename, move, copy, new-folder, comment, password, convert-filenames and update options",
         ),
         ("delete", vec!["--entry", "0"], "or --in-place"),
         (
@@ -2002,7 +2002,8 @@ fn move_rejects_incomplete_or_impossible_requests_before_writing() {
     );
     assert_eq!(result.status.code(), Some(2));
     assert!(
-        String::from_utf8_lossy(&result.stderr).contains("--to is a move, copy and update option")
+        String::from_utf8_lossy(&result.stderr)
+            .contains("--to is a move, copy, update and convert option")
     );
     assert_eq!(fs::read(&source).unwrap(), original);
 }
@@ -2055,7 +2056,7 @@ fn new_folder_adds_an_empty_folder_record_or_explains_the_refusal() {
         (vec!["--name", "x"], "--in-place"),
         (
             vec!["--name", "x", "--to", "docs", "--output", never_path],
-            "--to is a move, copy and update option",
+            "--to is a move, copy, update and convert option",
         ),
         (
             vec!["--name", "x", "--entry", "0", "--output", never_path],
@@ -2111,12 +2112,19 @@ mod extract_into;
 #[path = "archive/open_failures.rs"]
 mod open_failures;
 
+#[path = "archive/contract.rs"]
+mod contract;
+#[path = "archive/conversion.rs"]
+mod conversion;
+
 #[path = "archive/large_open.rs"]
 mod large_open;
 
 #[path = "archive/integrity.rs"]
 mod integrity;
 
+#[path = "archive/cab.rs"]
+mod cab;
 #[path = "archive/sevenz.rs"]
 mod sevenz;
 #[path = "archive/streams.rs"]
@@ -2127,6 +2135,9 @@ mod rar;
 
 #[path = "archive/tar.rs"]
 mod tar;
+
+#[path = "archive/packages.rs"]
+mod packages;
 
 #[path = "archive/apple_double.rs"]
 mod apple_double;
@@ -2145,6 +2156,9 @@ mod recovery;
 
 #[path = "archive/passwords.rs"]
 mod passwords;
+
+#[path = "archive/zip_passwords.rs"]
+mod zip_passwords;
 
 #[path = "archive/nested.rs"]
 mod nested;

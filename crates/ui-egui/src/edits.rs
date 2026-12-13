@@ -4,10 +4,11 @@ use std::sync::Arc;
 
 use arcforge_core::archive::{
     ArchiveEdits, ArchiveError, ArchiveSnapshot, CopyPlan, EditReport, EntryId, InputPlan,
-    NewFolders, PasswordStatus, PathPlan, Renames, StagedFiles, StagedInput, Utf8Conversion,
-    Utf8Conversions,
+    NewFolders, PasswordChange, PasswordStatus, PathPlan, Renames, StagedFiles, StagedInput,
+    Utf8Conversion, Utf8Conversions,
 };
 
+use super::file_access::Need;
 use super::jobs::{PreparedDocument, SaveDestination, Task, ViewRow};
 use super::lifecycle::Transition;
 use super::{ArchiveWorkspace, NativePickerPurpose, RowKey, archive_label};
@@ -58,6 +59,8 @@ pub(super) enum EditAction {
     PortableCleanup(String),
     /// Stage a replacement archive comment; an empty string removes it.
     Comment(String),
+    /// Stage a new password for every file, or none (#77).
+    Password(PasswordChange),
     Undo,
     Redo,
     /// Rebind the staged edits to the file on disk when its metadata revision
@@ -158,6 +161,10 @@ enum ChangeBatch {
     Comment {
         before: Option<Arc<str>>,
         after: Option<Arc<str>>,
+    },
+    Password {
+        before: Option<PasswordChange>,
+        after: Option<PasswordChange>,
     },
     /// Only the staged new folders or files change.
     Folders,
@@ -442,6 +449,21 @@ impl EditHistory {
         });
     }
 
+    /// Stage a password change as one undo step; `None` keeps the
+    /// archive's password.
+    pub fn set_password(&mut self, after: Option<PasswordChange>) {
+        let before = self.files.password.clone();
+        if before == after {
+            return;
+        }
+        self.record(EditBatch {
+            change: ChangeBatch::Password { before, after },
+            folders: None,
+            files: None,
+            bytes: size_of::<ChangeBatch>(),
+        });
+    }
+
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
     }
@@ -668,6 +690,10 @@ impl EditHistory {
                 self.archive_comment = if forward { after } else { before }.clone();
                 None
             }
+            ChangeBatch::Password { before, after } => {
+                self.files.password = if forward { after } else { before }.clone();
+                None
+            }
             ChangeBatch::Folders => None,
         }
     }
@@ -725,6 +751,9 @@ fn saved_status(name: &str, report: &EditReport) -> String {
     }
     if report.archive_comment_changed {
         status.push_str(" · archive comment changed");
+    }
+    if let Some(encryption) = &report.encryption {
+        status.push_str(&format!(" · {}", encryption.summary()));
     }
     status
 }
@@ -920,6 +949,28 @@ impl ArchiveWorkspace {
         context: &egui::Context,
         review_timeout: Option<std::time::Duration>,
     ) {
+        let path = match (&destination, &self.document) {
+            (SaveDestination::Chosen(path) | SaveDestination::NewFile(path), _) => path.clone(),
+            (SaveDestination::ReplaceSource, Some(document)) => document.snapshot.path().to_owned(),
+            (SaveDestination::ReplaceSource, None) => return,
+        };
+        self.with_access(
+            [Need::save(&path)],
+            context,
+            move |workspace, allowed, context| {
+                if allowed {
+                    workspace.start_allowed_save(destination, context, review_timeout);
+                }
+            },
+        );
+    }
+
+    fn start_allowed_save(
+        &mut self,
+        destination: SaveDestination,
+        context: &egui::Context,
+        review_timeout: Option<std::time::Duration>,
+    ) {
         let state = self.toolbar_state();
         let allowed = match destination {
             SaveDestination::ReplaceSource => state.can_save,
@@ -931,6 +982,23 @@ impl ArchiveWorkspace {
         let Some(document) = self.document.clone() else {
             return;
         };
+        // An operation that reads the file a save would replace keeps it
+        // (#46): the save waits for the user to let it end or stop it.
+        let written = match &destination {
+            SaveDestination::ReplaceSource => document.source.path().to_owned(),
+            SaveDestination::Chosen(path) | SaveDestination::NewFile(path) => path.clone(),
+        };
+        if !self
+            .operations
+            .conflicting(&arcforge_core::jobs::Claims::default().write(&written))
+            .is_empty()
+        {
+            self.error = Some(format!(
+                "An operation still reads “{}”. Save again after it ends, or stop it.",
+                archive_label(&written)
+            ));
+            return;
+        }
         // A save writes encrypted files and comments again with the
         // session's password, so it asks for one first, as extracting does,
         // and saves once the session has it (#507).
@@ -1038,7 +1106,9 @@ impl ArchiveWorkspace {
             self.extraction.open |= self.extraction_active();
             return true;
         }
-        if self.hold_for_post_actions() {
+        // Both stop now, and the window waits for both.
+        let post_actions = self.hold_for_post_actions();
+        if self.hold_for_operations() || post_actions {
             return true;
         }
         if self.native_picker_pending() {

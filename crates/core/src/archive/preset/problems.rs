@@ -13,6 +13,7 @@ use crate::archive::post_action::{PostActionOperation, PostActionPlan, display_p
 use crate::archive::rar::{RarVersion, RarWriteOptions};
 use crate::archive::{
     ConflictChoice, CreateFormat, CreateOptions, ExtractionOptions, FilterProgram, FilterRules,
+    password_formats,
 };
 
 /// One setting that cannot be used as it is, and what to do about it.
@@ -58,7 +59,7 @@ pub(super) fn format(chosen: &CreatePreset) -> Vec<PresetProblem> {
         (S::Compression, chosen.compression.is_some(), "ZIP"),
         (S::Zip64, chosen.zip64.is_some(), "ZIP"),
         (S::TarFormat, chosen.tar_format.is_some(), "TAR"),
-        (S::Solid, chosen.solid == Some(true), "RAR"),
+        (S::Solid, chosen.solid == Some(true), "RAR or 7z"),
         (S::VolumeSize, chosen.volume_size.is_some(), "RAR"),
         (S::RecoveryRecord, chosen.recovery_record.is_some(), "RAR"),
         (
@@ -151,7 +152,8 @@ pub(super) fn creation(
         problems.push(PresetProblem::new(
             S::Password,
             format!(
-                "ArcForge writes passwords only into RAR archives, and the format is {}. Choose RAR or no password",
+                "ArcForge writes passwords only into {} archives, and the format is {}. Choose one of them or no password",
+                password_formats(),
                 format.label()
             ),
         ));
@@ -160,6 +162,14 @@ pub(super) fn creation(
         problems.push(PresetProblem::new(
             S::EncryptNames,
             "this needs a password. Ask for one, or leave the names readable",
+        ));
+    } else if encrypt_names && options.format.encrypts() && !options.format.encrypts_names() {
+        problems.push(PresetProblem::new(
+            S::EncryptNames,
+            format!(
+                "a {} archive cannot hide the names of its entries. Choose RAR, or leave the names readable",
+                format.label()
+            ),
         ));
     }
     if let CreateFormat::Rar(rar) = options.format {

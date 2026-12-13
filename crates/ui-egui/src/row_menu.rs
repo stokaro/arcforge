@@ -73,9 +73,13 @@ pub(super) fn popup_button(
             // `add_sized` centers the space it is given in the row. A button
             // taller than that space would hang below the row's center.
             let height = super::extract_into::control_height(ui);
-            // The end of a path says more than its middle (#793).
+            // The end of a path says more than its middle (#793). The
+            // text gets what the padding, the 8-point disclosure and two
+            // gaps leave: `right_text` puts an empty atom that grows
+            // between the text and the disclosure, and each pair of atoms
+            // has a gap.
             let spacing = ui.spacing();
-            let room = width - 2.0 * spacing.button_padding.x - spacing.icon_spacing - 8.0;
+            let room = width - 2.0 * spacing.button_padding.x - 2.0 * spacing.icon_spacing - 8.0;
             let shown = super::elide(ui, value, room, super::Elision::Middle);
             ui.add_enabled_ui(enabled, |ui| {
                 ui.add_sized(

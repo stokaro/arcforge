@@ -1,5 +1,6 @@
 """Tests for verify_packaged_writes.py: which UnRAR it runs."""
 
+import json
 import os
 import pathlib
 import shutil
@@ -33,6 +34,32 @@ class UnrarProgramTests(unittest.TestCase):
     def test_refuses_a_named_program_that_is_missing(self):
         with self.assertRaisesRegex(ValueError, "ARCFORGE_UNRAR"):
             self.program("/nonexistent/unrar")
+
+
+class CabReaderReportTests(unittest.TestCase):
+    def test_records_the_cab_reader_version_from_either_7_zip_banner(self):
+        for banner, version in [
+            ("7-Zip 23.01 (x64) : Copyright (c) 1999-2023 Igor Pavlov", "23.01"),
+            ("7-Zip (z) 26.06 (arm64) : Copyright (c) 1999-2026 Igor Pavlov", "26.06"),
+        ]:
+            with self.subTest(banner=banner), tempfile.TemporaryDirectory() as directory:
+                directory = pathlib.Path(directory)
+                request = directory / "request.json"
+                report = directory / "report.json"
+                request.write_text(json.dumps({"archives": [
+                    {"file": "packaged.cab", "container": "cab"},
+                ]}), encoding="utf-8")
+                with (
+                    mock.patch.object(writes, "read", return_value=(banner, [])),
+                    mock.patch.object(sys, "argv", [
+                        "verify_packaged_writes.py", "--directory", str(directory),
+                        "--request", str(request), "--report", str(report),
+                    ]),
+                ):
+                    writes.main()
+                record = json.loads(report.read_text(encoding="utf-8"))["archives"][0]
+                self.assertEqual(record["reader"], banner)
+                self.assertEqual(record["version"], version)
 
 
 if __name__ == "__main__":

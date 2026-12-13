@@ -21,10 +21,13 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 
 | Provider | Version | Route | Distribution | Dependencies | Targets | Entry point |
 | --- | --- | --- | --- | --- | --- | --- |
-| `zip-rs` | 9.8.2 | native Rust | bundled | `zip 9.8.2` (deflate-flate2), `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6` | all six release targets | registered: opening a file whose first bytes are a ZIP signature |
+| `zip-rs` | 9.8.2 | native Rust | bundled | `zip 9.8.2` (aes-crypto, deflate-flate2), `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6`, `deflate64 0.1.10`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `lzma-rust2 0.26.0` (std, xz), `ruzstd 0.9.1` (std, hash), `ppmd-rust 1.5.0`, `aes 0.9.4`, `hmac 0.13.0`, `sha1 0.11.0`, `pbkdf2 0.13.0`, `getrandom 0.4.3` (std) | all six release targets | registered: opening a file whose first bytes are a ZIP signature |
 | `zip-scan` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1` | all six release targets | explicit: Scan for Entries on a ZIP whose directory is missing or damaged |
 | `stream-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `lzma-rust2 0.26.0` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `twox-hash 2.1.5`, `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: opening a file whose first bytes are a stream signature, or a .br, .zz or .lzma file that no signature claims |
 | `tar-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `lzma-rust2 0.26.0` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `twox-hash 2.1.5`, `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: opening a file whose first 512 bytes are a TAR header with a valid checksum, or a compressed stream whose first 512 decoded bytes are |
+| `container-rs` | 0.1.0-dev | native Rust | bundled | `quick-xml 0.41.0`, `md-5 0.11.0`, `sha1 0.11.0`, `sha2 0.10.9` | all six release targets | registered: opening a file that starts with an ar or XAR signature or a valid CPIO header, or a compressed stream whose decoded start is a CPIO header |
+| `package-rs` | 0.1.0-dev | native Rust | bundled | `quick-xml 0.41.0`, `md-5 0.11.0`, `sha1 0.11.0`, `sha2 0.10.9` | all six release targets | registered: opening a file that starts with the RPM signature or an old DEB's version line, an ar archive whose first member is debian-binary, or a XAR whose table of contents names PackageInfo or Distribution |
+| `cab-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `lzxd 0.2.7` | all six release targets | registered: opening a file that starts with MSCF and four zero bytes |
 | `rars` | 0.13.3+arcforge | native Rust | bundled | `rars 0.13.3+arcforge` (default), `crc32fast 1.5.6`, `blake2s_simd 1.0.5`, `aes 0.9.4`, `hmac 0.13.0`, `sha1 0.11.0`, `sha2 0.11.3`, `chardetng 1.0.0`, `encoding_rs 0.8.44`, `rayon 1.12.0` | all six release targets | registered: opening a file whose first bytes are a RAR signature, or a program with a RAR archive in its first 8 MiB that no other provider claims |
 | `sevenz-rust2` | 0.27.0 | native Rust | bundled | `sevenz-rust2 0.27.0` (compress), `lzma-rust2 0.26.0` (std, optimization), `crc32fast 1.5.6` | all six release targets | registered: opening a file whose first bytes are the 7z signature |
 
@@ -32,7 +35,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 
 ### ZIP (`zip`)
 
-Epic #6 row: ZIP/ZIP64 Stored/Deflate/basic edits. Provider: `zip-rs`. Payload operations cover Stored and Deflate entries that are not encrypted.
+Epic #6 row: ZIP/ZIP64 Stored/Deflate/basic edits; Extended ZIP codecs/AES-256 read-create-rewrite/legacy encrypted input/comments; ZIP aliases JAR/WAR/EAR/EPUB/APK/OOXML/CBZ, CBR/CB7/CBT. Provider: `zip-rs`. Also: z01, jar, war, ear, epub, apk, docx, xlsx, pptx, cbz. A JAR, WAR, EAR, EPUB, APK, Office Open XML or CBZ file is read and saved as the ZIP it is. ArcForge does not check that the package is valid or its signature genuine; it refuses a change that would break a signature and keeps the `mimetype` entry of an EPUB or OpenDocument file first and stored.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -44,13 +47,13 @@ Epic #6 row: ZIP/ZIP64 Stored/Deflate/basic edits. Provider: `zip-rs`. Payload o
 | transformed_export | unsupported |  | ZIP stores each payload as a file; there is no decoded or converted representation to export. |
 | test | verified | 2 fixture(s), 7 test(s), 3 case(s), 6 target(s) at `cedabbc828cc` |  |
 | create | verified | 2 fixture(s), 7 test(s), 3 case(s), 6 target(s) at `cedabbc828cc` |  |
-| rewrite | partial |  | Save refuses an archive that keeps an encrypted entry, a method other than Stored or Deflate, a link or special entry, a folder with data, or general-purpose flags other than UTF-8 names and Deflate options. |
+| rewrite | partial |  | Save keeps every entry's data as it is, in any method this build reads, and needs the password of encrypted ones. It refuses an archive that keeps an entry it cannot read, a link or special entry, a folder with data, or general-purpose flags other than encryption, UTF-8 names and Deflate options. A change that would break a digital signature is refused while the signature's files stay in the package (JAR, APK, Office Open XML, OpenDocument, EPUB, NuGet, MSIX); an APK with a signing block is read only. |
 | repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
 
 | Feature | Status | Issue | Note |
 | --- | --- | --- | --- |
-| content_encryption | planned | #77, #49 | Encrypted entries are listed and refused for preview, extraction, test and save. |
-| header_encryption | unsupported | #77 | Central directory encryption is detected and the archive is refused. |
+| content_encryption | partial |  | Files encrypted with WinZip AES (AE-1 and AE-2 with 128, 192 and 256 bits) or the old, weak ZipCrypto are previewed, tested, hashed and extracted with the password given once for the session; a file counts as verified only after its authentication code or CRC-32 matched. A missing password, a wrong one, encryption ArcForge does not read and damage are four outcomes. New archives, files added to an encrypted archive and a changed password use AES-256 (AE-2) with a random salt for each file; ZipCrypto is never written. A save copies unchanged encrypted files byte for byte after it checked the password with each, and an archive whose files have different passwords is saved only without the files the given one does not open. PKWARE's strong encryption is listed and refused. |
+| header_encryption | unsupported |  | Only PKWARE's strong encryption hides names, and an archive that uses it is refused. The names, sizes and times in any other encrypted ZIP are readable without the password. |
 | solid_streams | unsupported |  | ZIP compresses every entry on its own. |
 | volumes | verified |  | A split ZIP, name.z01, name.z02, … name.zip, as Info-ZIP's `zip -s` and zip4j write it, opens from any of its files (#491), ZIP64 sets and a central directory that runs from one file into the next included. The other files are found by name in the opened file's folder, in other capitals too, or chosen with Choose File… in the alert or `--sidecar NAME=PATH`; a missing file exits 17 and a refused one 18. The files are read where they are, as one archive, and never copied. Before an entry is listed, the end records must say how many files the set has, the directory must end where they say, and every local header must be where the directory places it; a file that is missing, out of order, a copy of another or cut short is named, and one replaced or changed during the open or an operation fails it as a changed file, at the latest at the operation's end or through the entry's CRC. Entries preview, test and extract; Info lists the files and their total size. A split ZIP is read only: editing and Save As are turned off, and ArcForge does not write one. Two files of one length that hold only the middle of one entry's data are not told apart when swapped: the entry's CRC-32 finds them when it is tested or extracted. A split ZIP's file inside another archive, or named otherwise than its set names it, is refused as a split ZIP (exit code 7), and its files joined end to end ask for the set's files by the joined file's name. A ZIP64 archive whose locator counts 0 or 1 disks is one file, and two ZIPs end to end, damaged disk fields and entry counts that disagree are refused as damaged with Scan for Entries offered, never taken for a split ZIP. A byte split of a ZIP (name.zip.001, …) is not a ZIP layout: the shared split reader opens it from any part as the joined ZIP (#84). |
 | comments | verified |  | Archive comments are read, edited and written; entry comments are kept on rewrite. |
@@ -60,18 +63,22 @@ Epic #6 row: ZIP/ZIP64 Stored/Deflate/basic edits. Provider: `zip-rs`. Payload o
 | --- | --- | --- | --- | --- |
 | stored | verified | verified |  |  |
 | deflate | verified | verified |  |  |
-| deflate64 | planned | planned | #77 | Entries with this method are listed and refused for preview, extraction, test and save. |
-| bzip2 | planned | planned | #77 | Entries with this method are listed and refused for preview, extraction, test and save. |
-| lzma | planned | planned | #77 | Entries with this method are listed and refused for preview, extraction, test and save. |
-| zstd | planned | planned | #77 | Entries with this method are listed and refused for preview, extraction, test and save. |
-| xz | planned | planned | #77 | Entries with this method are listed and refused for preview, extraction, test and save. |
-| ppmd | planned | planned | #77 | Entries with this method are listed and refused for preview, extraction, test and save. |
+| deflate64 | partial | unsupported |  | Method 9, which Windows Explorer writes for files past 2 GiB. Read only. |
+| bzip2 | partial | unsupported |  | Method 12. Read only. |
+| lzma | partial | unsupported |  | Method 14. Read only, with the memory its dictionary needs. |
+| zstd | partial | unsupported |  | Method 93. Read only, with the memory its window needs. |
+| xz | partial | unsupported |  | Method 95. Read only, with the memory its dictionary needs. |
+| ppmd | partial | unsupported |  | Method 98, PPMd version I, revision 1. Read only, with the memory the entry's model asks for, up to 256 MiB. |
 
 Evidence `zip`: fixtures `tests/fixtures/python-zipfile.hex`, `tests/fixtures/python-zip64.hex`; tests `apps/arcforge-cli/tests/archive.rs::independent_python_zip_lists_inspects_and_previews_without_changing_source`, `apps/arcforge-cli/tests/archive.rs::test_reads_every_entry_and_goes_on_past_a_damaged_one`, `apps/arcforge-cli/tests/archive.rs::hash_streams_entry_bytes_and_checks_the_expected_sha256`, `apps/arcforge-cli/tests/archive.rs::info_and_commands_use_zip64_capabilities_from_the_opened_bytes`, `apps/arcforge-cli/tests/archive.rs::delete_writes_a_new_archive_without_changing_the_original`, `crates/core/src/archive/extraction_tests.rs::independent_deflate_fixture_extracts_both_complete_files`, `crates/core/src/archive/provider_tests/creation.rs::creates_a_verified_archive_with_an_empty_folder_and_preserved_input`; conformance cases `zip/cpython-zipfile/`, `zip64/cpython-zip64/`, `zip/manifest-inputs/create`; targets aarch64-apple-darwin, aarch64-pc-windows-msvc, aarch64-unknown-linux-gnu, x86_64-apple-darwin (under Rosetta 2), x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu; source `cedabbc828cca44d588fd59b3faac3bf6928f33a`.
+
+Evidence `zip-encryption`: fixtures `tests/fixtures/zip-method-corpus.hex`; tests `crates/core/src/archive/provider_tests/methods.rs::every_aes_key_length_reads`, `crates/core/src/archive/provider_tests/methods.rs::both_versions_of_winzip_aes_read`, `crates/core/src/archive/provider_tests/methods.rs::a_password_is_its_utf8_bytes`, `crates/core/src/archive/provider_tests/methods.rs::info_zip_encryption_reads_with_descriptors`, `crates/core/src/archive/provider_tests/methods.rs::an_encrypted_entry_without_a_password_asks_for_it`, `crates/core/src/archive/provider_tests/methods.rs::a_wrong_aes_password_is_refused_by_the_verifier`, `crates/core/src/archive/provider_tests/methods.rs::a_wrong_zipcrypto_password_never_gives_data`, `crates/core/src/archive/provider_tests/methods.rs::a_changed_aes_entry_is_damage_and_is_never_verified`, `crates/core/src/archive/provider_tests/methods.rs::unknown_encryption_is_its_own_outcome`, `crates/core/src/archive/provider_tests/encrypted_creation.rs::a_new_zip_encrypts_every_file_with_aes_256`, `crates/core/src/archive/provider_tests/encrypted_edits.rs::edits_keep_encrypted_files_as_they_are_and_encrypt_new_ones`, `crates/core/src/archive/provider_tests/encrypted_edits.rs::a_new_password_encrypts_every_file`, `crates/core/src/archive/provider_tests/encrypted_edits.rs::removing_the_password_writes_plain_files`, `crates/core/src/archive/provider_tests/encrypted_edits.rs::a_password_change_that_fails_leaves_the_original`, `apps/arcforge-cli/tests/archive/zip_passwords.rs::the_four_ways_an_encrypted_zip_fails_stay_apart`, `apps/arcforge-cli/tests/archive/zip_passwords.rs::a_zip_is_created_changed_and_unlocked_with_passwords_from_standard_input`; conformance cases `zip/7zip-26.06-aes256/`, `zip/7zip-26.06-zipcrypto/`, `zip/manifest-inputs-aes256/create`; targets none; source not recorded.
 
 Evidence `split-zip`: fixtures `tests/fixtures/split-zip-sets.hex`; tests `crates/core/src/archive/provider_tests/split_zip.rs::info_zip_and_zip4j_sets_open_from_any_file_and_list_what_7_zip_lists`, `crates/core/src/archive/provider_tests/split_zip.rs::preview_test_and_extract_read_entries_across_the_files_of_a_set`, `crates/core/src/archive/provider_tests/split_zip.rs::the_open_charges_every_file_of_the_set_to_its_budget`, `crates/core/src/archive/provider_tests/split_zip.rs::a_missing_file_is_named_and_a_chosen_one_takes_its_place`, `crates/core/src/archive/provider_tests/split_zip.rs::a_wrong_file_chosen_for_a_part_is_refused_as_the_choice`, `crates/core/src/archive/provider_tests/split_zip.rs::swapped_repeated_and_cut_files_are_named`, `crates/core/src/archive/provider_tests/split_zip.rs::a_file_replaced_during_the_open_or_a_read_fails_with_source_changed`, `crates/core/src/archive/source/split_zip.rs::disks_near_two_to_the_64_bytes_map_or_are_refused`, `apps/arcforge-cli/tests/archive/layouts.rs::a_split_zip_lists_tests_and_extracts_from_any_of_its_files`, `apps/arcforge-cli/tests/archive/layouts.rs::a_split_zip_names_a_missing_given_or_swapped_file`; conformance cases none; targets aarch64-apple-darwin, aarch64-pc-windows-msvc, aarch64-unknown-linux-gnu, x86_64-apple-darwin (under Rosetta 2), x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu; source `cedabbc828cca44d588fd59b3faac3bf6928f33a`.
 
 Evidence `zip-comments`: fixtures `tests/fixtures/python-zipfile.hex`; tests `crates/core/src/archive/provider_tests/archive_comment.rs::an_edited_comment_is_written_as_utf8_and_every_record_keeps_its_bytes`, `crates/core/src/archive/provider_tests/archive_comment.rs::an_empty_comment_removes_it`; conformance cases none; targets aarch64-apple-darwin, aarch64-pc-windows-msvc, aarch64-unknown-linux-gnu, x86_64-apple-darwin (under Rosetta 2), x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu; source `cedabbc828cca44d588fd59b3faac3bf6928f33a`.
+
+Evidence `zip-methods`: fixtures `tests/fixtures/zip-method-corpus.hex`; tests `crates/core/src/archive/provider_tests/methods.rs::every_method_of_7_zip_reads_plain_and_under_both_ciphers`, `crates/core/src/archive/provider_tests/methods.rs::zstandard_and_the_methods_of_cpython_and_libarchive_read`, `crates/core/src/archive/provider_tests/methods.rs::damaged_data_of_every_plain_method_is_refused`, `crates/core/src/archive/provider_tests/methods.rs::a_decoder_that_needs_more_memory_than_allowed_says_how_much`, `crates/core/src/archive/provider_tests/methods.rs::an_unknown_method_names_the_methods_that_read`, `apps/arcforge-cli/tests/archive/zip_passwords.rs::archives_of_other_programs_are_tested_hashed_and_extracted`; conformance cases `zip/7zip-26.06-methods/`; targets none; source not recorded.
 
 ### ZIP64 (`zip64`)
 
@@ -92,8 +99,8 @@ Epic #6 row: ZIP/ZIP64 Stored/Deflate/basic edits. Provider: `zip-rs`. The varia
 
 | Feature | Status | Issue | Note |
 | --- | --- | --- | --- |
-| content_encryption | planned | #77, #49 | Encrypted entries are listed and refused for preview, extraction, test and save. |
-| header_encryption | unsupported | #77 | Central directory encryption is detected and the archive is refused. |
+| content_encryption | partial |  | Files encrypted with WinZip AES (AE-1 and AE-2 with 128, 192 and 256 bits) or the old, weak ZipCrypto are previewed, tested, hashed and extracted with the password given once for the session; a file counts as verified only after its authentication code or CRC-32 matched. A missing password, a wrong one, encryption ArcForge does not read and damage are four outcomes. New archives, files added to an encrypted archive and a changed password use AES-256 (AE-2) with a random salt for each file; ZipCrypto is never written. A save copies unchanged encrypted files byte for byte after it checked the password with each, and an archive whose files have different passwords is saved only without the files the given one does not open. PKWARE's strong encryption is listed and refused. |
+| header_encryption | unsupported |  | Only PKWARE's strong encryption hides names, and an archive that uses it is refused. The names, sizes and times in any other encrypted ZIP are readable without the password. |
 | solid_streams | unsupported |  | ZIP compresses every entry on its own. |
 | volumes | verified |  | A split ZIP, name.z01, name.z02, … name.zip, as Info-ZIP's `zip -s` and zip4j write it, opens from any of its files (#491), ZIP64 sets and a central directory that runs from one file into the next included. The other files are found by name in the opened file's folder, in other capitals too, or chosen with Choose File… in the alert or `--sidecar NAME=PATH`; a missing file exits 17 and a refused one 18. The files are read where they are, as one archive, and never copied. Before an entry is listed, the end records must say how many files the set has, the directory must end where they say, and every local header must be where the directory places it; a file that is missing, out of order, a copy of another or cut short is named, and one replaced or changed during the open or an operation fails it as a changed file, at the latest at the operation's end or through the entry's CRC. Entries preview, test and extract; Info lists the files and their total size. A split ZIP is read only: editing and Save As are turned off, and ArcForge does not write one. Two files of one length that hold only the middle of one entry's data are not told apart when swapped: the entry's CRC-32 finds them when it is tested or extracted. A split ZIP's file inside another archive, or named otherwise than its set names it, is refused as a split ZIP (exit code 7), and its files joined end to end ask for the set's files by the joined file's name. A ZIP64 archive whose locator counts 0 or 1 disks is one file, and two ZIPs end to end, damaged disk fields and entry counts that disagree are refused as damaged with Scan for Entries offered, never taken for a split ZIP. A byte split of a ZIP (name.zip.001, …) is not a ZIP layout: the shared split reader opens it from any part as the joined ZIP (#84). |
 | comments | verified |  | Archive comments are read, edited and written; entry comments are kept on rewrite. |
@@ -103,18 +110,22 @@ Epic #6 row: ZIP/ZIP64 Stored/Deflate/basic edits. Provider: `zip-rs`. The varia
 | --- | --- | --- | --- | --- |
 | stored | verified | verified |  |  |
 | deflate | verified | verified |  |  |
-| deflate64 | planned | planned | #77 | Entries with this method are listed and refused for preview, extraction, test and save. |
-| bzip2 | planned | planned | #77 | Entries with this method are listed and refused for preview, extraction, test and save. |
-| lzma | planned | planned | #77 | Entries with this method are listed and refused for preview, extraction, test and save. |
-| zstd | planned | planned | #77 | Entries with this method are listed and refused for preview, extraction, test and save. |
-| xz | planned | planned | #77 | Entries with this method are listed and refused for preview, extraction, test and save. |
-| ppmd | planned | planned | #77 | Entries with this method are listed and refused for preview, extraction, test and save. |
+| deflate64 | partial | unsupported |  | Method 9, which Windows Explorer writes for files past 2 GiB. Read only. |
+| bzip2 | partial | unsupported |  | Method 12. Read only. |
+| lzma | partial | unsupported |  | Method 14. Read only, with the memory its dictionary needs. |
+| zstd | partial | unsupported |  | Method 93. Read only, with the memory its window needs. |
+| xz | partial | unsupported |  | Method 95. Read only, with the memory its dictionary needs. |
+| ppmd | partial | unsupported |  | Method 98, PPMd version I, revision 1. Read only, with the memory the entry's model asks for, up to 256 MiB. |
 
 Evidence `zip`: fixtures `tests/fixtures/python-zipfile.hex`, `tests/fixtures/python-zip64.hex`; tests `apps/arcforge-cli/tests/archive.rs::independent_python_zip_lists_inspects_and_previews_without_changing_source`, `apps/arcforge-cli/tests/archive.rs::test_reads_every_entry_and_goes_on_past_a_damaged_one`, `apps/arcforge-cli/tests/archive.rs::hash_streams_entry_bytes_and_checks_the_expected_sha256`, `apps/arcforge-cli/tests/archive.rs::info_and_commands_use_zip64_capabilities_from_the_opened_bytes`, `apps/arcforge-cli/tests/archive.rs::delete_writes_a_new_archive_without_changing_the_original`, `crates/core/src/archive/extraction_tests.rs::independent_deflate_fixture_extracts_both_complete_files`, `crates/core/src/archive/provider_tests/creation.rs::creates_a_verified_archive_with_an_empty_folder_and_preserved_input`; conformance cases `zip/cpython-zipfile/`, `zip64/cpython-zip64/`, `zip/manifest-inputs/create`; targets aarch64-apple-darwin, aarch64-pc-windows-msvc, aarch64-unknown-linux-gnu, x86_64-apple-darwin (under Rosetta 2), x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu; source `cedabbc828cca44d588fd59b3faac3bf6928f33a`.
+
+Evidence `zip-encryption`: fixtures `tests/fixtures/zip-method-corpus.hex`; tests `crates/core/src/archive/provider_tests/methods.rs::every_aes_key_length_reads`, `crates/core/src/archive/provider_tests/methods.rs::both_versions_of_winzip_aes_read`, `crates/core/src/archive/provider_tests/methods.rs::a_password_is_its_utf8_bytes`, `crates/core/src/archive/provider_tests/methods.rs::info_zip_encryption_reads_with_descriptors`, `crates/core/src/archive/provider_tests/methods.rs::an_encrypted_entry_without_a_password_asks_for_it`, `crates/core/src/archive/provider_tests/methods.rs::a_wrong_aes_password_is_refused_by_the_verifier`, `crates/core/src/archive/provider_tests/methods.rs::a_wrong_zipcrypto_password_never_gives_data`, `crates/core/src/archive/provider_tests/methods.rs::a_changed_aes_entry_is_damage_and_is_never_verified`, `crates/core/src/archive/provider_tests/methods.rs::unknown_encryption_is_its_own_outcome`, `crates/core/src/archive/provider_tests/encrypted_creation.rs::a_new_zip_encrypts_every_file_with_aes_256`, `crates/core/src/archive/provider_tests/encrypted_edits.rs::edits_keep_encrypted_files_as_they_are_and_encrypt_new_ones`, `crates/core/src/archive/provider_tests/encrypted_edits.rs::a_new_password_encrypts_every_file`, `crates/core/src/archive/provider_tests/encrypted_edits.rs::removing_the_password_writes_plain_files`, `crates/core/src/archive/provider_tests/encrypted_edits.rs::a_password_change_that_fails_leaves_the_original`, `apps/arcforge-cli/tests/archive/zip_passwords.rs::the_four_ways_an_encrypted_zip_fails_stay_apart`, `apps/arcforge-cli/tests/archive/zip_passwords.rs::a_zip_is_created_changed_and_unlocked_with_passwords_from_standard_input`; conformance cases `zip/7zip-26.06-aes256/`, `zip/7zip-26.06-zipcrypto/`, `zip/manifest-inputs-aes256/create`; targets none; source not recorded.
 
 Evidence `split-zip`: fixtures `tests/fixtures/split-zip-sets.hex`; tests `crates/core/src/archive/provider_tests/split_zip.rs::info_zip_and_zip4j_sets_open_from_any_file_and_list_what_7_zip_lists`, `crates/core/src/archive/provider_tests/split_zip.rs::preview_test_and_extract_read_entries_across_the_files_of_a_set`, `crates/core/src/archive/provider_tests/split_zip.rs::the_open_charges_every_file_of_the_set_to_its_budget`, `crates/core/src/archive/provider_tests/split_zip.rs::a_missing_file_is_named_and_a_chosen_one_takes_its_place`, `crates/core/src/archive/provider_tests/split_zip.rs::a_wrong_file_chosen_for_a_part_is_refused_as_the_choice`, `crates/core/src/archive/provider_tests/split_zip.rs::swapped_repeated_and_cut_files_are_named`, `crates/core/src/archive/provider_tests/split_zip.rs::a_file_replaced_during_the_open_or_a_read_fails_with_source_changed`, `crates/core/src/archive/source/split_zip.rs::disks_near_two_to_the_64_bytes_map_or_are_refused`, `apps/arcforge-cli/tests/archive/layouts.rs::a_split_zip_lists_tests_and_extracts_from_any_of_its_files`, `apps/arcforge-cli/tests/archive/layouts.rs::a_split_zip_names_a_missing_given_or_swapped_file`; conformance cases none; targets aarch64-apple-darwin, aarch64-pc-windows-msvc, aarch64-unknown-linux-gnu, x86_64-apple-darwin (under Rosetta 2), x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu; source `cedabbc828cca44d588fd59b3faac3bf6928f33a`.
 
 Evidence `zip-comments`: fixtures `tests/fixtures/python-zipfile.hex`; tests `crates/core/src/archive/provider_tests/archive_comment.rs::an_edited_comment_is_written_as_utf8_and_every_record_keeps_its_bytes`, `crates/core/src/archive/provider_tests/archive_comment.rs::an_empty_comment_removes_it`; conformance cases none; targets aarch64-apple-darwin, aarch64-pc-windows-msvc, aarch64-unknown-linux-gnu, x86_64-apple-darwin (under Rosetta 2), x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu; source `cedabbc828cca44d588fd59b3faac3bf6928f33a`.
+
+Evidence `zip-methods`: fixtures `tests/fixtures/zip-method-corpus.hex`; tests `crates/core/src/archive/provider_tests/methods.rs::every_method_of_7_zip_reads_plain_and_under_both_ciphers`, `crates/core/src/archive/provider_tests/methods.rs::zstandard_and_the_methods_of_cpython_and_libarchive_read`, `crates/core/src/archive/provider_tests/methods.rs::damaged_data_of_every_plain_method_is_refused`, `crates/core/src/archive/provider_tests/methods.rs::a_decoder_that_needs_more_memory_than_allowed_says_how_much`, `crates/core/src/archive/provider_tests/methods.rs::an_unknown_method_names_the_methods_that_read`, `apps/arcforge-cli/tests/archive/zip_passwords.rs::archives_of_other_programs_are_tested_hashed_and_extracted`; conformance cases `zip/7zip-26.06-methods/`; targets none; source not recorded.
 
 ### ZIP (recovered entries) (`zip-recovered`)
 
@@ -149,39 +160,43 @@ Epic #6 row: ZIP/ZIP64 Stored/Deflate/basic edits. Provider: `zip-scan`. A read-
 
 ### 7z (`7z`)
 
-Epic #6 row: 7z, solid/non-solid, codecs/filters, encrypted headers/content. Provider: `sevenz-rust2`. Built into the shared Rust engine. See [7z support](sevenz.md) for reproduction and limits.
+Epic #6 row: 7z, solid/non-solid, codecs/filters, encrypted headers/content. Provider: `sevenz-rust2`. Also: cb7. Built into the shared Rust engine. See [7z support](sevenz.md) for the method and filter matrix, reproduction and limits.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
 | detect | partial |  | Recognizes the signature of a standalone archive, also in an entry of another archive, which opens through a private copy; `--open-as 7z` names it. |
-| list | partial |  | Plain and compressed headers with supported, unencrypted header codecs. An archive you open can have any number of entries; only the decoder is limited, to 128 MiB of memory. Opening shows its progress and stops on Cancel. A preview in the background reads headers up to 2 MiB. |
-| metadata | partial |  | Names, types, sizes, modification times, member CRCs, and supported filters. Solid blocks share packed bytes. |
-| read_stream | partial |  | Stored, LZMA, and LZMA2 can decode one BCJ x86, BCJ ARM64, or Delta filter. Preview checks the member CRC and bounds the output, solid prefix, and filter lookahead; an automatic preview whose prefix, lookahead, packed bytes or header are over its budget waits for Load Preview. |
-| raw_extract | partial |  | Extract files and directories through shared placement. Solid reads decode through the selected entries without writing the prefix. |
+| list | partial |  | Plain, compressed and AES-256 encrypted headers. An encrypted header needs the password, and one that does not decrypt it is reported as wrong. An archive you open can have any number of entries; only the decoder is limited, to the memory available. Opening shows its progress and stops on Cancel. A preview in the background reads headers up to 2 MiB. |
+| metadata | partial |  | Names, types, sizes, modification times, member CRCs, methods, filters and encryption. Solid blocks share packed bytes. |
+| read_stream | partial | `7z`, not recorded by CI | Copy, LZMA, LZMA2, BZip2 and Deflate, each with up to one BCJ (x86, ARM, ARM Thumb, ARM64, PowerPC, SPARC, IA-64, RISC-V) or Delta filter, in one packed stream, AES-256 encrypted or not. PPMd, Deflate64, BCJ2 and other methods are listed and named when a read needs them. Preview checks the member CRC and bounds the output, solid prefix, and filter lookahead; an automatic preview whose prefix, lookahead, packed bytes or header are over its budget waits for Load Preview. |
+| raw_extract | partial |  | Extract files and directories through shared placement. Solid reads decode through the selected entries without writing the prefix. A file the password does not decrypt fails its CRC and is reported as Wrong password. |
 | transformed_export | unsupported |  | ZIP stores each payload as a file; there is no decoded or converted representation to export. |
 | test | partial |  | Checks entry sizes, recorded CRCs, and completed compression blocks. |
-| create | partial |  | Creates unencrypted, non-solid 7z archives with Store or LZMA2 and verifies each output before publication, with progress and Stop and no entry, size or time limit unless the caller sets one; the stage keeps the free-space reserve of its volume. |
-| rewrite | planned | #78 | Rewriting requires a preservation contract for blocks and metadata. |
+| create | partial | `7z`, not recorded by CI | Creates 7z archives with Store or LZMA2, one block for each file or solid blocks of up to 256 MiB, encrypted with AES-256 and with encrypted names when asked, and verifies each output before publication, with progress and Stop and no entry, size or time limit unless the caller sets one; the stage keeps the free-space reserve of its volume. |
+| rewrite | partial | `7z`, not recorded by CI | Delete, rename, new folders, and files added or replaced from disk, saved as a new file or in place. An ordinary save copies unchanged blocks with file CRCs, including encrypted blocks and methods ArcForge does not decode. A block that loses or replaces a file is decoded, checked and coded again, Copy as Copy and every other method as LZMA2, keeping its filter and encryption. New files are encrypted with the archive's password when anything in it is, and the header stays encrypted when it was. Splitting a block ArcForge does not decode, and an archive with header records it does not keep, are refused before anything is written. Set Password rewrites content with a new AES-256 key or removes encryption. A password change refuses blocks that need recoding if ArcForge cannot decode them or cannot check the retained data against file or block CRCs. |
 | repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
 
 | Feature | Status | Issue | Note |
 | --- | --- | --- | --- |
-| content_encryption | planned | #78 | Encrypted payloads are refused. |
-| header_encryption | planned | #78 | Encrypted headers are refused. |
-| solid_streams | partial | #78 | Supports one packed stream and retains decoder and filter state across members. |
+| content_encryption | partial |  | AES-256 with the archive's one password: read, written on create and kept by a save. 7z has no password check value, so a wrong password shows as a CRC mismatch, reported as Wrong password. Set Password rewrites content with a new AES-256 key or removes encryption. A password change refuses blocks that need recoding if ArcForge cannot decode them or cannot check the retained data against file or block CRCs. |
+| header_encryption | partial |  | An encrypted header is read with the password, written on create when the names are to be encrypted, and changed explicitly with Set Password. |
+| solid_streams | partial |  | Reads solid blocks of one packed stream, keeping decoder and filter state across members; creates solid blocks of up to 256 MiB; a save codes a block again when it loses or replaces a file, or when changing its encryption. |
 | volumes | unsupported |  | The format has no volume layout of its own: 7-Zip writes volumes as numbered byte splits of one archive (name.7z.001, name.7z.002, …), which the shared split reader opens from any part as the joined 7z, naming a missing or short part, and which `arcforge-cli split` writes from a 7z (#84). Swapped or repeated parts are refused by the 7z they make, its signature or checksums. New Archive does not offer 7z volumes (see the 7z-volumes-sfx record). |
-| comments | unsupported |  | Comments are not exposed. |
-| metadata_preservation | partial |  | The explicit metadata option restores recorded UTC modification times on verified outputs. AppleDouble files (._name) follow the macOS metadata choice of docs/apple-double.md. |
+| comments | unsupported |  | 7z has no archive comment. A header with entry comments, which some writers add as a file property, lists, and is not edited, as a save would lose them. |
+| metadata_preservation | partial |  | The explicit metadata option restores recorded UTC modification times on verified outputs. A save keeps every entry's names, times, attributes and anti-item flag. AppleDouble files (._name) follow the macOS metadata choice of docs/apple-double.md. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
-| stored | partial | partial | #78 | One packed stream and up to one supported filter during decoding. LZMA and LZMA2 dictionaries are bounded. |
-| lzma | partial | planned | #78 | One packed stream and up to one supported filter during decoding. LZMA and LZMA2 dictionaries are bounded. |
-| lzma2 | partial | partial | #78 | One packed stream and up to one supported filter during decoding. LZMA and LZMA2 dictionaries are bounded. |
+| stored | partial | partial |  | Read with up to one BCJ or Delta filter and AES-256. Create writes it, solid or not, encrypted or not, and a save writes it for a block it codes again, keeping the block's filter; 7-Zip reads the output back. Dictionaries are bounded by the memory available. |
+| lzma | partial | unsupported |  | Read only, with up to one BCJ or Delta filter and AES-256. A save copies a block in it as it is coded, and codes one it must split again as LZMA2. |
+| lzma2 | partial | partial |  | Read with up to one BCJ or Delta filter and AES-256. Create writes it, solid or not, encrypted or not, and a save writes it for a block it codes again, keeping the block's filter; 7-Zip reads the output back. Dictionaries are bounded by the memory available. |
+| bzip2 | partial | unsupported |  | Read only, with up to one BCJ or Delta filter and AES-256. A save copies a block in it as it is coded, and codes one it must split again as LZMA2. |
+| deflate | partial | unsupported |  | Read only, with up to one BCJ or Delta filter and AES-256. A save copies a block in it as it is coded, and codes one it must split again as LZMA2. |
+
+Evidence `7z`: fixtures `tests/fixtures/7zip-26.06-solid.hex`, `tests/fixtures/7zip-26.06-independent.hex`, `tests/fixtures/7zip-26.06-stored.hex`, `tests/fixtures/7zip-26.06-bcj-x86.hex`, `tests/fixtures/7zip-26.06-bcj-arm64.hex`, `tests/fixtures/7zip-26.06-delta4.hex`, `tests/fixtures/7zip-26.06-bcj2.hex`, `tests/fixtures/7zip-26.04-bcj-arm.hex`, `tests/fixtures/7zip-26.04-bcj-armt.hex`, `tests/fixtures/7zip-26.04-bcj-ppc.hex`, `tests/fixtures/7zip-26.04-bcj-sparc.hex`, `tests/fixtures/7zip-26.04-bcj-ia64.hex`, `tests/fixtures/7zip-26.04-bcj-riscv.hex`, `tests/fixtures/7zip-26.04-bzip2.hex`, `tests/fixtures/7zip-26.04-deflate.hex`, `tests/fixtures/7zip-26.04-deflate64.hex`, `tests/fixtures/7zip-26.04-ppmd.hex`, `tests/fixtures/7zip-26.04-lzma-solid.hex`, `tests/fixtures/7zip-26.04-aes-content.hex`, `tests/fixtures/7zip-26.04-aes-headers.hex`, `tests/fixtures/7zip-26.04-aes-bcj.hex`; tests `crates/core/src/archive/provider_tests/sevenz_codecs.rs::every_filter_and_method_7zip_writes_and_arcforge_reads_extracts_to_its_source`, `crates/core/src/archive/provider_tests/sevenz_codecs.rs::a_method_arcforge_does_not_decode_is_named_and_the_listing_stays`, `crates/core/src/archive/provider_tests/sevenz_codecs.rs::encrypted_content_lists_without_a_password_and_reads_with_the_right_one`, `crates/core/src/archive/provider_tests/sevenz_codecs.rs::an_encrypted_header_needs_the_password_to_list_and_a_wrong_one_is_named`, `crates/core/src/archive/provider_tests/sevenz_codecs.rs::an_encrypted_bcj_block_decrypts_then_filters`, `crates/core/src/archive/provider_tests/sevenz_codecs.rs::created_7z_archives_round_trip_in_every_mode`, `crates/core/src/archive/provider_tests/sevenz_edits.rs::a_solid_block_that_loses_a_file_is_coded_again_with_the_rest`, `crates/core/src/archive/provider_tests/sevenz_edits.rs::a_block_that_keeps_its_files_is_copied_as_it_is_coded`, `crates/core/src/archive/provider_tests/sevenz_edits.rs::files_from_disk_are_added_and_replace_files_of_a_solid_block`, `crates/core/src/archive/provider_tests/sevenz_edits.rs::an_encrypted_7z_keeps_its_encryption_and_new_files_take_its_password`, `crates/core/src/archive/provider_tests/sevenz_edits.rs::an_encrypted_header_stays_encrypted_after_a_save`, `crates/core/src/archive/provider_tests/sevenz_edits.rs::a_header_record_arcforge_does_not_keep_turns_editing_off`, `crates/core/src/archive/provider_tests/sevenz_edits.rs::a_canceled_or_failed_save_leaves_the_source_and_no_stage`; conformance cases `7z/`; targets none; source not recorded.
 
 ### TAR (USTAR) (`tar-ustar`)
 
-Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. A TAR with a compressed stream around it. GNU multivolume sets, star's other extensions and devices are listed, never created.
+Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. Also: ustar, v7 tar, cbt. A TAR with a compressed stream around it. GNU multivolume sets, star's other extensions and devices are listed, never created.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -218,7 +233,7 @@ Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. A TAR wit
 
 ### TAR (PAX) (`tar-pax`)
 
-Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. A TAR with a compressed stream around it. GNU multivolume sets, star's other extensions and devices are listed, never created.
+Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. Also: pax, posix tar. A TAR with a compressed stream around it. GNU multivolume sets, star's other extensions and devices are listed, never created.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -255,7 +270,7 @@ Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. A TAR wit
 
 ### TAR (GNU) (`tar-gnu`)
 
-Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. A TAR with a compressed stream around it. GNU multivolume sets, star's other extensions and devices are listed, never created.
+Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. Also: gnu tar, gtar. A TAR with a compressed stream around it. GNU multivolume sets, star's other extensions and devices are listed, never created.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -562,7 +577,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 
 ### RAR (`rar`)
 
-Epic #6 row: RAR generations/RAR5/new versions/solid/passwords/volumes/recovery. Provider: `rars`. Reading, testing and extracting RAR 1.3 to 7, creating RAR 4 and RAR 5 with recovery records and recovery volumes, deleting, renaming and commenting in RAR 1.5 to 5, repairing from a recovery record and rebuilding volumes from recovery volumes (#83). Reading and writing encrypted archives with a session password or one remembered in the system's credential store (#49), and reading and writing volume sets (#84), and editing encrypted archives with it (#402, #507).
+Epic #6 row: RAR generations/RAR5/new versions/solid/passwords/volumes/recovery. Provider: `rars`. Also: rar5, cbr. Reading, testing and extracting RAR 1.3 to 7, creating RAR 4 and RAR 5 with recovery records and recovery volumes, deleting, renaming and commenting in RAR 1.5 to 5, repairing from a recovery record and rebuilding volumes from recovery volumes (#83). Reading and writing encrypted archives with a session password or one remembered in the system's credential store (#49), and reading and writing volume sets (#84), and editing encrypted archives with it (#402, #507).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -596,27 +611,257 @@ Epic #6 row: RAR generations/RAR5/new versions/solid/passwords/volumes/recovery.
 | rar5 | partial | partial | #403 | RAR 5 compression with its x86, ARM and delta filters. New RAR 5 archives use it, with levels tuned to RAR's sizes and times: on the benchmark set levels 3 to 5 take within 1.2 times RAR's time, but at level 3 source code and executables pack about 8% larger than RAR, executables in 1.3 to 1.6 times its time, and on source code levels 4 and 5 take 2.5 to 3 times its CPU time (#403). |
 | rar7 | partial | unsupported |  | RAR 7 compression, which official RAR writes only for dictionaries over 4 GiB. Dictionaries up to RAR 7's 64 GiB are read; a file takes the memory its window can hold, at most its dictionary, and a window over 4 GiB is read only once the user allows it, as RAR and UnRAR read one only with -md (#583). A larger dictionary is refused for its entry. Not written: for a 4224 MiB dictionary rars needs 72 GiB of working memory, RAR 10 GiB (#405). |
 
+### AR (`ar`)
+
+Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `container-rs`. Common, GNU and BSD archives, with any number of members of one name. Object files in a library are files; their symbols are not read.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | By the signature !<arch>. An archive whose first member is debian-binary opens as a DEB, with AR under Open As. Thin and AIX archives are named and refused (#811). |
+| list | partial |  | Every member in one pass, with no entry, metadata, read or time limit: opening shows how much of the file it has read and stops when canceled. Lengths, offsets, alignment and counts are checked before they are used, and a file damaged after its first member lists what comes before the damage, with a warning. |
+| metadata | partial |  | Names from the header, the GNU name table and BSD's names before the data, with which of them; modification time, owner and group IDs and permissions. The symbol table is named in Info and not listed. |
+| read_stream | partial |  | Preview and Hash read the member. In a compressed part, the part is decoded from its start to the member, within the preview's read and time limits; a member whose earlier data is over the automatic preview's budget waits for Load Preview. Hash gives the SHA-256 of a member the archive records no check for, marked unconfirmed. |
+| raw_extract | partial |  | Files, folders, symbolic links and hard links, through the shared placement, link and collision policy; a path outside the destination is refused and two entries with one path stay two entries. Each compressed part is decoded once. Device files, FIFOs and entries without their data are skipped and reported. Package scripts are written as text files and nothing runs them. |
+| transformed_export | unsupported |  | The members are files already; there is no decoded representation to export. |
+| test | partial |  | Reads every member and checks the headers. AR records no check of the data, so every member is reported unverified. |
+| create | unsupported |  | Read only: TAR, which ArcForge writes, holds the same files with more of their metadata. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Damage is reported; writing a repaired file is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The format has no encryption. |
+| header_encryption | unsupported |  | The format has no encryption. |
+| solid_streams | unsupported |  | Members are stored one after another, each on its own. |
+| volumes | unsupported |  | The format is one file. A byte split of one opens from any part as the joined file (#84). |
+| comments | unsupported |  | AR has no comments. |
+| metadata_preservation | partial |  | Modification times and safe permissions can be restored, as for TAR. Owners, capabilities, extended attributes and the set-ID and sticky bits are shown or named and never applied; docs/packages.md lists them. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Members are stored as they are. |
+
+### CPIO (`cpio`)
+
+Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `container-rs`. One archive. Archives one after another in a file, as in a Linux initramfs, list the first, with a warning.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | By a valid header: new ASCII, with and without sums, portable ASCII, and old binary in both byte orders. A compressed stream whose decoded start is one opens as the CPIO, with the stream under Open As; .cpgz is CPIO in gzip. |
+| list | partial |  | Every member in one pass, with no entry, metadata, read or time limit: opening shows how much of the file it has read and stops when canceled. Lengths, offsets, alignment and counts are checked before they are used, and a file damaged after its first member lists what comes before the damage, with a warning. |
+| metadata | partial |  | Names, modification times, owner and group IDs, permissions, device numbers and hard links, and which header each member has. |
+| read_stream | partial |  | Preview and Hash read the member. In a compressed part, the part is decoded from its start to the member, within the preview's read and time limits; a member whose earlier data is over the automatic preview's budget waits for Load Preview. Hash gives the SHA-256 of a member the archive records no check for, marked unconfirmed. |
+| raw_extract | partial |  | Files, folders, symbolic links and hard links, through the shared placement, link and collision policy; a path outside the destination is refused and two entries with one path stay two entries. Each compressed part is decoded once. Device files, FIFOs and entries without their data are skipped and reported. Package scripts are written as text files and nothing runs them. |
+| transformed_export | unsupported |  | The members are files already; there is no decoded representation to export. |
+| test | partial |  | Reads every member and checks headers and sizes. The crc format records the sum of each file's bytes, which is compared, and a compressed CPIO is verified by its stream's own check. Other members are reported unverified. |
+| create | unsupported |  | Read only: TAR, which ArcForge writes, holds the same files with more of their metadata. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Damage is reported; writing a repaired file is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The format has no encryption. |
+| header_encryption | unsupported |  | The format has no encryption. |
+| solid_streams | partial |  | A compressed CPIO is one stream: members asked for in archive order are read in one pass, and a member before the current one decodes the stream again from its start. |
+| volumes | unsupported |  | The format is one file. A byte split of one opens from any part as the joined file (#84). |
+| comments | unsupported |  | CPIO has no comments. |
+| metadata_preservation | partial |  | Modification times and safe permissions can be restored, as for TAR. Owners, capabilities, extended attributes and the set-ID and sticky bits are shown or named and never applied; docs/packages.md lists them. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | No compression around the CPIO. |
+| deflate | partial | unsupported |  | gzip or zlib around the CPIO. |
+| bzip2 | partial | unsupported |  | bzip2 around the CPIO. |
+| lzma2 | partial | unsupported |  | XZ around the CPIO. |
+| lzma | partial | unsupported |  | lzip or .lzma around the CPIO. |
+| zstd | partial | unsupported |  | Zstandard around the CPIO. |
+| brotli | partial | unsupported |  | Brotli around the CPIO, with a .br name. |
+| lzw | partial | unsupported |  | Unix compress around the CPIO. |
+
+### XAR (`xar`)
+
+Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `container-rs`. Format version 1. An encoding of another name is listed and its member refused by name.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | By the signature xar!. An archive with PackageInfo or Distribution at its top, or PackageInfo in a top folder, opens as a PKG, with XAR under Open As. |
+| list | partial |  | Every member in one pass, with no entry, metadata, read or time limit: opening shows how much of the file it has read and stops when canceled. Lengths, offsets, alignment and counts are checked before they are used, and a file damaged after its first member lists what comes before the damage, with a warning. |
+| metadata | partial |  | Names, modification times, owners and groups, permissions, device numbers, links and the encoding of each member from the table of contents; extended attributes are named. |
+| read_stream | partial |  | Preview and Hash read the member. In a compressed part, the part is decoded from its start to the member, within the preview's read and time limits; a member whose earlier data is over the automatic preview's budget waits for Load Preview. Hash gives the SHA-256 of a member the archive records no check for, marked unconfirmed. |
+| raw_extract | partial |  | Files, folders, symbolic links and hard links, through the shared placement, link and collision policy; a path outside the destination is refused and two entries with one path stay two entries. Each compressed part is decoded once. Device files, FIFOs and entries without their data are skipped and reported. Package scripts are written as text files and nothing runs them. |
+| transformed_export | unsupported |  | The members are files already; there is no decoded representation to export. |
+| test | partial |  | The table of contents must match its checksum before anything is listed. Each member is compared with the SHA-1, SHA-256, SHA-512 or MD5 the table records for it. |
+| create | unsupported |  | Read only: TAR, which ArcForge writes, holds the same files with more of their metadata. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Damage is reported; writing a repaired file is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The format has no encryption. |
+| header_encryption | unsupported |  | The format has no encryption. |
+| solid_streams | unsupported |  | Each member is compressed on its own. |
+| volumes | unsupported |  | The format is one file. A byte split of one opens from any part as the joined file (#84). |
+| comments | unsupported |  | XAR has no comments. |
+| metadata_preservation | partial |  | Modification times and safe permissions can be restored, as for TAR. Owners, capabilities, extended attributes and the set-ID and sticky bits are shown or named and never applied; docs/packages.md lists them. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Members stored as they are. |
+| deflate | partial | unsupported |  | The gzip encoding, which holds zlib data. |
+| bzip2 | partial | unsupported |  | The bzip2 encoding. |
+| lzma | partial | unsupported |  | The lzma encoding; XZ data under that name is read too. |
+| lzma2 | partial | unsupported |  | The xz encoding. |
+
+### DEB (`deb`)
+
+Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `package-rs`. Also: udeb. The installed files are at the top and the package's own files in Package Data. Nothing installs, and no script runs. Dependencies are text.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | By the ar signature with debian-binary as the first member, or by the version line of the format before 2.0. Open As AR shows the members as they are. |
+| list | partial |  | Every member in one pass, with no entry, metadata, read or time limit: opening shows how much of the file it has read and stops when canceled. Lengths, offsets, alignment and counts are checked before they are used, and a file damaged after its first member lists what comes before the damage, with a warning. |
+| metadata | partial |  | The fields of the control file as data: name, version, architecture, description, maintainer, dependencies and others, and the names of the scripts. A signature member is reported as present or absent and is never checked, so neither opening nor testing says who made the package. |
+| read_stream | partial |  | Preview and Hash read the member. In a compressed part, the part is decoded from its start to the member, within the preview's read and time limits; a member whose earlier data is over the automatic preview's budget waits for Load Preview. Hash gives the SHA-256 of a member the archive records no check for, marked unconfirmed. |
+| raw_extract | partial |  | Files, folders, symbolic links and hard links, through the shared placement, link and collision policy; a path outside the destination is refused and two entries with one path stay two entries. Each compressed part is decoded once. Device files, FIFOs and entries without their data are skipped and reported. Package scripts are written as text files and nothing runs them. |
+| transformed_export | unsupported |  | The members are files already; there is no decoded representation to export. |
+| test | partial |  | Reads both members to their end and compares the check of their compression. Installed files are also compared with the package's md5sums list, which is all that a stored or .lzma member has. |
+| create | unsupported |  | Read only: a package is made by its system's own tools, which fill in what its package manager checks. |
+| rewrite | unsupported |  | Read only: a changed package would no longer match its signature and its package manager's checks. |
+| repair | unsupported |  | Damage is reported; writing a repaired file is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The format has no encryption. |
+| header_encryption | unsupported |  | The format has no encryption. |
+| solid_streams | partial |  | The control and the data member are one stream each, decoded in archive order. |
+| volumes | unsupported |  | The format is one file. A byte split of one opens from any part as the joined file (#84). |
+| comments | unsupported |  | DEB has no comments; the description is shown in Info. |
+| metadata_preservation | partial |  | Modification times and safe permissions can be restored, as for TAR. Owners, capabilities, extended attributes and the set-ID and sticky bits are shown or named and never applied; docs/packages.md lists them. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | control.tar and data.tar. |
+| deflate | partial | unsupported |  | gzip members. |
+| bzip2 | partial | unsupported |  | A bzip2 data member. |
+| lzma | partial | unsupported |  | An .lzma data member. |
+| lzma2 | partial | unsupported |  | XZ members. |
+| zstd | partial | unsupported |  | Zstandard members, as Ubuntu writes. |
+
+### RPM (`rpm`)
+
+Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `package-rs`. Also: srpm. Payloads in CPIO, with names in it or in the header alone. A delta RPM (#811) and a compression ArcForge does not read list the files of the header, and their data is refused by name. Nothing installs, and no script runs.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | By the signature of the RPM lead. Versions 3, 4 and 6 of the format, binary and source packages. |
+| list | partial |  | Every member in one pass, with no entry, metadata, read or time limit: opening shows how much of the file it has read and stops when canceled. Lengths, offsets, alignment and counts are checked before they are used, and a file damaged after its first member lists what comes before the damage, with a warning. |
+| metadata | partial |  | The header as data: name, version, architecture, summary, license, build host and time, digests and scripts, and each file's owner, permissions and flags; a file that the package only names is counted and not listed. A signature is reported as present or absent and is never checked, so neither opening nor testing says who made the package. |
+| read_stream | partial |  | Preview and Hash read the member. In a compressed part, the part is decoded from its start to the member, within the preview's read and time limits; a member whose earlier data is over the automatic preview's budget waits for Load Preview. Hash gives the SHA-256 of a member the archive records no check for, marked unconfirmed. |
+| raw_extract | partial |  | Files, folders, symbolic links and hard links, through the shared placement, link and collision policy; a path outside the destination is refused and two entries with one path stay two entries. Each compressed part is decoded once. Device files, FIFOs and entries without their data are skipped and reported. Package scripts are written as text files and nothing runs them. |
+| transformed_export | unsupported |  | The members are files already; there is no decoded representation to export. |
+| test | partial |  | The header must match its SHA-256 or SHA-1 and the payload is compared with its SHA-256, SHA-512 or MD5 when the package opens; each file is compared with the digest the header lists. SHA-3 digests are named and not compared (#811). Only the signature header has nothing that covers it. |
+| create | unsupported |  | Read only: a package is made by its system's own tools, which fill in what its package manager checks. |
+| rewrite | unsupported |  | Read only: a changed package would no longer match its signature and its package manager's checks. |
+| repair | unsupported |  | Damage is reported; writing a repaired file is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The format has no encryption. |
+| header_encryption | unsupported |  | The format has no encryption. |
+| solid_streams | partial |  | The payload is one stream: files asked for in archive order are read in one pass. |
+| volumes | unsupported |  | The format is one file. A byte split of one opens from any part as the joined file (#84). |
+| comments | unsupported |  | RPM has no comments; the description is shown in Info. |
+| metadata_preservation | partial |  | Modification times and safe permissions can be restored, as for TAR. Owners, capabilities, extended attributes and the set-ID and sticky bits are shown or named and never applied; docs/packages.md lists them. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | A payload without compression. |
+| deflate | partial | unsupported |  | A gzip payload. |
+| bzip2 | partial | unsupported |  | A bzip2 payload. |
+| lzma | partial | unsupported |  | An lzma payload. |
+| lzma2 | partial | unsupported |  | An XZ payload. |
+| zstd | partial | unsupported |  | A Zstandard payload. |
+
+### PKG (`pkg`)
+
+Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `package-rs`. Also: mpkg. Flat component and product packages. The files are shown where they would be installed and the package's own files in Package Data. An Apple Archive payload stays one entry (#810). The older package that is a folder is not a file to open. Nothing installs, and no script runs.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | By the XAR signature and PackageInfo or Distribution in its table of contents. Open As XAR shows the members as they are. |
+| list | partial |  | Every member in one pass, with no entry, metadata, read or time limit: opening shows how much of the file it has read and stops when canceled. Lengths, offsets, alignment and counts are checked before they are used, and a file damaged after its first member lists what comes before the damage, with a warning. |
+| metadata | partial |  | Identifier, version, title, install location, installed size and the components of a product, from PackageInfo and Distribution, and the names of the scripts. A signature is reported as present or absent and is never checked, so neither opening nor testing says who made the package. |
+| read_stream | partial |  | Preview and Hash read the member. In a compressed part, the part is decoded from its start to the member, within the preview's read and time limits; a member whose earlier data is over the automatic preview's budget waits for Load Preview. Hash gives the SHA-256 of a member the archive records no check for, marked unconfirmed. |
+| raw_extract | partial |  | Files, folders, symbolic links and hard links, through the shared placement, link and collision policy; a path outside the destination is refused and two entries with one path stay two entries. Each compressed part is decoded once. Device files, FIFOs and entries without their data are skipped and reported. Package scripts are written as text files and nothing runs them. |
+| transformed_export | unsupported |  | The members are files already; there is no decoded representation to export. |
+| test | partial |  | Every member is compared with its checksum in the table of contents, the payloads when the package opens and again to their end in a test. |
+| create | unsupported |  | Read only: a package is made by its system's own tools, which fill in what its package manager checks. |
+| rewrite | unsupported |  | Read only: a changed package would no longer match its signature and its package manager's checks. |
+| repair | unsupported |  | Damage is reported; writing a repaired file is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The format has no encryption. |
+| header_encryption | unsupported |  | The format has no encryption. |
+| solid_streams | partial |  | A component's payload is one stream, decoded in archive order. |
+| volumes | unsupported |  | The format is one file. A byte split of one opens from any part as the joined file (#84). |
+| comments | unsupported |  | PKG has no comments. |
+| metadata_preservation | partial |  | Modification times and safe permissions can be restored, as for TAR. Owners, capabilities, extended attributes and the set-ID and sticky bits are shown or named and never applied; docs/packages.md lists them. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Members stored as they are. |
+| deflate | partial | unsupported |  | A gzip payload, and the XAR's gzip encoding. |
+| bzip2 | partial | unsupported |  | The XAR's bzip2 encoding. |
+| lzma | partial | unsupported |  | The XAR's lzma encoding. |
+| lzma2 | partial | unsupported |  | A payload in pbzx chunks, as pkgbuild --compression latest writes. |
+
+### Microsoft Cabinet (`cab`)
+
+Epic #6 row: CAB None/MSZIP/LZX/Quantum, cabinet sets. Provider: `cab-rs`. Microsoft cabinets and cabinet sets; see [CAB support](cab.md). InstallShield cabinets are another format (#105), and the cabinets inside an MSI package are read through the MSI record (#90).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The MSCF signature followed by four zero bytes. An InstallShield cabinet, which starts with ISc(, is another format: it is named and refused (#105). |
+| list | partial |  | Every file of a cabinet or of its set, with no entry, metadata, read or time limit: opening shows its progress and stops when canceled. Counts, offsets and sizes are checked against the cabinet's length before they are used; the files of a cabinet damaged after its records are listed, and those past the damage fail when read. |
+| metadata | partial |  | Names, UTF-8 where a file's attributes say so, sizes, MS-DOS times, attributes, each file's folder and method, the cabinets of a set and their reserved space. An Authenticode signature is reported as present and never checked, so neither opening nor testing says who signed the cabinet. |
+| read_stream | partial |  | Stored, MSZIP and LZX folders, LZX with windows of 32 KiB to 2 MiB. A file in a stored folder reads its own blocks; one in a compressed folder is decoded from the folder's start, within the preview's read, memory and time limits. Each block checksum the cabinet records is compared as the block is read. |
+| raw_extract | partial |  | Files through the shared placement and collision policy: a path outside the destination is refused, and two files of one name stay two entries, which an extraction to one folder refuses. Each folder is decoded once, in archive order. Attributes are shown and not applied. |
+| transformed_export | unsupported |  | ZIP stores each payload as a file; there is no decoded or converted representation to export. |
+| test | partial |  | Decodes every file and compares the checksum of every data block that records one; a file in blocks without a checksum is reported unverified. A cabinet records no checksum of decoded data. |
+| create | partial |  | Writes one cabinet with stored files. The staged file is checked against the selected inputs before publishing. Parent paths imply folders, and empty folders are refused. |
+| rewrite | unsupported |  | Rewriting is unavailable: a changed cabinet would lose its Authenticode signature, and an installer would no longer find it in its set. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The format has no encryption. |
+| header_encryption | unsupported |  | The format has no encryption. |
+| solid_streams | partial |  | A compressed folder is one stream for its files: a test or an extraction decodes it once from its start, a preview up to the file. |
+| volumes | partial |  | A cabinet set opens from any of its cabinets: the others are found through the names each cabinet records, in the same folder, or chosen with Choose File… or `--sidecar`, and a missing cabinet or one of another set, place or method is named. A file that continues across cabinets reads as one. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | A file's time is an MS-DOS local time without a time zone: it is shown and not restored. Attributes are shown and not applied. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | partial |  | Blocks stored as they are. |
+| mszip | partial | unsupported |  | Deflate blocks of at most 32 KiB, each with the 32 KiB of data before it as its history. |
+| lzx | partial | unsupported |  | Windows of 2^15 to 2^21 bytes, decoded by the lzxd crate; damaged data is reported, never a crash. |
+| quantum | unsupported | unsupported | #828 | Listed, and its files refused by name: the candidate decoder still needs provenance and compatibility evidence (#828). |
+
 ## Pending formats
 
 Each row is planned for every operation; the linked issues own the work and the boundary says what a future provider must not assume.
 
 | Format | Epic #6 row | Aliases | Issues | Boundary |
 | --- | --- | --- | --- | --- |
-| ZIP with extended codecs and encryption (`zip-extended`) | Extended ZIP codecs/AES-256 read-create-rewrite/legacy encrypted input/comments |  | #77, #34, #35, #49, #7 | Codec and encryption support need independent evidence per method and direction; #7 owns name and comment interpretation. |
-| ZIP-based document and package formats (`zip-aliases`) | ZIP aliases JAR/WAR/EAR/EPUB/APK/OOXML/CBZ, CBR/CB7/CBT | jar, war, ear, epub, apk, docx, xlsx, pptx, cbz | #77 | Semantic and signature validity is separate from repacking. CBR, CB7 and CBT map to their actual RAR, 7z or TAR container. |
-| Writing 7z volumes and self-extracting archives (`7z-volumes-sfx`) | 7z volumes and Windows SFX creation | 7z.001, 7z sfx | #78, #120 | A 7z split into volumes opens from any part, and `arcforge-cli split` writes one from a 7z (see the 7z record, #84); New Archive does not offer 7z volumes (#78). Creating an SFX is an explicit output mode with stub provenance; rewriting arbitrary executables stays disabled. |
+| Writing 7z volumes and self-extracting archives (`7z-volumes-sfx`) | 7z volumes and Windows SFX creation | 7z.001, 7z sfx | #120 | A 7z split into volumes opens from any part, and `arcforge-cli split` writes one from a 7z (see the 7z record, #84); New Archive does not offer 7z volumes. Creating an SFX is an explicit output mode with stub provenance (#120); ordinary 7z output is never presented as one, and rewriting arbitrary executables stays disabled. |
 | Raw Deflate stream (`deflate-raw`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z |  | #378 | A raw stream has no header or check; it is never chosen from an extension alone. |
 | Raw LZMA2 stream (`lzma2-raw`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z |  | #378 | Needs an explicit framing contract rather than extension guessing. |
-| Unix ar (`ar`) | AR/DEB/CPIO/CPGZ/RPM/XAR | a | #85 | Static payload export only. |
-| Debian package (`deb`) | AR/DEB/CPIO/CPGZ/RPM/XAR |  | #85 | Static payload export; signatures and rebuilding are separate. |
-| cpio (`cpio`) | AR/DEB/CPIO/CPGZ/RPM/XAR | cpgz | #85 | CPGZ is cpio inside gzip and composes with the gzip stream. |
-| RPM package (`rpm`) | AR/DEB/CPIO/CPGZ/RPM/XAR |  | #85 | Static payload export; scripts never run. |
-| XAR (`xar`) | AR/DEB/CPIO/CPGZ/RPM/XAR | pkg | #85 | Static payload export; signatures are reported, not trusted. |
-| Microsoft Cabinet (`cab`) | CAB None/MSZIP/LZX/Quantum, cabinet sets |  | #86 | Distinct from InstallShield CAB; codec and encoder claims cover a subset. |
 | WIM, split WIM and ESD (`wim`) | WIM/split WIM/ESD/solid variants | swm, esd | #87 | Per-image, per-codec and preservation evidence. |
 | LHA and ARJ (`lha`) | LHA/LZH/ARJ/CHM/HXS | lzh, arj | #113 | Research needs production follow-ups; the family stays pending until then. |
 | Compiled HTML Help (`chm`) | LHA/LZH/ARJ/CHM/HXS | hxs | #113 | Research needs production follow-ups; the family stays pending until then. |
-| Split WIM and cabinet sets (`split-volumes`) | Numbered raw byte splits/native ZIP/7z/RAR/SFX volumes |  | #87, #86 | Native layouts of several files that ArcForge does not read yet: a split WIM (name.swm, name2.swm, …, #87) and a cabinet set (#86). The other layouts of this row ship: a split ZIP (name.z01, name.z02, … name.zip, #491) is part of the ZIP record, RAR volume sets are part of the RAR record (#84), and 7z volumes are numbered byte splits. Numbered byte splits (name.zip.001, name.7z.001, name.001; three digits or more, with .1000 after .999 as 7-Zip writes them) open from any part as the file their parts make (#84): part 1 and the parts after it are found by name beside the opened part, or chosen with Choose File… or `--sidecar`; the split ends at the first missing number, a missing part is named when any later part is in the folder, and every part but the last must be as long as the first. A split of more than one part is copied into a private temporary file before its archive is opened, with progress and Cancel, outside an open's default read and time limits but within those a script sets; the archive saves only as a new file. `split` and `join` in the CLI write parts or a joined file through a stage, checking every length and the SHA-256, and never replace a file. Joining is not repair: swapped or repeated parts of the right length are found only by the archive they make, whose directory, signature or checksums refuse it; extraction stops at the first entry whose data fails its check. |
+| Split WIM (`split-volumes`) | Numbered raw byte splits/native ZIP/7z/RAR/SFX volumes |  | #87 | A native layout of several files that ArcForge does not read yet: a split WIM (name.swm, name2.swm, …, #87). The other layouts of this row ship: a cabinet set is part of the CAB record (#86), a split ZIP (name.z01, name.z02, … name.zip, #491) is part of the ZIP record, RAR volume sets are part of the RAR record (#84), and 7z volumes are numbered byte splits. Numbered byte splits (name.zip.001, name.7z.001, name.001; three digits or more, with .1000 after .999 as 7-Zip writes them) open from any part as the file their parts make (#84): part 1 and the parts after it are found by name beside the opened part, or chosen with Choose File… or `--sidecar`; the split ends at the first missing number, a missing part is named when any later part is in the folder, and every part but the last must be as long as the first. A split of more than one part is copied into a private temporary file before its archive is opened, with progress and Cancel, outside an open's default read and time limits but within those a script sets; the archive saves only as a new file. `split` and `join` in the CLI write parts or a joined file through a stage, checking every length and the SHA-256, and never replace a file. Joining is not repair: swapped or repeated parts of the right length are found only by the archive they make, whose directory, signature or checksums refuse it; extraction stops at the first entry whose data fails its check. |
 | PE executables (`pe`) | PE EXE/DLL/SYS sections/resource tree/overlay | exe, dll, sys | #88 | Raw resources and ICO, BMP or text transforms are separate representations. |
 | ELF, Mach-O, COFF and TE objects (`object-files`) | ELF/Mach-O universal/COFF/TE | elf, mach-o, coff, te | #88 | Bounded read-only object views. |
 | Self-extracting and embedded archives (`embedded-archives`) | SFX and embedded archive alternate views | sfx | #53, #88 | Structural detection keeps the outer view; the first magic match is not trusted. A self-extracting RAR already opens as a RAR (#423). |
@@ -653,7 +898,7 @@ Each row is planned for every operation; the linked issues own the work and the 
 | IMP, AIN, UC2, RK, Limit and old JAR (`legacy-archives`) | IMP/AIN/UC2/RK/Limit-LIM/old JAR .j | imp, ain, uc2, rk, lim, j | #113 | Old .j is not a Java JAR; each family stays tracked. |
 | User helper formats and WCX compatibility (`helper-formats`) | User helper formats/Windows WCX/Observer compatibility | wcx, observer | #114 | A portable protocol is distinct from the Windows plugin ABI; host isolation is required. |
 
-67 records cover 47 matrix rows; aliases and extensions are not counted as formats.
+66 records cover 47 matrix rows; aliases and extensions are not counted as formats.
 
 ## Native preview hosts
 

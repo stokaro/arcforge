@@ -588,6 +588,7 @@ impl Question {
                 },
                 filter: None,
                 formats: None,
+                access: None,
             },
             _ => FilePickerRequest {
                 title: "Choose a Folder for the Changed Files".into(),
@@ -595,6 +596,7 @@ impl Question {
                 mode: FilePickerMode::Folders { multiple: false },
                 filter: None,
                 formats: None,
+                access: None,
             },
         }
     }
@@ -825,6 +827,7 @@ fn recovery_panel(recovery: &Recovery) -> FilePickerRequest {
         mode: FilePickerMode::Folders { multiple: false },
         filter: None,
         formats: None,
+        access: None,
     }
 }
 
@@ -1327,6 +1330,7 @@ impl ArchiveWorkspace {
                 },
                 filter: None,
                 formats: None,
+                access: None,
             };
             self.show_temporary_panel(Prompt::Editor(Box::new(offer)), request, parent, context);
         } else if let Some(problem) = offer.conflict(

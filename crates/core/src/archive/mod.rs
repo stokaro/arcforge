@@ -4,11 +4,14 @@ mod apple_double;
 mod apple_double_index;
 mod apple_double_inspect;
 pub mod backends;
+#[cfg_attr(arcforge_variant = "unpacker-free", path = "cab/absent.rs")]
+pub mod cab;
 mod capabilities;
 mod checksums;
 #[cfg(test)]
 mod conformance;
 mod container;
+mod conversion;
 mod creation;
 pub mod credentials;
 mod destination;
@@ -18,6 +21,7 @@ mod extraction;
 mod filename_decisions;
 mod filename_profiles;
 mod filter;
+mod folder;
 mod free_space;
 mod inputs;
 mod integrity;
@@ -35,6 +39,8 @@ mod network_flush;
 mod open_progress;
 #[cfg(test)]
 mod open_progress_measure;
+#[cfg_attr(arcforge_variant = "unpacker-free", path = "package/absent.rs")]
+pub mod package;
 pub mod passphrase;
 mod password;
 mod placement;
@@ -65,6 +71,9 @@ mod zip_metadata;
 
 #[cfg(test)]
 mod provider_tests;
+#[cfg(test)]
+#[path = "../../../../tests/support/zip_method_corpus.rs"]
+mod zip_method_corpus;
 
 pub use apple_double::{
     AppleDoubleAction, AppleDoubleChoice, AppleDoubleItem, AppleDoubleOf, AppleDoubleOutcome,
@@ -86,6 +95,7 @@ pub use checksums::{
     check_checksums, checksum_list, list_line, parse_checksum_list, verify_checksums,
 };
 pub use container::*;
+pub use conversion::*;
 pub use creation::*;
 pub use diagnosis::{OpenDiagnosis, OpenFailure, diagnose_open, diagnose_source};
 pub use editing::{
@@ -102,6 +112,8 @@ pub use extraction::*;
 pub use filename_decisions::*;
 pub use filename_profiles::*;
 pub use filter::*;
+#[cfg(target_os = "macos")]
+pub(crate) use folder::may_save;
 pub use free_space::FREE_SPACE_RESERVE;
 pub use inputs::{
     ArchiveItem, InputAction, InputLimits, InputPlan, InputRequest, InputSkip, KeepReason,
@@ -120,7 +132,9 @@ pub use memory::{DecoderMemory, MemoryLimit};
 pub use metadata_policy::*;
 pub use names::*;
 pub use open_progress::{OpenEstimate, OpenPhase, OpenProgress, OpenProgressSink, TimeLeft};
-pub use password::{ArchivePassword, PasswordEvidence, PasswordInputError, PasswordStatus};
+pub use password::{
+    ArchivePassword, PasswordChange, PasswordEvidence, PasswordInputError, PasswordStatus,
+};
 pub use placement::{BlockReason, ConflictChoice, ExistingKind, SkipReason};
 pub use portable_cleanup::*;
 pub use preview_host::*;
@@ -459,6 +473,12 @@ impl ArchiveSnapshot {
         self.session.metadata_properties(None).header_encrypted == Some(true)
     }
 
+    /// Whether `entry` sits in a solid stream, whose entries decode one
+    /// after the other: reaching it decodes the ones before it too.
+    pub fn in_solid_stream(&self, entry: EntryId) -> bool {
+        self.session.solid_group(entry).is_some()
+    }
+
     /// Whether this archive was read from inside an encrypted one (#54):
     /// an enclosing entry, or an enclosing archive's list of files, was
     /// decrypted to reach it, so what it holds is as secret as that.
@@ -573,6 +593,9 @@ pub struct EditReport {
     /// Copies of entries written under new paths.
     pub entries_copied: usize,
     pub entries_retained: usize,
+    /// What the save encrypted or decrypted, in a ZIP.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub encryption: Option<RewriteEncryption>,
     pub bytes_written: u64,
     pub retained_crc32_verified: bool,
     /// Retained files whose packed data the save copied as it was, without
@@ -954,6 +977,15 @@ pub enum ArchiveError {
         path: String,
         reason: String,
     },
+    /// The operation needs this folder, and the user has allowed ArcForge
+    /// only files in it. Nothing was published. Only a variant in the App
+    /// Sandbox reports it.
+    FolderNotGranted {
+        folder: String,
+        /// The folder as the file system has it, to ask the user for it.
+        #[serde(skip)]
+        native: Box<std::path::PathBuf>,
+    },
     /// The destination volume is low on free space. Extraction has no size
     /// limit; it stops while `reserve` bytes are still free so the disk does
     /// not fill. `needed` is set when recorded sizes showed the shortfall
@@ -1161,6 +1193,9 @@ impl fmt::Display for ArchiveError {
             }
             Self::DestinationNotWritable { path, reason } => {
                 write!(f, "cannot replace {path:?}: {reason}")
+            }
+            Self::FolderNotGranted { folder, .. } => {
+                write!(f, "macOS has not allowed ArcForge to use the folder {folder:?}")
             }
             Self::InsufficientSpace {
                 available,

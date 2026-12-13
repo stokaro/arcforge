@@ -7,9 +7,9 @@ use std::io::Write as _;
 use std::path::Path;
 
 use super::super::super::{
-    ArchiveError, ArchiveSnapshot, CancellationToken, EntryKind, EntryLink, ExtractionLimits,
-    ExtractionOptions, ExtractionReport, ExtractionSelection, SkipReason, extract_archive,
-    extract_archive_with,
+    ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, EntryKind, EntryLink,
+    ExtractionLimits, ExtractionOptions, ExtractionReport, ExtractionSelection, SkipReason,
+    StreamLimits, export_entry, extract_archive, extract_archive_with, write_archive_inventory,
 };
 use super::fixtures::{Folder, Header, Magic, Raw, open};
 
@@ -308,4 +308,36 @@ fn links_to_a_file_left_out_are_read_in_the_one_pass() {
             &output.join("out/late")
         ));
     }
+}
+
+/// A hard link records no size, and its data is the file's.
+#[test]
+fn a_hard_link_exports_the_data_of_its_file() {
+    let mut raw = Raw::default();
+    raw.file(Magic::Ustar, "a.txt", b"payload\n")
+        .link(b'1', "hard", "a.txt");
+    let folder = Folder::new();
+    let snapshot = open(&folder.write("hard.tar", &raw.end())).unwrap();
+    assert_eq!(snapshot.entries[1].recorded_size(), Some(0));
+    let mut inventory = Vec::new();
+    write_archive_inventory(
+        &snapshot,
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+        &mut inventory,
+    )
+    .unwrap();
+    let inventory: serde_json::Value = serde_json::from_slice(&inventory).unwrap();
+    let output = folder.path("exported");
+    export_entry(
+        &snapshot,
+        1,
+        inventory["view_revision"].as_str().unwrap(),
+        &output,
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+        &mut Vec::new(),
+    )
+    .unwrap();
+    assert_eq!(fs::read(&output).unwrap(), b"payload\n");
 }

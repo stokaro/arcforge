@@ -23,6 +23,8 @@ pub use macos::{
     folder_with_subfolders_icon, generic_file_icon, persistent_scrollbars, reduce_motion,
     review_inputs, show_alert, supports_native_shell, title_bar_height,
 };
+#[cfg(target_os = "macos")]
+pub use macos::{ScopedAccess, ask_access, create_bookmark, start_bookmark};
 
 /// One request from the system to open files in ArcForge: an
 /// open-documents Apple event from Finder's Open and Open With, the Dock,
@@ -220,6 +222,41 @@ pub(crate) fn alert_answer(buttons: &[AlertButton], response: isize) -> Option<u
         AlertButton::Action(action) => Some(*action),
         AlertButton::Dismiss => None,
     }
+}
+
+/// An open sheet that asks the user to allow one file or folder, for an
+/// edition in the App Sandbox (#634). Choosing it there is what allows it.
+/// [`ask_access`] shows it.
+#[cfg(target_os = "macos")]
+pub struct AccessPanel<'a> {
+    pub path: &'a std::path::Path,
+    /// Whether `path` is a folder. The panel then opens in it, so its button
+    /// allows it without a selection.
+    pub folder: bool,
+    /// What it is for, above the files.
+    pub message: &'a str,
+    /// The button that allows it: "Allow".
+    pub button: &'a str,
+    /// What another choice is told.
+    pub correction: &'a str,
+}
+
+/// Whether `chosen` is `asked` or a folder that holds it.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn holds(chosen: &std::path::Path, asked: &std::path::Path) -> bool {
+    asked.starts_with(chosen)
+        || matches!(
+            (chosen.canonicalize(), asked.canonicalize()),
+            (Ok(chosen), Ok(asked)) if asked.starts_with(&chosen)
+        )
+}
+
+/// Whether Finder hides `path` or a folder around it for its name, so that
+/// the panel has to show hidden files.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn is_hidden(path: &std::path::Path) -> bool {
+    path.iter()
+        .any(|name| name.as_encoded_bytes().starts_with(b"."))
 }
 
 /// A save sheet that chooses the new file's type in a Format pop-up below
@@ -813,8 +850,12 @@ pub enum Command {
     NewArchive,
     OpenArchive,
     OpenByPath,
+    ConvertArchive,
     /// File > Open As…: open the archive file another way (#53).
     OpenAs,
+    /// File > Set Password…: a new password for the open archive's files,
+    /// or none (#77).
+    ArchivePassword,
     /// File > Forget Remembered Password (#49).
     ForgetRememberedPassword,
     /// File > Forget All Remembered Passwords… (#49).
@@ -1079,10 +1120,13 @@ pub struct State {
     /// Save over the opened archive without a panel.
     pub can_save: bool,
     pub can_save_as: bool,
+    pub can_convert_archive: bool,
     /// Reopen the current archive from disk (asks before discarding edits).
     pub can_reopen: bool,
     /// The archive file can be read another way, and nothing is staged.
     pub can_open_as: bool,
+    /// The open archive's provider changes the password of its files.
+    pub can_change_password: bool,
     /// The keychain holds a password ArcForge may remember for the open
     /// archive, and one archive is open.
     pub can_forget_password: bool,
@@ -1192,8 +1236,10 @@ impl Default for State {
             can_redo: false,
             can_save: false,
             can_save_as: false,
+            can_convert_archive: false,
             can_reopen: false,
             can_open_as: false,
+            can_change_password: false,
             can_forget_password: false,
             can_forget_all_passwords: false,
             can_filename_encoding: false,
@@ -1459,6 +1505,31 @@ mod alert_tests {
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_around_the_one_asked_for_answers_too() {
+        use std::path::Path;
+        let asked = Path::new("/Users/Someone/Downloads/a.zip");
+        for (chosen, right) in [
+            ("/Users/Someone/Downloads/a.zip", true),
+            ("/Users/Someone/Downloads", true),
+            ("/", true),
+            ("/Users/Someone/Downloads/b.zip", false),
+            ("/Users/Someone/Down", false),
+            ("/Users/Someone/Downloads/a.zip/inner", false),
+        ] {
+            assert_eq!(holds(Path::new(chosen), asked), right, "{chosen}");
+        }
+        let place = tempfile::tempdir().unwrap();
+        std::fs::create_dir(place.path().join("real")).unwrap();
+        std::os::unix::fs::symlink("real", place.path().join("link")).unwrap();
+        assert!(holds(
+            &place.path().join("real"),
+            &place.path().join("link")
+        ));
+        assert!(!is_hidden(asked));
+        assert!(is_hidden(Path::new("/Users/Someone/.cache/a.zip")));
+    }
 
     #[test]
     fn search_joins_the_inspector_then_returns_to_standalone_width() {

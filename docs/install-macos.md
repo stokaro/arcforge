@@ -1,10 +1,17 @@
 # Installing ArcForge on macOS
 
 ArcForge runs on macOS 11 Big Sur and later, on Apple silicon and Intel
-Macs. Each architecture has its own disk image:
-`arcforge-{version}-aarch64-apple-darwin-free-unsigned.dmg` for Apple silicon
-and `arcforge-{version}-x86_64-apple-darwin-free-unsigned.dmg` for Intel. They
-come from CI (the `arcforge-{target}` artifacts) and contain the free edition.
+Macs. An older system does not open it: an alert of macOS itself says that
+this version of ArcForge cannot be used with that version of macOS.
+
+The universal disk image,
+`arcforge-{version}-universal-apple-darwin-free-unsigned.dmg`, works on every
+Mac. Each architecture also has an image of its own, about half the size:
+`arcforge-{version}-aarch64-apple-darwin-free-unsigned.dmg` for Apple silicon and
+`arcforge-{version}-x86_64-apple-darwin-free-unsigned.dmg` for Intel. All three
+hold the same free edition of ArcForge, and one can replace another. The
+development images come from CI (the `arcforge-{target}` artifacts; the
+universal one from runs on main).
 
 The free edition is signed ad hoc and is never notarized by Apple. Only the paid
 editions are: the Mac App Store edition and the paid direct download, which is

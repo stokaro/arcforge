@@ -21,6 +21,8 @@ impl WorkspaceCommand {
             | Self::ExtractWith(_)
             | Self::OpenPresetSettings
             | Self::SelectByFilter(_) => EditionFeature::Automation,
+            Self::ConvertArchive => EditionFeature::Conversion,
+            Self::ArchivePassword => EditionFeature::ProtectedArchives,
             Self::RenameSelected => EditionFeature::Renaming,
             Self::AddFiles(mode) | Self::AddFolder(mode) if *mode != UpdateMode::AddReplace => {
                 EditionFeature::UpdateFromDisk
@@ -204,7 +206,8 @@ pub(super) fn check(edition: BuildVariant, task: &Task) -> Result<(), ArchiveErr
     use super::filename_review::FilenameTask;
     use super::recovery::RecoveryTask;
     use EditionFeature::{
-        Automation, Creating, Editing, EditorChanges, Passwords, ProtectedArchives, Renaming,
+        Automation, Conversion, Creating, Editing, EditorChanges, Passwords, ProtectedArchives,
+        Renaming,
     };
 
     let allowed = match task {
@@ -225,6 +228,7 @@ pub(super) fn check(edition: BuildVariant, task: &Task) -> Result<(), ArchiveErr
         {
             false
         }
+        Task::ReviewConversion(_) | Task::ConvertArchive(_) => edition.has(Conversion),
         Task::Unlock { .. } => edition.has(Passwords),
         Task::Filter { select, .. } => select.is_none() || edition.has(Automation),
         Task::PlanCreation { filter, preset, .. } => {
@@ -249,6 +253,7 @@ pub(super) fn check(edition: BuildVariant, task: &Task) -> Result<(), ArchiveErr
         Task::PlanInputs { target, .. } => edition.updates(target.mode),
         Task::Edit { action, .. } => match action {
             EditAction::Rename { .. } | EditAction::Move { .. } => edition.has(Renaming),
+            EditAction::Password(_) => edition.has(ProtectedArchives),
             EditAction::EditorReplacement(_) => edition.has(EditorChanges),
             EditAction::AddInputs(plan) => edition.updates(plan.mode),
             _ => true,

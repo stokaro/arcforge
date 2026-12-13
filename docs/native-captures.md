@@ -137,7 +137,7 @@ macOS-specific.
 | `53-add-picked-review-native-window.png` (Windows and Linux) | None | The real disk-input worker presents the owned native review with Archive root, Agenda.txt, and Stage Changes. The observer invokes the verified Windows button or GTK mnemonic. |
 | `client/54-add-staged.png` (Windows and Linux) | None | The native answer stages Agenda.txt and enables Save. The source archive and disk input retain their original bytes. |
 | `55-new-archive-review-native-window.png` (all OSes) | None | The New Archive worker plans the synthetic Agenda.txt. The owned dialog shows its proposed entry and default ZIP settings, with three actions besides Cancel (#502): Choose Destination, Add More Inputs and Options. The readiness record lists the settings behind Options: Compression, One ZIP per Input and ZIP Write Limits. The observer chooses Choose Destination. |
-| `56-new-archive-format-native-window.png` (all OSes) | None | Choose Destination opens the platform save panel, titled Create Archive (Create archive on Windows) and named Agenda.txt.zip. Its Format control lists ZIP, 7z, RAR, TAR, TAR with each of seven compressions and, because the plan is one file, the seven single-file formats, with ZIP selected: an accessory pop-up on macOS, the file types on Windows and the portal filters on Linux (#502). The readiness record lists the types; on macOS the driver also reads the pop-up items from the sheet. The panel is canceled, which returns to the review. |
+| `56-new-archive-format-native-window.png` (all OSes) | None | Choose Destination opens the platform save panel, titled Create Archive (Create archive on Windows) and named Agenda.txt.zip. Its Format control lists ZIP, 7z, RAR, CAB, TAR, TAR with each of seven compressions and, because the plan is one file, the seven single-file formats, with ZIP selected: an accessory pop-up on macOS, the file types on Windows and the portal filters on Linux (#502). The readiness record lists the types; on macOS the driver also reads the pop-up items from the sheet. The panel is canceled, which returns to the review. |
 | `57-new-archive-method-native-window.png` (all OSes) | None | The capture chooses Options and then Compression in that review before it is shown again. The native dialog Compression Method offers the ZIP methods Deflate and Store, and Cancel; another type is chosen in the save panel. The observer selects Store, and the capture answers ZIP Compatibility with Automatic. |
 | `58-new-archive-destination-native-window.png` and `59-new-archive-error-native-window.png` (all OSes) | None | The review shows Store and ZIP64 when needed. After the observer chooses a destination, the capture supplies a fixture path that already exists. The ZIP worker refuses it, and the same review offers retry with the original document and staged edits intact. |
 | `client/60-new-archive-created.png` (all OSes) | None | The retry supplies a fresh path. ArcForge opens the verified Meeting Pack.zip with Agenda.txt and no unsaved changes. The driver checks the prior ZIP, input, and occupied name throughout. Python zipfile verifies the new ZIP and a CLI archive using the same options. |
@@ -341,7 +341,7 @@ destination folder untouched.
 
 Scenes 112 and 113 run between the conflict list and scene 37. Scene 112
 dismisses the list and submits a real destination check of the same fixture.
-In the capture build, its worker waits at the first Checking progress event
+In the capture build, its job waits at the first Checking progress event
 until the workspace's cancellation token is set. macOS captures the owned
 AppKit progress sheet and invokes its Cancel button after the snapshot.
 Windows checks the owned HWND, progress-bar class, and disabled archive owner,
@@ -352,12 +352,34 @@ the worker that it received cancellation, and an untouched destination and
 ZIP. The workspace closes the returned options before taking the second
 image.
 
+Scene 120 runs after scene 113 (#46). It extracts the whole demo archive
+into a new folder under `operations` beside the fixture, moves that
+extraction to the background as extracting again does, and starts Test
+Archive. A gate of the capture build holds each job before it reads, until
+its cancellation token is set, so both stay running with no measured
+progress. The validator requires **2 Operations…** in the status bar, the
+lines `Extract “workspace-demo.zip” · Running…` and `Test
+“workspace-demo.zip” · Running…`, the status line of the test and a free
+window worker. Scene 37 stops both jobs and waits until they have ended
+before it starts.
+
 Scene 37 selects the moved `Documents/README.txt`, chooses Copy, selects
 `Documents` and chooses Paste. `Documents` already holds
 the README, so the copy takes the platform's copy name ("README copy.txt" on
 macOS, "README - Copy.txt" on Windows, "README (copy).txt" on Linux). The
 validator requires that one staged copy, selected and drawn in the list with
 the added-item marker.
+
+## Archive conversion review
+
+Scene **119** opens the commented `workspace-demo.zip` and dispatches
+**File > Convert Archive…**. The capture supplies a new PAX TAR path to
+the regular Save panel completion handler. The real platform dialog
+shows the source, destination, comment loss, and Cancel as the default.
+The observer dismisses it through the system. The run verifies that the
+ZIP is unchanged and that no conversion output was written. It captures
+the review and cancellation only. The save panel, password and memory
+prompts, and confirmed output have separate workspace tests.
 
 ## Filename review, persistence and conversion scenes
 

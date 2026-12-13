@@ -166,16 +166,12 @@ fn the_build_is_the_unpacker() {
     for feature in EditionFeature::ALL {
         assert!(!BuildVariant::CURRENT.has(feature), "{feature:?}");
     }
-    let providers: Vec<&str> = builtin_registry()
+    let mut providers: Vec<&str> = builtin_registry()
         .descriptors()
         .map(|descriptor| descriptor.id.as_str())
         .collect();
-    for absent in ["rar", "7z", "sevenz"] {
-        assert!(
-            !providers.iter().any(|id| id.contains(absent)),
-            "{providers:?}"
-        );
-    }
+    providers.sort_unstable();
+    assert_eq!(providers, ["stream-rs", "tar-rs", "zip-rs"]);
     assert!(arcforge_core::archive::credentials::system_store().is_none());
 }
 
@@ -227,7 +223,7 @@ fn zip_and_tar_gz_open_list_and_extract_under_any_name() {
 fn other_formats_and_an_encrypted_zip_are_refused_whatever_their_names() {
     let folder = Folder::new("refuse");
     let raw_tar = tar(&[("notes.txt", NOTES)]);
-    let cases: [(&str, Vec<u8>, &str); 10] = [
+    let cases: [(&str, Vec<u8>, &str); 11] = [
         (
             "archive.rar",
             rar(),
@@ -239,6 +235,11 @@ fn other_formats_and_an_encrypted_zip_are_refused_whatever_their_names() {
         ("renamed.tar.gz", raw_tar, "does not open"),
         ("notes.txt.gz", gzip(NOTES), "holds no TAR archive"),
         ("renamed.tgz", gzip(NOTES), "holds no TAR archive"),
+        (
+            "zip-under-gzip.tgz",
+            gzip(&ordinary_zip()),
+            "holds no TAR archive",
+        ),
         (
             "archive.tar.bz2",
             b"BZh91AY&SY\x00\x00\x00\x00".to_vec(),
@@ -334,8 +335,8 @@ fn every_operation_that_writes_refuses() {
     use std::collections::{BTreeMap, BTreeSet};
 
     use arcforge_core::archive::{
-        ArchiveEdits, InputLimits, StagedFiles, StreamLimits, plan_new_archive_inputs,
-        save_archive_copy,
+        ArchiveEdits, ConversionConsent, ConversionFormat, ConversionOptions, InputLimits,
+        StagedFiles, StreamLimits, convert_archive, plan_new_archive_inputs, save_archive_copy,
     };
 
     let folder = Folder::new("write");
@@ -385,5 +386,21 @@ fn every_operation_that_writes_refuses() {
         .unwrap_err(),
     );
     assert!(!saved.exists());
+    let converted = folder.0.join("converted.tar");
+    left_out(
+        convert_archive(
+            &snapshot,
+            &converted,
+            ConversionOptions {
+                format: ConversionFormat::Tar,
+                consent: ConversionConsent::default(),
+            },
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap_err(),
+    );
+    assert!(!converted.exists());
     assert_eq!(fs::read(&path).unwrap(), before);
 }

@@ -318,16 +318,32 @@ pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
     let _ = workspace;
 }
 
-/// New Archive's save sheet with its Format pop-up (#502). Other panels
-/// stay rfd's NSOpenPanel and NSSavePanel.
+/// New Archive's save sheet with its Format pop-up (#502), and the open
+/// sheet that asks for access in the App Sandbox (#634). Other panels stay
+/// rfd's NSOpenPanel and NSSavePanel.
 #[cfg(target_os = "macos")]
 fn macos_file_picker(
     request: &arcforge_ui_egui::FilePickerRequest,
     parent: arcforge_ui_egui::AlertParent,
 ) -> Option<arcforge_ui_egui::FilePickerFuture> {
-    use arcforge_platform_macos::{SavePanel, SaveType, save_panel};
+    use arcforge_platform_macos::{AccessPanel, SavePanel, SaveType, ask_access, save_panel};
     use arcforge_ui_egui::{FilePickerMode, Picked, picked_from_callback};
 
+    if let Some(question) = &request.access {
+        let window = parent.window?;
+        let panel = AccessPanel {
+            path: &question.path,
+            folder: question.folder,
+            message: &question.message,
+            button: &question.button,
+            correction: &question.correction,
+        };
+        return Some(picked_from_callback(|answer| {
+            ask_access(window, panel, move |chosen| {
+                answer(Ok(chosen.map(|path| Picked::paths(vec![path]))));
+            })
+        }));
+    }
     let (FilePickerMode::Save { name }, Some(formats)) = (&request.mode, &request.formats) else {
         return None;
     };
@@ -2109,6 +2125,7 @@ fn workspace_command(
         Native::OpenArchive => Workspace::OpenArchive,
         Native::OpenByPath => Workspace::OpenByPath,
         Native::OpenAs => Workspace::OpenAs,
+        Native::ArchivePassword => Workspace::ArchivePassword,
         Native::ForgetRememberedPassword => Workspace::ForgetRememberedPassword,
         Native::ForgetAllRememberedPasswords => Workspace::ForgetAllRememberedPasswords,
         Native::OpenSettings => Workspace::OpenSettings,
@@ -2130,6 +2147,7 @@ fn workspace_command(
         Native::Redo => Workspace::Redo,
         Native::Save => Workspace::Save,
         Native::SaveAs => Workspace::SaveAs,
+        Native::ConvertArchive => Workspace::ConvertArchive,
         Native::ReopenArchive => Workspace::ReopenArchive,
         Native::FilenameEncoding => Workspace::FilenameEncoding,
         Native::ConvertFilenamesToUtf8 => Workspace::ConvertFilenamesToUtf8,
@@ -2325,8 +2343,10 @@ fn native_state(
         can_redo: state.can_redo,
         can_save: state.can_save,
         can_save_as: state.can_save_as,
+        can_convert_archive: state.can_convert_archive,
         can_reopen: state.can_reopen,
         can_open_as: state.can_open_as,
+        can_change_password: state.can_change_password,
         can_forget_password: state.can_forget_password,
         can_forget_all_passwords: state.can_forget_all_passwords,
         can_filename_encoding: state.can_filename_encoding,

@@ -1045,7 +1045,7 @@ impl Session {
                     | Scene::TestFailure => AlertAnswer::Button(0),
                     // A save review that replaces a file makes Cancel the
                     // default button, and Escape still has to choose it.
-                    Scene::RarSaveReview => AlertAnswer::Escape,
+                    Scene::RarSaveReview | Scene::ConversionReview => AlertAnswer::Escape,
                     // The password sheet has OK then Cancel.
                     Scene::EncryptedOpenPassword | Scene::WrongPasswordRetry => {
                         AlertAnswer::Button(1)
@@ -1682,6 +1682,15 @@ fn scene_metadata(
             value["workspace_status"] = json!(extraction.status);
             value["workspace_error"] = json!(extraction.error);
         }
+        ReadyScene::Operations(operations) => {
+            value["archive_open"] = json!(true);
+            value["snapshot_id"] = json!(operations.snapshot_id);
+            value["archive_name"] = json!(operations.archive_name);
+            value["operations_button"] = json!(operations.button);
+            value["operations"] = json!(operations.lines);
+            value["worker_idle"] = json!(operations.worker_idle);
+            value["workspace_status"] = json!(operations.status);
+        }
         ReadyScene::ExtractionProgress(progress) => {
             value["archive_open"] = json!(true);
             value["snapshot_id"] = json!(progress.snapshot_id);
@@ -1732,6 +1741,17 @@ fn scene_metadata(
                 "question": alert.question,
                 "detail": alert.detail,
                 "details": alert.details,
+                "actions": alert.actions,
+                "default_button": alert.default_button,
+            });
+        }
+        ReadyScene::ConversionReview { snapshot_id, alert } => {
+            value["archive_open"] = json!(true);
+            value["archive_name"] = json!("workspace-demo.zip");
+            value["snapshot_id"] = json!(snapshot_id);
+            value["conversion_review"] = json!({
+                "question": alert.question,
+                "detail": alert.detail,
                 "actions": alert.actions,
                 "default_button": alert.default_button,
             });
@@ -2308,6 +2328,28 @@ pub(crate) fn write_png(path: &Path, width: u32, height: u32, bytes: &[u8]) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn conversion_review_records_the_cancel_default_and_open_source() {
+        use arcforge_ui_egui::native_capture::ReadyInputAlert;
+        let ready = ReadyScene::ConversionReview {
+            snapshot_id: "conversion-source".into(),
+            alert: ReadyInputAlert {
+                question: "Convert this archive?".into(),
+                detail: "Omit archive and entry comments.".into(),
+                details: None,
+                actions: vec!["Convert".into(), "Review Entries…".into()],
+                kind: "warning",
+                default_button: "Cancel".into(),
+            },
+        };
+        let context = egui::Context::default();
+        let value = scene_metadata(Scene::ConversionReview, &ready, &context, None);
+        assert_eq!(value["archive_name"], "workspace-demo.zip");
+        assert_eq!(value["snapshot_id"], "conversion-source");
+        assert_eq!(value["conversion_review"]["default_button"], "Cancel");
+        assert_eq!(value["conversion_review"]["actions"][0], "Convert");
+    }
 
     #[test]
     fn mac_metadata_alert_serializes_the_open_snapshot() {

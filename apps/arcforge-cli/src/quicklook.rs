@@ -12,7 +12,7 @@ use arcforge_core::quicklook::{
     status,
 };
 
-use super::{Output, escape_display, json_output, usage_error};
+use super::{Output, error_output, escape_display, json_output, usage_error};
 
 /// The extension's place in the app that also holds this program.
 const BUNDLED: &str = "Contents/PlugIns/ArcForgeQuickLook.appex";
@@ -28,21 +28,19 @@ pub(super) fn run(args: &[OsString]) -> Output {
     }
     match read_status() {
         Ok(status) if json => {
-            json_output(&serde_json::json!({"kind":"quicklook-status", "data":status}))
+            json_output(serde_json::json!({"kind":"quicklook-status", "data":status}))
         }
         Ok(status) => Output {
             code: 0,
             text: text(&status),
         },
+        Err(message) if json => error_output(
+            1,
+            serde_json::json!({"error": {"kind":"pluginkit", "message":message}}),
+        ),
         Err(message) => Output {
             code: 1,
-            text: if json {
-                let error = serde_json::json!({"kind":"pluginkit", "message":message});
-                let data = serde_json::json!({"exit_code":1, "error":error});
-                format!("{}\n", serde_json::json!({"kind":"error", "data":data}))
-            } else {
-                format!("arcforge-cli: {}\n", escape_display(&message))
-            },
+            text: format!("arcforge-cli: {}\n", escape_display(&message)),
         },
     }
 }

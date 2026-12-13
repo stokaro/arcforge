@@ -23,6 +23,9 @@ pub(crate) const PRINCIPAL_CLASS: &str = "ArcForgeQuickLookPreviewController";
 /// The committed entitlements, which a signed extension must carry exactly.
 const COMMITTED_ENTITLEMENTS: &str =
     include_str!("../../../crates/quicklook-macos/ArcForgeQuickLook.entitlements");
+const UNPACKER_ENTITLEMENTS: &str =
+    include_str!("../../../release/app-store/ArcForgeUnpackerFree.entitlements");
+
 /// The App Store variant's entitlements, with the reason for each in
 /// docs/mac-app-store-capabilities.md.
 const APP_STORE_ENTITLEMENTS: [(&str, &str); 3] = [
@@ -39,10 +42,12 @@ const APP_STORE_ENTITLEMENTS: [(&str, &str); 3] = [
         include_str!("../../../release/app-store/arcforge-cli.entitlements"),
     ),
 ];
-/// Every type of a format the core opens by path. The first eleven are
+/// Every type of a format the core opens by path. The first fifteen are
 /// declared by macOS itself (checked with `mdls -name kMDItemContentType`
-/// on macOS 27.2); the app imports the rest, see [`IMPORTED_TYPES`].
-pub(crate) const CONTENT_TYPES: [&str; 18] = [
+/// on macOS 27.2); the app imports the rest, see [`IMPORTED_TYPES`]. A
+/// static library, `.a`, has no type in macOS, and ArcForge does not give
+/// it one: it opens by content from the open panel.
+pub(crate) const CONTENT_TYPES: [&str; 24] = [
     "public.zip-archive",
     "com.pkware.zip-archive",
     "org.7-zip.7-zip-archive",
@@ -54,6 +59,10 @@ pub(crate) const CONTENT_TYPES: [&str; 18] = [
     "org.tukaani.xz-archive",
     "org.tukaani.tar-xz-archive",
     "public.z-archive",
+    "public.cpio-archive",
+    "com.apple.bom-compressed-cpio",
+    "com.apple.xar-archive",
+    "com.apple.installer-package-archive",
     "com.rarlab.rar-archive",
     "com.facebook.zst-archive",
     "com.facebook.tar-zst-archive",
@@ -61,6 +70,8 @@ pub(crate) const CONTENT_TYPES: [&str; 18] = [
     "org.nongnu.lzip-archive",
     "org.tukaani.lzma-archive",
     "net.zlib.zlib-archive",
+    "com.redhat.rpm-archive",
+    "org.debian.deb-archive",
 ];
 
 /// Types macOS 27.2 does not declare: their extensions get a dynamic type,
@@ -68,8 +79,10 @@ pub(crate) const CONTENT_TYPES: [&str; 18] = [
 /// stay owned by their formats. RAR, Zstandard and Brotli use the
 /// identifiers other archive apps import. Neither `.taz` nor `.tlz` is
 /// declared: `.tar.Z` and `.tar.lz` take the type of their last suffix.
+/// The RPM and Debian package types are the identifiers other archive apps
+/// import.
 /// (identifier, description, extensions, MIME type)
-pub(crate) const IMPORTED_TYPES: [(&str, &str, &[&str], Option<&str>); 7] = [
+pub(crate) const IMPORTED_TYPES: [(&str, &str, &[&str], Option<&str>); 9] = [
     (
         "com.rarlab.rar-archive",
         "RAR Archive",
@@ -102,6 +115,18 @@ pub(crate) const IMPORTED_TYPES: [(&str, &str, &[&str], Option<&str>); 7] = [
         Some("application/x-lzma"),
     ),
     ("net.zlib.zlib-archive", "Zlib Archive", &["zz"], None),
+    (
+        "com.redhat.rpm-archive",
+        "RPM Package",
+        &["rpm"],
+        Some("application/x-rpm"),
+    ),
+    (
+        "org.debian.deb-archive",
+        "Debian Package",
+        &["deb"],
+        Some("application/vnd.debian.binary-package"),
+    ),
 ];
 
 /// What ArcForge Unpacker Free opens: ZIP, and TAR in gzip, which macOS
@@ -318,9 +343,9 @@ pub(crate) fn inspect(directory: &Path, target: &crate::release::Target) -> Resu
     crate::package::verify_packaged_binary(&contents.join("MacOS").join(EXECUTABLE), target)
 }
 
-/// Verify the signatures of the app and the code nested in it, and that each
-/// carries exactly the entitlements of its variant. The full app and CLI
-/// have none, so no sandbox; every extension needs the App Sandbox.
+/// Verify the signatures and the committed entitlements of every architecture
+/// of the app, its CLI, and its Quick Look extension. `codesign --verify`
+/// checks all slices, but `--display` reads only the selected one.
 pub(crate) fn verify_signatures(directory: &Path, target: &crate::release::Target) -> Result<()> {
     codesign(&[
         "--verify".as_ref(),
@@ -340,20 +365,22 @@ pub(crate) fn verify_signatures(directory: &Path, target: &crate::release::Targe
         ])?;
     }
     for (code, committed) in committed_entitlements(target.variant) {
-        let signed = signed_entitlements(&directory.join(code))?;
-        check_entitlements(target.variant, code, &signed, committed)?;
+        for &cpu in super::macho::cpus(&target.target) {
+            let architecture = super::macho::architecture(cpu)?.1;
+            let signed = signed_entitlements(&directory.join(code), architecture)?;
+            check_entitlements(target.variant, code, &signed, committed)?;
+        }
     }
     Ok(())
 }
 
 /// The signed code of the app and its committed entitlements, empty for
-/// none. ArcForge Unpacker Free is signed with the App Store application's
-/// entitlements: it reads and extracts the files the user chooses in the
-/// same sandbox.
+/// none. ArcForge Unpacker Free uses its own profile for files the user
+/// selects.
 fn committed_entitlements(variant: Variant) -> Vec<(&'static str, &'static str)> {
     match variant {
         Variant::AppStore => APP_STORE_ENTITLEMENTS.to_vec(),
-        Variant::UnpackerFree => vec![(variant.application().bundle, APP_STORE_ENTITLEMENTS[1].1)],
+        Variant::UnpackerFree => vec![(variant.application().bundle, UNPACKER_ENTITLEMENTS)],
         Variant::Full | Variant::Free => {
             vec![(APPEX, COMMITTED_ENTITLEMENTS), (APP, ""), (CLI, "")]
         }
@@ -361,9 +388,16 @@ fn committed_entitlements(variant: Variant) -> Vec<(&'static str, &'static str)>
 }
 
 /// The entitlements in the signature of `code`, empty for none.
-fn signed_entitlements(code: &Path) -> Result<String> {
+fn signed_entitlements(code: &Path, architecture: &str) -> Result<String> {
     let output = Command::new("codesign")
-        .args(["--display", "--entitlements", "-", "--xml"])
+        .args([
+            "--display",
+            "--architecture",
+            architecture,
+            "--entitlements",
+            "-",
+            "--xml",
+        ])
         .arg(code)
         .output()?;
     if !output.status.success() {
@@ -630,12 +664,16 @@ mod tests {
                 .skip(1)
                 .filter_map(|rest| rest.split_once("</key>").map(|(name, _)| name))
                 .collect();
-            let expected = match code {
-                APP => "files.user-selected.read-write",
-                APPEX => "files.user-selected.read-only",
-                _ => "inherit",
+            let expected: &[&str] = match code {
+                APP => &[
+                    "app-sandbox",
+                    "files.user-selected.executable",
+                    "files.user-selected.read-write",
+                ],
+                APPEX => &["app-sandbox", "files.user-selected.read-only"],
+                _ => &["app-sandbox", "inherit"],
             };
-            assert_eq!(keys, ["app-sandbox", expected], "{code}");
+            assert_eq!(keys, expected, "{code}");
             assert_eq!(keys.len(), committed.matches("<key>").count());
             check_entitlements(Variant::AppStore, code, committed, committed)?;
         }
@@ -674,7 +712,7 @@ mod tests {
         let committed = committed_entitlements(unpacker);
         assert_eq!(
             committed,
-            [("ArcForge Unpacker Free.app", APP_STORE_ENTITLEMENTS[1].1)]
+            [("ArcForge Unpacker Free.app", UNPACKER_ENTITLEMENTS)]
         );
         check_entitlements(unpacker, committed[0].0, committed[0].1, committed[0].1)?;
         Ok(())

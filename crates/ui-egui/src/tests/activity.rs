@@ -124,23 +124,58 @@ fn a_save_a_test_and_an_export_add_one_entry_each_with_the_sentence_shown() {
     assert_eq!(workspace.activity.linked("Something else"), None);
 }
 
+/// On Windows the menus say "New archive", so the log does too (#806).
+#[test]
+fn the_log_names_the_operations_as_the_menus_of_the_platform_do() {
+    let names = [
+        (ActivityKind::Create, "New Archive"),
+        (ActivityKind::ExportListing, "Export Listing"),
+        (ActivityKind::RebuildVolumes, "Rebuild Volumes"),
+    ];
+    for (kind, name) in names {
+        let name = crate::new_archive::platform_case(name);
+        assert_eq!(kind.label(), name);
+        let entry = ActivityEntry {
+            kind,
+            outcome: ActivityOutcome::Completed,
+            source: None,
+            destination: None,
+            started: 1,
+            finished: 2,
+            summary: String::new(),
+            warnings: Vec::new(),
+            report: String::new(),
+        };
+        let text = entry.text("now", |path| path.display().to_string());
+        assert!(text.starts_with(&format!("{name} · Completed\n")), "{text}");
+    }
+}
+
 #[test]
 fn a_canceled_operation_is_logged_as_canceled() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
-    let (worker, requests, replies) = Worker::test_channels();
-    workspace.worker = Some(worker);
+    // A test runs as a queued operation (#46).
+    let (queue, requests, replies) =
+        crate::queue::JobQueue::for_test(arcforge_core::jobs::JobLimits {
+            running: 1,
+            queued: 4,
+        });
+    workspace.operations.queue = Some(queue);
     workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
     workspace.dispatch_command(WorkspaceCommand::CancelOperation, &context);
-    let request = requests.try_recv().expect("the test was submitted");
+    let (id, request) = requests.try_recv().expect("the test was submitted");
     let report: crate::jobs::ReportProgress = std::sync::Arc::new(|_| {});
     let result = crate::jobs::execute(&request, &report);
     replies
-        .send(crate::jobs::Reply {
-            ticket: request.ticket,
-            result,
-        })
+        .send((
+            id,
+            crate::jobs::Reply {
+                ticket: request.ticket,
+                result,
+            },
+        ))
         .unwrap();
     finish_job(&mut workspace);
     let entries = logged(&workspace);

@@ -36,6 +36,8 @@ mod tests;
 
 pub use decode::{DecodeBudget, Decoded, StreamFacts, decode, read_facts};
 pub(super) use decode::{GzipFields, StreamHeader, declared_memory};
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+pub(super) use decode::{lzma_lc_lp, lzma_memory};
 pub(super) use encode::{
     CompressWriter, KeptHeader, MAX_KEPT_DICTIONARY, check_write_options, create_stream_at,
     gzip_extra_flags, new_stream_destination, write_gzip_header, writes_xz_check,

@@ -3,12 +3,13 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::ops::Range;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use arcforge_core::BuildVariant;
+use arcforge_core::access::{Access, Grant};
 use arcforge_core::archive::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveItem, ArchiveLimits, ArchivePassword,
     ArchiveProperties, ArchiveSnapshot, CancellationToken, CreateBatchProgress, CreateFormat,
@@ -17,15 +18,15 @@ use arcforge_core::archive::{
     ExtractionPreview, ExtractionProgress, ExtractionReport, ExtractionSelection, ExtractionStatus,
     FilenamePolicy, InputLimits, InputPlan, InputRequest, IntegrityMode, ListingFormat,
     ListingLimits, ListingReport, ListingRequest, ModifiedTime, NameProvenance, NameResolution,
-    NameState, NewFolders, OpenPhase, OpenProgress, OpenProgressSink, PlanSummary, RenameTarget,
-    ReviewPoint, Reviewed, SaveTarget, StagedFiles, StreamLimits, WorkPhase, WorkProgress,
-    WorkProgressSink, archive_properties, check_create_batch_options, check_creation_options,
-    check_staged_files, create_archive_batch, export_listing_with_progress,
-    extract_archive_reviewed, plan_copy, plan_create_batch, plan_filtered_archive_inputs,
-    plan_inputs, plan_move, plan_new_folder, plan_portable_cleanup_with_progress,
-    plan_rename_with_edits, preview_entry_payload, project_names, reinterpret,
-    revalidate_archive_with_progress, save_archive_reviewed_with_progress, test_archive,
-    validate_archive_comment,
+    NameState, NewFolders, OpenPhase, OpenProgress, OpenProgressSink, PasswordChange, PlanSummary,
+    RenameTarget, ReviewPoint, Reviewed, SaveTarget, StagedFiles, StreamLimits, WorkPhase,
+    WorkProgress, WorkProgressSink, archive_properties, check_create_batch_options,
+    check_creation_options, check_staged_files, create_archive_batch_encrypted,
+    export_listing_with_progress, extract_archive_reviewed, plan_copy, plan_create_batch,
+    plan_filtered_archive_inputs, plan_inputs, plan_move, plan_new_folder,
+    plan_portable_cleanup_with_progress, plan_rename_with_edits, preview_entry_payload,
+    project_names, reinterpret, revalidate_archive_with_progress,
+    save_archive_reviewed_with_progress, test_archive, validate_archive_comment,
 };
 
 use super::RowKey;
@@ -185,6 +186,10 @@ pub(super) struct PreparedDocument {
     /// work on it stopped and named the amount; zero before. It belongs
     /// to this document and its edits, not to the next file opened.
     agreed_memory: AtomicU64,
+    /// Access to the archive's folder, when the document was opened through
+    /// a folder the user allowed in an earlier run. Previews and later jobs
+    /// read the archive for as long as the document lives.
+    grants: OnceLock<Vec<Grant>>,
 }
 
 fn displayed_sizes(edits: &EditHistory, entry: &ArchiveEntry) -> FolderTotals {
@@ -551,6 +556,7 @@ impl PreparedDocument {
             outline,
             metadata_samples: MetadataSamples::default(),
             agreed_memory: AtomicU64::new(0),
+            grants: OnceLock::new(),
         };
         if !cfg!(target_os = "macos") && document.outline.len() > AUTO_SIZE_SAMPLE_ROWS {
             document.metadata_samples =
@@ -1168,6 +1174,8 @@ pub(super) enum SaveDestination {
 }
 
 pub(super) enum Task {
+    ReviewConversion(super::conversion::Request),
+    ConvertArchive(super::conversion::Request),
     PlanCleanup {
         document: Arc<PreparedDocument>,
     },
@@ -1355,6 +1363,80 @@ impl Task {
     fn opens(&self) -> bool {
         matches!(self, Self::Open { .. } | Self::OpenNested { .. })
     }
+
+    /// The files and folders outside the archive that the job reads or
+    /// writes, for the access it holds while it runs. An open document has
+    /// its own.
+    fn paths(&self) -> Vec<&Path> {
+        fn inputs(plan: &InputPlan) -> impl Iterator<Item = &Path> {
+            plan.items.iter().filter_map(|item| item.source.as_deref())
+        }
+        let mut paths: Vec<&Path> = Vec::new();
+        match self {
+            Self::ReviewConversion(request) | Self::ConvertArchive(request) => {
+                paths.push(&request.destination);
+            }
+            Self::PlanCreation { sources, .. } | Self::PlanInputs { sources, .. } => {
+                paths.extend(sources.iter().map(PathBuf::as_path));
+            }
+            Self::CheckCreation { inputs: plan, .. } => plan.for_each(&mut |plan| {
+                paths.extend(inputs(plan));
+            }),
+            Self::Create {
+                inputs: plan,
+                destination,
+                after,
+                ..
+            } => {
+                paths.push(destination);
+                plan.for_each(&mut |plan| paths.extend(inputs(plan)));
+                paths.extend(after.iter().flat_map(FollowUp::paths));
+            }
+            Self::ExportListing { destination, .. } => paths.push(destination),
+            Self::Open { path, sidecars, .. } => {
+                paths.push(path);
+                paths.extend(sidecars.iter().map(|(_, path)| path.as_path()));
+            }
+            Self::Save {
+                document,
+                destination,
+                ..
+            } => {
+                let files = document.edits.files();
+                paths.push(match destination {
+                    SaveDestination::ReplaceSource => document.source.path(),
+                    SaveDestination::Chosen(path) | SaveDestination::NewFile(path) => path,
+                });
+                paths.extend(
+                    (files.added.values().chain(files.replaced.values()))
+                        .map(|input| input.source.as_path()),
+                );
+            }
+            Self::Extract {
+                destination, after, ..
+            }
+            | Self::PreviewExtraction {
+                destination, after, ..
+            } => {
+                paths.push(destination);
+                paths.extend(after.iter().flat_map(FollowUp::paths));
+            }
+            Self::Recovery(task) => paths.extend(task.paths()),
+            // Their files are the document's, or in ArcForge's own folders.
+            Self::PlanCleanup { .. }
+            | Self::Filenames(_)
+            | Self::ListingDetails { .. }
+            | Self::OpenNested { .. }
+            | Self::Unlock { .. }
+            | Self::Reinterpret { .. }
+            | Self::Filter { .. }
+            | Self::Preview { .. }
+            | Self::OpenFile { .. }
+            | Self::Edit { .. }
+            | Self::Integrity { .. } => {}
+        }
+        paths
+    }
 }
 
 pub(super) struct Request {
@@ -1382,6 +1464,7 @@ pub(super) enum OpenAs {
 }
 
 pub(super) enum Completed {
+    Conversion(Box<super::conversion::Completed>),
     CleanupPlanned(arcforge_core::archive::PortableCleanupPlan),
     CreationPlanned(
         CreationPlan,
@@ -1468,6 +1551,30 @@ pub(super) enum Completed {
     },
 }
 
+impl Completed {
+    /// The document the job opened or changed.
+    fn document(&self) -> Option<&Arc<PreparedDocument>> {
+        use super::filename_review::FilenameCompleted;
+        match self {
+            Self::Document { document, .. }
+            | Self::NestedOpened { document, .. }
+            | Self::Edited { document, .. }
+            | Self::Filenames(
+                FilenameCompleted::Applied { document, .. } | FilenameCompleted::Forgot(document),
+            )
+            | Self::Created {
+                view: Ok((document, _)),
+                ..
+            }
+            | Self::Saved {
+                view: Ok((document, _)),
+                ..
+            } => Some(document),
+            _ => None,
+        }
+    }
+}
+
 fn sort_completed(
     completed: &mut Completed,
     task: &Task,
@@ -1518,6 +1625,7 @@ pub(super) struct ProgressReply {
 }
 
 pub(super) enum JobProgress {
+    Conversion(arcforge_core::archive::ConversionProgress),
     Extraction(ExtractionProgress),
     Creation(CreateProgress),
     CreationBatch(CreateBatchProgress),
@@ -1776,6 +1884,7 @@ const ENDING_OPENS: usize = 2;
 /// not return, as on a share that stopped answering, holds up no other.
 struct Opener {
     context: egui::Context,
+    access: Access,
     replies: SyncSender<Reply>,
     opened: Receiver<Reply>,
     /// The opens whose work has not returned, canceled ones included.
@@ -1798,6 +1907,7 @@ impl Opener {
         }
         let report = reporter(&request, progress, &self.context);
         let (context, replies) = (self.context.clone(), self.replies.clone());
+        let access = self.access.clone();
         let running = Arc::clone(&self.running);
         running.fetch_add(1, Ordering::AcqRel);
         let started = std::thread::Builder::new()
@@ -1806,7 +1916,7 @@ impl Opener {
                 let ticket = request.ticket;
                 // The window waits for the reply, so a panic sends one too.
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    complete(&request, &report)
+                    complete(&request, &report, &access)
                 }))
                 .unwrap_or_else(|_| Err(ArchiveError::Io("archive worker stopped".into())));
                 drop(request);
@@ -1826,7 +1936,7 @@ impl Opener {
 /// Where the job of `request` reports its progress: the slot that holds the
 /// latest report. A canceled open may report until it ends, beside the one
 /// that replaced it, so its reports are dropped.
-fn reporter(
+pub(super) fn reporter(
     request: &Request,
     progress: &Arc<Mutex<Option<ProgressReply>>>,
     context: &egui::Context,
@@ -1849,8 +1959,29 @@ fn reporter(
 }
 
 /// Run a job, sort the rows it built and find those of a filter in them.
-fn complete(request: &Request, report: &ReportProgress) -> Result<Completed, ArchiveError> {
+/// The job holds access to its files through cleanup. A document it opens
+/// holds its own access to the archive.
+pub(super) fn complete(
+    request: &Request,
+    report: &ReportProgress,
+    access: &Access,
+) -> Result<Completed, ArchiveError> {
+    let _held = if access.is_sandboxed() {
+        access.hold(request.task.paths())
+    } else {
+        Vec::new()
+    };
     let mut result = execute(request, report);
+    if access.is_sandboxed()
+        && let Ok(completed) = &mut result
+    {
+        if let Some(document) = completed.document() {
+            let _ = document.grants.set(access.hold([document.source.path()]));
+        }
+        if let Completed::OpenFailed(failed) = completed {
+            failed.find_refused(access);
+        }
+    }
     if let Ok(completed) = &mut result
         && request.order.active()
     {
@@ -1900,7 +2031,7 @@ impl Worker {
         )
     }
 
-    pub fn new(context: egui::Context) -> std::io::Result<Self> {
+    pub fn new(context: egui::Context, access: Access) -> std::io::Result<Self> {
         let (requests, incoming) = mpsc::sync_channel::<Request>(1);
         let (outgoing, replies) = mpsc::sync_channel(1);
         let progress = Arc::<Mutex<Option<ProgressReply>>>::default();
@@ -1908,6 +2039,7 @@ impl Worker {
         let (opened_by, opened) = mpsc::sync_channel(1);
         let opener = Opener {
             context: context.clone(),
+            access: access.clone(),
             replies: opened_by,
             opened,
             running: Arc::default(),
@@ -1918,7 +2050,7 @@ impl Worker {
             .spawn(move || {
                 while let Ok(request) = incoming.recv() {
                     let report = reporter(&request, &worker_progress, &context);
-                    let result = complete(&request, &report);
+                    let result = complete(&request, &report, &access);
                     if outgoing
                         .send(Reply {
                             ticket: request.ticket,
@@ -1957,6 +2089,8 @@ impl Worker {
                 | Task::PreviewExtraction { .. }
                 | Task::Save { .. }
                 | Task::Create { .. }
+                | Task::ReviewConversion(_)
+                | Task::ConvertArchive(_)
                 | Task::OpenFile { .. }
                 | Task::Integrity { .. }
                 | Task::Recovery(_)
@@ -2183,6 +2317,14 @@ pub(super) fn execute(
     super::edition::check(request.edition(), &request.task)?;
     let write_limits = request.zip_write_profile.limits();
     let result = match &request.task {
+        Task::ReviewConversion(conversion) => {
+            return super::conversion::review(conversion, &write_limits, &request.cancel)
+                .map(|report| Completed::Conversion(Box::new(report)));
+        }
+        Task::ConvertArchive(conversion) => {
+            return super::conversion::write(conversion, &write_limits, &request.cancel, progress)
+                .map(|report| Completed::Conversion(Box::new(report)));
+        }
         // The user asked for the review and can stop it: it has no entry,
         // read or time limit.
         Task::PlanCleanup { document } => plan_portable_cleanup_with_progress(
@@ -2251,9 +2393,13 @@ pub(super) fn execute(
                     creation_limits,
                     &request.cancel,
                 ),
-                CreationPlan::Separate(batch) => {
-                    check_create_batch_options(batch, options, creation_limits, &request.cancel)
-                }
+                CreationPlan::Separate(batch) => check_create_batch_options(
+                    batch,
+                    options,
+                    *encrypted,
+                    creation_limits,
+                    &request.cancel,
+                ),
             }?;
             Ok(Completed::CreationChecked)
         }
@@ -2278,10 +2424,11 @@ pub(super) fn execute(
                         .as_ref()
                         .map(|after| after.before_each(batch, destination))
                         .transpose()?;
-                    let created = create_archive_batch(
+                    let created = create_archive_batch_encrypted(
                         batch,
                         destination,
                         options,
+                        encryption.as_deref(),
                         creation_limits,
                         &request.cancel,
                         &mut |sample| progress(JobProgress::CreationBatch(sample)),
@@ -2796,6 +2943,24 @@ pub(super) fn execute(
                         comment.clone(),
                         document.properties.comment.text.as_deref(),
                     );
+                    None
+                }
+                EditAction::Password(change) => {
+                    document
+                        .snapshot
+                        .require(ArchiveCapability::ChangePassword)?;
+                    let encrypted = document.snapshot.names_encrypted()
+                        || document
+                            .snapshot
+                            .entries
+                            .iter()
+                            .any(|entry| entry.encrypted && !entry.is_directory);
+                    // Removing a password the archive does not have takes
+                    // back a staged one.
+                    edits.set_password(match change {
+                        PasswordChange::Remove if !encrypted => None,
+                        change => Some(change.clone()),
+                    });
                     None
                 }
                 EditAction::Undo => edits.undo(),

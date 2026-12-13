@@ -112,7 +112,7 @@ fn every_publication(folder: &Path, case: &str) {
     tests_clean(&created.snapshot, &format!("{case} zip"));
 
     let sevenz = out.join("new.7z");
-    let format = CreateFormat::SevenZip(crate::archive::sevenz::SevenZipWriteOptions { level: 5 });
+    let format = CreateFormat::SevenZip(crate::archive::sevenz::SevenZipWriteOptions::level(5));
     let created = create(&all, &sevenz, format).unwrap_or_else(|e| panic!("{case}: {e}"));
     tests_clean(&created.snapshot, &format!("{case} 7z"));
 

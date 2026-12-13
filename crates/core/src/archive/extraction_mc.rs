@@ -16,6 +16,24 @@ use super::super::{
 };
 use super::{DestinationParent, EntryExportTarget, export_entry_to};
 
+/// Lock the placeholder for this export. A process that another thread is
+/// starting holds a copy of every open file for a moment, and with it the
+/// lock, so a held lock is tried again for a short time before it counts as
+/// another writer.
+fn lock(file: &File) -> io::Result<()> {
+    let deadline = std::time::Instant::now() + LOCK_WAIT;
+    loop {
+        match flock(file, FlockOperation::NonBlockingLockExclusive) {
+            Err(rustix::io::Errno::WOULDBLOCK) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            result => return result.map_err(io::Error::from),
+        }
+    }
+}
+
+const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// A checked extfs placeholder held open for one export. The caller must pass
 /// the operating MC process's `MC_TMPDIR` and its `copyout` filename.
 pub struct McTemporaryOutput {
@@ -57,7 +75,7 @@ impl McTemporaryOutput {
             .follow(FollowSymlinks::No)
             .custom_flags(OFlags::NONBLOCK.bits() as i32);
         let file = target.parent.open_with(&target.leaf, &options)?;
-        flock(&file, FlockOperation::NonBlockingLockExclusive).map_err(io::Error::from)?;
+        lock(&file)?;
         let output = Self { target, file };
         let open = output.placeholder_metadata(0)?;
         if open.dev() != reviewed.dev() || open.ino() != reviewed.ino() {

@@ -23,7 +23,7 @@ mod windows_console;
 /// The console, read without echo, for the command-line password prompt,
 /// and the handler for the console's requests to end the process.
 #[cfg(windows)]
-pub use windows_console::{ConsoleModeRestore, RawConsole, on_console_interrupt};
+pub use windows_console::{ConsoleModeRestore, ConsoleRequest, RawConsole, on_console_interrupt};
 
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
@@ -35,6 +35,21 @@ pub use macos::{
     InheritedAcl, clear_staging_acl, directory_has_mutating_grants,
     directory_inherits_mutating_grants, has_extended_acl, inherited_acl, is_locked, unlock,
 };
+
+#[cfg(target_os = "macos")]
+#[path = "macos/replacement.rs"]
+mod macos_replacement;
+
+#[cfg(target_os = "macos")]
+pub use macos_replacement::replacement_folder;
+
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+#[path = "macos/quarantine.rs"]
+mod macos_quarantine;
+
+#[cfg(target_os = "macos")]
+pub use macos_quarantine::mark_downloaded;
 
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]

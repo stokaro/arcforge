@@ -11,7 +11,7 @@ use objc2::rc::Retained;
 use objc2::{ClassType, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{NSApplication, NSApplicationWillFinishLaunchingNotification};
 use objc2_foundation::{
-    MainThreadMarker, NSAppleEventDescriptor, NSAppleEventManager, NSData, NSError, NSNotification,
+    MainThreadMarker, NSAppleEventDescriptor, NSAppleEventManager, NSData, NSNotification,
     NSNotificationCenter, NSObject, NSObjectProtocol, NSURL, NSURLBookmarkResolutionOptions,
 };
 
@@ -343,47 +343,18 @@ fn resolve(pending: Pending) -> OpenRequest {
     }
 }
 
-/// The `BOOL *` argument of `+[NSURL URLByResolvingBookmarkData:options:
-/// relativeToURL:bookmarkDataIsStale:error:]`, typed so that objc2 encodes
-/// it as the runtime spells it in the method's signature. BOOL is `signed
-/// char` on x86_64, and the runtime spells this argument `*`, the code of a
-/// C string, which objc2 gives a pointer to `i8` and not the `^c` of
-/// objc2-foundation's `*mut Bool`: the generated binding fails objc2's
-/// check of every message send in a debug build there. BOOL is `bool` on
-/// arm64, where `*mut Bool` is the runtime's `^B`. Either way the argument
-/// is a null pointer of the same size, so only the check sees a difference.
-#[cfg(target_arch = "x86_64")]
-type StaleFlag = *mut i8;
-#[cfg(not(target_arch = "x86_64"))]
-type StaleFlag = *mut objc2::runtime::Bool;
-
 /// The path of a file reference, or `None` for a file that cannot be found,
 /// such as one deleted since or on a volume that is not mounted.
 fn resolve_reference(kind: u32, data: &[u8]) -> Option<PathBuf> {
-    let data = NSData::with_bytes(data);
     let url = if kind == BOOKMARK {
         // Without UI and without mounting: a request names files on the
         // volumes the sender sees, and the resolver must not wait for a
         // server or ask anything.
-        let stale: StaleFlag = std::ptr::null_mut();
-        // SAFETY: The arguments have the types of the method's signature:
-        // an NSData, NSURLBookmarkResolutionOptions (NSUInteger), a nil
-        // NSURL, a `BOOL *` that may be null (see `StaleFlag` for its
-        // spelling), and the `NSError **` that `error: _` supplies. The
-        // method returns a retained NSURL, or nil with the error set.
-        let resolved: Result<Retained<NSURL>, Retained<NSError>> = unsafe {
-            msg_send![
-                NSURL::class(),
-                URLByResolvingBookmarkData: &*data,
-                options: NSURLBookmarkResolutionOptions::WithoutUI
-                    | NSURLBookmarkResolutionOptions::WithoutMounting,
-                relativeToURL: None::<&NSURL>,
-                bookmarkDataIsStale: stale,
-                error: _
-            ]
-        };
-        resolved.ok()?
+        let options = NSURLBookmarkResolutionOptions::WithoutUI
+            | NSURLBookmarkResolutionOptions::WithoutMounting;
+        super::bookmark::resolve(data, options).ok()?.0
     } else {
+        let data = NSData::with_bytes(data);
         // Records older than bookmarks: Foundation's coercion resolves them.
         // SAFETY: descriptorWithDescriptorType:data: takes a DescType
         // (`unsigned int`) and an NSData, and returns nil for data it cannot

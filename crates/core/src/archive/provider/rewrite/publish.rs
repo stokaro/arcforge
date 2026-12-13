@@ -30,9 +30,11 @@ use cap_std::fs::{Dir, OpenOptions};
 
 use super::super::super::ArchiveError;
 use super::super::super::destination::DestinationParent;
+use super::super::super::folder;
 use super::super::super::source::FileKey;
 #[cfg(test)]
 use super::super::super::temporary::crash;
+use super::super::file_metadata::CarriedMark;
 use super::{StagingZip, open_regular_nofollow};
 
 /// How a staged file got its name.
@@ -102,6 +104,7 @@ impl StagingZip<'_> {
         if FileKey::of(&source)? != staged {
             return Err(ArchiveError::DestinationChanged);
         }
+        let mark = CarriedMark::of(&source)?;
         match self.link(name, leaf) {
             Ok(()) if self.names(leaf, &source) => {
                 self.linked_as(name, leaf);
@@ -129,6 +132,7 @@ impl StagingZip<'_> {
                 #[cfg(test)]
                 crash::point(crash::Step::Placed)?;
                 if self.names(leaf, &source) {
+                    self.carry(&mark, leaf, &source)?;
                     return Ok(Published {
                         placement: Placement::Renamed,
                         // Windows gives a renamed FAT file a new file ID.
@@ -149,10 +153,25 @@ impl StagingZip<'_> {
         self.forget(name);
         #[cfg(test)]
         crash::point(crash::Step::Placed)?;
+        self.carry(&mark, leaf, &source)?;
         Ok(Published {
             placement: Placement::OverPlaceholder,
             key,
             pin: Pin::Open(source),
+        })
+    }
+
+    /// Keep the download mark of the file published as `leaf`, or take the
+    /// file away again.
+    fn carry(&self, mark: &CarriedMark, leaf: &Path, source: &File) -> Result<(), ArchiveError> {
+        mark.restore(source).map_err(|error| {
+            if self.names(leaf, source) {
+                let _ = self.cleanup.target.parent.remove_file(leaf);
+            }
+            ArchiveError::Io(format!(
+                "could not keep the download mark of “{}”: {error}",
+                leaf.display()
+            ))
         })
     }
 
@@ -192,6 +211,11 @@ impl StagingZip<'_> {
                 io::ErrorKind::Unsupported,
                 "test file system without hard links",
             ));
+        }
+        // A link would leave the file its place in the container, with the
+        // attribute macOS puts on everything there.
+        if self.cleanup.home.is_elsewhere() {
+            return Err(io::ErrorKind::Unsupported.into());
         }
         let target = self.cleanup.target;
         #[cfg(test)]
@@ -428,6 +452,7 @@ enum RenameError {
 fn links_unsupported(error: &io::Error) -> bool {
     let code = error.raw_os_error();
     error.kind() == io::ErrorKind::Unsupported
+        || folder::not_granted(error)
         // EPERM
         || (cfg!(target_os = "linux") && code == Some(1))
         // ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED, ERROR_CALL_NOT_IMPLEMENTED

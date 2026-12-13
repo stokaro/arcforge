@@ -7,14 +7,16 @@ import os
 import platform
 import statistics
 import subprocess
+import tarfile
 import time
 import warnings
 import zipfile
 from pathlib import Path
 
 
-def make_zip(path, entries):
+def make_zip(path, entries, *, comment=b""):
     with zipfile.ZipFile(path, "x", compression=zipfile.ZIP_STORED) as archive:
+        archive.comment = comment
         for name, payload in entries:
             entry = zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0))
             entry.create_system = 3
@@ -32,7 +34,10 @@ def fixtures(directory):
         warnings.filterwarnings("ignore", message="Duplicate name:")
         make_zip(duplicate, [("same.txt", b"first"), ("same.txt", b"second")])
     unicode = directory / "-unicode \u00e9.zip"
-    make_zip(unicode, [("\u00e9.txt", b"unicode"), ("unselected.txt", b"skip")])
+    make_zip(
+        unicode, [("\u00e9.txt", b"unicode"), ("unselected.txt", b"skip")],
+        comment=b"ArcForge automation conversion fixture",
+    )
     streaming = directory / "streaming.zip"
     payload = b"x" * 100_000
     make_zip(streaming, [("first.txt", b"first"), ("payload.bin", payload), ("later.txt", b"later")])
@@ -73,6 +78,47 @@ def baseline(cli, sources, directory, run=invoke):
         assert json.loads(result.stdout)["data"]["report"]["completed_entries"] == [entry]
         assert list(output.iterdir()) == [output / name]
         assert (output / name).read_bytes() == payload
+
+
+def verify_conversion(cli, source, directory, typed):
+    usage = invoke([cli, "convert", "--json"], expected_status=2)
+    assert not usage.stdout
+    error = json.loads(usage.stderr)
+    assert error["kind"] == "error" and error["data"]["exit_code"] == 2
+    assert error["data"]["error"]["kind"] == "usage"
+
+    output = directory / "cli-converted.tar"
+    command = [
+        cli, "convert", "--json", "--to", "tar", "--output", output,
+        "--filename-encoding", "utf-8",
+    ]
+    reviewed = json.loads(invoke([*command, "--dry-run", "--", source]).stdout)
+    assert reviewed["kind"] == "conversion_review"
+    review = reviewed["data"]
+    assert review["blocked_by"] == ["comments"] and not output.exists()
+    for field in ("entries", "effects", "blocked_by"):
+        assert review[field] == typed["review"][field]
+    for part in ("source", "destination"):
+        for field in ("format", "provider"):
+            assert review[part][field] == typed["review"][part][field]
+
+    denied = invoke([*command, "--", source], expected_status=4)
+    assert not denied.stdout and not output.exists()
+    assert json.loads(denied.stderr)["data"]["error"]["kind"] == "unsupported"
+
+    completed = json.loads(invoke([*command, "--allow-comment-loss", "--", source]).stdout)
+    assert completed["kind"] == "conversion"
+    assert not completed["data"]["blocked_by"]
+    written = completed["data"]["written"]
+    assert {field: written[field] for field in ("files", "folders")} == typed["written"]
+
+    expected = {"\u00e9.txt": b"unicode", "unselected.txt": b"skip"}
+    for converted in (directory / "typed" / "converted.tar", output):
+        with tarfile.open(converted, "r:") as archive:
+            members = archive.getmembers()
+            assert len(members) == len(expected) and all(member.isfile() for member in members)
+            assert {member.name: archive.extractfile(member).read() for member in members} == expected
+    return {"target": "tar-pax", "independent_reader": "Python tarfile", "comment_loss_required": True}
 
 
 def check_path(record, path):
@@ -134,7 +180,11 @@ def main():
     (directory / "typed.jsonl").write_bytes(main_result.stdout)
     records = [json.loads(line) for line in main_result.stdout.splitlines()]
     assert records[0]["event"] == "capabilities"
-    assert records[-1]["event"] == "unsupported" and records[-1]["operation"] == "convert"
+    assert records[-1]["event"] == "conversion"
+    assert any(
+        item["name"] == "convert" and item["availability"] == "implemented"
+        for item in records[0]["commands"]
+    )
     inventories = [record for record in records if record["event"] == "inventory"]
     assert len(inventories) == 2
     for record, path in zip(inventories, sources[:2], strict=True):
@@ -154,14 +204,10 @@ def main():
     # A second reader can build a job view from exactly the same terminal record.
     assert all(set(job["terminal"]) == {"state", "detail"} for job in jobs.values())
     baseline(cli, sources, directory / "cli")
-    unsupported = invoke([cli, "convert", "--json"], expected_status=3)
-    assert not unsupported.stdout
-    error = json.loads(unsupported.stderr)
-    assert error["kind"] == "error" and error["data"]["exit_code"] == 3
-    assert error["data"]["error"]["kind"] == "not_implemented"
-    assert error["data"]["error"]["command"] == "convert"
+    conversion = verify_conversion(cli, sources[1], directory, records[-1])
 
     metrics = {
+        "conversion": conversion,
         "platform": platform.system(),
         "arch": platform.machine(),
         "python": platform.python_version(),

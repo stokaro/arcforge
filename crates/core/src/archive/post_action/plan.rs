@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::BuildVariant;
+
 /// The version of the plan's JSON this build reads and writes.
 pub const PLAN_VERSION: u32 = 1;
 
@@ -423,6 +425,11 @@ impl PostActionPlan {
     /// Check the rules that need no look at the disk: what can follow
     /// `operation`, and what a program may be given.
     pub fn check(&self, operation: PostActionOperation) -> Result<(), PlanError> {
+        if !self.programs.is_empty() && !BuildVariant::CURRENT.runs_programs() {
+            return Err(PlanError::invalid(
+                "this edition of ArcForge does not run programs",
+            ));
+        }
         if self.programs.len() > MAX_PROGRAMS {
             return Err(PlanError::invalid(format!(
                 "a plan runs at most {MAX_PROGRAMS} programs"

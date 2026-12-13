@@ -31,6 +31,68 @@
       "test": "verified"
     },
     {
+      "id": "zip/7zip-26.06-methods",
+      "provider": "zip-rs",
+      "format": "zip",
+      "source": "tests/fixtures/zip-method-corpus.hex#7zip-plain.zip",
+      "name": "methods.zip",
+      "creator": {"name": "7-Zip", "version": "26.06", "generator": "scripts/generate_zip_method_fixtures.py"},
+      "input_sha256": "7e140faf70f17dd6da8026531c6a17f3d4f227de9e2d032f8e074c44121f2b8d",
+      "expected_by": {"name": "7-Zip", "version": "26.06"},
+      "entries": [
+        {"id": 0, "path": "bzip2.txt", "kind": "file", "size": 663, "sha256": "e1ea2e05ca4d3f7624d2a693a21fdb27cef69ca78e07ee4bedd2a48d1bde4ba0"},
+        {"id": 1, "path": "copy.txt", "kind": "file", "size": 646, "sha256": "c811be6dfb7964542dbe54463f72213f14e2ca99b2a038fe4f2fc8985740da7c"},
+        {"id": 2, "path": "deflate.txt", "kind": "file", "size": 697, "sha256": "f7eb48cb49a93312b4d496c4070b9552828e0468e0cc8d36817b65b4d3915656"},
+        {"id": 3, "path": "deflate64.txt", "kind": "file", "size": 731, "sha256": "574af087697f635ce22977b188027ca6cd04a2d60ac63e44c611371ac5af231b"},
+        {"id": 4, "path": "lzma.txt", "kind": "file", "size": 646, "sha256": "5124cc879304b0409e6f1d239b33ba83f77ca861e35da60c7d3267ac1da5e462"},
+        {"id": 5, "path": "ppmd.txt", "kind": "file", "size": 646, "sha256": "b9bb243041f0f1a8fdeef8260b0234a368cfbcca7b94736b0ac6cef9a0ae6e1c"},
+        {"id": 6, "path": "xz.txt", "kind": "file", "size": 612, "sha256": "97db8f4b87abda8ca2aa17a58987d07ad2f8ff05996302c296f1a693566e8f90"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "zip/7zip-26.06-aes256",
+      "provider": "zip-rs",
+      "format": "zip",
+      "source": "tests/fixtures/zip-method-corpus.hex#7zip-aes256.zip",
+      "name": "aes256.zip",
+      "creator": {"name": "7-Zip", "version": "26.06", "generator": "scripts/generate_zip_method_fixtures.py"},
+      "input_sha256": "45156debc7aaf29c05264bd65ff8049438e41db3e04d4faf6d40388a32e90313",
+      "password": "arcforge-77",
+      "expected_by": {"name": "7-Zip", "version": "26.06"},
+      "entries": [
+        {"id": 0, "path": "bzip2.txt", "kind": "file", "size": 663, "sha256": "e1ea2e05ca4d3f7624d2a693a21fdb27cef69ca78e07ee4bedd2a48d1bde4ba0"},
+        {"id": 1, "path": "copy.txt", "kind": "file", "size": 646, "sha256": "c811be6dfb7964542dbe54463f72213f14e2ca99b2a038fe4f2fc8985740da7c"},
+        {"id": 2, "path": "deflate.txt", "kind": "file", "size": 697, "sha256": "f7eb48cb49a93312b4d496c4070b9552828e0468e0cc8d36817b65b4d3915656"},
+        {"id": 3, "path": "deflate64.txt", "kind": "file", "size": 731, "sha256": "574af087697f635ce22977b188027ca6cd04a2d60ac63e44c611371ac5af231b"},
+        {"id": 4, "path": "lzma.txt", "kind": "file", "size": 646, "sha256": "5124cc879304b0409e6f1d239b33ba83f77ca861e35da60c7d3267ac1da5e462"},
+        {"id": 5, "path": "ppmd.txt", "kind": "file", "size": 646, "sha256": "b9bb243041f0f1a8fdeef8260b0234a368cfbcca7b94736b0ac6cef9a0ae6e1c"},
+        {"id": 6, "path": "xz.txt", "kind": "file", "size": 612, "sha256": "97db8f4b87abda8ca2aa17a58987d07ad2f8ff05996302c296f1a693566e8f90"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "zip/7zip-26.06-zipcrypto",
+      "provider": "zip-rs",
+      "format": "zip",
+      "source": "tests/fixtures/zip-method-corpus.hex#7zip-zipcrypto.zip",
+      "name": "zipcrypto.zip",
+      "creator": {"name": "7-Zip", "version": "26.06", "generator": "scripts/generate_zip_method_fixtures.py"},
+      "input_sha256": "f709385409088a7c23b217d7b53fa47f4d4957ab213e44228b7b3ea27528b813",
+      "password": "arcforge-77",
+      "expected_by": {"name": "7-Zip", "version": "26.06"},
+      "entries": [
+        {"id": 0, "path": "bzip2.txt", "kind": "file", "size": 663, "sha256": "e1ea2e05ca4d3f7624d2a693a21fdb27cef69ca78e07ee4bedd2a48d1bde4ba0"},
+        {"id": 1, "path": "copy.txt", "kind": "file", "size": 646, "sha256": "c811be6dfb7964542dbe54463f72213f14e2ca99b2a038fe4f2fc8985740da7c"},
+        {"id": 2, "path": "deflate.txt", "kind": "file", "size": 697, "sha256": "f7eb48cb49a93312b4d496c4070b9552828e0468e0cc8d36817b65b4d3915656"},
+        {"id": 3, "path": "deflate64.txt", "kind": "file", "size": 731, "sha256": "574af087697f635ce22977b188027ca6cd04a2d60ac63e44c611371ac5af231b"},
+        {"id": 4, "path": "lzma.txt", "kind": "file", "size": 646, "sha256": "5124cc879304b0409e6f1d239b33ba83f77ca861e35da60c7d3267ac1da5e462"},
+        {"id": 5, "path": "ppmd.txt", "kind": "file", "size": 646, "sha256": "b9bb243041f0f1a8fdeef8260b0234a368cfbcca7b94736b0ac6cef9a0ae6e1c"},
+        {"id": 6, "path": "xz.txt", "kind": "file", "size": 612, "sha256": "97db8f4b87abda8ca2aa17a58987d07ad2f8ff05996302c296f1a693566e8f90"}
+      ],
+      "test": "verified"
+    },
+    {
       "id": "zip64/cpython-zip64",
       "provider": "zip-rs",
       "format": "zip64",
@@ -105,6 +167,195 @@
       "creator": {"name": "7-Zip", "version": "26.06"},
       "input_sha256": "442dd26cbfecc499ec422799e44dd3ff4e11f445c2440ede0784392b72cbc10b",
       "expected_by": {"name": "7-Zip", "version": "26.06"},
+      "entries": [
+        {"id": 0, "path": "01.dat", "kind": "file", "size": 4093, "sha256": "3e94687dd8614680d08013ad35630d8f37cc493c805a99d1904cb1f53cf4c916"},
+        {"id": 1, "path": "02.dat", "kind": "file", "size": 5009, "sha256": "b49a33938bdc81f12169f8e19200601b45f5e748f71c880bcc4e66fa05d47178"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "7z/7zip-26.04-bcj-arm",
+      "provider": "sevenz-rust2",
+      "format": "7z",
+      "source": "tests/fixtures/7zip-26.04-bcj-arm.hex",
+      "name": "bcj-arm.7z",
+      "creator": {"name": "7-Zip", "version": "26.04"},
+      "input_sha256": "f4157b2785ebe01d0b24cbe75226d4f4adea731e8b62db4863a49b13da9390bb",
+      "expected_by": {"name": "7-Zip", "version": "26.04"},
+      "entries": [
+        {"id": 0, "path": "01.dat", "kind": "file", "size": 4093, "sha256": "91f9098b793eb1dcc3d3931fbd698372a9b14d920a1187875d4aaddd8ec4a529"},
+        {"id": 1, "path": "02.dat", "kind": "file", "size": 5009, "sha256": "f60bd9757525f28caf038ec026f249a39420edaf75776a92bd034fe119b8df24"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "7z/7zip-26.04-bcj-armt",
+      "provider": "sevenz-rust2",
+      "format": "7z",
+      "source": "tests/fixtures/7zip-26.04-bcj-armt.hex",
+      "name": "bcj-armt.7z",
+      "creator": {"name": "7-Zip", "version": "26.04"},
+      "input_sha256": "6a9bb4f3b57f79f9f8721027c93890b2a9021cc4a647ccdfc98e6ecc302b7999",
+      "expected_by": {"name": "7-Zip", "version": "26.04"},
+      "entries": [
+        {"id": 0, "path": "01.dat", "kind": "file", "size": 4093, "sha256": "7fd5a1988a01c6c68b3788a7ceb7cb43557677091b62b708949a3b7036b43b71"},
+        {"id": 1, "path": "02.dat", "kind": "file", "size": 5009, "sha256": "5097311b5a577304e545426e963c32204bbddf7fd5f8a1f8c060106215cf288a"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "7z/7zip-26.04-bcj-ppc",
+      "provider": "sevenz-rust2",
+      "format": "7z",
+      "source": "tests/fixtures/7zip-26.04-bcj-ppc.hex",
+      "name": "bcj-ppc.7z",
+      "creator": {"name": "7-Zip", "version": "26.04"},
+      "input_sha256": "252acef598ccd09bd421a1dbf1a56c6df41697566da7677e0dc3f9e9a4131c0f",
+      "expected_by": {"name": "7-Zip", "version": "26.04"},
+      "entries": [
+        {"id": 0, "path": "01.dat", "kind": "file", "size": 4093, "sha256": "41c29bd7ebfae22f32364f30813f1aad5be09a087cd9b3765bd46136634f969c"},
+        {"id": 1, "path": "02.dat", "kind": "file", "size": 5009, "sha256": "6480b54e2f3fb098a56c066ec54143a6532d8c48e255782566e4ad688faaba18"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "7z/7zip-26.04-bcj-sparc",
+      "provider": "sevenz-rust2",
+      "format": "7z",
+      "source": "tests/fixtures/7zip-26.04-bcj-sparc.hex",
+      "name": "bcj-sparc.7z",
+      "creator": {"name": "7-Zip", "version": "26.04"},
+      "input_sha256": "395c4b4d9f55e9ba29515cb626b81473efe7d2e0de641c439024a5a0461dfa5e",
+      "expected_by": {"name": "7-Zip", "version": "26.04"},
+      "entries": [
+        {"id": 0, "path": "01.dat", "kind": "file", "size": 4093, "sha256": "5a1be938a360821f8217f3c8072ce42aa18bbaeb4aa3788d4963b820f8cdbda8"},
+        {"id": 1, "path": "02.dat", "kind": "file", "size": 5009, "sha256": "55e6067e397fd60d44160af773dd6cd47dc7e9f3d6822ef6dd6502eb021e3765"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "7z/7zip-26.04-bcj-ia64",
+      "provider": "sevenz-rust2",
+      "format": "7z",
+      "source": "tests/fixtures/7zip-26.04-bcj-ia64.hex",
+      "name": "bcj-ia64.7z",
+      "creator": {"name": "7-Zip", "version": "26.04"},
+      "input_sha256": "393f7263aa45e695350e3b20c5ce0682eb337d26b6f8ce62a0e9a436e3ffd3b8",
+      "expected_by": {"name": "7-Zip", "version": "26.04"},
+      "entries": [
+        {"id": 0, "path": "01.dat", "kind": "file", "size": 4093, "sha256": "5739bd071ccebeaabe06d7a226abbdda6944eab01bdf7a7371ab2c613a036a7a"},
+        {"id": 1, "path": "02.dat", "kind": "file", "size": 5009, "sha256": "0bc61d559475b6da83673a7a2c46cb10a07364d8f57ab13702b47a079ac40247"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "7z/7zip-26.04-bcj-riscv",
+      "provider": "sevenz-rust2",
+      "format": "7z",
+      "source": "tests/fixtures/7zip-26.04-bcj-riscv.hex",
+      "name": "bcj-riscv.7z",
+      "creator": {"name": "7-Zip", "version": "26.04"},
+      "input_sha256": "7eb88dfe63103214aab4537600c6d9c5a9524aba74e0387363b6510da07281d7",
+      "expected_by": {"name": "7-Zip", "version": "26.04"},
+      "entries": [
+        {"id": 0, "path": "01.dat", "kind": "file", "size": 4093, "sha256": "5169da6cc4f822482a8b27c3a4581cb56041d548c3da1c96ecdbd43379830c27"},
+        {"id": 1, "path": "02.dat", "kind": "file", "size": 5009, "sha256": "7719001b92359fabf0710f6f7782f231620d9ec1bf771a2dd77161fc12439b4d"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "7z/7zip-26.04-bzip2",
+      "provider": "sevenz-rust2",
+      "format": "7z",
+      "source": "tests/fixtures/7zip-26.04-bzip2.hex",
+      "name": "bzip2.7z",
+      "creator": {"name": "7-Zip", "version": "26.04"},
+      "input_sha256": "6e2e146c94d01fb813faf37af30379948ef8cf3bb0bf644183629c44aae1e1aa",
+      "expected_by": {"name": "7-Zip", "version": "26.04"},
+      "entries": [
+        {"id": 0, "path": "01.dat", "kind": "file", "size": 4720, "sha256": "133ea43d606aea962bd6d6728f944c0a3116d4c74ab12ffc06f6f36c913238a6"},
+        {"id": 1, "path": "02.dat", "kind": "file", "size": 3001, "sha256": "47ef817633a9029e6eacfd99a7ea289f1e0179ee533ef4b699a03107239b06c7"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "7z/7zip-26.04-deflate",
+      "provider": "sevenz-rust2",
+      "format": "7z",
+      "source": "tests/fixtures/7zip-26.04-deflate.hex",
+      "name": "deflate.7z",
+      "creator": {"name": "7-Zip", "version": "26.04"},
+      "input_sha256": "b420bf70008fe2046a68308184944a5c17d82c17f4fd41da12885ccebf32874c",
+      "expected_by": {"name": "7-Zip", "version": "26.04"},
+      "entries": [
+        {"id": 0, "path": "01.dat", "kind": "file", "size": 4720, "sha256": "133ea43d606aea962bd6d6728f944c0a3116d4c74ab12ffc06f6f36c913238a6"},
+        {"id": 1, "path": "02.dat", "kind": "file", "size": 3001, "sha256": "47ef817633a9029e6eacfd99a7ea289f1e0179ee533ef4b699a03107239b06c7"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "7z/7zip-26.04-lzma-solid",
+      "provider": "sevenz-rust2",
+      "format": "7z",
+      "source": "tests/fixtures/7zip-26.04-lzma-solid.hex",
+      "name": "lzma-solid.7z",
+      "creator": {"name": "7-Zip", "version": "26.04"},
+      "input_sha256": "e52856e9ed4ae1ad5ee292f7499e49c5cac8b03c4f06def7c555daa8ebb4c49f",
+      "expected_by": {"name": "7-Zip", "version": "26.04"},
+      "entries": [
+        {"id": 0, "path": "01.dat", "kind": "file", "size": 4720, "sha256": "133ea43d606aea962bd6d6728f944c0a3116d4c74ab12ffc06f6f36c913238a6"},
+        {"id": 1, "path": "02.dat", "kind": "file", "size": 3001, "sha256": "47ef817633a9029e6eacfd99a7ea289f1e0179ee533ef4b699a03107239b06c7"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "7z/7zip-26.04-aes-content",
+      "provider": "sevenz-rust2",
+      "format": "7z",
+      "source": "tests/fixtures/7zip-26.04-aes-content.hex",
+      "name": "aes-content.7z",
+      "creator": {"name": "7-Zip", "version": "26.04"},
+      "input_sha256": "653983889d0018625bd7f5352a3cb65736e30dd1c6c42ec12826945e2848ecd3",
+      "password": "ArcForge-78-пароль",
+      "expected_by": {"name": "7-Zip", "version": "26.04"},
+      "entries": [
+        {"id": 0, "path": "Docs", "kind": "directory"},
+        {"id": 1, "path": "Empty", "kind": "directory"},
+        {"id": 2, "path": "Blank.txt", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 3, "path": "Docs/Guide.txt", "kind": "file", "size": 30, "sha256": "318477710948919817deead903b09eae1a7c20bcb99f2b8d9cd920dbb67c02e7"},
+        {"id": 4, "path": "README.txt", "kind": "file", "size": 30, "sha256": "79a0c76ba078e5e48f36975acc512a07f4eca9160b0291829e06f4cf9237bc0e"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "7z/7zip-26.04-aes-headers",
+      "provider": "sevenz-rust2",
+      "format": "7z",
+      "source": "tests/fixtures/7zip-26.04-aes-headers.hex",
+      "name": "aes-headers.7z",
+      "creator": {"name": "7-Zip", "version": "26.04"},
+      "input_sha256": "ea0a0f220daaed7f1d4cc993f6b372cca331ef2869b578da12af358291216f5e",
+      "password": "ArcForge-78-пароль",
+      "expected_by": {"name": "7-Zip", "version": "26.04"},
+      "entries": [
+        {"id": 0, "path": "Docs", "kind": "directory"},
+        {"id": 1, "path": "Empty", "kind": "directory"},
+        {"id": 2, "path": "Blank.txt", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 3, "path": "Docs/Guide.txt", "kind": "file", "size": 30, "sha256": "318477710948919817deead903b09eae1a7c20bcb99f2b8d9cd920dbb67c02e7"},
+        {"id": 4, "path": "README.txt", "kind": "file", "size": 30, "sha256": "79a0c76ba078e5e48f36975acc512a07f4eca9160b0291829e06f4cf9237bc0e"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "7z/7zip-26.04-aes-bcj",
+      "provider": "sevenz-rust2",
+      "format": "7z",
+      "source": "tests/fixtures/7zip-26.04-aes-bcj.hex",
+      "name": "aes-bcj.7z",
+      "creator": {"name": "7-Zip", "version": "26.04"},
+      "input_sha256": "7afbf28fa12aeb391ce5aa9c297d39d600d0d470ef0da2cab49e4484b698a83e",
+      "password": "ArcForge-78-пароль",
+      "expected_by": {"name": "7-Zip", "version": "26.04"},
       "entries": [
         {"id": 0, "path": "01.dat", "kind": "file", "size": 4093, "sha256": "3e94687dd8614680d08013ad35630d8f37cc493c805a99d1904cb1f53cf4c916"},
         {"id": 1, "path": "02.dat", "kind": "file", "size": 5009, "sha256": "b49a33938bdc81f12169f8e19200601b45f5e748f71c880bcc4e66fa05d47178"}
@@ -426,6 +677,448 @@
       "expected_by": {"name": "UnRAR", "version": "7.23"},
       "entries": [{"id": 0, "path": "hello.txt", "kind": "file", "size": 30, "sha256": "a291257d14e55204e3d38ee1bf4a3256a32a2630a76e3bf28953ed6fae2c7e8b"}],
       "test": "verified"
+    },
+    {
+      "id": "ar/gnu-long.a",
+      "provider": "container-rs",
+      "format": "ar",
+      "source": "tests/fixtures/package-corpus.txt#gnu-long.a",
+      "name": "gnu-long.a",
+      "creator": {"name": "GNU ar", "version": "2.44", "generator": "scripts/generate_package_fixtures.py"},
+      "input_sha256": "e08325d2aa2a3ab32876a8b519cf6c10e173cbdb1f482db4f0ba1c378893fe50",
+      "expected_by": {"name": "corpus table of the format's own tool", "version": "tests/fixtures/package-corpus.txt"},
+      "entries": [
+        {"id": 0, "path": "short.txt", "kind": "file", "size": 6, "sha256": "c962fa1be311981f0f965857e89b000707f9cea07a069d073461308f3019200f"},
+        {
+          "id": 1,
+          "path": "a-file-name-that-is-longer-than-the-sixteen-bytes-of-an-ar-header.txt",
+          "kind": "file",
+          "size": 79,
+          "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"
+        },
+        {"id": 2, "path": "odd.txt", "kind": "file", "size": 13, "sha256": "50612973103b44417e900e04856c9c255909030183c06c7fc659b6eaf66d15b2"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "ar/bsd-long.a",
+      "provider": "container-rs",
+      "format": "ar",
+      "source": "tests/fixtures/package-corpus.txt#bsd-long.a",
+      "name": "bsd-long.a",
+      "creator": {"name": "bsdtar", "version": "3.7.4", "generator": "scripts/generate_package_fixtures.py"},
+      "input_sha256": "d1f326946688e0c6a207532ab94820f0a3bd1ecb11ce426a99321d9c2ad7379e",
+      "expected_by": {"name": "corpus table of the format's own tool", "version": "tests/fixtures/package-corpus.txt"},
+      "entries": [
+        {"id": 0, "path": "odd.txt", "kind": "file", "size": 13, "sha256": "50612973103b44417e900e04856c9c255909030183c06c7fc659b6eaf66d15b2"},
+        {
+          "id": 1,
+          "path": "a-file-name-that-is-longer-than-the-sixteen-bytes-of-an-ar-header.txt",
+          "kind": "file",
+          "size": 79,
+          "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"
+        }
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "cpio/newc.cpio",
+      "provider": "container-rs",
+      "format": "cpio",
+      "source": "tests/fixtures/package-corpus.txt#newc.cpio",
+      "name": "newc.cpio",
+      "creator": {"name": "GNU cpio", "version": "2.15", "generator": "scripts/generate_package_fixtures.py"},
+      "input_sha256": "9538e0186f8de4601609dc2dc774d40ebf20674fe3f80307c2260b8219d58d24",
+      "expected_by": {"name": "corpus table of the format's own tool", "version": "tests/fixtures/package-corpus.txt"},
+      "entries": [
+        {"id": 0, "path": "etc", "kind": "directory"},
+        {"id": 1, "path": "etc/arcforge-fixture.conf", "kind": "file", "size": 10, "sha256": "2bb264bf86e6547af86ce050ef56c3c569dea500d3f3512f528584aabc7f62d1"},
+        {"id": 2, "path": "etc/fixture-null", "kind": "special"},
+        {"id": 3, "path": "etc/fixture-pipe", "kind": "special"},
+        {"id": 4, "path": "usr", "kind": "directory"},
+        {"id": 5, "path": "usr/bin", "kind": "directory"},
+        {"id": 6, "path": "usr/bin/arcforge-fixture", "kind": "file", "size": 23, "sha256": "6ecf06f6dbbab6a920b5b208bc7c4069ca266b150d6c00533a00b5975a8417ca"},
+        {"id": 7, "path": "usr/bin/arcforge-fixture-link", "kind": "symlink"},
+        {"id": 8, "path": "usr/share", "kind": "directory"},
+        {"id": 9, "path": "usr/share/arcforge-fixture", "kind": "directory"},
+        {"id": 10, "path": "usr/share/arcforge-fixture/Empty.txt", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 11, "path": "usr/share/arcforge-fixture/README-hard.txt", "kind": "file", "size": 79, "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"},
+        {"id": 12, "path": "usr/share/arcforge-fixture/README.txt", "kind": "file", "size": 79, "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"},
+        {"id": 13, "path": "usr/share/arcforge-fixture/data.bin", "kind": "file", "size": 768, "sha256": "c9c2a510ae063bad5d0a8bca8811c5684780bbb326f3cf3032dab1b6c594a599"},
+        {"id": 14, "path": "usr/share/arcforge-fixture/Привет.txt", "kind": "file", "size": 32, "sha256": "a162a987efe3267b523867b054e9cdb4d69a04da664370007567ca2f9e1629b3"}
+      ],
+      "test": "unverified",
+      "unwritten": [{"path": "etc/fixture-null", "reason": "ArcForge creates no device file, as for TAR."}, {"path": "etc/fixture-pipe", "reason": "ArcForge creates no FIFO, as for TAR."}]
+    },
+    {
+      "id": "cpio/ditto.cpgz",
+      "provider": "container-rs",
+      "format": "cpio",
+      "source": "tests/fixtures/package-corpus.txt#ditto.cpgz",
+      "name": "ditto.cpgz",
+      "creator": {"name": "ditto", "version": "macOS 27.2.1", "generator": "scripts/generate_package_fixtures.py"},
+      "input_sha256": "6d0a7cee2f6287c60e1824ece06db5d4cd5f4bdd5fe41ba270cf84304f55acff",
+      "expected_by": {"name": "corpus table of the format's own tool", "version": "tests/fixtures/package-corpus.txt"},
+      "entries": [
+        {"id": 0, "path": "usr", "kind": "directory"},
+        {"id": 1, "path": "usr/bin", "kind": "directory"},
+        {"id": 2, "path": "usr/bin/arcforge-fixture-link", "kind": "symlink"},
+        {"id": 3, "path": "usr/bin/arcforge-fixture", "kind": "file", "size": 23, "sha256": "6ecf06f6dbbab6a920b5b208bc7c4069ca266b150d6c00533a00b5975a8417ca"},
+        {"id": 4, "path": "usr/share", "kind": "directory"},
+        {"id": 5, "path": "usr/share/arcforge-fixture", "kind": "directory"},
+        {"id": 6, "path": "usr/share/arcforge-fixture/README-hard.txt", "kind": "file", "size": 79, "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"},
+        {"id": 7, "path": "usr/share/arcforge-fixture/Empty.txt", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 8, "path": "usr/share/arcforge-fixture/Привет.txt", "kind": "file", "size": 32, "sha256": "a162a987efe3267b523867b054e9cdb4d69a04da664370007567ca2f9e1629b3"},
+        {"id": 9, "path": "usr/share/arcforge-fixture/README.txt", "kind": "file", "size": 79, "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"},
+        {"id": 10, "path": "usr/share/arcforge-fixture/data.bin", "kind": "file", "size": 768, "sha256": "c9c2a510ae063bad5d0a8bca8811c5684780bbb326f3cf3032dab1b6c594a599"},
+        {"id": 11, "path": "etc", "kind": "directory"},
+        {"id": 12, "path": "etc/arcforge-fixture.conf", "kind": "file", "size": 10, "sha256": "2bb264bf86e6547af86ce050ef56c3c569dea500d3f3512f528584aabc7f62d1"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "xar/gzip-sha256.xar",
+      "provider": "container-rs",
+      "format": "xar",
+      "source": "tests/fixtures/package-corpus.txt#gzip-sha256.xar",
+      "name": "gzip-sha256.xar",
+      "creator": {"name": "xar", "version": "1.8dev", "generator": "scripts/generate_package_fixtures.py"},
+      "input_sha256": "a4ec3a8528dc6f3d625e20b8405d76e7445dd8e47dd558867eca03acb87b0c79",
+      "expected_by": {"name": "corpus table of the format's own tool", "version": "tests/fixtures/package-corpus.txt"},
+      "entries": [
+        {"id": 0, "path": "usr", "kind": "directory"},
+        {"id": 1, "path": "usr/bin", "kind": "directory"},
+        {"id": 2, "path": "usr/bin/arcforge-fixture", "kind": "file", "size": 23, "sha256": "6ecf06f6dbbab6a920b5b208bc7c4069ca266b150d6c00533a00b5975a8417ca"},
+        {"id": 3, "path": "usr/bin/arcforge-fixture-link", "kind": "symlink"},
+        {"id": 4, "path": "usr/share", "kind": "directory"},
+        {"id": 5, "path": "usr/share/arcforge-fixture", "kind": "directory"},
+        {"id": 6, "path": "usr/share/arcforge-fixture/README.txt", "kind": "file", "size": 79, "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"},
+        {"id": 7, "path": "usr/share/arcforge-fixture/Empty.txt", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 8, "path": "usr/share/arcforge-fixture/data.bin", "kind": "file", "size": 768, "sha256": "c9c2a510ae063bad5d0a8bca8811c5684780bbb326f3cf3032dab1b6c594a599"},
+        {"id": 9, "path": "usr/share/arcforge-fixture/Привет.txt", "kind": "file", "size": 32, "sha256": "a162a987efe3267b523867b054e9cdb4d69a04da664370007567ca2f9e1629b3"},
+        {"id": 10, "path": "usr/share/arcforge-fixture/README-hard.txt", "kind": "file", "size": 79, "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"},
+        {"id": 11, "path": "etc", "kind": "directory"},
+        {"id": 12, "path": "etc/arcforge-fixture.conf", "kind": "file", "size": 10, "sha256": "2bb264bf86e6547af86ce050ef56c3c569dea500d3f3512f528584aabc7f62d1"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "xar/bzip2-sha512.xar",
+      "provider": "container-rs",
+      "format": "xar",
+      "source": "tests/fixtures/package-corpus.txt#bzip2-sha512.xar",
+      "name": "bzip2-sha512.xar",
+      "creator": {"name": "xar", "version": "1.8dev", "generator": "scripts/generate_package_fixtures.py"},
+      "input_sha256": "353b97876495ee232baef5b5002b6b7099cbc210e80773c60609deb9daa27f33",
+      "expected_by": {"name": "corpus table of the format's own tool", "version": "tests/fixtures/package-corpus.txt"},
+      "entries": [
+        {"id": 0, "path": "usr", "kind": "directory"},
+        {"id": 1, "path": "usr/bin", "kind": "directory"},
+        {"id": 2, "path": "usr/bin/arcforge-fixture", "kind": "file", "size": 23, "sha256": "6ecf06f6dbbab6a920b5b208bc7c4069ca266b150d6c00533a00b5975a8417ca"},
+        {"id": 3, "path": "usr/bin/arcforge-fixture-link", "kind": "symlink"},
+        {"id": 4, "path": "usr/share", "kind": "directory"},
+        {"id": 5, "path": "usr/share/arcforge-fixture", "kind": "directory"},
+        {"id": 6, "path": "usr/share/arcforge-fixture/README.txt", "kind": "file", "size": 79, "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"},
+        {"id": 7, "path": "usr/share/arcforge-fixture/Empty.txt", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 8, "path": "usr/share/arcforge-fixture/data.bin", "kind": "file", "size": 768, "sha256": "c9c2a510ae063bad5d0a8bca8811c5684780bbb326f3cf3032dab1b6c594a599"},
+        {"id": 9, "path": "usr/share/arcforge-fixture/Привет.txt", "kind": "file", "size": 32, "sha256": "a162a987efe3267b523867b054e9cdb4d69a04da664370007567ca2f9e1629b3"},
+        {"id": 10, "path": "usr/share/arcforge-fixture/README-hard.txt", "kind": "file", "size": 79, "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"},
+        {"id": 11, "path": "etc", "kind": "directory"},
+        {"id": 12, "path": "etc/arcforge-fixture.conf", "kind": "file", "size": 10, "sha256": "2bb264bf86e6547af86ce050ef56c3c569dea500d3f3512f528584aabc7f62d1"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "deb/xz.deb",
+      "provider": "package-rs",
+      "format": "deb",
+      "source": "tests/fixtures/package-corpus.txt#xz.deb",
+      "name": "xz.deb",
+      "creator": {"name": "dpkg-deb", "version": "1.22.22", "generator": "scripts/generate_package_fixtures.py"},
+      "input_sha256": "f8a5c4745b95ab158fbae6e4089fb289a7561e1e8c7c2f96b28aa4af1af37612",
+      "expected_by": {"name": "corpus table of the format's own tool", "version": "tests/fixtures/package-corpus.txt"},
+      "entries": [
+        {"id": 0, "path": "etc", "kind": "directory"},
+        {"id": 1, "path": "etc/arcforge-fixture.conf", "kind": "file", "size": 10, "sha256": "2bb264bf86e6547af86ce050ef56c3c569dea500d3f3512f528584aabc7f62d1"},
+        {"id": 2, "path": "usr", "kind": "directory"},
+        {"id": 3, "path": "usr/bin", "kind": "directory"},
+        {"id": 4, "path": "usr/bin/arcforge-fixture", "kind": "file", "size": 23, "sha256": "6ecf06f6dbbab6a920b5b208bc7c4069ca266b150d6c00533a00b5975a8417ca"},
+        {"id": 5, "path": "usr/share", "kind": "directory"},
+        {"id": 6, "path": "usr/share/arcforge-fixture", "kind": "directory"},
+        {"id": 7, "path": "usr/share/arcforge-fixture/Empty.txt", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 8, "path": "usr/share/arcforge-fixture/README-hard.txt", "kind": "file", "size": 79, "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"},
+        {"id": 9, "path": "usr/share/arcforge-fixture/README.txt", "kind": "file", "size": 79, "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"},
+        {"id": 10, "path": "usr/share/arcforge-fixture/data.bin", "kind": "file", "size": 768, "sha256": "c9c2a510ae063bad5d0a8bca8811c5684780bbb326f3cf3032dab1b6c594a599"},
+        {"id": 11, "path": "usr/share/arcforge-fixture/Привет.txt", "kind": "file", "size": 32, "sha256": "a162a987efe3267b523867b054e9cdb4d69a04da664370007567ca2f9e1629b3"},
+        {"id": 12, "path": "usr/bin/arcforge-fixture-link", "kind": "symlink"},
+        {"id": 13, "path": "Package Data/conffiles", "kind": "file", "size": 27, "sha256": "ddcce6693afca1ad0c33cc1ebdebc47e336739430b8af71e9e87048f564d33be"},
+        {"id": 14, "path": "Package Data/control", "kind": "file", "size": 332, "sha256": "ef35eeef681975ac53babe68df38c0ff5ebbf4789fd85319fac149cbd094402f"},
+        {"id": 15, "path": "Package Data/md5sums", "kind": "file", "size": 410, "sha256": "8df10a2d12c6a0f86de7ee0bfdbf6560c4946d094fdd83dd109bcb357cd6e921"},
+        {"id": 16, "path": "Package Data/postinst", "kind": "file", "size": 60, "sha256": "09bdfa377f757d85d82d61e9b5ddf7362bdba4037ff62a891c05174441440d8d"},
+        {"id": 17, "path": "Package Data/prerm", "kind": "file", "size": 57, "sha256": "be14ce828631cd08ca065670e437ab1f886000864cb485dfbe866c09f7055dbf"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "deb/stored.deb",
+      "provider": "package-rs",
+      "format": "deb",
+      "source": "tests/fixtures/package-corpus.txt#stored.deb",
+      "name": "stored.deb",
+      "creator": {"name": "dpkg-deb", "version": "1.22.22", "generator": "scripts/generate_package_fixtures.py"},
+      "input_sha256": "786c02a922e099bdf0794fff3c27ae811ca1dcd77efc060ef58bcf53b0fa205c",
+      "expected_by": {"name": "corpus table of the format's own tool", "version": "tests/fixtures/package-corpus.txt"},
+      "entries": [
+        {"id": 0, "path": "etc", "kind": "directory"},
+        {"id": 1, "path": "etc/arcforge-fixture.conf", "kind": "file", "size": 10, "sha256": "2bb264bf86e6547af86ce050ef56c3c569dea500d3f3512f528584aabc7f62d1"},
+        {"id": 2, "path": "usr", "kind": "directory"},
+        {"id": 3, "path": "usr/bin", "kind": "directory"},
+        {"id": 4, "path": "usr/bin/arcforge-fixture", "kind": "file", "size": 23, "sha256": "6ecf06f6dbbab6a920b5b208bc7c4069ca266b150d6c00533a00b5975a8417ca"},
+        {"id": 5, "path": "usr/share", "kind": "directory"},
+        {"id": 6, "path": "usr/share/arcforge-fixture", "kind": "directory"},
+        {"id": 7, "path": "usr/share/arcforge-fixture/Empty.txt", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 8, "path": "usr/share/arcforge-fixture/README-hard.txt", "kind": "file", "size": 79, "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"},
+        {"id": 9, "path": "usr/share/arcforge-fixture/README.txt", "kind": "file", "size": 79, "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"},
+        {"id": 10, "path": "usr/share/arcforge-fixture/data.bin", "kind": "file", "size": 768, "sha256": "c9c2a510ae063bad5d0a8bca8811c5684780bbb326f3cf3032dab1b6c594a599"},
+        {"id": 11, "path": "usr/share/arcforge-fixture/Привет.txt", "kind": "file", "size": 32, "sha256": "a162a987efe3267b523867b054e9cdb4d69a04da664370007567ca2f9e1629b3"},
+        {"id": 12, "path": "usr/bin/arcforge-fixture-link", "kind": "symlink"},
+        {"id": 13, "path": "Package Data/conffiles", "kind": "file", "size": 27, "sha256": "ddcce6693afca1ad0c33cc1ebdebc47e336739430b8af71e9e87048f564d33be"},
+        {"id": 14, "path": "Package Data/control", "kind": "file", "size": 332, "sha256": "ef35eeef681975ac53babe68df38c0ff5ebbf4789fd85319fac149cbd094402f"},
+        {"id": 15, "path": "Package Data/md5sums", "kind": "file", "size": 410, "sha256": "8df10a2d12c6a0f86de7ee0bfdbf6560c4946d094fdd83dd109bcb357cd6e921"},
+        {"id": 16, "path": "Package Data/postinst", "kind": "file", "size": 60, "sha256": "09bdfa377f757d85d82d61e9b5ddf7362bdba4037ff62a891c05174441440d8d"},
+        {"id": 17, "path": "Package Data/prerm", "kind": "file", "size": 57, "sha256": "be14ce828631cd08ca065670e437ab1f886000864cb485dfbe866c09f7055dbf"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "rpm/v4-xz.rpm",
+      "provider": "package-rs",
+      "format": "rpm",
+      "source": "tests/fixtures/package-corpus.txt#v4-xz.rpm",
+      "name": "v4-xz.rpm",
+      "creator": {"name": "rpmbuild", "version": "4.20.1", "generator": "scripts/generate_package_fixtures.py"},
+      "input_sha256": "84397f85cfd131767323fb5d9f5747d3e5869aba40d21b5f84019e5c966ebc05",
+      "expected_by": {"name": "corpus table of the format's own tool", "version": "tests/fixtures/package-corpus.txt"},
+      "entries": [
+        {"id": 0, "path": "etc/arcforge-fixture.conf", "kind": "file", "size": 10, "sha256": "2bb264bf86e6547af86ce050ef56c3c569dea500d3f3512f528584aabc7f62d1"},
+        {"id": 1, "path": "usr/bin/arcforge-fixture", "kind": "file", "size": 23, "sha256": "6ecf06f6dbbab6a920b5b208bc7c4069ca266b150d6c00533a00b5975a8417ca"},
+        {"id": 2, "path": "usr/bin/arcforge-fixture-link", "kind": "symlink"},
+        {"id": 3, "path": "usr/share/arcforge-fixture", "kind": "directory"},
+        {"id": 4, "path": "usr/share/arcforge-fixture/Empty.txt", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 5, "path": "usr/share/arcforge-fixture/data.bin", "kind": "file", "size": 768, "sha256": "c9c2a510ae063bad5d0a8bca8811c5684780bbb326f3cf3032dab1b6c594a599"},
+        {"id": 6, "path": "usr/share/arcforge-fixture/Привет.txt", "kind": "file", "size": 32, "sha256": "a162a987efe3267b523867b054e9cdb4d69a04da664370007567ca2f9e1629b3"},
+        {"id": 7, "path": "usr/share/arcforge-fixture/README-hard.txt", "kind": "file", "size": 79, "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"},
+        {"id": 8, "path": "usr/share/arcforge-fixture/README.txt", "kind": "file", "size": 79, "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"},
+        {"id": 9, "path": "Package Data/Signature Header", "kind": "file", "size": 4404, "sha256": "c730daeba6e302edcdf0cf5f8a44d23e7809b5f7dd0765b98e71ab5f5a09d16c"},
+        {"id": 10, "path": "Package Data/Header", "kind": "file", "size": 3177, "sha256": "b08d92babaebd9151646a4afacbd461e45dec18c83c3bbcdcbe2ffee5b1a9aa4"},
+        {"id": 11, "path": "Package Data/Scripts/post", "kind": "file", "size": 45, "sha256": "5c8894d10c54d17b2f7c3fba96914793bdccc3b3f893e5a26a207c5164bd9c6d"},
+        {"id": 12, "path": "Package Data/Scripts/preun", "kind": "file", "size": 14, "sha256": "63499b5bed51cddc22c52bea4c21258e91e5edcd62900112ed40df130882eab1"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "rpm/v6-gzip-signed.rpm",
+      "provider": "package-rs",
+      "format": "rpm",
+      "source": "tests/fixtures/package-corpus.txt#v6-gzip-signed.rpm",
+      "name": "v6-gzip-signed.rpm",
+      "creator": {"name": "rpmbuild", "version": "6.0.2", "generator": "scripts/generate_package_fixtures.py"},
+      "input_sha256": "97b0fdfd07f581dfc6ac5201a8b18f166c32f2b7594f03f780b1fe99d818a3e9",
+      "expected_by": {"name": "corpus table of the format's own tool", "version": "tests/fixtures/package-corpus.txt"},
+      "entries": [
+        {"id": 0, "path": "etc/arcforge-fixture.conf", "kind": "file", "size": 10, "sha256": "2bb264bf86e6547af86ce050ef56c3c569dea500d3f3512f528584aabc7f62d1"},
+        {"id": 1, "path": "usr/bin/arcforge-fixture", "kind": "file", "size": 23, "sha256": "6ecf06f6dbbab6a920b5b208bc7c4069ca266b150d6c00533a00b5975a8417ca"},
+        {"id": 2, "path": "usr/bin/arcforge-fixture-link", "kind": "symlink"},
+        {"id": 3, "path": "usr/share/arcforge-fixture", "kind": "directory"},
+        {"id": 4, "path": "usr/share/arcforge-fixture/Empty.txt", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 5, "path": "usr/share/arcforge-fixture/data.bin", "kind": "file", "size": 768, "sha256": "c9c2a510ae063bad5d0a8bca8811c5684780bbb326f3cf3032dab1b6c594a599"},
+        {"id": 6, "path": "usr/share/arcforge-fixture/Привет.txt", "kind": "file", "size": 32, "sha256": "a162a987efe3267b523867b054e9cdb4d69a04da664370007567ca2f9e1629b3"},
+        {"id": 7, "path": "usr/share/arcforge-fixture/README-hard.txt", "kind": "file", "size": 79, "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"},
+        {"id": 8, "path": "usr/share/arcforge-fixture/README.txt", "kind": "file", "size": 79, "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"},
+        {"id": 9, "path": "Package Data/Signature Header", "kind": "file", "size": 4354, "sha256": "295a7a3048eda65017e34cdabc5528ef937f664b149ca341d7f903424d1d42ae"},
+        {"id": 10, "path": "Package Data/Header", "kind": "file", "size": 4070, "sha256": "d76bf9941c75154df3a64e82959feffe84d392ccbcc0ce36eb17c20ce46a15ff"},
+        {"id": 11, "path": "Package Data/Scripts/post", "kind": "file", "size": 45, "sha256": "5c8894d10c54d17b2f7c3fba96914793bdccc3b3f893e5a26a207c5164bd9c6d"},
+        {"id": 12, "path": "Package Data/Scripts/preun", "kind": "file", "size": 14, "sha256": "63499b5bed51cddc22c52bea4c21258e91e5edcd62900112ed40df130882eab1"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "pkg/component.pkg",
+      "provider": "package-rs",
+      "format": "pkg",
+      "source": "tests/fixtures/package-corpus.txt#component.pkg",
+      "name": "component.pkg",
+      "creator": {"name": "pkgbuild", "version": "macOS 27.2.1", "generator": "scripts/generate_package_fixtures.py"},
+      "input_sha256": "6042581917a64bdd6a3f159eef1819e587dedd193dbced6fcd29fc8e3b4e1abf",
+      "expected_by": {"name": "corpus table of the format's own tool", "version": "tests/fixtures/package-corpus.txt"},
+      "entries": [
+        {"id": 0, "path": "opt/fixture/usr", "kind": "directory"},
+        {"id": 1, "path": "opt/fixture/usr/bin", "kind": "directory"},
+        {"id": 2, "path": "opt/fixture/usr/bin/arcforge-fixture-link", "kind": "symlink"},
+        {"id": 3, "path": "opt/fixture/usr/bin/._arcforge-fixture-link", "kind": "file", "size": 163, "sha256": "9dbd9f293144f5d9aaa10a7e2f41c3bf00c0750dfbb98274c1c84c532748ed47"},
+        {"id": 4, "path": "opt/fixture/usr/bin/arcforge-fixture", "kind": "file", "size": 23, "sha256": "6ecf06f6dbbab6a920b5b208bc7c4069ca266b150d6c00533a00b5975a8417ca"},
+        {"id": 5, "path": "opt/fixture/usr/bin/._arcforge-fixture", "kind": "file", "size": 163, "sha256": "9dbd9f293144f5d9aaa10a7e2f41c3bf00c0750dfbb98274c1c84c532748ed47"},
+        {"id": 6, "path": "opt/fixture/usr/._bin", "kind": "file", "size": 163, "sha256": "9dbd9f293144f5d9aaa10a7e2f41c3bf00c0750dfbb98274c1c84c532748ed47"},
+        {"id": 7, "path": "opt/fixture/usr/share", "kind": "directory"},
+        {"id": 8, "path": "opt/fixture/usr/share/arcforge-fixture", "kind": "directory"},
+        {
+          "id": 9,
+          "path": "opt/fixture/usr/share/arcforge-fixture/README-hard.txt",
+          "kind": "file",
+          "size": 79,
+          "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"
+        },
+        {
+          "id": 10,
+          "path": "opt/fixture/usr/share/arcforge-fixture/._README-hard.txt",
+          "kind": "file",
+          "size": 163,
+          "sha256": "9dbd9f293144f5d9aaa10a7e2f41c3bf00c0750dfbb98274c1c84c532748ed47"
+        },
+        {
+          "id": 11,
+          "path": "opt/fixture/usr/share/arcforge-fixture/Empty.txt",
+          "kind": "file",
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "id": 12,
+          "path": "opt/fixture/usr/share/arcforge-fixture/._Empty.txt",
+          "kind": "file",
+          "size": 163,
+          "sha256": "9dbd9f293144f5d9aaa10a7e2f41c3bf00c0750dfbb98274c1c84c532748ed47"
+        },
+        {
+          "id": 13,
+          "path": "opt/fixture/usr/share/arcforge-fixture/Привет.txt",
+          "kind": "file",
+          "size": 32,
+          "sha256": "a162a987efe3267b523867b054e9cdb4d69a04da664370007567ca2f9e1629b3"
+        },
+        {
+          "id": 14,
+          "path": "opt/fixture/usr/share/arcforge-fixture/._Привет.txt",
+          "kind": "file",
+          "size": 163,
+          "sha256": "9dbd9f293144f5d9aaa10a7e2f41c3bf00c0750dfbb98274c1c84c532748ed47"
+        },
+        {
+          "id": 15,
+          "path": "opt/fixture/usr/share/arcforge-fixture/README.txt",
+          "kind": "file",
+          "size": 79,
+          "sha256": "2b62b1870913f0852e5769f68cbd975adf13dbe6cb9cdc24c18c9ccec2c95f45"
+        },
+        {
+          "id": 16,
+          "path": "opt/fixture/usr/share/arcforge-fixture/._README.txt",
+          "kind": "file",
+          "size": 163,
+          "sha256": "9dbd9f293144f5d9aaa10a7e2f41c3bf00c0750dfbb98274c1c84c532748ed47"
+        },
+        {
+          "id": 17,
+          "path": "opt/fixture/usr/share/arcforge-fixture/data.bin",
+          "kind": "file",
+          "size": 768,
+          "sha256": "c9c2a510ae063bad5d0a8bca8811c5684780bbb326f3cf3032dab1b6c594a599"
+        },
+        {
+          "id": 18,
+          "path": "opt/fixture/usr/share/arcforge-fixture/._data.bin",
+          "kind": "file",
+          "size": 163,
+          "sha256": "9dbd9f293144f5d9aaa10a7e2f41c3bf00c0750dfbb98274c1c84c532748ed47"
+        },
+        {"id": 19, "path": "opt/fixture/usr/share/._arcforge-fixture", "kind": "file", "size": 163, "sha256": "9dbd9f293144f5d9aaa10a7e2f41c3bf00c0750dfbb98274c1c84c532748ed47"},
+        {"id": 20, "path": "opt/fixture/usr/._share", "kind": "file", "size": 163, "sha256": "9dbd9f293144f5d9aaa10a7e2f41c3bf00c0750dfbb98274c1c84c532748ed47"},
+        {"id": 21, "path": "opt/fixture/._usr", "kind": "file", "size": 163, "sha256": "9dbd9f293144f5d9aaa10a7e2f41c3bf00c0750dfbb98274c1c84c532748ed47"},
+        {"id": 22, "path": "opt/fixture/etc", "kind": "directory"},
+        {"id": 23, "path": "opt/fixture/etc/arcforge-fixture.conf", "kind": "file", "size": 10, "sha256": "2bb264bf86e6547af86ce050ef56c3c569dea500d3f3512f528584aabc7f62d1"},
+        {"id": 24, "path": "opt/fixture/etc/._arcforge-fixture.conf", "kind": "file", "size": 163, "sha256": "9dbd9f293144f5d9aaa10a7e2f41c3bf00c0750dfbb98274c1c84c532748ed47"},
+        {"id": 25, "path": "opt/fixture/._etc", "kind": "file", "size": 163, "sha256": "9dbd9f293144f5d9aaa10a7e2f41c3bf00c0750dfbb98274c1c84c532748ed47"},
+        {"id": 26, "path": "Package Data/PackageInfo", "kind": "file", "size": 626, "sha256": "662c64b15900680ab7fcd7fd96acd96301b962315f940ece354bea70ed6d1a5e"},
+        {"id": 27, "path": "Package Data/Bom", "kind": "file", "size": 39035, "sha256": "253cd1ba4039383bc724713987f162e69f7f87d2c2d3c6216b07b3cd85a1a968"},
+        {"id": 28, "path": "Package Data/Scripts/postinstall", "kind": "file", "size": 63, "sha256": "9ab9cc3c1d1c51f8af0111a29be0d333bd58a35fe55b76be42a743c6b00acc29"},
+        {"id": 29, "path": "Package Data/Scripts/._postinstall", "kind": "file", "size": 163, "sha256": "9dbd9f293144f5d9aaa10a7e2f41c3bf00c0750dfbb98274c1c84c532748ed47"},
+        {"id": 30, "path": "Package Data/Scripts/preinstall", "kind": "file", "size": 62, "sha256": "767b05472984daae5b616f486ec224f6340b6ef41fcc11750302915c453f734a"},
+        {"id": 31, "path": "Package Data/Scripts/._preinstall", "kind": "file", "size": 163, "sha256": "9dbd9f293144f5d9aaa10a7e2f41c3bf00c0750dfbb98274c1c84c532748ed47"}
+      ],
+      "test": "verified",
+      "transformed": {
+        "kind": "apple_double_metadata",
+        "members": [
+          {"member": "opt/fixture/usr/bin/._arcforge-fixture-link", "describes": "opt/fixture/usr/bin/arcforge-fixture-link"},
+          {"member": "opt/fixture/usr/bin/._arcforge-fixture", "describes": "opt/fixture/usr/bin/arcforge-fixture"},
+          {"member": "opt/fixture/usr/._bin", "describes": "opt/fixture/usr/bin"},
+          {"member": "opt/fixture/usr/share/arcforge-fixture/._README-hard.txt", "describes": "opt/fixture/usr/share/arcforge-fixture/README-hard.txt"},
+          {"member": "opt/fixture/usr/share/arcforge-fixture/._Empty.txt", "describes": "opt/fixture/usr/share/arcforge-fixture/Empty.txt"},
+          {"member": "opt/fixture/usr/share/arcforge-fixture/._Привет.txt", "describes": "opt/fixture/usr/share/arcforge-fixture/Привет.txt"},
+          {"member": "opt/fixture/usr/share/arcforge-fixture/._README.txt", "describes": "opt/fixture/usr/share/arcforge-fixture/README.txt"},
+          {"member": "opt/fixture/usr/share/arcforge-fixture/._data.bin", "describes": "opt/fixture/usr/share/arcforge-fixture/data.bin"},
+          {"member": "opt/fixture/usr/share/._arcforge-fixture", "describes": "opt/fixture/usr/share/arcforge-fixture"},
+          {"member": "opt/fixture/usr/._share", "describes": "opt/fixture/usr/share"},
+          {"member": "opt/fixture/._usr", "describes": "opt/fixture/usr"},
+          {"member": "opt/fixture/etc/._arcforge-fixture.conf", "describes": "opt/fixture/etc/arcforge-fixture.conf"},
+          {"member": "opt/fixture/._etc", "describes": "opt/fixture/etc"},
+          {"member": "Package Data/Scripts/._postinstall", "describes": "Package Data/Scripts/postinstall"},
+          {"member": "Package Data/Scripts/._preinstall", "describes": "Package Data/Scripts/preinstall"}
+        ]
+      }
+    },
+    {
+      "id": "cab/stored",
+      "provider": "cab-rs",
+      "format": "cab",
+      "source": "tests/fixtures/cab-corpus.txt#none.cab",
+      "name": "none.cab",
+      "creator": {"name": "Microsoft MakeCab", "version": "5.00", "generator": "scripts/generate_cab_fixtures.ps1"},
+      "input_sha256": "37d1494dd75b59a418481dae76ea5d19f467d81a1960ae57d85bc09ff9230aa8",
+      "expected_by": {"name": "cabextract", "version": "1.11"},
+      "entries": [
+        {"id": 0, "path": "hello.txt", "kind": "file", "size": 23, "sha256": "6cd78614b09274aaa8d4ea8c5935081c5c1f3e3d518736c9745000512a491e4a"},
+        {"id": 1, "path": "docs/readme.txt", "kind": "file", "size": 5700, "sha256": "588da6866806ac7bc3a62b0dd0764a2216a97557a86367a2caa90c3650411ca2"},
+        {"id": 2, "path": "empty.txt", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 3, "path": "data/random.bin", "kind": "file", "size": 12000, "sha256": "68179637c7ba4ce89499daa087674c5d2f792c0e496b744c81110b5804ebd4df"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "cab/mszip",
+      "provider": "cab-rs",
+      "format": "cab",
+      "source": "tests/fixtures/cab-corpus.txt#mszip.cab",
+      "name": "mszip.cab",
+      "creator": {"name": "Microsoft MakeCab", "version": "5.00", "generator": "scripts/generate_cab_fixtures.ps1"},
+      "input_sha256": "97efabd4b749917ae940967ce084409dd4ea4b8e4e8af73fe93ebf707faa2d82",
+      "expected_by": {"name": "cabextract", "version": "1.11"},
+      "entries": [
+        {"id": 0, "path": "hello.txt", "kind": "file", "size": 23, "sha256": "6cd78614b09274aaa8d4ea8c5935081c5c1f3e3d518736c9745000512a491e4a"},
+        {"id": 1, "path": "docs/readme.txt", "kind": "file", "size": 5700, "sha256": "588da6866806ac7bc3a62b0dd0764a2216a97557a86367a2caa90c3650411ca2"},
+        {"id": 2, "path": "empty.txt", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 3, "path": "data/zeros.bin", "kind": "file", "size": 40000, "sha256": "e7e2dcff542de95352682dc186432e98f0188084896773f1973276b0577d5305"},
+        {"id": 4, "path": "data/random.bin", "kind": "file", "size": 12000, "sha256": "68179637c7ba4ce89499daa087674c5d2f792c0e496b744c81110b5804ebd4df"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "cab/lzx",
+      "provider": "cab-rs",
+      "format": "cab",
+      "source": "tests/fixtures/cab-corpus.txt#lzx21.cab",
+      "name": "lzx21.cab",
+      "creator": {"name": "Microsoft MakeCab", "version": "5.00", "generator": "scripts/generate_cab_fixtures.ps1"},
+      "input_sha256": "a290d4eeea28ddffa6f97e3d84286c600cd3bd1009981f6090083e151abb26b1",
+      "expected_by": {"name": "cabextract", "version": "1.11"},
+      "entries": [
+        {"id": 0, "path": "hello.txt", "kind": "file", "size": 23, "sha256": "6cd78614b09274aaa8d4ea8c5935081c5c1f3e3d518736c9745000512a491e4a"},
+        {"id": 1, "path": "docs/readme.txt", "kind": "file", "size": 5700, "sha256": "588da6866806ac7bc3a62b0dd0764a2216a97557a86367a2caa90c3650411ca2"},
+        {"id": 2, "path": "empty.txt", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 3, "path": "data/zeros.bin", "kind": "file", "size": 40000, "sha256": "e7e2dcff542de95352682dc186432e98f0188084896773f1973276b0577d5305"},
+        {"id": 4, "path": "data/random.bin", "kind": "file", "size": 12000, "sha256": "68179637c7ba4ce89499daa087674c5d2f792c0e496b744c81110b5804ebd4df"}
+      ],
+      "test": "verified"
     }
   ],
   "negative": [
@@ -489,6 +1182,14 @@
       "name": "Field.zip",
       "expect": {"operation": "detect", "error": "missing_sidecar", "diagnosis": "missing_sidecar"},
       "note": "The last file of a split ZIP that Info-ZIP wrote, without Field.z01 and Field.z02 beside it."
+    },
+    {
+      "id": "zip/7zip-26.06-aes256/wrong_password",
+      "category": "wrong_password",
+      "from": "zip/7zip-26.06-aes256",
+      "password": "wrong",
+      "expect": {"operation": "detect", "error": "wrong_password", "diagnosis": "wrong_password"},
+      "note": "The password verifier of WinZip AES refuses the session's password."
     },
     {
       "id": "zip-recovered/cpython-zipfile-no-directory/truncated",
@@ -706,6 +1407,40 @@
       "note": "The end of the archive, named as volume 2 of a set that 7-Zip numbers from .001, without volume 1 beside it."
     },
     {
+      "id": "7z/7zip-26.04-aes-headers/wrong_password",
+      "category": "wrong_password",
+      "from": "7z/7zip-26.04-aes-headers",
+      "password": "wrong",
+      "expect": {"operation": "detect", "error": "wrong_password", "diagnosis": "wrong_password"},
+      "note": "The session's password is not the archive's, whose header it does not decrypt."
+    },
+    {
+      "id": "7z/7zip-26.04-aes-content/wrong_password",
+      "category": "wrong_password",
+      "from": "7z/7zip-26.04-aes-content",
+      "password": "wrong",
+      "expect": {"operation": "read_stream", "error": "wrong_password", "fails": ["Docs/Guide.txt", "README.txt"]},
+      "note": "The header is not encrypted, so the archive opens; the files the password does not decrypt fail their CRC."
+    },
+    {
+      "id": "7z/7zip-26.04-bzip2/unsupported_method",
+      "category": "unsupported_method",
+      "from": "7z/7zip-26.04-bzip2",
+      "source": "tests/fixtures/7zip-26.04-ppmd.hex",
+      "source_sha256": "2f57b05db5351602d27ac38c8ddc1d7284f5e83a198d62eb7c01cf984c0db774",
+      "expect": {"operation": "read_stream", "error": "unsupported", "fails": ["01.dat", "02.dat"]},
+      "note": "The same files in 7-Zip 26.04's PPMd, which ArcForge does not decode."
+    },
+    {
+      "id": "7z/7zip-26.04-deflate/unsupported_method",
+      "category": "unsupported_method",
+      "from": "7z/7zip-26.04-deflate",
+      "source": "tests/fixtures/7zip-26.04-deflate64.hex",
+      "source_sha256": "70a77992a2310a3fad677fb58d1b379461472594d9a985d708aaf49e9fa27f59",
+      "expect": {"operation": "read_stream", "error": "unsupported", "fails": ["01.dat", "02.dat"]},
+      "note": "The same files in 7-Zip 26.04's Deflate64, which ArcForge does not decode."
+    },
+    {
       "id": "rar/rar-6.24-field-notes/truncated",
       "category": "truncated",
       "from": "rar/rar-6.24-field-notes",
@@ -782,14 +1517,201 @@
       "mutation": [{"set": {"offset": 141, "hex": "8501"}}, {"reseal": "rar5"}],
       "expect": {"operation": "read_stream", "error": "unsupported", "fails": ["tiny.txt"]},
       "note": "tiny.txt claims a compressed method of format version 5, which no RAR writes. The archive is not solid, so the files around it still read."
+    },
+    {
+      "id": "cpio/newc.cpio/truncated",
+      "category": "truncated",
+      "from": "cpio/newc.cpio",
+      "mutation": [{"truncate": 1000}],
+      "expect": {"operation": "test", "test": "damaged", "listed": 6},
+      "note": "Cut inside the data of a file; the members before it are listed."
+    },
+    {
+      "id": "cpio/newc.cpio/corrupt_header",
+      "category": "corrupt_header",
+      "from": "cpio/newc.cpio",
+      "mutation": [{"set": {"offset": 14, "hex": "7a"}}],
+      "expect": {"operation": "detect", "error": "unsupported", "diagnosis": "broken_archive"},
+      "note": "A letter in the first header's mode, which is hexadecimal."
+    },
+    {
+      "id": "cpio/newc.cpio/path_traversal",
+      "category": "path_traversal",
+      "from": "cpio/newc.cpio",
+      "mutation": [{"replace": {"from": "usr/bin/arcforge-fixture\u0000", "to": "../../../arcforge-fixtur\u0000", "count": 1}}],
+      "expect": {"operation": "raw_extract", "error": "unsafe_entry_path"},
+      "note": "The program is renamed to climb out of the destination; a CPIO header has no check."
+    },
+    {
+      "id": "cpio/newc.cpio/oversized_entry",
+      "category": "oversized_entry",
+      "from": "cpio/newc.cpio",
+      "max_entry_bytes": 10,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "Extraction may write 10 bytes per entry."
+    },
+    {
+      "id": "ar/gnu-long.a/unsupported_method",
+      "category": "unsupported_method",
+      "from": "ar/gnu-long.a",
+      "source": "tests/fixtures/package-corpus.txt#thin.a",
+      "source_sha256": "daa0cc8711d97a2d656e27c34db7d1ae4ed326b93567ef726785d4900019b45f",
+      "expect": {"operation": "detect", "error": "unsupported", "diagnosis": "other"},
+      "note": "A thin archive of GNU ar 2.44, which has the names of files and not their data."
+    },
+    {
+      "id": "ar/gnu-long.a/duplicate_name",
+      "category": "duplicate_name",
+      "from": "ar/gnu-long.a",
+      "mutation": [{"replace": {"from": "odd.txt/  ", "to": "short.txt/", "count": 1}}],
+      "expect": {"operation": "raw_extract", "error": "path_collision", "listed": 3},
+      "note": "odd.txt becomes a second member with the name of another."
+    },
+    {
+      "id": "ar/gnu-long.a/missing_volume",
+      "category": "missing_volume",
+      "from": "ar/gnu-long.a",
+      "mutation": [{"drop_first": 100}],
+      "name": "gnu-long.a.002",
+      "expect": {"operation": "detect", "error": "missing_sidecar", "diagnosis": "missing_sidecar"},
+      "note": "The archive from byte 100 on, named as part 2 of a numbered split, without part 1 beside it."
+    },
+    {
+      "id": "deb/xz.deb/truncated",
+      "category": "truncated",
+      "from": "deb/xz.deb",
+      "mutation": [{"truncate": -200}],
+      "expect": {"operation": "test", "test": "damaged"},
+      "note": "Cut inside the compressed data member."
+    },
+    {
+      "id": "rpm/v4-xz.rpm/corrupt_header",
+      "category": "corrupt_header",
+      "from": "rpm/v4-xz.rpm",
+      "mutation": [{"replace": {"from": "The first line", "to": "The fjrst line", "count": 1}}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "One letter of the description changes, so the header does not match its digest."
+    },
+    {
+      "id": "deb/stored.deb/path_traversal",
+      "category": "path_traversal",
+      "from": "deb/stored.deb",
+      "mutation": [{"replace": {"from": "./usr/bin/arcforge-fixture\u0000", "to": "./../../../arcforge-fixtur\u0000", "count": 1}}, {"reseal": "deb"}],
+      "expect": {"operation": "raw_extract", "error": "unsafe_entry_path"},
+      "note": "The program is renamed in the stored data member to climb out of the destination, with valid checksums."
+    },
+    {
+      "id": "deb/xz.deb/oversized_entry",
+      "category": "oversized_entry",
+      "from": "deb/xz.deb",
+      "max_entry_bytes": 10,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "Extraction may write 10 bytes per entry."
+    },
+    {
+      "id": "deb/xz.deb/unsupported_method",
+      "category": "unsupported_method",
+      "from": "deb/xz.deb",
+      "mutation": [{"replace": {"from": "data.tar.xz", "to": "data.tar.qq", "count": 1}}],
+      "expect": {"operation": "detect", "contained": true, "listed": 6},
+      "note": "The data member says that it is in a compression no DEB uses. As dpkg goes by the name, the package opens with its control files and the data member as it is, and a warning names the compression."
+    },
+    {
+      "id": "deb/stored.deb/duplicate_name",
+      "category": "duplicate_name",
+      "from": "deb/stored.deb",
+      "mutation": [{"replace": {"from": "./usr/share/arcforge-fixture/README.txt", "to": "./usr/share/arcforge-fixture/Empty.txt\u0000", "count": 1}}, {"reseal": "deb"}],
+      "expect": {
+        "operation": "raw_extract",
+        "contained": true,
+        "listed": 18,
+        "written": {
+          "etc/arcforge-fixture.conf": "etc/arcforge-fixture.conf",
+          "usr/bin/arcforge-fixture": "usr/bin/arcforge-fixture",
+          "usr/share/arcforge-fixture/Empty.txt": "usr/share/arcforge-fixture/README.txt",
+          "usr/share/arcforge-fixture/README-hard.txt": "usr/share/arcforge-fixture/README-hard.txt",
+          "usr/share/arcforge-fixture/data.bin": "usr/share/arcforge-fixture/data.bin",
+          "usr/share/arcforge-fixture/Привет.txt": "usr/share/arcforge-fixture/Привет.txt",
+          "Package Data/conffiles": "Package Data/conffiles",
+          "Package Data/control": "Package Data/control",
+          "Package Data/md5sums": "Package Data/md5sums",
+          "Package Data/postinst": "Package Data/postinst",
+          "Package Data/prerm": "Package Data/prerm"
+        }
+      },
+      "note": "README.txt becomes a second Empty.txt in the stored data member, with valid checksums. Both are listed and the later one is extracted, as from a TAR."
+    },
+    {
+      "id": "deb/xz.deb/missing_volume",
+      "category": "missing_volume",
+      "from": "deb/xz.deb",
+      "mutation": [{"drop_first": 1000}],
+      "name": "xz.deb.002",
+      "expect": {"operation": "detect", "error": "missing_sidecar", "diagnosis": "missing_sidecar"},
+      "note": "The package from byte 1000 on, named as part 2 of a numbered split, without part 1 beside it."
+    },
+    {
+      "id": "cab/stored/truncated",
+      "category": "truncated",
+      "from": "cab/stored",
+      "mutation": [{"truncate": 28}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "The fixed header ends before its size and folder records can be read."
+    },
+    {
+      "id": "cab/stored/corrupt_header",
+      "category": "corrupt_header",
+      "from": "cab/stored",
+      "mutation": [{"set": {"offset": 8, "hex": "14000000"}}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "The cabinet declares an invalid total size."
+    },
+    {
+      "id": "cab/stored/path_traversal",
+      "category": "path_traversal",
+      "from": "cab/stored",
+      "mutation": [{"replace": {"from": "hello.txt", "to": "../aa.txt", "count": 1}}],
+      "expect": {"operation": "raw_extract", "error": "unsafe_entry_path"},
+      "note": "The destination policy refuses a member name that would leave the chosen folder."
+    },
+    {
+      "id": "cab/stored/oversized_entry",
+      "category": "oversized_entry",
+      "from": "cab/stored",
+      "max_entry_bytes": 4,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "The largest permitted output is four bytes per entry."
+    },
+    {
+      "id": "cab/stored/unsupported_method",
+      "category": "unsupported_method",
+      "from": "cab/stored",
+      "mutation": [{"set": {"offset": 42, "hex": "0500"}}],
+      "expect": {"operation": "read_stream", "error": "unsupported", "fails": ["hello.txt", "docs/readme.txt", "data/random.bin", "empty.txt"]},
+      "note": "The single folder declares an unsupported compression method."
+    },
+    {
+      "id": "cab/stored/duplicate_name",
+      "category": "duplicate_name",
+      "from": "cab/stored",
+      "source": "tests/fixtures/cab-corpus.txt#duplicates.cab",
+      "name": "duplicates.cab",
+      "expect": {"operation": "raw_extract", "error": "path_collision", "listed": 2},
+      "note": "Two entries share the same name and cannot both be extracted to that path.",
+      "source_sha256": "2b6d391c16524a9b3b0c17e38f43cb0e73014bb8dc68dfe8e006cfcff6eb2c79"
+    },
+    {
+      "id": "cab/stored/missing_volume",
+      "category": "missing_volume",
+      "from": "cab/stored",
+      "source": "tests/fixtures/cab-corpus.txt#mszip-set1.cab",
+      "name": "mszip-set1.cab",
+      "expect": {"operation": "detect", "error": "missing_sidecar", "diagnosis": "missing_sidecar"},
+      "note": "The first member of a reference set opens without its required neighbor.",
+      "source_sha256": "da3dd6e22a4453d02271ef51c1856a7d4cf4b7076e022544e913b6af863a7fd7"
     }
   ],
   "not_applicable": [
-    {
-      "provider": "zip-rs",
-      "category": "wrong_password",
-      "reason": "ZIP decryption is planned (#77): an encrypted entry is refused with or without a password, so no password can be wrong. provider_tests::unsupported_compression_and_encryption_remain_listed_but_cannot_be_previewed covers the refusal."
-    },
     {"provider": "zip-scan", "category": "wrong_password", "reason": "Scan for Entries lists encrypted entries and refuses them; it never takes a password."},
     {"provider": "stream-rs", "category": "wrong_password", "reason": "None of the stream formats has encryption."},
     {"provider": "tar-rs", "category": "wrong_password", "reason": "TAR has no encryption."},
@@ -798,19 +1720,33 @@
       "category": "unsupported_method",
       "reason": "TAR has no compression method; a compressed TAR is decoded by the stream codecs, whose unsupported cases the stream-rs cases cover."
     },
-    {"provider": "sevenz-rust2", "category": "wrong_password", "reason": "7z decryption is planned (#78): an encrypted payload or header is refused with or without a password."},
     {
       "provider": "zip-scan",
       "category": "missing_volume",
       "reason": "Scan for Entries reads the local headers of the one file it is given and never looks for another, so it can be used when a volume is missing."
     },
-    {"provider": "stream-rs", "category": "duplicate_name", "reason": "A stream holds one file."}
+    {"provider": "stream-rs", "category": "duplicate_name", "reason": "A stream holds one file."},
+    {"provider": "container-rs", "category": "wrong_password", "reason": "AR, CPIO and XAR have no encryption."},
+    {"provider": "package-rs", "category": "wrong_password", "reason": "DEB, RPM and PKG have no encryption."},
+    {"provider": "cab-rs", "category": "wrong_password", "reason": "Microsoft Cabinet defines no content or header encryption."}
   ],
   "writes": [
     {"id": "zip/manifest-inputs/create", "provider": "zip-rs", "format": "zip", "operation": "create", "create": {"writer": "zip"}, "readers": ["python:zipfile"]},
     {"id": "zip/cpython-zipfile/rewrite", "provider": "zip-rs", "format": "zip", "operation": "rewrite", "fixture": "zip/cpython-zipfile", "readers": ["python:zipfile"]},
+    {
+      "id": "zip/manifest-inputs-aes256/create",
+      "provider": "zip-rs",
+      "format": "zip",
+      "operation": "create",
+      "create": {"writer": "zip"},
+      "password": "arcforge-77",
+      "readers": ["tool:7zz"]
+    },
+    {"id": "zip/7zip-26.06-aes256/rewrite", "provider": "zip-rs", "format": "zip", "operation": "rewrite", "fixture": "zip/7zip-26.06-aes256", "readers": ["tool:7zz"]},
     {"id": "zip64/cpython-zip64/rewrite", "provider": "zip-rs", "format": "zip64", "operation": "rewrite", "fixture": "zip64/cpython-zip64", "readers": ["python:zipfile"]},
+    {"id": "cab/manifest-inputs/create", "provider": "cab-rs", "format": "cab", "operation": "create", "create": {"writer": "cab"}, "readers": ["tool:7zz"]},
     {"id": "7z/manifest-inputs/create", "provider": "sevenz-rust2", "format": "7z", "operation": "create", "create": {"writer": "7z"}, "readers": ["tool:7zz"]},
+    {"id": "7z/7zip-26.06-solid/rewrite", "provider": "sevenz-rust2", "format": "7z", "operation": "rewrite", "fixture": "7z/7zip-26.06-solid", "readers": ["tool:7zz"]},
     {"id": "rar/manifest-inputs/create", "provider": "rars", "format": "rar", "operation": "create", "create": {"writer": "rar"}, "readers": ["tool:unrar"]},
     {"id": "rar/rar-6.24-field-notes/rewrite", "provider": "rars", "format": "rar", "operation": "rewrite", "fixture": "rar/rar-6.24-field-notes", "readers": ["tool:unrar"]},
     {

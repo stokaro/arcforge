@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows_sys::Win32::Graphics::Gdi::{GetBkColor, GetDC, GetTextColor, ReleaseDC};
-use windows_sys::Win32::UI::Controls::TDM_CLICK_BUTTON;
+use windows_sys::Win32::UI::Controls::{IsThemeActive, TDM_CLICK_BUTTON};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     IsWindowEnabled, VK_DOWN, VK_ESCAPE, VK_RETURN, VK_TAB,
 };
@@ -28,7 +28,10 @@ use super::extraction_form::{self as form, ExtractionForm, ExtractionPolicyContr
 use super::extraction_progress::{
     self as progress, ExtractionProgressEvent, ExtractionProgressForm,
 };
-use super::form::{dark, tests::picture};
+use super::form::{
+    dark,
+    tests::{bitmap, picture},
+};
 use super::open_path::open_path;
 use crate::{
     Alert, AlertIcon, Answer, NewPasswordControls, OwnerWindow, PasswordPrompt, ask_password,
@@ -599,6 +602,27 @@ fn the_dialogs_are_dark_when_the_windows_are() {
             colors
         }
     }
+    // How bright the part of the progress bar is that is not done yet.
+    fn rest(dialog: HWND) -> u8 {
+        let place = |window| {
+            let mut place = RECT::default();
+            // SAFETY: Reads the place of a window of this test.
+            assert_ne!(unsafe { GetWindowRect(window, &raw mut place) }, 0);
+            place
+        };
+        // SAFETY: The dialog is open, and the number is that of its bar.
+        let bar = place(unsafe { GetDlgItem(dialog, i32::from(progress::PROGRESS)) });
+        let all = place(dialog);
+        // A BMP starts at the lowest line, after a header of 54 bytes.
+        let row = all.bottom - 1 - (bar.top + bar.bottom) / 2;
+        let at = 54 + 4 * (row * (all.right - all.left) + bar.right - 8 - all.left) as usize;
+        *bitmap(dialog as OwnerWindow)[at..at + 3]
+            .iter()
+            .max()
+            .unwrap()
+    }
+    // SAFETY: Reads a setting. Windows Server Core has no themes.
+    let themes = unsafe { IsThemeActive() } != 0;
     let plain = [WM_CTLCOLORDLG, WM_CTLCOLORSTATIC, WM_CTLCOLORBTN];
     let fields = [WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX];
     each_dialog(true, |name, dialog| {
@@ -608,10 +632,16 @@ fn the_dialogs_are_dark_when_the_windows_are() {
         for message in fields {
             assert_eq!(colors(dialog, message), [dark::TEXT, dark::FIELD], "{name}");
         }
+        if themes && name == "progress" {
+            assert!(rest(dialog) < 0x60, "{}", rest(dialog));
+        }
     });
     each_dialog(false, |name, dialog| {
         for message in plain.into_iter().chain(fields) {
             assert_ne!(colors(dialog, message)[0], dark::TEXT, "{name}");
+        }
+        if themes && name == "progress" {
+            assert!(rest(dialog) > 0xa0, "{}", rest(dialog));
         }
     });
 }

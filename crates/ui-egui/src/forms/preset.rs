@@ -7,6 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
+use arcforge_core::BuildVariant;
 use arcforge_core::archive::post_action::{
     PostActionPlan, ProgramAction, SourceAction, display_path,
 };
@@ -19,7 +20,9 @@ use arcforge_core::archive::rar::{
     RAR_RECOVERY_RECORDS, RAR_RECOVERY_VOLUMES, RAR_VOLUME_SIZES, RarRecoveryVolumes, RarVersion,
 };
 use arcforge_core::archive::tar::TarVariant;
-use arcforge_core::archive::{AppleDoubleChoice, FilterRules, Placement, escape_display};
+use arcforge_core::archive::{
+    AppleDoubleChoice, FilterRules, Placement, escape_display, password_formats,
+};
 use arcforge_core::settings::saved::Saved;
 use arcforge_form::{Control, Form, FormEvent, Page, Row, Table, TableRow};
 
@@ -78,6 +81,9 @@ mod button {
 }
 
 const NOT_SET: &str = "Not set";
+
+/// What saves a changed copy of the actions.
+type PlanChange<'a> = dyn Fn(&dyn Fn(&mut PostActionPlan)) -> Act + 'a;
 
 pub(in crate::forms) struct State {
     pub(super) id: String,
@@ -315,6 +321,8 @@ fn set_format(values: &mut CreatePreset, format: Option<PresetFormat>) {
     }
     if !takes(PresetSetting::Password) {
         values.password = None;
+    }
+    if !takes(PresetSetting::EncryptNames) {
         values.encrypt_names = None;
     }
     if values.outputs == Some(CreateOutputs::Each) && !format.writes_each() {
@@ -605,10 +613,10 @@ impl ArchiveWorkspace {
         };
         let takes = format.is_none_or(|format| format.takes(PresetSetting::Password));
         let detail = match (takes, store) {
-            (false, _) => {
-                "ArcForge encrypts only RAR archives. Choose RAR on the Format page first."
-                    .to_owned()
-            }
+            (false, _) => format!(
+                "ArcForge encrypts only {} archives. Choose one of them on the Format page first.",
+                password_formats()
+            ),
             (true, Some(store)) => format!(
                 "The password itself is never in the preset. A remembered one is in {}.",
                 store.name()
@@ -657,13 +665,18 @@ impl ArchiveWorkspace {
                 wrap: Preset::Create,
                 problems: values.problems,
             };
+            let hides = format.is_some_and(|format| format.takes(PresetSetting::EncryptNames));
             let mut names = create.on_off(
                 key::ENCRYPT_NAMES,
                 PresetSetting::EncryptNames,
-                "Without the password nobody can list the files.",
+                if takes && !hides {
+                    "A ZIP archive cannot hide the names of its files. Choose RAR on the Format page for that."
+                } else {
+                    "Without the password nobody can list the files."
+                },
                 |values| &mut values.encrypt_names,
             );
-            names.row.enabled = takes || create.values.encrypt_names == Some(true);
+            names.row.enabled = hides || create.values.encrypt_names == Some(true);
             lines.push(names);
         }
         lines
@@ -682,6 +695,110 @@ impl ArchiveWorkspace {
             change(&mut plan);
             Act::Save(Box::new(with_after(preset, plan)))
         };
+        let mut lines: Vec<Line> = Vec::new();
+        // What stands in the way is shown with the programs, or with the
+        // files where there are none.
+        let mut problem = problem;
+        if BuildVariant::CURRENT.runs_programs() {
+            lines.extend(self.program_lines(state, item, &plan, &save, problem.take()));
+        } else if !plan.programs.is_empty() {
+            // From another edition, and the preset cannot be used with them.
+            lines.push(
+                row(
+                    key::PROGRAMS,
+                    "Programs to run",
+                    problem.take().unwrap_or_else(|| {
+                        "This edition of ArcForge does not run programs.".into()
+                    }),
+                    press("Remove Programs"),
+                )
+                .into(),
+            );
+        }
+
+        let (label, detail) = match preset.kind() {
+            PresetKind::Create => (
+                "Source files",
+                "Only files that are in the archive unchanged are moved, after the archive was written and checked.",
+            ),
+            PresetKind::Extract => (
+                "Extracted archive",
+                "It is moved only when everything was extracted without a problem.",
+            ),
+        };
+        let mut sources = vec![
+            (SourceAction::Keep, "Stay where they are".to_owned()),
+            (
+                SourceAction::Trash,
+                platform_case(relocation::MOVE_TO_TRASH),
+            ),
+        ];
+        if preset.kind() == PresetKind::Extract {
+            sources[0].1 = "Stays where it is".into();
+        }
+        if let SourceAction::Move { folder } = &plan.sources {
+            sources.push((
+                plan.sources.clone(),
+                format!("Move to {}", native_path::bounded(folder)),
+            ));
+        }
+        lines.push(
+            Line {
+                row: row(
+                    key::SOURCES,
+                    label,
+                    problem.as_deref().unwrap_or(detail),
+                    Control::Choice {
+                        selected: sources
+                            .iter()
+                            .position(|(action, _)| *action == plan.sources)
+                            .unwrap_or(0),
+                        options: sources.iter().map(|(_, label)| label.clone()).collect(),
+                    },
+                ),
+                acts: sources
+                    .iter()
+                    .map(|(action, _)| save(&|plan| plan.sources = action.clone()))
+                    .collect(),
+            }
+            .words(&["delete", "trash", "recycle", "move", "originals"])
+            .and("Move to a Folder…", Act::Choose(PresetPath::Sources)),
+        );
+        lines.push(
+            row(
+                key::REVEAL,
+                if cfg!(target_os = "macos") {
+                    "Show the result in Finder"
+                } else if cfg!(windows) {
+                    "Show the result in File Explorer"
+                } else {
+                    "Show the result in the file manager"
+                },
+                "Opens its folder with the result selected.",
+                Control::Toggle(plan.reveal),
+            )
+            .into(),
+        );
+        lines.push(
+            row(
+                key::NOTIFY,
+                "Show a notification",
+                "A system notification when everything is finished.",
+                Control::Toggle(plan.notify),
+            )
+            .into(),
+        );
+        lines
+    }
+
+    fn program_lines(
+        &self,
+        state: &State,
+        item: &Saved<Preset>,
+        plan: &PostActionPlan,
+        save: &PlanChange,
+        problem: Option<String>,
+    ) -> Vec<Line> {
         let selected = state.program.filter(|index| *index < plan.programs.len());
         let program = selected.map(|index| &plan.programs[index]);
         let refused = state.refused(key::ARGUMENTS);
@@ -795,79 +912,6 @@ impl ArchiveWorkspace {
         };
         line.row.enabled = program.is_some();
         lines.push(line);
-
-        let (label, detail) = match preset.kind() {
-            PresetKind::Create => (
-                "Source files",
-                "Only files that are in the archive unchanged are moved, after the archive was written and checked.",
-            ),
-            PresetKind::Extract => (
-                "Extracted archive",
-                "It is moved only when everything was extracted without a problem.",
-            ),
-        };
-        let mut sources = vec![
-            (SourceAction::Keep, "Stay where they are".to_owned()),
-            (
-                SourceAction::Trash,
-                platform_case(relocation::MOVE_TO_TRASH),
-            ),
-        ];
-        if preset.kind() == PresetKind::Extract {
-            sources[0].1 = "Stays where it is".into();
-        }
-        if let SourceAction::Move { folder } = &plan.sources {
-            sources.push((
-                plan.sources.clone(),
-                format!("Move to {}", native_path::bounded(folder)),
-            ));
-        }
-        lines.push(
-            Line {
-                row: row(
-                    key::SOURCES,
-                    label,
-                    detail,
-                    Control::Choice {
-                        selected: sources
-                            .iter()
-                            .position(|(action, _)| *action == plan.sources)
-                            .unwrap_or(0),
-                        options: sources.iter().map(|(_, label)| label.clone()).collect(),
-                    },
-                ),
-                acts: sources
-                    .iter()
-                    .map(|(action, _)| save(&|plan| plan.sources = action.clone()))
-                    .collect(),
-            }
-            .words(&["delete", "trash", "recycle", "move", "originals"])
-            .and("Move to a Folder…", Act::Choose(PresetPath::Sources)),
-        );
-        lines.push(
-            row(
-                key::REVEAL,
-                if cfg!(target_os = "macos") {
-                    "Show the result in Finder"
-                } else if cfg!(windows) {
-                    "Show the result in File Explorer"
-                } else {
-                    "Show the result in the file manager"
-                },
-                "Opens its folder with the result selected.",
-                Control::Toggle(plan.reveal),
-            )
-            .into(),
-        );
-        lines.push(
-            row(
-                key::NOTIFY,
-                "Show a notification",
-                "A system notification when everything is finished.",
-                Control::Toggle(plan.notify),
-            )
-            .into(),
-        );
         lines
     }
 
@@ -947,6 +991,9 @@ impl ArchiveWorkspace {
                 key::ARGUMENTS => self.edit_arguments(text, context),
                 _ => {}
             },
+            FormEvent::Press { row: key::PROGRAMS } => {
+                self.change_plan(|plan| plan.programs.clear(), context);
+            }
             FormEvent::Press { row: key::ALLOW } => {
                 if let Some(item) = self.edited_preset().cloned() {
                     self.change_presets(

@@ -12,27 +12,45 @@ use super::super::metadata_policy::{
 
 pub const SEVENZ_LEVELS: RangeInclusive<u8> = 0..=9;
 pub const SEVENZ_DEFAULT_LEVEL: u8 = 5;
+/// The most file data a solid block of a new archive holds. Reading a file
+/// decodes the files before it in its block, so a bound keeps one file's
+/// extraction from decoding the whole archive.
+pub const SOLID_BLOCK_BYTES: u64 = 256 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub struct SevenZipWriteOptions {
     /// Level 0 stores files. Levels 1 through 9 use LZMA2.
     pub level: u8,
+    /// Code the files together in solid blocks of up to
+    /// [`SOLID_BLOCK_BYTES`], rather than one block for each file.
+    pub solid: bool,
 }
 
 impl Default for SevenZipWriteOptions {
     fn default() -> Self {
-        Self {
-            level: SEVENZ_DEFAULT_LEVEL,
-        }
+        Self::level(SEVENZ_DEFAULT_LEVEL)
     }
 }
 
 impl SevenZipWriteOptions {
+    /// Non-solid at `level`.
+    pub const fn level(level: u8) -> Self {
+        Self {
+            level,
+            solid: false,
+        }
+    }
+
     pub fn summary(self) -> String {
-        if self.level == 0 {
+        let method = if self.level == 0 {
             "Store".into()
         } else {
             format!("LZMA2 level {}", self.level)
+        };
+        if self.solid {
+            format!("{method}, solid")
+        } else {
+            method
         }
     }
 }

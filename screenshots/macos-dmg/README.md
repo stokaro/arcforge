@@ -190,11 +190,12 @@ with Finder scripting. They are not the evidence above.
 - The Open Anyway button stays for about an hour after a refused launch,
   as Apple's guide says; the check presses it within seconds and does not
   test the limit.
-- CI runs the install check on main only, on Apple silicon macOS 15 with
-  the aarch64 image; pull requests skip it (see
+- CI runs the install check on main only, on macOS 15: with the aarch64
+  image on Apple silicon, and since #570 with the universal image on Apple
+  silicon and on Intel. Pull requests skip it (see
   [docs/release.md](../../docs/release.md#macos-development-disk-image)).
-  The x86_64 image, macOS 26 and Intel are covered by probe runs like the
-  one above, before a release.
+  The x86_64 image and macOS 26 are covered by probe runs like the one
+  above, before a release.
 - Launch Services keeps records whose path no longer exists, for the
   ejected volume and the emptied Trash. They name no file and open
   nothing; the check requires that no record names an existing copy other

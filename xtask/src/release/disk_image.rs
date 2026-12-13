@@ -15,7 +15,9 @@ use std::process::{Command, Stdio};
 use serde_json::{Value, json};
 
 use super::unpack::{Directory, read_small, regular_file};
-use super::{Manifest, Target, build_info, macos_signing, remove_if_present, source_state};
+use super::{
+    Delivery, Manifest, Target, macos_signing, remove_if_present, source_state, universal,
+};
 use crate::package::dmg;
 use crate::{Options, Result};
 
@@ -24,9 +26,13 @@ pub(crate) const EVIDENCE_CLASS: &str = "native-disk-image";
 pub fn verify(root: &Path, options: &Options) -> Result<()> {
     let manifest = Manifest::load(root)?;
     let host = crate::package::host_target(root)?;
-    let target = &manifest
-        .target(options.target.as_deref().unwrap_or(&host))?
-        .for_variant(options.variant())?;
+    let requested = options.target.as_deref().unwrap_or(&host);
+    let manifest = if manifest.target(requested)?.is_universal() {
+        manifest.for_macos_variant(options.variant())?
+    } else {
+        manifest
+    };
+    let target = &manifest.target(requested)?.for_variant(options.variant())?;
     let name = target
         .disk_image_filename()
         .ok_or_else(|| format!("{} has no disk image", target.target))?;
@@ -34,7 +40,7 @@ pub fn verify(root: &Path, options: &Options) -> Result<()> {
         .directory
         .clone()
         .unwrap_or_else(|| target.variant.delivery_directory(root));
-    let evidence_path = dist.join(format!("{name}.evidence.json"));
+    let evidence_path = dist.join(evidence_name(target, &host)?);
     // A failing attempt must never leave an earlier success eligible.
     remove_if_present(&evidence_path)?;
     if !cfg!(target_os = "macos") {
@@ -47,10 +53,18 @@ pub fn verify(root: &Path, options: &Options) -> Result<()> {
         )
         .into());
     };
+    let machine = target
+        .is_universal()
+        .then(|| universal::machine(&host))
+        .transpose()?;
     let (commit, dirty) = source_state(root)?;
-    let expected_build = build_info(&manifest, target, commit.as_deref(), dirty);
     // The archive's own checks first: the image must carry that app.
-    let (unpacked, archive_digest) = super::inspect_package(root, &dist, target, &expected_build)?;
+    let Delivery {
+        directory: unpacked,
+        digest: archive_digest,
+        build: expected_build,
+        ..
+    } = super::inspect(root, &dist, &manifest, target, commit.as_deref(), dirty)?;
     if macos_signing::validate(&unpacked.0, &expected_build)? {
         return Err("a Developer ID signed bundle has no development disk image".into());
     }
@@ -107,6 +121,9 @@ pub fn verify(root: &Path, options: &Options) -> Result<()> {
     });
     if let Some(translation) = execution.translation() {
         evidence["translation"] = json!(translation);
+    }
+    if let Some(machine) = machine {
+        evidence["machine"] = machine;
     }
     let temporary = evidence_path.with_extension("json.partial");
     remove_if_present(&temporary)?;
@@ -226,6 +243,12 @@ fn check_volume(
     ))
 }
 
+fn evidence_name(target: &Target, host: &str) -> Result<String> {
+    target
+        .disk_image_evidence_filename(host)
+        .ok_or_else(|| format!("{} has no disk image", target.target).into())
+}
+
 /// The image's SHA-256, checked against its checksum file.
 fn image_digest(dist: &Path, name: &str) -> Result<String> {
     let image = dist.join(name);
@@ -296,18 +319,25 @@ pub(super) fn validate_release(
         .disk_image_filename()
         .ok_or_else(|| format!("{} has no disk image", target.target))?;
     let digest = image_digest(dist, &name)?;
-    let evidence: Value = serde_json::from_slice(&read_small(
-        &dist.join(format!("{name}.evidence.json")),
-        64 * 1024,
-    )?)?;
-    validate_evidence(
-        &evidence,
-        target,
-        build,
-        &digest,
-        archive_digest,
-        &dmg::tree_digest(&unpacked.join(dmg::APP))?,
-    )
+    let app_digest = dmg::tree_digest(&unpacked.join(dmg::APP))?;
+    for host in target.evidence_hosts() {
+        let evidence: Value = serde_json::from_slice(&read_small(
+            &dist.join(evidence_name(target, host)?),
+            64 * 1024,
+        )?)?;
+        validate_evidence(
+            &evidence,
+            target,
+            build,
+            &digest,
+            archive_digest,
+            &app_digest,
+        )?;
+        if target.is_universal() {
+            universal::recorded_on(&evidence, host)?;
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn validate_evidence(

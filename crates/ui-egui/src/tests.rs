@@ -23,12 +23,68 @@ pub(super) fn finish_job(workspace: &mut ArchiveWorkspace) {
     finish_job_with_timeout(workspace, std::time::Duration::from_secs(60));
 }
 
+/// Queued operations (#46) whose requests the test takes and answers
+/// itself, as a job's thread would.
+pub(super) struct HeldJobs {
+    started: std::sync::mpsc::Receiver<(arcforge_core::jobs::JobId, Request)>,
+    replies: std::sync::mpsc::Sender<crate::queue::Ended>,
+    taken: std::cell::RefCell<Vec<(Ticket, arcforge_core::jobs::JobId)>>,
+}
+
+impl HeldJobs {
+    /// The request of the next job that started.
+    pub(super) fn try_recv(&self) -> Result<Request, std::sync::mpsc::TryRecvError> {
+        let (id, request) = self.started.try_recv()?;
+        self.taken.borrow_mut().push((request.ticket, id));
+        Ok(request)
+    }
+
+    /// The job of the request with `ticket`.
+    pub(super) fn job(&self, ticket: Ticket) -> arcforge_core::jobs::JobId {
+        let taken = self.taken.borrow();
+        let found = taken.iter().rev().find(|(taken, _)| *taken == ticket);
+        found.expect("a job has this ticket").1
+    }
+
+    /// Do what the job's thread does with `request`, and send its reply.
+    pub(super) fn run(&self, request: &Request, context: &egui::Context) {
+        let progress = Arc::default();
+        let report = jobs::reporter(request, &progress, context);
+        let result = jobs::complete(request, &report, &Default::default());
+        self.send(Reply {
+            ticket: request.ticket,
+            result,
+        });
+    }
+
+    /// Send `reply` to the job whose request has its ticket.
+    pub(super) fn send(&self, reply: Reply) {
+        let id = self.job(reply.ticket);
+        self.replies.send((id, reply)).unwrap();
+    }
+}
+
+pub(super) fn hold_jobs(workspace: &mut ArchiveWorkspace) -> HeldJobs {
+    let (queue, started, replies) =
+        crate::queue::JobQueue::for_test(arcforge_core::jobs::JobLimits {
+            running: 2,
+            queued: 8,
+        });
+    workspace.operations.queue = Some(queue);
+    HeldJobs {
+        started,
+        replies,
+        taken: Default::default(),
+    }
+}
+
 pub(super) fn finish_job_with_timeout(
     workspace: &mut ArchiveWorkspace,
     timeout: std::time::Duration,
 ) {
     let deadline = std::time::Instant::now() + timeout;
-    while workspace.current.is_some() {
+    // Queued operations (#46) count, except one that waits for an answer.
+    while workspace.current.is_some() || workspace.operations.busy() {
         workspace.poll();
         assert!(
             std::time::Instant::now() < deadline,
@@ -3761,7 +3817,7 @@ fn unavailable_native_parent_reports_an_error_without_replacing_the_archive() {
 fn native_extraction_parent_cancellation_preserves_the_previous_result_and_requires_review() {
     let fixture = Fixture::new(b"entry.txt");
     let context = egui::Context::default();
-    let (worker, incoming, _outgoing) = Worker::test_channels();
+    let (worker, _worker_requests, _outgoing) = Worker::test_channels();
     let mut workspace = ArchiveWorkspace {
         worker: Some(worker),
         document: Some(fixture.document()),
@@ -3775,6 +3831,8 @@ fn native_extraction_parent_cancellation_preserves_the_previous_result_and_requi
         },
         ..Default::default()
     };
+    // Extractions run as queued operations (#46).
+    let incoming = hold_jobs(&mut workspace);
     workspace.open_extraction(ExtractionScope::Selected);
     assert!(
         !workspace.extraction.open,
@@ -4892,11 +4950,14 @@ fn search_preserves_pending_name_policy_and_cancel_restores_the_applied_view() {
     assert_eq!(workspace.folder.as_deref(), Some("folder/"));
 }
 
+/// An extraction runs beside the window (#46): reading the archive does
+/// not stop it, Stop reaches it, and a result that raced Stop is reported
+/// as it is.
 #[test]
-fn extraction_waits_for_its_terminal_result_and_cannot_be_superseded() {
+fn extraction_runs_beside_the_window_and_reports_a_result_that_raced_stop() {
     let fixture = Fixture::new(b"entry.txt");
     let document = fixture.document();
-    let (worker, incoming, _outgoing) = Worker::test_channels();
+    let (worker, _worker_requests, _outgoing) = Worker::test_channels();
     let mut workspace = ArchiveWorkspace {
         worker: Some(worker),
         document: Some(document.clone()),
@@ -4912,39 +4973,22 @@ fn extraction_waits_for_its_terminal_result_and_cannot_be_superseded() {
         generation: 1,
         ..Default::default()
     };
+    let held = hold_jobs(&mut workspace);
     let context = egui::Context::default();
     choose_extraction_parent(&mut workspace, ExtractionScope::Selected);
     start_default_extraction(&mut workspace, &context);
-    let request = incoming.try_recv().expect("extraction request");
+    let request = held.try_recv().expect("extraction request");
     assert!(matches!(request.task, Task::Extract { .. }));
-    let ticket = workspace.current.expect("pending extraction");
-    workspace.close(&egui::Context::default());
-    workspace.open("another.zip".into(), &context);
+    assert!(workspace.current.is_none(), "the worker stays free");
     workspace.filter(&context);
     workspace.change_policy(FilenamePolicy::default(), &context);
     workspace.preview_selected(&context);
-    assert_eq!(workspace.current, Some(ticket));
-    assert_eq!(
-        workspace
-            .document
-            .as_ref()
-            .expect("archive retained")
-            .snapshot
-            .id,
-        document.snapshot.id
-    );
     assert!(
         !request.cancel.is_cancelled(),
         "read actions must not cancel filesystem work"
     );
-    assert!(incoming.try_recv().is_err());
-    workspace.cancel();
+    workspace.dispatch_command(WorkspaceCommand::CancelOperation, &context);
     assert!(request.cancel.is_cancelled());
-    assert_eq!(
-        workspace.current,
-        Some(ticket),
-        "cancellation still awaits a filesystem report"
-    );
     assert!(matches!(
         workspace.extraction.state,
         ExtractionState::Running {
@@ -4952,13 +4996,13 @@ fn extraction_waits_for_its_terminal_result_and_cannot_be_superseded() {
             ..
         }
     ));
-    workspace.apply(Reply {
-        ticket,
+    held.send(Reply {
+        ticket: request.ticket,
         result: Ok(Completed::Extraction(extraction_report(
             ExtractionStatus::Completed,
         ))),
     });
-    assert!(workspace.current.is_none());
+    workspace.poll();
     assert!(matches!(
         &workspace.extraction.state,
         ExtractionState::Finished(Ok(report)) if report.status == ExtractionStatus::Completed
@@ -4968,6 +5012,7 @@ fn extraction_waits_for_its_terminal_result_and_cannot_be_superseded() {
         "completion racing cancellation must remain truthful"
     );
     assert_eq!(workspace.selected_entries, BTreeSet::from([0]));
+    assert!(workspace.operations.is_idle());
 }
 
 /// The memory the user agreed to belongs to the document: the open that
@@ -5085,7 +5130,7 @@ fn extraction_report(status: ExtractionStatus) -> ExtractionReport {
         crc32_verified: status == ExtractionStatus::Completed,
         incomplete: None,
         error: None,
-        download_mark: DownloadMarkOutcome::Absent,
+        download_mark: arcforge_core::archive::DownloadMarkOutcome::Absent,
         metadata: None,
         metadata_policy: None,
         warnings: Vec::new(),
@@ -5093,28 +5138,22 @@ fn extraction_report(status: ExtractionStatus) -> ExtractionReport {
     }
 }
 
+/// Only the presented extraction's reports reach the sheet (#46).
 #[test]
-fn extraction_progress_is_ticket_bound_and_preflight_failure_retains_selection() {
+fn extraction_progress_is_job_bound_and_preflight_failure_retains_selection() {
     let fixture = Fixture::new(b"entry.txt");
-    let ticket = Ticket {
-        generation: 3,
-        request: 1,
-    };
-    let mut workspace = ArchiveWorkspace {
-        document: Some(fixture.document()),
-        selected: Some(0),
-        selected_entries: BTreeSet::from([0]),
-        current: Some(ticket),
-        extraction: ExtractionDialog {
-            open: true,
-            state: ExtractionState::Running {
-                progress: None,
-                cancel_requested: false,
-            },
-            ..Default::default()
-        },
-        ..Default::default()
-    };
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let held = hold_jobs(&mut workspace);
+    workspace.selected = Some(0);
+    workspace.selected_entries = BTreeSet::from([0]);
+    choose_extraction_parent(&mut workspace, ExtractionScope::Selected);
+    start_default_extraction(&mut workspace, &context);
+    let extraction = held.try_recv().expect("extraction request");
+    // The progress sheet is hidden, and the archive is tested meanwhile.
+    workspace.close_extraction_sheet();
+    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+    let test = held.try_recv().expect("test request");
     let progress = ExtractionProgress {
         phase: ExtractionPhase::Extracting,
         completed_entries: 0,
@@ -5123,21 +5162,22 @@ fn extraction_progress_is_ticket_bound_and_preflight_failure_retains_selection()
         total_bytes: 16,
         current_entry: Some(0),
     };
-    workspace.apply_progress(ProgressReply {
-        ticket: Ticket {
-            generation: 2,
-            request: 1,
-        },
-        progress: jobs::JobProgress::Extraction(progress.clone()),
-    });
+    let queue = workspace.operations.queue.as_ref().unwrap();
+    queue.report(
+        held.job(test.ticket),
+        jobs::JobProgress::Extraction(progress.clone()),
+    );
+    workspace.poll();
     assert!(matches!(
         workspace.extraction.state,
         ExtractionState::Running { progress: None, .. }
     ));
-    workspace.apply_progress(ProgressReply {
-        ticket,
-        progress: jobs::JobProgress::Extraction(progress),
-    });
+    let queue = workspace.operations.queue.as_ref().unwrap();
+    queue.report(
+        held.job(extraction.ticket),
+        jobs::JobProgress::Extraction(progress),
+    );
+    workspace.poll();
     assert!(matches!(
         workspace.extraction.state,
         ExtractionState::Running {
@@ -5148,19 +5188,21 @@ fn extraction_progress_is_ticket_bound_and_preflight_failure_retains_selection()
             ..
         }
     ));
-    workspace.apply(Reply {
-        ticket,
+    held.send(Reply {
+        ticket: extraction.ticket,
         result: Err(ArchiveError::Unsupported(
             "ambiguous filename; choose an encoding".into(),
         )),
     });
+    workspace.poll();
     assert!(matches!(
         workspace.extraction.state,
         ExtractionState::Finished(Err(_))
     ));
     assert_eq!(workspace.selected_entries, BTreeSet::from([0]));
     assert!(workspace.document.is_some());
-    assert!(workspace.status.contains("did not create"));
+    // A single file goes directly into the chosen folder.
+    assert_eq!(workspace.status, "Extraction wrote nothing to the folder.");
 }
 
 #[test]
@@ -5679,8 +5721,7 @@ fn modifier_and_range_selection_include_synthetic_folders_without_checkboxes() {
     assert_eq!(workspace.selected, Some(0));
     workspace.select_all_visible(&egui::Context::default());
     assert_eq!(workspace.selection_count(), 3);
-    let (worker, incoming, _outgoing) = Worker::test_channels();
-    workspace.worker = Some(worker);
+    let incoming = hold_jobs(&mut workspace);
     choose_extraction_parent(&mut workspace, ExtractionScope::Selected);
     start_default_extraction(&mut workspace, &egui::Context::default());
     match incoming.try_recv().expect("selected extraction").task {
@@ -9872,7 +9913,6 @@ fn storage_full_reports_render_failure_and_placement() {
         let mut workspace = ArchiveWorkspace {
             document: Some(fixture.document()),
             generation: ticket.generation,
-            current: Some(ticket),
             extraction: ExtractionDialog {
                 placement,
                 destination: fixture.directory.join("Output").join("partial"),
@@ -9903,10 +9943,7 @@ fn storage_full_reports_render_failure_and_placement() {
             std::io::Error::new(std::io::ErrorKind::StorageFull, "no space left on device");
         report.error = Some(ArchiveError::Io(reason.to_string()));
 
-        workspace.apply(Reply {
-            ticket,
-            result: Ok(Completed::Extraction(report)),
-        });
+        workspace.apply_extraction_result(ticket, Ok(Completed::Extraction(report)));
 
         assert!(workspace.current.is_none());
         assert!(workspace.extraction.open);
@@ -11120,6 +11157,7 @@ mod activity;
 mod add_inputs;
 mod appearance;
 mod apple_double;
+mod archive_passwords;
 mod commands;
 mod context_menus;
 mod copying;
@@ -11128,6 +11166,7 @@ mod drag_targets;
 mod drawn_forms;
 mod editions;
 mod extraction_sheet;
+mod file_access;
 mod filters;
 mod forms;
 mod help;
@@ -11140,6 +11179,7 @@ mod native_paths;
 mod nested_archives;
 mod open_failure;
 mod open_with;
+mod operations;
 mod palette;
 mod passwords;
 mod popup_buttons;
@@ -14042,5 +14082,254 @@ fn a_keyboard_selected_row_takes_accessibility_focus() {
         (role, name.as_str()),
         (egui::accesskit::Role::TextInput, "Search archive"),
         "a text field keeps focus"
+    );
+}
+
+#[test]
+fn file_menu_offers_archive_conversion_only_with_a_clean_document() {
+    let offered = |workspace: &ArchiveWorkspace| {
+        let menus = workspace.desktop_menus();
+        let MenuEntry::Submenu { entries, .. } = &menus[0] else {
+            panic!("the File menu is a submenu");
+        };
+        entries.iter().find_map(|entry| match entry {
+            MenuEntry::Item { title, enabled, .. }
+                if title.eq_ignore_ascii_case("Convert Archive…") =>
+            {
+                Some(*enabled)
+            }
+            _ => None,
+        })
+    };
+    let fixture = Fixture::new(b"note.txt");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    assert_eq!(offered(&workspace), Some(false));
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    assert_eq!(offered(&workspace), Some(true));
+    workspace.select_row(0, egui::Modifiers::NONE);
+    workspace.dispatch_command(WorkspaceCommand::DeleteSelected, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.has_staged_edits());
+    assert_eq!(offered(&workspace), Some(false));
+}
+
+#[test]
+fn conversion_reviews_entries_and_comment_loss_before_writing_a_new_archive() {
+    let fixture = Fixture::new(b"note.txt");
+    let mut original = fs::read(&fixture.path).unwrap();
+    let comment = b"This is the archive's comment.";
+    let length_field = original.len() - 2;
+    original[length_field..].copy_from_slice(&(comment.len() as u16).to_le_bytes());
+    original.extend(comment);
+    fs::write(&fixture.path, &original).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.select_row(0, egui::Modifiers::NONE);
+    let shown = Arc::new(std::sync::Mutex::new(Vec::<lifecycle::NativeAlert>::new()));
+    let record = Arc::clone(&shown);
+    workspace.set_native_alerts(Box::new(move |alert, _| {
+        record.lock().unwrap().push(alert);
+        Box::pin(std::future::pending())
+    }));
+
+    let destination = fixture.directory.join("reviewed.tar");
+    let choose = |workspace: &mut ArchiveWorkspace| {
+        workspace.dispatch_command(WorkspaceCommand::ConvertArchive, &context);
+        let (mut picker, answer) = controlled_picker(workspace.generation, &context);
+        picker.purpose = workspace
+            .native_picker_request
+            .take()
+            .expect("conversion Save panel");
+        assert_eq!(picker.purpose, NativePickerPurpose::ConvertArchive);
+        workspace.native_picker = Some(picker);
+        answer.send(Some(destination.clone())).unwrap();
+        workspace.poll_native_picker(&context);
+        finish_job(workspace);
+        workspace.service_conversion_review(&NoNativeParent, &context);
+    };
+    choose(&mut workspace);
+    assert!(!destination.exists());
+    {
+        let alerts = shown.lock().unwrap();
+        let review = alerts.last().unwrap();
+        assert!(review.loses_data);
+        assert!(review.detail.contains("Omit archive and entry comments."));
+        assert!(review.detail.contains("TAR Archive (PAX)"));
+        assert_eq!(
+            review.actions[1].label,
+            new_archive::platform_case("Review Entries…")
+        );
+    }
+    workspace.answer_conversion_review(lifecycle::NativeAlertAnswer::Action(1), &context);
+    workspace.service_conversion_review(&NoNativeParent, &context);
+    {
+        let alerts = shown.lock().unwrap();
+        let entries = alerts.last().unwrap();
+        assert_eq!(entries.question, "Entries in the new archive");
+        assert!(entries.detail.contains("[0]  note.txt"));
+        assert_eq!(
+            entries.actions[0].label,
+            new_archive::platform_case("Back to Review")
+        );
+    }
+    workspace.answer_conversion_review(lifecycle::NativeAlertAnswer::Cancel, &context);
+    assert!(!destination.exists());
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+
+    choose(&mut workspace);
+    workspace.answer_conversion_review(lifecycle::NativeAlertAnswer::Action(0), &context);
+    finish_job(&mut workspace);
+    assert!(destination.exists(), "{:?}", workspace.error);
+    assert!(workspace.status.contains("reviewed.tar"));
+    assert_eq!(workspace.selected, Some(0));
+    assert_eq!(
+        workspace.document.as_ref().unwrap().snapshot.path(),
+        fixture.path
+    );
+    let opened = open_archive(
+        &destination,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(opened.entries[0].name.display, "note.txt");
+    let mut decoded = Vec::new();
+    let cancel = CancellationToken::new();
+    let mut stream = arcforge_core::archive::begin_stream(
+        &opened,
+        &arcforge_core::archive::StreamLimits::default(),
+        &cancel,
+    )
+    .unwrap();
+    stream.copy_entry(0, &mut decoded, &mut |_| {}).unwrap();
+    stream.finish().unwrap();
+    assert_eq!(decoded, b"Fixture preview\n");
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
+#[test]
+fn conversion_releases_workspace_when_its_worker_disconnects() {
+    let fixture = Fixture::new(b"note.txt");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    let (worker, requests, replies) = Worker::test_channels();
+    workspace.worker = Some(worker);
+    workspace.conversion_destination_picked(
+        Some(fixture.directory.join("new.tar")),
+        None,
+        &context,
+    );
+    assert!(matches!(
+        requests.try_recv().unwrap().task,
+        Task::ReviewConversion(_)
+    ));
+    drop(replies);
+
+    workspace.poll();
+
+    assert!(workspace.conversion.running.is_none());
+    assert!(workspace.toolbar_state().can_convert_archive);
+    assert!(workspace.status.contains("review stopped"));
+}
+
+#[test]
+fn conversion_confirmation_cannot_write_into_a_replacement_directory() {
+    let fixture = Fixture::new(b"note.txt");
+    let parent = fixture.directory.join("chosen");
+    let moved = fixture.directory.join("moved");
+    fs::create_dir(&parent).unwrap();
+    let destination = parent.join("new.tar");
+    let original = fs::read(&fixture.path).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.conversion_destination_picked(Some(destination.clone()), None, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.conversion.reviewing());
+    let replaced = match fs::rename(&parent, &moved) {
+        Ok(()) => {
+            fs::create_dir(&parent).unwrap();
+            true
+        }
+        // On Windows cap-std holds directories without FILE_SHARE_DELETE.
+        Err(error) if cfg!(windows) && error.raw_os_error() == Some(32) => false,
+        Err(error) => panic!("could not move the reviewed directory: {error}"),
+    };
+    assert!(!destination.exists());
+
+    workspace.answer_conversion_review(lifecycle::NativeAlertAnswer::Action(0), &context);
+    finish_job(&mut workspace);
+
+    assert!(!moved.join("new.tar").exists());
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    if replaced {
+        assert!(!destination.exists());
+        assert_eq!(
+            workspace.error.as_deref(),
+            Some(super::native_path::archive_error(&ArchiveError::DestinationChanged).as_str()),
+        );
+    } else {
+        assert!(destination.is_file(), "{:?}", workspace.error);
+        assert!(workspace.error.is_none());
+        // Confirmation finished and the capability no longer pins the directory.
+        fs::rename(&parent, &moved).unwrap();
+        assert!(moved.join("new.tar").is_file());
+    }
+}
+
+#[cfg(feature = "native-capture")]
+#[test]
+fn conversion_resumes_with_the_approved_decoder_memory() {
+    use arcforge_core::archive::memory::capture_memory;
+
+    let _memory = hold_capture_memory();
+    let fixture = Fixture::new(b"unused.txt");
+    let path = fixture.directory.join("Long Window.zst");
+    let text = b"Field notes, kept in a frame with a 512 MiB window.\n";
+    let mut frame = vec![0x28, 0xb5, 0x2f, 0xfd, 0x00, 19 << 3];
+    frame.extend_from_slice(&(1 | (text.len() as u32) << 3).to_le_bytes()[..3]);
+    frame.extend_from_slice(text);
+    fs::write(&path, frame).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_native_alerts(Box::new(|_, _| {
+        Box::pin(std::future::ready(lifecycle::NativeAlertAnswer::Action(0)))
+    }));
+    capture_memory::set(Some(64 << 30));
+    workspace.open(path, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.document.is_some(), "{:?}", workspace.error);
+    let destination = fixture.directory.join("converted.tar");
+    workspace.conversion_destination_picked(Some(destination.clone()), None, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.conversion.reviewing());
+
+    capture_memory::set(Some(64 << 20));
+    workspace.answer_conversion_review(lifecycle::NativeAlertAnswer::Action(0), &context);
+    finish_job(&mut workspace);
+    let asked = workspace.memory_prompt_on_screen();
+    let unpublished = !destination.exists();
+    workspace.service_memory_prompt(&NoNativeParent, &context);
+    finish_job(&mut workspace);
+    capture_memory::set(None);
+
+    assert!(asked);
+    assert!(unpublished);
+    assert!(destination.exists(), "{:?}", workspace.error);
+    assert!(
+        workspace
+            .document
+            .as_ref()
+            .unwrap()
+            .agreed_memory()
+            .is_some()
     );
 }

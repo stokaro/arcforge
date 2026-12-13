@@ -51,6 +51,10 @@ pub fn codec_label(id: &str) -> Cow<'_, str> {
         "brotli" => "Brotli",
         "lzw" => "LZW",
         "ppmd" => "PPMd",
+        // Microsoft Cabinet's own methods (#86).
+        "mszip" => "MSZIP",
+        "lzx" => "LZX",
+        "quantum" => "Quantum",
         // RAR's compression generations, as RAR itself names them.
         "rar13" => "RAR 1.3",
         "rar15" => "RAR 1.5",

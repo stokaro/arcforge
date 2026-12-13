@@ -195,6 +195,7 @@ impl ReviewedMetadata {
                 archive_comment: comment_change(&source.footer.comment, plan.footer_comment),
                 entries,
                 stream: None,
+                encryption: plan.encryption(source, edits),
                 file_metadata: file.metadata(),
             },
             file,

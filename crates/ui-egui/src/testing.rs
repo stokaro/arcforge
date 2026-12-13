@@ -1,8 +1,10 @@
 //! Test: read every entry of the open archive and say which are intact
-//! (#45, #190). The test runs on the archive worker like an extraction,
-//! writes nothing and can be cancelled. Its result belongs to the document
-//! generation it tested: opening, reverting or saving another version drops
-//! it, and so do a staged edit and a change to the file.
+//! (#45, #190). The test runs as a queued operation of its own (#46),
+//! beside the archive worker, so the window stays usable; it writes nothing
+//! and can be cancelled. Its result belongs to the document generation it
+//! tested: opening, reverting or saving another version drops it, and so do
+//! a staged edit and a change to the file. The status line still reports
+//! how it ended. The inspector's checksum runs on the worker.
 //!
 //! macOS presents every completed test as a native report because its idle
 //! workspace has no persistent status strip. Windows and Linux keep a clean
@@ -22,10 +24,13 @@ use arcforge_core::archive::{
 };
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
+use arcforge_core::jobs::{Claims, JobState};
+
 use super::jobs::{PreparedDocument, Task, ViewMode};
 use super::lifecycle::{
     AlertAction, AlertKind, Dismiss, NativeAlert, NativeAlertAnswer, present_alert,
 };
+use super::operations::Operation;
 use super::{ArchiveWorkspace, PickerRepaint, RowKey, archive_label, native_path, row_key};
 
 /// The most entries the alert's details name; the rest are counted.
@@ -179,6 +184,10 @@ fn problem_lines(report: &TestReport) -> String {
     if let Some(stopped) = &report.stopped {
         let _ = writeln!(text, "The test stopped: {stopped}");
     }
+    // What the format let the test compare, and what it never checks.
+    for check in &report.checks {
+        let _ = writeln!(text, "{check}");
+    }
     text.trim_end().to_owned()
 }
 
@@ -280,7 +289,8 @@ pub(super) fn finding(
         alert: NativeAlert {
             question,
             detail,
-            details: (report.outcome != TestOutcome::Verified).then(|| problem_lines(report)),
+            details: (report.outcome != TestOutcome::Verified || !report.checks.is_empty())
+                .then(|| problem_lines(report)),
             actions: action.into_iter().collect(),
             close_requested: None,
             loses_data: false,
@@ -322,7 +332,18 @@ impl ArchiveWorkspace {
                     .snapshot
                     .capabilities()
                     .supports(ArchiveCapability::Test)
+                    // One test of a document at a time.
+                    && self.operations.test_of(document).is_none()
             })
+    }
+
+    /// Whether Stop applies to the test of the open archive.
+    pub(super) fn can_stop_test(&self) -> bool {
+        self.document
+            .as_ref()
+            .and_then(|document| self.operations.test_of(document))
+            .and_then(|id| self.operations.state(id))
+            .is_some_and(|state| state != JobState::Cancelling)
     }
 
     /// File > Test Archive: read every entry of the file on disk.
@@ -352,7 +373,24 @@ impl ArchiveWorkspace {
             return;
         }
         let name = super::nested::chain_label(&document.snapshot);
-        self.submit_integrity(document, None, &format!("Testing “{name}”…"), context);
+        let claims = Claims::default().read(document.snapshot.path());
+        let title = format!("Test “{name}”");
+        let operation = Operation::Test {
+            document,
+            label: name.clone(),
+        };
+        match self.submit_operation(operation, &title, claims, context) {
+            Ok((id, _)) => {
+                self.testing.result = None;
+                self.error = None;
+                self.status = if self.operations.state(id) == Some(JobState::Queued) {
+                    format!("“{name}” waits for the operations before it. Activity lists them.")
+                } else {
+                    format!("Testing “{name}”…")
+                };
+            }
+            Err(reason) => self.error = Some(reason),
+        }
     }
 
     /// The inspector hashes saved, regular members of a provider with hashing support.
@@ -498,6 +536,24 @@ impl ArchiveWorkspace {
         );
     }
 
+    /// Stop the test of the open archive, a queued operation (#46).
+    /// `false` without one.
+    pub(super) fn cancel_test_job(&mut self) -> bool {
+        if !self.can_stop_test() {
+            return false;
+        }
+        let Some(id) = self
+            .document
+            .as_ref()
+            .and_then(|document| self.operations.test_of(document))
+        else {
+            return false;
+        };
+        self.stop_operation(id);
+        true
+    }
+
+    /// Stop the SHA-256 of an entry, which the window's worker computes.
     pub(super) fn request_test_cancel(&mut self) -> bool {
         let Some(requested) = &mut self.testing.running else {
             return false;
@@ -526,6 +582,21 @@ impl ArchiveWorkspace {
             self.testing.alert = Some(AlertStage::Ask(Box::new(finding)));
         }
         self.testing.result = Some((self.generation, Arc::new(report)));
+    }
+
+    /// A test of an archive that the window no longer shows ended without
+    /// a report.
+    pub(super) fn test_failed_elsewhere(&mut self, name: &str, error: &ArchiveError) {
+        self.status = match error {
+            ArchiveError::Cancelled => format!("The test of “{name}” was canceled."),
+            ArchiveError::SourceChanged => {
+                format!("The test stopped: “{name}” changed on disk.")
+            }
+            _ => format!("“{name}” could not be tested."),
+        };
+        if *error != ArchiveError::Cancelled {
+            self.error = Some(native_path::archive_error(error));
+        }
     }
 
     pub(super) fn test_failed(&mut self, error: &ArchiveError) {

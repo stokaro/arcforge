@@ -1,11 +1,14 @@
 //! The Activity window (#147): the operations of this session and the ones
-//! before it, with their reports.
+//! before it, with their reports. Operations that have not ended (#46) come
+//! first, with their progress, and Stop ends the selected one.
 
+use std::path::Path;
 use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll, Waker};
 
 use arcforge_core::activity::{ActivityEntry, ActivityKind, ActivityOutcome};
 use arcforge_core::archive::escape_display;
+use arcforge_core::jobs::{JobKind, JobState};
 use arcforge_core::settings::Appearance;
 use arcforge_form::{Control, Form, FormEvent, Page, Row, Table, TableRow};
 use jiff::tz::TimeZone;
@@ -24,6 +27,14 @@ mod button {
     pub const COPY_ALL: u16 = 2;
     pub const REVEAL: u16 = 3;
     pub const CLEAR: u16 = 4;
+    pub const STOP: u16 = 5;
+}
+
+/// The keys of operations that have not ended, apart from the log's own.
+const RUNNING: u32 = 1 << 31;
+
+fn running_key(id: arcforge_core::jobs::JobId) -> u32 {
+    RUNNING | (id.get() as u32 & !RUNNING)
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -43,6 +54,16 @@ impl Filter {
         (Self::Write, "Create and save"),
         (Self::Test, "Test and repair"),
     ];
+
+    fn passes_running(self, kind: JobKind) -> bool {
+        match self {
+            Self::All => true,
+            Self::Problems => false,
+            Self::Extract => kind == JobKind::Extract,
+            Self::Write => matches!(kind, JobKind::Create | JobKind::Convert),
+            Self::Test => kind == JobKind::Test,
+        }
+    }
 
     fn passes(self, entry: &ActivityEntry) -> bool {
         match self {
@@ -113,6 +134,34 @@ fn archive_name(entry: &ActivityEntry) -> String {
         .or(entry.destination.as_ref())
         .and_then(|path| path.file_name())
         .map(|name| native_path::display(std::path::Path::new(name)))
+        .unwrap_or_default()
+}
+
+/// What Show in Finder shows for `entry`: its output, else its source.
+fn revealed(entry: &ActivityEntry) -> Option<&Path> {
+    entry
+        .destination
+        .as_deref()
+        .filter(|path| path.symlink_metadata().is_ok())
+        .or(entry.source.as_deref())
+}
+
+/// When an operation that has not ended was queued.
+fn queued_at(moment: std::time::SystemTime, zone: &TimeZone) -> String {
+    let seconds = moment
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| {
+            i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
+        });
+    crate::display::relative_time(seconds, zone)
+        .or_else(|| {
+            let moment = jiff::Timestamp::from_second(seconds).ok()?;
+            Some(
+                zone.to_datetime(moment)
+                    .strftime("%Y-%m-%d %H:%M")
+                    .to_string(),
+            )
+        })
         .unwrap_or_default()
 }
 
@@ -189,16 +238,50 @@ impl ArchiveWorkspace {
                 .collect();
             state.rows = Some((made_from, rows));
         }
-        let mut rows = state.rows.as_ref()?.1.clone();
+        let filter = Filter::ALL[state.filter].0;
+        let running = self.operations.rows();
+        let mut rows: Vec<TableRow> = running
+            .iter()
+            .filter(|row| filter.passes_running(row.kind))
+            .map(|row| TableRow {
+                key: running_key(row.id),
+                cells: vec![
+                    queued_at(row.queued, &zone),
+                    row.kind.label().into(),
+                    row.archive.clone(),
+                    row.progress.clone(),
+                ],
+                keywords: row.state.label().into(),
+                enabled: true,
+                ..TableRow::default()
+            })
+            .collect();
+        rows.extend(state.rows.as_ref()?.1.iter().cloned());
         let selected = state
             .selected
             .and_then(|selected| rows.iter().position(|row| row.key == selected));
-        let entry = selected.and_then(|index| self.activity.entry(rows[index].key));
+        let selected_job = selected.and_then(|index| {
+            running
+                .iter()
+                .find(|row| running_key(row.id) == rows[index].key)
+        });
+        let entry = selected
+            .filter(|_| selected_job.is_none())
+            .and_then(|index| self.activity.entry(rows[index].key));
         if let (Some(index), Some(entry)) = (selected, entry) {
             rows[index].detail = entry_text(entry);
         }
+        if let (Some(index), Some(job)) = (selected, selected_job) {
+            rows[index].detail = format!("{}\n{}", job.title, job.progress);
+        }
+        // Only what is there now can be shown: a failed or stopped
+        // operation may have produced nothing.
         let reveals = self.help.desktop.is_some()
-            && entry.is_some_and(|entry| entry.destination.is_some() || entry.source.is_some());
+            && entry
+                .and_then(|entry| revealed(entry))
+                .is_some_and(|path| path.symlink_metadata().is_ok());
+        let stops = selected_job
+            .is_some_and(|job| !matches!(job.state, JobState::Cancelling | JobState::Finished(_)));
         let any = !self.activity.entries().is_empty();
         Some(Form {
             title: "Activity".into(),
@@ -224,12 +307,13 @@ impl ArchiveWorkspace {
                         filter: state.filter,
                         checkable: false,
                         buttons: vec![
+                            table_button(button::STOP, "Stop", stops),
                             table_button(button::COPY, "Copy", selected.is_some()),
                             table_button(button::COPY_ALL, "Copy All", any),
                             table_button(button::REVEAL, open_failure::reveal_label(), reveals),
                             table_button(button::CLEAR, "Clear Log…", any),
                         ],
-                        empty: if any {
+                        empty: if any || !running.is_empty() {
                             "No operation matches.".into()
                         } else {
                             "Nothing has run yet.".into()
@@ -257,8 +341,27 @@ impl ArchiveWorkspace {
             }
             FormEvent::TableButton { button, item, .. } => {
                 state.selected = item;
-                let entry = item.and_then(|item| self.activity.entry(item)).cloned();
+                let job = item.and_then(|item| {
+                    self.operations
+                        .rows()
+                        .into_iter()
+                        .find(|row| running_key(row.id) == item)
+                });
+                let entry = item
+                    .filter(|_| job.is_none())
+                    .and_then(|item| self.activity.entry(item))
+                    .cloned();
                 match button {
+                    button::STOP => {
+                        if let Some(job) = job {
+                            self.stop_operation(job.id);
+                        }
+                    }
+                    button::COPY if job.is_some() => {
+                        if let Some(job) = job {
+                            context.copy_text(format!("{} · {}", job.title, job.progress));
+                        }
+                    }
                     button::COPY => {
                         if let Some(entry) = entry {
                             context.copy_text(entry_text(&entry));
@@ -274,9 +377,7 @@ impl ArchiveWorkspace {
                         context.copy_text(log.join("\n"));
                     }
                     button::REVEAL => {
-                        let path = entry.and_then(|entry| {
-                            entry.destination.clone().or_else(|| entry.source.clone())
-                        });
+                        let path = entry.as_deref().and_then(revealed).map(Path::to_owned);
                         if let Some(path) = path {
                             self.reveal_path(path, "The output", context);
                         }

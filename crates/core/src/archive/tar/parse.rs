@@ -434,6 +434,7 @@ impl Pairs {
 #[derive(Default)]
 struct Local {
     values: Values,
+    has_comment: bool,
     other: Shown<String>,
     xattrs: Shown<(String, u64)>,
     acls: Shown<String>,
@@ -485,6 +486,7 @@ struct LocalSink<'a> {
 
 impl RecordSink for LocalSink<'_> {
     fn key(&mut self, _digits: &[u8], key: &str, value_len: u64) -> Result<(), ArchiveError> {
+        self.local.has_comment |= key == "comment" && value_len != 0;
         self.digest = !names_member(key);
         if self.digest {
             self.local.digest.update(key.as_bytes());
@@ -600,6 +602,7 @@ impl Globals {
 /// What one global header holds, for its own member in the listing.
 #[derive(Default)]
 struct GlobalSummary {
+    has_comment: bool,
     other: Shown<String>,
     xattrs: Shown<(String, u64)>,
     acls: Shown<String>,
@@ -617,6 +620,7 @@ struct GlobalSink<'a> {
 
 impl RecordSink for GlobalSink<'_> {
     fn key(&mut self, _digits: &[u8], key: &str, value_len: u64) -> Result<(), ArchiveError> {
+        self.summary.has_comment |= key == "comment" && value_len != 0;
         for hasher in [&mut self.digest, &mut self.own] {
             hasher.update(key.as_bytes());
             hasher.update(b"=");
@@ -676,6 +680,7 @@ pub(super) struct Walker {
     pub end_offset: u64,
     /// Non-zero bytes after the end marker.
     pub trailing_data: bool,
+    pub has_pax_comments: bool,
 }
 
 fn invalid(offset: u64, message: impl std::fmt::Display) -> ArchiveError {
@@ -743,6 +748,7 @@ impl Walker {
             end: None,
             end_offset: 0,
             trailing_data: false,
+            has_pax_comments: false,
         }
     }
 
@@ -850,6 +856,7 @@ impl Walker {
                         digest: false,
                     };
                     read_records(input, &mut crc, (size, start, offset), &mut sink)?;
+                    self.has_pax_comments |= local.has_comment;
                 }
                 b'g' => {
                     self.charge(size)?;
@@ -869,6 +876,7 @@ impl Walker {
                         own,
                         ..
                     } = sink;
+                    self.has_pax_comments |= summary.has_comment;
                     summary.crc = own.finalize();
                     self.globals.values = values;
                     self.globals.digest = digest.finalize();
@@ -1577,6 +1585,7 @@ pub(super) struct Listing {
     pub end: End,
     pub end_offset: u64,
     pub trailing_data: bool,
+    pub has_pax_comments: bool,
     /// The archive is damaged after its complete members.
     pub damage: Option<Damage>,
 }
@@ -1766,6 +1775,7 @@ pub(super) fn list(
         end,
         end_offset,
         trailing_data: walker.trailing_data,
+        has_pax_comments: walker.has_pax_comments,
         damage,
     })
 }

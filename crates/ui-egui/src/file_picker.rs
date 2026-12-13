@@ -24,6 +24,22 @@ pub struct FilePickerRequest {
     /// Windows and the file chooser's filters on Linux. The panel reports
     /// the chosen one in [`Picked::format`].
     pub formats: Option<SaveFormats>,
+    /// The panel asks the user to allow one file or folder rather than to
+    /// choose any.
+    pub access: Option<AccessQuestion>,
+}
+
+/// What a panel asks the user to allow, in an edition in the App Sandbox of
+/// macOS. Choosing it in the panel is what allows it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AccessQuestion {
+    pub path: PathBuf,
+    /// Whether `path` is a folder. One that holds it answers as well.
+    pub folder: bool,
+    pub message: String,
+    pub button: String,
+    /// What the panel answers to another choice.
+    pub correction: String,
 }
 
 /// One file type a save panel offers.

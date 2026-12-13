@@ -18,8 +18,11 @@
 //   verify-password USER
 //                       check $ARCFORGE_PROMPT_PASSWORD for the local USER
 //                       through Open Directory
-//   drag X1 Y1 X2 Y2    drag with the mouse from one screen point to
-//                       another, as a user drags an icon
+//   drag PID TITLE X1 Y1 X2 Y2
+//                       drag with the mouse from one screen point to another
+//                       inside PID's window TITLE, as a user drags an icon;
+//                       drop only if that window is still at the end point,
+//                       and cancel the drag otherwise
 //
 // It changes nothing but the Trash command's path and what the
 // Accessibility commands press or type. Build with
@@ -112,6 +115,29 @@ func frame(_ element: AXUIElement) -> CGRect? {
     AXValueGetValue(position as! AXValue, .cgPoint, &point)
     AXValueGetValue(size as! AXValue, .cgSize, &extent)
     return CGRect(origin: point, size: extent)
+}
+
+/// The on-screen windows at a point, front to back, up to the layer below
+/// the Dock, whose window covers the whole screen. Alerts are in between.
+func windows(at point: CGPoint) -> [[String: Any]] {
+    let all = CGWindowListCopyWindowInfo(
+        [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
+    ) as? [[String: Any]] ?? []
+    let below = Int(CGWindowLevelForKey(.dockWindow))
+    return all.filter {
+        guard let layer = ($0[kCGWindowLayer as String] as? NSNumber)?.intValue, 0..<below ~= layer,
+              let bounds = $0[kCGWindowBounds as String] as? NSDictionary,
+              let frame = CGRect(dictionaryRepresentation: bounds)
+        else { return false }
+        return frame.contains(point)
+    }.map { window in
+        [
+            "pid": (window[kCGWindowOwnerPID as String] as? NSNumber)?.intValue as Any? ?? NSNull(),
+            "window_id": (window[kCGWindowNumber as String] as? NSNumber)?.intValue as Any? ?? NSNull(),
+            "name": window[kCGWindowName as String] as? String as Any? ?? NSNull(),
+            "bounds": window[kCGWindowBounds as String] ?? NSNull(),
+        ]
+    }
 }
 
 /// Scroll the element into the middle of its scroll area. System Settings
@@ -356,12 +382,18 @@ case "verify-password":
     }
 
 case "drag":
-    let values = arguments.dropFirst().compactMap { Double($0) }
-    guard values.count == 4, arguments.count == 5 else {
-        fail("drag takes two screen points")
+    let values = arguments.dropFirst(3).compactMap { Double($0) }
+    guard arguments.count == 7, values.count == 4, let pid = Int(arguments[1]) else {
+        fail("drag takes a process ID, a window title and two screen points")
     }
     let start = CGPoint(x: values[0], y: values[1])
     let end = CGPoint(x: values[2], y: values[3])
+    guard let window = windows(at: end).first,
+          window["pid"] as? Int == pid, window["name"] as? String == arguments[2]
+    else {
+        emit(["status": "not started", "at_end_point": windows(at: end)])
+        exit(1)
+    }
     let source = CGEventSource(stateID: .hidSystemState)
     func post(_ type: CGEventType, _ point: CGPoint) {
         CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: .left)?
@@ -379,11 +411,25 @@ case "drag":
                                         y: start.y + (end.y - start.y) * fraction))
         usleep(25_000)
     }
-    usleep(500_000)
-    post(.leftMouseDragged, end)
-    usleep(300_000)
+    // Drop soon, as a user does. Finder opens a folder that a drag rests
+    // on (spring-loading), and the drop then lands in whatever its new
+    // window has at this point: an item of the sidebar, for one.
+    usleep(100_000)
+    let target = windows(at: end)
+    let unchanged = target.first.map { NSDictionary(dictionary: $0) == NSDictionary(dictionary: window) } ?? false
+    if !unchanged, let source = CGEventSource(stateID: .hidSystemState) {
+        // Escape cancels a drag, and the release then drops nothing.
+        for down in [true, false] {
+            CGEvent(keyboardEventSource: source, virtualKey: 53, keyDown: down)?.post(tap: .cghidEventTap)
+            usleep(100_000)
+        }
+        usleep(500_000)
+    }
     post(.leftMouseUp, end)
-    emit(["status": "dragged", "trusted": AXIsProcessTrusted(), "post_events": CGPreflightPostEventAccess()])
+    emit([
+        "status": unchanged ? "dragged" : "canceled", "expected": window, "at_end_point": target,
+        "trusted": AXIsProcessTrusted(), "post_events": CGPreflightPostEventAccess(),
+    ])
 default:
     fail("unknown command \(command)")
 }

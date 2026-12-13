@@ -17,7 +17,7 @@ use crate::variant::Variant;
 /// The packages ArcForge Unpacker Free must not link: the RAR and 7-Zip
 /// providers, the bzip2, xz, LZMA and Zstandard codecs, and the ciphers and
 /// key derivation of encrypted archives.
-pub(crate) const EXCLUDED: [&str; 11] = [
+pub(crate) const EXCLUDED: [&str; 16] = [
     "rars",
     "sevenz-rust2",
     "lzma-rust2",
@@ -29,15 +29,23 @@ pub(crate) const EXCLUDED: [&str; 11] = [
     "hmac",
     "sha1",
     "blake2s_simd",
+    "deflate64",
+    "ppmd-rust",
+    "lzxd",
+    "md-5",
+    "quick-xml",
 ];
 
-/// Modules of linked crates whose code the edition must not have: the ZIP
-/// writer, the ZIP cipher and the ciphers of the PDF reader. The `zip` crate
+/// Module and symbol paths the edition must leave out: archive writers and
+/// the ZIP and PDF ciphers. The `zip` crate
 /// compiles its modules in every build, and the edition never calls them, so
 /// the linker drops them. The PDF reader has no ciphers in this variant.
-const EXCLUDED_MODULES: [(&str, &str); 4] = [
+const EXCLUDED_MODULES: [(&str, &str); 7] = [
     ("zip", "write"),
     ("zip", "zipcrypto"),
+    ("arcforge_core", "archive::tar::write::write_tar"),
+    ("arcforge_core", "archive::tar::rewrite::write"),
+    ("arcforge_core", "archive::cab::write"),
     ("hayro_syntax", "crypto::aes"),
     ("hayro_syntax", "crypto::rc4"),
 ];
@@ -150,7 +158,7 @@ fn excluded_code(executable: &[u8]) -> Vec<String> {
     };
     let mut found = Vec::new();
     for name in EXCLUDED {
-        let mangled = identifier(name);
+        let mangled = identifier(if name == "md-5" { "md5" } else { name });
         let needles = [
             format!("_{mangled}"),
             format!("ZN{mangled}"),

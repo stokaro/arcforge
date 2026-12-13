@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll, Waker};
 
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+use arcforge_core::archive::cab::CAB_CREATE_POLICY;
 use arcforge_core::archive::preset::{
     CreateOutputs, CreatePreset, Destination, PasswordPolicy, PresetFormat, PresetSetting,
     ResolvedCreate,
@@ -22,14 +24,15 @@ use arcforge_core::archive::stream::{STREAM_CREATE_POLICY, StreamFormat, StreamW
 use arcforge_core::archive::tar::{TarVariant, TarWriteOptions};
 use arcforge_core::archive::{
     ArchiveError, BatchOutput, CreateBatchPlan, CreateCompression, CreateFormat, CreateOptions,
-    CreatePhase, CreateProgress, CreateReport, CreatedArchiveBatch, InputAction, InputSkip,
-    MetadataPolicy, NewArchiveEncryption, NewArchiveInputs, PlanSummary, PlannedInput, ZipSizeMode,
-    escape_display,
+    CreatePhase, CreateProgress, CreateReport, CreatedArchiveBatch, InputAction, InputPlan,
+    InputSkip, MetadataPolicy, NewArchiveEncryption, NewArchiveInputs, PlanSummary, PlannedInput,
+    ZipSizeMode, escape_display, password_formats,
 };
 use arcforge_core::settings::{Settings, ZipWriteProfile};
 use arcforge_core::{BuildVariant, EditionFeature};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
+use super::file_access::Need;
 use super::file_picker::{SaveFormat, SaveFormats};
 use super::jobs::{PreparedDocument, Task, ViewMode, ViewRow};
 use super::lifecycle::{
@@ -77,8 +80,9 @@ enum Step {
     RarLevel(RarVersion, u8),
     /// Whether a compressed RAR archive is solid.
     RarSolid(RarVersion, u8),
-    /// Whether the RAR archive takes a password, and for its names too.
-    RarPassword,
+    /// Whether the archive takes a password, and for its names too where
+    /// the type can hide them.
+    PasswordChoice,
     /// PAX, GNU or USTAR, for a TAR in this compression, which the save
     /// panel's type chose.
     TarFormat(Option<StreamFormat>),
@@ -120,6 +124,18 @@ impl CreationPlan {
 
     fn separate(&self) -> bool {
         matches!(self, Self::Separate(_))
+    }
+
+    /// Each archive's inputs.
+    pub(super) fn for_each<'a>(&'a self, visit: &mut dyn FnMut(&'a InputPlan)) {
+        match self {
+            Self::Combined(plan) => visit(plan.preview()),
+            Self::Separate(batch) => {
+                for planned in batch.archives() {
+                    visit(planned.inputs.preview());
+                }
+            }
+        }
     }
 
     /// What a plan of Separate Outputs was made for.
@@ -262,10 +278,12 @@ pub(super) struct NewArchive {
     alert: Option<(NativeAlertFuture, Waker, Vec<Choice>)>,
     batch_result: Option<BatchResult>,
     pub cancel_requested: bool,
+    /// The queued job that writes it (#46).
+    job: Option<arcforge_core::jobs::JobId>,
     /// The plan was made without the ZIP write limits, for a different
     /// container or a single-file stream.
     planned_unlimited: bool,
-    /// The password for a RAR archive, kept until the archive is written,
+    /// The password of the new archive, kept until the archive is written,
     /// No Password is chosen or New Archive closes. A type without
     /// passwords in between leaves it here and is not written. It is never
     /// shown or written anywhere else.
@@ -357,6 +375,7 @@ const TAR_COMPRESSION: [Option<StreamFormat>; 8] = [
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum PanelFormat {
     Zip,
+    Cab,
     SevenZip,
     Rar,
     Tar(Option<StreamFormat>),
@@ -368,6 +387,7 @@ impl PanelFormat {
     fn of(format: CreateFormat) -> Self {
         match format {
             CreateFormat::Zip => Self::Zip,
+            CreateFormat::Cab => Self::Cab,
             CreateFormat::SevenZip(_) => Self::SevenZip,
             CreateFormat::Rar(_) => Self::Rar,
             CreateFormat::Tar(tar) => Self::Tar(tar.compression.map(|options| options.format)),
@@ -381,6 +401,7 @@ impl PanelFormat {
     pub(super) fn name(self) -> String {
         match self {
             Self::Zip => "ZIP archive".into(),
+            Self::Cab => "CAB archive".into(),
             Self::SevenZip => "7z archive".into(),
             Self::Rar => "RAR archive".into(),
             Self::Tar(None) => "TAR archive".into(),
@@ -393,7 +414,7 @@ impl PanelFormat {
     /// TARs, or one file on its own.
     const fn group(self) -> u8 {
         match self {
-            Self::Zip | Self::SevenZip | Self::Rar => 0,
+            Self::Zip | Self::SevenZip | Self::Rar | Self::Cab => 0,
             Self::Tar(_) => 1,
             Self::Stream(_) => 2,
         }
@@ -403,6 +424,7 @@ impl PanelFormat {
     pub(super) fn extension(self) -> &'static str {
         match self {
             Self::Zip => "zip",
+            Self::Cab => "cab",
             Self::SevenZip => "7z",
             Self::Rar => "rar",
             Self::Tar(compression) => TarWriteOptions {
@@ -420,9 +442,10 @@ impl PanelFormat {
     fn default_format(self) -> CreateFormat {
         match self {
             Self::Zip => CreateFormat::Zip,
-            Self::SevenZip => CreateFormat::SevenZip(SevenZipWriteOptions {
-                level: SEVENZ_DEFAULT_LEVEL,
-            }),
+            Self::Cab => CreateFormat::Cab,
+            Self::SevenZip => {
+                CreateFormat::SevenZip(SevenZipWriteOptions::level(SEVENZ_DEFAULT_LEVEL))
+            }
             Self::Rar => CreateFormat::Rar(RarWriteOptions::default()),
             Self::Tar(compression) => CreateFormat::Tar(TarWriteOptions {
                 variant: TarVariant::Pax,
@@ -685,39 +708,65 @@ impl NewArchive {
 
     /// The preset wants a password, and the archive has none yet.
     fn lacks_password(&self) -> bool {
-        self.rar().is_some()
+        self.options.format.encrypts()
             && self.encryption.is_none()
             && self.wanted_password != PasswordPolicy::None
     }
 
+    /// The archive is to hide the names of its files too.
+    fn wants_hidden_names(&self) -> bool {
+        self.wanted_password != PasswordPolicy::None
+            && match &self.encryption {
+                Some(encryption) => encryption.encrypt_names,
+                None => self
+                    .preset
+                    .as_ref()
+                    .is_some_and(|preset| preset.values.encrypt_names == Some(true)),
+            }
+    }
+
     /// Why this archive is not written as it is: it is to have a password,
-    /// and its type has none. Without this the files would be readable for
-    /// everyone who gets the archive, and the user thinks they are not.
+    /// and its type has none, or cannot hide the names it is to hide.
+    /// Without this the files or their names would be readable for everyone
+    /// who gets the archive, and the user thinks they are not.
     fn password_problem(&self) -> Option<String> {
-        if self.rar().is_some() || self.wanted_password == PasswordPolicy::None {
+        if self.wanted_password == PasswordPolicy::None {
             return None;
         }
-        let no_password = platform_case("No Password");
-        // One archive per item is never a RAR archive.
-        Some(if self.separate {
-            format!(
-                "ArcForge writes a password in RAR archives only. Choose {no_password} in Options… to create these files without one."
-            )
+        let format = self.options.format;
+        let destination = platform_case("Choose Destination…");
+        if !format.encrypts() {
+            let no_password = platform_case("No Password");
+            let formats = password_formats();
+            Some(if self.separate {
+                format!(
+                    "ArcForge writes a password in {formats} archives only. Choose {} in Options…, Format…, or {no_password} in Options… to create these files without one.",
+                    platform_case(separate_format_action(BatchOutput::Zip).0)
+                )
+            } else {
+                format!(
+                    "ArcForge writes a password in {formats} archives only. Choose one of these types in {destination}, or {no_password} in Options…."
+                )
+            })
+        } else if self.wants_hidden_names() && !format.encrypts_names() {
+            let files_only = platform_case("Encrypt Files…");
+            Some(if self.separate {
+                format!(
+                    "A ZIP archive cannot hide the names of its files. Choose {files_only} in Options…, Password… to leave them readable."
+                )
+            } else {
+                format!(
+                    "A ZIP archive cannot hide the names of its files. Choose RAR or 7z as the type in {destination}, or {files_only} in Options…, Password… to leave them readable."
+                )
+            })
         } else {
-            format!(
-                "ArcForge writes a password in RAR archives only. Choose RAR as the type in {}, or {no_password} in Options….",
-                platform_case("Choose Destination…")
-            )
-        })
+            None
+        }
     }
 
     fn password_step(&self) -> Step {
         Step::Password {
-            names: self
-                .preset
-                .as_ref()
-                .and_then(|preset| preset.values.encrypt_names)
-                .unwrap_or(false),
+            names: self.wants_hidden_names(),
             retry: None,
         }
     }
@@ -786,6 +835,7 @@ impl NewArchive {
                 },
             ),
             CreateFormat::SevenZip(sevenz) => (sevenz.summary(), "7z archive"),
+            CreateFormat::Cab => ("Store".into(), "CAB archive"),
             CreateFormat::Tar(tar) => (
                 tar.compression.map_or_else(
                     || "Not compressed".to_owned(),
@@ -809,19 +859,20 @@ impl NewArchive {
         }
     }
 
-    /// Whether the archive is written with a password, as the review says
-    /// in an edition where one can be.
+    /// Whether the archive is written with a password, in editions that offer it.
     fn encryption_line(&self) -> Option<&'static str> {
         if !self.edition().has(EditionFeature::ProtectedArchives) {
             return None;
         }
-        Some(match (self.rar(), &self.encryption) {
-            (None, _) => "Encryption is unavailable.",
-            (Some(_), None) => "No password.",
-            (Some(_), Some(encryption)) if encryption.encrypt_names => {
+        Some(match (self.options.format.encrypts(), &self.encryption) {
+            (false, _) => "Encryption is unavailable.",
+            (true, None) => "No password.",
+            (true, Some(encryption))
+                if encryption.encrypt_names && self.options.format.encrypts_names() =>
+            {
                 "Password protected; file names are encrypted too."
             }
-            (Some(_), Some(_)) => "Password protected; file names stay visible.",
+            (true, Some(_)) => "Password protected; file names stay visible.",
         })
     }
 
@@ -840,8 +891,8 @@ impl NewArchive {
 
     /// The settings of the reviewed type behind the review's Options…, in
     /// order: for Separate Outputs the type of each output, then the
-    /// method and level, then a RAR archive's password, volumes and
-    /// recovery, or a ZIP's layout and write limits. Where the review's
+    /// method and level, then the password, then a RAR archive's volumes
+    /// and recovery, or a ZIP's layout and write limits. Where the review's
     /// rows are `paged`, Next Page takes the place of Add More Inputs…,
     /// which comes first here instead. The review keeps three actions at
     /// most, and so does each page of these (#502).
@@ -867,14 +918,15 @@ impl NewArchive {
         if (can_choose_destination || !rar) && self.options_step().is_some() {
             items.push(("Compression…", 'C', Choice::Compression));
         }
-        // Only a RAR archive is written with a password.
+        if can_choose_destination && self.options.format.encrypts() {
+            items.push(("Password…", 'P', Choice::Passwords));
+        }
         if can_choose_destination && rar {
-            items.push(("Password…", 'P', Choice::RarPasswords));
             items.push(("Volumes…", 'V', Choice::RarVolumeSizes(0)));
             items.push(("Recovery…", 'R', Choice::RarRecovery));
         }
-        if self.password_problem().is_some() {
-            items.push(("No Password", 'P', Choice::RarPassword(None)));
+        if !self.options.format.encrypts() && self.password_problem().is_some() {
+            items.push(("No Password", 'P', Choice::Password(None)));
         }
         // One ZIP per Input starts with ZIPs, and Format… then chooses
         // another type; combining always writes one ZIP. The write limits
@@ -910,6 +962,7 @@ impl NewArchive {
 fn first_step(format: PanelFormat) -> Option<Step> {
     match format {
         PanelFormat::Zip => Some(Step::Compression),
+        PanelFormat::Cab => None,
         PanelFormat::SevenZip => Some(Step::SevenZipCompression),
         PanelFormat::Rar => Some(Step::RarFormat),
         PanelFormat::Tar(compression) => Some(Step::TarFormat(compression)),
@@ -928,7 +981,12 @@ fn first_step(format: PanelFormat) -> Option<Step> {
 /// The types of New Archive's save panel: ZIP, 7z and RAR, the TARs, and
 /// for one file the single-file formats.
 fn panel_formats(single_file: bool) -> Vec<PanelFormat> {
-    let mut formats = vec![PanelFormat::Zip, PanelFormat::SevenZip, PanelFormat::Rar];
+    let mut formats = vec![
+        PanelFormat::Zip,
+        PanelFormat::SevenZip,
+        PanelFormat::Rar,
+        PanelFormat::Cab,
+    ];
     formats.extend(TAR_COMPRESSION.into_iter().map(PanelFormat::Tar));
     if single_file {
         formats.extend(STREAM_FORMATS.into_iter().map(PanelFormat::Stream));
@@ -1030,6 +1088,7 @@ impl NewArchive {
     pub(super) fn output_name(&self) -> &'static str {
         match self.options.format {
             CreateFormat::Zip => "ZIP",
+            CreateFormat::Cab => "CAB archive",
             CreateFormat::Stream(stream) => stream.format.name(),
             CreateFormat::Rar(_) => "RAR archive",
             CreateFormat::SevenZip(_) => "7z archive",
@@ -1047,6 +1106,11 @@ impl NewArchive {
 
     pub(super) fn writing(&self) -> bool {
         self.step == Step::Writing
+    }
+
+    /// The queued job that writes it.
+    pub(super) fn job(&self) -> Option<arcforge_core::jobs::JobId> {
+        self.job.filter(|_| self.writing())
     }
 
     pub(super) fn alert_open(&self) -> bool {
@@ -1147,6 +1211,9 @@ impl NewArchive {
                 } else if sevenz.is_some() {
                     // Nor to a 7z archive.
                     let _ = write!(detail, "\nNo time or size limit · progress is shown and Stop cancels\n\n{}", SEVENZ_CREATE_POLICY.summary);
+                } else if self.options.format == CreateFormat::Cab {
+                    #[cfg(not(arcforge_variant = "unpacker-free"))]
+                    let _ = write!(detail, "\n\n{}", CAB_CREATE_POLICY.summary);
                 } else if let Some(tar) = tar {
                     // Nor to a TAR; each variant says what it holds.
                     let _ = write!(detail, "\nNo time or size limit · progress is shown and Stop cancels\n\n{}", tar.variant.create_policy().summary);
@@ -1173,7 +1240,8 @@ impl NewArchive {
                 }
                 if let Some(problem) = self.password_problem() {
                     warning = true;
-                    let _ = write!(detail, "\n\n{problem}");
+                    detail.push_str("\n\n");
+                    detail.push_str(&problem);
                 }
                 if let Some(problem) = &self.problem {
                     let _ = write!(detail, "\n\n{problem}");
@@ -1236,6 +1304,7 @@ impl NewArchive {
                 } else {
                     match self.options.format {
                         CreateFormat::Zip => "Review New ZIP Archive",
+                        CreateFormat::Cab => "Review New CAB Archive",
                         CreateFormat::Stream(_) => "Review New Compressed File",
                         CreateFormat::Rar(_) => "Review New RAR Archive",
                         CreateFormat::SevenZip(_) => "Review New 7z Archive",
@@ -1263,6 +1332,7 @@ impl NewArchive {
                 detail.push_str("\n\nThe review shows the new settings before anything is written.");
                 let title = match self.options.format {
                     CreateFormat::Zip => "ZIP Options",
+                    CreateFormat::Cab => "CAB Options",
                     CreateFormat::Stream(_) => "Compression Options",
                     CreateFormat::Rar(_) => "RAR Options",
                     CreateFormat::SevenZip(_) => "7z Options",
@@ -1519,15 +1589,25 @@ impl NewArchive {
                     actions,
                 )
             }
-            Step::RarPassword => (
-                "Password Protection",
-                "A password encrypts the files' contents. Encrypting the names as well hides the list of files, so the archive opens only with the password. ArcForge does not keep the password, and a forgotten one cannot be recovered.".into(),
-                vec![
-                    ("No Password", 'N', Choice::RarPassword(None)),
-                    ("Encrypt Files…", 'F', Choice::RarPassword(Some(false))),
-                    ("Encrypt Files and Names…", 'a', Choice::RarPassword(Some(true))),
-                ],
-            ),
+            Step::PasswordChoice => {
+                let mut actions = vec![
+                    ("No Password", 'N', Choice::Password(None)),
+                    ("Encrypt Files…", 'F', Choice::Password(Some(false))),
+                ];
+                let names = if self.options.format.encrypts_names() {
+                    actions.push(("Encrypt Files and Names…", 'a', Choice::Password(Some(true))));
+                    "Encrypting the names as well hides the list of files, so the archive opens only with the password."
+                } else {
+                    "Their names, sizes and dates stay readable, because a ZIP archive cannot hide them."
+                };
+                (
+                    "Password Protection",
+                    format!(
+                        "A password encrypts the files' contents. {names} ArcForge does not keep the password, and a forgotten one cannot be recovered."
+                    ),
+                    actions,
+                )
+            }
             Step::TarFormat(compression) => {
                 // A compressed TAR asks for its level next.
                 let more = compression
@@ -1648,10 +1728,10 @@ enum Choice {
     RarLevels(RarVersion, u8),
     RarLevel(RarVersion, u8),
     RarSolid(RarVersion, u8, bool),
-    /// Password Protection, from the review of a RAR archive.
-    RarPasswords,
+    /// Password Protection, from the review of a type that has passwords.
+    Passwords,
     /// No password, or one for the files and, when `true`, their names.
-    RarPassword(Option<bool>),
+    Password(Option<bool>),
     TarVariant(TarVariant, Option<StreamFormat>),
     TarLevels(TarVariant, StreamFormat, u32),
     TarLevel(TarVariant, StreamFormat, u32),
@@ -2104,10 +2184,15 @@ impl ArchiveWorkspace {
                 cancel: CANCEL,
                 appearance: self.appearance,
                 close_requested: None,
-                remember: self.credentials.as_ref().map(|store| RememberChoice {
-                    label: store.kind().remember_label(),
-                    checked: retry.is_some() && creation.remember_password,
-                }),
+                // A remembered password belongs to one archive.
+                remember: self
+                    .credentials
+                    .as_ref()
+                    .filter(|_| !creation.separate)
+                    .map(|store| RememberChoice {
+                        label: store.kind().remember_label(),
+                        checked: retry.is_some() && creation.remember_password,
+                    }),
                 aids: Some(new_password_aids()),
             };
             creation.password_prompt = Some((
@@ -2153,7 +2238,7 @@ impl ArchiveWorkspace {
                 names,
                 retry: Some(Retry::Mismatch),
             },
-            None => Step::RarPassword,
+            None => Step::PasswordChoice,
         };
         context.request_repaint();
     }
@@ -2204,7 +2289,7 @@ impl ArchiveWorkspace {
                     | Step::RarFormat
                     | Step::RarLevel(..)
                     | Step::RarSolid(..)
-                    | Step::RarPassword
+                    | Step::PasswordChoice
                     | Step::TarFormat(_)
                     | Step::TarLevel(..)
                     | Step::RarVolumes(_)
@@ -2315,7 +2400,10 @@ impl ArchiveWorkspace {
                 creation.step = Step::Review;
             }
             Choice::SevenZipLevel(level) => {
-                creation.options.format = CreateFormat::SevenZip(SevenZipWriteOptions { level });
+                // A preset's solid blocks stay.
+                let solid = creation.sevenz().is_some_and(|sevenz| sevenz.solid);
+                creation.options.format =
+                    CreateFormat::SevenZip(SevenZipWriteOptions { level, solid });
                 creation.problem = None;
                 creation.step = Step::Review;
             }
@@ -2349,7 +2437,7 @@ impl ArchiveWorkspace {
                 creation.problem = creation.drop_unwritable_recovery();
                 creation.step = Step::Review;
             }
-            Choice::RarPasswords => creation.step = Step::RarPassword,
+            Choice::Passwords => creation.step = Step::PasswordChoice,
             Choice::RarVolumeSizes(first) => creation.step = Step::RarVolumes(first),
             Choice::RarVolumeSize(size) => {
                 if let CreateFormat::Rar(rar) = &mut creation.options.format {
@@ -2384,13 +2472,13 @@ impl ArchiveWorkspace {
                 creation.problem = None;
                 creation.step = Step::Review;
             }
-            Choice::RarPassword(None) => {
+            Choice::Password(None) => {
                 creation.encryption = None;
                 creation.wanted_password = PasswordPolicy::None;
                 creation.remember_password = false;
                 creation.step = Step::Review;
             }
-            Choice::RarPassword(Some(names)) => {
+            Choice::Password(Some(names)) => {
                 creation.step = Step::Password { names, retry: None };
             }
             Choice::TarVariant(variant, format) => {
@@ -2430,7 +2518,9 @@ impl ArchiveWorkspace {
             Choice::Destination | Choice::Create if creation.needs_new_plan() => {
                 self.start_creation_plan(false, context);
             }
-            Choice::Destination | Choice::Create if creation.lacks_password() => {
+            Choice::Destination | Choice::Create
+                if creation.lacks_password() && creation.password_problem().is_none() =>
+            {
                 creation.step = creation.password_step();
             }
             // The save panel has the types, so it may still solve this. The
@@ -2456,7 +2546,7 @@ impl ArchiveWorkspace {
                 let task = Task::CheckCreation {
                     inputs: inputs.clone(),
                     options: creation.options.clone(),
-                    encrypted: creation.rar().is_some() && creation.encryption.is_some(),
+                    encrypted: creation.options.format.encrypts() && creation.encryption.is_some(),
                 };
                 creation.step = Step::Checking;
                 let previous = self.current;
@@ -2466,6 +2556,7 @@ impl ArchiveWorkspace {
                     CreateFormat::Tar(_) => "Checking TAR settings…",
                     CreateFormat::Stream(_) => "Checking compression settings…",
                     CreateFormat::Zip => "Checking ZIP settings…",
+                    CreateFormat::Cab => "Checking CAB inputs…",
                 };
                 self.submit(task, true, message, context);
                 if self.current.is_none() || self.current == previous {
@@ -2477,7 +2568,8 @@ impl ArchiveWorkspace {
     }
 
     /// Back to the review when the archive is to have a password and its
-    /// type has none. The review says what to choose.
+    /// type has none, or cannot hide the names. The review says what to
+    /// choose.
     fn refuse_without_password(&mut self) {
         if let Some(creation) = &mut self.new_archive {
             creation.step = Step::Review;
@@ -2602,7 +2694,7 @@ impl ArchiveWorkspace {
                     stream.format.name()
                 ));
             }
-            creation.step = if creation.lacks_password() {
+            creation.step = if creation.lacks_password() && creation.password_problem().is_none() {
                 creation.password_step()
             } else {
                 Step::Review
@@ -2652,7 +2744,7 @@ impl ArchiveWorkspace {
         if let Some(creation) = &mut self.new_archive {
             let problem = if matches!(
                 creation.options.format,
-                CreateFormat::SevenZip(_) | CreateFormat::Tar(_)
+                CreateFormat::Cab | CreateFormat::SevenZip(_) | CreateFormat::Tar(_)
             ) {
                 native_path::archive_error(error)
             } else {
@@ -2719,14 +2811,17 @@ impl ArchiveWorkspace {
                 creation.panel_destination = Some(destination);
                 creation.problem = None;
                 match first_step(chosen) {
-                    Some(step) => creation.step = step,
+                    Some(step) => {
+                        creation.step = step;
+                        self.status = format!("Choose the settings of the {}.", chosen.name());
+                    }
                     None => {
                         creation.options.format = chosen.default_format();
                         creation.step = Step::Review;
                         self.settle_new_type(context);
+                        self.status = format!("Review the {}.", chosen.name());
                     }
                 }
-                self.status = format!("Choose the settings of the {}.", chosen.name());
                 return;
             }
         }
@@ -2757,6 +2852,42 @@ impl ArchiveWorkspace {
                 return;
             }
         };
+        let Some(creation) = &self.new_archive else {
+            return;
+        };
+        // A set's other files lie beside the one the panel named.
+        let several = creation
+            .rar()
+            .is_some_and(|rar| rar.volume_size.is_some() || rar.recovery_volumes.is_some());
+        let mut needs = vec![if creation.separate {
+            Need::change_folder(&destination, "save the new archives there")
+        } else if several {
+            let folder = destination.parent().unwrap_or(&destination);
+            Need::change_folder(folder, "save the volumes there")
+        } else {
+            Need::save(&destination)
+        }];
+        if let Some(folder) = after.as_ref().and_then(FollowUp::folder) {
+            needs.push(Need::change_folder(folder, "move the files there"));
+        }
+        self.with_access(needs, context, move |workspace, allowed, context| {
+            if allowed {
+                workspace.create_at(&sources, inputs, destination, after, context);
+            } else if let Some(creation) = &mut workspace.new_archive {
+                creation.asks_destination = true;
+                creation.step = Step::Review;
+            }
+        });
+    }
+
+    fn create_at(
+        &mut self,
+        sources: &[PathBuf],
+        inputs: CreationPlan,
+        destination: PathBuf,
+        after: Option<FollowUp>,
+        context: &egui::Context,
+    ) {
         let Some(creation) = &mut self.new_archive else {
             return;
         };
@@ -2767,35 +2898,138 @@ impl ArchiveWorkspace {
         }
         let options = creation.options.clone();
         let encryption = creation
-            .rar()
-            .and(creation.encryption.clone())
-            .filter(|_| !creation.separate);
+            .encryption
+            .clone()
+            .filter(|_| options.format.encrypts());
         let message = match creation.options.format {
             CreateFormat::Stream(_) => "Compressing file…",
             CreateFormat::Rar(_) => "Creating RAR archive…",
             CreateFormat::SevenZip(_) => "Creating 7z archive…",
             CreateFormat::Tar(_) => "Creating TAR archive…",
             CreateFormat::Zip => "Creating ZIP archive…",
+            CreateFormat::Cab => "Creating CAB archive…",
         };
-        let previous = self.current;
-        self.submit(
-            Task::Create {
+        // It reads its inputs and writes the destination: another job
+        // that writes either waits for it, and the window's worker stays
+        // free (#46).
+        let mut claims = arcforge_core::jobs::Claims::default().write(&destination);
+        for source in sources {
+            claims = claims.read(source);
+        }
+        let label = super::archive_label(&destination);
+        let operation = super::operations::Operation::Create {
+            label: label.clone(),
+            task: Some(Box::new(Task::Create {
                 inputs,
                 destination,
                 options,
                 encryption,
                 mode: self.preferred_view,
                 after,
-            },
-            true,
-            message,
-            context,
-        );
-        if self.current.is_none() || self.current == previous {
-            self.cancel_new_archive();
-        } else if let Some(creation) = &mut self.new_archive {
-            creation.step = Step::Writing;
+            })),
+        };
+        match self.submit_operation(operation, &format!("Create “{label}”"), claims, context) {
+            Ok((id, _)) => {
+                self.error = None;
+                self.status =
+                    if self.operations.state(id) == Some(arcforge_core::jobs::JobState::Queued) {
+                        format!("“{label}” waits for the operations before it.")
+                    } else {
+                        message.into()
+                    };
+                if let Some(creation) = &mut self.new_archive {
+                    creation.step = Step::Writing;
+                    creation.job = Some(id);
+                }
+            }
+            Err(reason) => {
+                self.cancel_new_archive();
+                self.error = Some(reason);
+            }
         }
+    }
+
+    /// Whether New Archive shows the progress of job `id`.
+    pub(super) fn presents_creation(&self, id: arcforge_core::jobs::JobId) -> bool {
+        self.new_archive
+            .as_ref()
+            .is_some_and(|creation| creation.writing() && creation.job == Some(id))
+    }
+
+    /// Stop the creation New Archive shows. `false` without one.
+    pub(super) fn cancel_creation_job(&mut self) -> bool {
+        let Some(creation) = &mut self.new_archive else {
+            return false;
+        };
+        let Some(id) = creation.job.filter(|_| creation.writing()) else {
+            return false;
+        };
+        creation.cancel_requested = true;
+        self.status = "Cancellation requested; waiting for the creation result…".into();
+        self.cancel_operation(id);
+        true
+    }
+
+    /// The creation job `id` ended. New Archive shows its result while it
+    /// still presents it; otherwise the status line says how it ended.
+    /// Returns how it ended and whether it is over.
+    pub(super) fn finish_creation_job(
+        &mut self,
+        id: arcforge_core::jobs::JobId,
+        label: &str,
+        canceled: bool,
+        result: Result<super::jobs::Completed, ArchiveError>,
+    ) -> (arcforge_core::jobs::JobOutcome, bool) {
+        use super::jobs::Completed;
+        use arcforge_core::jobs::JobOutcome;
+        let outcome = match &result {
+            Ok(_) => JobOutcome::Completed,
+            Err(ArchiveError::Cancelled) => JobOutcome::Canceled,
+            Err(_) if canceled => JobOutcome::Canceled,
+            Err(_) => JobOutcome::Failed,
+        };
+        if !self.presents_creation(id) {
+            self.status = match outcome {
+                JobOutcome::Completed => format!("Created “{label}”."),
+                JobOutcome::Canceled => format!("The creation of “{label}” was canceled."),
+                JobOutcome::Failed => format!("“{label}” was not created."),
+            };
+            if let Err(error) = &result
+                && outcome == JobOutcome::Failed
+            {
+                self.error = Some(native_path::archive_error(error));
+            }
+            return (outcome, true);
+        }
+        match result {
+            Ok(Completed::CreatedBatch(batch)) => {
+                self.hold_creation_actions();
+                self.creation_batch_finished(batch);
+            }
+            Ok(Completed::Created {
+                report,
+                path,
+                mode,
+                view,
+            }) => {
+                self.hold_creation_actions();
+                self.creation_finished(report, &path, mode, view);
+            }
+            Ok(_) => {}
+            Err(ArchiveError::Cancelled) => self.cancel_new_archive(),
+            Err(ArchiveError::CreateBatchIncomplete {
+                published,
+                destination_verified,
+                cause,
+            }) => self.creation_batch_stopped(published, destination_verified, &cause),
+            Err(error) => {
+                if let Some(creation) = &mut self.new_archive {
+                    creation.job = None;
+                }
+                self.review_creation_problem(&error);
+            }
+        }
+        (outcome, true)
     }
 
     pub(super) fn cancel_new_archive(&mut self) {
@@ -3337,7 +3571,10 @@ mod tests {
 
         assert!(shown(&full).detail.contains("Encryption is unavailable."));
         let detail = shown(&free).detail;
-        assert!(!detail.contains("ncrypt"), "{detail}");
+        assert!(
+            !detail.contains("ncrypt"),
+            "Free displayed an encryption control"
+        );
 
         let checked = |format, encrypted| {
             let task = super::super::jobs::Task::CheckCreation {
@@ -3586,7 +3823,10 @@ mod tests {
         let mut workspace = ArchiveWorkspace::default();
         plan(&mut workspace, &context, vec![file.clone()]);
         let review = (shown(&workspace).detail, names(&workspace));
-        for path in [&["Options…"][..], &["Options…", "ZIP Write Limits…"]] {
+        for path in [
+            &["Options…"][..],
+            &["Options…", "More Options…", "ZIP Write Limits…"],
+        ] {
             for label in path {
                 choose(&mut workspace, &context, label);
             }
@@ -3717,6 +3957,61 @@ mod tests {
         assert!(empty.is_dir());
     }
 
+    /// A queued job writes the new archive (#46): the window's worker
+    /// stays free, Stop reaches the job, and New Archive shows its end.
+    #[test]
+    fn a_queued_job_writes_the_new_archive_and_stop_reaches_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = folder.path().join("notes.txt");
+        std::fs::write(&source, b"meeting notes").unwrap();
+        let destination = folder.path().join("Notes.zip");
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        let held = crate::tests::hold_jobs(&mut workspace);
+
+        plan(&mut workspace, &context, vec![source.clone()]);
+        choose_destination(&mut workspace, &context);
+        save_as_reviewed(&mut workspace, destination.clone(), &context);
+        let request = held.try_recv().expect("the creation started");
+        assert!(matches!(request.task, Task::Create { .. }));
+        assert!(workspace.current.is_none(), "the worker stays free");
+        assert!(workspace.toolbar_state().can_cancel);
+        assert_eq!(workspace.operations.rows().len(), 1);
+        workspace.dispatch_command(WorkspaceCommand::CancelOperation, &context);
+        assert!(request.cancel.is_cancelled());
+        assert_eq!(
+            workspace.status,
+            "Cancellation requested; waiting for the creation result…"
+        );
+        assert!(!workspace.toolbar_state().can_cancel);
+        held.send(crate::jobs::Reply {
+            ticket: request.ticket,
+            result: Err(ArchiveError::Cancelled),
+        });
+        workspace.poll();
+        assert!(workspace.new_archive.is_none());
+        assert_eq!(workspace.status, "New Archive canceled.");
+        assert!(workspace.operations.is_idle());
+        assert!(!destination.exists());
+
+        plan(&mut workspace, &context, vec![source.clone()]);
+        choose_destination(&mut workspace, &context);
+        save_as_reviewed(&mut workspace, destination.clone(), &context);
+        let request = held.try_recv().expect("the second creation started");
+        held.run(&request, &context);
+        workspace.poll();
+        assert!(workspace.new_archive.is_none());
+        assert!(workspace.error.is_none(), "{:?}", workspace.error);
+        assert!(
+            workspace.status.starts_with("Created Notes.zip"),
+            "{}",
+            workspace.status
+        );
+        let snapshot = &workspace.document.as_ref().unwrap().snapshot;
+        assert_eq!(snapshot.path(), destination);
+        assert!(workspace.operations.is_idle());
+    }
+
     /// The labels of the step New Archive offers now.
     fn names(workspace: &ArchiveWorkspace) -> Vec<String> {
         shown(workspace)
@@ -3804,18 +4099,19 @@ mod tests {
             .iter()
             .map(|format| (format.name.as_str(), format.extension.as_str()))
             .collect::<Vec<_>>();
-        assert_eq!(types.len(), 18);
+        assert_eq!(types.len(), 19);
         assert_eq!(
-            types[..5],
+            types[..6],
             [
                 ("ZIP archive", "zip"),
                 ("7z archive", "7z"),
                 ("RAR archive", "rar"),
+                ("CAB archive", "cab"),
                 ("TAR archive", "tar"),
                 ("TAR archive with gzip", "tar.gz"),
             ]
         );
-        assert_eq!(types[11..13], [("gzip file", "gz"), ("XZ file", "xz")]);
+        assert_eq!(types[12..14], [("gzip file", "gz"), ("XZ file", "xz")]);
         let separated = formats
             .formats
             .iter()
@@ -3823,7 +4119,7 @@ mod tests {
             .filter(|(_, format)| format.separated)
             .map(|(index, _)| index)
             .collect::<Vec<_>>();
-        assert_eq!(separated, [3, 11]);
+        assert_eq!(separated, [4, 12]);
 
         // The panel chose an XZ file and kept the name it was given; the
         // name gets the type's suffix, and XZ's levels follow, the default
@@ -3867,7 +4163,7 @@ mod tests {
         let (_, name, directory, formats) = creation.destination_request();
         assert_eq!(name, "notes.txt.xz");
         assert_eq!(directory.as_deref(), Some(folder.path()));
-        assert_eq!(formats.selected, 12);
+        assert_eq!(formats.formats[formats.selected].extension, "xz");
 
         choose_destination(&mut workspace, &context);
         save_as_reviewed(&mut workspace, destination.clone(), &context);
@@ -3917,8 +4213,44 @@ mod tests {
         // Two files offer no single-file format, and the name the panel
         // chose comes back as a ZIP.
         let (_, name, _, formats) = creation.destination_request();
-        assert_eq!(formats.formats.len(), 11);
+        assert_eq!(formats.formats.len(), 12);
         assert_eq!(name, "notes.txt.zip");
+    }
+
+    #[test]
+    fn cab_selection_reviews_stored_files_without_a_compression_prompt() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = folder.path().join("notes.txt");
+        std::fs::write(&source, b"Field notes.\n").unwrap();
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        plan(&mut workspace, &context, vec![source]);
+        let destination = folder.path().join("Notes.cab");
+        choose_destination(&mut workspace, &context);
+        save_as_type(
+            &mut workspace,
+            destination.clone(),
+            PanelFormat::Cab,
+            &context,
+        );
+        finish_job(&mut workspace);
+
+        let review = shown(&workspace);
+        assert_eq!(review.question, platform_case("Review New CAB Archive"));
+        assert!(review.detail.contains("Store · CAB archive"));
+        assert_eq!(
+            names(&workspace),
+            cased(&["Choose Destination…", "Add More Inputs…"])
+        );
+
+        choose_destination(&mut workspace, &context);
+        save_as_reviewed(&mut workspace, destination.clone(), &context);
+        finish_job(&mut workspace);
+        assert!(workspace.error.is_none(), "{:?}", workspace.error);
+        let snapshot = &workspace.document.as_ref().unwrap().snapshot;
+        assert_eq!(snapshot.capabilities().format.id, "cab");
+        assert_eq!(snapshot.path(), destination);
+        assert_eq!(snapshot.entries.len(), 1);
     }
 
     #[test]
@@ -4401,7 +4733,7 @@ mod tests {
             Step::SevenZipCompression,
             Step::RarFormat,
             Step::RarSolid(RarVersion::Rar4, 3),
-            Step::RarPassword,
+            Step::PasswordChoice,
         ];
         steps.extend((0..9).map(Step::Level));
         steps.extend(
@@ -4512,6 +4844,9 @@ mod tests {
             ("Release Notes", "Release notes"),
             ("About ArcForge", "About ArcForge"),
             ("Convert Filenames to UTF-8…", "Convert filenames to UTF-8…"),
+            ("Set Password…", "Set password…"),
+            ("Change Password…", "Change password…"),
+            ("Remove Password", "Remove password"),
             ("Open As…", "Open as…"),
             ("Sort By", "Sort by"),
             ("Info and Preview", "Info and preview"),
@@ -5183,7 +5518,6 @@ mod tests {
         workspace.creation_sources_picked(Some(vec![source]));
         choose(&mut workspace, &context, "Review Contents…");
         finish_job(&mut workspace);
-        // A ZIP review offers no password; ZIP encryption is #77.
         let names = |workspace: &ArchiveWorkspace| {
             let (alert, _) = workspace
                 .new_archive
@@ -5197,7 +5531,6 @@ mod tests {
                 .map(|action| action.label.to_string())
                 .collect::<Vec<_>>()
         };
-        assert!(!settings(&workspace).contains(&platform_case("Password…")));
         panel_type(
             &mut workspace,
             &context,
@@ -5276,6 +5609,110 @@ mod tests {
             .unwrap_err(),
             ArchiveError::PasswordRequired { entry_id: None }
         );
+    }
+
+    /// A ZIP takes a password for its files, and the question says that
+    /// their names stay readable; one ZIP per input has it in each (#77).
+    #[test]
+    fn a_new_zip_archive_takes_a_password_for_its_files_only() {
+        use crate::{PasswordAnswer, PasswordRequest, Zeroizing};
+        use arcforge_core::archive::credentials::{MemoryStore, RememberedPasswords, StoreKind};
+        use arcforge_core::archive::{
+            ArchiveLimits, CancellationToken, FilenamePolicy, PasswordStatus, open_archive,
+        };
+        let folder = tempfile::tempdir().unwrap();
+        let source = folder.path().join("Field Notes");
+        std::fs::create_dir(&source).unwrap();
+        std::fs::write(source.join("readings.csv"), b"time,depth\n".repeat(30)).unwrap();
+        let more = folder.path().join("More Notes");
+        std::fs::create_dir(&more).unwrap();
+        std::fs::write(more.join("plan.txt"), b"Survey the bay.\n").unwrap();
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        workspace.set_credential_store(RememberedPasswords::new(Arc::new(MemoryStore::new(
+            StoreKind::Keychain,
+        ))));
+        let asked = Arc::new(std::sync::Mutex::new(Vec::<PasswordRequest>::new()));
+        let recorder = asked.clone();
+        workspace.set_native_password_prompt(Box::new(move |request, _| {
+            recorder.lock().unwrap().push(request);
+            Box::pin(std::future::ready(PasswordAnswer::Typed {
+                password: Zeroizing::new("sentinel-new".into()),
+                confirmation: Some(Zeroizing::new("sentinel-new".into())),
+                remember: false,
+            }))
+        }));
+        let status = |path: &Path| {
+            let opened = open_archive(
+                path,
+                &FilenamePolicy::default(),
+                &ArchiveLimits::default(),
+                &CancellationToken::new(),
+            )
+            .unwrap();
+            assert!(!opened.entries.is_empty(), "the names are readable");
+            assert!(opened.entries.iter().any(|entry| entry.encrypted));
+            opened.password_status()
+        };
+        for separate in [false, true] {
+            plan(&mut workspace, &context, vec![source.clone(), more.clone()]);
+            if separate {
+                choose_setting(&mut workspace, &context, "One ZIP per Input…");
+                finish_job(&mut workspace);
+            }
+            assert!(shown(&workspace).detail.contains("No password."));
+            choose_setting(&mut workspace, &context, "Password…");
+            let question = shown(&workspace);
+            assert!(
+                question
+                    .detail
+                    .contains("names, sizes and dates stay readable"),
+                "{}",
+                question.detail
+            );
+            assert_eq!(names(&workspace), cased(&["No Password", "Encrypt Files…"]));
+            choose(&mut workspace, &context, "Encrypt Files…");
+            workspace.service_creation_alert(&NoNativeParent, &context);
+            {
+                let asked = asked.lock().unwrap();
+                let request = asked.last().unwrap();
+                assert!(request.detail.contains("their names stay visible"));
+                // A remembered password belongs to one archive.
+                assert_eq!(request.remember.is_some(), !separate);
+            }
+            let review = shown(&workspace);
+            assert!(
+                review
+                    .detail
+                    .contains("Password protected; file names stay visible."),
+                "{}",
+                review.detail
+            );
+            assert!(!format!("{review:?}").contains("sentinel"));
+            if separate {
+                let output = folder.path().join("output");
+                std::fs::create_dir(&output).unwrap();
+                choose(&mut workspace, &context, "Choose Destination Folder…");
+                finish_job(&mut workspace);
+                save_as_reviewed(&mut workspace, output.clone(), &context);
+                finish_job(&mut workspace);
+                for name in ["Field Notes.zip", "More Notes.zip"] {
+                    assert_eq!(status(&output.join(name)), PasswordStatus::Missing);
+                }
+                assert!(!shown(&workspace).detail.contains("sentinel"));
+            } else {
+                choose_destination(&mut workspace, &context);
+                let destination = folder.path().join("Field Notes.zip");
+                save_as_reviewed(&mut workspace, destination.clone(), &context);
+                finish_job(&mut workspace);
+                assert!(workspace.error.is_none(), "{:?}", workspace.error);
+                assert!(!workspace.status.contains("sentinel"));
+                // The window reads the files; another program asks.
+                let document = workspace.document.as_ref().unwrap();
+                assert_eq!(document.snapshot.password_status(), PasswordStatus::Checked);
+                assert_eq!(status(&destination), PasswordStatus::Missing);
+            }
+        }
     }
 
     /// The new-password prompt offers a suggestion and the choice to
@@ -5471,6 +5908,7 @@ mod tests {
             cased(&[
                 "Format…",
                 "Compression…",
+                "Password…",
                 "Combine in One ZIP…",
                 ZIP_WRITE_LIMITS
             ])

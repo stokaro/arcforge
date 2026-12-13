@@ -362,6 +362,9 @@ pub fn resolve_create(request: &CreateRequest<'_>, settings: &Settings) -> Resol
             origin(&tar_format),
         );
     }
+    if let CreateFormat::SevenZip(sevenz) = options.format {
+        values.flag(PresetSetting::Solid, sevenz.solid, origin(&solid));
+    }
     if let CreateFormat::Rar(rar) = options.format {
         values.flag(PresetSetting::Solid, rar.solid, origin(&solid));
         values.add(
@@ -542,11 +545,9 @@ pub fn resolve_extract(request: &ExtractRequest<'_>, settings: &Settings) -> Res
     );
     values.filter(filter.as_ref());
     values.password(&password, request.password_given);
-    values.plan(
-        &after,
-        PostActionOperation::Extract,
-        &[request.archive.to_path_buf()],
-    );
+    // A preset's own summary has no archive to name.
+    let archive = (!request.archive.as_os_str().is_empty()).then(|| request.archive.to_path_buf());
+    values.plan(&after, PostActionOperation::Extract, archive.as_slice());
     ResolvedExtract {
         preset: request.preset.as_ref().map(|used| used.name.to_owned()),
         options,
@@ -803,9 +804,11 @@ fn create_options(resolved: &CreatePreset) -> CreateOptions {
     CreateOptions {
         format: match format {
             PresetFormat::Zip => CreateFormat::Zip,
-            PresetFormat::SevenZip => {
-                CreateFormat::SevenZip(SevenZipWriteOptions { level: narrow })
-            }
+            PresetFormat::Cab => CreateFormat::Cab,
+            PresetFormat::SevenZip => CreateFormat::SevenZip(SevenZipWriteOptions {
+                level: narrow,
+                solid: resolved.solid.unwrap_or(false),
+            }),
             PresetFormat::Rar(version) => CreateFormat::Rar(RarWriteOptions {
                 version,
                 // RAR's numbers end at 5, and the one past them is a word.

@@ -45,8 +45,10 @@ pub enum BuildVariant {
 /// reads the finished executables to check it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EditionFeature {
-    /// Creating RAR and 7z archives, and changing the ones that open.
-    RarAndSevenZipWriting,
+    /// Writing RAR, 7z, and CAB archives.
+    RarSevenZipAndCabWriting,
+    /// Writing a new archive by converting an existing one.
+    Conversion,
     /// A password, volumes or recovery data for a new archive.
     ProtectedArchives,
     /// Presets, filters, and what follows a finished archive or extraction.
@@ -70,8 +72,9 @@ pub enum EditionFeature {
 }
 
 impl EditionFeature {
-    pub const ALL: [Self; 10] = [
-        Self::RarAndSevenZipWriting,
+    pub const ALL: [Self; 11] = [
+        Self::RarSevenZipAndCabWriting,
+        Self::Conversion,
         Self::ProtectedArchives,
         Self::Automation,
         Self::Renaming,
@@ -96,6 +99,18 @@ impl BuildVariant {
     } else {
         Self::Full
     };
+
+    /// Whether macOS runs it in the App Sandbox: it has the files and
+    /// folders the user names, and not the ones around them.
+    pub const fn is_sandboxed(self) -> bool {
+        matches!(self, Self::AppStore | Self::UnpackerFree)
+    }
+
+    /// Whether a preset may run programs after an archive operation. The App
+    /// Sandbox refuses programs the user installed.
+    pub const fn runs_programs(self) -> bool {
+        !self.is_sandboxed()
+    }
 
     /// The edition as a report names it, `None` for the full one. What an
     /// edition leaves out must not be taken for a bug.
@@ -124,7 +139,8 @@ impl BuildVariant {
         match self {
             Self::Full | Self::AppStore => true,
             Self::Free => match feature {
-                EditionFeature::RarAndSevenZipWriting
+                EditionFeature::RarSevenZipAndCabWriting
+                | EditionFeature::Conversion
                 | EditionFeature::ProtectedArchives
                 | EditionFeature::Automation
                 | EditionFeature::Renaming
@@ -161,8 +177,8 @@ impl BuildVariant {
             CreateFormat::Zip | CreateFormat::Stream(_) | CreateFormat::Tar(_) => {
                 self.has(EditionFeature::Creating)
             }
-            CreateFormat::Rar(_) | CreateFormat::SevenZip(_) => {
-                self.has(EditionFeature::RarAndSevenZipWriting)
+            CreateFormat::Rar(_) | CreateFormat::SevenZip(_) | CreateFormat::Cab => {
+                self.has(EditionFeature::RarSevenZipAndCabWriting)
             }
         }
     }
@@ -212,7 +228,7 @@ mod tests {
         }
         assert_eq!(full, written(BuildVariant::AppStore));
         let mut free = full;
-        free.retain(|id| !matches!(id.as_str(), "7z" | "rar"));
+        free.retain(|id| !matches!(id.as_str(), "7z" | "rar" | "cab"));
         assert_eq!(free, written(BuildVariant::Free));
         assert!(written(BuildVariant::UnpackerFree).is_empty());
     }

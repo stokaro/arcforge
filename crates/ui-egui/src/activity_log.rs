@@ -92,6 +92,12 @@ impl Running {
             Task::Create { destination, .. } => {
                 (ActivityKind::Create, None, None, Some(destination.clone()))
             }
+            Task::ConvertArchive(request) => (
+                ActivityKind::Convert,
+                Some(&request.document),
+                None,
+                Some(request.destination.clone()),
+            ),
             Task::ExportListing {
                 document,
                 destination,
@@ -181,6 +187,25 @@ impl Running {
                         .chain(&report.recovery_volumes)
                         .map(|path| format!("Wrote {}", native_path::display(path)))
                         .collect(),
+                )
+            }
+            Ok(Completed::Conversion(completed)) => {
+                let super::conversion::Completed::Written(report) = completed.as_ref() else {
+                    return None;
+                };
+                warnings.clone_from(&report.written.post_commit_warnings);
+                if warnings.is_empty() {
+                    written = Some(report.review.destination.native_path.clone());
+                }
+                (
+                    ActivityOutcome::Completed,
+                    vec![format!(
+                        "Converted {} files and {} folders from {} to {}.",
+                        report.written.files,
+                        report.written.folders,
+                        report.review.source.format,
+                        report.review.destination.format,
+                    )],
                 )
             }
             Ok(Completed::CreatedBatch(batch)) => {
@@ -280,7 +305,11 @@ impl Running {
                 kind: self.kind,
                 outcome,
                 source: self.source,
-                destination: written.filter(|_| !self.secret_title).or(self.destination),
+                destination: if self.kind == ActivityKind::Convert {
+                    written.filter(|_| !self.secret_title)
+                } else {
+                    written.filter(|_| !self.secret_title).or(self.destination)
+                },
                 started: self.started,
                 finished: activity::now(),
                 summary: String::new(),
@@ -299,6 +328,7 @@ impl Running {
         )];
         lines.extend(report.stopped.iter().cloned());
         lines.extend(report.archive_damage.iter().cloned());
+        lines.extend(report.checks.iter().cloned());
         if self.secret_names {
             return lines;
         }
@@ -466,6 +496,8 @@ pub(super) struct ActivityLog {
     next: u32,
     retention: ActivityRetention,
     running: Option<Running>,
+    /// Queued operations (#46) that run beside the window's worker.
+    queued: Vec<Running>,
     writer: Option<Writer>,
     /// The status line of the latest entry. The status bar links to the
     /// entry while it still shows that line.
@@ -504,6 +536,20 @@ impl ActivityLog {
         if job.is_some() {
             self.running = job;
         }
+    }
+
+    /// A queued operation was submitted; several may run.
+    pub(super) fn queued(&mut self, job: Running) {
+        self.queued.push(job);
+    }
+
+    /// The entry of the queued operation that `reply` ends.
+    pub(super) fn queued_finished(&mut self, reply: &Reply) -> Option<Finished> {
+        let index = self
+            .queued
+            .iter()
+            .position(|running| running.ticket == reply.ticket)?;
+        self.queued.remove(index).finish(&reply.result)
     }
 
     /// The entry of the job that `reply` ends, if it is logged.

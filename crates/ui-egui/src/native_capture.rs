@@ -14,6 +14,7 @@ mod files_sidebar;
 mod memory;
 mod nested;
 mod new_archive;
+mod operations;
 mod passwords;
 mod preparation;
 mod rar;
@@ -27,6 +28,8 @@ pub(super) use extraction_progress::{DestinationCheck, ProgressCapture};
 pub(crate) use memory::MemoryCapture;
 pub use memory::ReadyMemoryAlert;
 pub use nested::ReadyNested;
+pub use operations::ReadyOperations;
+pub(crate) use operations::{CaptureGate, OperationsCapture};
 pub use passwords::ReadyPassword;
 pub use preparation::ReadyPreparation;
 #[cfg(test)]
@@ -48,6 +51,7 @@ const RENAMED_ENTRY: &str = "Documents/Handbook.txt";
 /// Copy of the demo archive that the in-place scenes replace.
 const IN_PLACE_FIXTURE: &str = "workspace-save.zip";
 const DEMO_FIXTURE: &str = "workspace-demo.zip";
+const CONVERSION_OUTPUT: &str = "Workspace converted.tar";
 /// The demo archive cut off before its central directory, which the
 /// harness writes for the open-failure alert.
 const INCOMPLETE_FIXTURE: &str = "Download.zip";
@@ -122,6 +126,9 @@ pub enum Scene {
     ExtractConflicts,
     ExtractProgress,
     ExtractProgressCanceled,
+    /// An extraction in the background and a test of the same archive,
+    /// both running beside the window (#46).
+    Operations,
     StagedCopies,
     StagedChanges,
     BackgroundMenu,
@@ -316,6 +323,8 @@ pub enum Scene {
     /// `__MACOSX/Notes/._lonely.txt`, which describes nothing in the
     /// archive.
     AppleDoubleOrphan,
+    /// A native review of a ZIP with comments going to PAX TAR.
+    ConversionReview,
     #[cfg(target_os = "macos")]
     OpenPanel,
 }
@@ -365,6 +374,7 @@ impl Scene {
         Self::ExtractConflicts,
         Self::ExtractProgress,
         Self::ExtractProgressCanceled,
+        Self::Operations,
         Self::StagedCopies,
         Self::StagedChanges,
         Self::BackgroundMenu,
@@ -446,6 +456,7 @@ impl Scene {
         Self::NestedOpenProgress,
         Self::NestedArchive,
         Self::NestedReturn,
+        Self::ConversionReview,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
     ];
@@ -496,6 +507,7 @@ impl Scene {
             Self::ExtractConflicts => "36-extract-conflicts",
             Self::ExtractProgress => "112-extract-progress",
             Self::ExtractProgressCanceled => "113-extract-progress-canceled",
+            Self::Operations => "120-two-operations",
             Self::StagedCopies => "37-staged-copies",
             Self::StagedChanges => "38-staged-changes",
             Self::BackgroundMenu => "39-background-context-menu",
@@ -561,6 +573,7 @@ impl Scene {
             Self::NestedOpenProgress => "115-nested-open-progress",
             Self::NestedArchive => "116-nested-archive",
             Self::NestedReturn => "117-nested-archive-return",
+            Self::ConversionReview => "119-archive-conversion-review",
             Self::SfxArchiveInfo => "80-sfx-archive-info",
             Self::ChangedCopyQuestion => "83-changed-copy-question",
             Self::RecoveryAlert => "84-recovery-alert",
@@ -620,6 +633,7 @@ impl Scene {
                 | Self::TestFailure
                 | Self::WriteLimits
                 | Self::MacMetadata
+                | Self::ConversionReview
                 | Self::AddReview
                 | Self::AddPickedReview
                 | Self::SaveReview
@@ -691,6 +705,7 @@ pub enum ReadyScene {
     NewFolder(ReadyNewFolder),
     Extraction(ReadyExtraction),
     ExtractionProgress(ReadyExtractionProgress),
+    Operations(ReadyOperations),
     Copies(ReadyCopies),
     StagedChanges(ReadyStagedChanges),
     BackgroundMenu(ReadyContextMenu),
@@ -725,6 +740,10 @@ pub enum ReadyScene {
     WriteLimits(ReadyInputAlert),
     /// Scene 100: the macOS Metadata in Archives alert.
     MacMetadata {
+        snapshot_id: String,
+        alert: ReadyInputAlert,
+    },
+    ConversionReview {
         snapshot_id: String,
         alert: ReadyInputAlert,
     },
@@ -1380,6 +1399,7 @@ impl ArchiveWorkspace {
             .or_else(|| self.capture_creation_alert())
             .or_else(|| self.capture_write_limits_alert())
             .or_else(|| self.capture_mac_metadata_alert())
+            .or_else(|| self.capture_conversion_alert())
             .or_else(|| self.temporary.shown_editor_alert(self.appearance))
             .or_else(|| self.capture_reset_settings_alert())
             .or_else(|| self.recovery_alert())
@@ -1878,6 +1898,7 @@ impl ArchiveWorkspace {
         if !self.capture_unlock_prompt_closed(scene)?
             || !self.capture_temporary_closed(Some(scene))?
             || !self.capture_memory_closed(scene)?
+            || !self.capture_operations_stopped(scene)
         {
             return Ok(None);
         }
@@ -1907,6 +1928,7 @@ impl ArchiveWorkspace {
                 return self.prepare_nested_capture(scene, context, saved_copy);
             }
             Scene::ListPreparation => return self.prepare_list_capture(context, saved_copy),
+            Scene::ConversionReview => return self.prepare_conversion_capture(context, saved_copy),
             Scene::EditorHandoff
                 if self.document.as_ref().is_none_or(|document| {
                     document.snapshot.path() != saved_copy.with_file_name(DEMO_FIXTURE)
@@ -1979,6 +2001,7 @@ impl ArchiveWorkspace {
             Scene::ExtractProgress | Scene::ExtractProgressCanceled => {
                 return self.prepare_progress_capture(scene, context);
             }
+            Scene::Operations => return self.prepare_operations_capture(context),
             Scene::ExtractOptions | Scene::ExtractConflicts => {
                 return self.prepare_extraction_capture(scene, context);
             }
@@ -2599,6 +2622,50 @@ impl ArchiveWorkspace {
             snapshot_id: document.snapshot.id.clone(),
             alert: alert.into(),
         }))
+    }
+
+    fn prepare_conversion_capture(
+        &mut self,
+        context: &egui::Context,
+        saved_copy: &Path,
+    ) -> Result<Option<ReadyScene>, String> {
+        if self.current.is_some() {
+            return Ok(None);
+        }
+        if let Some(error) = &self.error {
+            return Err(format!("archive conversion capture failed: {error}"));
+        }
+        let fixture = saved_copy.with_file_name(DEMO_FIXTURE);
+        let Some(document) = self
+            .document
+            .as_ref()
+            .filter(|document| document.snapshot.path() == fixture)
+        else {
+            self.open(fixture, context);
+            return Ok(None);
+        };
+        let destination = saved_copy.with_file_name(CONVERSION_OUTPUT);
+        if destination.exists() {
+            return Err("conversion capture wrote an archive before approval".into());
+        }
+        if let Some(alert) = self.capture_conversion_alert() {
+            return Ok(Some(ReadyScene::ConversionReview {
+                snapshot_id: document.snapshot.id.clone(),
+                alert: alert.into(),
+            }));
+        }
+        if !self.conversion.reviewing() && self.can_convert_archive() {
+            self.dispatch_command(WorkspaceCommand::ConvertArchive, context);
+            if self.native_picker_request.take() != Some(super::NativePickerPurpose::ConvertArchive)
+            {
+                return Err("File > Convert Archive did not request the destination panel".into());
+            }
+            // This scene observes the review. Supply a fixture destination
+            // through the normal picker completion and leave the review
+            // to the real platform dialog and its external observer.
+            self.conversion_destination_picked(Some(destination), None, context);
+        }
+        Ok(None)
     }
 
     fn prepare_add_capture(

@@ -83,6 +83,7 @@ commands! {
     C::Redo => C::Redo, IN_A_MENU, EVERY;
     C::Save => C::Save, IN_A_MENU, WRITERS;
     C::SaveAs => C::SaveAs, IN_A_MENU, WRITERS;
+    C::ConvertArchive => C::ConvertArchive, IN_A_MENU, PAID;
     C::ReopenArchive => C::ReopenArchive, IN_A_MENU, EVERY;
     C::FilenameEncoding => C::FilenameEncoding, IN_A_MENU, EVERY;
     C::ConvertFilenamesToUtf8 => C::ConvertFilenamesToUtf8, IN_A_MENU, WRITERS;
@@ -93,6 +94,7 @@ commands! {
     C::ExtractAll => C::ExtractAll, IN_A_MENU, EVERY;
     C::ExtractSelected => C::ExtractSelected, IN_A_MENU, EVERY;
     C::TestArchive => C::TestArchive, IN_A_MENU, EVERY;
+    C::ArchivePassword => C::ArchivePassword, IN_A_MENU, PAID;
     C::ForgetRememberedPassword => C::ForgetRememberedPassword, IN_A_MENU, WRITERS;
     C::ForgetAllRememberedPasswords => C::ForgetAllRememberedPasswords, IN_A_MENU, WRITERS;
     C::RepairArchive => C::RepairArchive, IN_A_MENU, WRITERS;
