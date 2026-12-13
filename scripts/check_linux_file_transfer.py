@@ -1,0 +1,488 @@
+"""Copy, paste and drop files between ArcForge, Files (Nautilus) and a second
+ArcForge window with real input in a disposable Linux desktop (#55).
+
+Run it through run_linux_desktop_replay.sh, as `DRIVER APP OUTPUT SOURCE`.
+
+In the Openbox X11 session:
+
+1. Files copies a file; Ctrl+V in an archive window stages it as Add does
+   (the review is the native GTK alert), and the save writes it.
+2. Ctrl+C in an archive window puts no files on the clipboard until Files
+   comes to the front; then Ctrl+V in Files pastes the folder.
+3. Ctrl+X in one ArcForge window and Ctrl+V in a second: Escape in the
+   review stages nothing; once the second window saves, the first stages the
+   removal and its own save writes it.
+4. An archive ArcForge cannot change (a TAR) refuses the paste.
+
+In the GNOME Shell Wayland session, where ArcForge runs as a Wayland client
+without an X server:
+
+5. A file dragged from Files onto ArcForge stages Add, and the save writes it.
+6. Escape during the drag cancels it, and nothing is staged.
+7. Ctrl+C in ArcForge says that copying files needs an X server.
+"""
+
+import csv
+import ctypes
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import sys
+import tarfile
+import time
+import zipfile
+
+HELPER = "arcforge-alert-gtk"
+
+
+def keys(*names):
+    subprocess.run(["xdotool", "key", "--clearmodifiers", *names], check=True, timeout=5)
+
+
+class Pointer:
+    """XTEST on the outer X server; a nested compositor takes it as its own."""
+
+    def __init__(self):
+        self.x11 = ctypes.CDLL("libX11.so.6")
+        self.xtest = ctypes.CDLL("libXtst.so.6")
+        self.x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+        self.x11.XOpenDisplay.restype = ctypes.c_void_p
+        self.x11.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        self.x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
+        self.xtest.XTestFakeMotionEvent.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_ulong]
+        self.xtest.XTestFakeButtonEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_int, ctypes.c_ulong]
+
+    def _send(self, actions):
+        display = self.x11.XOpenDisplay(None)
+        assert display, "Unable to open the outer X11 display"
+        try:
+            for action, value, pause in actions:
+                if action == "move":
+                    assert self.xtest.XTestFakeMotionEvent(display, -1, *value, 0)
+                else:
+                    assert self.xtest.XTestFakeButtonEvent(display, 1, value, 0)
+                self.x11.XSync(display, False)
+                time.sleep(pause)
+        finally:
+            self.x11.XCloseDisplay(display)
+
+    def click(self, point):
+        self._send([("move", point, 0.15), ("button", True, 0.08), ("button", False, 0.2)])
+
+    def press_and_move(self, start, end, steps=24):
+        """Press on start and move to end in steps, holding the button."""
+        actions = [("move", start, 0.2), ("button", True, 0.3)]
+        # A first small move starts the drag, as a hand does.
+        actions.append(("move", (start[0] + 8, start[1] + 4), 0.2))
+        for step in range(1, steps + 1):
+            x = start[0] + (end[0] - start[0]) * step // steps
+            y = start[1] + (end[1] - start[1]) * step // steps
+            actions.append(("move", (x, y), 0.06))
+        actions.append(("move", end, 0.6))
+        self._send(actions)
+
+    def release(self, rest=(1430, 890)):
+        self._send([("button", False, 0.4), ("move", rest, 0.2)])
+
+
+def wait(description, probe, seconds=30):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        value = probe()
+        if value:
+            return value
+        time.sleep(0.15)
+    raise AssertionError(f"Timed out waiting for {description}")
+
+
+def sha256(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def entries(path):
+    with zipfile.ZipFile(path) as archive:
+        assert archive.testzip() is None, f"{path.name} has a damaged member"
+        return sorted(info.filename for info in archive.infolist())
+
+
+def helper_running(process):
+    """Whether the ArcForge process has its native GTK alert open."""
+    for task in Path(f"/proc/{process.pid}/task").glob("*/children"):
+        try:
+            children = task.read_text().split()
+        except FileNotFoundError:
+            continue
+        for child in children:
+            try:
+                if Path(os.readlink(f"/proc/{child}/exe")).name == HELPER:
+                    return True
+            except (FileNotFoundError, PermissionError):
+                continue
+    return False
+
+
+class Replay:
+    def __init__(self, application, output, source):
+        self.application = application
+        self.output = output
+        self.session = os.environ["ARCFORGE_REPLAY_SESSION"]
+        self.report = {
+            "status": "failed", "source_commit": source, "session": self.session,
+            "desktop": os.environ.get("XDG_CURRENT_DESKTOP"), "platform": platform.platform(),
+            "input": "XTEST keyboard and pointer events through xdotool and libXtst",
+            "steps": [], "problems": [], "frames": [],
+        }
+        self.processes = []
+        self.home = output / "portable"
+        self.home.mkdir(parents=True)
+        (self.home / "settings.json").write_text(json.dumps({
+            "appearance": "light", "window": {"width": 700, "height": 560},
+        }) + "\n")
+        self.shelf = output / "Shelf"
+        self.inbox = output / "Inbox"
+        self.shelf.mkdir()
+        self.inbox.mkdir()
+        self.outside = self.shelf / "Outside.txt"
+        self.outside.write_text("from Files\n")
+        self.target = self.zip("Target.zip", {"target.txt": "target\n"})
+        self.out = self.zip("Out.zip", {"Docs/guide.txt": "guide\n", "Docs/Images/logo.png": "logo\n"})
+        self.move = self.zip("Move.zip", {"notes.txt": "notes\n"})
+        self.locked = output / "Locked.tar"
+        with tarfile.open(self.locked, "w") as archive:
+            data = output / "kept.txt"
+            data.write_text("kept\n")
+            archive.add(data, arcname="kept.txt")
+
+    def zip(self, name, members):
+        path = self.output / name
+        with zipfile.ZipFile(path, "x") as archive:
+            for member, text in members.items():
+                archive.writestr(zipfile.ZipInfo(member, (2026, 1, 15, 10, 30, 0)), text)
+        return path
+
+    def frame(self, name):
+        path = self.output / f"{name}.png"
+        subprocess.run(["import", "-window", "root", str(path)], check=True, timeout=10)
+        self.report["frames"].append(path.name)
+
+    def step(self, name, body):
+        try:
+            observed = body() or {}
+            self.report["steps"].append({"step": name, "result": "passed", **observed})
+        except Exception as error:  # noqa: BLE001 - every failure goes in the report
+            self.report["problems"].append(f"{name}: {error}")
+            self.report["steps"].append({"step": name, "result": "failed", "error": str(error)})
+            try:
+                self.frame(f"failed-{len(self.report['problems'])}")
+            except Exception:  # noqa: BLE001
+                pass
+
+    def start(self, archive, wayland=False):
+        env = {**os.environ, "ARCFORGE_PORTABLE_HOME": str(self.home)}
+        if wayland:
+            env.pop("DISPLAY", None)
+        log = (self.output / f"arcforge-{archive.stem}-{len(self.processes)}.log").open("wb")
+        process = subprocess.Popen([str(self.application), str(archive)], env=env, stdout=log, stderr=subprocess.STDOUT)
+        self.processes.append(process)
+        return process
+
+    def files(self, *arguments):
+        """Files with a folder in a new window, or `--select FILE` in its folder."""
+        if arguments[0] != "--select":
+            arguments = ("--new-window", *arguments)
+        log = (self.output / f"nautilus-{len(self.processes)}.log").open("wb")
+        process = subprocess.Popen(["nautilus", *arguments], stdout=log, stderr=subprocess.STDOUT)
+        self.processes.append(process)
+        return process
+
+    def stop(self, process):
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(5)
+
+    def finish(self):
+        for process in reversed(self.processes):
+            self.stop(process)
+        subprocess.run(["nautilus", "--quit"], timeout=10, check=False,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if not self.report["problems"]:
+            self.report["status"] = "passed"
+        (self.output / "report.json").write_text(json.dumps(self.report, indent=2) + "\n")
+        print(json.dumps(self.report, indent=2))
+
+    # X11
+
+    def window(self, name):
+        found = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", name],
+                               capture_output=True, text=True, timeout=10)
+        ids = found.stdout.split()
+        return ids[-1] if ids else None
+
+    def title(self, window):
+        return subprocess.run(["xdotool", "getwindowname", window], capture_output=True,
+                              text=True, timeout=5).stdout.strip()
+
+    def activate(self, window):
+        subprocess.run(["xdotool", "windowactivate", "--sync", window], timeout=10, check=False)
+        time.sleep(0.6)
+
+    def archive_window(self, archive):
+        return wait(f"the window of {archive.name}", lambda: self.window(archive.name))
+
+    def staged(self, window):
+        return self.title(window).startswith("*")
+
+    def targets(self):
+        result = subprocess.run(["xclip", "-selection", "clipboard", "-t", "TARGETS", "-o"],
+                                capture_output=True, text=True, timeout=5)
+        return result.stdout.split() if result.returncode == 0 else []
+
+    def clipboard_files(self):
+        if "text/uri-list" not in self.targets():
+            return []
+        result = subprocess.run(["xclip", "-selection", "clipboard", "-t", "text/uri-list", "-o"],
+                                capture_output=True, text=True, timeout=5)
+        return [line for line in result.stdout.splitlines() if line and not line.startswith("#")]
+
+    def review(self, process, accept, title):
+        wait(f"{title}: the native review", lambda: helper_running(process))
+        time.sleep(0.8)
+        self.frame(f"{title.lower().replace(' ', '-')}-review")
+        keys("Return" if accept else "Escape")
+        wait(f"{title}: the review to close", lambda: not helper_running(process), 15)
+
+    def save(self, window, title):
+        self.activate(window)
+        keys("ctrl+s")
+        wait(f"{title}: the save", lambda: not self.staged(window))
+
+    def copy_in_files(self):
+        self.files("--select", str(self.outside))
+        files = wait("the Files window of Shelf", lambda: self.window("Shelf"))
+        self.activate(files)
+        keys("ctrl+c")
+        return wait("Files to put Outside.txt on the clipboard",
+                    lambda: [uri for uri in self.clipboard_files() if uri.endswith("/Outside.txt")])
+
+    def x11_paste_from_files(self):
+        copied = self.copy_in_files()
+        app = self.start(self.target)
+        window = self.archive_window(self.target)
+        self.activate(window)
+        keys("ctrl+v")
+        self.review(app, True, "Paste")
+        wait("the paste to be staged", lambda: self.staged(window))
+        self.save(window, "Paste save")
+        written = entries(self.target)
+        assert written == ["Outside.txt", "target.txt"], f"Target.zip holds {written}"
+        self.stop(app)
+        return {"clipboard": copied, "targets": self.targets(), "archive": written}
+
+    def x11_copy_to_files(self):
+        app = self.start(self.out)
+        window = self.archive_window(self.out)
+        self.activate(window)
+        keys("ctrl+a")
+        keys("ctrl+c")
+        time.sleep(1.5)
+        assert not self.clipboard_files(), "files went on the clipboard before Files came to the front"
+        text_only = self.targets()
+        self.files(str(self.inbox))
+        files = wait("the Files window of Inbox", lambda: self.window("Inbox"))
+        self.activate(files)
+        offered = wait("ArcForge to put the files on the clipboard", self.clipboard_files)
+        assert len(offered) == 1 and offered[0].endswith("/Docs"), f"the clipboard holds {offered}"
+        keys("ctrl+v")
+        pasted = self.inbox / "Docs"
+        wait("Files to paste the folder", lambda: (pasted / "Images" / "logo.png").is_file()
+             and (pasted / "Images" / "logo.png").read_text() == "logo\n")
+        assert (pasted / "guide.txt").read_text() == "guide\n"
+        self.frame("pasted-in-files")
+        self.stop(app)
+        return {"before_focus_change": text_only, "clipboard": offered, "targets": self.targets()}
+
+    def x11_cut_between_windows(self):
+        original = sha256(self.move)
+        source = self.start(self.move)
+        source_window = self.archive_window(self.move)
+        self.activate(source_window)
+        keys("ctrl+a")
+        keys("ctrl+x")
+        other = self.start(self.target)
+        other_window = self.archive_window(self.target)
+        self.activate(other_window)
+        wait("the cut files on the clipboard",
+             lambda: [uri for uri in self.clipboard_files() if uri.endswith("/notes.txt")])
+        keys("ctrl+v")
+        self.review(other, False, "Cancel")
+        assert not self.staged(other_window), "Escape staged the paste"
+        self.activate(other_window)
+        keys("ctrl+v")
+        self.review(other, True, "Move")
+        wait("the paste to be staged", lambda: self.staged(other_window))
+        time.sleep(2)
+        assert not self.staged(source_window), "the source staged the removal before the target saved"
+        assert sha256(self.move) == original, "Move.zip changed"
+        self.save(other_window, "Target save")
+        assert "notes.txt" in entries(self.target), "Target.zip lacks notes.txt"
+        wait("the source to stage the removal", lambda: self.staged(source_window))
+        assert sha256(self.move) == original, "Move.zip changed before its own save"
+        self.save(source_window, "Source save")
+        left = entries(self.move)
+        assert not left, f"Move.zip still holds {left}"
+        self.stop(other)
+        self.stop(source)
+        return {"target": entries(self.target), "source": left}
+
+    def x11_refuse(self):
+        original = sha256(self.locked)
+        self.copy_in_files()
+        app = self.start(self.locked)
+        window = self.archive_window(self.locked)
+        self.activate(window)
+        keys("ctrl+v")
+        time.sleep(2.5)
+        assert not helper_running(app) and not self.staged(window), "the TAR took the paste"
+        assert sha256(self.locked) == original, "Locked.tar changed"
+        self.frame("tar-refuses")
+        self.stop(app)
+        return {"title": self.title(window)}
+
+    # Wayland
+
+    def text_lines(self):
+        image = self.output / "last-frame.png"
+        subprocess.run(["import", "-window", "root", str(image)], check=True, timeout=10)
+        result = subprocess.check_output(["tesseract", str(image), "stdout", "--psm", "11", "tsv"],
+                                         text=True, stderr=subprocess.DEVNULL, timeout=15)
+        lines = {}
+        for row in csv.DictReader(result.splitlines(), delimiter="\t"):
+            if row["text"].strip():
+                key = tuple(row[name] for name in ("page_num", "block_num", "par_num", "line_num"))
+                lines.setdefault(key, []).append(row)
+        return list(lines.values())
+
+    def locate(self, word, bounds):
+        """The center of the rendered word inside bounds, read with Tesseract."""
+        left, top, right, bottom = bounds
+        target = word.casefold()
+        for line in self.text_lines():
+            for row in line:
+                if target in row["text"].casefold():
+                    x = int(row["left"]) + int(row["width"]) // 2
+                    y = int(row["top"]) + int(row["height"]) // 2
+                    if left <= x <= right and top <= y <= bottom:
+                        return x, y
+        return None
+
+    def screen_text(self):
+        return " ".join(row["text"] for line in self.text_lines() for row in line).casefold()
+
+    def tile(self, side):
+        keys(f"super+{side}")
+        time.sleep(1.2)
+
+    def wayland_windows(self):
+        """Files on the left half and Target.zip on the right half."""
+        self.files("--select", str(self.outside))
+        wait("Files to show Outside.txt", lambda: self.locate("Outside", (0, 0, 1440, 900)), 40)
+        self.tile("Left")
+        app = self.start(self.target, wayland=True)
+        wait("ArcForge to show target.txt", lambda: self.locate("target.txt", (720, 0, 1440, 900)) or
+             (self.tile("Right") or None), 40)
+        self.frame("wayland-windows")
+        return app
+
+    def wayland_drop(self, app, pointer):
+        source = wait("Outside.txt in Files", lambda: self.locate("Outside", (0, 30, 720, 900)))
+        original = sha256(self.target)
+        pointer.press_and_move(source, (1080, 450))
+        pointer.release()
+        wait("the native review after the drop", lambda: helper_running(app))
+        time.sleep(1)
+        self.frame("wayland-drop-review")
+        button = wait("Stage Changes in the review", lambda: self.locate("Stage", (0, 30, 1440, 900)))
+        pointer.click(button)
+        wait("the review to close", lambda: not helper_running(app), 15)
+        pointer.click((1080, 860))
+        keys("ctrl+s")
+        wait("the save to write Target.zip", lambda: sha256(self.target) != original)
+        written = entries(self.target)
+        assert written == ["Outside.txt", "target.txt"], f"Target.zip holds {written}"
+        return {"source_point": source, "archive": written}
+
+    def wayland_cancel(self, app, pointer):
+        original = sha256(self.target)
+        source = wait("Outside.txt in Files", lambda: self.locate("Outside", (0, 30, 720, 900)))
+        pointer.press_and_move(source, (1080, 450))
+        self.frame("wayland-drag-over")
+        keys("Escape")
+        time.sleep(0.6)
+        pointer.release()
+        time.sleep(2.5)
+        assert not helper_running(app), "the canceled drag opened the review"
+        assert sha256(self.target) == original, "Target.zip changed"
+        return {}
+
+    def wayland_no_x_server(self, app, pointer):
+        pointer.click((1080, 860))
+        keys("ctrl+a")
+        keys("ctrl+c")
+        found = wait("the note that copying files needs an X server",
+                     lambda: "x server" in self.screen_text(), 15)
+        self.frame("wayland-no-x-server")
+        return {"note_seen": bool(found)}
+
+    def run(self):
+        try:
+            if self.session == "x11":
+                self.step("Files copies a file and ArcForge pastes it as Add", self.x11_paste_from_files)
+                self.step("ArcForge copies a folder and Files pastes it", self.x11_copy_to_files)
+                self.step("A cut moves between ArcForge windows only after the save", self.x11_cut_between_windows)
+                self.step("An archive that cannot be changed refuses the paste", self.x11_refuse)
+            else:
+                pointer = Pointer()
+                app = self.start_wayland()
+                if app:
+                    self.step("Escape cancels a drag from Files", lambda: self.wayland_cancel(app, pointer))
+                    self.step("A file dragged from Files stages Add", lambda: self.wayland_drop(app, pointer))
+                    self.step("Copy says it needs an X server", lambda: self.wayland_no_x_server(app, pointer))
+        finally:
+            self.finish()
+        return not self.report["problems"]
+
+    def start_wayland(self):
+        holder = {}
+
+        def body():
+            holder["app"] = self.wayland_windows()
+            return {}
+
+        self.step("Files and ArcForge side by side", body)
+        return holder.get("app")
+
+
+def main():
+    if len(sys.argv) != 4:
+        sys.exit("Usage: check_linux_file_transfer.py APP OUTPUT SOURCE")
+    if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
+        sys.exit("Run this only on a disposable GitHub-hosted runner")
+    for tool in ("xdotool", "nautilus", "import", "tesseract", "xclip"):
+        if not shutil.which(tool):
+            sys.exit(f"{tool} is required")
+    output = Path(sys.argv[2]).resolve()
+    output.mkdir(parents=True)
+    replay = Replay(Path(sys.argv[1]).resolve(), output, sys.argv[3])
+    sys.exit(0 if replay.run() else 1)
+
+
+if __name__ == "__main__":
+    main()
