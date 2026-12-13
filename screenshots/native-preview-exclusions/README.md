@@ -22,7 +22,22 @@ The job's `preview-handler-x86_64-pc-windows-msvc` artifact includes the
 complete report and original frames.
 [Native job](https://github.com/stokaro/arcforge/actions/runs/49125856224/job/151117731866).
 
-Windows ARM64 and the signed ArcForge Finder scenario still need host
-evidence. The [synthetic Finder run](https://github.com/stokaro/arcforge/actions/runs/49128690358)
+## Windows ARM64
+
+The same release commit passed on the Windows 11 ARM64 hosted runner
+(25H2, build 26200.9974) at 96 DPI in light mode. The report lists no errors
+and records the same three selected files, status, and entry counts as x64.
+The artifact `preview-handler-aarch64-pc-windows-msvc` includes the native
+window frames and original replay report.
+[Native job](https://github.com/stokaro/arcforge/actions/runs/49125856224/job/151117731903).
+
+- [ZIP excluded](windows-arm64/07-zip-excluded-by-settings.png)
+- [7z still previewed](windows-arm64/08-7z-with-zip-excluded.png)
+- [ZIP preview restored](windows-arm64/09-zip-after-removing-exclusion.png)
+
+## macOS and Linux
+
+The signed ArcForge Finder scenario still needs host evidence.
+The [synthetic Finder run](https://github.com/stokaro/arcforge/actions/runs/49128690358)
 tested Finder's response to a view-based extension declining a ZIP request.
 This release's Linux build has no corresponding native preview handler.
