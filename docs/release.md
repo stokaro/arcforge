@@ -54,6 +54,59 @@ Linux desktop integration retains `org.stokaro.arcforge`; stored-password
 service names and internal native-control identifiers are independent of the
 macOS bundle ID.
 
+### Linux development DEB
+
+On a native Ubuntu 24.04 build machine with `dpkg-dev` and the Linux
+[build prerequisites](development.md), run:
+
+```sh
+cargo xtask package
+cargo xtask package-deb
+```
+
+`package-deb` checks the portable bundle against the current source checkout
+and target manifest. It uses Ubuntu's shared-library dependency records and
+adds the runtime-loaded display libraries and desktop tools. It emits the
+development DEB, its checksum, and a record binding it to the input bundle in
+`dist/debian/arcforge_<version>_<architecture>/`. The two GNU targets map to
+Debian's `amd64` and `arm64`. A development version such as `0.1.0-dev` becomes
+`0.1.0~dev-1` so dpkg can upgrade it to the corresponding final release. The
+portable tarballs remain the Linux assets in the tag release.
+
+The package installs the GUI, CLI, and GTK helper together in `/usr/bin`.
+It installs the ZIP launcher and icons under `/usr/share`, and the build
+record, dependency inventory, and documentation under `/usr/share/doc/arcforge`.
+The package keeps the notices and the licenses they link to under
+`/usr/share/arcforge` so they remain available on systems that omit optional
+documentation. The desktop session supplies the portal backend
+and graphics drivers it uses. The package uses the same
+[native file-panel fallback](development.md#linux-native-file-panels-at-runtime)
+as the portable bundle. Package installation and removal let dpkg manage the
+system files and desktop cache triggers. The package has no maintainer
+scripts that write user settings, MIME defaults, or archives.
+
+Use `sudo apt install /absolute/path/to/arcforge_<version>_<architecture>.deb`
+and `sudo apt purge arcforge` on a disposable native system. The
+[lifecycle probe](../scripts/check_linux_deb_install.sh) installs an earlier
+package revision, upgrades it, creates and extracts ZIP, 7z, and TAR with the
+installed CLI and an empty tool search path, then removes the package. The
+earlier revision uses the same application binaries and an additional
+package-owned file to exercise dpkg's upgrade cleanup. The probe checks the
+user's original archive, settings, and file association across the upgrade
+and removal.
+
+| Delivery | Architecture | Runtime exercised | Result |
+|---|---|---|---|
+| DEB | amd64 | Ubuntu 24.04.5 LTS, glibc 2.39 | Container install, upgrade, archive operations, and removal |
+| DEB | arm64 | Ubuntu 24.04.5 LTS, glibc 2.39 | Container install, upgrade, archive operations, and removal |
+| AppImage, RPM | x86-64, ARM64 | Pending | Tracked in [#60](https://github.com/stokaro/arcforge/issues/60) |
+
+Both DEB tests used the portable binaries from `d5b92dade` and installed
+libadwaita 1.5.0, libwayland-client 1.22.0, libX11 1.8.7, and libxkbcommon 1.6.0.
+These are observed runtime versions. Minimum runtime requirements, additional
+distributions, and installed desktop tests for Wayland, X11, file panels,
+and HiDPI still need their own evidence. [Portable build evidence](https://github.com/stokaro/arcforge/actions/runs/49161609078)
+
 ### Free variant
 
 `cargo xtask package --target {aarch64,x86_64}-apple-darwin --variant free` builds

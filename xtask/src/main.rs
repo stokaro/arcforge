@@ -35,6 +35,7 @@ Usage: cargo xtask <command> [options]
   build    Build the workspace with the committed dependency lockfile
   test     Run workspace tests (requires a runnable target)
   package  Build development bundles and SHA-256 checksums (optional macOS signing)
+  package-deb  Build a development DEB from the inspected native Linux bundle
   package-universal  Merge both macOS bundles into the universal one (macOS)
   ci-matrix  Print native target/runner matrix from release/targets.json
   ci-universal-matrix  Print the runners that check the universal macOS bundle
@@ -49,6 +50,7 @@ Usage: cargo xtask <command> [options]
 check/build/test: [--target TARGET] [--release] [--variant VARIANT]
 package: [--target TARGET] [--release] [--sign-macos] [--variant VARIANT]
          (always uses release profile)
+package-deb: [--target TARGET] [--directory BUNDLE_DIR] (default: dist; output: dist/debian)
 verify-package: [--target TARGET] [--directory DIR] (default: the variant's folder)
                 [--variant VARIANT] (app-store: inspects the sandboxed app and does not
                                      start it)
@@ -169,6 +171,7 @@ fn execute() -> Result<()> {
         Some("skills-sync") => skills::sync(&root),
         Some(operation @ ("build" | "test")) => cargo_operation(&root, operation, &options),
         Some("package") => package::run(&root, &options),
+        Some("package-deb") => release::debian::package(&root, &options),
         Some("package-universal") => package::universal::run(&root, &options),
         Some("ci-matrix") => release::matrix(&root),
         Some("ci-universal-matrix") => release::universal_matrix(&root),
@@ -346,6 +349,7 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
             | "build"
             | "test"
             | "package"
+            | "package-deb"
             | "verify-package"
             | "bench-package"
             | "verify-dmg"
@@ -357,6 +361,7 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
     let supports_directory = matches!(
         command,
         "verify-package"
+            | "package-deb"
             | "package-universal"
             | "bench-package"
             | "verify-dmg"

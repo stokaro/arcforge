@@ -3,6 +3,7 @@
 pub(crate) mod backends;
 pub(crate) mod bench;
 pub(crate) mod conformance;
+pub(crate) mod debian;
 pub(crate) mod disk_image;
 pub(crate) mod exclusions;
 pub(crate) mod extensions;
