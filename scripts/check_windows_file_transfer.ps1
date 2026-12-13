@@ -357,7 +357,7 @@ function Invoke-Step([string]$Name, [scriptblock]$Body) {
         if ($killed.Count -gt $stopped) {
             throw "ArcForge did not close when asked: $(@($killed)[$stopped..($killed.Count - 1)] -join ', ')."
         }
-        $report.steps.Add([ordered]@{ step = $Name; result = 'passed'; observed = $observed; sessions_after = Get-Sessions })
+        $report.steps.Add([ordered]@{ step = $Name; result = 'passed'; observed = $observed; sessions_after = @(Get-Sessions) })
     } catch {
         $state = if ($script:lastFailure) { $script:lastFailure } else { Get-FailureState }
         $report.problems.Add("${Name}: $($_.Exception.Message)")
@@ -429,7 +429,7 @@ try {
             if (Test-Staged $other) { throw 'Cancel staged the paste.' }
             Show-Window $other
             Send-To $other 'Ctrl+V'
-            Complete-Review $other $true 'Paste'
+            Complete-Review $other $true 'Move'
             Wait-For 'the paste to be staged' { Test-Staged $other } | Out-Null
             Start-Sleep -Seconds 2
             if (Test-Staged $source) { throw 'The source staged the removal before the target saved.' }
