@@ -253,9 +253,7 @@ pub(super) fn write_file<W: Write + Seek>(
             data.compressed = sealed.finish(input.size)?;
         }
     }
-    if check_unchanged(&file, input)?.change_time != opened {
-        return Err(changed(input));
-    }
+    check_read_unchanged(&mut file, input, opened, data.crc32, &check_control)?;
     let end = checked_write_end(data_start, data.compressed)?;
     let finished = local_header(data)?;
     if finished.len() != placeholder.len() {
@@ -361,10 +359,9 @@ pub(in crate::archive) fn copy_verified(
     sink: impl FnMut(&[u8]) -> io::Result<()>,
 ) -> Result<u32, ArchiveError> {
     let (mut file, opened) = open_input(input)?;
-    let crc32 = read_all(&mut file, input, &|| cancel.check(), sink)?;
-    if check_unchanged(&file, input)?.change_time != opened {
-        return Err(changed(input));
-    }
+    let check_control = || cancel.check();
+    let crc32 = read_all(&mut file, input, &check_control, sink)?;
+    check_read_unchanged(&mut file, input, opened, Some(crc32), &check_control)?;
     Ok(crc32)
 }
 
@@ -453,15 +450,13 @@ impl VerifiedFile {
             return Err(changed(input));
         }
         if count == 0 {
-            if self.read != input.size
-                || check_unchanged(&self.file, input)?.change_time != self.opened
-            {
+            if self.read != input.size {
                 return Err(changed(input));
             }
+            let crc32 = self.whole.then(|| self.hasher.clone().finalize());
+            check_read_unchanged(&mut self.file, input, self.opened, crc32, &|| Ok(()))?;
             self.ended = true;
-            if self.whole {
-                self.finished = Some(self.hasher.clone().finalize());
-            }
+            self.finished = crc32;
             return Ok(0);
         }
         if self.whole {
@@ -513,6 +508,39 @@ fn check_unchanged(file: &File, input: &StagedInput) -> Result<InputStamp, Archi
         return Err(changed(input));
     }
     Ok(stamp)
+}
+
+/// Check `file` again once it was read whole: the bytes it gave have the
+/// CRC-32 `crc32`, or are unknown when it was read after a seek. Its change
+/// time must be `opened`, the one it had when it was opened.
+///
+/// A hard link to the file made or removed elsewhere moves the change time
+/// too. Pasting files that another ArcForge window or process extracted
+/// links them, and that window removes its own links when it closes,
+/// possibly while the pasted file is saved. Such a change leaves the bytes
+/// as they were, so the file is read again: it is kept only when it gives
+/// the same bytes and its change time stays the same during that read.
+fn check_read_unchanged(
+    file: &mut File,
+    input: &StagedInput,
+    opened: Option<(i64, i64)>,
+    crc32: Option<u32>,
+    check_control: &impl Fn() -> Result<(), ArchiveError>,
+) -> Result<(), ArchiveError> {
+    let now = check_unchanged(file, input)?.change_time;
+    if now == opened {
+        return Ok(());
+    }
+    let Some(crc32) = crc32 else {
+        return Err(changed(input));
+    };
+    file.seek(SeekFrom::Start(0))
+        .map_err(|error| unreadable(input, &error))?;
+    let again = read_all(file, input, check_control, |_| Ok(()))?;
+    if again != crc32 || check_unchanged(file, input)?.change_time != now {
+        return Err(changed(input));
+    }
+    Ok(())
 }
 
 /// Read the whole file into `sink` and return its CRC-32. The file must
@@ -632,6 +660,96 @@ mod tests {
                 "{error}"
             );
         }
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    /// A new directory with `input.bin` holding `data`.
+    #[cfg(unix)]
+    fn input_file(name: &str, data: &[u8]) -> (std::path::PathBuf, std::path::PathBuf) {
+        let directory =
+            std::env::temp_dir().join(format!("arcforge-added-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("input.bin");
+        std::fs::write(&path, data).unwrap();
+        (directory, path)
+    }
+
+    #[cfg(unix)]
+    fn change_time(path: &Path) -> (i64, i64) {
+        use std::os::unix::fs::MetadataExt;
+        let metadata = std::fs::metadata(path).unwrap();
+        (metadata.ctime(), metadata.ctime_nsec())
+    }
+
+    // Another window pastes the files of a copy as hard links and the
+    // window they came from removes its own when it closes, maybe while
+    // the pasted file is saved.
+    #[cfg(unix)]
+    #[test]
+    fn another_link_removed_while_the_file_is_read_leaves_it_unchanged() {
+        let data: Vec<u8> = (0..300_000_u32).map(|value| value as u8).collect();
+        let (directory, path) = input_file("unlinked", &data);
+        let other = directory.join("other.bin");
+        std::fs::hard_link(&path, &other).unwrap();
+        let input = StagedInput::new_for_test(path.clone());
+        let staged = input.stamp.change_time.unwrap();
+        let mut unlinked = false;
+        let mut copied = Vec::new();
+        let crc32 = copy_verified(&input, &CancellationToken::new(), |chunk| {
+            if !unlinked {
+                unlinked = true;
+                // The change time moves with the clock's granularity.
+                loop {
+                    std::fs::remove_file(&other)?;
+                    if change_time(&path) != staged {
+                        break;
+                    }
+                    std::fs::hard_link(&path, &other)?;
+                }
+            }
+            copied.extend_from_slice(chunk);
+            Ok(())
+        })
+        .unwrap();
+        assert!(unlinked);
+        assert_eq!(copied, data);
+        assert_eq!(crc32, crc32fast::hash(&data));
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_rewrite_that_keeps_length_and_time_while_the_file_is_read_is_refused() {
+        let data = vec![1_u8; 300_000];
+        let (directory, path) = input_file("rewritten", &data);
+        let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
+        let input = StagedInput::new_for_test(path.clone());
+        let staged = input.stamp.change_time.unwrap();
+        let mut rewritten = false;
+        let result = copy_verified(&input, &CancellationToken::new(), |_| {
+            if !rewritten {
+                rewritten = true;
+                let mut byte = 2_u8;
+                loop {
+                    let file = std::fs::OpenOptions::new().write(true).open(&path)?;
+                    (&file).write_all(&vec![byte; data.len()])?;
+                    file.set_modified(modified)?;
+                    drop(file);
+                    if change_time(&path) != staged {
+                        break;
+                    }
+                    byte = byte.wrapping_add(1).max(2);
+                }
+            }
+            Ok(())
+        });
+        assert!(rewritten);
+        let error = result.unwrap_err();
+        assert!(
+            matches!(&error, ArchiveError::InputUnavailable { reason, .. } if reason.starts_with("changed after it was added")),
+            "{error}"
+        );
         std::fs::remove_dir_all(&directory).unwrap();
     }
 }

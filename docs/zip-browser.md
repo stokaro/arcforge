@@ -1901,8 +1901,12 @@ Update and Freshen compare the disk file's modification time with the archive's.
 The plan does not copy the files. Create and Save open each one again without
 following a link and require the same identity, size, modification time and
 permission evidence before and after reading. On Linux and macOS the inode
-change time must also stay the same while the file is read. A changed input
-stops the write before publication. Review it again to use the current file and
+change time must also stay the same while the file is read. A hard link to the
+file made or removed meanwhile also moves it: pasting files from another
+ArcForge window links them, and that window removes its own links when it
+closes. So a file whose change time alone moved during a complete read is read
+again, and kept only if it gives the same bytes with a steady change time. A
+changed input stops the write before publication. Review it again to use the current file and
 its permissions. For a disk folder, publication checks its identity and
 permissions and writes the reviewed modification time. Staging an archive
 inside the selected folder can itself change that folder's live time.
