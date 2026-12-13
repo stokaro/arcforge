@@ -11698,7 +11698,7 @@ impl ArchiveWorkspace {
                             #[cfg(all(feature = "native-capture", not(any(windows, target_os = "macos"))))]
                             if self.capture_operations.is_some() {
                                 ui.ctx().data_mut(|data| data.insert_temp(
-                                    egui::Id::new("capture-extraction-background"),
+                                    egui::Id::unique("capture-extraction-background"),
                                     (view.serial, button.rect.center()),
                                 ));
                             }

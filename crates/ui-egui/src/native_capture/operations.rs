@@ -90,7 +90,7 @@ impl ArchiveWorkspace {
     ) -> Option<egui::Pos2> {
         let progress = self.extraction_progress_view()?.can_background;
         let (serial, center) = context.data(|data| {
-            data.get_temp::<(u64, egui::Pos2)>(egui::Id::new("capture-extraction-background"))
+            data.get_temp::<(u64, egui::Pos2)>(egui::Id::unique("capture-extraction-background"))
         })?;
         (progress && serial == self.extraction_progress_serial).then_some(center)
     }

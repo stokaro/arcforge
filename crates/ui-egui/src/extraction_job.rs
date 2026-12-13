@@ -8,10 +8,10 @@
 //!
 //! Starting another extraction while the presented one writes moves the
 //! first to the background: it goes on, and when it ends the status line,
-//! the activity log and its actions after extraction report it. A question
-//! that the background extraction would need the sheet for ends it with
-//! nothing written. An extraction that still checks its destination or
-//! waits for a choice keeps the sheet until it is answered or stopped.
+//! the activity log and its actions after extraction report it. A background
+//! extraction asks for any later input through Activity. An extraction that
+//! still checks its destination or waits for a choice keeps the sheet until
+//! it is answered or stopped.
 
 use std::sync::Arc;
 
@@ -263,11 +263,14 @@ impl ArchiveWorkspace {
         match result {
             Ok(Completed::Extraction(report)) => {
                 self.status = report_status(report);
-                if !report.warnings.is_empty() || report.error.is_some() {
-                    self.error = Some(match &report.error {
-                        Some(error) => super::native_path::archive_error(error),
-                        None => sentences(&report.warnings),
-                    });
+                let error = report.error.as_ref().filter(|error| {
+                    report.status != ExtractionStatus::Cancelled
+                        || !matches!(error, ArchiveError::Cancelled)
+                });
+                if let Some(error) = error {
+                    self.error = Some(super::native_path::archive_error(error));
+                } else if !report.warnings.is_empty() {
+                    self.error = Some(sentences(&report.warnings));
                 }
                 if matches!(report.error, Some(ArchiveError::SourceChanged))
                     && request.is_some_and(|request| {

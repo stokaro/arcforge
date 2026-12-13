@@ -2752,6 +2752,15 @@ fn captured_operations_run_together_and_stop_before_the_next_scene() {
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
     assert!(workspace.operations.is_idle());
+    assert!(
+        workspace.error.is_none(),
+        "stopping a background extraction should leave the archive window usable: {:?}",
+        workspace.error
+    );
+    assert!(workspace.activity.entries().iter().any(|(_, entry)| {
+        entry.kind == arcforge_core::activity::ActivityKind::Extract
+            && entry.outcome == arcforge_core::activity::ActivityOutcome::Canceled
+    }));
     assert_eq!(fs::read(&fixture.path).unwrap(), original);
 }
 
