@@ -9984,13 +9984,16 @@ impl ArchiveWorkspace {
                                         response.dnd_set_drag_payload(payload);
                                     }
                                     #[cfg(all(target_os = "linux", feature = "native-capture"))]
-                                    if matches!(name.as_str(), "Guide café.txt" | "Project café")
-                                        && std::env::var_os("ARCFORGE_PROBE_WAYLAND_DRAG").is_some()
+                                    if matches!(
+                                        name.as_str(),
+                                        "Guide café.txt" | "Project café" | "Release notes.txt"
+                                    ) && std::env::var_os("ARCFORGE_PROBE_WAYLAND_DRAG")
+                                        .is_some()
                                     {
                                         let point = icon_rect.center();
                                         let scale = ui.ctx().pixels_per_point();
                                         eprintln!(
-                                            "wayland archive drag: fixture row {} {}",
+                                            "wayland archive drag: fixture row {name}\t{} {}",
                                             point.x * scale,
                                             point.y * scale
                                         );
