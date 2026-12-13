@@ -74,6 +74,7 @@ name `arcforge_variant`, because they would select a variant behind the option.
 | File name | `arcforge-{version}-{target}.zip` | `arcforge-{version}-{target}-free.zip` | `arcforge-{version}-{target}-app-store.zip` | `arcforge-{version}-{target}-unpacker-free.zip` |
 | Disk image | `arcforge-{version}-{target}-unsigned.dmg` | `arcforge-{version}-{target}-free-unsigned.dmg` | None | None |
 | `variant` in `BUILD-INFO.json` | `full` | `free` | `app-store` | `unpacker-free` |
+| `channel` in `BUILD-INFO.json` | `direct-download` on macOS, `github-release` on Windows and Linux | `github-release` | `mac-app-store` | `mac-app-store` |
 | Text in each macOS executable | `arcforge-build-variant=full;` | `arcforge-build-variant=free;` | `arcforge-build-variant=app-store;` | `arcforge-build-variant=unpacker-free;` |
 | Application | ArcForge.app, `com.stokaro.arcforge` | The same | The same | ArcForge Unpacker Free.app, `com.stokaro.arcforge.unpacker`, its own icon |
 | In the bundle | The app, `arcforge-cli` beside it and inside it, the Quick Look extension | As the full one | The app with `arcforge-cli` and the extension inside it | The app alone |
@@ -95,10 +96,19 @@ App Store bundle. The release gate fails on an App Store package in its folder,
 on an unsigned full edition for macOS and on a free one among signed packages.
 `scripts/macos_sign.py sign` signs only the full variant with a Developer ID.
 
-`BUILD-INFO.json` names the product and the variant, and the variant implies the
-channel: each variant goes to its own one. A full macOS bundle for the direct
-download also has `MACOS-SIGNING.json`, the evidence of its Developer ID
-signature; one without that file is a development build.
+`BUILD-INFO.json` records the product, variant, and intended distribution
+channel. Package verification rejects a channel that disagrees with the
+variant and target. A full macOS development bundle also names
+`direct-download`. Its Developer ID signature and notarization require
+separate evidence in `MACOS-SIGNING.json`.
+
+The [macOS 15 ARM64 package replay](https://github.com/stokaro/arcforge/actions/runs/49134906473)
+built the four development variants from the same clean source at `185a89c57`.
+For each ZIP, `verify-package` checked the variant, executable markers,
+entitlements, and bundle contents. The replay also read the two copies of
+`BUILD-INFO.json` in the ZIP and checked that they agree on the channel in the
+table above. The Store editions used their ad hoc development profiles as in
+the [earlier bundle and entitlement checks](https://github.com/stokaro/arcforge/actions/runs/49122798113).
 
 ## Where a difference belongs
 

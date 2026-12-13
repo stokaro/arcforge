@@ -1,0 +1,59 @@
+{
+  "status": "passed",
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.33828",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261207.335.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "narrator_version": "10.0.26100.33296 (WinBuild.160101.0800)",
+  "product": {
+    "application_sha256": "e1bdda20bcd2d6972850b4fe2a3e92b9c9065872cfb41f431adf18a2a4710d3c",
+    "driver_commit": "c5fade4710250c13617653abe88d9b833a90e63d",
+    "product_commit": "61d49c72a49e03df91ae13ac395087d93bc478e1",
+    "source_dirty": false,
+    "target": "x86_64-pc-windows-msvc"
+  },
+  "checksum_changed": {
+    "name": "Checksum algorithm",
+    "control_type": "ComboBox",
+    "automation_id": "",
+    "value": "SHA-256",
+    "selected": null,
+    "keyboard_focus": true
+  },
+  "encoding_return": {
+    "name": "Filename encoding",
+    "control_type": "ComboBox",
+    "automation_id": "",
+    "value": "Automatic",
+    "selected": null,
+    "keyboard_focus": true
+  },
+  "speech": {
+    "checksum_start": [
+      "Checksum algorithm, CRC32, combo box, collapsed"
+    ],
+    "checksum_current": [
+      "CRC32, menu item, checked, 1 of 2, menu key c"
+    ],
+    "checksum_choice": [
+      "SHA-256, menu item, 2 of 2, menu key s"
+    ],
+    "checksum_changed": [
+      "Checksum algorithm, SHA-256, combo box, collapsed"
+    ],
+    "encoding_start": [
+      "Filename encoding, Automatic, combo box, collapsed"
+    ],
+    "encoding_current": [
+      "Automatic (use filename evidence), menu item, checked, 1 of 13, menu key a"
+    ]
+  }
+}

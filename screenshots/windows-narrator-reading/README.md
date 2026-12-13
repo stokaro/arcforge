@@ -136,3 +136,42 @@ the Settings tab as "General, button, on".
 Speech recap is Narrator's own transcript, not audio. Whether the spoken
 output is understandable, and Narrator in scan mode or with a braille
 display, remain manual checks.
+
+## Narrator reading the pop-up menus
+
+The [pop-up replay](https://github.com/stokaro/arcforge/actions/runs/49136992285)
+used the packaged application from the [six-target CI run](https://github.com/stokaro/arcforge/actions/runs/49122798113),
+source `61d49c72a49e03df91ae13ac395087d93bc478e1`. The replay at `c5fade471`
+ran on Windows 11 25H2 build 26200.9974 ARM64 and Windows Server 2025
+Datacenter 24H2 build 26100.33828 x64. Both were isolated Win32 desktops with
+light appearance, a 1024 × 768 screen at 96 DPI, and the CI software OpenGL
+driver. Captures include the 962 × 621 DWM window and the overlaid native menu.
+Gallery scenes 07 and 08 are replay frames 04 and 06.
+
+The [script](../../scripts/check_windows_narrator_reading.ps1) runs this
+replay with `ARCFORGE_NARRATOR_POPUPS=1` through
+`scripts/run_windows_native_desktop.ps1 -Check NarratorReading`. It creates
+`Narrator reading.zip` with a plain text entry and a second entry whose raw
+name can be interpreted as CP437 or CP850.
+
+1. Select the plain text entry and Tab to the Inspector's **Info** tab.
+   Open it with Space and Tab to the checksum button. Narrator reads
+   “Checksum algorithm, CRC32, combo box, collapsed.”
+2. Press Space, then Down to focus the first menu item and Down again to
+   reach SHA-256. Narrator reads “CRC32, menu item, checked, 1 of 2” and
+   “SHA-256, menu item, 2 of 2.”
+3. Press Enter. On returning to the button with Tab, Narrator reads
+   “Checksum algorithm, SHA-256, combo box, collapsed.”
+4. Tab to **Review filenames…**, press Space, then Tab to **Filename encoding**.
+   Narrator reads “Filename encoding, Automatic, combo box, collapsed.”
+   Open the pop-up with Space and press Down. Narrator reads
+   “Automatic (use filename evidence), menu item, checked, 1 of 13.”
+5. Press Escape and verify that focus returns to **Filename encoding** with
+   the same value. Activate Cancel and verify that the source ZIP's hash
+   is unchanged before opening Speech recap.
+
+| Scene | Windows 11 ARM64 | Windows Server 2025 x64 |
+| --- | --- | --- |
+| SHA-256 focused in the checksum menu | [07](windows-11-arm64/07-checksum-menu.png) | [07](windows-server-2025-x64/07-checksum-menu.png) |
+| The current filename encoding in the native menu | [08](windows-11-arm64/08-filename-encoding-menu.png) | [08](windows-server-2025-x64/08-filename-encoding-menu.png) |
+| Speech recap excerpts, OS and focus results | [ARM64](windows-11-arm64/popup-speech.json) | [x64](windows-server-2025-x64/popup-speech.json) |
