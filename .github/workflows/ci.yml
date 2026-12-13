@@ -242,7 +242,7 @@ jobs:
         run: sudo apt-get install -y libglib2.0-bin desktop-file-utils shared-mime-info
       - name: Install Linux native capture display
         if: runner.os == 'Linux' && env.CI_SCREENSHOTS == 'true'
-        run: sudo apt-get install -y xvfb xauth libgl1-mesa-dri libxkbcommon-x11-0 dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk zenity openbox python3-xlib python3-pil xdotool python3-gi gir1.2-gtk-4.0 fonts-noto-cjk
+        run: sudo apt-get install -y xvfb xauth libgl1-mesa-dri libxkbcommon-x11-0 dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk zenity openbox python3-xlib python3-pil xdotool python3-gi gir1.2-gtk-4.0 fonts-noto-cjk at-spi2-core python3-pyatspi mousepad
       # Its x86_64 tests and packaged executables run under Rosetta 2;
       # xtask accepts that pair and records it in the native evidence.
       - name: Install Rosetta 2 for the x86_64 macOS leg
@@ -491,6 +491,7 @@ jobs:
         if: runner.os == 'Linux' && env.CI_SCREENSHOTS == 'true'
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
+          ARCFORGE_CAPTURE_MOUSEPAD: "1"
           ARCFORGE_CAPTURE_DISPLAY: "Xvfb X11; Openbox; GTK XDG FileChooser portal; Mesa software OpenGL"
         run: bash scripts/run_linux_gui_capture.sh --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/$TARGET"
       # The native input and MSI checks below start the window with this

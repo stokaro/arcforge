@@ -160,6 +160,13 @@ mode needs Mousepad, `python3-pyatspi` and `at-spi2-core`. It matches the
 guide's unique text in the focused editor before sending Ctrl+S and checks
 the exact bytes, file identity, and save time used in the ZIP replay.
 
+The capture passed on hosted Linux [x64](https://github.com/stokaro/arcforge/actions/runs/49074622379/artifacts/16659474508)
+and [ARM64](https://github.com/stokaro/arcforge/actions/runs/49074622379/artifacts/16659589505)
+at `aac22687`. Mousepad saved 71 bytes. The independent ZIP and filesystem
+check matched the saved text and modification time after extraction and
+confirmed that the source and saved ZIPs stayed unchanged during extraction.
+The standard Linux capture now requires the real editor.
+
 The X11 runtime also needs `libxkbcommon-x11-0` on Ubuntu. The general
 `libxkbcommon-dev` build dependency does not supply that dynamically loaded X11
 library; a successful headless build or `--version` check cannot detect its absence.
