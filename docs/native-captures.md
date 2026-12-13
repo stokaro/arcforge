@@ -128,7 +128,7 @@ Command-S. It requires the saved bytes and replacement file identity before
 closing the fixture document. The extraction verifier uses the timestamp
 of the native save and checks it against the ZIP and extracted file.
 `editor_edit` in the capture manifest identifies the observed method.
-The remaining hosts retain the driver-written edit.
+The standard macOS 15 matrix uses its driver-written editor fixture.
 
 The [native TextEdit replay](https://github.com/stokaro/arcforge/actions/runs/49064694693/artifacts/16655417831)
 passed at `1690897d`, which adds only the hosted probe workflow to
@@ -1087,6 +1087,14 @@ pixels in that rectangle in both client images. The manifest records the
 checked pixel rectangle. Later rows can still be receiving file type icons,
 and the inspector and native window chrome have separate checks.
 
+On clean source `7cf880d61`, macOS 26 with TextEdit and both Linux targets
+with Mousepad passed the exact outline comparison and the independent ZIP
+and filesystem checks. The edited bytes and timestamp matched after
+extraction, and both ZIPs stayed byte-identical.
+[macOS 26 ARM64](https://github.com/stokaro/arcforge/actions/runs/49088633815/artifacts/16665808505),
+[Linux x64](https://github.com/stokaro/arcforge/actions/runs/49088633815/artifacts/16666122278),
+and [Linux ARM64](https://github.com/stokaro/arcforge/actions/runs/49088633815/artifacts/16666368722).
+
 The native ZIP replay generates its input from
 [its Python fixture and independent verifier](../xtask/src/gui_capture/verify_editor_extraction.py).
 The fixture uses original synthetic text. The replay compares the saved ZIP
@@ -1101,16 +1109,21 @@ maintainers the commands, evidence and runner budgets for each desktop.
 
 | Desktop | Schedule (UTC) | Last measured job time | Budget per job |
 | --- | --- | --- | --- |
-| [Finder](../.github/workflows/probe-p1-outbound-finder.yml), macOS 15 and 26 ARM64 | 04:13 | 5:08 to 5:15 | 35 min |
-| [File Explorer](../.github/workflows/probe-p1-outbound-explorer.yml), Windows x64 and ARM64 | 04:36 | 4:52 to 6:26 | 50 min |
-| [Nautilus](../.github/workflows/probe-arcforge-wayland-workspace.yml), Linux x64 Sway Wayland | 04:52 | 7:56 | 30 min |
+| [Finder](../.github/workflows/probe-p1-outbound-finder.yml), macOS 15 and 26 ARM64 | 04:13 | 5:47 to 5:55 | 35 min |
+| [File Explorer](../.github/workflows/probe-p1-outbound-explorer.yml), Windows x64 and ARM64 | 04:36 | 4:29 to 7:27 | 50 min |
+| [Nautilus](../.github/workflows/probe-arcforge-wayland-workspace.yml), Linux x64 Sway Wayland | 04:52 | 6:55 | 30 min |
 
-The outbound replays passed on `74f3a73ae` in
-[Finder on macOS 15 and 26](https://github.com/stokaro/arcforge/actions/runs/49087737250),
-[File Explorer on Windows x64 and ARM64](https://github.com/stokaro/arcforge/actions/runs/49087737373),
-and [Nautilus on Sway Wayland](https://github.com/stokaro/arcforge/actions/runs/49087737296).
-Finder waits for the full selected hierarchy and checks that the promised
-empty directory is present and empty, even when the file arrives first.
+The outbound replays passed on `7cf880d61`. Finder received the exact selected
+files and folder, including its empty directory, and the ZIP stayed unchanged.
+[macOS 15](https://github.com/stokaro/arcforge/actions/runs/49088634270/artifacts/16665587506)
+and [macOS 26](https://github.com/stokaro/arcforge/actions/runs/49088634270/artifacts/16666310250).
+File Explorer verified the empty folder, the exact download mark, and staging
+cleanup on both accepted drops. Cancellation left no staging or destination
+output. [Windows x64](https://github.com/stokaro/arcforge/actions/runs/49088634272/artifacts/16665627741)
+and [Windows ARM64](https://github.com/stokaro/arcforge/actions/runs/49088634272/artifacts/16665412673).
+Nautilus verified exact payloads, cancellation, and recovery of a later
+Mousepad save after ArcForge was relaunched.
+[Sway Wayland x64](https://github.com/stokaro/arcforge/actions/runs/49088634278/artifacts/16665023927).
 The ordinary six-target CI verifies the packaged programs. These separate
 desktop drag replays exercise the native capture build.
 [#540](https://github.com/stokaro/arcforge/issues/540) tracks X11 outbound
