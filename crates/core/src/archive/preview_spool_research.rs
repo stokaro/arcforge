@@ -89,6 +89,10 @@ fn preview_spool_yields_a_pending_page_and_cleans_up() {
     });
     let (first_time, first_output, first_discarded) = first_page.expect("one pending preview page");
     assert!(first_output < materialized_bytes);
+    if source.extension().is_some_and(|ext| ext == "7z") {
+        assert!(snapshot.in_solid_stream(member.id));
+        assert!(first_discarded >= 64 * 1024 * 1024);
+    }
 
     let terminal = if should_cancel {
         assert!(matches!(result, Err(ArchiveError::Cancelled)));

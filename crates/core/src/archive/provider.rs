@@ -19,6 +19,8 @@ mod headers;
 mod io;
 mod package;
 mod payload;
+#[cfg(test)]
+mod preview_range_research;
 mod representation;
 mod rewrite;
 pub(in crate::archive) use file_metadata::{CarriedMark, RewriteFileStamp, copy_download_mark};

@@ -10,7 +10,7 @@ and scratch space accountable. The desktop currently shares a complete
 
 | Source or renderer | Acquisition path | Integrity and cost |
 | --- | --- | --- |
-| Plain Stored ZIP entry | Evaluate a positional view of the payload from the checked local record. Read just the requested windows while the archive snapshot and backing file are current. | A window acquires original bytes. Whole-entry CRC requires reading the entire entry. |
+| Plain Stored ZIP entry | Use a positional view of the payload from the checked local record when the entry and source support it. Read just the requested windows while the archive snapshot and backing file are current. | A window acquires original bytes. Whole-entry CRC requires reading the entire entry. |
 | Independent compressed member | Stream the one member into a private, seekable file. Supply available Text or Hex windows as the write frontier advances. | Reopening an earlier window reads the spool. Progress counts the selected member's output. |
 | Sequential or solid provider | Use the same spool after reading the bytes that precede the selected member. Record the predecessor work and the selected member's output separately. | Reaching a late member can dominate the time to the first page. Preserve the provider's source and decoder budgets. |
 | Unknown decoded length | Offer explicit preparation with bytes done and Cancel. Backpressure comes from the scratch-volume reserve and the decoder's working-set limit. | The UI can show progress in bytes; a percentage and final seek range become available when the length is known. |
@@ -18,14 +18,19 @@ and scratch space accountable. The desktop currently shares a complete
 | Raster image | Measure bounded downsampling from sequential input separately from the decoders that need a seekable file. | Pixel limits, decoder memory and the payload-read budget are independent. |
 | macOS Quick Look | Prepare a complete file in a private location and keep its lease while the system reads the URL. | The system renderer needs an asynchronous file lifetime. Share the same preparation and cleanup policy with the built-in viewer. |
 
-Use the existing provider stream and a private, seekable spool first for
-explicit Text and Hex preparation. Give the preview a generation-bound
-lease carrying the completed frontier and a separate integrity state. A
-page on the frontier is **Pending** until the stream completes and its
-source revalidation succeeds. After completion the state gives the
-provider's verification result. Cancel, a source change, or a decoding
-error ends the lease and clears its pending pages. A reopened selection
-starts with the current archive generation.
+Use checked positional windows for a plain Stored ZIP file when the
+ZIP adapter can bind its payload to the current source. Use the existing
+provider stream and a private, seekable spool for explicit Text and Hex
+preparation where a decoder has to consume payload data in order. Both
+paths hold a generation-bound lease with a readable frontier and a
+separate integrity state.
+
+A positional page is **Partial** because the whole member's checksum is
+still unchecked. A page from a running spool is **Pending** until the
+stream completes and its source revalidation succeeds. The completed
+state records whether the provider verified a checksum. Cancel, a source
+change, or a decoding error ends the lease and clears the pages. A
+reopened selection starts with the current archive generation.
 
 Keep automatic preview on its background budget. An explicit preview
 should show opening, predecessor decoding, and selected-entry preparation
@@ -87,7 +92,51 @@ spool payload. The TAR returned in its next progress batch, at
 8.12–8.62 MiB. All 18 processes removed the private spool and left the
 generated source hash unchanged.
 
-### Reproduce
+## Stored ZIP positional experiment
+
+The experiment opens the same 96 MiB Stored member with the ZIP adapter
+and confirms that the existing whole-entry preview rejects it at the
+64 MiB limit. It rechecks the ZIP directory and local record within the
+metadata budget, checks the plain Stored flags and payload bounds, and
+reads 4 KiB windows at 0, 48, 95, and 0 MiB. Each window is bracketed by
+checks of the backing source. An end-of-entry request returned the
+remaining 17 bytes. Requests at or past the end and after cancellation
+performed zero additional reads.
+
+Across three macOS ARM64 runs with the same OS, Rust version, and
+unoptimized profile as above, the first window took 1.03–6.86 ms
+including ZIP opening. After opening, the first request including
+metadata setup took 172–343 µs. The next three requests took
+135–184 µs in total. The provider counted 131,304 bytes during ZIP
+opening, 161 bytes during range setup, and 16,384 payload bytes for the
+four windows. Peak process RSS was 17.8 MiB. These are warm-cache timings
+and reader byte counts. The test did not spool any of the payload.
+
+The guard replay moved the opened file aside and put an identical copy
+in its place inside an isolated private session. The old view rejected
+the next request. The replay also confirmed the metadata limit and
+rejected Deflate from the positional route. The generated inputs kept
+their hashes.
+
+## Solid 7z extension
+
+The optional 7z experiment uses ArcForge's own CLI to make a solid
+archive containing the 64 MiB earlier entry and the 96 MiB preview entry.
+The test requires that the preview entry is in a solid stream and that
+the decoder discards the full earlier entry before the first page.
+
+The three completed runs read the first page in 431–438 ms and completed
+in 1.08–1.09 s, with a peak process RSS of 22.3 MiB. ZIP and TAR comparison
+fixtures in the same replay used the same generated input bytes.
+The 7z provider counted 702 archived bytes at open and 26,007 during the
+acquisition. It decoded 64 MiB before the first page, which arrived after
+64 KiB of selected-entry output. All three completed runs verified the
+entry checksum. All three cancellations returned in 19–34 µs after requesting
+cancellation at 8 MiB of selected-entry output. The private spool and
+session were removed in all six 7z runs.
+
+## Reproduce
+
 
 Use Python 3.11 or later and either macOS `time -l` or GNU `time` on Linux.
 Start from the commit containing this experiment and choose a scratch
@@ -95,12 +144,15 @@ volume with room for the generated fixtures and spool.
 
 ```sh
 scratch=$(mktemp -d)
-cargo test --locked -p arcforge-core --lib \
-  preview_spool_yields_a_pending_page_and_cleans_up --no-run \
+cargo test --locked -p arcforge-core --lib --no-run \
   --message-format json > "$scratch/build.jsonl"
 test_binary=$(jq -r 'select(.reason=="compiler-artifact" and .target.name=="arcforge_core" and .profile.test and .executable!=null)|.executable' "$scratch/build.jsonl")
 python3 -B scripts/probe_preview_spool.py --test-binary "$test_binary" --scratch "$scratch"
 ```
+
+Add `--ranges-only` for the Stored ZIP experiment alone. Pass
+`--arcforge-cli /path/to/arcforge-cli` to include the solid 7z experiment
+with an ArcForge CLI built from the same product sources.
 
 Record the source revision, Rust version, OS, profile, and report when
 replaying. On macOS, `time -l` needs access to `kern.clockrate` for the
@@ -108,9 +160,7 @@ process memory report.
 
 ## Remaining experiments
 
-- Instrument Stored ZIP positional reads and compare actual byte ranges
-  with the spool run.
-- Measure the PDF adapter, raster dimensions and a solid archive. Check
+- Measure the PDF adapter and high-resolution raster paths. Check
   late and unknown-length sources with an explicit viewer request.
 - Drive the visible preparation and cancellation UI, including a blocked
   source, a view change, source replacement, and an asynchronous Quick
