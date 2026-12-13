@@ -117,10 +117,11 @@ include its full text for binary distribution.
 ## winit source
 
 ArcForge builds `winit` 0.30.13 from a pinned commit of the
-[`arcforge-0.30` branch of stokaro/winit](https://github.com/stokaro/winit/tree/arcforge-0.30),
+[`arcforge/wayland-drag-origin` branch of stokaro/winit](https://github.com/stokaro/winit/tree/arcforge/wayland-drag-origin),
 a fork of [rust-windowing/winit](https://github.com/rust-windowing/winit)
 that fixes X11 input method preedits after a commit, control characters
-committed during a composition, and Escape during a composition. The
+committed during a composition, and Escape during a composition. It also
+exposes the active Wayland pointer press for native drag sources. The
 [winit inventory](docs/reference/winit.md) names the commit, its upstream
 base and the modifications. The crate stays under the **Apache-2.0**
 license, and the [dependency notices](licenses/dependencies.md) include it.
