@@ -483,6 +483,8 @@ entry's size, with the bytes decoded to reach it of their recorded total,
 for a compressed TAR (in 1 MiB steps) and a solid 7z (every 64 KiB). A RAR
 preview decodes in one rars call with no hook and reports nothing yet; the
 desktop does not show preview progress until #545.
+The [scratch-file experiment](large-preview-acquisition.md) measures the
+first preview page, predecessor work, repeat seeks, cancellation, and cleanup.
 
 ## Remedies compared
 

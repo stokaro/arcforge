@@ -49,6 +49,8 @@ pub mod post_action;
 pub mod preset;
 mod preview_host;
 mod preview_model;
+#[cfg(test)]
+mod preview_spool_research;
 mod provider;
 #[cfg_attr(arcforge_variant = "unpacker-free", path = "rar/absent.rs")]
 pub mod rar;
