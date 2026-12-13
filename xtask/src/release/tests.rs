@@ -242,7 +242,7 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
         evidence["preview_extensions"] = json!(extensions);
     }
     if target.is_universal() {
-        let manifest = Manifest::load(root)?;
+        let manifest = Manifest::load(root)?.for_macos_variant(target.variant)?;
         let parts = universal::parts(root, dist, &manifest, Some(COMMIT), false)?;
         evidence["slices"] = json!(universal::compare(&staging.0, &parts)?);
     }

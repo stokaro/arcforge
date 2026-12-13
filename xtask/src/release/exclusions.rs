@@ -4,11 +4,9 @@
 //! application's dependency graph and its packaged executable and fails on
 //! any of them. Other variants have them all.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
-
-use serde_json::Value;
 
 use super::Target;
 use crate::Result;
@@ -84,13 +82,21 @@ pub(crate) fn check(root: &Path, bundle: &Path, target: &Target) -> Result<()> {
 /// normal dependencies of `arcforge`, with the variant's `cfg` applied.
 pub(crate) fn dependency_graph(root: &Path, target: &Target) -> Result<BTreeSet<String>> {
     let mut command = crate::cargo(root);
+    // Cargo metadata resolves features for the entire workspace, including
+    // features enabled by xtask, the CLI, and test-only dependencies.
     command.args([
-        "metadata",
+        "tree",
         "--locked",
-        "--format-version",
-        "1",
-        "--filter-platform",
+        "--target",
         &target.target,
+        "--package",
+        "arcforge",
+        "--edges",
+        "normal",
+        "--prefix",
+        "none",
+        "--format",
+        "{p}",
     ]);
     target
         .variant
@@ -98,52 +104,19 @@ pub(crate) fn dependency_graph(root: &Path, target: &Target) -> Result<BTreeSet<
     let output = command.output()?;
     if !output.status.success() {
         return Err(format!(
-            "cargo metadata failed: {}",
+            "cargo tree failed: {}",
             String::from_utf8_lossy(&output.stderr)
         )
         .into());
     }
-    linked_packages(&serde_json::from_slice(&output.stdout)?, "arcforge")
-}
-
-fn linked_packages(metadata: &Value, root: &str) -> Result<BTreeSet<String>> {
-    let names: BTreeMap<&str, &str> = metadata["packages"]
-        .as_array()
-        .ok_or("metadata has no packages")?
-        .iter()
-        .filter_map(|package| Some((package["id"].as_str()?, package["name"].as_str()?)))
+    let packages: BTreeSet<_> = std::str::from_utf8(&output.stdout)?
+        .lines()
+        .filter_map(|line| line.split_whitespace().next().map(str::to_owned))
         .collect();
-    let nodes: BTreeMap<&str, &Value> = metadata["resolve"]["nodes"]
-        .as_array()
-        .ok_or("metadata has no dependency graph")?
-        .iter()
-        .filter_map(|node| Some((node["id"].as_str()?, node)))
-        .collect();
-    let start = names
-        .iter()
-        .find(|(_, name)| **name == root)
-        .map(|(id, _)| *id)
-        .ok_or_else(|| format!("metadata has no {root} package"))?;
-    let mut seen = BTreeSet::new();
-    let mut pending = vec![start];
-    while let Some(id) = pending.pop() {
-        if !seen.insert(id) {
-            continue;
-        }
-        let dependencies = nodes.get(id).and_then(|node| node["deps"].as_array());
-        for dependency in dependencies.into_iter().flatten() {
-            let normal = dependency["dep_kinds"]
-                .as_array()
-                .is_some_and(|kinds| kinds.iter().any(|kind| kind["kind"].is_null()));
-            if let (true, Some(package)) = (normal, dependency["pkg"].as_str()) {
-                pending.push(package);
-            }
-        }
+    if !packages.contains("arcforge") {
+        return Err("cargo tree omitted the ArcForge application".into());
     }
-    Ok(seen
-        .into_iter()
-        .filter_map(|id| names.get(id).map(|name| (*name).to_owned()))
-        .collect())
+    Ok(packages)
 }
 
 /// The excluded crates and modules whose code is in `executable`, by the
@@ -231,36 +204,6 @@ mod tests {
                 String::from_utf8_lossy(bytes)
             );
         }
-    }
-
-    fn metadata() -> Value {
-        serde_json::json!({
-            "packages": [
-                {"id": "app", "name": "arcforge"},
-                {"id": "core", "name": "arcforge-core"},
-                {"id": "zip", "name": "zip"},
-                {"id": "rars", "name": "rars"},
-                {"id": "test", "name": "tempfile"},
-            ],
-            "resolve": {"nodes": [
-                {"id": "app", "deps": [{"pkg": "core", "dep_kinds": [{"kind": null}]}]},
-                {"id": "core", "deps": [
-                    {"pkg": "zip", "dep_kinds": [{"kind": null}]},
-                    {"pkg": "test", "dep_kinds": [{"kind": "dev"}]},
-                ]},
-                {"id": "zip", "deps": []},
-                {"id": "rars", "deps": []},
-            ]},
-        })
-    }
-
-    #[test]
-    fn the_graph_is_what_the_application_links() -> Result<()> {
-        assert_eq!(
-            linked_packages(&metadata(), "arcforge")?,
-            BTreeSet::from(["arcforge", "arcforge-core", "zip"].map(str::to_owned))
-        );
-        Ok(())
     }
 
     /// The workspace's own graph: the unpacker links none of the excluded
