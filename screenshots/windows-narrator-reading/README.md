@@ -146,6 +146,7 @@ ran on Windows 11 25H2 build 26200.9974 ARM64 and Windows Server 2025
 Datacenter 24H2 build 26100.33828 x64. Both were isolated Win32 desktops with
 light appearance, a 1024 × 768 screen at 96 DPI, and the CI software OpenGL
 driver. Captures include the 962 × 621 DWM window and the overlaid native menu.
+Gallery scenes 07 and 08 are replay frames 04 and 06.
 
 The [script](../../scripts/check_windows_narrator_reading.ps1) runs this
 replay with `ARCFORGE_NARRATOR_POPUPS=1` through
