@@ -21,7 +21,7 @@ The Mac App Store products are separate, explicitly selected build variants unde
 [App Store variant](#app-store-variant) and the
 [Unpacker Free variant](#unpacker-free-variant). App Sandbox, store-only
 file-access changes and feature restrictions must not affect ordinary builds.
-The current packager does not yet produce a store candidate.
+The development packager builds ad hoc Store bundles. Signed submission packaging is tracked in [#636](https://github.com/stokaro/arcforge/issues/636).
 That flavor's Quick Look extension must carry no temporary exception and
 show no Open in ArcForge button; see
 [Quick Look extension](#quick-look-extension).
@@ -41,7 +41,7 @@ cargo xtask package --target x86_64-unknown-linux-gnu
 cargo xtask verify-package --target x86_64-unknown-linux-gnu
 ```
 
-Packaging always uses the release profile. Each archive has one root directory named `arcforge-{version}-{target}`. It contains the GUI and CLI in the manifest's locations (Windows archives also carry the Explorer preview handler `arcforge_preview.dll` beside them, unregistered there, checked for its PE machine and COM exports), development documentation, licenses, dependency inventory, and `BUILD-INFO.json`. That metadata records the product, the [build variant](decisions/build-variants.md), the version, target, source commit, dirty-tree state, and target-manifest hash. The macOS application bundle retains its notices when moved away from the surrounding directory.
+Packaging always uses the release profile. Each archive has one root directory named `arcforge-{version}-{target}`. It contains the GUI and CLI in the manifest's locations (Windows archives also carry the Explorer preview handler `arcforge_preview.dll` beside them, unregistered there, checked for its PE machine and COM exports), development documentation, licenses, dependency inventory, and `BUILD-INFO.json`. That metadata records the product, the [build variant and intended distribution channel](decisions/build-variants.md#what-keeps-the-variants-apart), the version, target, source commit, dirty-tree state, and target-manifest hash. The macOS application bundle retains its notices when moved away from the surrounding directory.
 
 For macOS, select Xcode 26 or newer before packaging. The macOS CI jobs select Xcode 26.3 on GitHub's macOS 15 Apple silicon runner. The x86_64 job runs there too: it cross-compiles with the Apple silicon Rust toolchain and runs its x86_64 tests, packaged executables, native command verification and captures under Rosetta 2. Its native evidence records the Apple silicon host and `"translation": "rosetta-2"`; the release gate accepts that pair only for x86_64 macOS. The tests do not run on Intel hardware: the Intel runners had reached the job's 90-minute limit, an x86_64 toolchain under Rosetta was slower still, and Intel Macs are near the end of macOS support. The packaged x86_64 code does run on an Intel Mac, on main, in the check of the [universal bundle](#universal-macos-bundle). The packaged GUI's Mach-O header must record a macOS SDK version of at least 26, so AppKit can draw its current toolbar on supported systems. The deployment target is independent of the linked SDK: the packager builds with `MACOSX_DEPLOYMENT_TARGET` set to the manifest's `minimum_macos`, 11.0, and the packager and the release gate require every macOS executable, the Quick Look extension's included, to record exactly that version and to load only libraries from macOS's own locations (`/usr/lib`, `/System/Library`). Both Info.plist files publish it as `LSMinimumSystemVersion`. The [disk image decision](decisions/macos-dmg.md#minimum-macos) records why 11.0 is the real minimum. [Apple's AppKit toolbar guidance](https://developer.apple.com/videos/play/wwdc2025/310/)
 
@@ -807,11 +807,28 @@ the workflow's token (none yet, or its artifact expired after 14 days), the
 job skips that scene with a notice and records the reason in `older.json`,
 and this alone never fails it. The job uploads `report.json`, the captures
 and `older.json` as `dmg-install-evidence-aarch64-apple-darwin`. Before a
-release, a probe workflow runs the same check on both images, on Apple
-silicon macOS 15 and 26 and on Intel macOS 15;
-[its evidence](../screenshots/macos-dmg/README.md) records such a run. The
-universal image goes through the same check on Apple silicon and on Intel,
-without the upgrade scene, in the job that checks the universal bundle.
+release, the probe workflow runs the same check on both images. For #58,
+all three jobs in run `48532416541` verified installation, the CLI archive
+round trip, Finder replacement of an older app, retention of settings and
+archives, and removal of the app's registrations. The committed reports
+record Apple silicon on macOS 15 and 26 and native Intel on macOS 15.
+Those jobs canceled the administrator prompt and removed quarantine to
+continue. A separate three-runner probe passed Open Anyway with
+authentication. These are development-image checks. The universal image
+gets a separate install check on Apple silicon and Intel without the
+upgrade scene.
+[Install and upgrade reports](../screenshots/macos-dmg/README.md) ·
+[Authenticated Open Anyway probe](https://github.com/stokaro/arcforge/actions/runs/48522364485).
+
+On `main` at `4e613aa0e`, all three macOS 15.8.3 reports recorded an
+installed launch, a nine-command ZIP and 7z CLI check, and removal of the
+app's registrations while preserving the sample archive. The native
+Apple silicon image also replaced an older install and preserved its
+settings. The universal image was checked on both architectures,
+including on an Intel host without Rosetta.
+[Apple silicon image](https://github.com/stokaro/arcforge/actions/runs/49114960390/job/151110664240) ·
+[Universal image on Apple silicon](https://github.com/stokaro/arcforge/actions/runs/49114960390/job/151111691903) ·
+[Universal image on Intel](https://github.com/stokaro/arcforge/actions/runs/49114960390/job/151111691918).
 
 ### Quick Look extension lifecycle
 
@@ -1073,6 +1090,12 @@ Run the existing **CI** workflow manually on the intended branch:
   six-target product build and verification with signed macOS bundles, the
   universal one included. It uploads normal workflow artifacts and does not
   create a GitHub release.
+
+For #776, the credential smoke on `9344ce3b0` signed the app, both CLI
+copies, and its nested Quick Look extension with the configured Developer
+ID. Apple accepted the probe, and the job verified the stapled ticket
+after the stored ZIP round trip.
+[Credential smoke job](https://github.com/stokaro/arcforge/actions/runs/49126890934/job/151120647918).
 
 Only trusted same-repository manual runs and the version-tag caller use these
 secrets. Ordinary PR builds keep `sign_macos: false` and require no Apple

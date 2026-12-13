@@ -653,6 +653,33 @@ fn release_requires_every_asset_and_matching_source_evidence() -> Result<()> {
 }
 
 #[test]
+fn build_metadata_names_each_distribution_channel() -> Result<()> {
+    let manifest = Manifest::load(&crate::workspace_root()?)?;
+    let macos = manifest.target("aarch64-apple-darwin")?;
+    for (variant, channel) in [
+        (Variant::Full, "direct-download"),
+        (Variant::Free, "github-release"),
+        (Variant::AppStore, "mac-app-store"),
+        (Variant::UnpackerFree, "mac-app-store"),
+    ] {
+        let target = macos.for_variant(variant)?;
+        let build = build_info(&manifest, &target, Some(COMMIT), false);
+        assert_eq!(build["channel"], channel, "{}", variant.name());
+    }
+    for target in &manifest.targets {
+        if !target.target.ends_with("-apple-darwin") {
+            let build = build_info(&manifest, target, Some(COMMIT), false);
+            assert_eq!(build["channel"], "github-release", "{}", target.target);
+        }
+    }
+    assert_eq!(
+        build_info(&manifest, &manifest.universal, Some(COMMIT), false)["channel"],
+        "direct-download"
+    );
+    Ok(())
+}
+
+#[test]
 fn inspection_rejects_tampering_dirty_sources_and_wrong_target() -> Result<()> {
     let manifest = Manifest::load(&crate::workspace_root()?)?;
     let directory = Directory::new()?;
@@ -690,6 +717,19 @@ fn inspection_rejects_tampering_dirty_sources_and_wrong_target() -> Result<()> {
     let wrong = build_info(&manifest, &manifest.targets[1], Some(COMMIT), false);
     bundle_fixture(&root, &dist, target, &wrong)?;
     assert!(inspect_package(&root, &dist, target, &expected).is_err());
+
+    let mut wrong_channel = expected.clone();
+    wrong_channel["channel"] = json!("mac-app-store");
+    bundle_fixture(&root, &dist, target, &wrong_channel)?;
+    let error = inspect_package(&root, &dist, target, &expected)
+        .err()
+        .expect("accepted the wrong distribution channel")
+        .to_string();
+    assert!(
+        error.contains("channel") && error.contains("mac-app-store"),
+        "{error}"
+    );
+
     bundle_fixture(&root, &dist, target, &expected)?;
     fs::write(root.join("LICENSE"), b"changed license")?;
     assert!(inspect_package(&root, &dist, target, &expected).is_err());
