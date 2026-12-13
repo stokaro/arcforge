@@ -1,0 +1,62 @@
+name: Windows paged preview preparation
+
+on:
+  push:
+    branches: [probe/p2-windows-large-preview]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    name: Paged preview on ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-2025, target: x86_64-pc-windows-msvc }
+          - { runner: windows-11-arm, target: aarch64-pc-windows-msvc }
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      TARGET: ${{ matrix.target }}
+      ARCFORGE_PRODUCT_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup toolchain install "1.100.1-$env:TARGET" --target $env:TARGET --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.target }}
+          save-if: false
+      - name: Build the native capture application
+        run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
+      - name: Prepare the CI-only native GUI renderer
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Generate the solid and unknown-length stream fixtures
+        run: |
+          $fixtures = Join-Path $env:RUNNER_TEMP 'large-preview-fixtures'
+          $sevenZip = Join-Path $env:ProgramFiles '7-Zip/7z.exe'
+          python -B scripts/generate_native_large_preview_fixtures.py $fixtures --seven-zip $sevenZip
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "ARCFORGE_LARGE_PREVIEW_FIXTURES=$fixtures" >> $env:GITHUB_ENV
+      - name: Exercise preparation, Stop, selection, and source replacement
+        run: ./scripts/run_windows_native_desktop.ps1 -Check LargePreview -Output "$env:RUNNER_TEMP/large-preview"
+      - name: Remove the CI-only renderer
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: windows-paged-preview-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/large-preview/**/*.png
+            ${{ runner.temp }}/large-preview/replay.json
+            ${{ runner.temp }}/large-preview/*.log
+          retention-days: 7
