@@ -171,8 +171,11 @@ try {
     $height = [DropDesktop]::GetSystemMetrics(1)
     $null = [DropDesktop]::ShowWindow($source, 9)
     $null = [DropDesktop]::ShowWindow($explorer, 9)
-    $null = [DropDesktop]::SetWindowPos($source, [IntPtr]::Zero, 0, 40, [int]($width * .71), ($height - 110), 0x40)
-    $null = [DropDesktop]::SetWindowPos($explorer, [IntPtr]::Zero, [int]($width * .52), 55, [int]($width * .46), ($height - 130), 0x40)
+    # A hosted runner can open a WSL update console after Explorer starts.
+    # Keep both fixture windows above it without closing an unrelated process.
+    $topmost = [IntPtr](-1)
+    $null = [DropDesktop]::SetWindowPos($explorer, $topmost, [int]($width * .52), 55, [int]($width * .46), ($height - 130), 0x50)
+    $null = [DropDesktop]::SetWindowPos($source, $topmost, 0, 40, [int]($width * .71), ($height - 110), 0x50)
     $automation = [System.Windows.Automation.AutomationElement]
     $contents = [System.Windows.Automation.PropertyCondition]::new($automation::NameProperty, 'Archive contents')
     for ($trial = 1; $trial -le 3; $trial++) {
