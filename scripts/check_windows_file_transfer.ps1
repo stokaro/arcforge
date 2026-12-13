@@ -47,6 +47,8 @@ public static class ArcForgeClipboardFiles
     [DllImport("user32.dll")] static extern IntPtr GetClipboardData(uint format);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern uint DragQueryFile(IntPtr drop, uint index, StringBuilder file, uint size);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint RegisterClipboardFormat(string name);
+    [DllImport("user32.dll")] static extern uint EnumClipboardFormats(uint format);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClipboardFormatName(uint format, StringBuilder name, int size);
 
     static bool Open()
     {
@@ -87,6 +89,23 @@ public static class ArcForgeClipboardFiles
         uint format = RegisterClipboardFormat("CanIncludeInClipboardHistory");
         if (!Open()) return false;
         try { return IsClipboardFormatAvailable(format); }
+        finally { CloseClipboard(); }
+    }
+
+    // The formats on the clipboard, by name where they have one.
+    public static string[] Formats()
+    {
+        if (!Open()) return null;
+        try
+        {
+            var names = new List<string>();
+            for (uint format = EnumClipboardFormats(0); format != 0; format = EnumClipboardFormats(format))
+            {
+                var name = new StringBuilder(256);
+                names.Add(GetClipboardFormatName(format, name, name.Capacity) > 0 ? name.ToString() : format.ToString());
+            }
+            return names.ToArray();
+        }
         finally { CloseClipboard(); }
     }
 
@@ -142,6 +161,9 @@ function Start-ArcForge([string]$Archive) {
         if ($handle -ne [IntPtr]::Zero) { $handle }
     } 30
     [ArcForgeDesktop]::MoveIntoView($window)
+    # The title names the archive before its rows are listed; keys sent
+    # then select nothing.
+    Start-Sleep -Milliseconds 1500
     [pscustomobject]@{ App = $app; Window = $window; Name = $name }
 }
 
@@ -199,18 +221,27 @@ function Stop-ArcForge($Instance) {
     }
 }
 
+$shell = New-Object -ComObject Shell.Application
+
+# The File Explorer window that shows the folder. Its title is not the
+# folder's name alone ("Inbox - File Explorer"), so the shell's own list
+# of windows names it, as in the preview handler check.
+function Find-FolderWindow([string]$Folder) {
+    foreach ($window in @($shell.Windows())) {
+        try {
+            if ($window.Document -and $window.Document.Folder.Self.Path -eq $Folder) { return [IntPtr][long]$window.HWND }
+        } catch { }
+    }
+    $null
+}
+
 # A File Explorer window of the folder, in front.
 function Show-Explorer([string]$Folder, [string]$Select = $null) {
     $title = [IO.Path]::GetFileName($Folder)
-    if ($Select) { Start-Process explorer.exe -ArgumentList "/select,`"$Select`"" }
-    else { Start-Process explorer.exe -ArgumentList "`"$Folder`"" }
-    $handle = Wait-For "an Explorer window of $title" {
-        $explorerIds = @(Get-Process explorer -ErrorAction SilentlyContinue | ForEach-Object Id)
-        foreach ($id in $explorerIds) {
-            $window = [ArcForgeDesktop]::Find($id, $title, $true)
-            if ($window -ne [IntPtr]::Zero -and [ArcForgeDesktop]::ClassOf($window) -eq 'CabinetWClass') { return $window }
-        }
-    } 30
+    $explorerExe = Join-Path $env:SystemRoot 'explorer.exe'
+    if ($Select) { Start-Process -FilePath $explorerExe -ArgumentList "/select,`"$Select`"" }
+    else { Start-Process -FilePath $explorerExe -ArgumentList "`"$Folder`"" }
+    $handle = Wait-For "an Explorer window of $title" { Find-FolderWindow $Folder } 30
     Wait-For "Explorer in front" {
         if ([ArcForgeDesktop]::GetForegroundWindow() -ne $handle) { [void][ArcForgeDesktop]::SetForegroundWindow($handle) }
         [ArcForgeDesktop]::GetForegroundWindow() -eq $handle
@@ -221,13 +252,45 @@ function Show-Explorer([string]$Folder, [string]$Select = $null) {
 
 function Get-Entries([string]$Archive) { @((Read-ZipEntries $Archive).entries | ForEach-Object { $_[0] } | Sort-Object) }
 
+$failures = 0
+
+# What the screen, the windows and the clipboard hold when a step fails,
+# before its windows are stopped.
+function Get-FailureState {
+    $script:failures += 1
+    $frames = [Collections.Generic.List[string]]::new()
+    $windows = [Collections.Generic.List[string]]::new()
+    $foreground = [ArcForgeDesktop]::GetForegroundWindow()
+    foreach ($app in $started) {
+        if ($app.HasExited) { continue }
+        foreach ($line in [ArcForgeDesktop]::Describe($app.Id)) { $windows.Add("$($app.Id): $line") }
+    }
+    if ($foreground -ne [IntPtr]::Zero) {
+        $name = "failed-$($script:failures)"
+        try { Save-Frame $foreground $name; $frames.Add("$name.png") } catch { }
+    }
+    [ordered]@{
+        foreground = [ArcForgeDesktop]::Title($foreground)
+        windows = $windows
+        clipboard_formats = [ArcForgeClipboardFiles]::Formats()
+        clipboard_files = [ArcForgeClipboardFiles]::Files()
+        frames = $frames
+    }
+}
+
+# A step whose windows run records its state here as it fails, before
+# they are stopped.
+$lastFailure = $null
+
 function Invoke-Step([string]$Name, [scriptblock]$Body) {
+    $script:lastFailure = $null
     try {
         $observed = & $Body
         $report.steps.Add([ordered]@{ step = $Name; result = 'passed'; observed = $observed })
     } catch {
+        $state = if ($script:lastFailure) { $script:lastFailure } else { Get-FailureState }
         $report.problems.Add("${Name}: $($_.Exception.Message)")
-        $report.steps.Add([ordered]@{ step = $Name; result = 'failed'; error = $_.Exception.Message })
+        $report.steps.Add([ordered]@{ step = $Name; result = 'failed'; error = $_.Exception.Message; state = $state })
     }
 }
 
@@ -249,7 +312,7 @@ try {
             $entries = Get-Entries $target
             if (($entries -join ',') -ne 'Outside.txt,target.txt') { throw "Target.zip holds $($entries -join ', ')." }
             [ordered]@{ clipboard = $copied; archive = $entries }
-        } finally { Stop-ArcForge $window }
+        } catch { $script:lastFailure = Get-FailureState; throw } finally { Stop-ArcForge $window }
     }
 
     Invoke-Step 'ArcForge copies a folder and Explorer pastes it' {
@@ -260,6 +323,7 @@ try {
             Send-To $window 'Ctrl+A'
             Send-To $window 'Ctrl+C'
             Start-Sleep -Milliseconds 1500
+            Save-Frame $window.Window 'copy-source'
             if (@([ArcForgeClipboardFiles]::Files()).Count -ne 0) { throw 'Files went on the clipboard before Explorer came to the front.' }
             $inboxWindow = Show-Explorer $inbox
             $offered = Wait-For 'ArcForge to put the files on the clipboard' {
@@ -277,7 +341,7 @@ try {
             Start-Sleep -Milliseconds 800
             Save-Frame $inboxWindow 'pasted-in-explorer'
             [ordered]@{ clipboard = $offered; history_excluded = [ArcForgeClipboardFiles]::ExcludedFromHistory() }
-        } finally { Stop-ArcForge $window }
+        } catch { $script:lastFailure = Get-FailureState; throw } finally { Stop-ArcForge $window }
     }
 
     Invoke-Step 'A cut moves between ArcForge windows only after the save' {
@@ -288,6 +352,7 @@ try {
             Show-Window $source
             Send-To $source 'Ctrl+A'
             Send-To $source 'Ctrl+X'
+            Save-Frame $source.Window 'cut-source'
             $other = Start-ArcForge $target
             Show-Window $other
             Wait-For 'the cut files on the clipboard' {
@@ -313,7 +378,7 @@ try {
             $left = @(Get-Entries $move)
             if ($left.Count -ne 0) { throw "Move.zip still holds $($left -join ', ')." }
             [ordered]@{ target = Get-Entries $target; source = $left }
-        } finally {
+        } catch { $script:lastFailure = Get-FailureState; throw } finally {
             Stop-ArcForge $other
             Stop-ArcForge $source
         }
@@ -333,7 +398,7 @@ try {
             if ((Get-FileHash -LiteralPath $locked).Hash -ne $original) { throw 'Locked.tar changed.' }
             Save-Frame $window.Window 'tar-refuses-paste'
             [ordered]@{ title = [ArcForgeDesktop]::Title($window.Window) }
-        } finally { Stop-ArcForge $window }
+        } catch { $script:lastFailure = Get-FailureState; throw } finally { Stop-ArcForge $window }
     }
 
     if ($report.problems.Count -eq 0) { $report.status = 'passed' }
