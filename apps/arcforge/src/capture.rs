@@ -1294,6 +1294,13 @@ impl Session {
                     });
                 }
                 metadata["pane_widths_points"] = json!(workspace.capture_pane_widths());
+                if matches!(scene, Scene::Text | Scene::RestoredWorkspace) {
+                    metadata["preview_rows_points"] = json!(
+                        workspace
+                            .capture_preview_rows()
+                            .map(|rect| [rect.min.x, rect.min.y, rect.max.x, rect.max.y])
+                    );
+                }
                 metadata["native_titlebar_inset_points"] =
                     json!(workspace.capture_native_titlebar_inset());
                 #[cfg(target_os = "macos")]

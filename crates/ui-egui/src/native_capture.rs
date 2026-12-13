@@ -1383,6 +1383,17 @@ impl ArchiveWorkspace {
         self.capture_pane_widths
     }
 
+    /// Bounds of the visible outline through the demo text selection. Later
+    /// rows can still be receiving file type icons when this fixture opens.
+    pub fn capture_preview_rows(&self) -> Option<egui::Rect> {
+        let (_, first) = self.capture_rows.first()?;
+        let (_, selected) = self
+            .capture_rows
+            .iter()
+            .find(|(path, _)| path == ORIGINAL_ENTRY)?;
+        Some(first.union(*selected).intersect(self.list_rect?))
+    }
+
     /// AppKit points reserved for the native titlebar and toolbar in a
     /// full-size content view.
     pub fn capture_native_titlebar_inset(&self) -> f32 {

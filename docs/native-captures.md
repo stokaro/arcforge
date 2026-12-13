@@ -1080,7 +1080,12 @@ selections, incomplete extraction, and interrupted saves. For example,
 interrupted publication and recovery, while `a_failed_extraction_reports_retained_files_and_preserves_a_failed_replacement`
 checks the exact output left by a failed CLI extraction. The capture
 validator also rejects mismatched archive revisions and a changed viewport
-or selection after returning from the compact workspace.
+or selection after returning from the compact workspace. Scenes 01 and 63
+record the rendered outline bounds from the first visible row through the
+selected guide. The validator requires the same bounds, scale, and exact
+pixels in that rectangle in both client images. The manifest records the
+checked pixel rectangle. Later rows can still be receiving file type icons,
+and the inspector and native window chrome have separate checks.
 
 The native ZIP replay generates its input from
 [its Python fixture and independent verifier](../xtask/src/gui_capture/verify_editor_extraction.py).
@@ -1100,9 +1105,14 @@ maintainers the commands, evidence and runner budgets for each desktop.
 | [File Explorer](../.github/workflows/probe-p1-outbound-explorer.yml), Windows x64 and ARM64 | 04:36 | 4:52 to 6:26 | 50 min |
 | [Nautilus](../.github/workflows/probe-arcforge-wayland-workspace.yml), Linux x64 Sway Wayland | 04:52 | 7:56 | 30 min |
 
-The outbound evidence below is from `e3918e89f`, before the schedule was
-enabled. The ordinary six-target CI still verifies the packaged programs.
-The separate desktop drag replays exercise the native capture build.
+The outbound replays passed on `74f3a73ae` in
+[Finder on macOS 15 and 26](https://github.com/stokaro/arcforge/actions/runs/49087737250),
+[File Explorer on Windows x64 and ARM64](https://github.com/stokaro/arcforge/actions/runs/49087737373),
+and [Nautilus on Sway Wayland](https://github.com/stokaro/arcforge/actions/runs/49087737296).
+Finder waits for the full selected hierarchy and checks that the promised
+empty directory is present and empty, even when the file arrives first.
+The ordinary six-target CI verifies the packaged programs. These separate
+desktop drag replays exercise the native capture build.
 [#540](https://github.com/stokaro/arcforge/issues/540) tracks X11 outbound
 drag and broader receiving-app coverage.
 

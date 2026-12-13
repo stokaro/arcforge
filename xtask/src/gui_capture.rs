@@ -1191,6 +1191,13 @@ fn capture(
                 ) {
                     let wide = read_json(&clients.join("01-text-preview.json"))?;
                     validate_workspace_transition(scene, &observed, &wide)?;
+                    if matches!(*scene, "63-pane-motion" | "63-restored-workspace") {
+                        let before = decode_png(&clients.join("01-text-preview.png"))?;
+                        let after = decode_png(&png)?;
+                        let bounds =
+                            verify_restored_preview_rows(&wide, &observed, &before, &after)?;
+                        recorded["verified_preview_rows_pixels"] = json!(bounds);
+                    }
                     if *scene == "63-pane-motion" {
                         if observed["pane_motion"]["initial_selection"]
                             != json!([wide["snapshot_id"], wide["selected_entry_id"]])
@@ -2586,6 +2593,58 @@ fn validate_workspace_transition(scene: &str, observed: &Value, wide: &Value) ->
         validate_zoomed_archive_layout(&observed["pane_widths_points"], width)?;
     }
     Ok(())
+}
+
+/// Compare the same visible rows at the same scale before and after restoring
+/// the workspace. Require identical pixels in the fixture's rendered row
+/// bounds, without relying on the asynchronous icons farther down the list.
+fn verify_restored_preview_rows(
+    wide: &Value,
+    restored: &Value,
+    before: &Raster,
+    after: &Raster,
+) -> Result<[usize; 4]> {
+    let bounds = &wide["preview_rows_points"];
+    let scale = &wide["pixels_per_point"];
+    if bounds != &restored["preview_rows_points"]
+        || scale != &restored["pixels_per_point"]
+        || [before.width, before.height] != [after.width, after.height]
+    {
+        return Err("restoring the workspace moved or rescaled the visible preview rows".into());
+    }
+    let [left, top, right, bottom]: [f64; 4] = serde_json::from_value(bounds.clone())?;
+    let scale = scale
+        .as_f64()
+        .filter(|scale| *scale > 0.0)
+        .ok_or("missing preview row scale")?;
+    let [left, top, right, bottom] = [
+        (left * scale).ceil(),
+        (top * scale).ceil(),
+        (right * scale).floor(),
+        (bottom * scale).floor(),
+    ];
+    if left < 0.0
+        || top < 0.0
+        || right > before.width as f64
+        || bottom > before.height as f64
+        || right <= left
+        || bottom <= top
+    {
+        return Err("preview row bounds lie outside the client image or have no pixels".into());
+    }
+    let bounds = [left, top, right, bottom].map(|point| point as usize);
+    let [left, top, right, bottom] = bounds;
+    for y in top..bottom {
+        let first = (y * before.width + left) * 4;
+        let last = (y * before.width + right) * 4;
+        if before.rgba[first..last] != after.rgba[first..last] {
+            return Err(format!(
+                "the visible preview rows changed after restoring the workspace at image row {y}"
+            )
+            .into());
+        }
+    }
+    Ok(bounds)
 }
 
 const PANE_MOTION_INPUTS: [&str; 8] = [
@@ -6915,6 +6974,32 @@ mod tests {
         observed = wide.clone();
         observed["selected_entry_id"] = json!(3);
         assert!(validate_workspace_transition(scene, &observed, &wide).is_err());
+    }
+
+    #[test]
+    fn restored_preview_rows_detect_a_pixel_change_and_a_shift_on_a_retina_frame() {
+        let state = json!({
+            "pixels_per_point": 2.0,
+            "preview_rows_points": [1.0, 0.5, 4.0, 2.5],
+        });
+        let raster = || Raster {
+            width: 10,
+            height: 6,
+            rgba: vec![255; 10 * 6 * 4],
+        };
+        let before = raster();
+        let mut after = raster();
+        // Pixels below the visible preview rows are outside this assertion.
+        after.rgba[(10 * 5 + 2) * 4] = 128;
+        assert_eq!(
+            verify_restored_preview_rows(&state, &state, &before, &after).unwrap(),
+            [2, 1, 8, 5]
+        );
+        after.rgba[(10 + 2) * 4] = 254;
+        assert!(verify_restored_preview_rows(&state, &state, &before, &after).is_err());
+        let mut shifted = state.clone();
+        shifted["preview_rows_points"][1] = json!(1.0);
+        assert!(verify_restored_preview_rows(&state, &shifted, &before, &before).is_err());
     }
 
     #[test]
