@@ -32,6 +32,7 @@ eframe = { workspace = true, features = ["macos-transactional-present"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
 arcforge-platform-linux.workspace = true
+smithay-clipboard.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Supply window titles and controls when the Wayland compositor delegates decorations.

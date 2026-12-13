@@ -29,6 +29,8 @@ mod post_actions;
 mod startup_failure;
 #[cfg(feature = "native-capture")]
 mod type_capture;
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+mod wayland_drop;
 mod window_size;
 #[cfg(windows)]
 mod windows_clipboard;
@@ -184,6 +186,8 @@ fn main() -> ExitCode {
                 workspace,
                 window_size: window_size::WindowSizeKeeper::new(restored),
                 open_requests: open_requests.connect(&creation.egui_ctx),
+                #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+                wayland_drops: wayland_drop::WaylandDrops::install(creation),
                 ..Default::default()
             }))
         }),
@@ -229,6 +233,8 @@ struct DesktopApp {
     form_windows: form_windows::FormWindows,
     window_size: window_size::WindowSizeKeeper,
     open_requests: open_requests::OpenRequestRouter,
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    wayland_drops: wayland_drop::WaylandDrops,
     #[cfg(feature = "native-capture")]
     capture: Option<capture::Session>,
     #[cfg(feature = "native-capture")]
@@ -273,7 +279,10 @@ impl eframe::App for DesktopApp {
         #[cfg(target_os = "macos")]
         ArchiveWorkspace::prepare_macos_pointer_input(context, input);
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-        self.workspace.hold_input_under_a_dialog(input);
+        {
+            self.wayland_drops.feed_input(input);
+            self.workspace.hold_input_under_a_dialog(input);
+        }
     }
 
     fn logic(&mut self, context: &eframe::egui::Context, frame: &mut eframe::Frame) {

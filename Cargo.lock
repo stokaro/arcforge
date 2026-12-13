@@ -272,6 +272,7 @@ dependencies = [
  "image",
  "raw-window-handle",
  "serde_json",
+ "smithay-clipboard",
  "winit",
 ]
 
@@ -4618,8 +4619,6 @@ dependencies = [
 [[package]]
 name = "smithay-clipboard"
 version = "0.7.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "71704c03f739f7745053bde45fa203a46c58d25bc5c4efba1d9a60e9dba81226"
 dependencies = [
  "libc",
  "smithay-client-toolkit 0.20.0",
@@ -5756,7 +5755,7 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 [[package]]
 name = "winit"
 version = "0.30.13"
-source = "git+https://github.com/stokaro/winit?rev=c66989d40c9f3301f14f6825c74de48b52ddbcfc#c66989d40c9f3301f14f6825c74de48b52ddbcfc"
+source = "git+https://github.com/stokaro/winit?rev=ad153ccb8e4ab720c310a4da98ea52c44b5214eb#ad153ccb8e4ab720c310a4da98ea52c44b5214eb"
 dependencies = [
  "ahash",
  "android-activity",
