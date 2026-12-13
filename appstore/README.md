@@ -7,41 +7,31 @@ The final sandboxed application still needs its own functional verification.
 
 ## Distribution boundary
 
-Only the explicitly selected **Mac App Store products** may acquire App Sandbox
+Only the explicitly selected **Mac App Store builds** may acquire App Sandbox
 restrictions, store-specific file-access behavior, feature omissions or purchase
-validation. Normal development builds and the **direct/website edition** keep
-their full existing functionality. Presence of Apple credentials must never
-select the store edition implicitly. The direct macOS binary is to be distributed
-through the project's website, not public GitHub Releases; its destination and
-publication workflow are separate delivery work. Internal GitHub Actions build
-artifacts are not a public release channel.
+validation. The full build keeps its functionality. Presence of Apple
+credentials must never select the store edition implicitly.
 
 ## Products
 
 | Product | Intended functionality | Distribution |
 | --- | --- | --- |
-| ArcForge, full direct edition | Existing formats, encryption, archive creation/editing, CLI and integrations remain available | Owner's website, Developer ID signing and notarization |
-| ArcForge, paid MAS edition | Retain all feasible functionality; adapt access and packaging for the store. Any necessary encryption exclusion requires separate classification under #637 | Existing paid Mac App Store product |
-| ArcForge Unpacker Free | Unpack unencrypted ZIP and TAR.GZ, including the `.tgz` alias; read-only browsing and supported previews. No RAR, 7z, archive passwords/cryptography or archive creation/modification | Separate free Mac App Store product, implementation in [#643](https://github.com/stokaro/arcforge/issues/643) |
+| ArcForge, Mac App Store | The paid edition: without what Apple's rules or the sandbox do not allow, and nothing else. Any necessary encryption exclusion requires separate classification under #637 | Mac App Store |
+| ArcForge Unpacker Free | Unpack unencrypted ZIP and TAR.GZ, including the `.tgz` alias; read-only browsing and supported previews. No RAR, 7z, archive passwords/cryptography or archive creation/modification. Implementation in [#643](https://github.com/stokaro/arcforge/issues/643) | Separate free Mac App Store product |
+| ArcForge, paid direct download | Existing formats, encryption, archive creation/editing, CLI and integrations remain available | Owner's site, Developer ID signing and notarization |
+| ArcForge, free build | Without creation of RAR and 7z, encryption, automation and renaming ([#784](https://github.com/stokaro/arcforge/issues/784)), signed ad hoc and never notarized | GitHub |
 
-The free product is a separate compile-time variant. Its reduced capability set
-must not constrain either full ArcForge product. Unsupported providers, archive
-cryptography and archive writers must be absent from its final executable and
-bundled helpers; hiding their controls is insufficient. Verify all three variants
-from the same source revision and preserve the common extraction safety rules.
-
-The free product may include a restrained first-party informational link about
-creating archives with full ArcForge. It must remain useful without the full app,
-an external unlock or downloaded code. Use a published App Store product link or
-neutral official documentation after validating the destination and wording;
-do not assume an external purchase call to action is approved for every storefront.
-No third-party advertising SDK is part of this product decision.
+The [distribution decision](../docs/decisions/macos-distribution.md) records the
+editions and what each leaves out. Unpacker Free is a separate compile-time
+variant: what it leaves out is absent from its final executable and helpers, and
+hiding a control is not enough. It stays useful without the full app, and it may
+have one quiet link about it. No third-party advertising SDK is part of it.
 
 ## Prepared files
 
 | File | Use |
 | --- | --- |
-| [listing.json](listing.json) | Paid ArcForge English/Russian product-page copy; preserve its name and full-product claims subject to candidate verification |
+| [listing.json](listing.json) | ArcForge English/Russian product-page copy; preserve its name, and keep a claim only if the store build meets it |
 | [free-listing.json](free-listing.json) | Separate ArcForge Unpacker Free English/Russian copy, precise scope, reviewer draft and screenshot scenes; implementation is still outstanding |
 | [review-notes.md](review-notes.md) | Reviewer walkthrough and candidate-verification checklist |
 | [screenshots.md](screenshots.md) | Six concrete shots, existing reference scenes and capture requirements |

@@ -67,15 +67,22 @@ fn fixture_root(path: &Path) -> Result<()> {
     Ok(())
 }
 
+fn mac_fixture_code(name: &str, cpu: u32, variant: Variant) -> String {
+    format!(
+        "{name} for {cpu:#x};arcforge-build-variant={};",
+        variant.name()
+    )
+}
+
 /// A Mach-O fixture: the same code for a file and an architecture wherever
 /// it is, with a signature of its own per target.
-fn mac_executable(target: &str, path: &Path) -> Vec<u8> {
+fn mac_executable(target: &str, path: &Path, variant: Variant) -> Vec<u8> {
     use crate::package::macho::{CPU_ARM64, CPU_X86_64, fixtures};
     let name = path.file_name().unwrap().to_string_lossy();
     let image = |cpu: u32| {
         fixtures::signed(
             cpu,
-            format!("{name} for {cpu:#x}").as_bytes(),
+            mac_fixture_code(&name, cpu, variant).as_bytes(),
             format!("signature of {target}").as_bytes(),
         )
     };
@@ -86,14 +93,14 @@ fn mac_executable(target: &str, path: &Path) -> Vec<u8> {
     }
 }
 
-fn executable(target: &str, path: &Path) -> Vec<u8> {
-    if target.contains("apple") {
-        return mac_executable(target, path);
+fn variant_executable(target: &Target, path: &Path) -> Vec<u8> {
+    if target.target.contains("apple") {
+        return mac_executable(&target.target, path, target.variant);
     }
-    let arm = target.starts_with("aarch64");
+    let arm = target.target.starts_with("aarch64");
     // Long enough for a PE optional header up to NumberOfRvaAndSizes.
     let mut bytes = vec![0; 200];
-    if target.contains("linux") {
+    if target.target.contains("linux") {
         bytes[..6].copy_from_slice(b"\x7fELF\x02\x01");
         bytes[18..20].copy_from_slice(&(if arm { 183_u16 } else { 62_u16 }).to_le_bytes());
     } else {
@@ -141,7 +148,7 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
     {
         let destination = staging.0.join(relative);
         fs::create_dir_all(destination.parent().unwrap())?;
-        fs::write(&destination, executable(&target.target, &destination))?;
+        fs::write(&destination, variant_executable(target, &destination))?;
     }
     for library in target.libraries() {
         fs::write(
@@ -178,10 +185,10 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
         ] {
             fs::copy(staging.0.join(filename), resources.join(filename))?;
         }
-        fs::copy(
-            staging.0.join(&target.cli),
-            staging.0.join("ArcForge.app/Contents/MacOS/arcforge-cli"),
-        )?;
+        let bundled_cli = "ArcForge.app/Contents/MacOS/arcforge-cli";
+        if target.cli != bundled_cli {
+            fs::copy(staging.0.join(&target.cli), staging.0.join(bundled_cli))?;
+        }
         fs::write(
             staging.0.join("ArcForge.app/Contents/Info.plist"),
             crate::package::macos_bundle_info_plist(target.minimum_macos()?),
@@ -201,7 +208,7 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
             .join(crate::package::quicklook::EXECUTABLE);
         fs::write(
             &executable_path,
-            executable(&target.target, &executable_path),
+            variant_executable(target, &executable_path),
         )?;
     }
     fs::create_dir_all(dist)?;
@@ -656,6 +663,111 @@ fn inspection_rejects_tampering_dirty_sources_and_wrong_target() -> Result<()> {
     bundle_fixture(&root, &dist, target, &expected)?;
     fs::write(root.join("LICENSE"), b"changed license")?;
     assert!(inspect_package(&root, &dist, target, &expected).is_err());
+    Ok(())
+}
+
+/// Neither variant's package passes for the other's, whatever it is renamed
+/// to or rebuilt from.
+#[test]
+fn inspection_refuses_the_other_variant() -> Result<()> {
+    let manifest = Manifest::load(&crate::workspace_root()?)?;
+    let directory = Directory::new()?;
+    let root = directory.0.join("source");
+    fixture_root(&root)?;
+    let universal = manifest.target(UNIVERSAL)?;
+    assert!(universal.for_variant(Variant::Full)?.is_universal());
+    let error = universal.for_variant(Variant::AppStore).unwrap_err();
+    assert!(error.to_string().contains("only for the full variant"));
+    let full = manifest.target("aarch64-apple-darwin")?;
+    let store = &full.for_variant(Variant::AppStore)?;
+    let full_build = build_info(&manifest, full, Some(COMMIT), false);
+    let store_build = build_info(&manifest, store, Some(COMMIT), false);
+    assert_eq!(full_build["variant"], "full");
+    assert_eq!(store_build["variant"], "app-store");
+    let refused = |dist: &Path, target: &Target, build: &Value| {
+        inspect_package(&root, dist, target, build)
+            .err()
+            .expect("accepted the other variant")
+            .to_string()
+    };
+
+    let dist = directory.0.join("dist-app-store");
+    bundle_fixture(&root, &dist, store, &store_build)?;
+    let (unpacked, _) = inspect_package(&root, &dist, store, &store_build)?;
+    assert!(!unpacked.0.join("arcforge-cli").exists());
+    // The release gate reads `dist` and expects no such file there.
+    let error = verify_inventory(&manifest, &dist, true, false)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("unexpected") && error.contains("-app-store.zip"),
+        "{error}"
+    );
+
+    // Code of one variant in a bundle that claims to be the other: what a
+    // reused Cargo output would produce.
+    for (claimed, build, code) in [(store, &store_build, full), (full, &full_build, store)] {
+        for relative in backends::components(claimed) {
+            let dist = directory.0.join("mixed");
+            let staging = Directory::new()?;
+            bundle_fixture(&root, &dist, claimed, build)?;
+            let good = unpack::unpack(
+                &dist.join(claimed.filename()),
+                &claimed.archive,
+                &claimed.stem(),
+            )?;
+            crate::package::copy_directory(&good.0, &staging.0)?;
+            let foreign = variant_executable(code, &staging.0.join(&relative));
+            fs::write(staging.0.join(&relative), foreign)?;
+            let error = crate::variant::verify_bundle(&staging.0, claimed)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                error.contains(&relative)
+                    && error.contains(&format!("as the {} variant", claimed.variant.name()))
+                    && error.contains(&format!("names {}", code.variant.name())),
+                "{error}"
+            );
+        }
+        crate::variant::verify_bundle(
+            &unpack::unpack(
+                &directory.0.join("mixed").join(claimed.filename()),
+                &claimed.archive,
+                &claimed.stem(),
+            )?
+            .0,
+            claimed,
+        )?;
+    }
+
+    // A package renamed to the other variant's file name.
+    for (from, build, to, expected) in [
+        (store, &store_build, full, &full_build),
+        (full, &full_build, store, &store_build),
+    ] {
+        let dist = directory.0.join(format!("renamed-{}", to.variant.name()));
+        let digest = bundle_fixture(&root, &dist, from, build)?;
+        fs::rename(dist.join(from.filename()), dist.join(to.filename()))?;
+        fs::write(
+            dist.join(format!("{}.sha256", to.filename())),
+            format!("{digest}  {}\n", to.filename()),
+        )?;
+        refused(&dist, to, expected);
+    }
+
+    // The build record of the other variant.
+    let dist = directory.0.join("record");
+    bundle_fixture(&root, &dist, store, &full_build)?;
+    assert!(refused(&dist, store, &store_build).contains("metadata mismatch"));
+
+    // The evidence of Developer ID signing in an App Store bundle.
+    let signed = Directory::new()?;
+    crate::package::copy_directory(&unpacked.0, &signed.0)?;
+    fs::write(signed.0.join(macos_signing::REPORT), b"{}")?;
+    let error = verify_bundle_inventory(&root, &signed.0, store)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains(macos_signing::REPORT), "{error}");
     Ok(())
 }
 
@@ -2041,7 +2153,7 @@ fn the_universal_bundle_holds_the_code_and_files_of_its_parts() -> Result<()> {
     let [intel, arm] = [built(0)?, built(1)?];
 
     // Signed again: other signatures over the same code.
-    let code = |cpu: u32| format!("arcforge for {cpu:#x}").into_bytes();
+    let code = |cpu| mac_fixture_code("arcforge", cpu, Variant::Full).into_bytes();
     let sign = |cpu: u32, code: &[u8]| fixtures::signed(cpu, code, &[9; 500]);
     fs::write(
         &path,

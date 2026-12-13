@@ -15,6 +15,9 @@ use super::super::temporary::crash::{self, Step};
 use super::super::temporary::{RecoveryScan, ScanLimits, Session, journal_into};
 use super::*;
 
+#[cfg(target_os = "macos")]
+mod file_grants;
+
 const STAGE_PREFIX: &str = ".arcforge-save-";
 
 /// A folder of its own for one test: the recovery root, the folder the

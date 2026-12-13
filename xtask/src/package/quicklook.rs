@@ -13,16 +13,32 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::Result;
+use crate::variant::Variant;
 
 pub(crate) const PACKAGE: &str = "arcforge-quicklook-macos";
 pub(crate) const EXECUTABLE: &str = "arcforge-quicklook";
 pub(crate) const APPEX: &str = "ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex";
 pub(crate) const BUNDLE_ID: &str = "com.stokaro.arcforge.quicklook";
 pub(crate) const PRINCIPAL_CLASS: &str = "ArcForgeQuickLookPreviewController";
-pub(crate) const ENTITLEMENTS: &str = "crates/quicklook-macos/ArcForgeQuickLook.entitlements";
 /// The committed entitlements, which a signed extension must carry exactly.
 const COMMITTED_ENTITLEMENTS: &str =
     include_str!("../../../crates/quicklook-macos/ArcForgeQuickLook.entitlements");
+/// The App Store variant's entitlements, with the reason for each in
+/// docs/mac-app-store-capabilities.md.
+const APP_STORE_ENTITLEMENTS: [(&str, &str); 3] = [
+    (
+        APPEX,
+        include_str!("../../../release/app-store/ArcForgeQuickLook.entitlements"),
+    ),
+    (
+        APP,
+        include_str!("../../../release/app-store/ArcForge.entitlements"),
+    ),
+    (
+        CLI,
+        include_str!("../../../release/app-store/arcforge-cli.entitlements"),
+    ),
+];
 /// Every type of a format the core opens by path. The first fifteen are
 /// declared by macOS itself (checked with `mdls -name kMDItemContentType`
 /// on macOS 27.2); the app imports the rest, see [`IMPORTED_TYPES`]. A
@@ -146,6 +162,7 @@ pub(crate) fn imported_types_plist() -> String {
     format!("<key>UTImportedTypeDeclarations</key><array>{declarations}</array>\n")
 }
 const APP: &str = "ArcForge.app";
+const CLI: &str = "ArcForge.app/Contents/MacOS/arcforge-cli";
 
 /// Files the extension and the ad hoc signature add to a macOS bundle.
 pub(crate) fn bundle_files() -> [String; 4] {
@@ -275,6 +292,7 @@ pub(crate) fn sign_ad_hoc(
             .arg("-B")
             .arg(root.join("scripts/macos_sign.py"))
             .arg("ad-hoc")
+            .args(["--variant", target.variant.name()])
             .arg(staging),
     )?;
     verify_signatures(staging, target)
@@ -296,11 +314,9 @@ pub(crate) fn inspect(directory: &Path, target: &crate::release::Target) -> Resu
     crate::package::verify_packaged_binary(&contents.join("MacOS").join(EXECUTABLE), target)
 }
 
-/// Verify the signatures of the app and the nested extension, and that the
-/// extension carries exactly the committed entitlements: the App Sandbox,
-/// and nothing that was not reviewed. Each slice of a universal file has a
-/// signature of its own: `codesign --verify` checks them all, but
-/// `--display` shows one, so every architecture's entitlements are read.
+/// Verify the signatures and the committed entitlements of every architecture
+/// of the app, its CLI, and its Quick Look extension. `codesign --verify`
+/// checks all slices, but `--display` reads only the selected one.
 pub(crate) fn verify_signatures(directory: &Path, target: &crate::release::Target) -> Result<()> {
     codesign(&[
         "--verify".as_ref(),
@@ -316,34 +332,58 @@ pub(crate) fn verify_signatures(directory: &Path, target: &crate::release::Targe
         directory.join(APPEX).as_os_str(),
     ])?;
     for &cpu in super::macho::cpus(&target.target) {
-        verify_entitlements(&directory.join(APPEX), super::macho::architecture(cpu)?.1)?;
+        let architecture = super::macho::architecture(cpu)?.1;
+        for (code, committed) in committed_entitlements(target.variant) {
+            let signed = signed_entitlements(&directory.join(code), architecture)?;
+            check_entitlements(target.variant, code, &signed, committed)?;
+        }
     }
     Ok(())
 }
 
-fn verify_entitlements(extension: &Path, architecture: &str) -> Result<()> {
+/// The signed code of the app and its committed entitlements, empty for
+/// none.
+fn committed_entitlements(variant: Variant) -> [(&'static str, &'static str); 3] {
+    if variant.sandboxed() {
+        APP_STORE_ENTITLEMENTS
+    } else {
+        [(APPEX, COMMITTED_ENTITLEMENTS), (APP, ""), (CLI, "")]
+    }
+}
+
+/// The entitlements in the signature of `code`, empty for none.
+fn signed_entitlements(code: &Path, architecture: &str) -> Result<String> {
     let output = Command::new("codesign")
         .args(["--display", "--architecture", architecture])
         .args(["--entitlements", "-", "--xml"])
-        .arg(extension)
+        .arg(code)
         .output()?;
     if !output.status.success() {
         return Err(format!(
-            "codesign could not read the {architecture} entitlements of the extension: {}",
+            "codesign could not read the {architecture} entitlements of {}: {}",
+            code.display(),
             String::from_utf8_lossy(&output.stderr).trim()
         )
         .into());
     }
-    let signed = String::from_utf8_lossy(&output.stdout);
-    if !sandboxed(&signed) {
-        return Err(
-            "the Quick Look extension is not signed with the App Sandbox entitlement".into(),
-        );
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+fn check_entitlements(variant: Variant, code: &str, signed: &str, committed: &str) -> Result<()> {
+    if code == APPEX {
+        if !sandboxed(signed) {
+            return Err(
+                "the Quick Look extension is not signed with the App Sandbox entitlement".into(),
+            );
+        }
+        if !variant.sandboxed() {
+            check_exceptions(signed)?;
+        }
     }
-    check_exceptions(&signed)?;
-    if entitlement_entries(&signed) != entitlement_entries(COMMITTED_ENTITLEMENTS) {
+    if entitlement_entries(signed) != entitlement_entries(committed) {
         return Err(format!(
-            "the Quick Look extension's signed entitlements differ from {ENTITLEMENTS}"
+            "the signed entitlements of {code} differ from the variant's committed ones: {}",
+            entitlement_entries(signed).unwrap_or_else(|| "none".to_owned())
         )
         .into());
     }
@@ -555,8 +595,8 @@ mod tests {
 
     #[test]
     fn the_committed_entitlements_sandbox_the_extension_with_one_exception() -> Result<()> {
-        let entitlements = fs::read_to_string(crate::workspace_root()?.join(ENTITLEMENTS))?;
-        assert!(sandboxed(&entitlements));
+        let entitlements = COMMITTED_ENTITLEMENTS;
+        assert!(sandboxed(entitlements));
         let compact: String = entitlements.split_whitespace().collect();
         // Read-only access to files the user picks, as Xcode's Quick Look
         // template has; no network, no writes, no other files.
@@ -564,11 +604,52 @@ mod tests {
             compact.contains("<key>com.apple.security.files.user-selected.read-only</key><true/>")
         );
         // And the one exception the owner decided, Launch Services opens.
-        check_exceptions(&entitlements)?;
+        check_exceptions(entitlements)?;
         assert_eq!(entitlements.matches("<key>").count(), 3);
         assert!(!sandboxed(
             "<key>com.apple.security.app-sandbox</key><false/>"
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn the_app_store_entitlements_are_the_sandbox_and_file_access() -> Result<()> {
+        for (code, committed) in committed_entitlements(Variant::AppStore) {
+            assert!(sandboxed(committed), "{code}");
+            assert!(!committed.contains("exception"), "{code}");
+            let keys: Vec<_> = committed
+                .split("<key>com.apple.security.")
+                .skip(1)
+                .filter_map(|rest| rest.split_once("</key>").map(|(name, _)| name))
+                .collect();
+            let expected: &[&str] = match code {
+                APP => &[
+                    "app-sandbox",
+                    "files.user-selected.executable",
+                    "files.user-selected.read-write",
+                ],
+                APPEX => &["app-sandbox", "files.user-selected.read-only"],
+                _ => &["app-sandbox", "inherit"],
+            };
+            assert_eq!(keys, expected, "{code}");
+            // codesign prints them in this order.
+            assert!(keys.is_sorted(), "{code}");
+            assert_eq!(keys.len(), committed.matches("<key>").count());
+            check_entitlements(Variant::AppStore, code, committed, committed)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_signatures_of_one_variant_do_not_pass_for_the_other() -> Result<()> {
+        let full = committed_entitlements(Variant::Full);
+        let store = committed_entitlements(Variant::AppStore);
+        for ((code, direct), (same, sandboxed)) in full.into_iter().zip(store) {
+            assert_eq!(code, same);
+            check_entitlements(Variant::Full, code, direct, direct)?;
+            assert!(check_entitlements(Variant::Full, code, sandboxed, direct).is_err());
+            assert!(check_entitlements(Variant::AppStore, code, direct, sandboxed).is_err());
+        }
         Ok(())
     }
 

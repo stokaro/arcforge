@@ -20,12 +20,14 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll, Waker};
 
+use arcforge_core::access::{Access, Use};
 use arcforge_core::archive::source::Interpretation;
 use arcforge_core::archive::{
     ArchiveError, ArchivePassword, OpenDiagnosis, OpenFailure, UnsupportedLayout, diagnose_open,
 };
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
+use super::file_access::Need;
 use super::jobs::Task;
 use super::lifecycle::{
     AlertAction, AlertKind, Dismiss, NativeAlert, NativeAlertAnswer, present_alert,
@@ -57,6 +59,9 @@ pub(super) struct OpenFailed {
     /// An entry that did not open as an archive in its parent's window
     /// (#54), rather than a file.
     pub nested: Option<NestedTarget>,
+    /// The App Sandbox refuses the file, or the folder with a file the
+    /// archive needs: what to ask for before the archive opens again.
+    pub refused: Option<Need>,
 }
 
 /// The entry a nested open was for, and the level it was opened from.
@@ -111,7 +116,29 @@ impl OpenFailed {
             password: None,
             password_source: None,
             nested: None,
+            refused: None,
         }
+    }
+
+    /// Find out whether the App Sandbox is why the file did not open.
+    /// Blocking; called on the worker.
+    pub(super) fn find_refused(&mut self, access: &Access) {
+        if self.nested.is_some() {
+            return;
+        }
+        self.refused = if !access.allows(&self.path, Use::Read) {
+            Some(Need::read_file(&self.path))
+        } else if self.sidecar().is_some()
+            && let Some(folder) = self.path.parent()
+            && !access.allows(folder, Use::Read)
+        {
+            Some(Need::read_folder(
+                folder,
+                &format!("open the other files of “{}”", archive_label(&self.path)),
+            ))
+        } else {
+            None
+        };
     }
 
     /// An entry of `parent` that did not open as an archive (#54): why,
@@ -162,6 +189,7 @@ impl OpenFailed {
                 entry,
                 from_copy,
             }),
+            refused: None,
         }
     }
 
@@ -191,6 +219,7 @@ impl OpenFailed {
             password: None,
             password_source: None,
             nested: None,
+            refused: None,
         })
     }
 
@@ -639,6 +668,10 @@ impl ArchiveWorkspace {
             self.report_nested_failure(failed);
             return;
         }
+        if let Some(need) = failed.refused.take() {
+            self.ask_and_open_again(need, failed);
+            return;
+        }
         // A file whose list of entries is encrypted opens with its
         // password: ask for it, or again after a wrong one, instead of
         // reporting a failure.
@@ -716,6 +749,32 @@ impl ArchiveWorkspace {
         if asks && !matches!(self.open_failure, Some(Pending::Asking { .. })) {
             self.open_failure = Some(Pending::Ask(Box::new(failed)));
         }
+    }
+
+    /// Ask for what the App Sandbox refused and open the archive again.
+    /// Without it an archive whose other files are refused is reported, and
+    /// its alert can choose them one by one.
+    fn ask_and_open_again(&mut self, need: Need, failed: OpenFailed) {
+        let name = failed.name();
+        let refused_file = need.path == failed.path;
+        self.status = format!("“{name}” needs your permission.");
+        self.ask_access([need], move |workspace, allowed, context| {
+            if allowed {
+                let password = failed.password.as_ref().map(ArchivePassword::share);
+                workspace.open_document_within(
+                    failed.path,
+                    password,
+                    failed.open_as,
+                    None,
+                    context,
+                );
+            } else if !refused_file {
+                workspace.report_open_failure(failed);
+            } else if workspace.error.is_none() {
+                workspace.status =
+                    format!("“{name}” was not opened: ArcForge is not allowed to read it.");
+            }
+        });
     }
 
     /// Another document is being opened: an alert not yet shown is no

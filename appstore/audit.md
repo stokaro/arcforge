@@ -3,8 +3,9 @@
 Source reviewed: `98ff42712128eb2468e96571f6e8d6d79be0d8a9`, 7 December 2026.
 This is a source inventory to finish against the actual signed Mac App Store
 candidate. It is not a completed runtime audit or an export classification.
-All adaptation discussed here applies only to the store edition. The full
-direct/website edition retains its existing functionality.
+All adaptation discussed here applies only to the store edition. The ordinary
+build, which is the paid direct download and the free GitHub build, retains its
+existing functionality.
 
 ## Product-page claims
 

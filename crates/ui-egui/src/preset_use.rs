@@ -225,6 +225,22 @@ impl FollowUp {
         }
     }
 
+    /// The files and folders the actions move, and where to.
+    pub fn paths(&self) -> impl Iterator<Item = &Path> {
+        self.sources
+            .iter()
+            .map(PathBuf::as_path)
+            .chain(self.folder())
+    }
+
+    /// The folder the sources go to.
+    pub fn folder(&self) -> Option<&Path> {
+        match &self.plan.sources {
+            SourceAction::Move { folder } => Some(folder),
+            SourceAction::Keep | SourceAction::Trash => None,
+        }
+    }
+
     fn before_creating(
         &self,
         archives: &[PathBuf],

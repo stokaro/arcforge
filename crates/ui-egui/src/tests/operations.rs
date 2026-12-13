@@ -31,7 +31,7 @@ impl Held {
     fn run(&self, (id, request): (JobId, Request), context: &egui::Context) {
         let progress = Arc::default();
         let report = crate::jobs::reporter(&request, &progress, context);
-        let result = crate::jobs::complete(&request, &report);
+        let result = crate::jobs::complete(&request, &report, &Default::default());
         self.reply(id, &request, result);
     }
 

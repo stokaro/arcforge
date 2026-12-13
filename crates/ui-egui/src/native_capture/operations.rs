@@ -88,6 +88,7 @@ impl ArchiveWorkspace {
                     running: 2,
                     queued: 64,
                 },
+                self.access.clone(),
             );
             queue.capture_gate = Some(Arc::clone(&gate));
             self.operations.queue = Some(queue);

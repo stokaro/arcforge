@@ -23,13 +23,14 @@ use arcforge_core::archive::stream::{STREAM_CREATE_POLICY, StreamFormat, StreamW
 use arcforge_core::archive::tar::{TarVariant, TarWriteOptions};
 use arcforge_core::archive::{
     ArchiveError, BatchOutput, CreateBatchPlan, CreateCompression, CreateFormat, CreateOptions,
-    CreatePhase, CreateProgress, CreateReport, CreatedArchiveBatch, InputAction, InputSkip,
-    MetadataPolicy, NewArchiveEncryption, NewArchiveInputs, PlanSummary, PlannedInput, ZipSizeMode,
-    escape_display, password_formats,
+    CreatePhase, CreateProgress, CreateReport, CreatedArchiveBatch, InputAction, InputPlan,
+    InputSkip, MetadataPolicy, NewArchiveEncryption, NewArchiveInputs, PlanSummary, PlannedInput,
+    ZipSizeMode, escape_display, password_formats,
 };
 use arcforge_core::settings::{Settings, ZipWriteProfile};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
+use super::file_access::Need;
 use super::file_picker::{SaveFormat, SaveFormats};
 use super::jobs::{PreparedDocument, Task, ViewMode, ViewRow};
 use super::lifecycle::{
@@ -121,6 +122,18 @@ impl CreationPlan {
 
     fn separate(&self) -> bool {
         matches!(self, Self::Separate(_))
+    }
+
+    /// Each archive's inputs.
+    pub(super) fn for_each<'a>(&'a self, visit: &mut dyn FnMut(&'a InputPlan)) {
+        match self {
+            Self::Combined(plan) => visit(plan.preview()),
+            Self::Separate(batch) => {
+                for planned in batch.archives() {
+                    visit(planned.inputs.preview());
+                }
+            }
+        }
     }
 
     /// What a plan of Separate Outputs was made for.
@@ -2801,6 +2814,42 @@ impl ArchiveWorkspace {
                 return;
             }
         };
+        let Some(creation) = &self.new_archive else {
+            return;
+        };
+        // A set's other files lie beside the one the panel named.
+        let several = creation
+            .rar()
+            .is_some_and(|rar| rar.volume_size.is_some() || rar.recovery_volumes.is_some());
+        let mut needs = vec![if creation.separate {
+            Need::change_folder(&destination, "save the new archives there")
+        } else if several {
+            let folder = destination.parent().unwrap_or(&destination);
+            Need::change_folder(folder, "save the volumes there")
+        } else {
+            Need::save(&destination)
+        }];
+        if let Some(folder) = after.as_ref().and_then(FollowUp::folder) {
+            needs.push(Need::change_folder(folder, "move the files there"));
+        }
+        self.with_access(needs, context, move |workspace, allowed, context| {
+            if allowed {
+                workspace.create_at(&sources, inputs, destination, after, context);
+            } else if let Some(creation) = &mut workspace.new_archive {
+                creation.asks_destination = true;
+                creation.step = Step::Review;
+            }
+        });
+    }
+
+    fn create_at(
+        &mut self,
+        sources: &[PathBuf],
+        inputs: CreationPlan,
+        destination: PathBuf,
+        after: Option<FollowUp>,
+        context: &egui::Context,
+    ) {
         let Some(creation) = &mut self.new_archive else {
             return;
         };
@@ -2826,7 +2875,7 @@ impl ArchiveWorkspace {
         // that writes either waits for it, and the window's worker stays
         // free (#46).
         let mut claims = arcforge_core::jobs::Claims::default().write(&destination);
-        for source in &sources {
+        for source in sources {
             claims = claims.read(source);
         }
         let label = super::archive_label(&destination);

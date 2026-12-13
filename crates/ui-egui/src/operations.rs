@@ -251,10 +251,9 @@ impl ArchiveWorkspace {
             zip_write_profile: self.zip_write_profile,
             task,
         };
-        let queue = self
-            .operations
-            .queue
-            .get_or_insert_with(|| JobQueue::new(context.clone(), Default::default()));
+        let queue = self.operations.queue.get_or_insert_with(|| {
+            JobQueue::new(context.clone(), Default::default(), self.access.clone())
+        });
         let id = queue
             .submit(operation.kind(), title, claims, request)
             .map_err(|full| full.to_string())?;

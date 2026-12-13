@@ -20,6 +20,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime};
 
+use arcforge_core::access::Access;
 use arcforge_core::archive::{
     ArchiveError, CancellationToken, ConversionProgress, CreatePhase, CreateProgress, EntryId,
     ExtractionPhase,
@@ -39,7 +40,7 @@ pub(super) type Ended = (JobId, Reply);
 
 /// Where started requests go.
 enum Runner {
-    Threads(egui::Context),
+    Threads(egui::Context, Access),
     #[cfg(test)]
     Test(Sender<(JobId, Request)>),
 }
@@ -92,8 +93,8 @@ pub(super) struct JobQueue {
 }
 
 impl JobQueue {
-    pub fn new(context: egui::Context, limits: JobLimits) -> Self {
-        Self::with_runner(Runner::Threads(context), limits)
+    pub fn new(context: egui::Context, limits: JobLimits, access: Access) -> Self {
+        Self::with_runner(Runner::Threads(context, access), limits)
     }
 
     /// A queue whose started requests go to the test, which sends the
@@ -173,8 +174,9 @@ impl JobQueue {
         job.measured = false;
         job.view = None;
         match &self.runner {
-            Runner::Threads(context) => {
+            Runner::Threads(context, access) => {
                 let (finished, context) = (self.finished.0.clone(), context.clone());
+                let access = access.clone();
                 let (progress, solid) = (Arc::clone(&job.progress), Arc::clone(&job.solid));
                 let ticket = request.ticket;
                 #[cfg(feature = "native-capture")]
@@ -190,9 +192,10 @@ impl JobQueue {
                         let report = jobs::reporter(&request, &progress, &context);
                         // A job that panics still ends, so the window does
                         // not wait for it forever.
-                        let result =
-                            catch_unwind(AssertUnwindSafe(|| jobs::complete(&request, &report)))
-                                .unwrap_or_else(|_| Err(ArchiveError::Io(LOST.into())));
+                        let result = catch_unwind(AssertUnwindSafe(|| {
+                            jobs::complete(&request, &report, &access)
+                        }))
+                        .unwrap_or_else(|_| Err(ArchiveError::Io(LOST.into())));
                         // The window may be gone; nothing waits then.
                         let _ = finished.send((id, Reply { ticket, result }));
                         context.request_repaint();

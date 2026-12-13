@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::Result;
+use crate::variant::Variant;
 
 pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 const SCHEMA_VERSION: u64 = 3;
@@ -26,7 +27,7 @@ pub(crate) struct Library {
 }
 
 /// One architecture of the universal bundle.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Slice {
     /// The target whose bundle the slice comes from, and whose computers
     /// must run it.
@@ -36,9 +37,12 @@ pub(crate) struct Slice {
     pub runner: String,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Target {
     pub target: String,
+    /// The build variant this bundle delivers; the manifest's rows are the
+    /// full one.
+    pub variant: Variant,
     pub runner: String,
     pub archive: String,
     pub cli: String,
@@ -54,6 +58,32 @@ pub(crate) struct Target {
 }
 
 impl Target {
+    /// This target as `variant` delivers it. A sandboxed variant is the
+    /// application alone: no command-line tool beside it, no disk image.
+    pub fn for_variant(&self, variant: Variant) -> Result<Self> {
+        if self.is_universal() && variant != Variant::Full {
+            return Err(format!(
+                "the universal macOS bundle is available only for the full variant, not {}",
+                variant.name()
+            )
+            .into());
+        }
+        let mut target = self.clone();
+        target.variant = variant;
+        if variant != Variant::Full && self.minimum_macos.is_none() {
+            return Err(format!(
+                "the {} variant exists only for macOS, not for {}",
+                variant.name(),
+                self.target
+            )
+            .into());
+        }
+        if variant.sandboxed() {
+            target.cli = "ArcForge.app/Contents/MacOS/arcforge-cli".to_owned();
+        }
+        Ok(target)
+    }
+
     pub fn is_universal(&self) -> bool {
         !self.slices.is_empty()
     }
@@ -65,18 +95,6 @@ impl Target {
             host
         } else {
             &self.target
-        }
-    }
-
-    /// What a user runs to make this bundle again, for error messages.
-    pub fn rebuild(&self) -> String {
-        if self.is_universal() {
-            "rebuild the bundle with `cargo xtask package-universal` from this checkout".to_owned()
-        } else {
-            format!(
-                "rebuild the bundle with `cargo xtask package --target {}` from this checkout",
-                self.target
-            )
         }
     }
 
@@ -107,7 +125,27 @@ impl Target {
     }
 
     pub fn stem(&self) -> String {
-        format!("arcforge-{VERSION}-{}", self.target)
+        format!(
+            "arcforge-{VERSION}-{}{}",
+            self.target,
+            self.variant.suffix()
+        )
+    }
+
+    /// What a user runs to make this bundle again, for error messages.
+    pub fn rebuild(&self) -> String {
+        if self.is_universal() {
+            return "rebuild the bundle with `cargo xtask package-universal` from this checkout"
+                .to_owned();
+        }
+        let variant = match self.variant {
+            Variant::Full => String::new(),
+            variant => format!(" --variant {}", variant.name()),
+        };
+        format!(
+            "rebuild the bundle with `cargo xtask package --target {}{variant}` from this checkout",
+            self.target
+        )
     }
 
     pub fn filename(&self) -> String {
@@ -183,6 +221,7 @@ impl Target {
     pub fn disk_image_filename(&self) -> Option<String> {
         self.minimum_macos
             .as_ref()
+            .filter(|_| !self.variant.sandboxed())
             .map(|_| format!("{}-unsigned.dmg", self.stem()))
     }
 
@@ -313,6 +352,7 @@ impl Manifest {
             };
             targets.push(Target {
                 target: target.to_owned(),
+                variant: Variant::default(),
                 runner: runner.to_owned(),
                 archive: actual.0.to_owned(),
                 cli: actual.1.to_owned(),
@@ -403,6 +443,7 @@ fn universal(value: &Value, targets: &[Target]) -> Result<Target> {
     }
     Ok(Target {
         target: UNIVERSAL.to_owned(),
+        variant: Variant::Full,
         runner: rows[0].runner.clone(),
         archive: rows[0].archive.clone(),
         cli: rows[0].cli.clone(),

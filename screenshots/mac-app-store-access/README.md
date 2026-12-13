@@ -1,0 +1,48 @@
+# ZIP access in the Mac App Store variant
+
+The installed App Store build offers to recover a ZIP when publication of an
+edited copy fails. For Extract Beside, the native Allow panel grants access to
+the containing folder. The replay verifies that Cancel leaves the folder and
+archive unchanged, successful extraction writes both entries, and the saved
+grant works after restarting ArcForge.
+
+| System | Recovery offer | Extraction complete |
+| --- | --- | --- |
+| macOS 15.8.3 (24H241) | [Recovery alert](macos-15/01-save-recovery.png) | [Status and unchanged source](macos-15/02-extracted-beside.png) |
+| macOS 26.7.3 (25G342) | [Recovery alert](macos-26/01-save-recovery.png) | [Status and unchanged source](macos-26/02-extracted-beside.png) |
+
+These are original whole-display PNGs, including macOS chrome, from two hosted
+Apple silicon runners. The AppKit workspace is about 1,280 × 800 points on a
+1,480 × 960 point display at 2× backing scale in light appearance. The recovery
+alert stays centered above the dimmed workspace. The extraction result is shown
+in the lower-left status bar with the original archive still open.
+
+## Reproduce
+
+1. Build with `cargo xtask package --target aarch64-apple-darwin --variant app-store`
+   and check with `cargo xtask verify-package --target aarch64-apple-darwin --variant app-store`.
+   Install the ad hoc-signed bundle in Applications and launch it.
+2. Create two independent ZIP fixtures named `sample.zip` using Python's
+   `zipfile`. Give each `Guide.txt` and `Notes.txt` with the UTF-8 bytes
+   `guide\n` and `notes\n`, respectively.
+3. Open one fixture using a file grant. Rename `Notes.txt`, deny replacement
+   by removing the containing folder's write permission, and save. Restore
+   write permission and retry. The report checks source preservation after
+   the failure and the renamed entry after retry. The next launch shows the
+   native recovery offer for the retained copy from the failed save.
+4. Open the other ZIP using a file grant. Run Extract with the Beside preset
+   and cancel the containing-folder panel. Start again, choose Allow, and
+   accept Extract With Metadata. The completion capture shows two extracted
+   files. The replay reads both output payloads, closes ArcForge, and removes
+   the fixture's output folder. After a restart it extracts again without
+   another grant panel and compares the payloads and original archive again.
+
+The [hosted replay](https://github.com/stokaro/arcforge/actions/runs/49010337046)
+packaged source `891923a68ad36d7ea524ddecb5121a1d93652bd6`. This was
+`eecc85b36` with the replay-only workflow and driver added. The
+[macOS 15 report and captures](https://github.com/stokaro/arcforge/actions/runs/49010337046/artifacts/16633185905)
+and
+[macOS 26 report and captures](https://github.com/stokaro/arcforge/actions/runs/49010337046/artifacts/16633016166)
+record the same clean App Store bundle. The
+[capability matrix](../../docs/mac-app-store-capabilities.md) covers the other
+App Sandbox operations.

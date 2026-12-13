@@ -50,7 +50,7 @@ impl HeldJobs {
     pub(super) fn run(&self, request: &Request, context: &egui::Context) {
         let progress = Arc::default();
         let report = jobs::reporter(request, &progress, context);
-        let result = jobs::complete(request, &report);
+        let result = jobs::complete(request, &report, &Default::default());
         self.send(Reply {
             ticket: request.ticket,
             result,
@@ -11162,6 +11162,7 @@ mod disk_drop;
 mod drag_targets;
 mod drawn_forms;
 mod extraction_sheet;
+mod file_access;
 mod filters;
 mod forms;
 mod help;

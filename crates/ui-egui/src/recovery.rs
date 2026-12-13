@@ -35,6 +35,7 @@ use arcforge_core::archive::{
 };
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
+use super::file_access::Need;
 use super::jobs::{JobProgress, ReportProgress, Task};
 use super::lifecycle::{
     AlertAction, AlertKind, Dismiss, NativeAlert, NativeAlertAnswer, present_alert,
@@ -101,6 +102,19 @@ pub(super) enum RecoveryCompleted {
 }
 
 impl RecoveryTask {
+    /// The files and folders it reads and writes.
+    pub(super) fn paths(&self) -> Vec<&Path> {
+        match self {
+            Self::Check { path } => vec![path],
+            Self::Rebuild { path, folder } => vec![path, folder],
+            Self::Repair {
+                source,
+                destination,
+                ..
+            } => vec![source, destination],
+        }
+    }
+
     /// Run on the worker. Progress counts MiB read or written.
     pub(super) fn execute(
         &self,
@@ -752,9 +766,16 @@ impl ArchiveWorkspace {
             self.status = reason.into();
             return;
         }
-        let running = Running::Check { path: path.clone() };
-        let status = format!("{}…", running.action());
-        self.submit_recovery(RecoveryTask::Check { path }, running, &status, context);
+        let folder = path.parent().unwrap_or(&path);
+        let need = Need::read_folder(folder, "check the volumes in it");
+        self.with_access([need], context, |workspace, allowed, context| {
+            if !allowed {
+                return;
+            }
+            let running = Running::Check { path: path.clone() };
+            let status = format!("{}…", running.action());
+            workspace.submit_recovery(RecoveryTask::Check { path }, running, &status, context);
+        });
     }
 
     /// File > Repair Archive, or Repair… in the alert about a file that did
@@ -829,6 +850,15 @@ impl ArchiveWorkspace {
     }
 
     fn rebuild_into(&mut self, path: PathBuf, folder: PathBuf, context: &egui::Context) {
+        let need = Need::change_folder(&folder, "put the rebuilt volumes there");
+        self.with_access([need], context, |workspace, allowed, context| {
+            if allowed {
+                workspace.rebuild_into_allowed(path, folder, context);
+            }
+        });
+    }
+
+    fn rebuild_into_allowed(&mut self, path: PathBuf, folder: PathBuf, context: &egui::Context) {
         if let Some(reason) = self.recovery_blocked() {
             self.status = reason.into();
             return;

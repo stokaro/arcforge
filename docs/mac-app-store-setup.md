@@ -2,7 +2,7 @@
 
 Tracking: [publication checklist #571](https://github.com/stokaro/arcforge/issues/571).
 The [distribution decision](decisions/macos-distribution.md) keeps store-only
-restrictions out of the full direct/website edition.
+restrictions out of the other builds.
 
 ## Prepared GitHub configuration
 

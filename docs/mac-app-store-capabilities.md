@@ -1,0 +1,203 @@
+# What the Mac App Store variant can do
+
+The `app-store` [build variant](decisions/build-variants.md) is the paid ArcForge
+in the Mac App Store. It leaves out only what Apple's rules or the App Sandbox
+forbid. This page compares it with the `full` variant, names the issue that
+adapts each difference, and gives the reason for every omission and entitlement.
+
+State of 11 December 2026 ([#634](https://github.com/stokaro/arcforge/issues/634)):
+ArcForge asks for the files and folders an operation needs and keeps the folders
+for later runs. [How it works](architecture.md#file-access-in-the-app-sandbox).
+The system integrations are [#635](https://github.com/stokaro/arcforge/issues/635).
+
+"Seen" in the tables records observations of the packaged application signed
+ad hoc with the entitlements below. Earlier runs used disposable macOS 15.7.7
+and 26.6.2 virtual machines. The [hosted diagnostic run](https://github.com/stokaro/arcforge/actions/runs/48869208576)
+used source `998df49d` on Apple silicon with macOS 15.8.3 and 26.7.3. On both
+runners a failed save preserved the source, reopening offered recovery, and a
+retry wrote the renamed entry. Canceling the folder grant left the source and
+destination unchanged. Allow advanced to Review Extraction Metadata, where the
+diagnostic stopped. The [macOS 15 report](https://github.com/stokaro/arcforge/actions/runs/48869208576/artifacts/16566669964)
+and [macOS 26 report](https://github.com/stokaro/arcforge/actions/runs/48869208576/artifacts/16568480745)
+contain the reports and panel captures.
+
+The [installed App Store replay](https://github.com/stokaro/arcforge/actions/runs/49010337046)
+repeated the failed save, recovery offer, and successful retry on the same two
+macOS versions. It completed Extract Beside after Allow and compared both
+extracted files byte for byte. It repeated extraction after restarting without
+another grant panel. Cancel left the archive and folder unchanged. See the
+[native captures and fixture](../screenshots/mac-app-store-access/README.md).
+
+"Test tool" refers to a separate program with the application's entitlements.
+"Not tried" is an open question.
+
+The full variant does everything in the tables without a question, also after
+these changes: it never asks for access, and its paths, discovery of folders and
+operations are the same as before.
+
+## What is left out
+
+| Capability | Reason | Instead |
+| --- | --- | --- |
+| Open in ArcForge in the Quick Look preview | An extension may open its application only with a temporary sandbox exception, and App Review asks for a justification of every one ([decision](decisions/native-preview-hosts.md#open-in-arcforge)) | Open the file in Finder |
+| The CLI beside the application | The store delivers one application | The CLI is inside the application; see [the CLI](#the-command-line-tool) |
+| Programs that a preset runs after an operation | The sandbox refuses a program the user installed, and choosing it in a panel does not change that ([Apple](https://developer.apple.com/documentation/security/accessing-files-from-the-macos-app-sandbox)). A program of macOS runs, but only inside the sandbox | The other actions afterward: the Trash, a folder for the sources, Show in Finder and the notification. A preset with programs keeps them in its file, and its window offers Remove Programs; [#635](https://github.com/stokaro/arcforge/issues/635) may bring scripts back from `~/Library/Application Scripts` |
+
+Nothing else is left out: no format, no encryption and no other command of the window.
+[#637](https://github.com/stokaro/arcforge/issues/637) reviews the encryption and
+has not asked for an exclusion.
+
+## Archives
+
+The variant has the same code here. Only three places ask which variant they are
+in: the text that packaging reads back, the edition in a problem report, and the
+button of the Quick Look extension. No dependency asks it, and the executables
+load the same system libraries as in the full variant.
+
+| Capability | App Store | Adapted by |
+| --- | --- | --- |
+| Browse, preview, test, hash and extract every format in [formats](formats.md), encrypted ones included | Seen with ZIP. Packaging asks the CLI for its providers and compares them with the manifest, as for the full variant | None |
+| Create, edit, encrypt, split, repair | Seen: edits saved in place and under a new name, a RAR set with volumes created, a missing volume rebuilt. Encryption and Repair Archive were not tried; they write like the others | None |
+| Passwords remembered in the keychain | Test tool: adds, reads and deletes an item | [#635](https://github.com/stokaro/arcforge/issues/635), also for [items of another variant](#beside-another-variant) |
+
+## Files
+
+The sandbox grants the files and folders that the user names in a system panel,
+by a drop or by opening them from Finder. A grant for a file does not cover its
+folder. Where an operation needs a folder that the user has not named, ArcForge
+shows an open panel as a sheet, at that folder, with one sentence that says what
+for. Allow gives the folder for this and later runs; Cancel ends the command
+before anything is written, and the archive and the staged edits stay as they
+were. ArcForge asks once per folder and never for the folder of a save.
+
+| Operation | App Store | Adapted by |
+| --- | --- | --- |
+| Open an archive in the Open panel, also while another one is open | Seen | None |
+| Open from Finder, `open -a ArcForge file` | Seen | None |
+| Drop an archive on the window | Seen: it opens and saves in place without a question | None |
+| Drop files into an open archive | Seen: they are added without a question | None |
+| Extract into a folder chosen in the panel | Seen | None |
+| Save in place | Seen, without a question. The new version is staged in the folder macOS makes for replacing the archive, then checked and renamed over it, as in the full variant. The folder of the archive is not read | #634 |
+| Save As, under a new name or over another file | Seen, without a question: the save panel names the file | #634 |
+| A save that the file system refuses | Seen with a folder of mode 555: the archive is unchanged, the window says that the changes are still staged and where the checked copy is, and the next start offers it to recover. A second save after the folder was writable again succeeded | #634 |
+| Extract beside the archive, which the preset Beside does | Seen: one question for the folder; none after a restart. Cancel leaves the folder and the archive as they were | #634 |
+| Open a RAR volume set or a split ZIP | Seen: one question for the folder of the set. Cancel leaves the alert about the missing volume with Choose File…. After Allow the set opens and tests intact, also after a restart without a question | #634 |
+| Rebuild Volumes from recovery volumes | Seen: one question for the folder of the set; the rebuilt volume is the lost one byte for byte | #634 |
+| Open a path from an argument, or in Open by Path | Seen: a question for the file, with the file selected in the panel. Cancel leaves the window empty. Another file chosen in that panel is refused with a sentence that names the right one | #634 |
+| Files in the sidebar | Seen: the user's Desktop, Documents and Downloads. Each asks once when it is opened, and the answer stays after a restart. Cancel leaves the folder closed | #634 |
+| A pinned folder in Files | Seen: kept, watched for new archives, and shown after a restart without a question | #634 |
+| Recent archives after a restart | Not kept between runs in any variant yet ([#50](https://github.com/stokaro/arcforge/issues/50)), so there is no bookmark for them | #50 |
+| Rename the archive file, Move To…, Move to Trash | Seen: rename in the save panel and Move To in the folder panel, each without another question. The Trash works with the grant for the file | #634 |
+| Presets with a folder for the result or for the archive afterward | Seen: one question for each folder the first time, none later. A preset that moves the archive to the Trash afterward needs none | #634 |
+| New Archive with volumes, into the folder of a preset | Seen: one question for the folder, because a set has more files than the one named. Cancel returns to the review, which then offers Choose Destination…, and writes nothing. After Allow the four volumes are written | #634 |
+| Update from Disk | Not tried. It reads the files the user names in a panel or a drop | None |
+| A volume that is not the startup disk | Seen on ExFAT: save in place without a question, extraction after one question for the volume. macOS leaves an empty `.TemporaryItems` folder at the root of such a volume | #634 |
+| Extracted programs and scripts | Seen: from an archive without a download mark they keep their permissions and start. From a downloaded archive they get its mark, and Gatekeeper stops the app as in the full variant | #634 |
+| A kept folder that was moved, renamed or deleted | Seen with a damaged bookmark: ArcForge asks for the folder again. A new folder at the old path of a moved one could be used without a question; macOS allowed it, and ArcForge does not count on that | #634 |
+| Cancel an extraction | Seen with a job that had its folder from a bookmark only: Stop ends it, the sheet names the incomplete file, the new folder keeps the completed files as in the full variant, and the archive is unchanged | #634 |
+
+## macOS integration
+
+| Capability | App Store now | Adapted by |
+| --- | --- | --- |
+| Open an entry in its application, and Open With | Test tool: both open a file of the container | #635 |
+| Watch the copy and stage its changes | Not tried. The copy is in the container, where the editor must be able to write | #635 |
+| Show in Finder | Seen with the settings file | None |
+| Quick Look preview of archives | macOS starts the extension, for example in the Open panel. Its pictures were not compared with the full variant's | #635 |
+| Always Open with ArcForge | Seen on macOS 26, which asks the user. Refused on macOS 15 | #635: say on macOS 15 that Get Info in Finder sets it |
+| Notifications, the Dock and recent documents | Not tried | #635 |
+| Programs after an extraction or a save | [Left out](#what-is-left-out). Test tool: a program of macOS runs, inside the sandbox. A user's own program is not found | #635, for example with scripts in the folder macOS has for them, `~/Library/Application Scripts/com.stokaro.arcforge` |
+| Trash the sources afterward | Seen with a preset | None |
+| Midnight Commander integration | It runs the CLI from a terminal, which is refused | #635 |
+
+## Settings and temporary files
+
+The sandbox puts the home folder of the process into
+`~/Library/Containers/com.stokaro.arcforge/Data`. ArcForge asks macOS for its
+folders, so nothing had to change.
+
+| What | Full | App Store |
+| --- | --- | --- |
+| Settings and presets | `~/Library/Application Support/ArcForge` | The same path in the container. Seen |
+| Temporary copies and their recovery | `arcforge-{uid}` in the user's temporary folder | The same name in the container's `tmp` |
+| Folders the user allowed | None | `folder-access.json` beside the settings: the path and the security-scoped bookmark of each, the 128 used last |
+| A save's stage | `.arcforge-save-…` beside the archive | The same when the folder is allowed. Otherwise in the folder macOS makes for replacing that file, on its volume, which macOS clears after some days |
+| `ARCFORGE_PORTABLE_HOME` | Any folder | Only one that ArcForge may write, such as a folder of the container |
+
+## The command-line tool
+
+The CLI is in `Contents/MacOS` as in the full variant, signed with the sandbox
+and `com.apple.security.inherit`. Such a tool has the sandbox of the process that
+starts it, and macOS stops it at once when that process has none. Both were seen:
+a sandboxed parent runs `arcforge-cli version`, and a terminal gets a crash with
+signal 5. So nobody can use it from a terminal or a script today. The application
+does not start it either.
+
+Apple requires a sandbox for every executable in a store application. A CLI with
+its own sandbox, without `inherit`, also stopped at its start in the one way that
+was tried. #635 decides whether the CLI stays and how it can be used. It is kept
+until then because nothing forbids it.
+
+## Entitlements
+
+The files are in [`release/app-store`](../release/app-store). Signing uses them
+as they are, and `verify-package --variant app-store` fails on one more or one
+less.
+
+| Executable | Entitlement | Reason |
+| --- | --- | --- |
+| All | `com.apple.security.app-sandbox` | The store requires it for every executable |
+| Application | `com.apple.security.files.user-selected.executable` | Extracted programs and scripts keep their permission to run. Without it macOS gives each file the application writes a quarantine attribute that stops it from starting, also when the archive was not downloaded. The App Review asks for a reason for it; this is the reason. A downloaded archive passes its own mark to the files, so Gatekeeper checks them as in the full variant |
+| Application | `com.apple.security.files.user-selected.read-write` | Open, change and create the files the user names |
+| Extension | `com.apple.security.files.user-selected.read-only` | Read the file that Quick Look shows. The same as in the full variant |
+| CLI | `com.apple.security.inherit` | Work with the files of the application that starts it. Apple allows no other sandbox entitlement beside these two |
+
+There is no network entitlement, because ArcForge makes no connection; links open
+in the browser. There is none for Downloads or other standard folders either: the
+user names a folder once, and ArcForge keeps a bookmark of it. Security-scoped
+bookmarks need no entitlement since macOS 10.7.3; they need a signature, so a
+package signed ad hoc makes them and one without a signature does not.
+
+## What the sandbox refused
+
+The lines are from the system log of the runs above, without the time. macOS
+does not log every refusal, so the driver also recorded the refused calls of
+ArcForge with `fs_usage`. With #634 each refusal is expected: ArcForge tries
+before it asks, or uses another way.
+
+| Operation | What was refused | What ArcForge does |
+| --- | --- | --- |
+| Save in place, Save As | `deny(1) file-read-data` of the archive's folder; `open` of the folder for reading, `access` for writing and `mkdirat` of the stage in it | Opens the folder for searching only and stages in the replacement folder |
+| Open a volume set | `deny(1) file-read-data` of the set's folder | Asks for the folder |
+| Extract beside, Files, a path argument | The same for the folder or the file | Asks for it |
+| Always Open with ArcForge, macOS 15 | No line. ArcForge shows "The default application was not changed: The file couldn’t be opened.", and the error below it is −54, `permErr` | #635 |
+| Each start, macOS 15 | `deny(1) hid-control` for `arcforge` and `arcforge-quicklook` | Nothing; no effect seen |
+| Some starts | `deny(1) iokit-open-user-client AppleNVMeEANUC` | Nothing; no effect seen |
+| Each start of the extension, macOS 26 | `arcforge-quicklook deny(1) mach-lookup com.apple.backboard.hid-services.xpc` | Nothing; no effect seen |
+
+The CLI as a child of the sandboxed application, with a file that was not
+granted, gets `deny(1) file-read-data` for that file (#633). The application does
+not start it.
+
+## Beside another variant
+
+The full variant, the free build on GitHub and the store application have the
+bundle ID `com.stokaro.arcforge`, because it is registered for the store and the
+other builds already use it. Unpacker Free gets `com.stokaro.arcforge.unpacker`
+with [#643](https://github.com/stokaro/arcforge/issues/643). Two applications with
+one bundle ID on a Mac are not a supported installation. What follows from the
+shared ID:
+
+- Both are named ArcForge.app and replace each other in Applications. From two
+  folders, macOS chooses the copy that opens a file and the copy whose Quick Look
+  extension, `com.stokaro.arcforge.quicklook` in both, shows the preview.
+- Settings, presets and recent archives are not shared: the store application
+  keeps its own in the container. #635 decides whether they can be moved over.
+- Remembered passwords are generic items of the service
+  `org.stokaro.arcforge.archive-password`. macOS ties an item to the signature of
+  the application that made it, so another variant may be asked for permission or
+  find nothing. This was not tried, because it needs the real signatures.
+- The container stays when the user changes to the full variant, which does not
+  read it. From macOS 14 on, a container belongs to the signature of its
+  application, so a test package with another signature makes macOS ask before it
+  may use the container of the store application.

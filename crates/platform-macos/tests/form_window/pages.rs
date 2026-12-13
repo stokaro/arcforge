@@ -393,6 +393,7 @@ fn a_rebuilt_page_keeps_an_unfinished_edit(_: MainThreadMarker) {
     driven.focus(&name(SUFFIX));
     driven.command(sel!(selectAll:));
     driven.type_text("-2");
+    assert_eq!(driven.value(&name(SUFFIX)), "-2");
     let mut form = forms::settings();
     form.page = 1;
     driven.update(form);
@@ -401,7 +402,9 @@ fn a_rebuilt_page_keeps_an_unfinished_edit(_: MainThreadMarker) {
         row: SUFFIX,
         text: "-2".into(),
     };
-    assert_eq!(driven.later_events(), [edit]);
+    assert_eq!(driven.deferred_events(), [edit]);
+    wait();
+    assert_eq!(driven.events(), [], "the edit was delivered only once");
 }
 
 /// Select by Filter with `value` in its rule.

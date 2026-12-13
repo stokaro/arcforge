@@ -245,11 +245,11 @@ notarized with the exception yet.
 **App Store rule.** The Mac App Store edition (#571) has neither the
 exception nor the button. App Review asks for a justification of every
 temporary exception, and `sbpl` is not a documented entitlement, so the
-store edition does not depend on it being accepted. Until the
-packager builds that edition, [release](../release.md#quick-look-extension)
-and the [App Store setup](../mac-app-store-setup.md) record the rule; the
-edition's packaging must sign the extension without the exception and hide
-the button, and its verification must fail on any temporary exception.
+store edition does not depend on it being accepted. The
+[App Store variant](build-variants.md) compiles the extension without the
+button and its code, and packaging and verification accept only the
+entitlements in [`release/app-store`](../../release/app-store), which have no
+exception.
 
 ## Why no extra worker process
 

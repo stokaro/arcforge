@@ -297,6 +297,46 @@ class SigningTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "no arm64 entitlements"):
                 macos_sign.verify_extension(self.staging)
 
+    def test_the_app_store_variant_is_not_signed_with_developer_id(self):
+        self.build["variant"] = "app-store"
+        (self.staging / "BUILD-INFO.json").write_text(json.dumps(self.build))
+        with patch.object(subprocess, "run") as run:
+            with self.assertRaisesRegex(ValueError, "full variant only"):
+                macos_sign.sign(self.staging, self.diagnostics)
+        run.assert_not_called()
+
+    def test_every_executable_of_the_app_store_variant_is_sandboxed(self):
+        signed = []
+
+        def run(args, **kwargs):
+            if "--sign" in args:
+                self.assertEqual(args[args.index("--sign") + 1], "-")
+                entitlements = plistlib.loads(Path(args[args.index("--entitlements") + 1]).read_bytes())
+                signed.append((Path(args[-1]).name, entitlements))
+            output = ""
+            if args[:2] == ["lipo", "-archs"]:
+                output = "arm64\n"
+            elif args[:2] == ["codesign", "--display"] and "--entitlements" in args:
+                output = (macos_sign.APP_STORE_ENTITLEMENTS / "ArcForgeQuickLook.entitlements").read_text()
+            return subprocess.CompletedProcess(args, 0, output, "")
+
+        # A bundle with the CLI beside the app is the full one.
+        with patch.object(subprocess, "run", side_effect=run):
+            with self.assertRaisesRegex(ValueError, "bundle of the full variant"):
+                macos_sign.sign_app_store(self.staging)
+        self.assertEqual(signed, [])
+        (self.staging / macos_sign.PAYLOADS[2]).unlink()
+        with patch.object(subprocess, "run", side_effect=run):
+            macos_sign.sign_app_store(self.staging)
+        # Inside out: the app's signature seals the other two.
+        self.assertEqual([name for name, _ in signed], ["arcforge-cli", "ArcForgeQuickLook.appex", "ArcForge.app"])
+        sandbox = "com.apple.security.app-sandbox"
+        for name, entitlements in signed:
+            self.assertIs(entitlements[sandbox], True, name)
+            self.assertFalse([key for key in entitlements if "temporary-exception" in key], name)
+        # A tool that inherits the sandbox can have no other entitlement.
+        self.assertEqual(signed[0][1], {sandbox: True, "com.apple.security.inherit": True})
+
     def test_every_architecture_of_a_universal_file_is_checked(self):
         committed = macos_sign.APPEX_ENTITLEMENTS.read_text()
         valid = f"TeamIdentifier={macos_sign.TEAM_ID}\nAuthority=Developer ID Application: V-Media\nTimestamp=now\nflags=0x10000(runtime)\n"

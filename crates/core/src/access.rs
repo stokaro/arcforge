@@ -1,0 +1,406 @@
+//! Access to the folders the user chose, for an edition in the App Sandbox
+//! of macOS.
+//!
+//! The sandbox gives an application the files and folders the user names in
+//! a panel, drops on it or opens with it, until it quits. A security-scoped
+//! bookmark keeps such a folder for later runs: access to it starts when
+//! the bookmark is resolved, and has to be stopped again. [`Access`] keeps
+//! the bookmarks, and [`Grant`] is the access itself: it starts once for
+//! all that hold it, and stops when the last of them ends.
+//!
+//! What the sandbox allows is asked of the sandbox and not worked out from
+//! the bookmarks, so a folder the user dropped, or one the system allows
+//! every application, needs no question. The other editions use
+//! [`Access::default`], which allows everything and does nothing.
+
+use std::fmt;
+use std::fs;
+use std::io::{self, Read as _};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+
+use serde_json::{Value, json};
+
+use crate::settings::{self, SettingsError};
+
+/// The file with the bookmarks, beside the settings.
+pub const ACCESS_FILE: &str = "folder-access.json";
+const FILE_VERSION: u64 = 1;
+/// The folders to keep. The one used longest ago goes first.
+const MAX_FOLDERS: usize = 128;
+const MAX_BOOKMARK_BYTES: usize = 64 * 1024;
+const MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
+
+/// What an operation does at a path.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Use {
+    /// Read the file, or list the folder.
+    Read,
+    /// List the folder and create, replace and remove files in it.
+    Change,
+    /// Create or replace the file. The user can allow that for the file
+    /// alone, without its folder.
+    Save,
+}
+
+/// The system's part: what the sandbox refuses, and its bookmarks.
+pub trait Sandbox: Send + Sync {
+    /// Whether the sandbox keeps this process from using `path`. Not a
+    /// question of permissions: those are the same in every edition, and
+    /// choosing a folder in a panel does not change them.
+    fn refuses(&self, path: &Path, need: Use) -> bool {
+        refused(path, need)
+    }
+
+    /// A security-scoped bookmark of the folder at `path`, which this
+    /// process may use now.
+    fn bookmark(&self, path: &Path) -> io::Result<Vec<u8>>;
+
+    /// Resolve `bookmark` and start access to what it names.
+    fn start(&self, bookmark: &[u8]) -> io::Result<Started>;
+}
+
+/// Access that a bookmark started.
+pub struct Started {
+    /// Where the folder is now. It may have been moved or renamed.
+    pub path: PathBuf,
+    /// The bookmark still works and has to be made again.
+    pub stale: bool,
+    /// Ends the access. Called once.
+    pub stop: Box<dyn FnOnce() + Send + Sync>,
+}
+
+/// Access to a folder and all in it. It ends when the last clone is
+/// dropped.
+#[derive(Clone)]
+pub struct Grant {
+    scope: Arc<Scope>,
+}
+
+impl Grant {
+    /// The folder.
+    pub fn path(&self) -> &Path {
+        &self.scope.path
+    }
+}
+
+impl fmt::Debug for Grant {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_tuple("Grant").field(&self.path()).finish()
+    }
+}
+
+struct Scope {
+    path: PathBuf,
+    stop: Option<Box<dyn FnOnce() + Send + Sync>>,
+}
+
+impl Drop for Scope {
+    fn drop(&mut self) {
+        if let Some(stop) = self.stop.take() {
+            stop();
+        }
+    }
+}
+
+/// The folders the user lets this application use. Clones share them.
+#[derive(Clone, Default)]
+pub struct Access(Option<Arc<Folders>>);
+
+struct Folders {
+    sandbox: Box<dyn Sandbox>,
+    file: Option<PathBuf>,
+    /// The folder used last is last.
+    kept: Mutex<Vec<Kept>>,
+}
+
+struct Kept {
+    /// As [`real_path`] gives it.
+    path: PathBuf,
+    bookmark: Vec<u8>,
+    active: Weak<Scope>,
+}
+
+impl fmt::Debug for Access {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Access")
+            .field("sandboxed", &self.is_sandboxed())
+            .finish()
+    }
+}
+
+impl Access {
+    /// Access in the App Sandbox, with the bookmarks in `file`. A file that
+    /// cannot be read counts as empty: the user is asked again.
+    pub fn sandboxed(sandbox: impl Sandbox + 'static, file: Option<PathBuf>) -> Self {
+        let kept = file
+            .as_deref()
+            .and_then(|file| load(file).ok())
+            .unwrap_or_default();
+        Self(Some(Arc::new(Folders {
+            sandbox: Box::new(sandbox),
+            file,
+            kept: Mutex::new(kept),
+        })))
+    }
+
+    pub fn is_sandboxed(&self) -> bool {
+        self.0.is_some()
+    }
+
+    /// Whether `path` can be used now, with the grants that are held. It
+    /// opens files, so it does not belong on the interface's thread.
+    pub fn allows(&self, path: &Path, need: Use) -> bool {
+        self.0
+            .as_ref()
+            .is_none_or(|folders| !folders.sandbox.refuses(path, need))
+    }
+
+    /// Start access to the kept folders that hold `paths`, for as long as
+    /// the result lives. A path in no kept folder, or in one whose bookmark
+    /// no longer works, adds nothing.
+    pub fn hold<'a>(&self, paths: impl IntoIterator<Item = &'a Path>) -> Vec<Grant> {
+        let Some(folders) = &self.0 else {
+            return Vec::new();
+        };
+        let mut held: Vec<Grant> = Vec::new();
+        if folders.kept().is_empty() {
+            return held;
+        }
+        let covered =
+            |held: &[Grant], path: &Path| held.iter().any(|grant| path.starts_with(grant.path()));
+        for path in paths {
+            if covered(&held, path) {
+                continue;
+            }
+            let real = real_path(path);
+            // A link lies in one folder and what it names in another.
+            let link = path
+                .file_name()
+                .map(|name| real_path(path.parent().unwrap_or(path)).join(name))
+                .filter(|link| *link != real);
+            for path in std::iter::once(real).chain(link) {
+                if !covered(&held, &path) {
+                    held.extend(folders.start(&path));
+                }
+            }
+        }
+        held
+    }
+
+    /// Keep the folder at `path`, which the user has just chosen, for later
+    /// runs.
+    pub fn keep(&self, path: &Path) -> Result<(), SettingsError> {
+        let Some(folders) = &self.0 else {
+            return Ok(());
+        };
+        let path = &real_path(path);
+        let bookmark = folders
+            .sandbox
+            .bookmark(path)
+            .map_err(|error| SettingsError::Io(error.to_string()))?;
+        folders.change(|kept| {
+            let active = kept
+                .iter()
+                .position(|folder| folder.path == *path)
+                .map(|index| kept.remove(index).active)
+                .unwrap_or_default();
+            kept.push(Kept {
+                path: path.to_owned(),
+                bookmark: bookmark.clone(),
+                active,
+            });
+            let excess = kept.len().saturating_sub(MAX_FOLDERS);
+            kept.drain(..excess);
+        })
+    }
+
+    /// Stop keeping the folder at `path`. What holds it now keeps it until
+    /// it ends.
+    pub fn forget(&self, path: &Path) -> Result<(), SettingsError> {
+        let Some(folders) = &self.0 else {
+            return Ok(());
+        };
+        let path = real_path(path);
+        folders.change(|kept| kept.retain(|folder| folder.path != path))
+    }
+}
+
+impl Folders {
+    fn kept(&self) -> MutexGuard<'_, Vec<Kept>> {
+        self.kept.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Change the kept folders, here and in the file, where another running
+    /// copy of the application may have changed them too.
+    fn change(&self, change: impl Fn(&mut Vec<Kept>)) -> Result<(), SettingsError> {
+        let mut kept = self.kept();
+        change(&mut kept);
+        let Some(file) = &self.file else {
+            return Ok(());
+        };
+        let _lock = settings::lock(file);
+        let mut stored = load(file).unwrap_or_default();
+        change(&mut stored);
+        save(file, &stored)
+    }
+
+    /// Access to the kept folder that holds `path`: the one already
+    /// started, or one that starts now.
+    fn start(&self, path: &Path) -> Option<Grant> {
+        let mut kept = self.kept();
+        let holding: Vec<usize> = (0..kept.len())
+            .rev()
+            .filter(|&index| path.starts_with(&kept[index].path))
+            .collect();
+        for &index in &holding {
+            if let Some(scope) = kept[index].active.upgrade() {
+                return Some(Grant { scope });
+            }
+        }
+        let mut renewed = None;
+        let mut grant = None;
+        for index in holding {
+            let Ok(started) = self.sandbox.start(&kept[index].bookmark) else {
+                continue;
+            };
+            let scope = Scope {
+                path: kept[index].path.clone(),
+                stop: Some(started.stop),
+            };
+            // The folder was moved: the bookmark follows it, and whatever
+            // is at the old path now is not what the user allowed.
+            if real_path(&started.path) != scope.path {
+                continue;
+            }
+            let mut folder = kept.remove(index);
+            if started.stale {
+                renewed = Some(folder.path.clone());
+            }
+            let scope = Arc::new(scope);
+            folder.active = Arc::downgrade(&scope);
+            kept.push(folder);
+            grant = Some(Grant { scope });
+            break;
+        }
+        drop(kept);
+        if let Some(path) = renewed
+            && let Ok(bookmark) = self.sandbox.bookmark(&path)
+        {
+            // The old bookmark still worked, so a failure here only means
+            // that the next run tries again.
+            let _ = self.change(|kept| {
+                for folder in kept.iter_mut().filter(|folder| folder.path == path) {
+                    folder.bookmark.clone_from(&bookmark);
+                }
+            });
+        }
+        grant
+    }
+}
+
+/// `path` without links and as the file system spells it. A panel and a
+/// bookmark spell a name with its accents apart, and the list of a folder as
+/// it is on disk. What is not there keeps its name in a folder that is.
+fn real_path(path: &Path) -> PathBuf {
+    if !cfg!(target_os = "macos") {
+        return path.to_owned();
+    }
+    path.canonicalize()
+        .unwrap_or_else(|_| match (path.parent(), path.file_name()) {
+            (Some(parent), Some(name)) => real_path(parent).join(name),
+            _ => path.to_owned(),
+        })
+}
+
+/// Whether the App Sandbox refuses this use of `path`. It answers `EPERM`; a
+/// folder's permissions answer `EACCES`.
+fn refused(path: &Path, need: Use) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        use rustix::fs::{Access, Mode, OFlags};
+        use rustix::io::Errno;
+        let reading = || {
+            // A path that names a pipe must not wait for its other end.
+            let flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC;
+            rustix::fs::open(path, flags, Mode::empty()).is_err_and(|error| error == Errno::PERM)
+        };
+        match need {
+            Use::Read => reading(),
+            Use::Change => {
+                reading() || rustix::fs::access(path, Access::WRITE_OK) == Err(Errno::PERM)
+            }
+            Use::Save => !crate::archive::may_save(path),
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (path, need);
+        false
+    }
+}
+
+fn load(file: &Path) -> Result<Vec<Kept>, SettingsError> {
+    let error = |error: io::Error| SettingsError::Io(error.to_string());
+    let mut bytes = Vec::new();
+    match fs::File::open(file) {
+        Err(missing) if missing.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        opened => opened.map_err(error)?,
+    }
+    .take(MAX_FILE_BYTES + 1)
+    .read_to_end(&mut bytes)
+    .map_err(error)?;
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        return Err(SettingsError::TooLarge);
+    }
+    let value: Value = serde_json::from_slice(&bytes)
+        .map_err(|error| SettingsError::Invalid(error.to_string()))?;
+    let folders = value
+        .get("folders")
+        .and_then(Value::as_array)
+        .filter(|_| value.get("version").and_then(Value::as_u64) == Some(FILE_VERSION))
+        .ok_or_else(|| SettingsError::Invalid("not a list of folders".into()))?;
+    Ok(folders
+        .iter()
+        .take(MAX_FOLDERS)
+        .filter_map(|folder| {
+            Some(Kept {
+                path: settings::decode_native_path(folder.get("path")?)?,
+                bookmark: settings::hex_decode(
+                    folder.get("bookmark")?.as_str()?,
+                    MAX_BOOKMARK_BYTES,
+                )?,
+                active: Weak::new(),
+            })
+        })
+        .collect())
+}
+
+fn save(file: &Path, kept: &[Kept]) -> Result<(), SettingsError> {
+    let folders: Vec<Value> = kept
+        .iter()
+        .map(|folder| {
+            json!({
+                "path": settings::encode_native_path(&folder.path),
+                "bookmark": settings::hex_encode(&folder.bookmark),
+            })
+        })
+        .collect();
+    let mut bytes = serde_json::to_vec_pretty(&json!({
+        "version": FILE_VERSION,
+        "folders": folders,
+    }))
+    .map_err(|error| SettingsError::Invalid(error.to_string()))?;
+    bytes.push(b'\n');
+    let parent = file
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .ok_or_else(|| SettingsError::Io("the file has no folder".into()))?;
+    fs::create_dir_all(parent).map_err(|error| SettingsError::Io(error.to_string()))?;
+    settings::replace_file(file, parent, &bytes)
+}
+
+#[cfg(test)]
+#[path = "access_tests.rs"]
+mod tests;
