@@ -1,0 +1,148 @@
+# Verify the same ArcForge window before and after a live Windows scale change.
+param(
+    [Parameter(Mandatory)][string]$Application,
+    [Parameter(Mandatory)][string]$Output
+)
+
+if (-not $IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
+    -not [Environment]::UserInteractive) {
+    throw 'The live scale replay requires a disposable interactive GitHub-hosted Windows desktop.'
+}
+. "$PSScriptRoot/windows_desktop_input.ps1"
+$Application = [IO.Path]::GetFullPath($Application)
+$Output = [IO.Path]::GetFullPath($Output)
+$null = New-Item -ItemType Directory -Path $Output
+$portable = (New-Item -ItemType Directory -Path (Join-Path $Output 'settings')).FullName
+$archiveName = 'Live display scale.zip'
+$archive = Join-Path $Output $archiveName
+New-FixtureZip $archive ([ordered]@{ 'Guide.txt' = "Open while the Windows display scale changes.`n" })
+$originalHash = (Get-FileHash -LiteralPath $archive).Hash
+$screen = [ArcForgeDesktop]::Screen()
+$settings = [ordered]@{
+    appearance = 'light'
+    window = @{ width = $screen[0] - 72; height = $screen[1] - 100 }
+}
+$settings | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $portable 'settings.json')
+$report = [ordered]@{
+    status = 'failed'
+    product = Get-ProductIdentity $Application
+    desktop = Get-DesktopIdentity
+    fixture = $archiveName
+    frames = [ordered]@{}
+}
+$app = $null
+$restoreScale = $false
+
+function Set-DisplayScale([int]$Percent, [string]$Step) {
+    $scaleReport = Join-Path $Output "$Step-scale.json"
+    & powershell.exe -NoProfile -File "$PSScriptRoot/probe_windows_motion_scale.ps1" -Report $scaleReport -Percent $Percent | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "Windows Display Settings did not complete the $Percent% change." }
+    Get-Process -Name SystemSettings -ErrorAction SilentlyContinue | ForEach-Object {
+        [void]$_.CloseMainWindow()
+    }
+    Get-Content -LiteralPath $scaleReport -Raw | ConvertFrom-Json
+}
+
+function Observe-Workspace([string]$Step, [int]$Dpi) {
+    $null = Wait-For "the same ArcForge window at $Dpi DPI" {
+        if ([ArcForgeDesktop]::Find($app.Id, $archiveName, $false) -ne $workspace) { return }
+        if ([ArcForgeDesktop]::GetDpiForWindow($workspace) -ne $Dpi) { return }
+        if ([ArcForgeDesktop]::GetForegroundWindow() -ne $workspace) {
+            $null = [ArcForgeDesktop]::SetForegroundWindow($workspace)
+            return
+        }
+        Find-Row $workspace 'Guide.txt'
+    } 25
+    $desktop = [ArcForgeDesktop]::Screen()
+    $frame = Wait-For 'an ArcForge window inside its display' {
+        $bounds = [ArcForgeDesktop]::FrameBounds($workspace)
+        if ($bounds[0] -ge 0 -and $bounds[1] -ge 0 -and $bounds[2] -le $desktop[0] -and
+            $bounds[3] -le $desktop[1]) { ,$bounds }
+    }
+    $controls = foreach ($name in @('Open', 'Extract', 'View')) {
+        Wait-For "the enabled and visible $name toolbar button" {
+            $element = Find-Typed $workspace $name ([System.Windows.Automation.ControlType]::Button)
+            if ($element -and (Test-Shown $element) -and $element.Current.IsEnabled) {
+                Describe-Element $element
+            }
+        }
+    }
+    $report.frames[$Step] = [ordered]@{
+        window = $workspace.ToInt64()
+        dpi = $Dpi
+        bounds = $frame
+        display = $desktop
+        client_pixels = [ArcForgeDesktop]::ClientSize($workspace)
+        controls = @($controls)
+        menus = [ordered]@{}
+    }
+    foreach ($menu in @(@('Alt+F', 'Open archive'), @('Alt+E', 'Select all'), @('Alt+V', 'Sort by'))) {
+        Send-Chord $app.Id $menu[0]
+        $report.frames[$Step].menus[$menu[0]] = Wait-For "the menu containing $($menu[1])" {
+            if ([ArcForgeDesktop]::PopupContains($app.Id, $menu[1])) { [ArcForgeDesktop]::Popups($app.Id) }
+        } 5
+        if ($menu[0] -eq 'Alt+F') {
+            $report.frames[$Step].pixels = [ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output "$Step.png"))
+        }
+        Send-Chord $app.Id 'Escape'
+        $null = Wait-For 'the native popup to close' { [ArcForgeDesktop]::Popups($app.Id).Count -eq 0 }
+    }
+}
+
+try {
+    $start = [Diagnostics.ProcessStartInfo]::new($Application)
+    $start.UseShellExecute = $false
+    $start.Environment['ARCFORGE_PORTABLE_HOME'] = $portable
+    $start.ArgumentList.Add($archive)
+    $app = [Diagnostics.Process]::Start($start)
+    $workspace = Wait-For 'the archive on the original 100% desktop' {
+        $window = [ArcForgeDesktop]::Find($app.Id, $archiveName, $false)
+        if ($window -ne [IntPtr]::Zero) {
+            if ([ArcForgeDesktop]::GetDpiForWindow($window) -ne 96) {
+                throw 'The live scale replay starts on a 100% desktop.'
+            }
+            $window
+        }
+    }
+    [ArcForgeDesktop]::MoveIntoView($workspace)
+    Observe-Workspace '01-original-100' 96
+
+    $restoreScale = $true
+    $scale = Set-DisplayScale 150 '02-150'
+    if ($scale.status -eq 'unsupported-by-runner') {
+        $scale = Set-DisplayScale 125 '02-125'
+    }
+    if ($scale.status -ne 'observed-target-dpi' -or $scale.before_dpi -ne 96 -or $scale.after_dpi -le 96) {
+        throw 'Windows did not apply a higher display scale to the running desktop.'
+    }
+    $report.target_percent = $scale.target_percent
+    $scaledDisplay = [ArcForgeDesktop]::Screen()
+    $originalClient = $report.frames['01-original-100'].client_pixels
+    if ($originalClient[0] * $scale.after_dpi / 96 -le $scaledDisplay[0] -and
+        $originalClient[1] * $scale.after_dpi / 96 -le $scaledDisplay[1]) {
+        throw 'The original window would still fit at the higher scale. This desktop did not exercise refitting an oversized window.'
+    }
+    Observe-Workspace "02-scaled-$($scale.target_percent)" $scale.after_dpi
+
+    $restored = Set-DisplayScale 100 '03-restored'
+    if ($restored.after_dpi -ne 96) { throw 'Windows did not restore 100% scaling.' }
+    $restoreScale = $false
+    Observe-Workspace '03-restored-100' 96
+    if ((Get-FileHash -LiteralPath $archive).Hash -cne $originalHash) {
+        throw 'The source ZIP changed during the scale replay.'
+    }
+    $report.status = 'passed'
+} catch {
+    $report.reason = $_.Exception.Message
+    throw
+} finally {
+    try {
+        if ($restoreScale) { $null = Set-DisplayScale 100 'cleanup' }
+    } finally {
+        if ($app) {
+            if (-not $app.HasExited) { $app.Kill(); $null = $app.WaitForExit(5000) }
+            $app.Dispose()
+        }
+        $report | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $Output 'replay.json')
+    }
+}

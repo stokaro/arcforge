@@ -1,9 +1,14 @@
 name: Windows list text at 200%
 
-# A hosted runner's own desktop stops at 125%. This logs on over Remote
-# Desktop to a session with a 200% desktop and compares the list text there.
+# The default uses Remote Desktop to compare the list text at 200%. The
+# live workspace probe changes the scale on the runner's current desktop.
 on:
   workflow_dispatch:
+    inputs:
+      live_workspace:
+        description: Change display scale while the archive window is open
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -22,6 +27,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install FreeRDP
+        if: ${{ !inputs.live_workspace }}
         run: |
           C:\msys64\usr\bin\bash.exe -lc 'pacman -Sy --noconfirm >/dev/null && pacman -S --noconfirm --needed mingw-w64-ucrt-x86_64-freerdp | tail -5 && pacman -Q mingw-w64-ucrt-x86_64-freerdp'
           "RDP_CLIENT=$((Get-Item C:\msys64\ucrt64\bin\wfreerdp.exe).FullName)" >> $env:GITHUB_ENV
@@ -35,11 +41,37 @@ jobs:
       - name: Prepare the pinned software OpenGL driver
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
       - name: Compare the list text at 200%
+        if: ${{ !inputs.live_workspace }}
         run: |
           ./scripts/run_scaled_windows_session.ps1 -Scale 200 -Client $env:RDP_CLIENT -Output "$env:RUNNER_TEMP/evidence/session" -Command "cargo xtask type-capture --target $env:TARGET --directory '$env:RUNNER_TEMP/evidence/type-capture'"
+      - name: Select a display mode large enough for the scaled workspace
+        if: inputs.live_workspace
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/evidence" | Out-Null
+          $report = "$env:RUNNER_TEMP/evidence/display-mode.json"
+          ./scripts/probe_p1_parity_display.ps1 -Action Select -Report $report
+          $state = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
+          if ($state.selected_size[0] -lt 1600 -or $state.selected_size[1] -lt 1000) {
+            throw 'The Windows desktop cannot display the minimum ArcForge window at the test scale.'
+          }
+      - name: Check the archive window across a live scale change
+        if: inputs.live_workspace
+        env:
+          ARCFORGE_PRODUCT_COMMIT: ${{ github.sha }}
+        run: |
+          ./scripts/check_windows_workspace_scale.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/live-workspace"
+      - name: Restore the original Windows display mode
+        if: always() && inputs.live_workspace
+        shell: powershell
+        run: |
+          $report = "$env:RUNNER_TEMP/evidence/display-mode.json"
+          if (Test-Path -LiteralPath $report) {
+            ./scripts/probe_p1_parity_display.ps1 -Action Restore -Report $report
+          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:
-          name: windows-192-dpi
+          name: ${{ inputs.live_workspace && 'windows-live-workspace-scale' || 'windows-192-dpi' }}
           path: ${{ runner.temp }}/evidence
           retention-days: 14
