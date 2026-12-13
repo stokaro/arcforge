@@ -1101,15 +1101,19 @@ pixels in that rectangle in both client images. The manifest records the
 checked pixel rectangle. Later rows can still be receiving file type icons,
 and the inspector and native window chrome have separate checks.
 
-On clean source `7cf880d61`, macOS 26 with TextEdit and both Linux targets
-with Mousepad passed the exact outline comparison and the independent ZIP
-and filesystem checks. Windows x64 passed the same checks with Notepad and
-restored five modification times. The edited bytes and timestamp matched
-after extraction, and both ZIPs stayed byte-identical.
-[macOS 26 ARM64](https://github.com/stokaro/arcforge/actions/runs/49088633815/artifacts/16665808505),
-[Linux x64](https://github.com/stokaro/arcforge/actions/runs/49088633815/artifacts/16666122278),
-[Linux ARM64](https://github.com/stokaro/arcforge/actions/runs/49088633815/artifacts/16666368722),
-and [Windows x64](https://github.com/stokaro/arcforge/actions/runs/49088633815/artifacts/16667845064).
+At source `615d1fd68`, the following native GUI jobs independently verified the
+created ZIP, the saved copy, and the extracted tree. All five extracted entries
+matched their expected modification times. macOS and Linux also matched all
+five POSIX permission settings. The input and saved ZIPs both stayed
+byte-identical during extraction. The outline's comparison rectangle matched
+exactly in each job.
+
+| Desktop | External save recorded by the replay | Capture manifest and frames |
+| --- | --- | --- |
+| macOS 26 ARM64 | TextEdit wrote 46 bytes and replaced the working copy | [Hosted artifact](https://github.com/stokaro/arcforge/actions/runs/49096163455/artifacts/16668304815) |
+| macOS 15 ARM64 | The capture driver wrote the fixture edit | [Hosted artifact](https://github.com/stokaro/arcforge/actions/runs/49096163455/artifacts/16671480119) |
+| Windows x64 and ARM64 | Notepad wrote 71 bytes in place | [x64](https://github.com/stokaro/arcforge/actions/runs/49096163455/artifacts/16670019687) · [ARM64](https://github.com/stokaro/arcforge/actions/runs/49096163455/artifacts/16670633553) |
+| Linux x64 and ARM64 | Mousepad wrote 71 bytes and replaced the working copy | [x64](https://github.com/stokaro/arcforge/actions/runs/49096163455/artifacts/16669607512) · [ARM64](https://github.com/stokaro/arcforge/actions/runs/49096163455/artifacts/16670450632) |
 
 The native ZIP replay generates its input from
 [its Python fixture and independent verifier](../xtask/src/gui_capture/verify_editor_extraction.py).
