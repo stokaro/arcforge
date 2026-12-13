@@ -102,6 +102,14 @@ variant and target. A full macOS development bundle also names
 `direct-download`. Its Developer ID signature and notarization require
 separate evidence in `MACOS-SIGNING.json`.
 
+The [macOS 15 ARM64 package replay](https://github.com/stokaro/arcforge/actions/runs/49134906473)
+built the four development variants from the same clean source at `185a89c57`.
+For each ZIP, `verify-package` checked the variant, executable markers,
+entitlements, and bundle contents. The replay also read the two copies of
+`BUILD-INFO.json` in the ZIP and checked that they agree on the channel in the
+table above. The Store editions used their ad hoc development profiles as in
+the [earlier bundle and entitlement checks](https://github.com/stokaro/arcforge/actions/runs/49122798113).
+
 ## Where a difference belongs
 
 The core and the CLI stay complete in every variant except `unpacker-free`, which
