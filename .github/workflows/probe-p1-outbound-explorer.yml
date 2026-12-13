@@ -1,0 +1,75 @@
+name: Replay ArcForge copying archive entries to Explorer
+
+on:
+  push:
+    branches: [probe/p1-wayland-outbound-current]
+
+permissions:
+  contents: read
+
+jobs:
+  explorer-outbound:
+    name: ArcForge Explorer copy (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 50
+    env:
+      TARGET: ${{ matrix.target }}
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.target }}
+          save-if: false
+      - name: Build and verify the actual Rust adapter
+        run: |
+          rustup toolchain install "1.100.1-$env:TARGET" --target $env:TARGET --profile minimal
+          cargo test --locked --target $env:TARGET -p arcforge-platform-windows --lib windows::outbound_drag::tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --target $env:TARGET -p arcforge-ui-egui --lib archive_drag
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --locked --target $env:TARGET -p arcforge --features native-capture
+          exit $LASTEXITCODE
+      - name: Prepare the CI-only native GUI renderer
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Copy from ArcForge to the real Explorer, cancel, and copy again
+        timeout-minutes: 6
+        run: |
+          $results = Join-Path $env:RUNNER_TEMP 'arcforge-explorer'
+          New-Item -ItemType Directory -Path $results | Out-Null
+          git rev-parse HEAD | Set-Content (Join-Path $results 'source.txt')
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber, OSArchitecture |
+              ConvertTo-Json | Set-Content (Join-Path $results 'windows.json')
+          ./probe/check-arcforge-explorer.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output (Join-Path $results 'replay') 2>&1 |
+              Tee-Object -FilePath (Join-Path $results 'replay.log')
+      - name: Remove the CI-only renderer
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
+      - name: Upload the replay evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arcforge-explorer-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/arcforge-explorer/source.txt
+            ${{ runner.temp }}/arcforge-explorer/windows.json
+            ${{ runner.temp }}/arcforge-explorer/replay.log
+            ${{ runner.temp }}/arcforge-explorer/replay/explorer-*.png
+            ${{ runner.temp }}/arcforge-explorer/replay/application.log
+          if-no-files-found: warn
+          retention-days: 7
