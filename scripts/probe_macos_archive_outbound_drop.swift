@@ -106,6 +106,15 @@ func capture(_ output: URL, _ name: String) throws {
     try require(command.terminationStatus == 0, "Could not capture the composed desktop")
 }
 
+/// Copies ArcForge recorded for an app. A file URL that Finder read while
+/// the button was held is removed again when Finder takes the promise.
+private func recordedCopies() -> [String] {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("arcforge-\(getuid())", isDirectory: true)
+    guard let walk = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil) else { return [] }
+    return walk.compactMap { $0 as? URL }.filter { $0.lastPathComponent == "copy.json" }.map(\.path)
+}
+
 private func deliveredNames(in directory: URL) throws -> [String] {
     try FileManager.default.contentsOfDirectory(atPath: directory.path)
         .filter { $0 != ".DS_Store" }
@@ -269,6 +278,13 @@ private func verifyPromisedFiles(in target: URL) throws {
             try verifyPromisedFiles(in: target)
             let unchanged = try Data(contentsOf: archive)
             try require(unchanged == source, "The original archive changed")
+            do {
+                _ = try wait("Finder took the file URL instead of the promise") {
+                    recordedCopies().isEmpty ? true : nil
+                }
+            } catch {
+                throw Failure("\(error): \(recordedCopies())")
+            }
         }
         try drag(cancel: false, captureHeld: true)
         try verifyDelivery()
