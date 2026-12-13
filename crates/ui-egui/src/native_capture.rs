@@ -2375,13 +2375,16 @@ impl ArchiveWorkspace {
         let notepad = editor_scene
             && cfg!(windows)
             && std::env::var("ARCFORGE_CAPTURE_NOTEPAD").as_deref() == Ok("1");
+        let mousepad = editor_scene
+            && cfg!(target_os = "linux")
+            && std::env::var("ARCFORGE_CAPTURE_MOUSEPAD").as_deref() == Ok("1");
         if scene == Scene::EditorSavedCopy {
             let editor = self
                 .capture_editor_copy
                 .as_mut()
                 .ok_or("editor capture lost the handed-off copy")?;
             self.temporary.stop_capture_editor_watch(editor.path());
-            editor.finish(&preview.preview.bytes, textedit || notepad)?;
+            editor.finish(&preview.preview.bytes, textedit || notepad || mousepad)?;
         }
         let opened_copy_bytes = if scene == Scene::EditorHandoff {
             let path = self.temporary.copies().iter().find(|copy| {
@@ -2397,6 +2400,22 @@ impl ArchiveWorkspace {
                         #[cfg(windows)]
                         windows_icon: None,
                     })
+                } else if mousepad {
+                    use super::open_with::Listing;
+                    let open_with = self
+                        .open_with
+                        .as_mut()
+                        .ok_or("the platform's applications are not installed")?;
+                    let applications = match open_with.listing("Guide.txt", context) {
+                        Listing::Looking => return Ok(None),
+                        Listing::Unavailable(reason) => return Err(reason),
+                        Listing::Found(applications) => applications,
+                    };
+                    let application = applications
+                        .into_iter()
+                        .find(|app| app.name.eq_ignore_ascii_case("Mousepad"))
+                        .ok_or("the desktop does not offer Mousepad for the editor fixture")?;
+                    OpenTarget::Application(application)
                 } else {
                     OpenTarget::DefaultApp
                 };
