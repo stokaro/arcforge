@@ -217,7 +217,9 @@ define_class!(
         #[unsafe(method(draggingSession:sourceOperationMaskForDraggingContext:))]
         fn operation(&self, _: &NSDraggingSession, context: NSDraggingContext) -> NSDragOperation {
             if context == NSDraggingContext::OutsideApplication {
-                NSDragOperation::Copy
+                // Finder copies. The Dock and apps that open a dropped file
+                // ask for the generic operation, which has no copy badge.
+                NSDragOperation::Copy | NSDragOperation::Generic
             } else {
                 NSDragOperation::empty()
             }

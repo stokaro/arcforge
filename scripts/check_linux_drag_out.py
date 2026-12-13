@@ -315,10 +315,14 @@ class DragOut(base.Replay):
         wait("the question to close", lambda: not helper_running(self.app), 15)
         wait("the update to be staged", lambda: self.staged(self.app_window), 20)
         # ArcForge's own Save gave the entry an extended timestamp field,
-        # which the replacement drops, so the save reviews it first.
+        # which the replacement drops, so the save reviews it first. Cancel
+        # is the review's default; Alt+S chooses Save.
         self.activate(self.app_window)
         keys("ctrl+s")
-        self.review(self.app, True, "Update after save")
+        wait("Update after save: the native review", lambda: helper_running(self.app))
+        time.sleep(0.8)
+        self.frame("update-after-save-review")
+        keys("alt+s")
         wait("Update after save: the save", lambda: not self.staged(self.app_window))
         with zipfile.ZipFile(self.archive) as archive:
             assert archive.read("Notes.txt") == third, "the save did not write the change made after Save"
