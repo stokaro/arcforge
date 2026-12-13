@@ -1,0 +1,45 @@
+name: Replay main Windows ARM64 capture failure
+on:
+  push:
+    branches: [probe/main-desktop-ci-831-windows]
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: windows-11-arm
+    timeout-minutes: 45
+    env:
+      TARGET: aarch64-pc-windows-msvc
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-pc-windows-msvc
+      CARGO_INCREMENTAL: 0
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned toolchain
+        run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --target $env:TARGET
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: aarch64-pc-windows-msvc
+          save-if: false
+      - name: Build the native workspace
+        run: cargo build --locked -p arcforge --target $env:TARGET --features native-capture
+      - name: Prepare the capture driver
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Replay native capture on its own desktop
+        run: ./scripts/run_windows_native_desktop.ps1 -Check Capture -Output "$env:RUNNER_TEMP/arcforge-native-gui"
+      - name: Run the held operation regression on Windows ARM64
+        if: always()
+        run: cargo test --locked -p arcforge-ui-egui --target $env:TARGET --features native-capture damaged_archive_capture_waits_for_the_background_test
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: windows-arm64-archive-capture
+          path: ${{ runner.temp }}/arcforge-native-gui/
+          if-no-files-found: warn
+      - name: Remove the capture driver
+        if: always()
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
