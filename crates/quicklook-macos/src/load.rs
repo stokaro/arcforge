@@ -17,6 +17,16 @@ const SHOWN_DIAGNOSTIC_BYTES: usize = 300;
 /// open file before returning, as Quick Look asks: the outline needs no
 /// file access afterward.
 pub fn load(path: PathBuf, ticket: &PreviewTicket) -> PreviewOutcome {
+    load_reporting_policy(path, ticket, |_| {})
+}
+
+/// Let the view controller answer Quick Look after checking the filename
+/// policy, without waiting for archive acquisition or decoding.
+pub(crate) fn load_reporting_policy(
+    path: PathBuf,
+    ticket: &PreviewTicket,
+    report_excluded: impl FnOnce(bool),
+) -> PreviewOutcome {
     #[cfg(target_os = "macos")]
     let excluded = arcforge_core::settings::preview_policy::not_archives();
     #[cfg(not(target_os = "macos"))]
@@ -26,6 +36,7 @@ pub fn load(path: PathBuf, ticket: &PreviewTicket) -> PreviewOutcome {
         ticket,
         &PreviewLimits::default(),
         &excluded,
+        report_excluded,
     )
 }
 
@@ -114,6 +125,22 @@ mod tests {
         assert_eq!(
             outcome.model.state,
             PreviewState::Unavailable(PreviewFailure::Unreadable)
+        );
+    }
+
+    #[test]
+    fn reports_an_excluded_file_before_trying_to_open_it() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut decisions = Vec::new();
+        let outcome = load_reporting_policy(
+            directory.path().join("Missing.docx"),
+            &PreviewRequests::new().begin(),
+            |excluded| decisions.push(excluded),
+        );
+        assert_eq!(decisions, [true]);
+        assert_eq!(
+            outcome.model.state,
+            PreviewState::Unavailable(PreviewFailure::ExcludedBySettings)
         );
     }
 

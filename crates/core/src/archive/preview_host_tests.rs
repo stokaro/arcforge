@@ -171,6 +171,7 @@ fn the_not_archive_preference_skips_named_streams_and_paths_before_reading() {
             &requests.begin(),
             &limits,
             &settings.not_archives(),
+            |_| {},
         );
         assert_eq!(
             outcome.model.state,
@@ -185,6 +186,7 @@ fn the_not_archive_preference_skips_named_streams_and_paths_before_reading() {
         &requests.begin(),
         &limits,
         &settings.not_archives(),
+        |_| {},
     );
     assert_eq!(
         outcome.model.state,
@@ -198,6 +200,7 @@ fn the_not_archive_preference_skips_named_streams_and_paths_before_reading() {
             &requests.begin(),
             &limits,
             &settings.not_archives(),
+            |_| {},
         );
         assert_eq!(outcome.model.state, PreviewState::Complete);
         assert!(!outcome.model.nodes.is_empty());

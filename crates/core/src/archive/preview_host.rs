@@ -207,15 +207,15 @@ pub fn load_preview_with_exclusions(
     ticket: &PreviewTicket,
     limits: &PreviewLimits,
     not_archives: &[String],
+    report_excluded: impl FnOnce(bool),
 ) -> PreviewOutcome {
     let name = match &source {
         PreviewSource::Path(path) => path.as_path(),
         PreviewSource::Lent(stream) => Path::new(stream.name()),
     };
-    if let Some(outcome) = excluded_native_preview(name, ticket, not_archives) {
-        return outcome;
-    }
-    load_preview(source, ticket, limits)
+    let decision = excluded_native_preview(name, ticket, not_archives);
+    report_excluded(decision.is_some());
+    decision.unwrap_or_else(|| load_preview(source, ticket, limits))
 }
 
 /// Apply the user's opening policy before a native host reads archive bytes.

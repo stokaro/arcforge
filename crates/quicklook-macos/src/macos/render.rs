@@ -123,7 +123,7 @@ pub fn render_scene(scene: &RenderScene) -> Result<RenderReport, String> {
     fit();
 
     let url = NSURL::from_file_path(scene.archive).ok_or("the archive path is not a file URL")?;
-    controller.prepare(&url);
+    controller.prepare(&url, None);
     let deadline = Instant::now() + Duration::from_secs(120);
     while controller.ivars().model.borrow().state == PreviewState::Loading {
         if Instant::now() > deadline {

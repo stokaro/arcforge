@@ -96,14 +96,15 @@ preview of it; see Activation.
 ## Behavior
 
 `preparePreviewOfFileAtURL:completionHandler:` starts a request on the
-core's `PreviewRequests` and calls the completion handler at once with no
-error. Apple asks for the handler to be called as soon as possible, and the
-view shows its own loading state, so a slow archive shows "Loading Archive
-Contents…" instead of the host's spinner. Failures are shown in the view as
-typed states (damaged, unsupported, encrypted list, changed, too large,
-canceled, unreadable) rather than passed to the handler as an `NSError`,
-which would replace the view with the host's generic file preview and hide
-the reason.
+core's `PreviewRequests`. Its worker checks the filename policy before
+opening the file and dispatches the completion handler to the main queue.
+An excluded extension gets `NSFeatureUnsupportedError`. Finder displayed
+its generic ZIP preview after this error in a synthetic view-controller
+probe on macOS 15.8.3. Accepted requests present ArcForge's loading view
+while the worker reads the archive. The view shows typed reasons for
+damaged, encrypted, unsupported, changed, oversized, canceled and unreadable
+archives.
+[Finder fallback probe](https://github.com/stokaro/arcforge/actions/runs/49128690358).
 
 A background thread runs `arcforge_core::archive::load_preview` on the
 file's path under the short background budget. The core drops the open file
@@ -193,10 +194,10 @@ The Developer ID app publishes its **Not Archives** list to an App Group
 shared with the preview extension. The extension reads the list for each
 new request, before opening the selected file. The shared file contains
 only the normalized list. Ad-hoc builds use the built-in defaults, and a
-portable ArcForge session never publishes its preferences. This setting
-stops ArcForge from showing an archive outline for the selected type.
-Finder still chooses which extension to invoke from the types each
-extension declared at installation.
+portable ArcForge session never publishes its preferences. Finder
+chooses which extension to invoke from the types each extension declared
+at installation. When Finder invokes ArcForge for an excluded type, the
+extension declines and lets Finder present its own view.
 
 ## Activation
 

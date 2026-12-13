@@ -37,14 +37,15 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{
     NSArray, NSBundle, NSByteCountFormatter, NSByteCountFormatterCountStyle,
-    NSByteCountFormatterUnits, NSCoder, NSDate, NSDateFormatter, NSDateFormatterStyle,
-    NSEdgeInsets, NSError, NSMutableIndexSet, NSNotification, NSNumber, NSNumberFormatter,
-    NSNumberFormatterStyle, NSObject, NSSize, NSString, NSTimeZone, NSURL, NSUserDefaults,
+    NSByteCountFormatterUnits, NSCocoaErrorDomain, NSCoder, NSDate, NSDateFormatter,
+    NSDateFormatterStyle, NSEdgeInsets, NSError, NSFeatureUnsupportedError, NSMutableIndexSet,
+    NSNotification, NSNumber, NSNumberFormatter, NSNumberFormatterStyle, NSObject, NSSize,
+    NSString, NSTimeZone, NSURL, NSUserCancelledError, NSUserDefaults,
 };
 use objc2_uniform_type_identifiers::UTType;
 
 use crate::columns::{Column, ItemKind, Settings, item_kind, name_width_to_fill};
-use crate::load::{load, shown_diagnostic};
+use crate::load::{load_reporting_policy, shown_diagnostic};
 use crate::outline::{Expansion, VisibleTree, is_folder};
 use crate::text::{self, DateStyle, Formats, StateMessage};
 
@@ -353,10 +354,7 @@ define_class!(
     unsafe impl QLPreviewingController for PreviewController {
         #[unsafe(method(preparePreviewOfFileAtURL:completionHandler:))]
         fn prepare_preview_of_file(&self, url: &NSURL, handler: &Block<dyn Fn(*mut NSError)>) {
-            self.prepare(url);
-            // The view shows its own loading state, so the host can present
-            // it at once, as Apple asks; see README.md.
-            handler.call((ptr::null_mut(),));
+            self.prepare(url, Some(handler));
         }
     }
 
@@ -458,7 +456,7 @@ fn notified_index(notification: &NSNotification) -> Option<usize> {
 }
 
 impl PreviewController {
-    fn prepare(&self, url: &NSURL) {
+    fn prepare(&self, url: &NSURL, handler: Option<&Block<dyn Fn(*mut NSError)>>) {
         // Building the view first lets a load that fails at once show its
         // state in the presented view.
         let _ = self.view();
@@ -472,12 +470,20 @@ impl PreviewController {
                 ArchivePreviewModel::unavailable(PreviewFailure::Unreadable),
                 Some("Quick Look did not supply a file URL.".into()),
             );
+            if let Some(handler) = handler {
+                handler.call((ptr::null_mut(),));
+            }
             return;
         };
-        self.start(path, ticket);
+        self.start(path, ticket, handler);
     }
 
-    fn start(&self, path: PathBuf, ticket: PreviewTicket) {
+    fn start(
+        &self,
+        path: PathBuf,
+        ticket: PreviewTicket,
+        handler: Option<&Block<dyn Fn(*mut NSError)>>,
+    ) {
         log(&format!(
             "preparing request {}, version {}",
             ticket.generation(),
@@ -488,10 +494,41 @@ impl PreviewController {
         *self.ivars().diagnostic.borrow_mut() = None;
         self.show_model();
         let controller = MainThreadBound::new(Weak::from_retained(&self.retain()), self.mtm());
+        let completion = handler.map(|handler| MainThreadBound::new(handler.copy(), self.mtm()));
+        let hosted = completion.is_some();
         let spawned = std::thread::Builder::new()
             .name("arcforge-quicklook-load".into())
             .spawn(move || {
-                let outcome = load(path, &ticket);
+                let outcome = load_reporting_policy(path, &ticket, |excluded| {
+                    if let Some(completion) = completion {
+                        let ticket = ticket.clone();
+                        DispatchQueue::main().exec_async(move || {
+                            let Some(mtm) = MainThreadMarker::new() else {
+                                return;
+                            };
+                            let handler = completion.into_inner(mtm);
+                            if !ticket.is_current() {
+                                answer_preview_error(&handler, NSUserCancelledError);
+                            } else if excluded {
+                                log(&format!(
+                                    "declining request {}: excluded by settings",
+                                    ticket.generation()
+                                ));
+                                answer_preview_error(&handler, NSFeatureUnsupportedError);
+                            } else {
+                                // The controller can show its loading view
+                                // while the same worker reads the archive.
+                                handler.call((ptr::null_mut(),));
+                            }
+                        });
+                    }
+                });
+                if hosted
+                    && outcome.model.state
+                        == PreviewState::Unavailable(PreviewFailure::ExcludedBySettings)
+                {
+                    return;
+                }
                 DispatchQueue::main().exec_async(move || {
                     let Some(mtm) = MainThreadMarker::new() else {
                         return;
@@ -511,6 +548,9 @@ impl PreviewController {
                 ArchivePreviewModel::unavailable(PreviewFailure::Unreadable),
                 Some(format!("The preview could not start loading: {error}")),
             );
+            if let Some(handler) = handler {
+                handler.call((ptr::null_mut(),));
+            }
         }
     }
 
@@ -1116,6 +1156,13 @@ impl PreviewController {
         self.apply_columns();
         root
     }
+}
+
+fn answer_preview_error(handler: &Block<dyn Fn(*mut NSError)>, code: isize) {
+    // SAFETY: Foundation's static error domain lives for the process. No
+    // user-info dictionary is passed. The retained error lives through the call.
+    let error = unsafe { NSError::errorWithDomain_code_userInfo(NSCocoaErrorDomain, code, None) };
+    handler.call((Retained::as_ptr(&error).cast_mut(),));
 }
 
 /// Make `button` as small as the text of the bar.

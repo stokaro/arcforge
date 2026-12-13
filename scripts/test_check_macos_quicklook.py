@@ -131,7 +131,7 @@ class PreviewPolicyTests(unittest.TestCase):
             def preview(path, png, helper, expected, options):
                 excluded = published[-1]["not_archives"]
                 seen.append((path.name, excluded))
-                state = "Unavailable(ExcludedBySettings)" if path.suffix[1:] in excluded else "Complete"
+                state = "System ZIP preview" if path.suffix[1:] in excluded else "Complete"
                 return {"matched": state == expected}
 
             with patch.object(Path, "home", return_value=root), \
@@ -154,7 +154,7 @@ class PreviewPolicyTests(unittest.TestCase):
                 patch.object(check, "run", return_value=completed("")):
             result = check.policy_preview(Path("Sample.zip"), Path("capture.png"), Path("helper"), "Complete", SimpleNamespace(timeout=0))
         self.assertFalse(result["matched"])
-        self.assertEqual(read_title.call_args.kwargs, {"window_id": 129})
+        self.assertEqual(read_title.call_args.kwargs, {"window_id": 129, "required_text": None})
 
     def test_an_explicit_panel_capture_does_not_fall_back_to_the_screen(self):
         helper_error = completed('{"status":"unavailable","reason":"window gone"}')
@@ -162,6 +162,21 @@ class PreviewPolicyTests(unittest.TestCase):
             result = check.capture(Path("capture.png"), Path("helper"), 42, window_id=129)
         self.assertEqual(result["status"], "unavailable")
         run.assert_called_once_with(Path("helper"), 42, Path("capture.png"), 129, check=False, timeout=30)
+
+    def test_an_excluded_zip_requires_the_host_fallback_and_a_decline(self):
+        finder = {"panel": {"pid": 42, "id": 129}, "shown": [], "declined_for_policy": True}
+        title = {"shows": True, "texts": ["Last modified today"],
+                 "capture": {"capture_kind": "native-window", "window_id": 129}}
+        with patch.object(check, "show_in_finder", return_value=finder) as show, \
+                patch.object(check, "wait_for_title", return_value=title) as read_title, \
+                patch.object(check, "run", return_value=completed("")):
+            options = SimpleNamespace(timeout=0)
+            arguments = (Path("Sample.zip"), Path("capture.png"), Path("helper"), "System ZIP preview", options)
+            self.assertTrue(check.policy_preview(*arguments)["matched"])
+            finder["declined_for_policy"] = False
+            self.assertFalse(check.policy_preview(*arguments)["matched"])
+        self.assertEqual(show.call_args.kwargs, {"policy_decline": True})
+        self.assertEqual(read_title.call_args.kwargs, {"window_id": 129, "required_text": "Last modified"})
 
 
 class PanelTests(unittest.TestCase):
@@ -172,6 +187,17 @@ class PanelTests(unittest.TestCase):
                 patch.object(Path, "exists", return_value=True):
             title = check.panel_title(Path("helper"), 1, Path("after.png"), "Sample.7z")
         self.assertTrue(title["shows"])
+
+    def test_the_host_metadata_must_appear_alongside_the_title(self):
+        title_only = {"status": "observed", "shows": True, "texts": ["Sample.zip"]}
+        preview = {**title_only, "texts": ["Sample.zip", "Last modified today"]}
+        with patch.object(check, "panel_title", side_effect=[title_only, preview]) as read_panel, \
+                patch.object(check.time, "sleep"):
+            observed = check.wait_for_title(
+                None, 1, Path("preview.png"), "Sample.zip", 5, window_id=129, required_text="Last modified",
+            )
+        self.assertEqual(observed, preview)
+        self.assertEqual([call.args[-1] for call in read_panel.call_args_list], [129, 129])
 
     def test_an_unreadable_title_stops_the_wait_without_a_move(self):
         unreadable = {"status": "unavailable", "reason": "the panel was not captured", "shows": False}

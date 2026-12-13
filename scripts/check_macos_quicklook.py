@@ -117,6 +117,7 @@ OPEN_LABEL = "Open in ArcForge"
 PASSWORD = "fixture-password"
 SHOWING = re.compile(r"showing request (\d+): state (\S+), (\d+) rows, (\d+) ms, focus (.+)$")
 PREPARING = re.compile(r"preparing request (\d+), version (.+)$")
+POLICY_DECLINED = re.compile(r"declining request (\d+): excluded by settings$")
 # What the system logged around a preview that did not show: qlmanage,
 # the extension and the services that launch, check and scan it.
 SYSTEM_LOG_PREDICATE = (
@@ -483,13 +484,14 @@ def logged_versions(lines: list) -> list:
     return sorted({match.group(2).strip() for match in map(PREPARING.search, lines) if match})
 
 
-def wait_for_shown(since: str, count: int, timeout: float) -> list:
+def wait_for_shown(since: str, count: int, timeout: float, *, policy_decline=False) -> list:
     """The extension's log lines since `since`, once `count` requests were
     shown or `timeout` seconds passed."""
     deadline = time.monotonic() + timeout
     while True:
         lines = log_lines(since)
-        if len(shown_requests(lines)) >= count or time.monotonic() >= deadline:
+        declined = sum(bool(POLICY_DECLINED.search(line)) for line in lines) if policy_decline else 0
+        if len(shown_requests(lines)) + declined >= count or time.monotonic() >= deadline:
             return lines
         time.sleep(1)
 
@@ -532,13 +534,14 @@ def panel_title(
 
 def wait_for_title(
     helper: Path | None, pid: int, png: Path, name: str, timeout: float, window_id: int | None = None,
+    *, required_text: str | None = None,
 ) -> dict:
-    """The panel's texts once its capture names `name`, or the last ones
-    read when `timeout` seconds passed."""
+    """Wait for the file name and any required content in the same capture."""
     deadline = time.monotonic() + min(timeout, 15)
     while True:
         texts = panel_title(helper, pid, png, name, window_id)
-        if texts["shows"] or texts.get("status") != "observed" or time.monotonic() >= deadline:
+        complete = texts["shows"] and (required_text is None or names(texts, required_text))
+        if complete or texts.get("status") != "observed" or time.monotonic() >= deadline:
             return texts
         time.sleep(0.5)
 
@@ -789,7 +792,7 @@ def descriptors(pid: int) -> list:
     return regular_files(run("/usr/sbin/lsof", "-n", "-P", "-p", pid, "-Fftn", check=False).stdout)
 
 
-def show_in_finder(path: Path, helper: Path | None, options) -> dict:
+def show_in_finder(path: Path, helper: Path | None, options, *, policy_decline=False) -> dict:
     """Select `path` in Finder and press Space, wait for ArcForge's preview,
     and find Quick Look's panel among the windows that appeared."""
     since = now_for_log()
@@ -808,13 +811,14 @@ def show_in_finder(path: Path, helper: Path | None, options) -> dict:
     pressed = run("osascript", "-e", 'tell application "System Events" to keystroke space', check=False, timeout=30)
     if pressed.returncode != 0:
         return {"since": since, "status": "unavailable", "reason": pressed.stderr.strip()}
-    lines = wait_for_shown(since, 1, options.timeout)
+    lines = wait_for_shown(since, 1, options.timeout, policy_decline=policy_decline)
     time.sleep(options.settle)
     shown = shown_requests(lines)
     return {
         "since": since,
         "status": "shown" if shown else "not-shown",
         "shown": shown,
+        "declined_for_policy": any(POLICY_DECLINED.search(line) for line in lines) if policy_decline else False,
         "panel": panel_window(before, screen_windows(helper)),
     }
 
@@ -1070,20 +1074,30 @@ def publish_preview_policy(installed: Path, options) -> str:
 
 
 def policy_preview(path: Path, png: Path, helper: Path | None, expected: str, options) -> dict:
-    finder = show_in_finder(path, helper, options)
+    system_preview = expected == "System ZIP preview"
+    finder = show_in_finder(path, helper, options, policy_decline=system_preview)
     panel = finder.get("panel")
     title = {}
     try:
         if panel:
-            title = wait_for_title(helper, panel["pid"], png, path.name, options.timeout, window_id=panel["id"])
+            title = wait_for_title(
+                helper, panel["pid"], png, path.name, options.timeout, window_id=panel["id"],
+                required_text="Last modified" if system_preview else None,
+            )
     finally:
         run("osascript", "-e", 'tell application "System Events" to key code 53', check=False, timeout=30)
         run("osascript", "-e", 'tell application "Finder" to close every window', check=False, timeout=30)
     shown = finder.get("shown", [])
+    result_matches = (
+        finder.get("declined_for_policy") is True
+        and not shown
+        and names(title, "Last modified")
+        if system_preview
+        else bool(shown) and shown[-1]["state"] == expected
+    )
     matched = (
         panel is not None
-        and bool(shown)
-        and shown[-1]["state"] == expected
+        and result_matches
         and title.get("shows") is True
         and title.get("capture", {}).get("capture_kind") == "native-window"
         and title.get("capture", {}).get("window_id") == panel["id"]
@@ -1099,7 +1113,7 @@ def not_archives_policy(installed: Path, fixtures: Path, scratch: Path, output: 
     executable = installed / "Contents/MacOS/arcforge"
     trials = [
         (["zip"], [
-            ("excluded-zip", "Trip Photos.zip", "Unavailable(ExcludedBySettings)"),
+            ("excluded-zip", "Trip Photos.zip", "System ZIP preview"),
             ("unlisted-7z", "Sample.7z", "Complete"),
         ]),
         ([], [("restored-zip", "Trip Photos.zip", "Complete")]),
