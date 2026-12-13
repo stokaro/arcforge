@@ -6,6 +6,8 @@
 
 mod filters;
 mod presets;
+#[cfg(any(target_os = "macos", test))]
+pub mod preview_policy;
 pub mod saved;
 
 use std::collections::BTreeMap;
@@ -1334,6 +1336,38 @@ mod tests {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
 
     struct Folder(PathBuf);
+
+    #[test]
+    fn preview_policy_keeps_only_the_normalized_extensions_and_distinguishes_empty() {
+        let folder = Folder::new();
+        let source = folder.0.join("settings.json");
+        let policy = folder.0.join("group").join("policy.json");
+        update(&source, |settings| {
+            settings.set_relative_dates(true);
+            settings.set_not_archives(&[".ZIP".into(), "cbz".into(), "CBZ".into()]);
+        })
+        .unwrap();
+        preview_policy::project(&source, &policy).unwrap();
+        let shared = Settings::load(&policy).unwrap();
+        assert_eq!(shared.not_archives(), ["zip", "cbz"]);
+        assert_eq!(
+            shared.values.len(),
+            2,
+            "only the policy and schema are shared"
+        );
+        assert!(!shared.relative_dates());
+
+        update(&source, |settings| settings.set_not_archives(&[])).unwrap();
+        preview_policy::project(&source, &policy).unwrap();
+        assert!(Settings::load(&policy).unwrap().not_archives().is_empty());
+
+        update(&source, Settings::reset_owned).unwrap();
+        preview_policy::project(&source, &policy).unwrap();
+        assert_eq!(
+            Settings::load(&policy).unwrap().not_archives(),
+            DEFAULT_NOT_ARCHIVES
+        );
+    }
 
     impl Folder {
         fn new() -> Self {

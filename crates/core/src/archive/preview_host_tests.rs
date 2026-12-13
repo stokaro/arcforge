@@ -143,6 +143,68 @@ fn lent_named(reader: Synthetic, name: &str) -> PreviewSource {
     PreviewSource::Lent(HostStream::new(Box::new(reader), name).unwrap())
 }
 
+#[test]
+fn the_not_archive_preference_skips_named_streams_and_paths_before_reading() {
+    let requests = PreviewRequests::new();
+    let limits = PreviewLimits::default();
+    let mut settings = crate::settings::Settings::default();
+    settings.set_not_archives(&crate::settings::extension_list(".ZIP"));
+    let fixture = TempArchive::new(b"");
+    let file = fixture.directory.join("Vacation Photos.ZIP");
+    let bytes = fixture_bytes();
+    fs::write(&file, &bytes).unwrap();
+    let reads = Arc::new(AtomicUsize::new(0));
+    let stream = || {
+        lent_named(
+            Synthetic {
+                bytes: bytes.clone(),
+                reads: Arc::clone(&reads),
+                ..Synthetic::default()
+            },
+            "Vacation Photos.ZIP",
+        )
+    };
+
+    for source in [stream(), PreviewSource::Path(file.clone())] {
+        let outcome = load_preview_with_exclusions(
+            source,
+            &requests.begin(),
+            &limits,
+            &settings.not_archives(),
+        );
+        assert_eq!(
+            outcome.model.state,
+            PreviewState::Unavailable(PreviewFailure::ExcludedBySettings)
+        );
+        assert!(outcome.model.nodes.is_empty());
+    }
+    assert_eq!(reads.load(Ordering::SeqCst), 0);
+    let missing = fixture.directory.join("Missing.ZIP");
+    let outcome = load_preview_with_exclusions(
+        PreviewSource::Path(missing),
+        &requests.begin(),
+        &limits,
+        &settings.not_archives(),
+    );
+    assert_eq!(
+        outcome.model.state,
+        PreviewState::Unavailable(PreviewFailure::ExcludedBySettings)
+    );
+
+    settings.set_not_archives(&[]);
+    for source in [stream(), PreviewSource::Path(file)] {
+        let outcome = load_preview_with_exclusions(
+            source,
+            &requests.begin(),
+            &limits,
+            &settings.not_archives(),
+        );
+        assert_eq!(outcome.model.state, PreviewState::Complete);
+        assert!(!outcome.model.nodes.is_empty());
+    }
+    assert!(reads.load(Ordering::SeqCst) > 0);
+}
+
 fn load(source: PreviewSource) -> PreviewOutcome {
     load_with(source, &PreviewLimits::default())
 }

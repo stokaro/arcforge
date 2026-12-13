@@ -11,7 +11,7 @@
 //! released as soon as its request ends.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use super::preview_model::bounded_diagnostic;
@@ -198,6 +198,40 @@ pub fn load_preview(
             model: ArchivePreviewModel::unavailable(PreviewFailure::Unreadable),
             diagnostic: Some(PANIC_DIAGNOSTIC.to_owned()),
         }
+    })
+}
+
+/// Load a native preview using the user's list of document extensions.
+pub fn load_preview_with_exclusions(
+    source: PreviewSource,
+    ticket: &PreviewTicket,
+    limits: &PreviewLimits,
+    not_archives: &[String],
+) -> PreviewOutcome {
+    let name = match &source {
+        PreviewSource::Path(path) => path.as_path(),
+        PreviewSource::Lent(stream) => Path::new(stream.name()),
+    };
+    if let Some(outcome) = excluded_native_preview(name, ticket, not_archives) {
+        return outcome;
+    }
+    load_preview(source, ticket, limits)
+}
+
+/// Apply the user's opening policy before a native host reads archive bytes.
+/// A stream with no filename extension keeps the ordinary detection path.
+pub fn excluded_native_preview(
+    name: &Path,
+    ticket: &PreviewTicket,
+    not_archives: &[String],
+) -> Option<PreviewOutcome> {
+    if ticket.cancellation().is_cancelled() {
+        return None;
+    }
+    crate::settings::is_not_archive(not_archives, name).then(|| PreviewOutcome {
+        generation: ticket.generation(),
+        model: ArchivePreviewModel::unavailable(PreviewFailure::ExcludedBySettings),
+        diagnostic: None,
     })
 }
 

@@ -10,20 +10,23 @@
 
 use std::ffi::c_void;
 use std::io;
+use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use arcforge_core::archive::{
     ArchivePreviewModel, HostReader, HostStamp, HostStream, PreviewFailure, PreviewLimits,
-    PreviewOutcome, PreviewSource, PreviewTicket, load_preview,
+    PreviewOutcome, PreviewSource, PreviewTicket, excluded_native_preview, load_preview,
 };
+use arcforge_core::settings::{self, Settings};
 use windows_api::Win32::Foundation::{FILETIME, HWND, RPC_E_CHANGED_MODE};
 use windows_api::Win32::System::Com::{
     COINIT_MULTITHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize, IStream, STATFLAG_DEFAULT,
     STATFLAG_NONAME, STATSTG, STREAM_SEEK_SET,
 };
+use windows_api::Win32::UI::Shell::FOLDERID_RoamingAppData;
 use windows_core::AgileReference;
 
-use super::view::post_loaded;
+use super::{shell::known_folder_path, view::post_loaded};
 use crate::read_ahead::ReadAhead;
 use crate::text::Source;
 
@@ -152,6 +155,12 @@ fn read(
     source.in_place = name
         .rsplit_once('.')
         .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("zip"));
+    let path = Path::new(&name);
+    if path.extension().is_some()
+        && let Some(outcome) = excluded_native_preview(path, ticket, &not_archives())
+    {
+        return outcome;
+    }
     let reader = ReadAhead::new(StreamReader { stream });
     let lent = match HostStream::new(Box::new(reader), &name) {
         Ok(lent) => lent,
@@ -173,6 +182,17 @@ fn read(
             ..PreviewLimits::default()
         },
     )
+}
+
+/// Explorer starts the installed handler outside any portable ArcForge
+/// session. Read the normal per-user settings for each named request.
+fn not_archives() -> Vec<String> {
+    let path = settings::location(known_folder_path(&FOLDERID_RoamingAppData), None)
+        .ok()
+        .flatten();
+    path.and_then(|path| Settings::load(&path).ok())
+        .unwrap_or_default()
+        .not_archives()
 }
 
 /// The host's name for the stream, without folders, and its length. The
