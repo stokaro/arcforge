@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "apps/*", "xtask"]
-exclude = ["vendor/accesskit_macos", "vendor/eframe", "vendor/egui-wgpu", "vendor/pdfcraft-renderer/*", "vendor/sevenz-rust2", "vendor/smithay-clipboard"]
+exclude = ["vendor/accesskit_macos", "vendor/eframe", "vendor/egui-wgpu", "vendor/lzma-rust2", "vendor/pdfcraft-renderer/*", "vendor/sevenz-rust2", "vendor/smithay-clipboard"]
 default-members = ["apps/arcforge", "apps/arcforge-cli"]
 
 [workspace.package]
@@ -95,6 +95,8 @@ lto = "thin"
 codegen-units = 1
 
 [patch.crates-io]
+# Bound XZ dictionaries by the largest block window the indexes and headers describe.
+lzma-rust2 = { path = "vendor/lzma-rust2" }
 # Report the disclosure state, level and index of outline rows (#715).
 accesskit_macos = { path = "vendor/accesskit_macos" }
 # Install an AccessKit adapter for each native Glow viewport.

@@ -29,6 +29,83 @@ fn tar() -> Vec<u8> {
     raw.end()
 }
 
+#[test]
+fn a_tar_in_concatenated_lzip_opens_and_extracts_under_the_member_limit() {
+    assert_tar_uses_concatenated_window_limit(StreamFormat::Lzip, "lz");
+}
+
+#[test]
+fn a_tar_in_concatenated_xz_opens_and_extracts_under_the_block_limit() {
+    assert_tar_uses_concatenated_window_limit(StreamFormat::Xz, "xz");
+}
+
+fn assert_tar_uses_concatenated_window_limit(format: StreamFormat, extension: &str) {
+    use super::super::super::{
+        ArchiveLimits, DecoderMemory, ExtractionLimits, ExtractionSelection, ExtractionStatus,
+        FilenamePolicy, extract_archive, open_archive,
+    };
+
+    let folder = Folder::new();
+    let data = b"long member with a small dictionary\n".repeat(70_000);
+    let mut raw = Raw::default();
+    raw.file(Magic::Ustar, "notes.txt", &data);
+    let bytes = raw.end();
+    let (header, contents) = bytes.split_at(512);
+    let member = |dictionary, bytes: &[u8]| match format {
+        StreamFormat::Lzip => {
+            let mut options = lzma_rust2::LzipOptions::with_preset(1);
+            options.lzma_options.dict_size = dictionary;
+            let mut writer = lzma_rust2::LzipWriter::new(Vec::new(), options);
+            writer.write_all(bytes).unwrap();
+            writer.finish().unwrap()
+        }
+        StreamFormat::Xz => {
+            let mut options = lzma_rust2::XzOptions::with_preset(1);
+            options.lzma_options.dict_size = dictionary;
+            let mut writer = lzma_rust2::XzWriter::new(Vec::new(), options).unwrap();
+            writer.write_all(bytes).unwrap();
+            writer.finish().unwrap()
+        }
+        _ => unreachable!("only XZ and lzip"),
+    };
+    let path = folder.path(&format!("notes.tar.{extension}"));
+    fs::write(
+        &path,
+        [member(8 << 20, header), member(4 << 10, contents)].concat(),
+    )
+    .unwrap();
+    let memory = DecoderMemory::Allowed(512 << 10);
+    let cancel = CancellationToken::new();
+    let snapshot = open_archive(
+        &path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits {
+            decoder_memory: memory,
+            ..ArchiveLimits::user_started()
+        },
+        &cancel,
+    )
+    .unwrap();
+    let destination = folder.path("out");
+    let report = extract_archive(
+        &snapshot,
+        &ExtractionSelection::All,
+        &destination,
+        &ExtractionLimits {
+            stream: StreamLimits {
+                decoder_memory: memory,
+                ..StreamLimits::user_started()
+            },
+            ..ExtractionLimits::default()
+        },
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed);
+    assert_eq!(fs::read(destination.join("notes.txt")).unwrap(), data);
+}
+
 fn facts(format: StreamFormat, bytes: &[u8]) -> StreamFacts {
     let cancel = CancellationToken::new();
     read_facts(

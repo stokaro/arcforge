@@ -74,7 +74,7 @@ impl DecodeBudget<'_> {
     /// never grows its window past it.
     ///
     /// [`data_bound`]: Self::data_bound
-    fn lzip_window(&self, declared: u64) -> u64 {
+    fn bounded_lzip_window(&self, declared: u64) -> u64 {
         self.data_bound(None)
             .map_or(declared, |bound| declared.min(bound))
     }
@@ -103,8 +103,10 @@ impl DecodeBudget<'_> {
     /// bytes, in the terms of [`declared_memory`].
     pub(in crate::archive) fn memory_for(&self, format: StreamFormat, declared: u64) -> u64 {
         match format {
-            StreamFormat::Xz => self.xz_memory(declared),
-            StreamFormat::Lzip => lzma_memory(self.lzip_window(declared), LZIP_LC_LP),
+            StreamFormat::Xz => {
+                self.xz_memory(xz_block_memory(u32::try_from(declared).unwrap_or(u32::MAX)))
+            }
+            StreamFormat::Lzip => lzip_memory(self.bounded_lzip_window(declared)),
             _ => declared,
         }
     }
@@ -128,6 +130,11 @@ const LZIP_LC_LP: u32 = 3;
 pub(in crate::archive) fn lzma_memory(window: u64, lc_lp: u32) -> u64 {
     let literals = (0x300_u64 * 2) << lc_lp.min(12);
     window.saturating_add(literals).saturating_add(LZMA_STATE)
+}
+
+/// lzip fixes lc + lp and the backend aligns its window to 16 bytes.
+fn lzip_memory(window: u64) -> u64 {
+    lzma_memory(window.max(MIN_WINDOW).next_multiple_of(16), LZIP_LC_LP)
 }
 
 /// What lzma-rust2 counts for an XZ block's LZMA2 dictionary of `dictionary`
@@ -193,6 +200,10 @@ pub struct StreamFacts {
     /// payload size is smaller. Later members are checked before an
     /// extraction or a test starts ([`declared_memory`]).
     pub decoder_memory: Option<u64>,
+    /// The largest dictionary needed by any lzip member or XZ block,
+    /// when a complete header and trailer or index walk found it.
+    #[serde(skip)]
+    pub(in crate::archive) dictionary_window: Option<u64>,
     /// The first header's fields a writer keeps or reports changing.
     #[serde(skip)]
     pub(in crate::archive) header: StreamHeader,
@@ -551,6 +562,20 @@ pub fn decode(
     budget: &DecodeBudget<'_>,
     progress: &mut dyn FnMut(u64),
 ) -> Result<Decoded, StreamFailure> {
+    decode_with_dictionary_window(format, input, sink, budget, None, progress)
+}
+
+/// Decode with an additional dictionary bound from a member or block walk.
+/// A bad size can only shrink the decoder's window. The decoder still
+/// validates the format's checks, member trailers, and index records.
+pub(in crate::archive) fn decode_with_dictionary_window(
+    format: StreamFormat,
+    input: &mut dyn Read,
+    sink: &mut dyn Write,
+    budget: &DecodeBudget<'_>,
+    dictionary_window: Option<u64>,
+    progress: &mut dyn FnMut(u64),
+) -> Result<Decoded, StreamFailure> {
     let mut input = Input::new(input, *budget);
     let mut output = Output {
         sink,
@@ -567,7 +592,9 @@ pub fn decode(
         | StreamFormat::Zstd
         | StreamFormat::Brotli
         | StreamFormat::Lzip
-        | StreamFormat::Compress => codecs::decode(format, &mut input, &mut output)?,
+        | StreamFormat::Compress => {
+            codecs::decode(format, &mut input, &mut output, dictionary_window)?
+        }
     };
     output.sink.flush().map_err(|error| StreamFailure::Io {
         detail: error.to_string(),
@@ -977,6 +1004,17 @@ pub fn read_facts(
     budget: &DecodeBudget<'_>,
     progress: &mut dyn FnMut(u64),
 ) -> Result<StreamFacts, StreamFailure> {
+    read_facts_with_xz_windows(format, file, budget, progress, None)
+}
+
+/// Also walk XZ block headers when the caller will decode the stream.
+pub(in crate::archive) fn read_facts_with_xz_windows(
+    format: StreamFormat,
+    file: &mut (impl Read + Seek),
+    budget: &DecodeBudget<'_>,
+    progress: &mut dyn FnMut(u64),
+    xz_windows: Option<XzWindows>,
+) -> Result<StreamFacts, StreamFailure> {
     let io = |error: io::Error| StreamFailure::Io {
         detail: error.to_string(),
     };
@@ -1001,6 +1039,7 @@ pub fn read_facts(
         members: None,
         crc32: None,
         decoder_memory: None,
+        dictionary_window: None,
         header: StreamHeader::default(),
     };
     let mut head = Vec::new();
@@ -1057,13 +1096,14 @@ pub fn read_facts(
                 facts.header.xz_filters = Some(block.filters);
                 facts.header.dictionary = block.dictionary;
             }
-            let index = xz_walk(file, length, budget, MAX_TRAILERS, false)?;
+            let index = xz_walk(file, length, budget, MAX_TRAILERS, xz_windows)?;
             facts.size = index.as_ref().map(|walk| walk.size);
             facts.header.xz_blocks = index.as_ref().map(|walk| walk.blocks);
-            facts.decoder_memory = facts
-                .header
-                .dictionary
-                .map(|dictionary| whole(facts.size).xz_memory(xz_block_memory(dictionary)));
+            facts.dictionary_window = index.as_ref().and_then(|walk| walk.dictionary_window);
+            facts.decoder_memory = index
+                .and_then(|walk| walk.first_window)
+                .or(facts.header.dictionary.map(u64::from))
+                .map(|dictionary| whole(facts.size).memory_for(StreamFormat::Xz, dictionary));
         }
         StreamFormat::LzmaAlone => {
             if let Some((properties, dictionary, size)) = lzma_header(&head) {
@@ -1084,10 +1124,11 @@ pub fn read_facts(
                 facts.members = Some(walk.members);
                 facts.size = Some(walk.size);
                 facts.crc32 = walk.crc32.filter(|_| walk.members == 1);
+                facts.dictionary_window = Some(walk.window);
+                facts.decoder_memory = Some(lzip_memory(walk.first_window));
+            } else {
+                facts.decoder_memory = facts.window_bytes.map(lzip_memory);
             }
-            facts.decoder_memory = facts
-                .window_bytes
-                .map(|dictionary| whole(facts.size).memory_for(StreamFormat::Lzip, dictionary));
         }
         StreamFormat::Zstd => {
             if head.len() >= 5
@@ -1240,8 +1281,10 @@ struct LzipWalk {
     size: u64,
     /// The CRC-32 of the first member's data.
     crc32: Option<u32>,
-    /// The largest dictionary a member declares.
-    dictionary: u32,
+    /// The smaller of the first member's dictionary and decoded size.
+    first_window: u64,
+    /// The largest such window across all members.
+    window: u64,
 }
 
 /// Walk lzip members back from the end through the member sizes their
@@ -1258,7 +1301,8 @@ fn lzip_members(
     let mut members = 0_u64;
     let mut size = 0_u64;
     let mut crc32 = None;
-    let mut largest = 0_u32;
+    let mut window = 0_u64;
+    let mut largest = 0_u64;
     let mut reads = 0_u64;
     while end > 0 {
         budget
@@ -1298,10 +1342,10 @@ fn lzip_members(
         let Some(dictionary) = lzip_dictionary(&header) else {
             return Ok(None);
         };
-        largest = largest.max(dictionary);
-        let Some(total) = size.checked_add(u64::from_le_bytes(
-            trailer[4..12].try_into().unwrap_or_default(),
-        )) else {
+        let decoded = u64::from_le_bytes(trailer[4..12].try_into().unwrap_or_default());
+        window = u64::from(dictionary).min(decoded.max(MIN_WINDOW));
+        largest = largest.max(window);
+        let Some(total) = size.checked_add(decoded) else {
             return Ok(None);
         };
         size = total;
@@ -1318,7 +1362,8 @@ fn lzip_members(
         members,
         size,
         crc32,
-        dictionary: largest,
+        first_window: window,
+        window: largest,
     }))
 }
 
@@ -1370,8 +1415,8 @@ fn xz_integer(bytes: &[u8]) -> Option<(u64, usize)> {
 
 /// The uncompressed size, the padded size of the blocks and the number
 /// of blocks one XZ index records, when the index and its CRC32 are
-/// valid. `each` gets every block's padded size, in order.
-fn xz_index_totals(index: &[u8], each: &mut dyn FnMut(u64)) -> Option<(u64, u64, u64)> {
+/// valid. `each` gets every block's padded and decoded size, in order.
+fn xz_index_totals(index: &[u8], each: &mut dyn FnMut(u64, u64)) -> Option<(u64, u64, u64)> {
     let (body, crc) = index.split_at(index.len().checked_sub(4)?);
     if index.first() != Some(&0)
         || u32::from_le_bytes(crc.try_into().ok()?) != crc32fast::hash(body)
@@ -1392,7 +1437,7 @@ fn xz_index_totals(index: &[u8], each: &mut dyn FnMut(u64)) -> Option<(u64, u64,
         let padded = unpadded.checked_add(3)? & !3;
         uncompressed = uncompressed.checked_add(size)?;
         blocks = blocks.checked_add(padded)?;
-        each(padded);
+        each(padded, size);
     }
     // Up to three zero bytes pad the index to a multiple of four.
     let padding = body.get(at..)?;
@@ -1409,9 +1454,17 @@ struct XzWalk {
     size: u64,
     /// The blocks the indexes record.
     blocks: u64,
-    /// The most memory a block's LZMA2 dictionary takes
-    /// ([`xz_block_memory`]), when the block headers were read.
-    block_memory: Option<u64>,
+    /// The first block's dictionary, when headers were read.
+    first_window: Option<u64>,
+    /// The largest LZMA2 dictionary a block needs, when headers were read.
+    dictionary_window: Option<u64>,
+}
+
+/// Whether the caller can enforce a dictionary bound during XZ decoding.
+#[derive(Clone, Copy)]
+pub(in crate::archive) enum XzWindows {
+    Declared,
+    Bounded,
 }
 
 /// The size and the number of blocks the indexes of an XZ file record,
@@ -1426,7 +1479,7 @@ fn xz_walk(
     length: u64,
     budget: &DecodeBudget<'_>,
     max_streams: u64,
-    headers: bool,
+    windows: Option<XzWindows>,
 ) -> Result<Option<XzWalk>, StreamFailure> {
     if !length.is_multiple_of(4) {
         return Ok(None);
@@ -1436,7 +1489,8 @@ fn xz_walk(
     let mut records = 0_u64;
     let mut streams = 0_u64;
     let mut reads = 0_u64;
-    let mut block_memory = 0_u64;
+    let mut dictionary_window = 0_u64;
+    let mut first_window = None;
     let mut chunk = vec![0; 4096];
     while end > 0 {
         let mut footer = [0; 12];
@@ -1493,7 +1547,7 @@ fn xz_walk(
         if !read_fact_bytes(file, index_start, &mut index, &mut reads, budget)? {
             return Ok(None);
         }
-        let Some((uncompressed, blocks, count)) = xz_index_totals(&index, &mut |_| {}) else {
+        let Some((uncompressed, blocks, count)) = xz_index_totals(&index, &mut |_, _| {}) else {
             return Ok(None);
         };
         records = records.saturating_add(count);
@@ -1514,16 +1568,30 @@ fn xz_walk(
         {
             return Ok(None);
         }
-        if headers {
+        if let Some(windows) = windows {
             let mut offset = start + 12;
             let mut padded = Vec::new();
-            xz_index_totals(&index, &mut |size| padded.push(size));
-            for size in padded {
-                let Some(memory) = xz_block_header_memory(file, offset, &mut reads, budget)? else {
+            xz_index_totals(&index, &mut |stored, decoded| {
+                padded.push((stored, decoded))
+            });
+            for (block, (stored, decoded)) in padded.into_iter().enumerate() {
+                let Some(declared) = xz_block_header_dictionary(file, offset, &mut reads, budget)?
+                else {
                     return Ok(None);
                 };
-                block_memory = block_memory.max(memory);
-                offset += size;
+                let bound = match windows {
+                    XzWindows::Declared => u64::from(declared),
+                    XzWindows::Bounded => {
+                        // The backend checks the limit in whole KiB.
+                        let rounded = decoded.max(MIN_WINDOW).saturating_add(1023) & !1023;
+                        u64::from(declared).min(rounded)
+                    }
+                };
+                if block == 0 {
+                    first_window = Some(bound);
+                }
+                dictionary_window = dictionary_window.max(bound);
+                offset += stored;
             }
         }
         let Some(total) = size.checked_add(uncompressed) else {
@@ -1539,19 +1607,19 @@ fn xz_walk(
     Ok(Some(XzWalk {
         size,
         blocks: records,
-        block_memory: headers.then_some(block_memory),
+        first_window,
+        dictionary_window: windows.map(|_| dictionary_window),
     }))
 }
 
-/// What the LZMA2 dictionary of the XZ block at `offset` takes
-/// ([`xz_block_memory`]), from its header. `None` when the header cannot
-/// be read whole or names no dictionary.
-fn xz_block_header_memory(
+/// The LZMA2 dictionary the XZ block at `offset` declares. `None` when the
+/// header cannot be read whole or names no dictionary.
+fn xz_block_header_dictionary(
     file: &mut (impl Read + Seek),
     offset: u64,
     reads: &mut u64,
     budget: &DecodeBudget<'_>,
-) -> Result<Option<u64>, StreamFailure> {
+) -> Result<Option<u32>, StreamFailure> {
     let mut size = [0];
     if !read_fact_bytes(file, offset, &mut size, reads, budget)? || size[0] == 0 {
         return Ok(None);
@@ -1560,9 +1628,7 @@ fn xz_block_header_memory(
     if !read_fact_bytes(file, offset + 1, &mut header, reads, budget)? {
         return Ok(None);
     }
-    Ok(parse_xz_block_header(&header)
-        .and_then(|block| block.dictionary)
-        .map(xz_block_memory))
+    Ok(parse_xz_block_header(&header).and_then(|block| block.dictionary))
 }
 
 struct MemoryProbe<'a, R> {
@@ -1586,8 +1652,8 @@ impl<R: Seek> Seek for MemoryProbe<'_, R> {
 
 /// The most memory decoding the whole input takes, from what its headers,
 /// trailers and indexes declare, without decoding it: the largest of what
-/// each lzip member's dictionary, XZ block's dictionary
-/// ([`xz_block_memory`]) or Zstandard frame ([`zstd_memory`]) declares,
+/// each lzip member or XZ block needs for its dictionary, or the memory
+/// each Zstandard frame ([`zstd_memory`]) needs,
 /// which [`DecodeBudget::memory_for`] turns into what the decoder then
 /// takes. Reads each member's trailer and header, each XZ index and block
 /// header, and each Zstandard block header, so it is work in proportion
@@ -1600,6 +1666,7 @@ pub(in crate::archive) fn declared_memory(
     file: &mut (impl Read + Seek),
     budget: &DecodeBudget<'_>,
     bytes_read: &mut u64,
+    xz_windows: XzWindows,
 ) -> Result<Option<u64>, StreamFailure> {
     let io = |error: io::Error| StreamFailure::Io {
         detail: error.to_string(),
@@ -1607,11 +1674,11 @@ pub(in crate::archive) fn declared_memory(
     let mut file = MemoryProbe { file, bytes_read };
     let length = file.seek(SeekFrom::End(0)).map_err(io)?;
     let declared = match format {
-        StreamFormat::Lzip => lzip_members(&mut file, length, budget, u64::MAX)?
-            .map(|walk| u64::from(walk.dictionary)),
-        StreamFormat::Xz => {
-            xz_walk(&mut file, length, budget, u64::MAX, true)?.and_then(|walk| walk.block_memory)
+        StreamFormat::Lzip => {
+            lzip_members(&mut file, length, budget, u64::MAX)?.map(|walk| walk.window)
         }
+        StreamFormat::Xz => xz_walk(&mut file, length, budget, u64::MAX, Some(xz_windows))?
+            .and_then(|walk| walk.dictionary_window),
         StreamFormat::Zstd => zstd_frames(&mut file, length, budget)?,
         _ => None,
     };

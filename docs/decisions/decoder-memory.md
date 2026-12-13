@@ -108,14 +108,15 @@ checked before anything is allocated for it:
   the literal probabilities, 0x300 two-byte counters for each of the
   2^(lc + lp) literal states, and about 40 KiB of other state. ArcForge
   gives an lzip, `.lzma` or 7z decoder a window of min(dictionary,
-  unpacked size) and names that window with the tables and state. The XZ
-  reader takes the declared dictionary and grows to it as data arrives,
-  so a block takes at most the next power of two past the data plus
-  64 KiB, not the data's size: ArcForge names the smaller of that and the
-  dictionary, with the state. The reader's own check of each block's
-  dictionary, against a limit ArcForge sets from the rule above, is
-  lifted when the size the index records keeps that grown window within
-  it.
+  unpacked size) and names that window with the tables and state. For
+  standalone streams and compressed TARs, the lzip walk takes that
+  minimum per member and the XZ walk takes it per block, rounding XZ
+  windows up to whole KiB. Only one member or block decodes at a time.
+  The largest of those windows caps the actual decoder, and each member
+  or block retains its own smaller declared dictionary. The XZ backend
+  still verifies checks and index records against the decoded data. A
+  reader without a complete walk keeps the conservative declared-window
+  check and can still use a known whole-output bound.
 - ruzstd 0.9 keeps the window in a ring buffer that its first reset
   reserves at a power of two, with 256 KiB of slack for windows past that:
   up to about twice the window. Decoding a block, 128 KiB, and a 64 KiB

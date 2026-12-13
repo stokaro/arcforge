@@ -24,7 +24,9 @@ use sha2::{Digest, Sha256};
 
 use super::registry::{ArchiveContents, ArchiveProvider, OpenedArchive, ProviderSource};
 use super::source::ReadMeter;
-use super::stream::{DecodeBudget, StreamFailure, StreamFormat, read_facts};
+use super::stream::{
+    DecodeBudget, StreamFailure, StreamFormat, XzWindows, read_facts_with_xz_windows,
+};
 use super::zip_metadata::policy::{EXTRACT_DEFAULT, EXTRACT_SELECTED};
 use super::{
     ArchiveCapability, ArchiveError, ArchiveLimits, CancellationToken, FilenamePolicy,
@@ -430,13 +432,19 @@ pub(super) fn open(
             };
             // A gzip header has no set length: a long one reports as it is
             // read, before any member is found.
-            let facts = read_facts(format, &mut counted, &header_budget, &mut |bytes| {
-                report(parse::Listed {
-                    source: bytes,
-                    tar: 0,
-                    members: 0,
-                });
-            })?;
+            let facts = read_facts_with_xz_windows(
+                format,
+                &mut counted,
+                &header_budget,
+                &mut |bytes| {
+                    report(parse::Listed {
+                        source: bytes,
+                        tar: 0,
+                        members: 0,
+                    });
+                },
+                Some(XzWindows::Bounded),
+            )?;
             let facts_read = counted.count;
             file.rewind()?;
             // Listing a compressed TAR decodes all of it.
@@ -452,6 +460,7 @@ pub(super) fn open(
                     memory: limits.decoder_memory,
                     recorded_size: facts.size,
                 },
+                facts.dictionary_window,
                 Some(&meter),
             )?;
             let mut listing = parse::list(&mut input, walk, true, &mut report)?;
@@ -661,6 +670,10 @@ fn finish_open(
         .map(|entry| entry.size)
         .fold(0_u64, u64::saturating_add);
     let revision = hex(&revision.finalize());
+    let outer_memory = outer
+        .as_ref()
+        .and_then(|outer| outer.facts.dictionary_window)
+        .map(Some);
     let mut session = TarSession {
         path,
         file: Mutex::new(file),
@@ -681,7 +694,7 @@ fn finish_open(
         // The bytes that recognized the layout, then those the stream's
         // facts and the listing read.
         opened_read: head.len() as u64 + read,
-        outer_memory: Mutex::new(None),
+        outer_memory: Mutex::new(outer_memory),
     };
     session.edit_blocker = rewrite::editing_blocker(&session);
     let mut disabled = Vec::new();

@@ -588,7 +588,7 @@ fn a_large_declared_dictionary_takes_only_the_memory_its_data_needs() {
     lzip[5] = 29;
     assert_eq!(
         facts_of(StreamFormat::Lzip, &lzip).decoder_memory,
-        Some(10_440 + 12 * KIB + 40 * KIB)
+        Some(10_448 + 12 * KIB + 40 * KIB)
     );
     assert_eq!(
         decode_within(StreamFormat::Lzip, &lzip, small).unwrap().1,
@@ -789,6 +789,104 @@ fn lzma_part(format: StreamFormat, dictionary: u32, data: &[u8]) -> Vec<u8> {
     }
 }
 
+fn assert_concatenated_lzma_parts_fit(format: StreamFormat, extension: &str) {
+    let folder = Folder::new();
+    let short = b"short part with a large dictionary\n".repeat(128);
+    let long = b"long part with a small dictionary\n".repeat(70_000);
+    let first = lzma_part(format, 8 << 20, &short);
+    let second = lzma_part(format, 4 << 10, &long);
+    let archive = |name, bytes: &[u8], expected: &[u8]| {
+        let path = folder.write(&format!("{name}.txt.{extension}"), bytes);
+        let memory = DecoderMemory::Allowed(512 * KIB);
+        let cancel = CancellationToken::new();
+        let preview = preview_entry(
+            &open(&path).unwrap(),
+            0,
+            &ArchiveLimits {
+                decoder_memory: memory,
+                max_preview_bytes: 3 * MIB,
+                ..ArchiveLimits::default()
+            },
+            &cancel,
+        )
+        .unwrap_or_else(|error| panic!("{format:?} {name} preview: {error}"));
+        assert_eq!(preview.bytes, expected);
+
+        let snapshot = open(&path).unwrap();
+        let destination = folder.0.join(format!("{name}.out"));
+        let limits = ExtractionLimits {
+            stream: StreamLimits {
+                decoder_memory: memory,
+                ..StreamLimits::user_started()
+            },
+            ..ExtractionLimits::default()
+        };
+        let report = extract_archive(
+            &snapshot,
+            &ExtractionSelection::All,
+            &destination,
+            &limits,
+            &cancel,
+            &mut |_| {},
+        )
+        .unwrap_or_else(|error| panic!("{format:?} {name}: {error}"));
+        assert_eq!(report.status, ExtractionStatus::Completed);
+        assert_eq!(
+            fs::read(destination.join(format!("{name}.txt"))).unwrap(),
+            expected
+        );
+    };
+    archive("short", &first, &short);
+    archive("long", &second, &long);
+    archive(
+        "combined",
+        &[first, second].concat(),
+        &[short, long].concat(),
+    );
+}
+
+#[test]
+fn concatenated_xz_uses_the_largest_per_stream_memory_need() {
+    assert_concatenated_lzma_parts_fit(StreamFormat::Xz, "xz");
+}
+
+#[test]
+fn concatenated_lzip_uses_the_largest_per_member_memory_need() {
+    assert_concatenated_lzma_parts_fit(StreamFormat::Lzip, "lz");
+}
+
+#[test]
+fn an_xz_stream_uses_the_largest_individual_block_window() {
+    use std::io::Write as _;
+    use std::num::NonZeroU64;
+
+    let data = b"small window in multiple blocks\n".repeat(80_000);
+    let mut options = lzma_rust2::XzOptions::with_preset(1);
+    options.lzma_options.dict_size = 4096;
+    options.set_block_size(NonZeroU64::new(64 * KIB));
+    let mut writer = lzma_rust2::XzWriter::new(Vec::new(), options).unwrap();
+    writer.write_all(&data).unwrap();
+    // The first block can validly declare an 8 MiB dictionary for a
+    // 64 KiB payload. Every other block still declares 4 KiB.
+    let bytes = xz_with_dictionary(&writer.finish().unwrap(), 22);
+    let folder = Folder::new();
+    let snapshot = open(&folder.write("blocks.xz", &bytes)).unwrap();
+    let report = test_archive(
+        &snapshot,
+        &BTreeSet::new(),
+        IntegrityMode::Test,
+        &StreamLimits {
+            decoder_memory: DecoderMemory::Allowed(512 * KIB),
+            ..StreamLimits::user_started()
+        },
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(report.outcome, TestOutcome::Verified);
+    assert_eq!(report.bytes_verified, data.len() as u64);
+}
+
 /// A later XZ stream, lzip member or Zstandard frame that needs more
 /// memory than the first is found before an extraction creates anything:
 /// the walk over every one's headers names the largest need. Nothing is
@@ -801,27 +899,26 @@ fn a_later_part_that_needs_more_memory_is_refused_before_anything_is_written() {
     let later = b"a later part that needs more memory than the first\n".repeat(40_000);
     let joined = |parts: &[Vec<u8>]| parts.concat();
     let cases = [
-        // 104 KiB for the first stream's 64 KiB dictionary; the second
-        // declares 8 MiB, of which a window of the 4 MiB the stream's
-        // 2 MiB can grow it to is taken.
+        // The second stream declares 8 MiB. Its decoder keeps the data
+        // its block records, rounded up to KiB, and the decoder's state.
         (
             "parts.txt.xz",
             joined(&[
                 lzma_part(StreamFormat::Xz, 64 * 1024, &first),
                 lzma_part(StreamFormat::Xz, 8 << 20, &later),
             ]),
-            4 * MIB + 40 * KIB,
+            (later.len() as u64).next_multiple_of(KIB) + 40 * KIB,
             MIB,
         ),
-        // lzip cuts the second member's 8 MiB dictionary to the 2 MiB of
-        // data the stream records.
+        // lzip cuts the second member's 8 MiB dictionary to the data its
+        // trailer records, independently of the size of the first member.
         (
             "parts.txt.lz",
             joined(&[
                 lzma_part(StreamFormat::Lzip, 64 * 1024, &first),
                 lzma_part(StreamFormat::Lzip, 8 << 20, &later),
             ]),
-            (first.len() + later.len()) as u64 + 12 * KIB + 40 * KIB,
+            (later.len() as u64).next_multiple_of(16) + 12 * KIB + 40 * KIB,
             MIB,
         ),
         // A small frame, then one with a 2 GiB window and no content size.

@@ -24,7 +24,9 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use super::super::source::ReadMeter;
-use super::super::stream::{DecodeBudget, Decoded, StreamFailure, StreamFormat, decode};
+use super::super::stream::{
+    DecodeBudget, Decoded, StreamFailure, StreamFormat, decode, decode_with_dictionary_window,
+};
 use super::super::{ArchiveError, CancellationToken, DecoderMemory};
 
 /// A forward reader of TAR bytes with the position it has reached.
@@ -309,8 +311,9 @@ impl PipeInput {
         file: File,
         format: StreamFormat,
         budget: &ReadBudget,
+        dictionary_window: Option<u64>,
     ) -> Result<Self, ArchiveError> {
-        Self::spawn_metered(file, format, budget, None)
+        Self::spawn_metered(file, format, budget, dictionary_window, None)
     }
 
     /// As [`Self::spawn`], adding each compressed read to `meter` as well.
@@ -318,10 +321,20 @@ impl PipeInput {
         mut file: File,
         format: StreamFormat,
         budget: &ReadBudget,
+        dictionary_window: Option<u64>,
         meter: Option<&ReadMeter>,
     ) -> Result<Self, ArchiveError> {
         file.seek(SeekFrom::Start(0))?;
-        Self::spawn_reader(file, format, budget, meter)
+        Self::spawn_decoder(file, budget, meter, move |input, sink, budget| {
+            decode_with_dictionary_window(
+                format,
+                input,
+                sink,
+                budget,
+                dictionary_window,
+                &mut |_| {},
+            )
+        })
     }
 
     /// Start decoding the compressed bytes `file` reads from where it is.

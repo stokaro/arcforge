@@ -7,6 +7,7 @@ pub(super) fn decode(
     format: StreamFormat,
     _input: &mut Input<'_>,
     _output: &mut Output<'_>,
+    _dictionary_window: Option<u64>,
 ) -> Result<(u64, bool), StreamFailure> {
     Err(StreamFailure::Unsupported {
         detail: format!(
