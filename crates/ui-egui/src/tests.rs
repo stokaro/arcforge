@@ -4356,8 +4356,33 @@ fn the_preview_window_offers_to_prepare_an_unknown_size_entry() {
     );
     assert_eq!(page.content.text.as_bytes(), page.content.window.bytes);
     assert!(!page.content.text_lossy);
+    let verified_copy = Arc::downgrade(&page.source);
     workspace.close_preview_window();
     assert!(workspace.range_preview.is_none());
+    assert!(verified_copy.upgrade().is_none());
+
+    workspace.open_preview_window(&context);
+    let document = workspace.document.clone().expect("open gzip document");
+    workspace.load_range_page(document, 0, None, 0, &context);
+    let closing = requests
+        .try_recv()
+        .expect("preparation in the reopened window");
+    let completed = jobs::execute(&closing, &report).expect("a queued result just before close");
+    let Completed::PreviewPage(page) = &completed else {
+        panic!("expected a prepared preview page");
+    };
+    let closed_copy = Arc::downgrade(&page.source);
+    workspace.close_preview_window();
+    workspace.apply(Reply {
+        ticket: closing.ticket,
+        result: Ok(completed),
+    });
+    assert!(workspace.preview_window.is_none());
+    assert!(workspace.range_preview.is_none());
+    assert!(
+        closed_copy.upgrade().is_none(),
+        "the closed viewer retained its queued result"
+    );
 }
 
 #[test]
