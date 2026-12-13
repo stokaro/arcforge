@@ -129,6 +129,14 @@ passed at `1690897d`, which adds only the hosted probe workflow to
 identity. The independent ZIP and filesystem checks verified the edited
 bytes and save time, and both ZIPs stayed unchanged during extraction.
 
+The [standard macOS 26 replay](https://github.com/stokaro/arcforge/actions/runs/49072157752/artifacts/16659176320)
+repeated this on `7dccece4`: TextEdit replaced the matched working copy
+with 46 bytes, and the independent extractor verified the new bytes and
+timestamp while both ZIPs stayed unchanged. The pointer replay opened the
+dropped ZIP in the same workspace, presented the native Add review for a
+dropped text file, and verified the saved payload and untouched input with
+Python's `zipfile`.
+
 The isolated GitHub-hosted Windows jobs require Notepad for scene 109
 with `ARCFORGE_CAPTURE_NOTEPAD=1`. ArcForge uses the system's default app
 for the text file. The observer requires a Notepad window displaying the
