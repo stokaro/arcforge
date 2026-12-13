@@ -395,8 +395,16 @@ fn settings_has_no_page_for_what_is_left_out() {
         ),
     ] {
         let kept = pages(edition);
-        let gone: Vec<_> = full.iter().filter(|page| !kept.contains(page)).collect();
-        assert_eq!(gone, left_out, "{edition:?} {full:?}");
+        let gone: Vec<_> = full
+            .iter()
+            .filter(|page| !kept.contains(page))
+            .map(String::as_str)
+            .collect();
+        let expected: Vec<_> = left_out
+            .iter()
+            .map(|title| crate::new_archive::platform_case(title))
+            .collect();
+        assert_eq!(gone, expected, "{edition:?} {full:?}");
     }
 }
 
