@@ -1133,6 +1133,15 @@ and [Windows ARM64](https://github.com/stokaro/arcforge/actions/runs/49088634272
 Nautilus verified exact payloads, cancellation, and recovery of a later
 Mousepad save after ArcForge was relaunched.
 [Sway Wayland x64](https://github.com/stokaro/arcforge/actions/runs/49088634278/artifacts/16665023927).
+
+The shared-device change passed the [Sway replay](https://github.com/stokaro/arcforge/actions/runs/49095337426/artifacts/16668965808)
+and the [GNOME round trip](https://github.com/stokaro/arcforge/actions/runs/49095337426/artifacts/16668242519)
+at `26689a283`. In GNOME, Files dropped a file into ArcForge, received a
+copy from ArcForge, and dropped a second file into the same window. The
+observer verified one Wayland data device throughout, rejected a drop of
+ArcForge's own outbound copy back onto its window, and checked that making
+the copy left the source ZIP unchanged.
+
 The ordinary six-target CI verifies the packaged programs. These separate
 desktop drag replays exercise the native capture build.
 [#540](https://github.com/stokaro/arcforge/issues/540) tracks X11 outbound
