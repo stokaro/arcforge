@@ -271,9 +271,9 @@ payload interval or within a temporary copy of the same PDF. The fixture
 generator supplies the ZIP offset. Direct reads leave the whole-entry
 checksum unchecked. The copy is streamed in 1 MiB chunks and the ZIP
 reader verifies its CRC before rendering. The probe checks the expected
-center pixel of each rendered page, returns to page one after a jump to
-page three, checks that the ZIP remains byte-identical, and removes the private
-copy. [Core Graphics direct callbacks](https://developer.apple.com/documentation/coregraphics/cgdataproviderdirectcallbacks).
+center pixel of each light page and a grid across the scan. It returns to
+page one after a jump to page three, checks that the ZIP remains
+byte-identical, and removes the private copy. [Core Graphics direct callbacks](https://developer.apple.com/documentation/coregraphics/cgdataproviderdirectcallbacks).
 
 Three samples on macOS 27.2.1 ARM64 used Swift 6.4.2 with `-O`, a 512 × 512
 bitmap, and warmed local files. Each sample rendered the light pages in one
@@ -309,6 +309,73 @@ swiftc -O scripts/probe_macos_pdf_ranges.swift -o "$scratch/probe"
 python3 -B scripts/probe_macos_pdf_ranges.py --probe "$scratch/probe" --scratch "$scratch"
 ```
 
+## PDF comparison with the built-in renderer
+
+The paired probe renders the same 512-point pages to 1024 × 1024 bitmaps
+with both engines. One fixture has one 8,192 × 4,096 image on page 2. A
+control fixture divides the same RGB data between two 4,096 × 4,096
+images. Both images in the control fit Hayro's limit of 16,777,216 pixels
+per image. The Stored PDF entries contain 100,664,395 and 100,664,619
+bytes, respectively. Core Graphics needs an explicit bitmap transform to
+make the 512-point page fill a 1024-pixel canvas, so the probe scales the
+context and checks scan coverage on an 8 × 8 grid.
+
+The ignored Rust test uses ArcForge's ZIP reader, CRC-checked whole-entry
+acquisition, PDF parser, and page renderer. It first verifies that normal
+explicit acquisition declines the fixture at 64 MiB, then raises the
+byte limits for that test alone. Each sample warms the local archive and
+starts fresh processes for pages 1, 3, 1, then for a separate sequence
+that also draws page 2. The return to page 1 measures a rerender. The
+graphical viewer can reuse a cached texture.
+
+Five samples per fixture ran on macOS 27.2.1 (26B131) ARM64 using Swift
+6.4.2 with `-O` and Rust 1.100.1 in the release test profile with LTO off
+and 16 codegen units. The product paths came from `77666772a`. Timings
+cover headless work in these processes. The Rust first-page time includes
+opening the archive and reading and verifying the entry. The spool
+first-page time includes the Python ZIP read, CRC check, and spool write.
+The spool RSS covers only the Core Graphics process that consumes the
+prepared file. The built-in RSS includes ZIP acquisition and rendering.
+
+| Layout and path | Open through first page | Peak RSS for pages 1, 3, 1 | Scan render time | Peak RSS including scan |
+| --- | ---: | ---: | ---: | ---: |
+| One image, Core Graphics on Stored range | 3.49–4.02 ms | 11.75–11.80 MiB | 30.36–36.35 ms | 141.22–141.23 MiB |
+| One image, Core Graphics on verified spool | 36.44–39.80 ms | 11.77–11.80 MiB | 30.13–39.41 ms | 141.20–141.23 MiB |
+| One image, built-in whole payload | 19.15–31.76 ms | 119.53–119.78 MiB | Image decode error | 119.80–119.84 MiB |
+| Two images, Core Graphics on Stored range | 3.30–5.65 ms | 11.77–11.80 MiB | 33.60–39.16 ms | 141.30–141.33 MiB |
+| Two images, Core Graphics on verified spool | 36.90–47.40 ms | 11.75–11.80 MiB | 31.04–32.88 ms | 141.28–141.31 MiB |
+| Two images, built-in whole payload | 18.54–19.78 ms | 119.53–119.59 MiB | 98.47–118.59 ms | 269.75–269.83 MiB |
+
+Core Graphics requested 33,615 bytes for pages 1, 3, 1 with one image
+and 33,657 bytes with two. The scan added 100,680,164 and 100,729,373
+bytes respectively, counting repeated reads. It hit all 64 grid samples
+for both layouts. The built-in renderer read and verified the complete
+entry before page 1. Acquisition alone took 16.18–23.81 ms across the
+layouts. The single image exceeded Hayro's per-image limit and every
+attempt returned `Could not decode page images.` The built-in renderer
+hit all 64 samples with two images. Returning from page 3 to page 1 took
+0.29–0.34 ms with Core Graphics and 1.31–1.59 ms with the built-in renderer.
+
+Use a range-backed source when the renderer accepts one. On the light
+pages this avoided reading the scan entirely. The full scan has its own
+memory and pixel limits regardless of how the source is acquired. Keep
+the built-in renderer's whole-entry budget until it can consume a source
+without buffering the complete payload. System Quick Look continues to
+receive a private CRC-verified copy under the desktop contract above.
+
+To reproduce, build the benchmark test binary in the release profile and
+run the same Swift probe as above. Repeat the Python command with
+`--tiled-scan` to measure the control fixture.
+
+```sh
+CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
+cargo test --locked --release -p arcforge-ui-egui --lib --no-run \
+  --message-format json > "$scratch/pdf-build.jsonl"
+pdf_test=$(jq -er 'select(.reason=="compiler-artifact" and .target.name=="arcforge_ui_egui" and .profile.test and .executable!=null)|.executable' "$scratch/pdf-build.jsonl")
+python3 -B scripts/probe_macos_pdf_ranges.py --probe "$scratch/probe" \
+  --scratch "$scratch" --builtin-test-binary "$pdf_test" --repeats 5
+```
+
 ## Reproduce the archive acquisition experiments
 
 Use Python 3.11 or later and either macOS `time -l` or GNU `time` on Linux.
@@ -333,7 +400,7 @@ process memory report.
 
 ## Remaining experiments
 
-- Compare the built-in PDF renderer and high-resolution image decoders with
-  the native PDF range measurements.
+- Measure high-resolution image decode memory and timing across the
+  range-backed and whole-entry acquisition paths.
 - Measure cancellation and cleanup with a source blocked inside a read.
   Verify view changes during work on the remaining desktop platforms.

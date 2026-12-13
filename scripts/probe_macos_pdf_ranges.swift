@@ -62,11 +62,12 @@ private final class FileRange {
 }
 
 private enum ProbeError: Error {
-    case usage, invalidRange, readFailed, invalidDocument, invalidPage, invalidPixels
+    case usage, invalidRange, readFailed, invalidDocument, invalidPage, invalidBuffer
+    case invalidPixels(page: Int, column: Int, red: UInt8, green: UInt8, blue: UInt8)
 }
 
-private func render(_ document: CGPDFDocument, page number: Int, expectedChannel: Int) throws {
-    let side = 512
+private func render(_ document: CGPDFDocument, page number: Int, expectedChannel: Int,
+                    side: Int) throws -> Int? {
     guard let page = document.page(at: number),
           let image = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8,
                                 bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(),
@@ -76,18 +77,41 @@ private func render(_ document: CGPDFDocument, page number: Int, expectedChannel
     let area = CGRect(x: 0, y: 0, width: side, height: side)
     image.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
     image.fill(area)
-    image.concatenate(page.getDrawingTransform(.mediaBox, rect: area, rotate: 0,
+    let pageSize = page.getBoxRect(.mediaBox).size
+    // Core Graphics centers a smaller page in a larger drawing rectangle.
+    // Scale the context so that both renderers fill the benchmark raster.
+    image.scaleBy(x: area.width / pageSize.width, y: area.height / pageSize.height)
+    let pageArea = CGRect(origin: .zero, size: pageSize)
+    image.concatenate(page.getDrawingTransform(.mediaBox, rect: pageArea, rotate: 0,
                                                preserveAspectRatio: true))
     image.drawPDFPage(page)
-    guard let data = image.data else { throw ProbeError.invalidPixels }
-    let pixel = data.assumingMemoryBound(to: UInt8.self)
-        .advanced(by: (side / 2 * side + side / 2) * 4)
-    guard pixel[expectedChannel] > 170,
-          (0..<3).filter({ $0 != expectedChannel }).allSatisfy({ pixel[$0] < 80 })
-    else { throw ProbeError.invalidPixels }
+    guard let data = image.data else { throw ProbeError.invalidBuffer }
+    func pixel(_ x: Int, _ y: Int) -> UnsafePointer<UInt8> {
+        .init(data.assumingMemoryBound(to: UInt8.self).advanced(by: (y * side + x) * 4))
+    }
+    func matches(_ pixel: UnsafePointer<UInt8>) -> Bool {
+        pixel[expectedChannel] > 170
+            && (0..<3).filter({ $0 != expectedChannel }).allSatisfy({ pixel[$0] < 80 })
+    }
+    let center = pixel(side / 2, side / 2)
+    guard matches(center) else {
+        throw ProbeError.invalidPixels(page: number, column: side / 2,
+                                       red: center[0], green: center[1], blue: center[2])
+    }
+    // The scan fixtures draw across the page. A checked center pixel can
+    // miss a blank portion, so count a grid of samples for the scan.
+    guard expectedChannel == 1 else { return nil }
+    let step = side / 8
+    var matching = 0
+    for y in stride(from: step / 2, to: side, by: step) {
+        for x in stride(from: step / 2, to: side, by: step) {
+            if matches(pixel(x, y)) { matching += 1 }
+        }
+    }
+    return matching
 }
 
-private func observe(_ source: FileRange, includeScan: Bool) throws -> [[String: Any]] {
+private func observe(_ source: FileRange, includeScan: Bool, side: Int) throws -> [[String: Any]] {
     var callbacks = CGDataProviderDirectCallbacks(
         version: 0, getBytePointer: nil, releaseBytePointer: nil,
         getBytesAtPosition: { info, buffer, offset, count in
@@ -115,8 +139,14 @@ private func observe(_ source: FileRange, includeScan: Bool) throws -> [[String:
         if includeScan { pages.append(("scan", 2, 1)) }
         for (name, page, channel) in pages {
             let started = DispatchTime.now()
-            try render(document, page: page, expectedChannel: channel)
-            result.append(try sample(name, started))
+            let matching = try render(document, page: page, expectedChannel: channel, side: side)
+            var phase = try sample(name, started)
+            if let matching {
+                phase["green_samples"] = matching
+                phase["scan_samples"] = 64
+                phase["outcome"] = matching == 64 ? "rendered" : "partial"
+            }
+            result.append(phase)
         }
         return result
     }
@@ -124,10 +154,16 @@ private func observe(_ source: FileRange, includeScan: Bool) throws -> [[String:
 
 do {
     let args = CommandLine.arguments
-    let includeScan = args.count == 5 && args[4] == "--scan"
-    guard args.count == 4 || includeScan, let start = Int64(args[2]), let size = Int64(args[3])
+    let flags = Set(args.dropFirst(4))
+    guard args.count >= 4, flags.count == args.count - 4,
+          flags.isSubset(of: ["--scan", "--raster-1024"]),
+          let start = Int64(args[2]), let size = Int64(args[3])
     else { throw ProbeError.usage }
-    let samples = try observe(FileRange(path: args[1], start: start, size: size), includeScan: includeScan)
+    let samples = try observe(
+        FileRange(path: args[1], start: start, size: size),
+        includeScan: flags.contains("--scan"),
+        side: flags.contains("--raster-1024") ? 1024 : 512
+    )
     let data = try JSONSerialization.data(withJSONObject: samples, options: [.sortedKeys])
     print(String(decoding: data, as: UTF8.self))
 } catch {

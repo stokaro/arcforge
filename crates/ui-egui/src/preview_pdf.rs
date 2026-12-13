@@ -408,6 +408,118 @@ mod tests {
     use super::*;
     use std::io::Write as _;
 
+    #[test]
+    #[ignore = "run with scripts/probe_macos_pdf_ranges.py and its synthetic ZIP"]
+    fn measure_builtin_pdf_acquisition() {
+        use arcforge_core::archive::{
+            ArchiveLimits, CancellationToken, FilenamePolicy, open_archive, preview_entry_payload,
+        };
+
+        let path = std::env::var_os("ARCFORGE_PDF_RESEARCH_ARCHIVE")
+            .expect("the generated Stored ZIP with Pages.pdf");
+        let include_scan = std::env::var_os("ARCFORGE_PDF_RESEARCH_SCAN").is_some();
+        let mut phases = Vec::new();
+        let phase = |name, start: Instant| serde_json::json!({"phase": name, "milliseconds": start.elapsed().as_secs_f64() * 1000.0});
+
+        let archive_cancel = CancellationToken::new();
+        let started = Instant::now();
+        let snapshot = open_archive(
+            std::path::Path::new(&path),
+            &FilenamePolicy::default(),
+            &ArchiveLimits::user_started(),
+            &archive_cancel,
+        )
+        .expect("open the ZIP fixture");
+        phases.push(phase("archive_open", started));
+        let entry = snapshot.entry(0).expect("Pages.pdf fixture entry");
+        assert_eq!(snapshot.entries.len(), 1);
+        assert_eq!(entry.name.display, "Pages.pdf");
+        let fixture_bytes = entry
+            .recorded_size()
+            .filter(|bytes| [100_664_395, 100_664_619].contains(bytes))
+            .expect("one of the generated PDF layouts");
+        assert_eq!(entry.recorded_packed_size(), Some(fixture_bytes));
+        let load = super::super::jobs::PreviewLoad::OnDemand;
+        assert!(
+            !load.permits(entry),
+            "the fixture is above the current whole-entry limit"
+        );
+
+        // Exercise the existing whole-payload path in this research run.
+        // The size override applies only to the generated benchmark fixture.
+        let limits = ArchiveLimits {
+            max_preview_bytes: fixture_bytes,
+            max_preview_compressed_bytes: fixture_bytes,
+            ..load.limits()
+        };
+        let started = Instant::now();
+        let payload = preview_entry_payload(&snapshot, entry.id, &limits, &archive_cancel)
+            .expect("read the complete Stored entry");
+        phases.push(phase("acquire", started));
+        assert!(payload.crc32_verified);
+        assert_eq!(payload.bytes.len() as u64, fixture_bytes);
+
+        let started = Instant::now();
+        let pdf = load_pdf(payload.bytes).expect("parse the verified PDF payload");
+        phases.push(phase("open", started));
+        assert_eq!(pdf.pages().len(), 3);
+        let cancel = AtomicBool::new(false);
+        for (name, index, color) in [
+            ("first", 0, egui::Color32::RED),
+            ("last", 2, egui::Color32::BLUE),
+            ("first_again", 0, egui::Color32::RED),
+        ] {
+            let started = Instant::now();
+            let raster = render_with_deadline(&pdf.pages()[index], &cancel)
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            phases.push(phase(name, started));
+            assert_eq!(raster.size, [1024, 1024]);
+            assert_eq!(raster.pixels[512 * 1024 + 512], color);
+        }
+        if include_scan {
+            let started = Instant::now();
+            let scan = render_with_deadline(&pdf.pages()[1], &cancel);
+            let mut sample = phase("scan", started);
+            match scan {
+                Ok(raster) => {
+                    assert_eq!(raster.size, [1024, 1024]);
+                    let mut matching = 0;
+                    for row in (64..1024).step_by(128) {
+                        for column in (64..1024).step_by(128) {
+                            let pixel = raster.pixels[row * 1024 + column];
+                            if pixel.g() > 170 && pixel.r() < 80 && pixel.b() < 80 {
+                                matching += 1;
+                            }
+                        }
+                    }
+                    assert!(matching > 0, "the rendered page must contain the scan");
+                    sample["green_samples"] = matching.into();
+                    sample["scan_samples"] = 64.into();
+                    sample["outcome"] = if matching == 64 {
+                        "rendered".into()
+                    } else {
+                        "partial".into()
+                    };
+                }
+                Err(error) => {
+                    sample["outcome"] = "error".into();
+                    sample["error"] = error.into();
+                }
+            }
+            phases.push(sample);
+        }
+        println!(
+            "ARCFORGE_PDF_RESEARCH {}",
+            serde_json::json!({
+                "member_bytes": fixture_bytes,
+                "whole_entry_limit": load.byte_limit(),
+                "crc_verified": true,
+                "raster_side": 1024,
+                "phases": phases,
+            })
+        );
+    }
+
     fn four_page_pdf() -> Arc<Vec<u8>> {
         let mut objects = vec![
             "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
