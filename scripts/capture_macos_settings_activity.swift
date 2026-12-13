@@ -24,6 +24,7 @@
 // Usage: capture_macos_settings_activity ARCFORGE_APP OUTPUT_DIRECTORY [free-edition|unpacker]
 // Run it only on a disposable hosted runner: it drives the real desktop and
 // changes its appearance, keyboard settings and default applications.
+// Set ARCFORGE_CAPTURE_FUTURE_SETTINGS=1 to capture only the newer-schema notice.
 
 import AppKit
 import ApplicationServices
@@ -1546,10 +1547,40 @@ func write() {
 }
 
 try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-let settings = #"{"appearance":"system","window":{"width":1180,"height":760}}"#
-try Data(settings.utf8).write(to: home.appendingPathComponent("settings.json"))
+let futureSettings = environment["ARCFORGE_CAPTURE_FUTURE_SETTINGS"] == "1"
+let settingsFile = home.appendingPathComponent("settings.json")
+let settings = futureSettings
+    ? #"{"schema_version":99,"appearance":"light","window":{"width":1180,"height":760}}"#
+    : #"{"appearance":"system","window":{"width":1180,"height":760}}"#
+let originalSettings = Data(settings.utf8)
+try originalSettings.write(to: settingsFile)
 stage("system appearance") { try setDark(false) }
 stage("archives") { try makeArchives() }
+if futureSettings {
+    let notice = "A newer ArcForge wrote these settings. Changes last until you quit."
+    stage("settings from a newer version") {
+        try start(photos)
+        let archive = try awaitState("The archive window did not show the notice", timeout: 5) {
+            archiveWindow().flatMap { window in
+                descendants(window).contains { label($0) == notice } ? window : nil
+            }
+        }
+        try shoot("01-status-notice", window: archive)
+        let settingsWindow = try openSettings()
+        _ = try awaitState("Settings did not show the notice") {
+            descendants(settingsWindow).first { label($0) == notice }
+        }
+        try shoot("02-settings-notice", window: settingsWindow)
+    }
+    quit()
+    stage("settings preserved") {
+        let unchanged = try Data(contentsOf: settingsFile) == originalSettings
+        report["settings_unchanged"] = unchanged
+        try require(unchanged, "The newer settings file was changed")
+    }
+    write()
+    exit(failures.isEmpty ? 0 : 1)
+}
 if freeEdition || unpacker {
     if freeEdition { captureEdition() } else { captureUnpacker() }
     for failure in failures { fputs(failure + "\n", stderr) }

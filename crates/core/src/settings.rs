@@ -1,8 +1,8 @@
 //! Application settings that persist between launches.
 //!
-//! The file is a JSON object. Keys this version does not know stay in the
-//! file when it saves, so an older ArcForge does not drop what a newer one
-//! wrote. A value this version cannot read falls back to its default.
+//! The file is a JSON object. Keys this version does not know stay in a
+//! supported schema when it saves. A value this version cannot read falls
+//! back to its default. Files with a newer schema are read-only.
 
 mod filters;
 mod presets;
@@ -429,14 +429,24 @@ fn extensions<'a>(words: impl Iterator<Item = &'a str>) -> Vec<String> {
 }
 
 impl Settings {
-    /// Schema understood by this process. A future numeric version is kept
-    /// when the file is saved, so an older ArcForge does not claim ownership
-    /// of fields it cannot interpret.
+    /// Schema recorded by the file. An unversioned file reports zero.
     pub fn schema_version(&self) -> u64 {
         self.values
             .get(SCHEMA_VERSION)
             .and_then(Value::as_u64)
             .unwrap_or(0)
+    }
+
+    /// A newer ArcForge may interpret even known keys differently.
+    pub fn uses_newer_schema(&self) -> bool {
+        self.schema_version() > CURRENT_SETTINGS_VERSION
+    }
+
+    fn check_writable(&self) -> Result<(), SettingsError> {
+        if self.uses_newer_schema() {
+            return Err(SettingsError::NewerVersion);
+        }
+        Ok(())
     }
 
     pub fn desktop_toolbar(&self) -> DesktopToolbar {
@@ -479,7 +489,7 @@ impl Settings {
     }
 
     pub fn set_desktop_toolbar(&mut self, layout: DesktopToolbar) {
-        let newer_schema = self.schema_version() > CURRENT_SETTINGS_VERSION;
+        let newer_schema = self.uses_newer_schema();
         let mut previous = self
             .values
             .remove(DESKTOP_TOOLBAR)
@@ -1021,16 +1031,22 @@ impl Settings {
         }
         match serde_json::from_slice(&bytes) {
             Ok(Value::Object(values)) => {
-                // A list that is none would be lost with the next change.
-                for key in [
-                    <crate::archive::FilterRules as saved::SavedValue>::KEY,
-                    <crate::archive::preset::Preset as saved::SavedValue>::KEY,
-                ] {
-                    if values.get(key).is_some_and(|list| !list.is_array()) {
-                        return Err(SettingsError::Invalid(format!("“{key}” is not a list")));
+                let mut settings = Self { values };
+                if !settings.uses_newer_schema() {
+                    // A list that cannot be read would be lost with the next change.
+                    for key in [
+                        <crate::archive::FilterRules as saved::SavedValue>::KEY,
+                        <crate::archive::preset::Preset as saved::SavedValue>::KEY,
+                    ] {
+                        if settings
+                            .values
+                            .get(key)
+                            .is_some_and(|list| !list.is_array())
+                        {
+                            return Err(SettingsError::Invalid(format!("“{key}” is not a list")));
+                        }
                     }
                 }
-                let mut settings = Self { values };
                 settings.migrate_apple_double();
                 Ok(settings)
             }
@@ -1043,8 +1059,16 @@ impl Settings {
     /// replaces the old one in a single rename, so a reader never sees a
     /// partial file. A settings file that links elsewhere, as dotfile
     /// managers set up, is replaced where it points, and keeps its
-    /// permissions on Unix.
+    /// permissions on Unix. A newer schema is never written or replaced.
     pub fn save(&self, path: &Path) -> Result<(), SettingsError> {
+        self.check_writable()?;
+        let (path, _lock) = locked_settings_path(path);
+        Self::load(&path)?.check_writable()?;
+        self.write(&path)
+    }
+
+    /// Write under the lock after checking the schema of the source and destination.
+    fn write(&self, path: &Path) -> Result<(), SettingsError> {
         let mut values = self.values.clone();
         values
             .entry(SCHEMA_VERSION)
@@ -1055,8 +1079,6 @@ impl Settings {
         if bytes.len() as u64 > MAX_SETTINGS_BYTES {
             return Err(SettingsError::TooLarge);
         }
-        let resolved = fs::canonicalize(path).ok();
-        let path = resolved.as_deref().unwrap_or(path);
         let parent = path
             .parent()
             .filter(|parent| !parent.as_os_str().is_empty())
@@ -1099,14 +1121,23 @@ pub(crate) fn lock(path: &Path) -> Option<Lock> {
     Lock::take(path).ok()
 }
 
+/// A symlink managed by a dotfile tool may move. Check and write the same
+/// target under the same lock, even if the symlink is changed in between.
+fn locked_settings_path(path: &Path) -> (PathBuf, Option<Lock>) {
+    let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let lock = lock(&path);
+    (path, lock)
+}
+
 /// Read the current file, apply `change` and write the result back, so a
 /// change from another ArcForge window since this one started is kept.
-/// A file that cannot be read is left as it is.
+/// A file that cannot be read or was written by a newer version is left as it is.
 pub fn update(path: &Path, change: impl FnOnce(&mut Settings)) -> Result<Settings, SettingsError> {
-    let _lock = lock(path);
-    let mut settings = Settings::load(path)?;
+    let (path, _lock) = locked_settings_path(path);
+    let mut settings = Settings::load(&path)?;
+    settings.check_writable()?;
     change(&mut settings);
-    settings.save(path)?;
+    settings.write(&path)?;
     Ok(settings)
 }
 
@@ -1115,10 +1146,11 @@ pub fn try_update<T, E: From<SettingsError>>(
     path: &Path,
     change: impl FnOnce(&mut Settings) -> Result<T, E>,
 ) -> Result<T, E> {
-    let _lock = lock(path);
-    let mut settings = Settings::load(path)?;
+    let (path, _lock) = locked_settings_path(path);
+    let mut settings = Settings::load(&path)?;
+    settings.check_writable()?;
     let result = change(&mut settings)?;
-    settings.save(path)?;
+    settings.write(&path)?;
     Ok(result)
 }
 
@@ -1270,6 +1302,7 @@ pub enum SettingsError {
     Io(String),
     TooLarge,
     Invalid(String),
+    NewerVersion,
 }
 
 impl fmt::Display for SettingsError {
@@ -1282,6 +1315,9 @@ impl fmt::Display for SettingsError {
                 MAX_SETTINGS_BYTES / 1024
             ),
             Self::Invalid(error) => write!(formatter, "the settings file is not valid: {error}"),
+            Self::NewerVersion => {
+                formatter.write_str("a newer version of ArcForge wrote these settings")
+            }
         }
     }
 }
@@ -1646,7 +1682,7 @@ mod tests {
     }
 
     #[test]
-    fn saving_migrates_an_unversioned_file_but_keeps_a_future_version() {
+    fn saving_migrates_an_unversioned_file() {
         let folder = Folder::new();
         let path = folder.0.join("settings.json");
         fs::write(&path, br#"{"appearance":"dark","future":true}"#).unwrap();
@@ -1654,12 +1690,30 @@ mod tests {
         let migrated: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert_eq!(migrated[SCHEMA_VERSION], CURRENT_SETTINGS_VERSION);
         assert_eq!(migrated["future"], true);
+    }
 
-        fs::write(&path, br#"{"schema_version":99,"future":true}"#).unwrap();
-        update(&path, |settings| settings.set_show_hidden_files(true)).unwrap();
-        let future: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-        assert_eq!(future[SCHEMA_VERSION], 99);
-        assert_eq!(future["future"], true);
+    #[test]
+    fn settings_from_a_newer_version_are_never_rewritten() {
+        let folder = Folder::new();
+        let path = folder.0.join("settings.json");
+        let future = br#" {"schema_version":99, "appearance":"dark", "presets":{"new":true}} "#;
+        fs::write(&path, future).unwrap();
+        let loaded = Settings::load(&path).unwrap();
+        assert_eq!(loaded.appearance(), Appearance::Dark);
+        assert_eq!(loaded.presets(), Settings::default().presets());
+
+        let result = update(&path, |settings| settings.set_show_hidden_files(true));
+        assert_eq!(fs::read(&path).unwrap(), future);
+        assert_eq!(result, Err(SettingsError::NewerVersion));
+
+        let result = try_update::<(), SettingsError>(&path, |_| {
+            panic!("a callback must not run when its changes cannot be saved")
+        });
+        assert_eq!(result, Err(SettingsError::NewerVersion));
+
+        let result = Settings::default().save(&path);
+        assert_eq!(fs::read(&path).unwrap(), future);
+        assert_eq!(result, Err(SettingsError::NewerVersion));
     }
 
     #[test]
@@ -1788,7 +1842,7 @@ mod tests {
     }
 
     #[test]
-    fn desktop_toolbar_keeps_unknown_items_in_a_newer_settings_schema() {
+    fn desktop_toolbar_changes_in_a_newer_settings_schema_are_in_memory() {
         let folder = Folder::new();
         let path = folder.0.join("settings.json");
         let schema = CURRENT_SETTINGS_VERSION + 1;
@@ -1800,18 +1854,23 @@ mod tests {
                 {"id": "open", "visible": false}, future_item,
             ]},
         });
-        fs::write(&path, serde_json::to_vec(&values).unwrap()).unwrap();
-        let mut layout = Settings::load(&path).unwrap().desktop_toolbar();
+        let bytes = serde_json::to_vec(&values).unwrap();
+        fs::write(&path, &bytes).unwrap();
+        let mut settings = Settings::load(&path).unwrap();
+        let mut layout = settings.desktop_toolbar();
         assert_eq!(layout.items()[0], (ToolbarItem::Open, false));
         layout.labels = ToolbarLabels::Icons;
-        update(&path, |settings| settings.set_desktop_toolbar(layout)).unwrap();
-        let saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-        assert_eq!(saved[SCHEMA_VERSION], schema);
+        settings.set_desktop_toolbar(layout);
+        assert_eq!(settings.desktop_toolbar(), layout);
         assert_eq!(
-            saved[DESKTOP_TOOLBAR]["items"].as_array().unwrap().last(),
+            settings.values[DESKTOP_TOOLBAR]["items"]
+                .as_array()
+                .unwrap()
+                .last(),
             Some(&future_item)
         );
-        assert_eq!(Settings::load(&path).unwrap().desktop_toolbar(), layout);
+        assert_eq!(settings.save(&path), Err(SettingsError::NewerVersion));
+        assert_eq!(fs::read(&path).unwrap(), bytes);
     }
 
     #[test]
@@ -1909,7 +1968,7 @@ mod tests {
     }
 
     #[test]
-    fn saving_keeps_keys_from_a_newer_version() {
+    fn saving_keeps_unknown_keys_in_a_supported_schema() {
         let folder = Folder::new();
         let path = folder.0.join("settings.json");
         fs::write(
@@ -1923,6 +1982,29 @@ mod tests {
         let written: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert_eq!(written["appearance"], "dark");
         assert_eq!(written["toolbar"]["items"][0], "extract");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn retargeting_the_settings_link_does_not_change_the_checked_file() {
+        let folder = Folder::new();
+        let current = folder.0.join("current.json");
+        let newer = folder.0.join("newer.json");
+        let link = folder.0.join("settings.json");
+        let future = br#" {"schema_version":99, "appearance":"dark"} "#;
+        fs::write(&current, b"{}").unwrap();
+        fs::write(&newer, future).unwrap();
+        std::os::unix::fs::symlink(&current, &link).unwrap();
+
+        update(&link, |settings| {
+            settings.set_show_hidden_files(true);
+            fs::remove_file(&link).unwrap();
+            std::os::unix::fs::symlink(&newer, &link).unwrap();
+        })
+        .unwrap();
+
+        assert_eq!(fs::read(&link).unwrap(), future);
+        assert!(Settings::load(&current).unwrap().show_hidden_files());
     }
 
     #[cfg(unix)]
@@ -1951,7 +2033,10 @@ mod tests {
         );
         let mode = fs::metadata(&target).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
-        assert_eq!(names(target.parent().unwrap()), ["settings.json"]);
+        assert_eq!(
+            names(target.parent().unwrap()),
+            ["settings.json", "settings.lock"]
+        );
     }
 
     #[test]

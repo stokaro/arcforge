@@ -859,6 +859,8 @@ pub struct ArchiveWorkspace {
     saved_panes: (bool, bool),
     /// The settings file exists but could not be read.
     settings_unreadable: bool,
+    settings_from_newer_version: bool,
+    settings_notice_deadline: Option<std::time::Instant>,
     /// The view a newly opened archive starts in.
     preferred_view: ViewMode,
     large_list_icons: bool,
@@ -1341,6 +1343,8 @@ impl ArchiveWorkspace {
             show_sidebar: true,
             saved_panes: (true, true),
             settings_unreadable: false,
+            settings_from_newer_version: false,
+            settings_notice_deadline: None,
             preferred_view: ViewMode::Outline,
             large_list_icons: false,
             column_mask: Column::DEFAULT_MASK,
@@ -7641,6 +7645,14 @@ impl ArchiveWorkspace {
                     .inner_margin(egui::Margin::symmetric(10, 5)),
             )
             .show(ui, |ui| {
+                if self.newer_settings_notice_visible() {
+                    let now = std::time::Instant::now();
+                    let deadline = self.settings_notice_deadline.get_or_insert_with(|| {
+                        now + std::time::Duration::from_secs(8)
+                    });
+                    ui.ctx().request_repaint_after(deadline.saturating_duration_since(now));
+                    ui.label(preferences::NEWER_SETTINGS_NOTICE);
+                }
                 if let Some(error) = &self.error {
                     let label = ui.colored_label(ui.visuals().error_fg_color, error);
                     status_announcement::hide_duplicate(&label);
@@ -7826,6 +7838,7 @@ impl ArchiveWorkspace {
 
     fn status_bar_visible(&self) -> bool {
         !cfg!(target_os = "macos")
+            || self.newer_settings_notice_visible()
             || self.error.is_some()
             || self.system_open.is_some()
             || self.source_changed
@@ -7843,6 +7856,13 @@ impl ArchiveWorkspace {
                 self.extraction.state,
                 ExtractionState::Finished(_) | ExtractionState::Interrupted(_)
             )
+    }
+
+    fn newer_settings_notice_visible(&self) -> bool {
+        self.settings_from_newer_version
+            && self
+                .settings_notice_deadline
+                .is_none_or(|deadline| std::time::Instant::now() < deadline)
     }
 
     fn files_search_available(&self) -> bool {

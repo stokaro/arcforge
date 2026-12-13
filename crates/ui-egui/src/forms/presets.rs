@@ -12,9 +12,7 @@ use std::task::{Context as TaskContext, Poll, Waker};
 use arcforge_core::BuildVariant;
 use arcforge_core::archive::credentials::{CredentialId, CredentialKey};
 use arcforge_core::archive::escape_display;
-use arcforge_core::archive::preset::{
-    CreatePreset, ExtractPreset, PasswordPolicy, Preset, PresetFile, PresetKind,
-};
+use arcforge_core::archive::preset::{CreatePreset, ExtractPreset, Preset, PresetFile, PresetKind};
 use arcforge_core::settings::saved::{Saved, SavedError, SavedList};
 use arcforge_form::{Control, Row, Table, TableRow};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
@@ -338,8 +336,6 @@ impl ArchiveWorkspace {
         let at = listed(self, kind)
             .iter()
             .position(|other| *other == key(item));
-        // The password in the store goes with the last preset that uses it.
-        let password = self.stored.clone().remove_preset(&item.id).ok().flatten();
         self.change_presets(PresetChange::Remove(item.id.clone()), context);
         if self
             .forms
@@ -353,9 +349,6 @@ impl ArchiveWorkspace {
         let next = at.and_then(|at| left.get(at).or(left.last()).copied());
         if let Some(state) = &mut self.forms.settings {
             state.presets.select(next);
-        }
-        if let Some(password) = password {
-            self.forget_preset_password(password);
         }
     }
 
@@ -391,7 +384,10 @@ impl ArchiveWorkspace {
     /// Ask for a path in the system's panel. It belongs to the window that
     /// asked where that one stays open, and to the archive window otherwise.
     pub(super) fn choose_preset_path(&mut self, purpose: PresetPath) {
-        if self.native_picker_pending() || self.preset_work.asking() {
+        if self.settings_from_newer_version
+            || self.native_picker_pending()
+            || self.preset_work.asking()
+        {
             return;
         }
         let from = match purpose {
@@ -673,7 +669,9 @@ impl ArchiveWorkspace {
             None => self.preset_work.asking = None,
             Some(Entered::Password(password)) => {
                 self.preset_work.asking = None;
-                if let Some(store) = self.credentials.clone() {
+                if !self.settings_from_newer_version
+                    && let Some(store) = self.credentials.clone()
+                {
                     self.preset_job(context, move || {
                         let kept = CredentialId::new()
                             .map_err(|error| error.to_string())
@@ -689,26 +687,6 @@ impl ArchiveWorkspace {
             }
         }
         context.request_repaint();
-    }
-
-    /// `old` is a preset as it was before a change. The password it had goes
-    /// when no preset uses it any more.
-    pub(crate) fn forget_replaced_password(&mut self, old: &Saved<Preset>) {
-        let stored = |item: &Saved<Preset>| match item.value.as_ref().ok()?.password()? {
-            PasswordPolicy::Stored(id) => Some(id.clone()),
-            PasswordPolicy::None | PasswordPolicy::Ask => None,
-        };
-        let Some(id) = stored(old) else {
-            return;
-        };
-        let used = self.presets.items().iter().any(|item| match &item.value {
-            Ok(_) => stored(item).as_ref() == Some(&id),
-            // This version cannot say what a newer preset refers to.
-            Err(_) => true,
-        });
-        if !used {
-            self.forget_preset_password(id);
-        }
     }
 
     pub(super) fn forget_preset_password(&mut self, id: CredentialId) {
