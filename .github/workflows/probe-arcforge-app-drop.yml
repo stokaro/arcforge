@@ -5,7 +5,7 @@ on:
     - cron: '48 4 * * 1'
   workflow_dispatch:
   push:
-    branches: [feat/540-drag-out]
+    branches: [feat/540-follow-up]
 
 permissions:
   contents: read

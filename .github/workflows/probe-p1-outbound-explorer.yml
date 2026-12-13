@@ -5,7 +5,7 @@ on:
     - cron: '36 4 * * 1'
   workflow_dispatch:
   push:
-    branches: [p1/zip-outbound-release-integration, feat/540-drag-out]
+    branches: [p1/zip-outbound-release-integration, feat/540-follow-up]
 
 permissions:
   contents: read
