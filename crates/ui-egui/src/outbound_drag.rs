@@ -46,8 +46,9 @@ pub struct ArchiveDragRequest {
     /// offers apps nothing: it holds a folder, or more than
     /// [`APP_DRAG_LIMIT`] bytes.
     pub open: Option<AppOpener>,
-    /// A receiver asked for the promised file's name: Finder takes the
-    /// promise, whatever read the file URL while the button was held.
+    /// Told as the drag ends that Finder took the promise, whatever read
+    /// the file URL while the button was held. The Dock, which asks for the
+    /// promise too but gets the file URL, does not tell it.
     pub claimed: PromiseClaim,
 }
 
@@ -56,7 +57,7 @@ pub type PromiseClaim = Arc<dyn Fn() + Send + Sync>;
 
 /// The most a macOS drag offers apps and the Dock as files. AppKit asks for
 /// a file URL on the main thread and waits for the answer, and receivers
-/// such as Finder and TextEdit ask while the pointer is only passing over
+/// such as Finder and the Dock ask while the pointer is only passing over
 /// them, so the copy is written then, with the window waiting and no Stop.
 /// A larger selection, or one with a folder, goes only to Finder, which
 /// takes the promise and extracts with progress and Stop.
@@ -765,8 +766,8 @@ pub(crate) fn within_app_limit(sizes: impl IntoIterator<Item = Option<u64>>) -> 
     })
 }
 
-/// Record that a receiver asked for a promised file, on the thread AppKit
-/// asks on, before the drag's end decides where its copies go.
+/// Record that Finder took a promised file, told on the main thread just
+/// before the drag's end decides where its copies go.
 #[cfg(target_os = "macos")]
 fn promise_claim(work: &ArchiveDragWork) -> PromiseClaim {
     let state = work.state.clone();

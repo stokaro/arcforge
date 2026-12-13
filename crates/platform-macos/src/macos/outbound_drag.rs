@@ -5,6 +5,12 @@
 //! promise provider: it never asks the provider for one, so that item is a
 //! pasteboard item with a data provider. This adapter does not read
 //! archive data or stage a file itself.
+//!
+//! The Dock takes both items of a drop on an app's icon: it reads the file
+//! URL and asks for the promise in the user's temporary folder, then opens
+//! both files in the app. A promise into that folder is refused, so the app
+//! opens only the copy it read, and a drop that ends with the generic
+//! operation, as the Dock's does, is not one where Finder took the promise.
 
 use std::cell::{Cell, RefCell};
 use std::ffi::CStr;
@@ -12,6 +18,7 @@ use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use block2::{DynBlock, RcBlock};
 use objc2::rc::{Retained, Weak};
@@ -24,8 +31,9 @@ use objc2_app_kit::{
     NSPasteboardTypeFileURL, NSView, NSWindow, NSWorkspace,
 };
 use objc2_foundation::{
-    MainThreadMarker, NSArray, NSDictionary, NSError, NSLocalizedDescriptionKey, NSObject,
-    NSObjectProtocol, NSOperationQueue, NSPoint, NSRect, NSSize, NSString, NSURL,
+    MainThreadMarker, NSArray, NSCocoaErrorDomain, NSDictionary, NSError, NSFileManager,
+    NSLocalizedDescriptionKey, NSObject, NSObjectProtocol, NSOperationQueue, NSPoint, NSRect,
+    NSSize, NSString, NSURL,
 };
 use objc2_uniform_type_identifiers::UTType;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -34,8 +42,10 @@ pub type PromiseWriter = Arc<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
 /// Write the copy an app reads by its file URL and give its path. AppKit
 /// may ask more than once; the opener gives the same path each time.
 pub type FileOpener = Arc<dyn Fn() -> Result<PathBuf, String> + Send + Sync>;
-/// Told when a receiver asks for the promised file's name, which it does
-/// only to take the promise.
+/// Told, as the drag ends, that a receiver asked for the promised file's
+/// name, which it does only to take the promise. The Dock asks as well but
+/// gets the file URL, so a drop that ends with its generic operation is not
+/// told.
 pub type PromiseClaim = Arc<dyn Fn() + Send + Sync>;
 
 pub struct FilePromise {
@@ -104,6 +114,8 @@ impl UrlProvider {
 struct PromiseState {
     item: FilePromise,
     queue: Retained<NSOperationQueue>,
+    /// A receiver asked for the file's name.
+    asked: Arc<AtomicBool>,
 }
 
 define_class!(
@@ -120,8 +132,9 @@ define_class!(
     unsafe impl NSFilePromiseProviderDelegate for Delegate {
         #[unsafe(method_id(filePromiseProvider:fileNameForType:))]
         fn name(&self, _: &NSFilePromiseProvider, _: &NSString) -> Retained<NSString> {
-            // Asked before the drag ends, unlike the write on the queue.
-            (self.ivars().item.claimed)();
+            // Finder asks before the drag ends, unlike the write on the
+            // queue; the drag's end decides whether this was Finder.
+            self.ivars().asked.store(true, Ordering::Release);
             NSString::from_str(&self.ivars().item.name)
         }
 
@@ -143,6 +156,22 @@ define_class!(
                 let bytes =
                     unsafe { CStr::from_ptr(url.fileSystemRepresentation().as_ptr()) }.to_bytes();
                 let path = Path::new(std::ffi::OsStr::from_bytes(bytes));
+                if temporary_folder().is_some_and(|folder| directly_in(path, &folder)) {
+                    // The Dock: its app opens the copy it read by URL, or,
+                    // for a drag that offers apps nothing, no file at all.
+                    // A cancel shows no alert.
+                    // SAFETY: Foundation exports the domain for the process
+                    // lifetime, and the error has no user info.
+                    let refused = unsafe {
+                        NSError::errorWithDomain_code_userInfo(
+                            NSCocoaErrorDomain,
+                            USER_CANCELLED,
+                            None,
+                        )
+                    };
+                    done.call((Retained::as_ptr(&refused).cast_mut(),));
+                    return;
+                }
                 (self.ivars().item.write)(path)
             } else {
                 Err("The drop destination did not provide a file URL.".into())
@@ -171,11 +200,40 @@ define_class!(
 
 type Ended = Box<dyn FnOnce(bool)>;
 
+/// Foundation's NSUserCancelledError, whose feature this crate does not
+/// enable.
+const USER_CANCELLED: isize = 3072;
+
+/// The user's temporary folder, where the Dock asks for promised files.
+fn temporary_folder() -> Option<PathBuf> {
+    let url = NSFileManager::defaultManager().temporaryDirectory();
+    // SAFETY: Foundation supplies the live URL's NUL-terminated native
+    // spelling while `url` is alive.
+    let bytes = unsafe { CStr::from_ptr(url.fileSystemRepresentation().as_ptr()) }.to_bytes();
+    Some(PathBuf::from(std::ffi::OsStr::from_bytes(bytes))).filter(|path| path.is_absolute())
+}
+
+/// Whether `path` names an item directly inside `folder`, with links in
+/// either resolved: the Dock names /var for /private/var.
+fn directly_in(path: &Path, folder: &Path) -> bool {
+    let parent = path.parent().and_then(|parent| parent.canonicalize().ok());
+    parent.is_some() && parent == folder.canonicalize().ok()
+}
+
+/// Whether a drop that ended with `operation` let Finder take the promises
+/// whose names were asked. The Dock opens files with the generic operation
+/// and gets the copies it read by URL.
+fn finder_took_promises(operation: NSDragOperation) -> bool {
+    !operation.is_empty() && operation != NSDragOperation::Generic
+}
+
 #[derive(Default)]
 struct DragState {
     ended: Cell<bool>,
     /// Told whether the receiver took the drop.
     done: RefCell<Option<Ended>>,
+    /// Each promise's asked flag and claim.
+    claims: Vec<(Arc<AtomicBool>, PromiseClaim)>,
     /// The file URL items' data providers, kept for the whole session:
     /// a pasteboard item does not document that it keeps its provider.
     #[expect(dead_code, reason = "held only to keep the providers alive")]
@@ -208,6 +266,13 @@ define_class!(
         #[unsafe(method(draggingSession:endedAtPoint:operation:))]
         fn ended(&self, _: &NSDraggingSession, _: NSPoint, operation: NSDragOperation) {
             self.ivars().ended.set(true);
+            if finder_took_promises(operation) {
+                for (asked, claimed) in &self.ivars().claims {
+                    if asked.load(Ordering::Acquire) {
+                        claimed();
+                    }
+                }
+            }
             if let Some(done) = self.ivars().done.take() {
                 done(!operation.is_empty());
             }
@@ -328,6 +393,7 @@ impl ArchiveDrag {
         let point = view.convertPoint_fromView(window.convertPointFromScreen(mouse), None);
         let mut items = Vec::with_capacity(promises.len() * 2);
         let mut providers = Vec::with_capacity(promises.len());
+        let mut claims = Vec::with_capacity(promises.len());
         for (index, item) in promises.into_iter().enumerate() {
             let identifier = if item.directory {
                 "public.folder"
@@ -355,9 +421,12 @@ impl ArchiveDrag {
                 let provider: Retained<UrlProvider> = unsafe { msg_send![super(provider), init] };
                 provider
             });
+            let asked = Arc::new(AtomicBool::new(false));
+            claims.push((asked.clone(), item.claimed.clone()));
             let delegate = Delegate::alloc().set_ivars(PromiseState {
                 item,
                 queue: queue.clone(),
+                asked,
             });
             // SAFETY: Initialize NSObject after installing the Rust fields.
             let delegate: Retained<Delegate> = unsafe { msg_send![super(delegate), init] };
@@ -406,6 +475,7 @@ impl ArchiveDrag {
         let source = DragSource::alloc(mtm).set_ivars(DragState {
             ended: Cell::new(false),
             done: RefCell::new(Some(Box::new(ended))),
+            claims,
             providers,
         });
         // SAFETY: Initialize NSObject after installing the Rust fields.
@@ -426,5 +496,44 @@ impl Drop for ArchiveDrag {
     fn drop(&mut self) {
         // SAFETY: this is the live token obtained at attach, on the main thread.
         unsafe { NSEvent::removeMonitor(&self.monitor) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_file_directly_in_the_folder_is_in_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let nested = folder.path().join("nested");
+        std::fs::create_dir(&nested).unwrap();
+        assert!(directly_in(&folder.path().join("Notes.txt"), folder.path()));
+        assert!(!directly_in(&nested.join("Notes.txt"), folder.path()));
+        assert!(!directly_in(&folder.path().join("Notes.txt"), &nested));
+    }
+
+    #[test]
+    fn a_folder_named_through_a_link_is_the_same_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("folder");
+        std::fs::create_dir(&folder).unwrap();
+        let link = root.path().join("link");
+        std::os::unix::fs::symlink(&folder, &link).unwrap();
+        assert!(directly_in(&link.join("Notes.txt"), &folder));
+        assert!(directly_in(&folder.join("Notes.txt"), &link));
+    }
+
+    #[test]
+    fn the_temporary_folder_is_an_existing_absolute_folder() {
+        let folder = temporary_folder().unwrap();
+        assert!(folder.is_absolute() && folder.is_dir(), "{folder:?}");
+    }
+
+    #[test]
+    fn the_docks_generic_drop_does_not_take_the_promises() {
+        assert!(finder_took_promises(NSDragOperation::Copy));
+        assert!(!finder_took_promises(NSDragOperation::Generic));
+        assert!(!finder_took_promises(NSDragOperation::empty()));
     }
 }
