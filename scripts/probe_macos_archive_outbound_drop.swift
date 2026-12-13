@@ -266,6 +266,7 @@ private func verifyPromisedFiles(in target: URL) throws {
             if captureHeld { try capture(output, "01-arcforge-drag-over-finder") }
             let before = try deliveredNames(in: target)
             try require(before.isEmpty, "A destination appeared before the button was released")
+            print("Recorded copies while held over Finder: \(recordedCopies().count)")
             if cancel {
                 key(53)
                 try post(.leftMouseUp, guide)
@@ -302,6 +303,7 @@ private func verifyPromisedFiles(in target: URL) throws {
         RunLoop.main.run(until: Date().addingTimeInterval(0.7))
         let afterCancel = try deliveredNames(in: target)
         try require(afterCancel.isEmpty, "Cancel wrote files")
+        _ = try wait("A canceled drag left a recovery-folder copy") { recordedCopies().isEmpty ? true : nil }
         print("Canceled the next drag without writing a destination")
         try drag(cancel: false)
         try verifyDelivery()

@@ -156,7 +156,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "The Notepad replay failed with $LASTEXITCODE." }
     Write-Output $replay
 
-    $question = "Do you want to update “$entryName” in “App drop.zip”?"
+    # PowerShell reads curly quotes as string delimiters: build them from code points.
+    $open = [char]0x201C
+    $close = [char]0x201D
+    $question = "Do you want to update ${open}${entryName}${close} in ${open}App drop.zip${close}?"
     $dialog = Wait-For 'the update question from ArcForge' {
         foreach ($window in Get-ProcessWindows $process.Id) {
             if (@(Find-NamesContaining $window $question).Count -ne 0 -and

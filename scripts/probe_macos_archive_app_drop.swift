@@ -135,6 +135,15 @@ func recordedCopies() -> [URL] {
     return walk.compactMap { $0 as? URL }.filter { $0.lastPathComponent == "copy.json" }
 }
 
+/// The Notes.txt file in the folder of each recorded copy.
+func copiedNotes() -> [URL] {
+    recordedCopies().compactMap { record in
+        let folder = record.deletingLastPathComponent()
+        guard let walk = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil) else { return nil }
+        return walk.compactMap { $0 as? URL }.first { $0.lastPathComponent == "Notes.txt" }
+    }
+}
+
 func texts(_ node: AXUIElement, limit: Int = 400) -> [String] {
     var nodes = [node]
     var found: [String] = []
@@ -160,6 +169,16 @@ func dockItem(_ title: String) -> CGRect? {
         }
     }
     return nil
+}
+
+/// The Dock grows a new tile from nothing and moves the others aside, so the
+/// frame counts only once it has an icon's size and stays put.
+func settledDockItem(_ title: String) throws -> CGRect {
+    try wait("\(title) did not settle in the Dock") { () -> CGRect? in
+        guard let first = dockItem(title), first.width >= 24, first.height >= 24 else { return nil }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+        return dockItem(title) == first ? first : nil
+    }
 }
 
 @main struct AppDropReplay {
@@ -195,8 +214,7 @@ func dockItem(_ title: String) -> CGRect? {
         textEdit.arguments = ["-NSShowAppCentricOpenPanelInsteadOfUntitledFile", "NO"]
         try textEdit.run()
         defer { if textEdit.isRunning { textEdit.terminate() } }
-        let icon = try wait("TextEdit did not appear in the Dock") { dockItem("TextEdit") }
-        print("TextEdit's Dock icon is at \(icon)")
+        _ = try settledDockItem("TextEdit")
 
         let settings = output.appendingPathComponent("settings", isDirectory: true)
         try FileManager.default.createDirectory(at: settings, withIntermediateDirectories: false)
@@ -235,33 +253,73 @@ func dockItem(_ title: String) -> CGRect? {
         try post(.leftMouseUp, row)
         _ = try wait("The Notes.txt row was not selected") { selected(namedRow(window, "Notes.txt")) ? true : nil }
 
+        // ArcForge's own tile has appeared since TextEdit started.
+        let icon = try settledDockItem("TextEdit")
+        print("TextEdit's Dock icon is at \(icon)")
         let goal = CGPoint(x: icon.midX, y: icon.midY)
-        try post(.mouseMoved, row)
-        try post(.leftMouseDown, row)
-        heldAt = row
-        let start = CGPoint(x: row.x + 12, y: row.y)
-        try post(.leftMouseDragged, start)
-        for step in 1...18 {
-            let fraction = CGFloat(step) / 18
-            let location = CGPoint(x: start.x + (goal.x - start.x) * fraction,
-                                   y: start.y + (goal.y - start.y) * fraction)
-            try post(.leftMouseDragged, location)
-            heldAt = location
+        let editor = AXUIElementCreateApplication(textEdit.processIdentifier)
+        AXUIElementSetMessagingTimeout(editor, 0.7)
+        func notesOpenInTextEdit() -> Bool {
+            windows(editor).contains { (attribute($0, "AXTitle") as? String)?.contains("Notes") == true }
         }
-        // The Dock highlights an app that opens the file after a pause.
-        RunLoop.main.run(until: Date().addingTimeInterval(1.2))
-        try capture(output, "01-arcforge-drag-over-dock")
-        try post(.leftMouseUp, goal)
-        heldAt = nil
+        // Holds the Notes.txt row over TextEdit's Dock icon, then either
+        // cancels with Escape or releases there. Returns the copies that
+        // existed while the button was still down.
+        func dragToDock(cancel: Bool, frame: String) throws -> [URL] {
+            try post(.mouseMoved, row)
+            try post(.leftMouseDown, row)
+            heldAt = row
+            let start = CGPoint(x: row.x + 12, y: row.y)
+            try post(.leftMouseDragged, start)
+            for step in 1...18 {
+                let fraction = CGFloat(step) / 18
+                let location = CGPoint(x: start.x + (goal.x - start.x) * fraction,
+                                       y: start.y + (goal.y - start.y) * fraction)
+                try post(.leftMouseDragged, location)
+                heldAt = location
+            }
+            // The Dock highlights an app that opens the file after a pause.
+            RunLoop.main.run(until: Date().addingTimeInterval(1.2))
+            let held = copiedNotes()
+            for file in held {
+                try require((try? String(contentsOf: file, encoding: .utf8)) == original,
+                            "A copy written during the hold does not hold the entry's bytes")
+            }
+            try capture(output, frame)
+            if cancel {
+                key(53) // Escape cancels the held drag.
+                try post(.leftMouseUp, row)
+            } else {
+                try post(.leftMouseUp, goal)
+            }
+            heldAt = nil
+            return held
+        }
 
-        let copy = try wait("TextEdit did not open a recorded recovery-folder copy") { () -> URL? in
-            let records = recordedCopies()
-            guard records.count == 1 else { return nil }
-            let folder = records[0].deletingLastPathComponent()
-            guard let walk = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)
-            else { return nil }
-            return walk.compactMap { $0 as? URL }.first { $0.lastPathComponent == "Notes.txt" }
+        // The Dock may read the file URL while the pointer rests on an icon,
+        // which writes the copy before the release. Escape must take it away
+        // again and open nothing.
+        let heldBeforeEscape = try dragToDock(cancel: true, frame: "01-held-over-dock-before-escape")
+        print("Copies while held over the Dock before Escape: \(heldBeforeEscape.map(\.path))")
+        _ = try wait("A canceled drag left a recovery-folder copy") { recordedCopies().isEmpty ? true : nil }
+        for file in heldBeforeEscape {
+            try require(!FileManager.default.fileExists(atPath: file.deletingLastPathComponent().path),
+                        "A canceled drag left the folder of \(file.path)")
         }
+        RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+        try require(recordedCopies().isEmpty, "A copy appeared after the canceled drag")
+        try require(!notesOpenInTextEdit(), "TextEdit opened Notes.txt after a canceled drag")
+        print("Escape over the Dock left no copy, and TextEdit opened nothing.")
+
+        let heldBeforeDrop = try dragToDock(cancel: false, frame: "02-arcforge-drag-over-dock")
+        print("Copies while held over the Dock before the release: \(heldBeforeDrop.map(\.path))")
+        let copy = try wait("TextEdit did not open a recorded recovery-folder copy") { () -> URL? in
+            let files = copiedNotes()
+            return files.count == 1 && recordedCopies().count == 1 ? files[0] : nil
+        }
+        try require((try? String(contentsOf: copy, encoding: .utf8)) == original,
+                    "The copy TextEdit got does not hold the entry's bytes")
+        _ = try wait("TextEdit did not show Notes.txt") { notesOpenInTextEdit() ? true : nil }
         let record = try JSONSerialization.jsonObject(with: Data(contentsOf: recordedCopies()[0])) as? [String: Any]
         try require(record?["dragged_out_at"] is NSNumber, "The copy is not recorded as dragged out")
         print("The Dock gave TextEdit the recorded copy \(copy.path)")
@@ -275,7 +333,7 @@ func dockItem(_ title: String) -> CGRect? {
         _ = try wait("ArcForge did not ask to update the archive") { () -> Bool? in
             windows(app).contains { texts($0).contains { $0.contains(question) } } ? true : nil
         }
-        try capture(output, "02-update-question")
+        try capture(output, "03-update-question")
         _ = try wait("ArcForge did not come to the front for the question") {
             NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier ? true : nil
         }

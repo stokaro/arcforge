@@ -140,7 +140,14 @@ class DragOut(base.Replay):
         wait("Guide café.txt in Inbox", lambda: received.is_file() and received.read_bytes() == b"guide\n")
         assert sha256(self.archive) == original, "the drag changed Drag.zip"
         assert over_thunar and "copy" in over_thunar, f"the cursor over Thunar was {over_thunar!r}"
-        wait("Thunar to show the file", lambda: self.locate("Guide", (0, 0, 660, 960)), 15)
+        # Thunar selects the new file: its white-on-blue label can defeat
+        # Tesseract, so its status line counts as well.
+        thunar = (0, 0, 660, 990)
+        wait(
+            "Thunar to show the file",
+            lambda: any(self.locate(word, thunar) for word in ("Guide", "café", "bytes")),
+            15,
+        )
         self.frame("x11-file-in-thunar")
         return {"cursor_over_thunar": over_thunar, "bytes": received.read_text()}
 
