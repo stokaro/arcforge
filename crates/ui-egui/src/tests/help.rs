@@ -129,14 +129,14 @@ fn every_help_item_has_a_title_and_the_menu_separates_its_groups() {
         .iter()
         .map(|(item, _)| item.title())
         .collect();
-    assert_eq!(titles.len(), 6);
+    assert_eq!(titles.len(), 7);
     assert!(titles.iter().all(|title| !title.is_empty()));
     assert!(titles[3].ends_with('…'), "Report an Issue asks for more");
     let separated: Vec<bool> = HelpItem::MENU
         .iter()
         .map(|(_, separated)| *separated)
         .collect();
-    assert_eq!(separated, [false, true, false, true, false, true]);
+    assert_eq!(separated, [false, true, false, true, false, true, true]);
 }
 
 /// A shell attach that fails, as `apps/arcforge` reports one on macOS (#664):

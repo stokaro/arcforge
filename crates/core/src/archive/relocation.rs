@@ -41,6 +41,7 @@ pub fn move_file(
     replace: bool,
     cancel: &CancellationToken,
 ) -> Result<MovedFile, ArchiveError> {
+    super::capabilities::require_editing()?;
     cancel.check()?;
     let metadata = fs::symlink_metadata(source).map_err(|error| io_error("the archive", &error))?;
     if !metadata.is_file() {

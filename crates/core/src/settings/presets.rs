@@ -522,4 +522,18 @@ mod tests {
             json!({"from_a_newer_version": true})
         );
     }
+
+    /// The free edition shows no presets, so its reset does not take them
+    /// from the full one, which reads the same file.
+    #[test]
+    fn a_reset_in_the_free_edition_keeps_the_presets() {
+        let mut settings = settings(json!({}));
+        let id = add(&mut settings, "Release", runs("/opt/upload"));
+        settings.approve_preset_programs(&id);
+        settings.set_default_preset(&id).unwrap();
+        let presets = settings.values.clone();
+        settings.set_list_every_volume(true);
+        settings.reset_owned_in(crate::BuildVariant::Free);
+        assert_eq!(settings.values, presets);
+    }
 }

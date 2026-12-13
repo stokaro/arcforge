@@ -91,6 +91,7 @@ fn convert_to_target(
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(ConversionProgress),
 ) -> Result<ConversionReport, ArchiveError> {
+    crate::archive::capabilities::require_creating()?;
     let started = Instant::now();
     cancel.check()?;
     target.verify_parent()?;

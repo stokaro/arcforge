@@ -179,6 +179,9 @@ impl ArchiveWorkspace {
     /// The shell installs it once at startup; capture builds and tests
     /// install a store in memory.
     pub fn set_credential_store(&mut self, store: RememberedPasswords) {
+        if !self.has(arcforge_core::EditionFeature::Passwords) {
+            return;
+        }
         self.credentials = Some(store);
     }
 
@@ -190,6 +193,9 @@ impl ArchiveWorkspace {
     /// Remember the password the session holds for `document`, after the
     /// user checked the choice to remember it and the archive accepted it.
     pub(super) fn remember_password(&mut self, path: &Path, password: Option<ArchivePassword>) {
+        if !self.has(arcforge_core::EditionFeature::Passwords) {
+            return;
+        }
         let (Some(store), Some(password)) = (&self.credentials, password) else {
             return;
         };
@@ -208,6 +214,9 @@ impl ArchiveWorkspace {
     /// Remove the remembered password of the archive at `path`, which the
     /// archive refused.
     pub(super) fn discard_remembered_password(&mut self, path: &Path) {
+        if !self.has(arcforge_core::EditionFeature::Passwords) {
+            return;
+        }
         let Some(store) = &self.credentials else {
             return;
         };
@@ -225,6 +234,9 @@ impl ArchiveWorkspace {
     /// File > Forget Remembered Password: remove the open archive's item.
     /// The session keeps the password while the archive stays open.
     pub(super) fn forget_remembered_password(&mut self) {
+        if !self.has(arcforge_core::EditionFeature::Passwords) {
+            return;
+        }
         let (Some(store), Some(document)) = (&self.credentials, &self.document) else {
             return;
         };
@@ -247,6 +259,9 @@ impl ArchiveWorkspace {
 
     /// File > Forget All Remembered Passwords: confirm first.
     pub(super) fn request_forget_all_passwords(&mut self) {
+        if !self.has(arcforge_core::EditionFeature::Passwords) {
+            return;
+        }
         if self.credentials.is_some() && self.forget_all_dialog.is_none() {
             self.forget_all_dialog = Some(ForgetAllDialog::default());
         }
@@ -256,10 +271,16 @@ impl ArchiveWorkspace {
     /// The store names files: an archive inside another has no password
     /// of its own there (#54).
     pub(super) fn can_forget_remembered_password(&self) -> bool {
+        if !self.has(arcforge_core::EditionFeature::Passwords) {
+            return false;
+        }
         self.credentials.is_some() && self.document.is_some() && !self.levels.is_nested()
     }
 
     pub(super) fn can_forget_all_passwords(&self) -> bool {
+        if !self.has(arcforge_core::EditionFeature::Passwords) {
+            return false;
+        }
         self.credentials.is_some() && self.forget_all_dialog.is_none()
     }
 

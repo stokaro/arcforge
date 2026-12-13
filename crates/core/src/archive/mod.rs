@@ -4,6 +4,7 @@ mod apple_double;
 mod apple_double_index;
 mod apple_double_inspect;
 pub mod backends;
+#[cfg_attr(arcforge_variant = "unpacker-free", path = "cab/absent.rs")]
 pub mod cab;
 mod capabilities;
 mod checksums;
@@ -38,6 +39,7 @@ mod network_flush;
 mod open_progress;
 #[cfg(test)]
 mod open_progress_measure;
+#[cfg_attr(arcforge_variant = "unpacker-free", path = "package/absent.rs")]
 pub mod package;
 pub mod passphrase;
 mod password;
@@ -48,11 +50,13 @@ pub mod preset;
 mod preview_host;
 mod preview_model;
 mod provider;
+#[cfg_attr(arcforge_variant = "unpacker-free", path = "rar/absent.rs")]
 pub mod rar;
 mod recovery;
 mod registry;
 mod relocation;
 mod rewrite_metadata;
+#[cfg_attr(arcforge_variant = "unpacker-free", path = "sevenz/absent.rs")]
 pub mod sevenz;
 pub mod source;
 mod split_join;
@@ -163,6 +167,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde::Serialize;
+
+use crate::BuildVariant;
 
 /// Provider record ordinal, scoped to one `ArchiveSnapshot::id`.
 pub type EntryId = u64;
@@ -512,6 +518,14 @@ impl ArchiveSnapshot {
 
     pub fn capabilities(&self) -> &ArchiveCapabilities {
         &self.capabilities
+    }
+
+    /// This archive with what `edition` of the desktop app leaves of its
+    /// capabilities. Other views of it, and the snapshot that opening the
+    /// file again gives, keep them.
+    pub fn for_edition(mut self, edition: BuildVariant) -> Self {
+        self.capabilities = self.capabilities.for_edition(edition);
+        self
     }
 
     pub fn require(&self, capability: ArchiveCapability) -> Result<(), ArchiveError> {
@@ -869,6 +883,9 @@ pub enum UnsupportedLayout {
     /// as an entry of another archive, where its other volumes are not
     /// files beside it.
     EnclosedRarVolume,
+    /// A ZIP with an encrypted entry, in the edition that opens no archive
+    /// with a password.
+    EncryptedZip,
 }
 
 impl UnsupportedLayout {
@@ -878,6 +895,7 @@ impl UnsupportedLayout {
             Self::SplitZip => "a file of a split ZIP archive (name.z01, name.z02, … name.zip)",
             Self::RarRecoveryVolume => "a RAR recovery volume",
             Self::EnclosedRarVolume => "one volume of a RAR volume set, inside another file",
+            Self::EncryptedZip => "an encrypted ZIP archive",
         }
     }
 }

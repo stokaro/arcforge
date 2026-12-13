@@ -26,6 +26,7 @@ use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 use super::ArchivePassword;
+use crate::{BuildVariant, EditionFeature};
 
 /// The service, or target name prefix, ArcForge's items are stored under.
 pub const SERVICE: &str = "org.stokaro.arcforge.archive-password";
@@ -290,6 +291,9 @@ impl fmt::Debug for RememberedPasswords {
 /// are. `None` on a system without one; on Linux a missing Secret Service
 /// shows only when a call answers [`StoreError::Unavailable`].
 pub fn system_store() -> Option<RememberedPasswords> {
+    if !BuildVariant::CURRENT.has(EditionFeature::Passwords) {
+        return None;
+    }
     system_store_for(SERVICE)
 }
 

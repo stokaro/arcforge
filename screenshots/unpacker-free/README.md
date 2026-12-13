@@ -1,0 +1,32 @@
+# ArcForge Unpacker Free
+
+The ad hoc signed development package ran on a GitHub-hosted Apple silicon
+Mac with macOS 15.8.3 (24H241) at 1024 × 768 points and 1×. GitHub checked out
+`87c50b27` for PR head `ebd8bb50`. The workspace captures include the system
+title bar. The menu, preview, and alert captures are screen regions. The
+original PNGs retain their captured pixels.
+
+The [capture script](../../scripts/capture_macos_settings_activity.swift)
+generates the ZIP and TAR fixtures, copies the repository's RAR fixture, and
+opens the packaged application through Launch Services. In both appearances
+it selected a destination through the macOS panel and extracted all four ZIP
+entries. The script reported identical source archive digests before and after
+the replay.
+
+| Scene | Light | Dark |
+| --- | --- | --- |
+| Launch the app with no archive. The window offers Open Archive. | [Light](macos-15/light/01-empty-window.png) | [Dark](macos-15/dark/01-empty-window.png) |
+| Open Trip Photos.zip through Launch Services and select Captions.txt. The Inspector shows its verified text. | [Light](macos-15/light/02-zip-archive.png) | [Dark](macos-15/dark/02-zip-archive.png) |
+| Open File with the ZIP loaded. Both extraction commands are available. | [Light](macos-15/light/04-menu-file.png) | [Dark](macos-15/dark/04-menu-file.png) |
+| Open Edit with the file selected. The menu exposes text editing, selection, and search. | [Light](macos-15/light/05-menu-edit.png) | [Dark](macos-15/dark/05-menu-edit.png) |
+| Select Captions.txt and press Space. The separate preview window offers text and hex. | [Light](macos-15/light/09-preview.png) | [Dark](macos-15/dark/09-preview.png) |
+| Open Settings and select Formats. The ZIP and TAR rows report extraction. | [Light](macos-15/light/11-settings-formats.png) | [Dark](macos-15/dark/11-settings-formats.png) |
+| Choose About ArcForge Unpacker Free. The panel shows the edition and its icon. | [Light](macos-15/light/13-about.png) | [Dark](macos-15/dark/13-about.png) |
+| Open Field Notes.tar.gz. The list shows the TAR contents inside the gzip stream. | [Light](macos-15/light/14-tar-gz-archive.png) | [Dark](macos-15/dark/14-tar-gz-archive.png) |
+| Open Field Data.rar. The alert names the format and offers to hand off the file. | [Light](macos-15/light/15-rar-refused.png) | [Dark](macos-15/dark/15-rar-refused.png) |
+| Open Sealed Letters.zip. The alert reports encryption and offers Show in Finder. | [Light](macos-15/light/16-encrypted-zip-refused.png) | [Dark](macos-15/dark/16-encrypted-zip-refused.png) |
+
+The [capture artifact](https://github.com/stokaro/arcforge/actions/runs/49050981740/artifacts/16649837687)
+records one observation failure in each appearance. The original observer
+counted the system's AutoFill > Passwords… entry among the archive commands.
+The source captures and all other replay stages completed.

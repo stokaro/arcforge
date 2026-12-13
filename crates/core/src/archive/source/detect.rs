@@ -39,6 +39,7 @@ use super::super::package::PackageFormat;
 use super::super::registry::{ProgramArchive, ProviderRegistry};
 use super::super::{ArchiveError, ArchiveLimits, OpenProgressSink};
 use super::{ReadSource, SourceCursor, TraversalBudget};
+use crate::{BuildVariant, EditionFeature};
 
 /// Bytes read from the start of a source to recognize it.
 pub(in crate::archive) const PROBE_BYTES: usize = 512;
@@ -323,6 +324,10 @@ pub(in crate::archive) fn detect_with_progress(
             )?;
         }
     }
+    let every_format = BuildVariant::CURRENT.has(EditionFeature::EveryFormat);
+    if !every_format {
+        interpretations.retain(allowed_in_the_unpacker);
+    }
     // More than one signature or name match opens nothing without a
     // choice, as before, and the error now lists the choices.
     interpretations.sort_by(|left, right| {
@@ -347,6 +352,11 @@ pub(in crate::archive) fn detect_with_progress(
     ) {
         // What the one compressed stream holds, rather than the stream.
         (1, _, _) | (0, 1, _) if count(Confidence::Payload) == 1 => position(Confidence::Payload),
+        // ArcForge Unpacker Free keeps the TAR without the gzip stream
+        // around it.
+        (0, 0, 0) if count(Confidence::Payload) == 1 && !every_format => {
+            position(Confidence::Payload)
+        }
         // The package the one archive is, rather than the archive.
         (1, _, _) if count(Confidence::Contents) == 1 => position(Confidence::Contents),
         (1, _, _) => position(Confidence::Signature),
@@ -361,6 +371,21 @@ pub(in crate::archive) fn detect_with_progress(
         interpretations,
         default,
     })
+}
+
+/// What ArcForge Unpacker Free opens, whatever the file is called and
+/// wherever it is: a ZIP, and a TAR that a compressed stream holds, which is
+/// always gzip as it decodes no other. The stream on its own and a raw TAR
+/// are recognized and refused. Every open, Open As and an archive inside
+/// another one included, chooses among these.
+fn allowed_in_the_unpacker(found: &Interpretation) -> bool {
+    match found.confidence {
+        Confidence::Payload => found.provider == super::super::tar::TAR_PROVIDER,
+        Confidence::Contents => false,
+        Confidence::Signature | Confidence::Name | Confidence::Structure => {
+            matches!(found.format.as_str(), "zip" | "zip64")
+        }
+    }
 }
 
 fn whole(

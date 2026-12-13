@@ -10,18 +10,30 @@
 //! of an archive the crate writes. Decompressing and compressing stay with
 //! ArcForge, whose decoders ask before they take memory.
 
-use std::io::{self, Cursor, Read, Write};
+use std::io::{self, Write};
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+use std::io::{Cursor, Read};
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 use std::sync::Arc;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 use zip::read::{ArchiveOffset, Config, OwnedZipFileEntry};
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 use zip::result::ZipError;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 use zip::unstable::read::ZipIterable;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 use zip::write::{SimpleFileOptions, StreamWriter};
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 use zip::{AesMode, CompressionMethod, HasZipMetadata as _, ZipReadOptions, ZipWriter};
 
 use super::super::{ArchiveError, ArchivePassword};
-use super::headers::{CentralRecord, classic_u32, u16_at};
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+use super::headers::classic_u32;
+use super::headers::{CentralRecord, u16_at};
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 use super::io::BudgetReader;
 
 /// The method of an entry whose data WinZip AES encrypts. The method it was
@@ -177,12 +189,14 @@ impl Encryption {
 }
 
 /// Why an entry's decryption did not start.
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 pub(super) enum DecryptError {
     /// The entry's password verifier refuses the password.
     WrongPassword,
     Other(ArchiveError),
 }
 
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 impl From<ZipError> for DecryptError {
     fn from(error: ZipError) -> Self {
         match error {
@@ -194,10 +208,12 @@ impl From<ZipError> for DecryptError {
 
 /// The zip crate's entry for an encrypted entry's data, with the data called
 /// stored.
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 pub(super) struct Decryptor {
     entry: OwnedZipFileEntry,
 }
 
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 impl Decryptor {
     /// `data_start` is where the data starts, as the checked local header
     /// says.
@@ -299,6 +315,7 @@ impl Decryptor {
 /// Encrypts one entry's data with AES-256 as it is written, and passes it on
 /// as the archive stores it: the random salt, the password verifier, the
 /// encrypted data and the authentication code.
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 pub(super) struct AesEncoder<W: Write> {
     zip: Option<ZipWriter<StreamWriter<EntryData<W>>>>,
     /// Where the entry's data ends, once known.
@@ -306,6 +323,7 @@ pub(super) struct AesEncoder<W: Write> {
     plain: u64,
 }
 
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 impl<W: Write> AesEncoder<W> {
     pub fn new(inner: W, password: &ArchivePassword) -> Result<Self, ArchiveError> {
         let end = Arc::new(AtomicU64::new(u64::MAX));
@@ -352,6 +370,7 @@ impl<W: Write> AesEncoder<W> {
     }
 }
 
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 impl<W: Write> Write for AesEncoder<W> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         let zip = self
@@ -368,6 +387,7 @@ impl<W: Write> Write for AesEncoder<W> {
     }
 }
 
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 impl<W: Write> Drop for AesEncoder<W> {
     fn drop(&mut self) {
         // The crate completes an archive it drops. After a failure nothing
@@ -378,6 +398,7 @@ impl<W: Write> Drop for AesEncoder<W> {
 
 /// Passes on one entry's data and drops its local header, its descriptor and
 /// the directory.
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 struct EntryData<W> {
     inner: W,
     header: [u8; 30],
@@ -388,6 +409,7 @@ struct EntryData<W> {
     end: Arc<AtomicU64>,
 }
 
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 impl<W: Write> Write for EntryData<W> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         let mut rest = bytes;
@@ -414,5 +436,35 @@ impl<W: Write> Write for EntryData<W> {
 
     fn flush(&mut self) -> io::Result<()> {
         self.inner.flush()
+    }
+}
+
+// Keep the shared rewrite signature type-checkable without an encryption writer.
+#[cfg(arcforge_variant = "unpacker-free")]
+pub(super) struct AesEncoder<W: Write>(std::marker::PhantomData<W>);
+
+#[cfg(arcforge_variant = "unpacker-free")]
+impl<W: Write> AesEncoder<W> {
+    pub fn new(_output: W, _password: &ArchivePassword) -> Result<Self, ArchiveError> {
+        Err(super::super::capabilities::not_in_this_build(
+            "ZIP encryption",
+        ))
+    }
+
+    pub fn finish(self) -> Result<(W, u64), ArchiveError> {
+        Err(super::super::capabilities::not_in_this_build(
+            "ZIP encryption",
+        ))
+    }
+}
+
+#[cfg(arcforge_variant = "unpacker-free")]
+impl<W: Write> Write for AesEncoder<W> {
+    fn write(&mut self, _bytes: &[u8]) -> io::Result<usize> {
+        Err(io::Error::from(io::ErrorKind::Unsupported))
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Err(io::Error::from(io::ErrorKind::Unsupported))
     }
 }

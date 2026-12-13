@@ -213,6 +213,7 @@ pub fn plan_portable_cleanup_with_progress(
     cancel: &CancellationToken,
     progress: &WorkProgressSink,
 ) -> Result<PortableCleanupPlan, ArchiveError> {
+    super::capabilities::require_editing()?;
     let started = Instant::now();
     let check = || {
         cancel.check()?;

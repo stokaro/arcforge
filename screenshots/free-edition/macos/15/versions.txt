@@ -1,0 +1,6 @@
+ProductName:		macOS
+ProductVersion:		15.7.7
+BuildVersion:		24G720
+arm64
+Tart VM
+System Integrity Protection status: disabled.

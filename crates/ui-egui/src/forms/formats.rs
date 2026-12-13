@@ -12,6 +12,7 @@ use arcforge_core::archive::support::{
     Distribution, FormatReport, ProviderAvailability, SupportOperation, SupportReport,
     support_report,
 };
+use arcforge_core::{BuildVariant, EditionFeature};
 use arcforge_form::{Control, Row, Table, TableRow};
 
 use super::settings::{column, table_button};
@@ -73,8 +74,18 @@ const OPERATIONS: [(SupportOperation, &str); 6] = [
     (SupportOperation::Repair, "repair"),
 ];
 
-fn can(format: &FormatReport, operation: SupportOperation) -> bool {
+/// Whether the full edition writes this format and `edition` does not.
+fn left_out(edition: BuildVariant, format: &FormatReport, operation: SupportOperation) -> bool {
+    matches!(
+        operation,
+        SupportOperation::Create | SupportOperation::Rewrite
+    ) && format.record.status(operation).offered()
+        && !edition.writes(format.record.id)
+}
+
+fn can(edition: BuildVariant, format: &FormatReport, operation: SupportOperation) -> bool {
     format.record.status(operation).offered()
+        && !left_out(edition, format, operation)
         && !format
             .unavailable_here
             .iter()
@@ -125,14 +136,16 @@ fn change_notice(provider: &dyn Applications, names: &[String], reason: &str) ->
 /// "Extract, create, edit", or why the format is unavailable here. A format
 /// that can be extracted can nearly always be browsed and tested too, so the
 /// column names those two only when one is missing; the details have them all.
-fn abilities(format: &FormatReport) -> String {
+fn abilities(edition: BuildVariant, format: &FormatReport) -> String {
     let (reading, writing) = OPERATIONS.split_at(3);
-    let reads = reading.iter().all(|(operation, _)| can(format, *operation));
+    let reads = reading
+        .iter()
+        .all(|(operation, _)| can(edition, format, *operation));
     let reading = if reads { &reading[1..2] } else { reading };
     let names: Vec<&str> = reading
         .iter()
         .chain(writing)
-        .filter(|(operation, _)| can(format, *operation))
+        .filter(|(operation, _)| can(edition, format, *operation))
         .map(|(_, name)| *name)
         .collect();
     let mut text = names.join(", ");
@@ -159,7 +172,7 @@ fn extensions(format: &FormatReport) -> String {
 }
 
 /// The provider, every operation and its limits, for the text field.
-fn details(format: &FormatReport, report: &SupportReport) -> String {
+fn details(edition: BuildVariant, format: &FormatReport, report: &SupportReport) -> String {
     let record = format.record;
     let mut text = record.label.to_owned();
     if let Some(provider) = report
@@ -196,15 +209,15 @@ fn details(format: &FormatReport, report: &SupportReport) -> String {
         );
     }
     text.push('\n');
+    let mut whole = true;
     for (operation, name) in OPERATIONS {
-        let status = record.status(operation);
-        let _ = write!(
-            text,
-            "\n{}{}: {}",
-            name[..1].to_uppercase(),
-            &name[1..],
-            status.name()
-        );
+        let _ = write!(text, "\n{}{}: ", name[..1].to_uppercase(), &name[1..]);
+        if left_out(edition, format, operation) {
+            whole = false;
+            text.push_str("not in this edition");
+            continue;
+        }
+        text.push_str(record.status(operation).name());
         if let Some(missing) = format
             .unavailable_here
             .iter()
@@ -219,8 +232,16 @@ fn details(format: &FormatReport, report: &SupportReport) -> String {
         {
             let _ = write!(text, ". {note}");
         }
+        // The notes are about the format, so they speak of renaming too.
+        if operation == SupportOperation::Rewrite
+            && record.status(operation).offered()
+            && !edition.has(EditionFeature::Renaming)
+        {
+            text.push_str(" Renaming is not in this edition.");
+        }
     }
-    if !record.boundary.is_empty() {
+    // It sums up every operation, also the ones this edition leaves out.
+    if whole && !record.boundary.is_empty() {
         let _ = write!(text, "\n\n{}", record.boundary);
     }
     text
@@ -268,6 +289,7 @@ impl ArchiveWorkspace {
         context: &egui::Context,
     ) -> Row {
         self.poll_default_change(state);
+        let edition = self.edition();
         let report = state
             .report
             .get_or_insert_with(|| Arc::new(support_report()))
@@ -307,8 +329,8 @@ impl ArchiveWorkspace {
                 self.default_application(format.record.extensions.first(), context);
             let passes = match filters[filter] {
                 Filter::All => true,
-                Filter::Creates => can(format, SupportOperation::Create),
-                Filter::Edits => can(format, SupportOperation::Rewrite),
+                Filter::Creates => can(edition, format, SupportOperation::Create),
+                Filter::Edits => can(edition, format, SupportOperation::Rewrite),
                 Filter::OpenedByArcForge => opener == Opener::ArcForge,
                 Filter::NeedsHelper => needs_helper(format),
             };
@@ -321,12 +343,12 @@ impl ArchiveWorkspace {
                 cells: vec![
                     format.record.label.into(),
                     extensions(format),
-                    abilities(format),
+                    abilities(edition, format),
                     application,
                 ],
                 checked: false,
                 detail: if selected {
-                    details(format, &report)
+                    details(edition, format, &report)
                 } else {
                     String::new()
                 },

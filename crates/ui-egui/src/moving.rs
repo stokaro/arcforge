@@ -16,6 +16,7 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, Weak};
 
+use arcforge_core::EditionFeature;
 use arcforge_core::archive::{ArchiveCapability, ArchiveSnapshot};
 
 use super::edits::EditAction;
@@ -187,6 +188,9 @@ impl ArchiveWorkspace {
     }
 
     fn supports(&self, capability: ArchiveCapability) -> bool {
+        if !self.has(arcforge_core::EditionFeature::Editing) {
+            return false;
+        }
         self.document
             .as_ref()
             .is_some_and(|document| document.snapshot.capabilities().supports(capability))
@@ -343,8 +347,10 @@ impl ArchiveWorkspace {
         };
         let verb = if copy_modifier(context) {
             "Copy"
-        } else {
+        } else if self.has(EditionFeature::Renaming) {
             "Move"
+        } else {
+            return;
         };
         let text = match payload.len() {
             1 => format!("{verb} 1 item"),
@@ -401,6 +407,9 @@ impl ArchiveWorkspace {
         destination: String,
         context: &egui::Context,
     ) {
+        if !self.has(arcforge_core::EditionFeature::Editing) {
+            return;
+        }
         if self.can_copy() && !keys.is_empty() {
             self.edit(EditAction::Copy { keys, destination }, context);
         }
@@ -412,6 +421,9 @@ impl ArchiveWorkspace {
         destination: String,
         context: &egui::Context,
     ) {
+        if !self.has(arcforge_core::EditionFeature::Editing) {
+            return;
+        }
         if self.can_move() && !keys.is_empty() {
             self.edit(EditAction::Move { keys, destination }, context);
         }

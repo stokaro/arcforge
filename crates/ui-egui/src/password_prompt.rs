@@ -570,6 +570,9 @@ impl ArchiveWorkspace {
     /// Ask for a password, unless a prompt is already on screen. Without a
     /// native prompt the window says what is missing.
     pub(super) fn ask_password(&mut self, purpose: Purpose, retry: Option<Retry>) {
+        if !self.has(arcforge_core::EditionFeature::Passwords) {
+            return;
+        }
         let name = purpose.name();
         if self.native_passwords.is_none() {
             self.status = format!("“{name}” needs its password.");
@@ -619,6 +622,9 @@ impl ArchiveWorkspace {
     /// extraction (#48). When the archive `refused` its own, only the
     /// preset's is left.
     fn look_up_password(&mut self, purpose: Purpose, refused: Option<Retry>) {
+        if !self.has(arcforge_core::EditionFeature::Passwords) {
+            return;
+        }
         let Some(store) = &self.credentials else {
             return;
         };
@@ -715,6 +721,9 @@ impl ArchiveWorkspace {
         parent: &W,
         context: &egui::Context,
     ) {
+        if !self.has(arcforge_core::EditionFeature::Passwords) {
+            return;
+        }
         if let Some((document, resume)) = self.resume_after_unlock.take() {
             self.resume(&document, resume, context);
             // The action's own status follows the word that a remembered

@@ -16,25 +16,10 @@ native-capture = []
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
-# "aes-crypto" only reads and writes AES; the other ZIP methods are decoded by
-# the crates below, under the decoder memory rule.
-zip = { workspace = true, features = ["aes-crypto", "deflate-flate2"] }
-# "aes256" decrypts encrypted 7z headers and writes encrypted archives; the
-# content decoder is ArcForge's own chain around its AES reader.
-sevenz-rust2 = { workspace = true, features = ["compress", "aes256"] }
+zip = { workspace = true, features = ["deflate-flate2"] }
 flate2.workspace = true
 crc32fast.workspace = true
-bzip2.workspace = true
-lzma-rust2.workspace = true
-ruzstd.workspace = true
-deflate64.workspace = true
-ppmd-rust.workspace = true
-brotli.workspace = true
 sha2.workspace = true
-lzxd.workspace = true
-sha1.workspace = true
-md-5.workspace = true
-quick-xml.workspace = true
 same-file.workspace = true
 encoding_rs.workspace = true
 cap-std.workspace = true
@@ -44,8 +29,25 @@ caseless.workspace = true
 unicode-normalization.workspace = true
 regex-automata.workspace = true
 jiff.workspace = true
-rars.workspace = true
 zeroize.workspace = true
+
+# The formats and codecs that ArcForge Unpacker Free leaves out (#643). It
+# reads ZIP and .tar.gz, so it needs only Deflate.
+[target.'cfg(not(arcforge_variant = "unpacker-free"))'.dependencies]
+# AES is available to the full ZIP implementation, never to the unpacker.
+zip = { workspace = true, features = ["aes-crypto"] }
+deflate64.workspace = true
+lzxd.workspace = true
+sha1.workspace = true
+md-5.workspace = true
+quick-xml.workspace = true
+ppmd-rust.workspace = true
+brotli.workspace = true
+bzip2.workspace = true
+lzma-rust2.workspace = true
+rars.workspace = true
+ruzstd.workspace = true
+sevenz-rust2 = { workspace = true, features = ["compress", "aes256"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { workspace = true, features = ["process"] }

@@ -167,6 +167,9 @@ impl ArchiveWorkspace {
     /// The archive file can be moved: it is open, it is a file on disk, and
     /// nothing else is working on it.
     pub fn can_move_archive(&self) -> bool {
+        if !self.has(arcforge_core::EditionFeature::Editing) {
+            return false;
+        }
         self.relocating.is_none()
             && self.trash_request.is_none()
             && self.workspace_idle()
@@ -249,7 +252,10 @@ impl ArchiveWorkspace {
                 MoveTarget::Favorite(index),
             )
         }));
-        entries.push(MenuEntry::Separator);
+        // Without a folder the separator above is enough.
+        if !matches!(entries.last(), Some(MenuEntry::Separator)) {
+            entries.push(MenuEntry::Separator);
+        }
         entries.push(item(
             &super::new_archive::platform_case(OTHER_FOLDER),
             movable,
@@ -267,6 +273,9 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn request_move(&mut self, target: MoveTarget, context: &egui::Context) {
+        if !self.has(arcforge_core::EditionFeature::Editing) {
+            return;
+        }
         let allowed = match target {
             MoveTarget::Trash => self.can_trash_archive(),
             _ => self.can_move_archive(),
@@ -296,6 +305,9 @@ impl ArchiveWorkspace {
 
     /// Run a move once the edits are saved or the user chose not to save.
     pub(super) fn start_move(&mut self, target: Move, context: &egui::Context) {
+        if !self.has(arcforge_core::EditionFeature::Editing) {
+            return;
+        }
         let Some(source) = self
             .document
             .as_ref()

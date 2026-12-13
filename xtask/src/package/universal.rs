@@ -21,12 +21,12 @@ const RESOURCES: &str = "ArcForge.app/Contents/Resources";
 
 pub fn run(root: &Path, options: &Options) -> Result<()> {
     crate::notices::run(root)?;
-    let manifest = Manifest::load(root)?;
+    let manifest = Manifest::load(root)?.for_macos_variant(options.variant())?;
     let target = &manifest.universal;
     let dist = options
         .directory
         .clone()
-        .unwrap_or_else(|| root.join("dist"));
+        .unwrap_or_else(|| target.variant.delivery_directory(root));
     // A failing attempt must never leave an earlier bundle beside the
     // per-architecture ones.
     for name in target
@@ -70,7 +70,7 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
     )?;
     fs::write(
         staging.join("DEVELOPMENT-BUNDLE.txt"),
-        development_bundle_text(VERSION, &target.target),
+        development_bundle_text(VERSION, target),
     )?;
     fs::write(
         staging.join("BUILD-INFO.json"),

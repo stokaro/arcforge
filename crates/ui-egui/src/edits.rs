@@ -46,6 +46,11 @@ pub(super) enum EditAction {
         parent: String,
         name: String,
     },
+    /// Give the folder the last step added another name, as the same step.
+    NameNewFolder {
+        folder: String,
+        name: String,
+    },
     /// Apply the reviewed disk-input plan as one undo step.
     AddInputs(InputPlan),
     /// Pin the approved editor save and replace its original entry.
@@ -304,6 +309,23 @@ impl EditHistory {
                 bytes,
             });
         }
+    }
+
+    /// Take back the last step when it added `folder` and nothing else.
+    pub fn take_back_folder(&mut self, folder: &str) -> bool {
+        let added = self.undo.back().is_some_and(|batch| {
+            matches!(batch.change, ChangeBatch::Folders)
+                && batch.files.is_none()
+                && batch.folders.as_ref().is_some_and(|change| {
+                    change.removed.is_empty()
+                        && matches!(&*change.added, [only] if **only == *folder)
+                })
+        });
+        if added {
+            self.undo();
+            self.redo.pop();
+        }
+        added
     }
 
     /// The step that replaces the staged files with `after`, and its
@@ -762,6 +784,9 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn delete_selection(&mut self, context: &egui::Context) {
+        if !self.has(arcforge_core::EditionFeature::Editing) {
+            return;
+        }
         if self.toolbar_state().can_delete {
             self.edit(
                 EditAction::Delete {
@@ -775,6 +800,9 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn edit(&mut self, action: EditAction, context: &egui::Context) {
+        if !self.has(arcforge_core::EditionFeature::Editing) {
+            return;
+        }
         let Some(document) = self.document.clone() else {
             return;
         };
@@ -881,6 +909,9 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn request_save_as(&mut self) {
+        if !self.has(arcforge_core::EditionFeature::Editing) {
+            return;
+        }
         if self.toolbar_state().can_save_as {
             self.native_picker_request = Some(NativePickerPurpose::SaveAs);
         }
@@ -889,6 +920,9 @@ impl ArchiveWorkspace {
     /// Save over the opened archive, or ask for a new name when the provider
     /// can only write copies.
     pub(super) fn save(&mut self, context: &egui::Context) {
+        if !self.has(arcforge_core::EditionFeature::Editing) {
+            return;
+        }
         let state = self.toolbar_state();
         if state.can_save {
             self.start_save(SaveDestination::ReplaceSource, context);
@@ -903,6 +937,9 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn start_save(&mut self, destination: SaveDestination, context: &egui::Context) {
+        if !self.has(arcforge_core::EditionFeature::Editing) {
+            return;
+        }
         self.start_save_with_review_timeout(destination, context, None);
     }
 

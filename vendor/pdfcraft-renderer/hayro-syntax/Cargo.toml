@@ -158,3 +158,5 @@ unused_import_braces = "warn"
 unused_lifetimes = "warn"
 unused_macro_rules = "warn"
 unused_qualifications = "warn"
+# ArcForge: the variant without cipher code (#643).
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(arcforge_variant, values("app-store", "free", "unpacker-free"))'] }

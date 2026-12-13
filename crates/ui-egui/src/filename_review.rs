@@ -526,6 +526,11 @@ impl ArchiveWorkspace {
         scope: ReviewScope,
         context: &egui::Context,
     ) {
+        if matches!(purpose, ReviewPurpose::Conversion)
+            && !self.has(arcforge_core::EditionFeature::Editing)
+        {
+            return;
+        }
         if !self.workspace_idle() || self.blocks_selection || self.source_changed {
             return;
         }

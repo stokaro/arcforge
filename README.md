@@ -95,13 +95,15 @@ Browse an archive like a folder, preview its contents, extract selected items, e
 - Further desktop and CLI operations through the shared Rust core.
 - Platform integrations and automated build, package, and release workflows.
 
+The macOS packages of CI are the free edition of ArcForge. It opens every format but writes only ZIP and TAR, and it has no passwords or volumes for new archives, no presets and filters, no renaming inside an archive and no Update from Disk; [installing on macOS](docs/install-macos.md#what-the-free-edition-leaves-out) has the list. A build from this source, the Windows and Linux builds, and `arcforge-cli` everywhere have everything described here.
+
 The epic defines the format-by-format capability matrix, implementation phases, and acceptance criteria. Planned capabilities are not claims of existing implementation.
 
 ## Platforms and distribution
 
 | Platform | Architectures | Development bundle | Planned production distribution |
 | --- | --- | --- | --- |
-| macOS | Apple Silicon and Intel | ZIP with `.app` and CLI, per architecture and universal; unsigned DMG | Free download: ad hoc signed DMG, not notarized; paid editions: Developer ID signed, notarized DMG and Mac App Store |
+| macOS | Apple Silicon and Intel | ZIP with `.app` and CLI, per architecture and universal; unsigned DMG (free edition from CI) | Free edition: ad hoc signed DMG, not notarized; paid editions: Developer ID signed, notarized DMG and Mac App Store |
 | Windows | x86_64 and ARM64 | ZIP with executables | Installer and portable archive |
 | Linux | x86_64 and ARM64 | Tarball with executables | AppImage, distribution packages, and tarball |
 

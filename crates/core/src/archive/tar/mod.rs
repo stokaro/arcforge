@@ -32,6 +32,7 @@ use super::{
     MetadataRule, MetadataRuleGroup, MetadataScope, OpenPhase, OpenProgress, OpenProgressSink,
     ProviderDescriptor,
 };
+use crate::{BuildVariant, EditionFeature};
 
 mod entries;
 mod header;
@@ -343,7 +344,11 @@ pub(super) fn open(
     (&mut file).take(HEAD_BYTES).read_to_end(&mut head)?;
     meter.add(head.len() as u64);
     file.rewind()?;
-    let outer_format = if header::looks_like_header(&head) {
+    let raw = header::looks_like_header(&head);
+    if raw && !BuildVariant::CURRENT.has(EditionFeature::EveryFormat) {
+        return Err(super::registry::unrecognized());
+    }
+    let outer_format = if raw {
         None
     } else {
         let name = path

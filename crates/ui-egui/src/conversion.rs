@@ -97,7 +97,8 @@ struct Review {
 
 impl ArchiveWorkspace {
     pub(super) fn can_convert_archive(&self) -> bool {
-        self.workspace_idle()
+        self.has(arcforge_core::EditionFeature::Conversion)
+            && self.workspace_idle()
             && !self.blocks_selection
             && !self.source_changed
             && !self.has_unsaved_changes()

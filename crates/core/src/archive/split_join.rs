@@ -97,6 +97,7 @@ pub fn split_file(
     cancel: &CancellationToken,
     progress: &WorkProgressSink,
 ) -> Result<SplitReport, ArchiveError> {
+    super::capabilities::require_creating()?;
     if part_size == 0 {
         return Err(ArchiveError::Unsupported(
             "a part must hold at least one byte".into(),
@@ -263,6 +264,7 @@ pub fn join_parts(
     cancel: &CancellationToken,
     progress: &WorkProgressSink,
 ) -> Result<SplitReport, ArchiveError> {
+    super::capabilities::require_creating()?;
     let name = SplitName::parse(part).ok_or_else(|| {
         ArchiveError::Unsupported(format!(
             "“{}” is not named as a numbered part, such as name.zip.001",

@@ -2,11 +2,14 @@
 //! uses one bounded decoder cursor so consecutive solid members cost one pass.
 
 mod create;
+mod options;
 mod rewrite;
 mod stream;
 
-pub use create::{SEVENZ_CREATE_POLICY, SEVENZ_DEFAULT_LEVEL, SEVENZ_LEVELS, SevenZipWriteOptions};
 pub(super) use create::{check_creation, create_archive, create_guarded, new_destination};
+pub use options::{
+    SEVENZ_CREATE_POLICY, SEVENZ_DEFAULT_LEVEL, SEVENZ_LEVELS, SevenZipWriteOptions,
+};
 #[cfg(test)]
 pub(in crate::archive) use rewrite::before_next_publish;
 pub use rewrite::{SEVENZ_REWRITE_POLICY, SEVENZ_UPDATE_POLICY};

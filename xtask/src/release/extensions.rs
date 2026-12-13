@@ -58,9 +58,9 @@ const RESOURCES: &str = "ArcForge.app/Contents/Resources";
 
 /// The records of the preview extensions in an unpacked bundle (or an
 /// attached image), after checking each against the bundle: none for a
-/// target without one.
+/// target without one, or for ArcForge Unpacker Free.
 pub(crate) fn records(directory: &Path, target: &Target) -> Result<Vec<Value>> {
-    if target.minimum_macos.is_some() {
+    if target.minimum_macos.is_some() && target.variant.has_cli_and_extension() {
         return Ok(vec![quick_look(directory, target)?]);
     }
     if target.target.contains("windows") {
@@ -343,7 +343,7 @@ mod tests {
         let minimum = target.minimum_macos()?;
         fs::write(
             root.join(APP_PLIST),
-            crate::package::macos_bundle_info_plist(minimum),
+            crate::package::macos_bundle_info_plist(target.variant, minimum),
         )?;
         let contents = root.join(quicklook::APPEX).join("Contents");
         fs::create_dir_all(contents.join("MacOS"))?;

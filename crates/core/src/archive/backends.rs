@@ -23,6 +23,7 @@ use sha2::{Digest as _, Sha256};
 
 use super::stream::{CompressWriter, DecodeBudget, StreamFormat, StreamWriteOptions, decode};
 use super::{ArchiveError, CancellationToken, DecoderMemory};
+use crate::{BuildVariant, EditionFeature};
 
 /// A codec library and how to tell that it works here.
 #[derive(Clone, Copy, Debug)]
@@ -57,10 +58,14 @@ pub const BACKENDS: &[Backend] = &[
         codecs: &["deflate"],
         check: || {
             known_answer(StreamFormat::Gzip, GZIP)?;
+            if !BuildVariant::CURRENT.has(EditionFeature::Creating) {
+                return Ok(());
+            }
             round_trip(StreamFormat::Gzip)?;
             round_trip(StreamFormat::Zlib)
         },
     },
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
     Backend {
         id: "bzip2",
         codecs: &["bzip2"],
@@ -69,6 +74,7 @@ pub const BACKENDS: &[Backend] = &[
             round_trip(StreamFormat::Bzip2)
         },
     },
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
     Backend {
         id: "lzma-rust2",
         codecs: &["lzma", "lzma2", "xz"],
@@ -80,6 +86,7 @@ pub const BACKENDS: &[Backend] = &[
             round_trip(StreamFormat::Lzip)
         },
     },
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
     Backend {
         id: "ruzstd",
         codecs: &["zstd"],
@@ -88,6 +95,7 @@ pub const BACKENDS: &[Backend] = &[
             round_trip(StreamFormat::Zstd)
         },
     },
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
     Backend {
         id: "brotli",
         codecs: &["brotli"],
@@ -96,6 +104,7 @@ pub const BACKENDS: &[Backend] = &[
             round_trip(StreamFormat::Brotli)
         },
     },
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
     Backend {
         id: "deflate64",
         codecs: &["deflate64"],
@@ -109,6 +118,7 @@ pub const BACKENDS: &[Backend] = &[
             )
         },
     },
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
     Backend {
         id: "ppmd-rust",
         codecs: &["ppmd"],
@@ -288,6 +298,7 @@ fn known_answer(format: StreamFormat, hex: &str) -> Result<(), String> {
 }
 
 /// Read the data of a ZIP entry 7-Zip wrote and compare it with the file's.
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 fn zip_entry(
     name: &str,
     decoder: impl std::io::Read,
@@ -416,19 +427,23 @@ const BROTLI: &str = concat!(
 );
 
 /// The data of `deflate64.txt` in `7zip-plain.zip` of the ZIP method corpus.
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 const DEFLATE64: &str = concat!(
     "8dd2bd0e82301486e19dab385760a02d2db0b998b839bb29b442fc696c0eb1976f7a98d8befdc949f3bd9d7c",
     "78ddd85b73e0cc031dd3788ae9e1e97abed0dbf31c270a4be635f9aaa618a81e88674fdf75199f744ff1f7a1",
     "1033edce544d910d224d910a917d911a918d2dd42054b585b608d572d522d4c85b1d42ad0cd021b493557b84",
     "6ad91f4aa58c582c96130be5724a2c146ca35030bd7d2da8d81f",
 );
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 const DEFLATE64_SHA256: &str = "574af087697f635ce22977b188027ca6cd04a2d60ac63e44c611371ac5af231b";
 /// The data of `ppmd.txt` there: two bytes of parameters, then the stream.
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 const PPMD: &str = concat!(
     "07007000e93a37c1e4bfe5755dec206cfa82f9fef384dbb206f1d31574deaaac25399b234e5d7f287f3c75b1",
     "a10608e77be427e6719ee4f6097f36a1c8dfc005dfeed098ff992d0a8575f59b044ef0342cd706be72882501",
     "28d4b48c1aae56cb0add2e1b0825cbdcbc571e272ddb17b5efc08cd24639e864302ac02de7301a388894a900",
 );
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 const PPMD_SHA256: &str = "b9bb243041f0f1a8fdeef8260b0234a368cfbcca7b94736b0ac6cef9a0ae6e1c";
 
 #[cfg(test)]

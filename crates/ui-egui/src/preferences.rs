@@ -19,6 +19,7 @@ use arcforge_core::settings::{
     SizeUnits, WindowSize, ZipWriteProfile,
     saved::{Saved, SavedList},
 };
+use arcforge_core::{BuildVariant, EditionFeature};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use super::lifecycle::{
@@ -77,7 +78,8 @@ pub(super) enum Change {
     ListEveryVolume(bool),
     Filter(FilterChange),
     Preset(PresetChange),
-    ResetOwned,
+    /// Reset what this edition shows in Settings.
+    ResetOwned(BuildVariant),
     /// Nothing to save: the file is only read again, for what another
     /// window or the command line changed in it.
     Refresh,
@@ -219,7 +221,7 @@ impl Change {
             Self::ListEveryVolume(every) => settings.set_list_every_volume(*every),
             Self::Filter(change) => change.apply(settings),
             Self::Preset(change) => change.apply(settings),
-            Self::ResetOwned => settings.reset_owned(),
+            Self::ResetOwned(edition) => settings.reset_owned_in(*edition),
             Self::Refresh => {}
         }
     }
@@ -249,7 +251,7 @@ impl Change {
             Self::ListEveryVolume(_) => "choice for volumes in Files",
             Self::Filter(_) => "saved filter",
             Self::Preset(_) => "preset",
-            Self::ResetOwned => "workspace settings",
+            Self::ResetOwned(_) => "workspace settings",
             Self::Refresh => "list of presets",
         }
     }
@@ -458,10 +460,17 @@ pub(super) struct ResetSettingsDialog {
     alert: Option<(NativeAlertFuture, Waker)>,
 }
 
-fn reset_settings_alert(appearance: Appearance) -> NativeAlert {
+fn reset_settings_alert(appearance: Appearance, edition: BuildVariant) -> NativeAlert {
+    let saved = if edition.has(EditionFeature::Automation) {
+        " the saved filters, the presets and their remembered passwords,"
+    } else {
+        ""
+    };
     NativeAlert {
         question: "Reset ArcForge settings?".into(),
-        detail: "This removes everything you chose in Settings, the saved filters, the presets and their remembered passwords, the panes, the view and the folders in Files. The activity log, your archives and settings of newer versions stay.".into(),
+        detail: format!(
+            "This removes everything you chose in Settings,{saved} the panes, the view and the folders in Files. The activity log, your archives and settings of newer versions stay."
+        ),
         details: None,
         actions: vec![AlertAction {
             label: "Reset Settings".into(),
@@ -596,7 +605,7 @@ impl ArchiveWorkspace {
     #[cfg(feature = "native-capture")]
     pub(super) fn capture_reset_settings_alert(&self) -> Option<NativeAlert> {
         self.reset_settings_dialog.as_ref()?.alert.as_ref()?;
-        Some(reset_settings_alert(self.appearance))
+        Some(reset_settings_alert(self.appearance, self.edition()))
     }
 
     pub(super) fn set_zip_write_profile(
@@ -718,13 +727,14 @@ impl ArchiveWorkspace {
         parent: &W,
         context: &egui::Context,
     ) {
+        let edition = self.edition();
         let Some(dialog) = &mut self.reset_settings_dialog else {
             return;
         };
         if dialog.alert.is_none() {
             dialog.alert = present_alert(
                 &mut self.native_alerts,
-                reset_settings_alert(self.appearance),
+                reset_settings_alert(self.appearance, edition),
                 parent,
             )
             .map(|future| {
@@ -767,7 +777,9 @@ impl ArchiveWorkspace {
         self.leave_out_download_mark = false;
         self.set_not_archives(Arc::new(Settings::default().not_archives()));
         self.set_every_volume_listed(false);
-        self.saved_filters = Settings::default().saved();
+        if self.has(EditionFeature::Automation) {
+            self.saved_filters = Settings::default().saved();
+        }
         self.activity.set_retention(ActivityRetention::default());
         self.set_hidden_files_shown(false);
         self.show_sidebar = true;
@@ -814,7 +826,7 @@ impl ArchiveWorkspace {
         if std::mem::take(&mut self.settings_unreadable) {
             self.load_activity(ActivityRetention::default(), context);
         }
-        self.save_setting(Change::ResetOwned, context);
+        self.save_setting(Change::ResetOwned(self.edition()), context);
         let presets = std::mem::replace(&mut self.presets, self.stored.presets());
         for preset in presets.items() {
             self.forget_replaced_password(preset);

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "status": "draft_requires_free_flavor_implementation_and_store_candidate_verification",
+  "status": "draft_requires_store_candidate_verification",
   "reviewed_source_commit": "98ff42712128eb2468e96571f6e8d6d79be0d8a9",
   "reviewed_on": "2026-12-07",
   "implementation_issue": "https://github.com/stokaro/arcforge/issues/643",
@@ -40,28 +40,32 @@
     "formats": ["unencrypted ZIP", "gzip-compressed TAR (.tar.gz and .tgz)"],
     "operations": ["read-only browsing", "supported file previews", "selected extraction", "whole-archive extraction"],
     "excluded": ["RAR", "7z", "raw TAR", "standalone gzip payloads", "other TAR compression formats", "archive encryption and decryption", "archive passwords and password storage", "archive creation", "archive update, rename and deletion", "archive Save and Save As"],
-    "verification_note": "The existing full product supplies reusable ZIP and TAR.GZ readers. The free compile-time boundary, native UI exclusions and final dependency/binary inspection are not implemented by this draft. No export-compliance answer follows automatically from the intended scope."
+    "verification_note": "The unpacker-free build variant implements this scope (docs/unpacker-free.md). Packaging and verify-package fail when the application's dependency graph or executable has code of the RAR or 7-Zip providers, the other codecs, archive ciphers or the ZIP writer. The exact signed store candidate is not verified yet. No export-compliance answer follows automatically from the scope."
   },
   "source_basis": [
     {
-      "path": "docs/zip-browser.md",
-      "supports": "Existing ZIP browsing, supported previews and selected/whole extraction; free-product restriction remains to be implemented."
+      "path": "docs/unpacker-free.md",
+      "supports": "What ArcForge Unpacker Free opens and leaves out, and how the build leaves it out."
     },
     {
-      "path": "docs/tar.md",
-      "supports": "Existing gzip-wrapped TAR reading, .tar.gz/.tgz recognition, bounded previews and extraction."
+      "path": "docs/decisions/build-variants.md",
+      "supports": "The unpacker-free variant: excluded dependencies and modules, refused routes and the packaging checks."
     },
     {
-      "path": "crates/core/Cargo.toml",
-      "supports": "Current shared dependencies include RAR, 7z and other codecs; a listing alone cannot exclude them from a free build."
+      "path": "crates/core/tests/unpacker.rs",
+      "supports": "In the edition's own build, ZIP, TAR.GZ and .tgz open, list and extract under any name; RAR, 7z, raw TAR, standalone gzip, other compressed TAR and encrypted ZIP are refused, also through Open As and nested archives; no operation writes."
+    },
+    {
+      "path": "xtask/src/release/exclusions.rs",
+      "supports": "The package check of the dependency graph and the executable."
     }
   ],
   "first_party_promotion": {
-    "placement": "secondary Help or About entry",
-    "label_en": "Create archives with ArcForge",
+    "placement": "last item of the Help menu",
+    "label_en": "Create Archives with ArcForge",
     "label_ru": "Создание архивов в ArcForge",
-    "destination_url": null,
-    "destination_note": "Use a valid published full-ArcForge App Store product page or neutral official documentation after reviewing the actual wording and applicable storefront rules. No universal approval of an external purchase call to action is assumed.",
+    "destination_url": "https://github.com/stokaro/arcforge/blob/<build commit>/docs/unpacker-free.md",
+    "destination_note": "The item opens the project's documentation of the edition at the commit the application was built from. Replace it with the full ArcForge App Store product page only after reviewing the actual wording and applicable storefront rules. No universal approval of an external purchase call to action is assumed.",
     "third_party_ad_sdk": false,
     "tracking": false,
     "blocks_extraction": false,

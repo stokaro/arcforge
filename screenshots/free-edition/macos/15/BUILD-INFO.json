@@ -1,0 +1,10 @@
+{
+  "product": "ArcForge",
+  "schema_version": 1,
+  "source_commit": "dec539629c6e29f0709a7495d19483ac437f50fb",
+  "source_dirty": false,
+  "target": "aarch64-apple-darwin",
+  "target_manifest_sha256": "68c57c43ca326d6a806305879ae6b2d0fad10e73be3f4e9e939208000c9070e0",
+  "variant": "free",
+  "version": "0.1.0-dev"
+}

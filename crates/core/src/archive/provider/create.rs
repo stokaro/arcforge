@@ -6,9 +6,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use same_file::Handle;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+use zip::AesMode;
 use zip::result::ZipError;
 use zip::write::FullFileOptions;
-use zip::{AesMode, CompressionMethod, DateTime, System, ZipWriter};
+use zip::{CompressionMethod, DateTime, System, ZipWriter};
 
 use super::super::creation::CreationGuard;
 use super::super::destination::DestinationParent;
@@ -598,6 +600,13 @@ fn entry_options<'a>(
         .system(System::Unix)
         .external_attributes(external_attributes(input.mode, input.directory))
         .large_file(options.size_mode == ZipSizeMode::AllowZip64 && needs_wide_size);
+    #[cfg(arcforge_variant = "unpacker-free")]
+    if password.is_some() {
+        return Err(super::super::capabilities::not_in_this_build(
+            "ZIP encryption",
+        ));
+    }
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
     if let Some(password) = password {
         result = result.with_aes_encryption_bytes(AesMode::Aes256, password.expose());
     }

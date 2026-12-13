@@ -392,7 +392,7 @@ fn a_failed_replacement_keeps_both_the_original_and_the_verified_output() {
     else {
         panic!("expected a recoverable unpublished save");
     };
-    assert!(reason.contains("injected replacement failure"), "{reason}");
+    assert!(reason.contains("injected replacement failure"));
     assert_eq!(fs::read(&file.path).unwrap(), fixture.bytes);
     let recovery = PathBuf::from(recovery_path);
     assert!(recovery.starts_with(&file.directory));
@@ -499,7 +499,7 @@ fn an_automatic_source_retry_shares_read_and_time_budgets_with_the_first_attempt
             };
             assert!(
                 detail.contains(expected_limit),
-                "unexpected limit: {detail}"
+                "expected the {expected_limit} limit"
             );
             assert!(!path.exists());
             assert_eq!(
@@ -996,7 +996,7 @@ fn save_copy_keeps_the_error_of_a_link_that_did_not_take_effect() {
         assert!(
             matches!(&error, ArchiveError::Io(text) if text.contains("injected link failure")
                 && text.contains("an exclusive hard link")),
-            "{error:?}"
+            "expected the injected exclusive hard-link failure"
         );
         match other {
             None => {

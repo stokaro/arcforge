@@ -941,7 +941,12 @@ impl NativeShell {
                 let attached = if injected {
                     Err(arcforge_platform_macos::AttachError::WindowNotFound)
                 } else {
-                    arcforge_platform_macos::NativeShell::attach(frame, move || {
+                    let edition = arcforge_platform_macos::Edition {
+                        name: workspace.edition().edition(),
+                        application: workspace.edition().application_name(),
+                        offers: &|command| offers(workspace, command),
+                    };
+                    arcforge_platform_macos::NativeShell::attach(frame, edition, move || {
                         repaint.request_repaint()
                     })
                 };
@@ -2232,6 +2237,7 @@ fn workspace_command(
             arcforge_platform_macos::HelpItem::ReportIssue => HelpItem::ReportIssue,
             arcforge_platform_macos::HelpItem::CopyDiagnostics => HelpItem::CopyDiagnostics,
             arcforge_platform_macos::HelpItem::RevealSettings => HelpItem::RevealSettings,
+            arcforge_platform_macos::HelpItem::CreatingArchives => HelpItem::CreatingArchives,
         }),
         Native::EditPlaces => Workspace::OpenPlacesSettings,
         Native::EditPresets => Workspace::OpenPresetSettings,
@@ -2251,6 +2257,16 @@ fn workspace_command(
             })
         }
     })
+}
+
+/// Whether the edition has the command of a menu item or toolbar button. The
+/// ones that the shell handles itself are in every edition.
+#[cfg(target_os = "macos")]
+fn offers(
+    workspace: &arcforge_ui_egui::ArchiveWorkspace,
+    command: &arcforge_platform_macos::Command,
+) -> bool {
+    workspace_command(command.clone()).is_none_or(|command| workspace.offers(&command))
 }
 
 #[cfg(target_os = "macos")]
@@ -2578,6 +2594,89 @@ fn an_alert_reaches_the_macos_shell_with_its_details_and_destructive_action() {
     assert_eq!(
         shown.destructive, None,
         "Don't Save stays as AppKit draws it"
+    );
+}
+
+/// The window is the edition that was compiled, and the menu bar of the free
+/// one has the rest of the commands (#784), that of ArcForge Unpacker Free
+/// those that read and extract (#643). `cargo xtask test --variant free` and
+/// `--variant unpacker-free` run this in those editions.
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn the_menu_bar_has_the_commands_of_the_compiled_edition() {
+    use arcforge_core::BuildVariant;
+    let workspace = ArchiveWorkspace::default();
+    assert_eq!(workspace.edition(), BuildVariant::CURRENT);
+    let left_out: Vec<String> = arcforge_platform_macos::menu_commands()
+        .iter()
+        .filter(|command| !offers(&workspace, command))
+        .map(|command| format!("{command:?}"))
+        .collect();
+    let expected: &[&str] = if cfg!(arcforge_variant = "free") {
+        &[
+            "RenameSelected",
+            "ArchivePassword",
+            "ConvertArchive",
+            "UpdateFiles",
+            "UpdateFolder",
+            "FreshenFiles",
+            "FreshenFolder",
+            "SynchronizeFolder",
+            "SelectByFilter",
+            "EditPresets",
+        ]
+    } else if cfg!(arcforge_variant = "unpacker-free") {
+        &[
+            "NewArchive",
+            "AddFiles",
+            "AddFolder",
+            "NewFolder",
+            "DeleteSelected",
+            "RenameSelected",
+            "ArchivePassword",
+            "ConvertArchive",
+            "Save",
+            "SaveAs",
+            "MoveArchive(Rename)",
+            "MoveArchive(Trash)",
+            "MoveArchive(Documents)",
+            "MoveArchive(Desktop)",
+            "MoveArchive(Downloads)",
+            "MoveArchive(OtherFolder)",
+            "UpdateFiles",
+            "UpdateFolder",
+            "FreshenFiles",
+            "FreshenFolder",
+            "SynchronizeFolder",
+            "ConvertFilenamesToUtf8",
+            "PortableCleanup",
+            "RepairArchive",
+            "RebuildVolumes",
+            "ZipWriteLimits",
+            "MacMetadata",
+            "ToggleStagedChanges",
+            "ForgetRememberedPassword",
+            "ForgetAllRememberedPasswords",
+            "SelectByFilter",
+            "EditPresets",
+        ]
+    } else {
+        &[]
+    };
+    // Only ArcForge Unpacker Free points to ArcForge.
+    let expected: Vec<&str> = expected
+        .iter()
+        .copied()
+        .chain((!cfg!(arcforge_variant = "unpacker-free")).then_some("Help(CreatingArchives)"))
+        .collect();
+    let sorted = |names: Vec<String>| {
+        let mut names = names;
+        names.sort();
+        names
+    };
+    assert_eq!(
+        sorted(left_out),
+        sorted(expected.iter().map(ToString::to_string).collect())
     );
 }
 

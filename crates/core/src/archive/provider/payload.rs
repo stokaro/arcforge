@@ -12,21 +12,25 @@
 
 use std::io::{self, BufReader, Read, Seek as _, SeekFrom, Write};
 
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 use zip::ZipReadOptions;
 
-use super::super::stream::{
-    DecodeBudget, StreamFailure, StreamFormat, decode, lzma_lc_lp, lzma_memory,
-};
+use super::super::stream::{DecodeBudget, StreamFailure, StreamFormat, decode};
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+use super::super::stream::{lzma_lc_lp, lzma_memory};
 use super::super::{
     ArchiveError, ArchivePassword, CancellationToken, DecoderMemory, EntryId, PasswordEvidence,
 };
 use super::ProviderRecord;
-use super::crypt::{DecryptError, Decryptor, Encryption};
+use super::crypt::Encryption;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+use super::crypt::{DecryptError, Decryptor};
 use super::io::BudgetReader;
 
 const CHUNK: usize = 16 * 1024;
 const BUFFER: usize = 64 * 1024;
 /// What PPMd keeps besides the memory its header names.
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 const PPMD_STATE: u64 = 64 * 1024;
 
 /// The password a session keeps for its document.
@@ -217,6 +221,10 @@ impl Access<'_> {
         };
         let mut crc32 = record.raw.crc32();
         if by_crate {
+            #[cfg(arcforge_variant = "unpacker-free")]
+            let mut file =
+                super::entry_data::EntryData::open(record, reader, record.local.data_start)?;
+            #[cfg(not(arcforge_variant = "unpacker-free"))]
             // The crate decodes these and compares the CRC-32. Borrowed
             // metadata keeps it from reading a failed or canceled entry's
             // remaining data when the reader is dropped.
@@ -274,23 +282,33 @@ impl Access<'_> {
             })
             .map_err(|stop| self.failed(stop));
         }
-        let Some(session) = &self.password else {
-            return Err(ArchiveError::PasswordRequired {
-                entry_id: Some(self.id),
-            });
-        };
-        let decryptor = Decryptor::new(&record.raw, record.encryption, start)?;
-        let mut data = decryptor
-            .open(reader, &session.password)
-            .map_err(|error| match error {
-                DecryptError::WrongPassword => self.wrong_password(PasswordEvidence::CheckValue),
-                DecryptError::Other(error) => error,
-            })?;
-        body(&mut Source {
-            inner: &mut data,
-            failure: None,
-        })
-        .map_err(|stop| self.failed(stop))
+        #[cfg(arcforge_variant = "unpacker-free")]
+        return Err(super::super::capabilities::not_in_this_build(
+            "encrypted ZIP entries",
+        ));
+        #[cfg(not(arcforge_variant = "unpacker-free"))]
+        {
+            let Some(session) = &self.password else {
+                return Err(ArchiveError::PasswordRequired {
+                    entry_id: Some(self.id),
+                });
+            };
+            let decryptor = Decryptor::new(&record.raw, record.encryption, start)?;
+            let mut data =
+                decryptor
+                    .open(reader, &session.password)
+                    .map_err(|error| match error {
+                        DecryptError::WrongPassword => {
+                            self.wrong_password(PasswordEvidence::CheckValue)
+                        }
+                        DecryptError::Other(error) => error,
+                    })?;
+            body(&mut Source {
+                inner: &mut data,
+                failure: None,
+            })
+            .map_err(|stop| self.failed(stop))
+        }
     }
 
     /// Copy the entry's compressed data, decrypted and authenticated, to
@@ -331,12 +349,15 @@ impl Access<'_> {
                 let buffered = BufReader::with_capacity(BUFFER, &mut *compressed);
                 sink.fill(&mut flate2::bufread::DeflateDecoder::new(buffered), true)
             }
+            #[cfg(not(arcforge_variant = "unpacker-free"))]
             9 => {
                 let buffered = BufReader::with_capacity(BUFFER, &mut *compressed);
                 let mut decoder = deflate64::Deflate64Decoder::with_buffer(buffered);
                 sink.fill(&mut decoder, true)
             }
+            #[cfg(not(arcforge_variant = "unpacker-free"))]
             14 => self.lzma(compressed, sink),
+            #[cfg(not(arcforge_variant = "unpacker-free"))]
             98 => self.ppmd(compressed, sink),
             12 => return self.stream(StreamFormat::Bzip2, compressed, sink),
             93 => return self.stream(StreamFormat::Zstd, compressed, sink),
@@ -391,6 +412,7 @@ impl Access<'_> {
 
     /// LZMA (APPNOTE 5.8.8): two version bytes, the size of the properties,
     /// the properties, and the raw data, which may end in a marker.
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
     fn lzma(&self, compressed: &mut Source<'_>, sink: &mut Sink<'_>) -> Result<(), DecodeError> {
         let mut header = [0; 9];
         compressed
@@ -419,6 +441,7 @@ impl Access<'_> {
 
     /// PPMd version I, revision 1 (APPNOTE 5.10): two bytes of parameters,
     /// and the data, which may end in a marker.
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
     fn ppmd(&self, compressed: &mut Source<'_>, sink: &mut Sink<'_>) -> Result<(), DecodeError> {
         let mut header = [0; 2];
         compressed

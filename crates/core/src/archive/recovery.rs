@@ -17,7 +17,9 @@ use std::time::{Duration, Instant, SystemTime};
 use flate2::read::DeflateDecoder;
 use sha2::{Digest, Sha256};
 
-use super::registry::{ArchiveContents, ArchiveSession, ProviderSource, snapshot_id};
+use super::registry::{
+    ArchiveContents, ArchiveSession, ProviderSource, refuse_encrypted, snapshot_id,
+};
 use super::source::layout;
 use super::{
     ArchiveCapabilities, ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits,
@@ -144,6 +146,7 @@ pub fn scan_entries_with_progress(
         }));
     }
     let entries = entries(&scan.records, policy, (cancel, progress), scan.deadline)?;
+    refuse_encrypted(&entries)?;
     let Scan {
         compressed_size,
         uncompressed_size,

@@ -16,6 +16,7 @@ mod conversion;
 mod credentials;
 mod disk_drop;
 mod display;
+mod edition;
 mod edits;
 mod entry_views;
 mod extract_into;
@@ -152,7 +153,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::task::{Context as TaskContext, Poll, Wake, Waker};
 
-use arcforge_core::VERSION;
 use arcforge_core::archive::nesting::{FolderHistory, Levels, NestedEntry};
 use arcforge_core::archive::post_action::SourceAction;
 use arcforge_core::archive::preset::proposed_extraction_folder;
@@ -163,6 +163,7 @@ use arcforge_core::archive::{
     FilenamePolicy, ListingFormat, ListingScope, NameCandidateId, NameProvenance, NameState,
     Placement, UpdateMode, escape_display,
 };
+use arcforge_core::{EditionFeature, VERSION};
 use display::format_bytes;
 use edits::EditAction;
 use file_access::Need;
@@ -679,6 +680,10 @@ struct ColumnResize {
 }
 
 pub struct ArchiveWorkspace {
+    /// Which edition of the app this is, for a test; `has` and `offers`
+    /// read it. Outside the tests it is the one that was compiled.
+    #[cfg(test)]
+    edition: arcforge_core::BuildVariant,
     initial_path: Option<PathBuf>,
     /// Files the operating system asked to open, waiting for Open.
     system_open: Option<system_open::SystemOpen>,
@@ -1219,6 +1224,8 @@ impl ArchiveWorkspace {
         Self {
             initial_path,
             system_open: None,
+            #[cfg(test)]
+            edition: arcforge_core::BuildVariant::Full,
             not_opened: None,
             worker: None,
             document: None,
@@ -2510,6 +2517,9 @@ impl ArchiveWorkspace {
     }
 
     pub fn dispatch_command(&mut self, command: WorkspaceCommand, context: &egui::Context) {
+        if !self.offers(&command) {
+            return;
+        }
         self.forms.forget_question();
         // Closing the window withdraws a password prompt; an alert waits for
         // its answer.
@@ -4340,7 +4350,10 @@ impl ArchiveWorkspace {
                         format!("Could not confirm opening {label} · Temporary copy kept")
                     }
                 };
-                let watch = self.document_token == copy.origin().document
+                // Nothing is taken over from the copy in an edition without
+                // it. One that changed is still offered before it is deleted.
+                let watch = self.has(EditionFeature::EditorChanges)
+                    && self.document_token == copy.origin().document
                     && self
                         .document
                         .as_ref()
@@ -4573,6 +4586,8 @@ impl ArchiveWorkspace {
         let running = activity_log::Running::new(ticket, &task);
         let request = Request {
             ticket,
+            #[cfg(test)]
+            edition: self.edition,
             cancel: CancellationToken::new(),
             order: self.list_order,
             zip_write_profile: self.new_archive.as_ref().map_or(
@@ -5584,7 +5599,11 @@ impl ArchiveWorkspace {
                             open_with.provider.clone(),
                             id.to_owned(),
                         ),
-                        "Preparing a temporary copy for the preferred editor…".to_owned(),
+                        if self.has(EditionFeature::EditorChanges) {
+                            "Preparing a temporary copy for the preferred editor…".to_owned()
+                        } else {
+                            "Preparing a temporary copy for the preferred app…".to_owned()
+                        },
                     ),
                     _ => (
                         open_file::Handoff::DefaultApp,
@@ -6892,7 +6911,13 @@ impl ArchiveWorkspace {
                 let can_focus = self.workspace_idle() && !self.show_open_path;
                 let button_size = egui::vec2(open_size.x.min(ui.available_width()), open_size.y);
                 let buttons = [NativeControl::OpenArchive, NativeControl::NewArchive];
-                for (index, button) in buttons.into_iter().enumerate() {
+                // An edition that creates no archive has no New Archive button.
+                let shown = if self.has(arcforge_core::EditionFeature::Creating) {
+                    2
+                } else {
+                    1
+                };
+                for (index, button) in buttons.into_iter().enumerate().take(shown) {
                     let (_, bounds) = ui.allocate_space(button_size);
                     if ui.clip_rect().contains_rect(bounds) {
                         // A clipped AppKit button has no native focus target.
@@ -6912,6 +6937,7 @@ impl ArchiveWorkspace {
                 self.request_open_archive();
             }
             if !self.native_toolbar_attached
+                && self.has(arcforge_core::EditionFeature::Creating)
                 && ui
                     .add_enabled(
                         self.workspace_idle(),
@@ -7523,6 +7549,9 @@ impl ArchiveWorkspace {
             (state.can_undo, "Undo", WorkspaceCommand::Undo),
             (state.can_redo, "Redo", WorkspaceCommand::Redo),
         ] {
+            if !self.offers(&command) {
+                continue;
+            }
             if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
                 self.dispatch_command(command, ui.ctx());
                 ui.close();

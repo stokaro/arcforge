@@ -670,6 +670,7 @@ pub(in crate::archive) fn create_guarded(
     progress: &mut dyn FnMut(CreateProgress),
     guard: &mut CreationGuard<'_>,
 ) -> Result<CreatedArchive, ArchiveError> {
+    super::super::capabilities::require_creating()?;
     let budget = WriteBudget::new("TAR creation", limits);
     budget.run(cancel, |cancel| {
         write_tar(

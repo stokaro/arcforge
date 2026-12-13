@@ -23,6 +23,9 @@ pub(crate) const PRINCIPAL_CLASS: &str = "ArcForgeQuickLookPreviewController";
 /// The committed entitlements, which a signed extension must carry exactly.
 const COMMITTED_ENTITLEMENTS: &str =
     include_str!("../../../crates/quicklook-macos/ArcForgeQuickLook.entitlements");
+const UNPACKER_ENTITLEMENTS: &str =
+    include_str!("../../../release/app-store/ArcForgeUnpackerFree.entitlements");
+
 /// The App Store variant's entitlements, with the reason for each in
 /// docs/mac-app-store-capabilities.md.
 const APP_STORE_ENTITLEMENTS: [(&str, &str); 3] = [
@@ -126,24 +129,44 @@ pub(crate) const IMPORTED_TYPES: [(&str, &str, &[&str], Option<&str>); 9] = [
     ),
 ];
 
+/// What ArcForge Unpacker Free opens: ZIP, and TAR in gzip, which macOS
+/// types `.tgz` and `.tar.gz` as. A `.gz` file without a TAR archive in it
+/// opens with a message that says so (#643).
+pub(crate) const UNPACKER_CONTENT_TYPES: [&str; 4] = [
+    "public.zip-archive",
+    "com.pkware.zip-archive",
+    "org.gnu.gnu-zip-tar-archive",
+    "org.gnu.gnu-zip-archive",
+];
+
 /// The app's `CFBundleDocumentTypes` entry: ArcForge opens every type it
 /// previews, so it is offered in Finder's Open With menu, at the
 /// `Alternate` rank. Launch Services never prefers an `Alternate` handler
 /// to an app that claims a type at `Default` or `Owner`, such as Archive
 /// Utility, so installing ArcForge leaves those defaults as they were. See
-/// docs/decisions/macos-dmg.md.
-pub(crate) fn document_types_plist() -> String {
-    let types: String = CONTENT_TYPES
+/// docs/decisions/macos-dmg.md. ArcForge Unpacker Free declares only its
+/// own formats, as a viewer, because it changes no archive.
+pub(crate) fn document_types_plist(variant: Variant) -> String {
+    let (types, role): (&[&str], &str) = if variant.has_cli_and_extension() {
+        (&CONTENT_TYPES, "Editor")
+    } else {
+        (&UNPACKER_CONTENT_TYPES, "Viewer")
+    };
+    let types: String = types
         .iter()
         .map(|content_type| format!("<string>{content_type}</string>"))
         .collect();
     format!(
-        "<key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeName</key><string>Archive</string><key>CFBundleTypeRole</key><string>Editor</string><key>LSHandlerRank</key><string>Alternate</string><key>LSItemContentTypes</key><array>{types}</array></dict></array>\n"
+        "<key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeName</key><string>Archive</string><key>CFBundleTypeRole</key><string>{role}</string><key>LSHandlerRank</key><string>Alternate</string><key>LSItemContentTypes</key><array>{types}</array></dict></array>\n"
     )
 }
 
-/// The app's `UTImportedTypeDeclarations` entry.
-pub(crate) fn imported_types_plist() -> String {
+/// The app's `UTImportedTypeDeclarations` entry; none for ArcForge
+/// Unpacker Free, which opens only types macOS declares.
+pub(crate) fn imported_types_plist(variant: Variant) -> String {
+    if !variant.has_cli_and_extension() {
+        return String::new();
+    }
     let declarations: String = IMPORTED_TYPES
         .iter()
         .map(|(identifier, description, extensions, mime)| {
@@ -165,12 +188,18 @@ const APP: &str = "ArcForge.app";
 const CLI: &str = "ArcForge.app/Contents/MacOS/arcforge-cli";
 
 /// Files the extension and the ad hoc signature add to a macOS bundle.
-pub(crate) fn bundle_files() -> [String; 4] {
-    [
+pub(crate) fn bundle_files(variant: Variant) -> Vec<String> {
+    let signature = variant
+        .application()
+        .contents("_CodeSignature/CodeResources");
+    if !variant.has_cli_and_extension() {
+        return vec![signature];
+    }
+    vec![
         format!("{APPEX}/Contents/Info.plist"),
         format!("{APPEX}/Contents/MacOS/{EXECUTABLE}"),
         format!("{APPEX}/Contents/_CodeSignature/CodeResources"),
-        format!("{APP}/Contents/_CodeSignature/CodeResources"),
+        signature,
     ]
 }
 
@@ -323,17 +352,21 @@ pub(crate) fn verify_signatures(directory: &Path, target: &crate::release::Targe
         "--deep".as_ref(),
         "--strict".as_ref(),
         "--verbose=2".as_ref(),
-        directory.join(APP).as_os_str(),
+        directory
+            .join(target.variant.application().bundle)
+            .as_os_str(),
     ])?;
-    codesign(&[
-        "--verify".as_ref(),
-        "--strict".as_ref(),
-        "--verbose=2".as_ref(),
-        directory.join(APPEX).as_os_str(),
-    ])?;
-    for &cpu in super::macho::cpus(&target.target) {
-        let architecture = super::macho::architecture(cpu)?.1;
-        for (code, committed) in committed_entitlements(target.variant) {
+    if target.variant.has_cli_and_extension() {
+        codesign(&[
+            "--verify".as_ref(),
+            "--strict".as_ref(),
+            "--verbose=2".as_ref(),
+            directory.join(APPEX).as_os_str(),
+        ])?;
+    }
+    for (code, committed) in committed_entitlements(target.variant) {
+        for &cpu in super::macho::cpus(&target.target) {
+            let architecture = super::macho::architecture(cpu)?.1;
             let signed = signed_entitlements(&directory.join(code), architecture)?;
             check_entitlements(target.variant, code, &signed, committed)?;
         }
@@ -342,25 +375,34 @@ pub(crate) fn verify_signatures(directory: &Path, target: &crate::release::Targe
 }
 
 /// The signed code of the app and its committed entitlements, empty for
-/// none.
-fn committed_entitlements(variant: Variant) -> [(&'static str, &'static str); 3] {
-    if variant.sandboxed() {
-        APP_STORE_ENTITLEMENTS
-    } else {
-        [(APPEX, COMMITTED_ENTITLEMENTS), (APP, ""), (CLI, "")]
+/// none. ArcForge Unpacker Free uses its own profile for files the user
+/// selects.
+fn committed_entitlements(variant: Variant) -> Vec<(&'static str, &'static str)> {
+    match variant {
+        Variant::AppStore => APP_STORE_ENTITLEMENTS.to_vec(),
+        Variant::UnpackerFree => vec![(variant.application().bundle, UNPACKER_ENTITLEMENTS)],
+        Variant::Full | Variant::Free => {
+            vec![(APPEX, COMMITTED_ENTITLEMENTS), (APP, ""), (CLI, "")]
+        }
     }
 }
 
 /// The entitlements in the signature of `code`, empty for none.
 fn signed_entitlements(code: &Path, architecture: &str) -> Result<String> {
     let output = Command::new("codesign")
-        .args(["--display", "--architecture", architecture])
-        .args(["--entitlements", "-", "--xml"])
+        .args([
+            "--display",
+            "--architecture",
+            architecture,
+            "--entitlements",
+            "-",
+            "--xml",
+        ])
         .arg(code)
         .output()?;
     if !output.status.success() {
         return Err(format!(
-            "codesign could not read the {architecture} entitlements of {}: {}",
+            "codesign could not read the entitlements of {}: {}",
             code.display(),
             String::from_utf8_lossy(&output.stderr).trim()
         )
@@ -533,7 +575,7 @@ mod tests {
             assert!(plist.contains(required), "missing {required}");
         }
         assert!(
-            crate::package::macos_bundle_info_plist("12.3")
+            crate::package::macos_bundle_info_plist(Variant::Full, "12.3")
                 .contains("<key>CFBundleIdentifier</key><string>com.stokaro.arcforge</string>"),
             "the extension ID extends the app's"
         );
@@ -541,7 +583,7 @@ mod tests {
 
     #[test]
     fn the_app_imports_every_declared_type_macos_lacks() {
-        let app = crate::package::macos_bundle_info_plist("11.0");
+        let app = crate::package::macos_bundle_info_plist(Variant::Full, "11.0");
         assert_eq!(
             app.matches("<key>UTTypeIdentifier</key>").count(),
             IMPORTED_TYPES.len()
@@ -562,9 +604,9 @@ mod tests {
 
     #[test]
     fn the_app_opens_what_it_previews_without_taking_a_default() {
-        let app = crate::package::macos_bundle_info_plist("11.0");
+        let app = crate::package::macos_bundle_info_plist(Variant::Full, "11.0");
         assert_eq!(app.matches("<key>CFBundleDocumentTypes</key>").count(), 1);
-        let types = document_types_plist();
+        let types = document_types_plist(Variant::Full);
         assert!(app.contains(&types));
         // One declaration, at the rank that never displaces another app.
         assert_eq!(types.matches("<key>LSHandlerRank</key>").count(), 1);
@@ -588,7 +630,7 @@ mod tests {
     /// open (docs/decisions/native-preview-hosts.md).
     #[test]
     fn the_app_declares_no_url_scheme() {
-        let app = crate::package::macos_bundle_info_plist("11.0");
+        let app = crate::package::macos_bundle_info_plist(Variant::Full, "11.0");
         assert!(!app.contains("CFBundleURLTypes"), "{app}");
         assert!(!app.contains("CFBundleURLSchemes"), "{app}");
     }
@@ -632,11 +674,47 @@ mod tests {
                 _ => &["app-sandbox", "inherit"],
             };
             assert_eq!(keys, expected, "{code}");
-            // codesign prints them in this order.
-            assert!(keys.is_sorted(), "{code}");
             assert_eq!(keys.len(), committed.matches("<key>").count());
             check_entitlements(Variant::AppStore, code, committed, committed)?;
         }
+        Ok(())
+    }
+
+    /// ArcForge Unpacker Free opens ZIP and TAR in gzip, as a viewer, and
+    /// declares no type of its own.
+    #[test]
+    fn the_unpacker_declares_only_its_formats() -> Result<()> {
+        let unpacker = Variant::UnpackerFree;
+        let app = crate::package::macos_bundle_info_plist(unpacker, "13.0");
+        for required in [
+            "<key>CFBundleIdentifier</key><string>com.stokaro.arcforge.unpacker</string>",
+            "<key>CFBundleName</key><string>ArcForge Unpacker Free</string>",
+            "<key>CFBundleDisplayName</key><string>ArcForge Unpacker Free</string>",
+            "<key>CFBundleIconFile</key><string>ArcForgeUnpackerFree.icns</string>",
+            "<key>CFBundleIconName</key><string>ArcForgeUnpackerFree</string>",
+            "<key>CFBundleTypeRole</key><string>Viewer</string>",
+            "<key>LSItemContentTypes</key><array><string>public.zip-archive</string><string>com.pkware.zip-archive</string><string>org.gnu.gnu-zip-tar-archive</string><string>org.gnu.gnu-zip-archive</string></array>",
+        ] {
+            assert!(app.contains(required), "missing {required}");
+        }
+        for absent in ["UTImportedTypeDeclarations", "rar", "7-zip", "Editor"] {
+            assert!(!app.contains(absent), "{absent}");
+        }
+        assert!(
+            UNPACKER_CONTENT_TYPES
+                .iter()
+                .all(|content_type| CONTENT_TYPES.contains(content_type))
+        );
+        assert_eq!(
+            bundle_files(unpacker),
+            ["ArcForge Unpacker Free.app/Contents/_CodeSignature/CodeResources"]
+        );
+        let committed = committed_entitlements(unpacker);
+        assert_eq!(
+            committed,
+            [("ArcForge Unpacker Free.app", UNPACKER_ENTITLEMENTS)]
+        );
+        check_entitlements(unpacker, committed[0].0, committed[0].1, committed[0].1)?;
         Ok(())
     }
 

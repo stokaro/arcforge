@@ -15,7 +15,7 @@ original MIT and Apache 2.0 license texts and copyright notices.
 | --- | --- | --- |
 | hayro | 0.7.1 | Cap source images at 2²⁴ pixels. Bound total soft mask raster pixels and each mask’s coverage. |
 | hayro-interpret | 0.7.0 | Cap page content buffers at 64 MiB and source images at 2²⁴ pixels. Remove an unused import. |
-| hayro-syntax | 0.7.2 | Cap decoded streams and images at 64 MiB. Apply that ceiling to the page content expansion limit. Limit the page tree to 10,000 pages plus an overflow sentinel. |
+| hayro-syntax | 0.7.2 | Cap decoded streams and images at 64 MiB. Apply that ceiling to the page content expansion limit. Limit the page tree to 10,000 pages plus an overflow sentinel. In the `unpacker-free` [variant](../decisions/build-variants.md#arcforge-unpacker-free), replace `src/crypto/mod.rs` with `src/crypto/absent.rs`, which has its types and refuses every encrypted document, and declare that `cfg` in `Cargo.toml`. |
 | hayro-cmap | 0.1.0 | Retained as supplied. |
 | hayro-jbig2 | 0.3.0 | Retained as supplied. |
 | hayro-postscript | 0.1.0 | Retained as supplied. |

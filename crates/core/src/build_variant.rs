@@ -6,29 +6,90 @@
 //! one. docs/decisions/build-variants.md has the variants and why they are a
 //! compiler cfg and not a Cargo feature.
 
+use crate::archive::stream::StreamFormat;
+use crate::archive::tar::TarVariant;
+use crate::archive::{CreateFormat, UpdateMode};
+
 #[cfg(all(arcforge_variant = "app-store", not(target_os = "macos")))]
 compile_error!("the App Store variant exists only for macOS");
-// What these two leave out is not implemented, so each would be the full app
-// under another name.
-#[cfg(arcforge_variant = "free")]
-compile_error!("the free variant is https://github.com/stokaro/arcforge/issues/784");
-#[cfg(arcforge_variant = "unpacker-free")]
-compile_error!("the unpacker-free variant is https://github.com/stokaro/arcforge/issues/643");
+#[cfg(all(arcforge_variant = "free", not(target_os = "macos")))]
+compile_error!("the free variant exists only for macOS");
+#[cfg(all(arcforge_variant = "unpacker-free", not(target_os = "macos")))]
+compile_error!("the unpacker-free variant exists only for macOS");
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum BuildVariant {
     /// Everything: local builds, Windows, Linux and the paid direct download
     /// for macOS.
+    #[default]
     Full,
     /// The macOS build on GitHub.
     Free,
     /// The sandboxed Mac App Store application, paid.
     AppStore,
-    /// ArcForge Unpacker Free, also in the Mac App Store.
+    /// ArcForge Unpacker Free, also in the Mac App Store: it opens ZIP and
+    /// `.tar.gz` archives without a password and writes none.
     UnpackerFree,
 }
 
+/// A part of the desktop app that an edition can leave out. The window asks
+/// [`BuildVariant::has`] where it makes a command, a menu or a page, and
+/// the worker asks again before it writes. The core's own operations and
+/// `arcforge-cli` have every feature in every build but the unpacker.
+///
+/// The unpacker has none of these, and its executable must not hold their
+/// code. The libraries of the formats it lacks are not among its
+/// dependencies at all. For the rest, the core and the window ask
+/// [`BuildVariant::CURRENT`] at the entry of the operation: the answer is a
+/// constant, so the compiler drops what follows. `cargo xtask package`
+/// reads the finished executables to check it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EditionFeature {
+    /// Writing RAR, 7z, and CAB archives.
+    RarSevenZipAndCabWriting,
+    /// Writing a new archive by converting an existing one.
+    Conversion,
+    /// A password, volumes or recovery data for a new archive.
+    ProtectedArchives,
+    /// Presets, filters, and what follows a finished archive or extraction.
+    Automation,
+    /// Renaming and moving entries inside an archive.
+    Renaming,
+    /// Taking over what an external editor saved to a file of the archive.
+    EditorChanges,
+    /// Update, Freshen and Synchronize. Adding files is in every edition
+    /// that changes archives.
+    UpdateFromDisk,
+    /// New files that hold an archive or a part of one: creating, joining
+    /// and splitting, converting, and repair from recovery data.
+    Creating,
+    /// Any change to an open archive, and to its own file.
+    Editing,
+    /// Every format ArcForge reads, not only ZIP and `.tar.gz`.
+    EveryFormat,
+    /// Archives with a password, and the passwords kept for them.
+    Passwords,
+}
+
+impl EditionFeature {
+    pub const ALL: [Self; 11] = [
+        Self::RarSevenZipAndCabWriting,
+        Self::Conversion,
+        Self::ProtectedArchives,
+        Self::Automation,
+        Self::Renaming,
+        Self::EditorChanges,
+        Self::UpdateFromDisk,
+        Self::Creating,
+        Self::Editing,
+        Self::EveryFormat,
+        Self::Passwords,
+    ];
+}
+
 impl BuildVariant {
+    pub const ALL: [Self; 4] = [Self::Full, Self::Free, Self::AppStore, Self::UnpackerFree];
+
     pub const CURRENT: Self = if cfg!(arcforge_variant = "app-store") {
         Self::AppStore
     } else if cfg!(arcforge_variant = "free") {
@@ -61,6 +122,72 @@ impl BuildVariant {
             Self::UnpackerFree => Some("Unpacker Free"),
         }
     }
+
+    /// The application's name, as macOS shows it and as its folders for
+    /// settings and cached files are called. ArcForge Unpacker Free is an
+    /// application of its own, installed beside ArcForge (#643).
+    pub const fn application_name(self) -> &'static str {
+        match self {
+            Self::Full | Self::Free | Self::AppStore => "ArcForge",
+            Self::UnpackerFree => "ArcForge Unpacker Free",
+        }
+    }
+
+    /// Whether this edition has `feature`. Every edition names every
+    /// feature, so a new one has to be assigned here.
+    pub const fn has(self, feature: EditionFeature) -> bool {
+        match self {
+            Self::Full | Self::AppStore => true,
+            Self::Free => match feature {
+                EditionFeature::RarSevenZipAndCabWriting
+                | EditionFeature::Conversion
+                | EditionFeature::ProtectedArchives
+                | EditionFeature::Automation
+                | EditionFeature::Renaming
+                | EditionFeature::EditorChanges
+                | EditionFeature::UpdateFromDisk => false,
+                EditionFeature::Creating
+                | EditionFeature::Editing
+                | EditionFeature::EveryFormat
+                | EditionFeature::Passwords => true,
+            },
+            Self::UnpackerFree => false,
+        }
+    }
+
+    /// Whether this edition creates archives in the format with this ID and
+    /// saves changes to them, as far as the format can do either. The free
+    /// edition has its formats listed here, so a new one is left out until
+    /// it is added.
+    pub fn writes(self, format: &str) -> bool {
+        match self {
+            Self::Full | Self::AppStore => true,
+            Self::Free => {
+                matches!(format, "zip" | "zip64")
+                    || TarVariant::from_id(format).is_some()
+                    || StreamFormat::ALL.iter().any(|stream| stream.id() == format)
+            }
+            Self::UnpackerFree => false,
+        }
+    }
+
+    /// Whether New Archive offers this format.
+    pub const fn creates(self, format: CreateFormat) -> bool {
+        match format {
+            CreateFormat::Zip | CreateFormat::Stream(_) | CreateFormat::Tar(_) => {
+                self.has(EditionFeature::Creating)
+            }
+            CreateFormat::Rar(_) | CreateFormat::SevenZip(_) | CreateFormat::Cab => {
+                self.has(EditionFeature::RarSevenZipAndCabWriting)
+            }
+        }
+    }
+
+    /// Whether files from disk can be taken in this way.
+    pub const fn updates(self, mode: UpdateMode) -> bool {
+        self.has(EditionFeature::Editing)
+            && (matches!(mode, UpdateMode::AddReplace) || self.has(EditionFeature::UpdateFromDisk))
+    }
 }
 
 /// Packaging reads this text back from every macOS executable and refuses
@@ -75,13 +202,83 @@ static MARKER: &str = match BuildVariant::CURRENT {
 
 #[cfg(test)]
 mod tests {
+    use crate::archive::builtin_registry;
+    use crate::archive::rar::RarWriteOptions;
+    use crate::archive::sevenz::SevenZipWriteOptions;
+    use crate::archive::tar::TarWriteOptions;
+
     use super::*;
+
+    /// The owner's list (#784): ZIP and TAR, and everything else read-only.
+    #[test]
+    fn the_free_edition_writes_zip_and_tar_and_the_full_one_every_format() {
+        let written = |variant: BuildVariant| -> Vec<String> {
+            let mut formats: Vec<_> = builtin_registry()
+                .descriptors()
+                .flat_map(|provider| &provider.variants)
+                .filter(|format| format.write && variant.writes(&format.id))
+                .map(|format| format.id.clone())
+                .collect();
+            formats.sort();
+            formats
+        };
+        let full = written(BuildVariant::Full);
+        for format in ["7z", "rar", "tar-pax", "zip", "gzip"] {
+            assert!(full.iter().any(|id| id == format), "{format}: {full:?}");
+        }
+        assert_eq!(full, written(BuildVariant::AppStore));
+        let mut free = full;
+        free.retain(|id| !matches!(id.as_str(), "7z" | "rar" | "cab"));
+        assert_eq!(free, written(BuildVariant::Free));
+        assert!(written(BuildVariant::UnpackerFree).is_empty());
+    }
+
+    #[test]
+    fn new_archives_of_the_free_edition_are_zip_and_tar() {
+        let free = BuildVariant::Free;
+        assert!(free.creates(CreateFormat::Zip));
+        assert!(free.creates(CreateFormat::Tar(TarWriteOptions::default())));
+        assert!(free.creates(CreateFormat::stream(StreamFormat::Gzip).unwrap()));
+        for format in [
+            CreateFormat::Rar(RarWriteOptions::default()),
+            CreateFormat::SevenZip(SevenZipWriteOptions::default()),
+        ] {
+            assert!(!free.creates(format));
+            assert!(BuildVariant::Full.creates(format));
+            assert!(BuildVariant::AppStore.creates(format));
+        }
+        assert!(!free.has(EditionFeature::ProtectedArchives));
+    }
+
+    #[test]
+    fn editions_that_change_archives_add_files_and_only_the_full_ones_update() {
+        for variant in BuildVariant::ALL {
+            let updates = variant.has(EditionFeature::UpdateFromDisk);
+            for mode in UpdateMode::ALL {
+                assert_eq!(
+                    variant.updates(mode),
+                    updates
+                        || (mode == UpdateMode::AddReplace && variant.has(EditionFeature::Editing)),
+                    "{variant:?} {mode:?}"
+                );
+            }
+        }
+        for feature in EditionFeature::ALL {
+            assert!(BuildVariant::Full.has(feature));
+            assert!(BuildVariant::AppStore.has(feature));
+            assert!(!BuildVariant::UnpackerFree.has(feature));
+        }
+    }
 
     /// `cargo xtask test --variant app-store` runs this in that variant.
     #[test]
     fn the_marker_names_the_variant_that_was_compiled() {
         let name = if cfg!(arcforge_variant = "app-store") {
             "app-store"
+        } else if cfg!(arcforge_variant = "free") {
+            "free"
+        } else if cfg!(arcforge_variant = "unpacker-free") {
+            "unpacker-free"
         } else {
             "full"
         };

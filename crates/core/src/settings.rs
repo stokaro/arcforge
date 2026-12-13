@@ -21,6 +21,7 @@ pub use presets::{ImportedPreset, NameInUse};
 
 use crate::activity::{ActivityRetention, Lock};
 use crate::archive::{AppleDoubleChoice, StreamLimits};
+use crate::{BuildVariant, EditionFeature};
 
 /// Most bytes read from a settings file: a handful of keys, and the filters
 /// and presets the user saved. Versions before these read 64 KiB and refuse a
@@ -922,6 +923,22 @@ impl Settings {
     /// Remove only settings ArcForge currently owns. Keys written by a newer
     /// version or another tool stay intact.
     pub fn reset_owned(&mut self) {
+        self.reset_owned_in(BuildVariant::Full);
+    }
+
+    /// The same in `edition`, which shares the settings with the other
+    /// editions: what it does not show stays too.
+    pub fn reset_owned_in(&mut self, edition: BuildVariant) {
+        if edition.has(EditionFeature::Automation) {
+            for key in [
+                <crate::archive::FilterRules as saved::SavedValue>::KEY,
+                <crate::archive::preset::Preset as saved::SavedValue>::KEY,
+                presets::DEFAULT_PRESETS,
+                presets::APPROVED_PROGRAMS,
+            ] {
+                self.values.remove(key);
+            }
+        }
         for key in [
             APPEARANCE,
             SHOW_HIDDEN_FILES,
@@ -949,10 +966,6 @@ impl Settings {
             ACTIVITY_RETENTION,
             NOT_ARCHIVES,
             LIST_EVERY_VOLUME,
-            <crate::archive::FilterRules as saved::SavedValue>::KEY,
-            <crate::archive::preset::Preset as saved::SavedValue>::KEY,
-            presets::DEFAULT_PRESETS,
-            presets::APPROVED_PROGRAMS,
         ] {
             self.values.remove(key);
         }
@@ -1125,7 +1138,10 @@ pub fn location(
         }
         return Ok(Some(portable_home.join(SETTINGS_FILE)));
     }
-    Ok(config.map(|path| path.join("ArcForge").join(SETTINGS_FILE)))
+    Ok(config.map(|path| {
+        path.join(crate::BuildVariant::CURRENT.application_name())
+            .join(SETTINGS_FILE)
+    }))
 }
 
 pub(crate) fn hex_encode(bytes: &[u8]) -> String {
