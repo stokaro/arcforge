@@ -400,6 +400,14 @@ func step(_ title: String, _ body: () throws -> [String: Any]) {
     steps.append(result)
 }
 
+// The checks before this one in the job may have stopped an ArcForge,
+// whose session the first window here would offer to delete; that
+// question is not the review this check answers.
+try expect(NSRunningApplication.runningApplications(withBundleIdentifier: Bundle(url: app)?.bundleIdentifier ?? "").isEmpty,
+           "Another ArcForge is running; this check needs the desktop to itself")
+let staleSessions = sessionContents().filter { !$0.contains("/") }
+forgetLeftovers()
+
 step("Finder copies a file and ArcForge pastes it as Add") {
     _ = try run("/usr/bin/open", ["-R", outside.path])
     _ = try awaitState("Finder did not come to the front") {
@@ -556,6 +564,7 @@ let report: [String: Any] = [
     "check": "Copy and paste between ArcForge, Finder and a second ArcForge window",
     "macos": ProcessInfo.processInfo.operatingSystemVersionString,
     "variant": variant ?? "",
+    "stale_sessions_removed": staleSessions,
     "steps": steps,
     "frames": frames,
     "killed": killed,

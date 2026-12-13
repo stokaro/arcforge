@@ -365,6 +365,18 @@ function Invoke-Step([string]$Name, [scriptblock]$Body) {
     }
 }
 
+# The checks that ran before this one in the job may have stopped an
+# ArcForge, whose session the first window here would offer to delete,
+# and that question is not the review this check answers. With no ArcForge
+# running, every session left is stale.
+if (@(Get-Process -Name arcforge -ErrorAction SilentlyContinue).Count) {
+    throw 'Another ArcForge is running; this check needs the desktop to itself.'
+}
+$report['stale_sessions_removed'] = @(Get-Sessions)
+foreach ($session in $report['stale_sessions_removed']) {
+    Remove-Item -LiteralPath (Join-Path $sessionRoot $session) -Recurse -Force
+}
+
 try {
     Invoke-Step 'Explorer copies a file and ArcForge pastes it as Add' {
         $copied = @(Copy-InExplorer $explorer $outside)
