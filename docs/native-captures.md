@@ -104,6 +104,14 @@ for the queued test, the [Windows ARM64 follow-up](https://github.com/stokaro/ar
 captured the native alert in scene 46 at `5eaed4f9`. That run later stopped
 when the Shell rejected the separate Notepad handoff, before any editor save.
 
+The [next Windows ARM64 job](https://github.com/stokaro/arcforge/actions/runs/49068286676/job/150935664020)
+passed on the clean checkout `ecdc0cf2` after using the system's default text
+application. It matched the unique guide in Notepad before sending Ctrl+S.
+Notepad saved 71 bytes to the expected working copy and kept its file identity.
+The independent ZIP and filesystem checks verified the saved bytes and the
+editor's timestamp. Both ZIPs stayed unchanged during extraction.
+[Capture manifest and native frames](https://github.com/stokaro/arcforge/actions/runs/49068286676/artifacts/16656897878).
+
 The macOS 26 hosted job now selects TextEdit for scene 109. To replay this
 mode on a macOS desktop with Accessibility and Quartz input access, set
 `ARCFORGE_CAPTURE_TEXTEDIT=1` for `cargo xtask gui-capture`. The observer
