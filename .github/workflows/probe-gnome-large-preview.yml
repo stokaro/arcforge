@@ -1,0 +1,54 @@
+name: GNOME paged preview preparation
+
+on:
+  push:
+    branches: [probe/p2-gnome-large-preview]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install native Wayland replay packages
+        run: |
+          sudo apt-get -o Acquire::https::Timeout=45 -o Acquire::Retries=2 update
+          sudo apt-get -o Acquire::https::Timeout=45 -o Acquire::Retries=2 install -y --no-install-recommends \
+            pkg-config libxkbcommon-dev libwayland-dev libgl1-mesa-dev libegl1-mesa-dev \
+            libgl1-mesa-dri libgtk-4-dev libadwaita-1-dev dbus-x11 fonts-cantarell \
+            gnome-shell gnome-session-bin gnome-settings-daemon xdg-desktop-portal-gtk \
+            xvfb xauth xdotool wayland-utils imagemagick at-spi2-core python3-pyatspi 7zip
+          rustup toolchain install 1.100.1 --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: x86_64-unknown-linux-gnu
+          save-if: false
+      - name: Build the native workspace and GTK helper
+        run: cargo +1.100.1 build --locked -p arcforge -p arcforge-alert-gtk --features arcforge/native-capture
+      - name: Generate the solid and unknown-length stream fixtures
+        run: |
+          fixtures="$RUNNER_TEMP/large-preview-fixtures"
+          python3 -B scripts/generate_native_large_preview_fixtures.py "$fixtures" --seven-zip 7zz
+          echo "ARCFORGE_LARGE_PREVIEW_FIXTURES=$fixtures" >> "$GITHUB_ENV"
+      - name: Exercise preparation, Stop, selection, and source replacement
+        run: |
+          export ARCFORGE_ALERT_GTK="$GITHUB_WORKSPACE/target/debug/arcforge-alert-gtk"
+          bash scripts/run_linux_desktop_replay.sh gnome "$GITHUB_WORKSPACE/target/debug/arcforge" \
+            "$RUNNER_TEMP/large-preview" "$GITHUB_SHA" check_wayland_large_preview.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: gnome-paged-preview
+          path: |
+            ${{ runner.temp }}/large-preview/flow/**/*.png
+            ${{ runner.temp }}/large-preview/flow/replay.json
+            ${{ runner.temp }}/large-preview/flow/**/*.log
+            ${{ runner.temp }}/large-preview/*.log
+            ${{ runner.temp }}/large-preview/versions.txt
+          retention-days: 7
