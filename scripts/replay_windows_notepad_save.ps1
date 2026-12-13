@@ -1,0 +1,162 @@
+# Edit the synthetic ZIP entry already handed to Notepad by ArcForge.
+param(
+    [Parameter(Mandatory)][string]$Path,
+    [Parameter(Mandatory)][string]$Suffix,
+    [Parameter(Mandatory)][string]$GuideTag,
+    [Parameter(Mandatory)][int]$WorkspaceId
+)
+
+$ErrorActionPreference = 'Stop'
+if (-not $IsWindows -or $env:GITHUB_ACTIONS -cne 'true' -or
+    $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or -not [Environment]::UserInteractive) {
+    throw 'The Notepad replay requires a disposable interactive GitHub-hosted Windows desktop.'
+}
+. "$PSScriptRoot/windows_desktop_input.ps1"
+
+$clock = [Diagnostics.Stopwatch]::StartNew()
+$encoding = [Text.UTF8Encoding]::new($false, $true)
+$originalBytes = [IO.File]::ReadAllBytes($Path)
+$originalHex = [Convert]::ToHexString($originalBytes)
+$original = "ZIP acceptance guide.`nReplay $GuideTag.`n"
+if ($encoding.GetString($originalBytes) -cne $original) {
+    throw 'The handed-off file does not have the original text of this replay.'
+}
+$expected = $original + $Suffix
+$expectedBytes = $encoding.GetBytes($expected)
+$expectedHex = [Convert]::ToHexString($expectedBytes)
+$documentName = [IO.Path]::GetFileNameWithoutExtension($Path)
+
+function Wait-EditorReplay([string]$Description, [scriptblock]$Probe) {
+    $left = 24 - $clock.Elapsed.TotalSeconds
+    if ($left -le 0) { throw "The replay ran out of time before $Description." }
+    Wait-For $Description $Probe $left
+}
+
+function Normalize-EditorText([string]$Text) {
+    $Text.Replace("`r`n", "`n").Replace("`r", "`n").TrimEnd("`n")
+}
+
+function Read-NotepadControl($Control) {
+    $pattern = $null
+    if ($Control.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$pattern)) {
+        $text = $pattern.DocumentRange.GetText(4096)
+    } else {
+        $text = Get-ElementValue $Control
+    }
+    # UI Automation represents line breaks as text control characters.
+    # The save check still compares the complete UTF-8 bytes.
+    if ($null -ne $text) { Normalize-EditorText $text }
+}
+
+function Read-FocusedNotepad($Editor) {
+    if ([ArcForgeDesktop]::ForegroundHandle() -ne $Editor.Window.ToInt64() -or
+        [ArcForgeDesktop]::ProcessOf($Editor.Window) -ne $Editor.ProcessId -or
+        -not [ArcForgeDesktop]::Title($Editor.Window).Contains($documentName, [StringComparison]::OrdinalIgnoreCase)) {
+        return
+    }
+    $focus = Get-Focused $Editor.ProcessId
+    if ($focus -and [Windows.Automation.Automation]::Compare($focus, $Editor.Control)) {
+        Read-NotepadControl $focus
+    }
+}
+
+function Assert-EditorFocus($Editor) {
+    if ($null -eq (Read-FocusedNotepad $Editor)) {
+        throw 'Notepad lost the foreground or the synthetic document before keyboard input.'
+    }
+}
+
+$controlType = [Windows.Automation.AutomationElement]::ControlTypeProperty
+$editors = [Windows.Automation.OrCondition]::new(
+    [Windows.Automation.PropertyCondition]::new($controlType, [Windows.Automation.ControlType]::Edit),
+    [Windows.Automation.PropertyCondition]::new($controlType, [Windows.Automation.ControlType]::Document))
+$originalDisplay = Normalize-EditorText $original
+$expectedDisplay = Normalize-EditorText $expected
+$editor = Wait-EditorReplay 'Notepad to display the unique text of the handed-off document' {
+    foreach ($process in @(Get-Process -Name Notepad -ErrorAction SilentlyContinue)) {
+        $window = [ArcForgeDesktop]::Find($process.Id, $documentName, $false)
+        if ($window -eq [IntPtr]::Zero) { continue }
+        $root = Get-Root $window
+        foreach ($control in $root.FindAll([Windows.Automation.TreeScope]::Descendants, $editors)) {
+            if (-not $control.Current.IsOffscreen -and (Read-NotepadControl $control) -ceq $originalDisplay) {
+                return [pscustomobject]@{ ProcessId = $process.Id; Window = $window; Control = $control }
+            }
+        }
+    }
+}
+
+[void][ArcForgeDesktop]::SetForegroundWindow($editor.Window)
+$editor.Control.SetFocus()
+$null = Wait-EditorReplay 'focus on the unique Notepad document before input' {
+    (Read-FocusedNotepad $editor) -ceq $originalDisplay
+}
+
+Assert-EditorFocus $editor
+Send-Chord $editor.ProcessId 'Ctrl+End'
+$lines = $Suffix.Split([char]"`n")
+for ($index = 0; $index -lt $lines.Count; $index++) {
+    Assert-EditorFocus $editor
+    if ($index -ne 0) { Send-Chord $editor.ProcessId 'Enter' }
+    if ($lines[$index].Length -gt 0) {
+        Assert-EditorFocus $editor
+        [ArcForgeDesktop]::TypeText($editor.ProcessId, $lines[$index])
+    }
+}
+$null = Wait-EditorReplay 'the complete edited text in Notepad' {
+    (Read-FocusedNotepad $editor) -ceq $expectedDisplay
+}
+if ([Convert]::ToHexString([IO.File]::ReadAllBytes($Path)) -cne $originalHex) {
+    throw 'The handed-off file changed on disk before the explicit Notepad save.'
+}
+Assert-EditorFocus $editor
+Send-Chord $editor.ProcessId 'Ctrl+S'
+$null = Wait-EditorReplay 'Notepad to save the expected bytes to the handed-off file' {
+    try {
+        [Convert]::ToHexString([IO.File]::ReadAllBytes($Path)) -ceq $expectedHex
+    } catch {
+        $fileError = $_.Exception.GetBaseException()
+        if ($fileError -isnot [IO.IOException] -or ($fileError.HResult -band 0xffff) -notin @(2, 3, 32, 33)) {
+            throw
+        }
+    }
+}
+
+$tabType = [Windows.Automation.PropertyCondition]::new($controlType, [Windows.Automation.ControlType]::TabItem)
+$tabs = (Get-Root $editor.Window).FindAll([Windows.Automation.TreeScope]::Descendants, $tabType)
+Assert-EditorFocus $editor
+if ($tabs.Count -eq 0) {
+    # Classic Notepad has a single document per window.
+    [ArcForgeDesktop]::Close($editor.Window)
+    $null = Wait-EditorReplay 'the saved single-document Notepad window to close' {
+        [ArcForgeDesktop]::ProcessOf($editor.Window) -ne $editor.ProcessId
+    }
+} else {
+    $selected = @($tabs | Where-Object {
+        $selection = $null
+        $_.Current.Name.Contains($documentName, [StringComparison]::OrdinalIgnoreCase) -and
+            $_.TryGetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern, [ref]$selection) -and
+            $selection.Current.IsSelected
+    })
+    if ($selected.Count -ne 1) { throw 'Could not identify the selected Notepad document tab.' }
+    $tabId = $selected[0].GetRuntimeId() -join ','
+    Send-Chord $editor.ProcessId 'Ctrl+W'
+    $null = Wait-EditorReplay 'the saved Notepad tab to close' {
+        if ([ArcForgeDesktop]::ProcessOf($editor.Window) -ne $editor.ProcessId) { return $true }
+        $remaining = (Get-Root $editor.Window).FindAll([Windows.Automation.TreeScope]::Descendants, $tabType)
+        foreach ($tab in $remaining) {
+            if (($tab.GetRuntimeId() -join ',') -ceq $tabId) { return $false }
+        }
+        $true
+    }
+}
+$workspace = [ArcForgeDesktop]::Find($WorkspaceId, 'ArcForge', $false)
+if ($workspace -ne [IntPtr]::Zero) {
+    [void][ArcForgeDesktop]::SetForegroundWindow($workspace)
+}
+[ordered]@{
+    status = 'saved'
+    application = 'Notepad'
+    native_document_title_and_text_matched = $true
+    saved_copy_path_verified = $true
+    saved_bytes = $expectedBytes.Length
+} | ConvertTo-Json -Compress

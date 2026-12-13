@@ -109,6 +109,16 @@ passed at `1690897d`, which adds only the hosted probe workflow to
 identity. The independent ZIP and filesystem checks verified the edited
 bytes and save time, and both ZIPs stayed unchanged during extraction.
 
+A disposable GitHub-hosted Windows job can select Notepad for scene 109
+with `ARCFORGE_CAPTURE_NOTEPAD=1`. ArcForge resolves Notepad through the
+installed Shell Open With list. The guide contains a marker unique to the
+capture so the observer can match the focused document before it sends
+Ctrl+S. The observer closes the saved document and verifies the expected
+bytes at the temporary path. The manifest records whether the editor
+changed the file identity and uses the actual save time for the ZIP and
+extraction checks. Windows captures without this setting keep the
+driver-written edit.
+
 The X11 runtime also needs `libxkbcommon-x11-0` on Ubuntu. The general
 `libxkbcommon-dev` build dependency does not supply that dynamically loaded X11
 library; a successful headless build or `--version` check cannot detect its absence.

@@ -2368,16 +2368,20 @@ impl ArchiveWorkspace {
                     .collect()
             })
             .unwrap_or_default();
-        let textedit = matches!(scene, Scene::EditorHandoff | Scene::EditorSavedCopy)
+        let editor_scene = matches!(scene, Scene::EditorHandoff | Scene::EditorSavedCopy);
+        let textedit = editor_scene
             && cfg!(target_os = "macos")
             && std::env::var("ARCFORGE_CAPTURE_TEXTEDIT").as_deref() == Ok("1");
+        let notepad = editor_scene
+            && cfg!(windows)
+            && std::env::var("ARCFORGE_CAPTURE_NOTEPAD").as_deref() == Ok("1");
         if scene == Scene::EditorSavedCopy {
             let editor = self
                 .capture_editor_copy
                 .as_mut()
                 .ok_or("editor capture lost the handed-off copy")?;
             self.temporary.stop_capture_editor_watch(editor.path());
-            editor.finish(&preview.preview.bytes, textedit)?;
+            editor.finish(&preview.preview.bytes, textedit || notepad)?;
         }
         let opened_copy_bytes = if scene == Scene::EditorHandoff {
             let path = self.temporary.copies().iter().find(|copy| {
@@ -2393,6 +2397,22 @@ impl ArchiveWorkspace {
                         #[cfg(windows)]
                         windows_icon: None,
                     })
+                } else if notepad {
+                    use super::open_with::Listing;
+                    let open_with = self
+                        .open_with
+                        .as_mut()
+                        .ok_or("the platform's applications are not installed")?;
+                    let applications = match open_with.listing("Guide.txt", context) {
+                        Listing::Looking => return Ok(None),
+                        Listing::Unavailable(reason) => return Err(reason),
+                        Listing::Found(applications) => applications,
+                    };
+                    let application = applications
+                        .into_iter()
+                        .find(|app| app.name.eq_ignore_ascii_case("Notepad"))
+                        .ok_or("the Shell does not offer Notepad for the editor fixture")?;
+                    OpenTarget::Application(application)
                 } else {
                     OpenTarget::DefaultApp
                 };

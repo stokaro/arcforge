@@ -283,6 +283,7 @@ pub(super) fn expected_theme(scene: &str) -> &'static str {
 const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 const EDITOR_INPUTS: &str = "Editor acceptance inputs";
 const EDITOR_SOURCE: &str = "workspace-editor-source.zip";
+const EDITOR_GUIDE: &str = "ZIP acceptance guide.\n";
 const EDITOR_INPUT_UTC_SECONDS: u64 = 1_768_473_000;
 const EDITOR_SAVED_COPY: &str = "workspace-editor-saved.zip";
 const EDITOR_EXTRACTED: &str = "workspace-editor-saved-extracted";
@@ -947,7 +948,13 @@ fn capture(
         "original_content": true,
     });
     let mac_helper = prepare_mac_helper(root, directory);
-    let textedit_helper = prepare_textedit_helper(root, directory)?;
+    let editor = NativeEditorReplay::prepare(root, directory)?;
+    let editor_guide = match &editor {
+        Some(NativeEditorReplay::Notepad { guide_tag, .. }) => {
+            format!("{EDITOR_GUIDE}Replay {guide_tag}.\n")
+        }
+        _ => EDITOR_GUIDE.to_owned(),
+    };
     evidence["display_configuration"] = configure_mac_display(&mac_helper, directory);
     let clients = directory.join("client");
     let stdout = directory.join("app.stdout.log");
@@ -1145,6 +1152,11 @@ fn capture(
                 let png = clients.join(format!("{scene}.png"));
                 let dimensions = png_dimensions(&png)?;
                 validate_scene(&observed, scene, *entry, dimensions)?;
+                if matches!(*scene, "121-editor-created" | "109-editor-handoff")
+                    && observed["preview_bytes"] != editor_guide.len()
+                {
+                    return Err("the editor capture did not preview the new guide".into());
+                }
                 if cfg!(target_os = "macos")
                     && let Some((outer_width, zoom)) = match *scene {
                         "01-text-preview" | "63-pane-motion" => Some((1280.0, 1.0)),
@@ -1737,7 +1749,8 @@ fn capture(
                     editor_fixture_command(root)
                         .arg("prepare")
                         .arg(directory.join(EDITOR_INPUTS))
-                        .arg(EDITOR_INPUT_UTC_SECONDS.to_string()),
+                        .arg(EDITOR_INPUT_UTC_SECONDS.to_string())
+                        .arg(&editor_guide),
                 )?;
             }
             if *scene == "121-editor-created" {
@@ -1745,7 +1758,8 @@ fn capture(
                     editor_fixture_command(root)
                         .arg("created")
                         .arg(&editor_archive)
-                        .arg(EDITOR_INPUT_UTC_SECONDS.to_string()),
+                        .arg(EDITOR_INPUT_UTC_SECONDS.to_string())
+                        .arg(&editor_guide),
                 )?;
                 evidence["editor_source"] = json!({
                     "file": EDITOR_SOURCE,
@@ -1761,9 +1775,9 @@ fn capture(
                 {
                     return Err("editor handoff replaced the newly created ZIP".into());
                 }
-                evidence["editor_edit"] = if let Some(helper) = &textedit_helper {
+                evidence["editor_edit"] = if let Some(editor) = &editor {
                     let path = editor_copy_path(&temporary, &observed)?;
-                    replay_textedit(helper, directory, &path, &observed, child.0.id())?
+                    editor.save(directory, &path, &observed, child.0.id())?
                 } else {
                     let reader =
                         cfg!(target_os = "linux").then(|| directory.join("opened-guide.txt"));
@@ -2885,11 +2899,6 @@ fn validate_scene(
             "the CP850 capture lacks the chosen encoding, original bytes or verified payload"
                 .into(),
         );
-    }
-    if matches!(scene, "121-editor-created" | "109-editor-handoff")
-        && value["preview_bytes"] != b"ZIP acceptance guide.\n".len()
-    {
-        return Err("the editor capture did not preview the new guide".into());
     }
     if matches!(scene, "10-open-in-default-app" | "109-editor-handoff")
         && (value["system_open_succeeded"] != true
@@ -5945,64 +5954,143 @@ fn agenda_cli_json(command: &mut Command, kind: &str) -> Result<Value> {
     Ok(result)
 }
 
-fn prepare_textedit_helper(root: &Path, directory: &Path) -> Result<Option<PathBuf>> {
-    if !cfg!(target_os = "macos")
-        || std::env::var("ARCFORGE_CAPTURE_TEXTEDIT").as_deref() != Ok("1")
-    {
-        return Ok(None);
-    }
-    let helper = directory.join("replay-textedit");
-    logged_command(
-        Command::new("xcrun")
-            .arg("swiftc")
-            .arg(root.join("scripts/replay_macos_textedit_save.swift"))
-            .arg("-o")
-            .arg(&helper),
-        directory,
-        "textedit-helper-build",
-        Duration::from_secs(60),
-    )?;
-    Ok(Some(helper))
+enum NativeEditorReplay {
+    TextEdit(PathBuf),
+    Notepad { script: PathBuf, guide_tag: String },
 }
 
-fn replay_textedit(
-    helper: &Path,
-    directory: &Path,
-    path: &Path,
-    observed: &Value,
-    workspace_pid: u32,
-) -> Result<Value> {
-    let mut command = Command::new(helper);
-    command
-        .arg(path)
-        .arg(std::str::from_utf8(COPY_EDIT)?)
-        .arg(workspace_pid.to_string());
-    logged_command(
-        &mut command,
-        directory,
-        "textedit-save",
-        Duration::from_secs(30),
-    )?;
-    let mut report = read_json(&directory.join("textedit-save.stdout.log"))?;
-    let expected_size = observed["opened_copy_bytes"]
-        .as_u64()
-        .and_then(|size| size.checked_add(COPY_EDIT.len() as u64))
-        .ok_or("the editor handoff did not report its copy size")?;
-    let saved = fs::symlink_metadata(path)?;
-    if report["status"] != "saved"
-        || report["native_document_path_matched"] != true
-        || report["replacement_observed"] != true
-        || report["saved_bytes"] != expected_size
-        || !saved.is_file()
-        || saved.len() != expected_size
-    {
-        return Err(
-            "TextEdit did not replace the exact handed-off document with its saved bytes".into(),
-        );
+impl NativeEditorReplay {
+    fn prepare(root: &Path, directory: &Path) -> Result<Option<Self>> {
+        if cfg!(target_os = "macos")
+            && std::env::var("ARCFORGE_CAPTURE_TEXTEDIT").as_deref() == Ok("1")
+        {
+            let helper = directory.join("replay-textedit");
+            logged_command(
+                Command::new("xcrun")
+                    .arg("swiftc")
+                    .arg(root.join("scripts/replay_macos_textedit_save.swift"))
+                    .arg("-o")
+                    .arg(&helper),
+                directory,
+                "textedit-helper-build",
+                Duration::from_secs(60),
+            )?;
+            return Ok(Some(Self::TextEdit(helper)));
+        }
+        if cfg!(windows) && std::env::var("ARCFORGE_CAPTURE_NOTEPAD").as_deref() == Ok("1") {
+            if std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true")
+                || std::env::var("RUNNER_ENVIRONMENT").as_deref() != Ok("github-hosted")
+            {
+                return Err("the Notepad replay needs a disposable GitHub-hosted desktop".into());
+            }
+            let now = std::time::SystemTime::now().duration_since(UNIX_EPOCH)?;
+            let seed = format!("{}:{}", std::process::id(), now.as_nanos());
+            let guide_tag = format!("{:x}", Sha256::digest(seed.as_bytes()))[..16].to_owned();
+            return Ok(Some(Self::Notepad {
+                script: root.join("scripts/replay_windows_notepad_save.ps1"),
+                guide_tag,
+            }));
+        }
+        Ok(None)
     }
-    report["modification_utc_seconds"] =
-        json!(saved.modified()?.duration_since(UNIX_EPOCH)?.as_secs());
-    Ok(report)
+
+    fn save(
+        &self,
+        directory: &Path,
+        path: &Path,
+        observed: &Value,
+        workspace_pid: u32,
+    ) -> Result<Value> {
+        let suffix = std::str::from_utf8(COPY_EDIT)?;
+        let (mut command, stem, original_id) = match self {
+            Self::TextEdit(helper) => {
+                let mut command = Command::new(helper);
+                command.arg(path).arg(suffix).arg(workspace_pid.to_string());
+                (command, "textedit-save", None)
+            }
+            Self::Notepad { script, guide_tag } => {
+                let id = windows_file_identity(directory, path, "notepad-original-file")?;
+                let mut command = Command::new("pwsh");
+                command
+                    .args(["-NoProfile", "-NonInteractive", "-File"])
+                    .arg(script)
+                    .arg("-Path")
+                    .arg(path)
+                    .arg("-Suffix")
+                    .arg(suffix)
+                    .arg("-GuideTag")
+                    .arg(guide_tag)
+                    .arg("-WorkspaceId")
+                    .arg(workspace_pid.to_string());
+                (command, "notepad-save", Some(id))
+            }
+        };
+        logged_command(&mut command, directory, stem, Duration::from_secs(30))?;
+        let mut report = read_json(&directory.join(format!("{stem}.stdout.log")))?;
+        let matched = match self {
+            Self::TextEdit(_) => {
+                report["application"] == "com.apple.TextEdit"
+                    && report["native_document_path_matched"] == true
+                    && report["replacement_observed"] == true
+            }
+            Self::Notepad { .. } => {
+                report["application"] == "Notepad"
+                    && report["native_document_title_and_text_matched"] == true
+                    && report["saved_copy_path_verified"] == true
+            }
+        };
+        let expected_size = observed["opened_copy_bytes"]
+            .as_u64()
+            .and_then(|size| size.checked_add(COPY_EDIT.len() as u64))
+            .ok_or("the editor handoff did not report its copy size")?;
+        let saved = fs::symlink_metadata(path)?;
+        if !matched
+            || report["status"] != "saved"
+            || report["saved_bytes"] != expected_size
+            || !saved.is_file()
+            || saved.len() != expected_size
+        {
+            return Err(
+                "the native editor did not save its expected bytes to the handed-off document"
+                    .into(),
+            );
+        }
+        if let Some(original_id) = original_id {
+            report["replacement_observed"] =
+                json!(windows_file_identity(directory, path, "notepad-saved-file")? != original_id);
+        }
+        report["modification_utc_seconds"] =
+            json!(saved.modified()?.duration_since(UNIX_EPOCH)?.as_secs());
+        Ok(report)
+    }
+}
+
+fn windows_file_identity(directory: &Path, path: &Path, stem: &str) -> Result<String> {
+    // Python reports the Windows volume and file index even on the runner
+    // whose Notepad saves into an existing file.
+    let mut command = Command::new("python");
+    command
+        .arg("-B")
+        .arg("-c")
+        .arg(
+            r#"
+import os
+import stat
+import sys
+
+item = os.stat(sys.argv[1], follow_symlinks=False)
+if not stat.S_ISREG(item.st_mode) or not item.st_ino:
+    sys.exit(1)
+print(f"{item.st_dev}:{item.st_ino}")
+"#,
+        )
+        .arg(path);
+    logged_command(&mut command, directory, stem, Duration::from_secs(3))?;
+    Ok(
+        fs::read_to_string(directory.join(format!("{stem}.stdout.log")))?
+            .trim()
+            .to_owned(),
+    )
 }
 
 fn editor_copy_path(temporary: &Path, observed: &Value) -> Result<PathBuf> {

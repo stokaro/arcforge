@@ -117,16 +117,16 @@ impl EditorCaptureCopy {
         &self.path
     }
 
-    pub(super) fn finish(&mut self, saved: &[u8], replaced: bool) -> Result<(), String> {
+    pub(super) fn finish(&mut self, saved: &[u8], native_save: bool) -> Result<(), String> {
         if saved.strip_prefix(self.bytes.as_slice()) != Some(EDIT) {
             return Err("the saved archive does not hold the external edit".into());
         }
         if self.cleaned_up {
             return Ok(());
         }
-        if replaced {
-            // The real editor replaced the fixture's file identity. After the
-            // editor closed and Save As succeeded, clean up the synthetic
+        if native_save {
+            // A real editor may replace the fixture's file identity. After
+            // it closed and Save As succeeded, clean up the synthetic
             // copy only while its payload still matches the archived bytes.
             let metadata = fs::symlink_metadata(&self.path)
                 .map_err(|error| format!("could not inspect the synthetic editor copy: {error}"))?;

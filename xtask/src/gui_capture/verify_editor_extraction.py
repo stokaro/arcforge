@@ -9,37 +9,42 @@ import zipfile
 
 
 GUIDE = "Documents/Guide.txt"
-SOURCES = {
-    "Documents/": None,
-    GUIDE: b"ZIP acceptance guide.\n",
-    "Documents/Old.txt": b"Undo must restore this entry.\n",
-    "README.txt": b"Rename this entry before saving.\n",
-}
 
 
-def prepare_inputs(directory, utc):
+def fixture_entries(guide):
+    return {
+        "Documents/": None,
+        GUIDE: guide.encode("utf-8"),
+        "Documents/Old.txt": b"Undo must restore this entry.\n",
+        "README.txt": b"Rename this entry before saving.\n",
+    }
+
+
+def prepare_inputs(directory, utc, guide):
     directory.mkdir()
-    for name, payload in SOURCES.items():
+    sources = fixture_entries(guide)
+    for name, payload in sources.items():
         path = directory / name
         if payload is None:
             path.mkdir()
         else:
             path.write_bytes(payload)
     # Set folder timestamps after making their children.
-    for name, payload in SOURCES.items():
+    for name, payload in sources.items():
         path = directory / name
         if os.name != "nt":
             path.chmod(0o755 if payload is None else 0o644)
         os.utime(path, (utc, utc))
 
 
-def verify_created(archive, input_utc):
+def verify_created(archive, input_utc, guide):
+    sources = fixture_entries(guide)
     with zipfile.ZipFile(archive) as source:
         entries = source.infolist()
-        if len(entries) != len(SOURCES) or {entry.filename for entry in entries} != SOURCES.keys():
+        if len(entries) != len(sources) or {entry.filename for entry in entries} != sources.keys():
             raise SystemExit("New Archive did not write the intended fixture hierarchy")
         for entry in entries:
-            expected = SOURCES[entry.filename]
+            expected = sources[entry.filename]
             if source.read(entry) != (expected or b""):
                 raise SystemExit(f"New Archive wrote unexpected bytes for {entry.filename}")
             if utc_modification_time(entry.extra) != input_utc:
@@ -96,9 +101,9 @@ def verify(archive, destination, source_utc, editor_utc, added_utc):
 
 if __name__ == "__main__":
     if sys.argv[1] == "prepare":
-        prepare_inputs(Path(sys.argv[2]), int(sys.argv[3]))
+        prepare_inputs(Path(sys.argv[2]), int(sys.argv[3]), sys.argv[4])
     elif sys.argv[1] == "created":
-        verify_created(Path(sys.argv[2]), int(sys.argv[3]))
+        verify_created(Path(sys.argv[2]), int(sys.argv[3]), sys.argv[4])
     elif sys.argv[1] == "extracted":
         verify(Path(sys.argv[2]), Path(sys.argv[3]), *(int(value) for value in sys.argv[4:]))
     else:
