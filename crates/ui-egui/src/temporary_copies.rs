@@ -366,6 +366,11 @@ impl TemporaryWork {
             .clone()
     }
 
+    /// Quitting has started and waits for the copies.
+    pub(super) fn quitting(&self) -> bool {
+        self.exit != Exit::Idle
+    }
+
     /// Own a copy another app was given.
     pub(super) fn adopt(&mut self, copy: TemporaryCopy, watch: bool) {
         if watch {
@@ -1564,11 +1569,6 @@ impl TemporaryWork {
     /// Avoid interpreting the capture driver's cleanup as another editor save.
     pub(super) fn stop_capture_editor_watch(&mut self, path: &Path) {
         self.editors.stop(path);
-    }
-
-    /// Quitting has started and waits for the copies.
-    pub(super) fn quitting(&self) -> bool {
-        self.exit != Exit::Idle
     }
 }
 

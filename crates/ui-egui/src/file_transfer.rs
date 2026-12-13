@@ -27,6 +27,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Weak};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use arcforge_core::archive::temporary::{
@@ -104,6 +105,8 @@ pub(super) struct Transfers {
     /// The status line after the edit job with this ticket: the removal
     /// of moved rows.
     after_edit: Option<(super::jobs::Ticket, String)>,
+    /// Threads that remove released folders; quitting waits for them.
+    removals: Vec<JoinHandle<()>>,
 }
 
 struct HandedOut {
@@ -253,7 +256,9 @@ impl ArchiveWorkspace {
     /// archive is saved, so its entries are what the rows show, and it can
     /// be extracted.
     pub(super) fn can_hand_out(&self) -> bool {
-        self.workspace_idle()
+        // Quitting removes every transfer folder; a new one would outlive it.
+        !self.temporary.quitting()
+            && self.workspace_idle()
             && !self.blocks_selection
             && !self.source_changed
             && self.selection_count() != 0
@@ -1003,7 +1008,12 @@ impl ArchiveWorkspace {
             items.forget_transfer();
         }
         self.take_off_clipboard(&release);
-        remove_in_background(release);
+        self.transfers
+            .removals
+            .retain(|removal| !removal.is_finished());
+        self.transfers
+            .removals
+            .extend(remove_in_background(release));
     }
 
     /// ArcForge quits: take its files off the clipboard, stop the
@@ -1027,6 +1037,7 @@ impl ArchiveWorkspace {
         ReleasedTransfers {
             folders,
             events: self.transfers.events.take().map(|(_, events)| events),
+            removals: std::mem::take(&mut self.transfers.removals),
         }
     }
 
@@ -1140,11 +1151,13 @@ fn watch_transfer(
 pub(super) struct ReleasedTransfers {
     folders: Vec<Arc<Outgoing>>,
     events: Option<Receiver<Event>>,
+    /// Removals started before, when an archive closed.
+    removals: Vec<JoinHandle<()>>,
 }
 
 impl ReleasedTransfers {
     pub(super) fn is_empty(&self) -> bool {
-        self.folders.is_empty() && self.events.is_none()
+        self.folders.is_empty() && self.events.is_none() && self.removals.is_empty()
     }
 
     /// Remove every folder, off the window's thread: a prepared one can be
@@ -1154,6 +1167,7 @@ impl ReleasedTransfers {
         let Self {
             mut folders,
             events,
+            removals,
         } = self;
         if let Some(events) = events {
             // Ends when every transfer thread ended: each holds a sender,
@@ -1184,18 +1198,28 @@ impl ReleasedTransfers {
                 }
             }
         }
+        let deadline = Instant::now() + RELEASE_LIMIT;
+        for removal in removals {
+            while !removal.is_finished() && Instant::now() < deadline {
+                std::thread::sleep(WATCH_PERIOD / 10);
+            }
+            if removal.is_finished() {
+                let _ = removal.join();
+            }
+        }
     }
 }
 
 /// Remove the folders of `released` on another thread: a prepared folder
 /// can be as large as the archive, and the window must not wait for it.
-fn remove_in_background(released: Vec<HandedOut>) {
+fn remove_in_background(released: Vec<HandedOut>) -> Option<JoinHandle<()>> {
     if released.is_empty() {
-        return;
+        return None;
     }
-    let _ = std::thread::Builder::new()
+    std::thread::Builder::new()
         .name("arcforge-transfer-release".into())
-        .spawn(move || drop(released));
+        .spawn(move || drop(released))
+        .ok()
 }
 
 /// The archive paths of `keys`, without those inside another selected
@@ -1342,6 +1366,10 @@ fn leaf(path: &str) -> &str {
 
 #[cfg(test)]
 impl ArchiveWorkspace {
+    pub(super) fn has_transfer(&self) -> bool {
+        self.current_transfer().is_some()
+    }
+
     /// The folder of the current transfer, once it exists.
     pub(super) fn current_transfer_folder(&self) -> Option<PathBuf> {
         Some(

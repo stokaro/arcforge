@@ -532,6 +532,9 @@ fn quitting_takes_the_prepared_files_off_the_clipboard_and_removes_them_first() 
 
     assert!(workspace.hold_window_close());
     assert_eq!(clipboard.files(), None);
+    // A Copy while it waits would make a folder that outlives the session.
+    workspace.dispatch_command(WorkspaceCommand::Copy, &context);
+    assert!(!workspace.has_transfer());
     // Far below the limit for a folder something else still holds.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while workspace.hold_window_close() {
