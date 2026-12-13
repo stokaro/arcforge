@@ -5,7 +5,7 @@ on:
     - cron: '48 4 * * 1'
   workflow_dispatch:
   push:
-    branches: [feat/540-follow-up]
+    branches: [probe/540-shortcuts]
 
 permissions:
   contents: read
@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, macos-26]
+        runner: [macos-26]
     name: Drop an archive file on TextEdit (${{ matrix.runner }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
@@ -82,6 +82,7 @@ jobs:
           /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$receiver"
           xcrun swiftc -parse-as-library -warnings-as-errors scripts/probe_macos_archive_app_drop.swift -o "$RUNNER_TEMP/replay-arcforge-dock"
           set +e
+          export ARCFORGE_DIAG_FINDER_APP=1
           "$RUNNER_TEMP/replay-arcforge-dock" "$GITHUB_WORKSPACE/target/$TARGET/debug/arcforge" \
             "$output/App Drop.zip" "$original" "$RUNNER_TEMP/replay-textedit" "$receiver" "$output" 2>&1 | tee "$output/replay.log"
           status=${PIPESTATUS[0]}
@@ -145,6 +146,7 @@ jobs:
           git rev-parse HEAD | Set-Content (Join-Path $results 'source.txt')
           Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber, OSArchitecture |
               ConvertTo-Json | Set-Content (Join-Path $results 'windows.json')
+          $env:ARCFORGE_DIAG_SHORTCUT = '1'
           ./probe/check-arcforge-app-drop.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output (Join-Path $results 'replay') 2>&1 |
               Tee-Object -FilePath (Join-Path $results 'replay.log')
       - name: Remove the CI-only renderer

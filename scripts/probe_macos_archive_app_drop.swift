@@ -363,6 +363,68 @@ func settledDockItem(_ title: String) throws -> CGRect {
         try require(!notesOpenInTextEdit(), "TextEdit opened Notes.txt after a canceled drag")
         print("Escape over the Dock left no copy, and TextEdit opened nothing.")
 
+        // DIAGNOSIS ONLY (probe branch): drop on TextEdit's icon in a Finder
+        // window and report what TextEdit opened and what ArcForge wrote.
+        if env["ARCFORGE_DIAG_FINDER_APP"] == "1" {
+            func everything(_ node: AXUIElement, depth: Int = 0) -> [AXUIElement] {
+                guard depth < 12 else { return [] }
+                let children = attribute(node, "AXChildren") as? [AXUIElement] ?? []
+                return children + children.flatMap { everything($0, depth: depth + 1) }
+            }
+            func report(_ label: String) {
+                print("== \(label)")
+                for window in windows(editor) {
+                    print("TextEdit window \"\(attribute(window, "AXTitle") as? String ?? "?")\": \(attribute(window, "AXDocument") as? String ?? "no document")")
+                }
+                print("Copy folders: \(copyFolders().map(\.path))")
+                print("Recorded copies: \(recordedCopies().map(\.path))")
+                let temporary = URL(fileURLWithPath: NSTemporaryDirectory())
+                if let walk = FileManager.default.enumerator(at: temporary, includingPropertiesForKeys: nil) {
+                    for case let file as URL in walk where file.lastPathComponent.hasPrefix("Notes") {
+                        print("Notes file under the temporary folder: \(file.path)")
+                    }
+                }
+                for window in windows(app) { print("ArcForge window: \(texts(window, limit: 40).joined(separator: " | "))") }
+            }
+            let folder = output.appendingPathComponent("finder-apps", isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            try FileManager.default.createSymbolicLink(
+                at: folder.appendingPathComponent("TextEdit.app"),
+                withDestinationURL: URL(fileURLWithPath: "/System/Applications/TextEdit.app"))
+            let (opened, _) = try runTool("/usr/bin/open", [folder.path])
+            try require(opened == 0, "open did not show the folder in Finder")
+            let finderApp = try wait("Finder is not running") {
+                NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first
+            }
+            let finder = AXUIElementCreateApplication(finderApp.processIdentifier)
+            AXUIElementSetMessagingTimeout(finder, 0.7)
+            let finderWindow = try wait("Finder did not show finder-apps") {
+                windows(finder).first { (attribute($0, "AXTitle") as? String)?.contains("finder-apps") == true }
+            }
+            try place(finderWindow, CGRect(x: screen.minX + 380, y: screen.minY + 470, width: 600, height: 280))
+            RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+            let iconFrame = try wait("TextEdit's icon in the Finder window was not found") { () -> CGRect? in
+                everything(finderWindow).compactMap { node -> CGRect? in
+                    let names = ["AXTitle", "AXValue", "AXDescription", "AXFilename"].compactMap { attribute(node, $0) as? String }
+                    guard names.contains(where: { $0 == "TextEdit" || $0 == "TextEdit.app" }),
+                          let frame = bounds(node), frame.width >= 16, frame.height >= 16 else { return nil }
+                    return frame
+                }.first
+            }
+            print("TextEdit's icon in Finder is at \(iconFrame)")
+            try capture(output, "diag-01-finder-ready")
+            _ = arcforge.activate()
+            let held = try drag(to: CGPoint(x: iconFrame.midX, y: iconFrame.midY), cancel: false,
+                                frame: "diag-02-held-over-finder-icon")
+            print("Copies written while held over the Finder icon: \(held.count)")
+            RunLoop.main.run(until: Date().addingTimeInterval(2))
+            report("2 s after the release")
+            RunLoop.main.run(until: Date().addingTimeInterval(6))
+            report("8 s after the release")
+            try capture(output, "diag-03-after-finder-icon-drop")
+            return
+        }
+
         // An app's window reads the file URL when the button is released
         // over it. TextEdit's text view refuses every drag ArcForge starts
         // on the hosted runners, even one with only a plain file URL

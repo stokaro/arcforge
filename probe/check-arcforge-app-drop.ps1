@@ -243,6 +243,65 @@ try {
         } finally { [AppDropDesktop]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
     }
 
+    # DIAGNOSIS ONLY (probe branch): drop on a Notepad shortcut in an
+    # Explorer window and report what Notepad opened and what stayed.
+    if ($env:ARCFORGE_DIAG_SHORTCUT -eq '1') {
+        $folder = New-Item -ItemType Directory -Path (Join-Path $Output 'shortcuts')
+        $shell = New-Object -ComObject WScript.Shell
+        $link = $shell.CreateShortcut((Join-Path $folder.FullName 'Notepad.lnk'))
+        $link.TargetPath = Join-Path $env:WINDIR 'System32\notepad.exe'
+        $link.Save()
+        Start-Process explorer.exe -ArgumentList "`"$($folder.FullName)`""
+        $root = [System.Windows.Automation.AutomationElement]::RootElement
+        $explorerWindow = Wait-For 'the Explorer window of the shortcut folder' {
+            $root.FindFirst([System.Windows.Automation.TreeScope]::Children,
+                [System.Windows.Automation.PropertyCondition]::new(
+                    [System.Windows.Automation.AutomationElement]::NameProperty, 'shortcuts'))
+        } 25
+        $explorerHandle = [IntPtr]$explorerWindow.Current.NativeWindowHandle
+        $null = [AppDropDesktop]::SetWindowPos($explorerHandle, $topmost, [int]($width * .55), 60, [int]($width * .42), ($height - 160), 0x50)
+        Start-Sleep -Seconds 2
+        $item = Wait-For 'the Notepad shortcut in Explorer' {
+            $explorerWindow.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
+                [System.Windows.Automation.AndCondition]::new(
+                    [System.Windows.Automation.PropertyCondition]::new(
+                        [System.Windows.Automation.AutomationElement]::NameProperty, 'Notepad'),
+                    [System.Windows.Automation.PropertyCondition]::new(
+                        [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+                        [System.Windows.Automation.ControlType]::ListItem)))
+        } 25
+        $itemBounds = $item.Current.BoundingRectangle
+        $dropX = [int]($itemBounds.Left + [Math]::Min(24, $itemBounds.Width / 2))
+        $dropY = [int]($itemBounds.Top + $itemBounds.Height / 2)
+        Write-Output "Notepad shortcut at ($dropX, $dropY), bounds $itemBounds."
+        Capture-Desktop 'diag-01-shortcut-ready'
+        $before = @(Get-Process -Name Notepad -ErrorAction SilentlyContinue | ForEach-Object Id)
+        Drag-ToNotepad $false 'diag-02-held-over-shortcut'
+        foreach ($wait in @(3, 10)) {
+            Start-Sleep -Seconds $wait
+            Write-Output "== after $wait more seconds"
+            foreach ($candidate in @(Get-CimInstance Win32_Process -Filter "Name='notepad.exe'")) {
+                $new = $before -notcontains $candidate.ProcessId
+                Write-Output "Notepad $($candidate.ProcessId) new=$new command line: $($candidate.CommandLine)"
+                if ($candidate.CommandLine -match '"?([A-Za-z]:\\[^"]+\.txt)"?\s*$') {
+                    $opened = $Matches[1]
+                    Write-Output "  file $opened exists=$(Test-Path -LiteralPath $opened)"
+                }
+            }
+            foreach ($candidate in @(Get-Process -Name Notepad -ErrorAction SilentlyContinue)) {
+                Write-Output "Notepad window $($candidate.Id): $($candidate.MainWindowTitle)"
+            }
+            Write-Output "Copy folders: $(@(Get-CopyFolders | ForEach-Object FullName) -join ', ')"
+            Write-Output "Recorded copies: $(@(Get-Copies | ForEach-Object FullName) -join ', ')"
+            Get-ChildItem -LiteralPath $private.FullName -Recurse -File -ErrorAction SilentlyContinue |
+                ForEach-Object { Write-Output "  private file: $($_.FullName)" }
+            Get-ChildItem -LiteralPath $folder.FullName -Force -ErrorAction SilentlyContinue |
+                ForEach-Object { Write-Output "  shortcut folder: $($_.Name)" }
+        }
+        Capture-Desktop 'diag-03-after-shortcut-drop'
+        return
+    }
+
     Drag-ToNotepad $true 'app-drop-held-before-escape'
     Start-Sleep -Seconds 2
     if (@(Get-CopyFolders).Count -ne 0) { throw 'A canceled drag wrote a recovery-folder copy.' }
