@@ -86,6 +86,14 @@ jobs:
           dbus-run-session -- xvfb-run -a -s '-screen 0 1280x850x24' \
             bash probe/check-arcforge-wayland-drop.sh "$GITHUB_WORKSPACE/target/debug/arcforge" \
             "$RUNNER_TEMP/arcforge-wayland/restart" restart | tee "$RUNNER_TEMP/arcforge-wayland/restart.txt"
+      - name: Reopen a closed archive from a real editor save while ArcForge keeps running
+        if: always() && hashFiles('target/debug/arcforge') != '' && hashFiles('target/debug/arcforge-alert-gtk') != ''
+        run: |
+          set -o pipefail
+          export ARCFORGE_ALERT_GTK="$GITHUB_WORKSPACE/target/debug/arcforge-alert-gtk"
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1280x850x24' \
+            bash probe/check-arcforge-wayland-drop.sh "$GITHUB_WORKSPACE/target/debug/arcforge" \
+            "$RUNNER_TEMP/arcforge-wayland/closed" closed | tee "$RUNNER_TEMP/arcforge-wayland/closed.txt"
       - name: Upload the native traces
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -109,5 +117,8 @@ jobs:
             ${{ runner.temp }}/arcforge-wayland/restart/*.log
             ${{ runner.temp }}/arcforge-wayland/restart/*.png
             ${{ runner.temp }}/arcforge-wayland/restart/layout.json
+            ${{ runner.temp }}/arcforge-wayland/closed/*.log
+            ${{ runner.temp }}/arcforge-wayland/closed/*.png
+            ${{ runner.temp }}/arcforge-wayland/closed/layout.json
           if-no-files-found: warn
           retention-days: 7

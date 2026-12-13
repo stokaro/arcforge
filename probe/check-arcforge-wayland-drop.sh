@@ -5,7 +5,7 @@ set -euo pipefail
 application=$1
 output=$2
 mode=${3:-nautilus}
-[[ "$mode" == editor || "$mode" == restart || "$mode" == nautilus || "$mode" == directory || "$mode" == mixed ]]
+[[ "$mode" == editor || "$mode" == restart || "$mode" == closed || "$mode" == nautilus || "$mode" == directory || "$mode" == mixed ]]
 mkdir -p "$output"
 output=$(realpath "$output")
 export XDG_RUNTIME_DIR="$output/runtime" TMPDIR="$output/private"
@@ -91,7 +91,7 @@ with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as writer:
 PY
 cp "$archive" "$output/original-archive.zip"
 receiver_log="$output/receiver-protocol.log"
-if [[ "$mode" == editor || "$mode" == restart ]]; then
+if [[ "$mode" == editor || "$mode" == restart || "$mode" == closed ]]; then
     target_title='Mousepad'
     WAYLAND_DEBUG=client mousepad > "$output/receiver.log" 2> "$receiver_log" &
 else
@@ -252,7 +252,7 @@ if [[ "$mode" == mixed ]]; then
     copies_per_drop=2
 fi
 scenes=(accepted canceled accepted-again)
-if [[ "$mode" == editor || "$mode" == restart ]]; then scenes=("$mode"); fi
+if [[ "$mode" == editor || "$mode" == restart || "$mode" == closed ]]; then scenes=("$mode"); fi
 for scene in "${scenes[@]}"; do
     existing=$(private_copies)
     src_line=$(( $(wc -l < "$output/arcforge-protocol.log") + 1 ))
@@ -281,7 +281,7 @@ for scene in "${scenes[@]}"; do
             "$dst_line" 'wl_data_device[@#][0-9]+\.leave\('
     fi
     xdotool mouseup 1
-    if [[ "$scene" == editor || "$scene" == restart ]]; then
+    if [[ "$scene" == editor || "$scene" == restart || "$scene" == closed ]]; then
         wait_for 'Mousepad opening the exact archive contents' \
             accessibility_node mousepad text 'ArcForge synthetic fixture.'
         wait_for 'the native transfer finishing' fresh_lines "$output/arcforge-protocol.log" \
@@ -290,6 +290,14 @@ for scene in "${scenes[@]}"; do
         private_file=$(find "$TMPDIR" -type f -name "$filename")
         cmp "$output/fixture.txt" "$private_file"
         grim "$output/editor-open.png"
+        if [[ "$scene" == closed ]]; then
+            swaymsg '[title=".*Archive Drag[.]zip.*"] focus' >/dev/null
+            xdotool key --clearmodifiers ctrl+w
+            wait_for 'the original ArcForge window with no archive' bounds ArcForge >/dev/null
+            kill -0 "$source_pid"
+            cmp "$output/fixture.txt" "$private_file"
+            cmp "$output/original-archive.zip" "$archive"
+        fi
         if [[ "$scene" == restart ]]; then
             quit_arcforge
             cmp "$output/fixture.txt" "$private_file"
@@ -348,6 +356,11 @@ for scene in "${scenes[@]}"; do
         accessibility_node "" click "Update Archive"
         wait_for 'the archive showing a staged replacement' bounds "*$archive_title" >/dev/null
         cmp "$output/original-archive.zip" "$archive"
+        if [[ "$scene" == closed ]]; then
+            kill -0 "$source_pid"
+            grim "$output/reopened-editor-update.png"
+            printf 'closed: Update Archive reopened the original ZIP in the running process before Save\n'
+        fi
         printf '%s: Mousepad opened the exact archive bytes and the real save staged a replacement\n' "$scene"
         swaymsg '[title=".*Archive Drag[.]zip.*"] focus' >/dev/null
         xdotool key --clearmodifiers ctrl+s
