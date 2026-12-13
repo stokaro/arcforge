@@ -1,4 +1,4 @@
-name: Packaged CLI Ctrl+Break
+name: Packaged Windows CLI contract
 
 on:
   push:
@@ -30,7 +30,7 @@ jobs:
           run-id: 49122798113
           name: arcforge-${{ matrix.target }}
           path: ${{ runner.temp }}/arcforge-package
-      - name: Send Ctrl+Break to a packaged CLI during conversion
+      - name: Verify cancellation and closed pipes with the packaged CLI
         shell: pwsh
         env:
           TARGET: ${{ matrix.target }}
@@ -41,7 +41,7 @@ jobs:
           Expand-Archive -LiteralPath $archives[0].FullName -DestinationPath $bundle
           $programs = @(Get-ChildItem $bundle -Recurse -Filter arcforge-cli.exe)
           if ($programs.Count -ne 1) { throw 'Expected one packaged ArcForge CLI' }
-          python -B scripts/verify_windows_cli_interruption.py --cli $programs[0].FullName --target $env:TARGET --package-run 49122798113 --output "$env:RUNNER_TEMP/cli-interruption"
+          python -B scripts/verify_windows_cli_interruption.py --cli $programs[0].FullName --target $env:TARGET --source-commit 61d49c72a49e03df91ae13ac395087d93bc478e1 --package-run 49122798113 --output "$env:RUNNER_TEMP/cli-interruption"
       - name: Upload the terminal report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
