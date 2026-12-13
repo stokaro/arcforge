@@ -1,0 +1,59 @@
+name: Probe native Mousepad Save
+on:
+  push:
+    branches: [probe/p1-mousepad-save]
+permissions:
+  contents: read
+jobs:
+  mousepad:
+    name: Verify native Mousepad Save on ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+    env:
+      TARGET: ${{ matrix.target }}
+      RUSTUP_TOOLCHAIN: 1.100.1-${{ matrix.target }}
+      ARCFORGE_CAPTURE_MOUSEPAD: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install Linux capture and editor dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev libgtk-4-dev libadwaita-1-dev
+          sudo apt-get install -y libarchive-tools tar python3 xz-utils bzip2 zstd 7zip
+          sudo apt-get install -y libglib2.0-bin desktop-file-utils shared-mime-info
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri libxkbcommon-x11-0 dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk zenity openbox python3-xlib python3-pil xdotool python3-gi gir1.2-gtk-4.0 fonts-noto-cjk
+          sudo apt-get install -y at-spi2-core python3-pyatspi mousepad
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt --target "$TARGET"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: ${{ matrix.target }}
+          save-if: false
+      - name: Verify the editor save and extracted bytes
+        run: |
+          output="$RUNNER_TEMP/arcforge-mousepad-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          bash scripts/run_linux_gui_capture.sh --target "$TARGET" --directory "$output"
+          jq -e --arg revision "$GITHUB_SHA" '
+            .source_commit == $revision and .source_dirty == false and .status == "completed"
+            and .editor_edit.application == "Mousepad" and .editor_edit.status == "saved"
+            and .editor_edit.saved_copy_path_verified == true
+            and .editor_edit.native_document_title_and_text_matched == true
+            and (.editor_edit.replacement_observed | type) == "boolean"
+            and .editor_extraction.external_edit_utc_seconds == .editor_edit.modification_utc_seconds
+            and .editor_extraction.source_and_saved_zip_unchanged == true
+          ' "$output/capture-run.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: mousepad-save-${{ matrix.target }}
+          path: ${{ runner.temp }}/arcforge-mousepad-${{ github.run_id }}-${{ github.run_attempt }}
