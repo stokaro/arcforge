@@ -198,6 +198,24 @@ The user-visible progress for an entry in this state can show bytes
 prepared while the reader learns the length. The missing initial size
 does not prevent the worker from providing a pending first page.
 
+## Native replay of sequential preparation
+
+The [native observer](../../screenshots/macos-stream-preview/README.md)
+opened the late 96 MiB entry of a solid 7z archive after a 768 MiB
+predecessor. When the app showed predecessor bytes, the target spool was
+still empty. **Stop** restored the prepare action, reported cancellation,
+and removed the copy by 218 ms on macOS 26 and 250 ms on macOS 15 after
+the observer posted the mouse release. These upper bounds include input
+delivery and observer polling. Retrying verified the original entry and
+closing its preview removed the prepared copy.
+
+A gzip member with no recorded length showed a byte count without a
+total, then opened a verified 192 MiB copy. Replacing the 7z with a
+byte-identical new file while the predecessor was still decoding closed
+the preview, offered Reopen, and deleted the stale copy on both systems. Selecting a
+different archive row during predecessor decoding also closed the obsolete
+preview and released its copy on both systems.
+
 ## Desktop raster view
 
 A paged preview recognizes JPEG, PNG, and TIFF from the first original-byte
@@ -316,8 +334,6 @@ process memory report.
 ## Remaining experiments
 
 - Compare the built-in PDF renderer and high-resolution image decoders with
-  the native PDF range measurements. Replay the late and unknown-length
-  sources through the actual viewer.
-- Drive the visible preparation and cancellation UI with a blocked source,
-  a view change, and source replacement. Measure decoder shutdown and
-  check scratch cleanup when preparation ends before handoff.
+  the native PDF range measurements.
+- Measure cancellation and cleanup with a source blocked inside a read.
+  Verify view changes during work on the remaining desktop platforms.

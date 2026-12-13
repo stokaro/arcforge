@@ -24,7 +24,7 @@ is specific to macOS.
 2. Generate `Pages.pdf` with `write_pdf` from the
    [synthetic PDF generator](../../scripts/probe_macos_pdf_ranges.py) and
    store it in `Pages.zip` at the replay directory root.
-3. Compile the [Swift replay](../../scripts/probe_macos_pdf_quicklook.swift)
+3. Compile the [Swift replay](../../scripts/probe_macos_large_preview.swift)
    with `swiftc -target arm64-apple-macos15.0 -o replay` followed by the
    Swift file. In a [disposable GUI runner](../../docs/development.md#macos-test-vms)
    with Accessibility, input posting, and screen capture enabled, run
