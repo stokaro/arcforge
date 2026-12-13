@@ -107,15 +107,6 @@ function Test-Preview([ValidateSet('stop', 'switch', 'replace', 'gzip')][string]
         if ($Mode -eq 'gzip' -and -not (Find-Named $preview 'File size: Unknown')) {
             throw 'The preview did not report the unknown decoded gzip length.'
         }
-        if ($Mode -eq 'switch') {
-            $earlier = Get-ElementCenter (Find-Row $workspace 'Earlier.txt')
-            $screen = [ArcForgeDesktop]::Screen()
-            $size = [ArcForgeDesktop]::FrameSize($preview)
-            [ArcForgeDesktop]::MoveWindow($preview, 24, ($screen[1] - $size[1] - 12))
-            $null = Wait-For 'the earlier row exposed above the preview' {
-                ([ArcForgeDesktop]::FrameBounds($preview))[1] -gt $earlier[1]
-            } 4
-        }
         $case.frames.prepare = Save-Frame $preview $appId $directory '01-prepare'
         Click-Element $preview $prepare
         $case.progress = Wait-For 'bytes decoded by the real provider' {
@@ -142,7 +133,11 @@ function Test-Preview([ValidateSet('stop', 'switch', 'replace', 'gzip')][string]
         switch ($Mode) {
             'switch' {
                 Focus-Window $workspace
-                [ArcForgeDesktop]::ClickAt($workspace, $earlier[0], $earlier[1])
+                $earlier = Find-Row $workspace 'Earlier.txt'
+                if (@(Get-ScratchCopies $scratch | Where-Object Length -eq 0).Count -ne 1) {
+                    throw 'The target started writing before selecting the earlier row.'
+                }
+                Click-Element $workspace $earlier
                 $null = Wait-For 'the earlier row selected and the obsolete preview removed' {
                     [ArcForgeDesktop]::Find($appId, $title, $true) -eq [IntPtr]::Zero -and
                         (Test-Selected $workspace 'Earlier.txt') -and -not [IO.Directory]::Exists($copyDirectory)
@@ -150,7 +145,10 @@ function Test-Preview([ValidateSet('stop', 'switch', 'replace', 'gzip')][string]
                 $case.frames.selected = Save-Frame $workspace $appId $directory '03-selection-changed'
             }
             'replace' {
-                [IO.File]::Move($replacement, $archive, $true)
+                # Windows allows renaming a file held with delete sharing, but
+                # MoveFileEx replacement rejects an open destination.
+                [IO.File]::Move($archive, (Join-Path $directory 'Original.7z'))
+                [IO.File]::Move($replacement, $archive)
                 $null = Wait-For 'the stale preview closed and Reopen offered' {
                     [ArcForgeDesktop]::Find($appId, $title, $true) -eq [IntPtr]::Zero -and
                         (Find-Typed $workspace 'Reopen' $button) -and -not [IO.Directory]::Exists($copyDirectory)
@@ -179,7 +177,8 @@ function Test-Preview([ValidateSet('stop', 'switch', 'replace', 'gzip')][string]
             }
             $copyDirectory = $copies[0].DirectoryName
             $prefix = [byte[]]::new(11)
-            $reader = [IO.File]::OpenRead($copies[0].FullName)
+            $sharing = [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
+            $reader = [IO.File]::Open($copies[0].FullName, 'Open', 'Read', $sharing)
             try { $reader.ReadExactly($prefix, 0, $prefix.Length) } finally { $reader.Dispose() }
             if ([Text.Encoding]::ASCII.GetString($prefix) -cne "Block 0000`n") {
                 throw 'The verified copy has the wrong original byte prefix.'

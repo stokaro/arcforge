@@ -440,11 +440,9 @@ public static class ArcForgeDesktop
 
     public static int[] Screen() { return new[] { GetSystemMetrics(0), GetSystemMetrics(1) }; }
 
-    public static void MoveIntoView(IntPtr hwnd) { MoveWindow(hwnd, 24, 24); }
-
-    public static void MoveWindow(IntPtr hwnd, int x, int y)
+    public static void MoveIntoView(IntPtr hwnd)
     {
-        if (!SetWindowPos(hwnd, IntPtr.Zero, x, y, 0, 0, 0x0015))
+        if (!SetWindowPos(hwnd, IntPtr.Zero, 24, 24, 0, 0, 0x0015))
             throw new Win32Exception(Marshal.GetLastWin32Error());
     }
 

@@ -43,7 +43,7 @@ jobs:
         run: |
           $fixtures = Join-Path $env:RUNNER_TEMP 'large-preview-fixtures'
           $sevenZip = Join-Path $env:ProgramFiles '7-Zip/7z.exe'
-          python -B scripts/generate_native_large_preview_fixtures.py $fixtures --seven-zip $sevenZip
+          python -B scripts/generate_native_large_preview_fixtures.py $fixtures --seven-zip $sevenZip --stored-gzip
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "ARCFORGE_LARGE_PREVIEW_FIXTURES=$fixtures" >> $env:GITHUB_ENV
       - name: Exercise preparation, Stop, selection, and source replacement
