@@ -398,6 +398,8 @@ pub(super) enum Resume {
     OpenNested(arcforge_core::archive::nesting::NestedEntry),
     /// Run a queued operation again (#46); it keeps its own document.
     Job(arcforge_core::jobs::JobId),
+    /// Cut or copied rows can be extracted for other apps (#55).
+    Transfer,
 }
 
 /// The password prompt, from the request to the worker taking the answer.
@@ -1268,6 +1270,7 @@ impl ArchiveWorkspace {
                 self.submit_nested_open(document, entry, None, None, context);
             }
             Resume::Job(id) => self.resume_operation(id),
+            Resume::Transfer => self.transfer_unlocked(context),
         }
     }
 

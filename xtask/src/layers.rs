@@ -51,7 +51,7 @@ fn headless(name: &str) -> bool {
 fn is_ui(name: &str) -> bool {
     matches!(
         name,
-        "egui" | "eframe" | "winit" | "rfd" | "gtk4" | "libadwaita"
+        "egui" | "eframe" | "winit" | "rfd" | "gtk4" | "libadwaita" | "smithay-clipboard"
     ) || name.starts_with("egui_")
         || name.starts_with("gdk4")
         || name.starts_with("gtk4")

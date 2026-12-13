@@ -399,6 +399,13 @@ impl PreparedDocument {
             search_keys.push(entry.name.display.to_lowercase());
             totals.add(staged_totals(entry))?;
         }
+        // A save writes a directory record for each staged new folder and
+        // copied or added folder; the parents of staged items stay implied.
+        let written_folders = edits.new_folders().len() + staged_folders.len();
+        totals.add(FolderTotals {
+            entries: u64::try_from(written_folders).unwrap_or(u64::MAX),
+            ..FolderTotals::default()
+        })?;
         // Staged new folders, copied folders and the parents of staged items
         // have rows even when empty.
         let staged_paths = staged
@@ -1214,6 +1221,20 @@ pub(super) enum Task {
         target: super::add_inputs::AddTarget,
         sources: Vec<PathBuf>,
         check_archive_drop: bool,
+        /// The clipboard key of rows another ArcForge window named on the
+        /// clipboard; they replace `sources` once that window prepared
+        /// them (#55).
+        named: Option<String>,
+    },
+    /// Extract the rows of a Cut or Copy into their transfer folder, for
+    /// other windows and applications (#55).
+    PrepareTransfer {
+        document: Arc<PreparedDocument>,
+        selection: ExtractionSelection,
+        folders: BTreeSet<String>,
+        outgoing: Arc<arcforge_core::archive::temporary::Outgoing>,
+        /// The archive paths the clipboard names.
+        items: Vec<String>,
     },
     ListingDetails {
         document: Arc<PreparedDocument>,
@@ -1434,6 +1455,7 @@ impl Task {
             | Self::Preview { .. }
             | Self::OpenFile { .. }
             | Self::Edit { .. }
+            | Self::PrepareTransfer { .. }
             | Self::Integrity { .. } => {}
         }
         paths
@@ -1499,7 +1521,13 @@ pub(super) enum Completed {
         summary: PlanSummary,
         sync_source: Option<PathBuf>,
         write_profile: arcforge_core::settings::ZipWriteProfile,
+        /// Items of other windows' transfers among the inputs (#55).
+        transfer: Option<super::file_transfer::TransferIn>,
     },
+    /// The clipboard named nothing a paste can take.
+    NothingToPaste,
+    /// The rows of a transfer, extracted: the native paths of its items.
+    TransferPrepared(Vec<PathBuf>),
     ListingDetails(Box<super::listing::PreparedListing>),
     ListingExported(ListingReport),
     Document {
@@ -2746,6 +2774,7 @@ pub(super) fn execute(
             target,
             sources,
             check_archive_drop,
+            named,
         } => {
             if *check_archive_drop
                 && let [path] = sources.as_slice()
@@ -2754,11 +2783,15 @@ pub(super) fn execute(
                 check_cancel(&request.cancel)?;
                 return Ok(Completed::DroppedArchive(path.clone()));
             }
-            let plan = plan_inputs(
+            let Some((sources, imported)) = transfer_sources(sources, named.as_deref(), request)?
+            else {
+                return Ok(Completed::NothingToPaste);
+            };
+            let mut plan = plan_inputs(
                 &document.source,
                 document.edits.changes(),
                 &InputRequest {
-                    sources,
+                    sources: &sources,
                     destination: &target.destination,
                     mode: target.mode,
                     filter: None,
@@ -2773,6 +2806,9 @@ pub(super) fn execute(
                 )),
                 error => error,
             })?;
+            if let Some(imported) = &imported {
+                plan.keep_folder(&imported.folder);
+            }
             let sync_source = plan.scope.as_ref().and_then(|_| sources.first()).cloned();
             let summary = plan.summary();
             Ok(Completed::InputsPlanned {
@@ -2780,7 +2816,22 @@ pub(super) fn execute(
                 summary,
                 sync_source,
                 write_profile: request.zip_write_profile,
+                transfer: imported.map(|imported| super::file_transfer::TransferIn {
+                    folder: imported.folder,
+                    tickets: imported.tickets,
+                }),
             })
+        }
+        Task::PrepareTransfer {
+            document,
+            selection,
+            folders,
+            outgoing,
+            items,
+        } => {
+            return prepare_transfer(
+                document, selection, folders, outgoing, items, request, progress,
+            );
         }
         Task::Edit {
             document,
@@ -3311,6 +3362,102 @@ impl ExtractionJob<'_> {
             }
         })
     }
+}
+
+/// The sources a paste plans, and the transfer items among them.
+type TransferSources = (
+    Vec<PathBuf>,
+    Option<arcforge_core::archive::temporary::Imported>,
+);
+
+/// The inputs of a paste or drop: the rows another window named on the
+/// clipboard by the key `named`, once it prepared them, and the items of
+/// ArcForge transfers linked into a transfer folder of this session, so
+/// they stay while the staged edits need them. `None` when the key names
+/// no transfer.
+fn transfer_sources(
+    sources: &[PathBuf],
+    named: Option<&str>,
+    request: &Request,
+) -> Result<Option<TransferSources>, ArchiveError> {
+    use arcforge_core::archive::temporary::{Ticket, import, in_recovery_root, process_session};
+    let session = || process_session().map_err(|error| ArchiveError::Io(error.to_string()));
+    let sources = match named {
+        Some(key) => {
+            let Some(ticket) = Ticket::find_by_key(&session()?, key) else {
+                return Ok(None);
+            };
+            ticket.wait_ready(&request.cancel)?
+        }
+        None => sources.to_vec(),
+    };
+    if !sources.iter().any(|source| in_recovery_root(source)) {
+        return Ok(Some((sources, None)));
+    }
+    Ok(Some(
+        match import(&session()?, &sources, &request.cancel)? {
+            Some(imported) => (imported.sources.clone(), Some(imported)),
+            None => (sources, None),
+        },
+    ))
+}
+
+/// Extract the rows of a transfer into its folder and record them there,
+/// or record why they could not be.
+fn prepare_transfer(
+    document: &PreparedDocument,
+    selection: &ExtractionSelection,
+    folders: &BTreeSet<String>,
+    outgoing: &arcforge_core::archive::temporary::Outgoing,
+    items: &[String],
+    request: &Request,
+    progress: &ReportProgress,
+) -> Result<Completed, ArchiveError> {
+    outgoing.retry();
+    let extracted =
+        exact_selection(document, selection, folders, &request.cancel).and_then(|selection| {
+            // A new folder has nothing in the way. Two entries with one
+            // path stop the extraction, as in Extract, with that path.
+            let options = ExtractionOptions {
+                placement: arcforge_core::archive::Placement::NewDirectory,
+                preserve_metadata: true,
+                files: arcforge_core::archive::ConflictChoice::KeepBoth,
+                folders: arcforge_core::archive::ConflictChoice::Merge,
+                ..ExtractionOptions::default()
+            };
+            arcforge_core::archive::extract_archive_with(
+                &document.snapshot,
+                &selection,
+                &outgoing.items_path(),
+                &options,
+                &document_limits(document),
+                &request.cancel,
+                &mut |sample| progress(JobProgress::Extraction(sample)),
+            )
+        });
+    let error = match extracted {
+        Ok(report) if report.status == ExtractionStatus::Completed => {
+            return match outgoing.publish(items) {
+                Ok(paths) => Ok(Completed::TransferPrepared(paths)),
+                Err(error) => {
+                    let error = ArchiveError::from(error);
+                    let _ = outgoing.fail(&error.to_string());
+                    Err(error)
+                }
+            };
+        }
+        Ok(report) if report.status == ExtractionStatus::Cancelled => ArchiveError::Cancelled,
+        Ok(report) => report
+            .error
+            .unwrap_or_else(|| ArchiveError::Io("the items could not be extracted".into())),
+        Err(error) => error,
+    };
+    let _ = outgoing.fail(&if error == ArchiveError::Cancelled {
+        "the source window stopped preparing them".to_owned()
+    } else {
+        error.to_string()
+    });
+    Err(error)
 }
 
 /// Of `selection` what the rules take, and how many entries stay out only

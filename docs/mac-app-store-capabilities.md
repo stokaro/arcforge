@@ -76,6 +76,8 @@ were. ArcForge asks once per folder and never for the folder of a save.
 | Open from Finder, `open -a ArcForge file` | Seen | None |
 | Drop an archive on the window | Seen: it opens and saves in place without a question | None |
 | Drop files into an open archive | Seen: they are added without a question | None |
+| Paste files copied in Finder into an open archive ([#55](https://github.com/stokaro/arcforge/issues/55)) | Not tried. A drop of the same files is granted (above); whether the sandbox grants files read from the pasteboard is unverified | None |
+| Copy or cut rows for Finder or another ArcForge window (#55) | Not tried. The rows are extracted into the session folder in the container's `tmp`, which Finder and the other window read | None |
 | Extract into a folder chosen in the panel | Seen | None |
 | Save in place | Seen, without a question. The new version is staged in the folder macOS makes for replacing the archive, then checked and renamed over it, as in the full variant. The folder of the archive is not read | #634 |
 | Save As, under a new name or over another file | Seen, without a question: the save panel names the file | #634 |

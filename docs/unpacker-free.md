@@ -31,6 +31,7 @@ not. Open As offers TAR for a TAR archive in gzip and nothing else.
 | Encrypted PDF files | The preview says that this edition does not open them. Hex shows their bytes. |
 | New Archive, Add Files, Add Folder, New Folder, Delete, Rename, moving entries, Edit Comment, Save, Save As, Convert Filenames to UTF-8, Portable Cleanup, Repair Archive and Rebuild Volumes | No menu item, toolbar button, shortcut or drop does these. A file dropped on an open archive opens as an archive and is not added. |
 | Rename, Move To and Move to Trash for the archive file | Finder does these. |
+| Copy and Paste of files between an archive and Finder or another window | Extract Selected writes the selected files and folders into a folder. Paste in an empty window still opens an archive. |
 | Editing a file of the archive in another application and writing it back | Open With opens a copy. What the other application saves stays in that copy. |
 | Presets, filters and the actions after an archive operation | Not in the menus or in Settings. |
 | `arcforge-cli` and the Quick Look extension | Not in the application. |

@@ -58,6 +58,7 @@ pub(crate) mod open_documents;
 mod open_path;
 mod password;
 mod quick_look;
+mod quit_event;
 mod save_panel;
 mod sidebar_surface;
 pub use access_panel::ask_access;
@@ -3106,6 +3107,7 @@ type PendingMenu = (Retained<NSMenu>, NSPoint, Retained<NSView>);
 /// Owns the exact desktop window's native presentation. Main-thread-only by its
 /// retained AppKit objects; construction never dereferences a raw handle.
 pub struct NativeShell {
+    quit_route: quit_event::Route,
     quick_look: RefCell<Option<quick_look::QuickLook>>,
     swipe_monitor: Option<Retained<AnyObject>>,
     tab_monitor: Option<Retained<AnyObject>>,
@@ -3464,6 +3466,29 @@ impl NativeShell {
         app.setMainMenu(Some(&main_menu));
         app.setWindowsMenu(Some(&windows_menu));
         app.setHelpMenu(Some(&help_menu));
+        // The Dock's Quit, logging out and other apps ask as Quit does.
+        let quitting = objc2::rc::Weak::from_retained(&target);
+        let quitting_window = objc2::rc::Weak::from_retained(&window);
+        let quit_route = quit_event::route(mtm, move || {
+            let Some(target) = quitting.load() else {
+                return false;
+            };
+            // eframe draws, and so reads the queue, only while the window
+            // can be seen; a minimized, hidden or covered window would never
+            // ask. AppKit also brings a document forward to ask about it.
+            if let Some(window) = quitting_window.load() {
+                let app = NSApplication::sharedApplication(mtm);
+                app.unhide(None);
+                if window.isMiniaturized() {
+                    window.deminiaturize(None);
+                }
+                window.makeKeyAndOrderFront(None);
+                #[allow(deprecated, reason = "activate() needs macOS 14")]
+                app.activateIgnoringOtherApps(true);
+            }
+            target.enqueue(Command::CloseWindow);
+            true
+        });
         let swipe_monitor = monitor_history_swipes(&window, &target);
         let tab_monitor = monitor_control_tabs(
             &window,
@@ -3496,6 +3521,7 @@ impl NativeShell {
             ],
         );
         let shell = Self {
+            quit_route,
             quick_look: RefCell::new(None),
             swipe_monitor,
             tab_monitor,
@@ -5013,6 +5039,7 @@ fn monitor_control_tabs(
 
 impl Drop for NativeShell {
     fn drop(&mut self) {
+        quit_event::unroute(self.quit_route);
         self.close_quick_look();
         for monitor in [self.swipe_monitor.take(), self.tab_monitor.take()]
             .into_iter()
