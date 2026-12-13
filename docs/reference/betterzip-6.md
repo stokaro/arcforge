@@ -770,6 +770,9 @@ interface zoom has no effect on the Windows menu.
 [Packaged Open With replay](../../screenshots/zip-file-open/README.md#packaged-app-after-a-live-windows-scale-change)
 records the system icon and the selected Notepad handler on local drive paths
 before and after changing display scale with the archive window open.
+The [Windows live workspace scale replay](../../screenshots/windows-live-workspace-scale/README.md)
+records the fitted archive window, reachable toolbar commands, and native
+menus across 100%, 150% and the return to 100%.
 The graphical executable and CLI use the Windows GUI and console subsystems,
 respectively. Linux’s
 eframe X11 and Wayland surfaces use a client menu. System dialogs use the
