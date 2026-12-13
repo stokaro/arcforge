@@ -1325,11 +1325,22 @@ func captureUnpackerWindow() throws {
     try shoot("02-zip-archive", window: window)
     for title in ["File", "Edit", "View", "Go", "Window"] {
         let (menu, _) = try openMenu(title)
-        let found = descendants(menu).filter { role($0) == "AXMenuItem" }.compactMap { text($0, "AXTitle") }
-        record("read \(title) with its submenus", keys: "", ["items": found])
+        let items = descendants(menu).filter { role($0) == "AXMenuItem" }
+        let autoFill = title == "Edit" ? elements(menu).first { text($0, "AXTitle") == "AutoFill" } : nil
+        // AppKit inserts Passwords inside AutoFill for text fields. Check all
+        // the archive commands, including any password items elsewhere.
+        let systemPasswords = autoFill.flatMap { submenu in
+            descendants(submenu).first { role($0) == "AXMenuItem" && text($0, "AXTitle") == "Passwords…" }
+        }
+        let commands = items.filter { item in
+            systemPasswords.map { !CFEqual($0, item) } ?? true
+        }.compactMap { text($0, "AXTitle") }
+        let found = items.compactMap { text($0, "AXTitle") }
+        record("read \(title) with its submenus", keys: "",
+               ["items": found, "system_autofill_passwords": systemPasswords != nil])
         for _ in 0..<4 where highlighted(headings()) != nil || bounds(menu) != nil { try press(Key.escape) }
         pause(0.4)
-        try requireAbsentInUnpacker(found, title)
+        try requireAbsentInUnpacker(commands, title)
     }
 }
 

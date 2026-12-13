@@ -10,6 +10,8 @@ It installs beside ArcForge. It has its own name, icon, bundle identifier
 (`com.stokaro.arcforge.unpacker`), sandbox container and settings, so the two
 applications do not replace each other and do not share settings.
 
+[Screenshots of the packaged application](../screenshots/unpacker-free/README.md)
+
 ## What it opens
 
 - ZIP and ZIP64 archives without encryption.

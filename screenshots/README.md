@@ -50,6 +50,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Appearance, checksum, and catalog controls](native-controls/README.md) | AppKit Appearance and Command Availability, plus Linux workspace submenus and catalog |
 | [Settings, Activity and Find a Command](settings-and-activity/README.md) | Every page of Settings, the activity log, the command search and the menus, with the accessible controls of each window |
 | [Free macOS edition](free-edition/README.md) | Menus, toolbar, Settings, New Archive and About of the packaged free edition on macOS 15 and 26, and a RAR archive that it opens read-only |
+| [ArcForge Unpacker Free](unpacker-free/README.md) | Packaged macOS app with ZIP and TAR.GZ archives, preview, menus, and refusal alerts in both appearances |
 | [Select by Filter and presets on Linux](filters-presets/linux/README.md) | Saved filters, presets, what they do after an extraction and a creation, their pages in Settings, and Activity, in light and dark on Plasma |
 | [Select by Filter and presets on macOS](filters-presets/macos/README.md) | The same windows in AppKit on macOS 15 and 26 at 2×, a value that counts while it is typed, and a failed action with its second try |
 | [Select by filter and presets on Windows](filters-presets/windows/README.md) | The same windows and menus of Win32 in light and dark on Windows Server 2025, with the control that has the focus after each step |
