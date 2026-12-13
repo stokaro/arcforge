@@ -1225,11 +1225,13 @@ hosted interactive CI desktop with access to native input and screen capture.
 The file source runs in a separate process. On macOS an AppKit dragging
 session offers a file URL. On Windows WinForms offers the shell file list.
 Both observers require the source to report Copy and the original workspace
-to open the ZIP. Each observer undoes the staged row move, then drops a text
-file with a Unicode name and verifies the owned Add and Replace review. The
-ZIP stays byte-identical while changes are staged. After explicit Save, the
-shared Python verifier checks the full list of ZIP members and their exact
-payloads. The dropped text file stays byte-identical.
+to open the ZIP. After the AppKit fixture exits, the macOS observer requests
+activation until ArcForge owns foreground focus. The report records the result
+of each activation request. Each observer undoes the staged row move, then
+drops a text file with a Unicode name and verifies the owned Add and Replace
+review. The ZIP stays byte-identical while changes are staged. After explicit
+Save, the shared Python verifier checks the full list of ZIP members and their
+exact payloads. The dropped text file stays byte-identical.
 
 Both [Windows native replays](https://github.com/stokaro/arcforge/actions/runs/49004116690)
 passed at probe revision `0a6b1f75`, which adds a test workflow to the
