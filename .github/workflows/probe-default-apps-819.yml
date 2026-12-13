@@ -1,0 +1,99 @@
+name: Probe the installed Windows Default Apps page
+
+on:
+  push:
+    branches: [probe/default-apps-819]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  default-apps:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      TARGET: x86_64-pc-windows-msvc
+      PRODUCT_SOURCE: 3d932f7cdae339298ac8d862002e78fb80c589c8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: arcforge-x86_64-pc-windows-msvc
+          run-id: 49061526775
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/default-apps-package
+      - name: Install the exact ArcForge package for this runner
+        shell: pwsh
+        run: |
+          $package = Join-Path $env:RUNNER_TEMP 'default-apps-package'
+          $evidence = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'default-apps-evidence')
+          $msi = @(Get-ChildItem -LiteralPath $package -Filter '*.msi' -File)
+          $archive = @(Get-ChildItem -LiteralPath $package -Filter '*.zip' -File)
+          if ($msi.Count -ne 1 -or $archive.Count -ne 1) { throw 'Expected one Windows MSI and its portable ZIP.' }
+          foreach ($file in @($msi[0], $archive[0])) {
+            $expected = ((Get-Content -Raw -LiteralPath ($file.FullName + '.sha256')).Trim() -split '\s+')[0]
+            if ((Get-FileHash -LiteralPath $file.FullName).Hash -ne $expected) {
+              throw "The checksum for $($file.Name) did not match."
+            }
+          }
+          $unpacked = Join-Path $env:RUNNER_TEMP 'default-apps-reference'
+          Expand-Archive -LiteralPath $archive[0].FullName -DestinationPath $unpacked
+          $build = @(Get-ChildItem -LiteralPath $unpacked -Filter 'BUILD-INFO.json' -Recurse -File)
+          if ($build.Count -ne 1) { throw 'The portable package must have one build record.' }
+          $info = Get-Content -LiteralPath $build[0].FullName -Raw | ConvertFrom-Json
+          if ($info.source_commit -cne $env:PRODUCT_SOURCE -or $info.target -cne $env:TARGET) {
+            throw 'The package is from the wrong revision or target.'
+          }
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value "ARCFORGE_MSI=$($msi[0].FullName)"
+          $folder = Join-Path $env:RUNNER_TEMP 'default-apps-installed'
+          $log = Join-Path $evidence.FullName 'install.log'
+          $arguments = '/i "{0}" /qn /norestart /l*v "{1}" INSTALLFOLDER="{2}"' -f $msi[0].FullName, $log, $folder
+          $install = Start-Process msiexec.exe -ArgumentList $arguments -PassThru -Wait
+          if ($install.ExitCode -ne 0) { throw "ArcForge install returned $($install.ExitCode)." }
+          $installed = Join-Path $folder 'arcforge.exe'
+          $reference = Join-Path $build[0].Directory.FullName 'arcforge.exe'
+          if ((Get-FileHash -LiteralPath $installed).Hash -ne (Get-FileHash -LiteralPath $reference).Hash) {
+            throw 'The installed executable differs from the verified ZIP build.'
+          }
+          $info | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $evidence.FullName 'build.json')
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value "ARCFORGE_INSTALL_DIR=$folder"
+          $driverDir = New-Item -ItemType Directory -Force -Path "target/$env:TARGET/debug"
+          Copy-Item -LiteralPath $installed -Destination $driverDir.FullName
+      - name: Prepare the capture-only graphics driver
+        shell: pwsh
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Press the Formats button and verify the actual Settings page
+        shell: pwsh
+        run: |
+          $captureLibrary = Join-Path $env:ARCFORGE_INSTALL_DIR 'opengl32.dll'
+          if (Test-Path -LiteralPath $captureLibrary) { throw 'The install has an unexpected copy of OpenGL.' }
+          Copy-Item -LiteralPath $env:ARCFORGE_CAPTURE_GL_LIBRARY_PATH -Destination $captureLibrary
+          $out = Join-Path $env:RUNNER_TEMP 'default-apps-evidence/replay'
+          try {
+            ./scripts/capture_windows_settings_activity.ps1 -Application (Join-Path $env:ARCFORGE_INSTALL_DIR 'arcforge.exe') -Output $out -DefaultApps
+            $replay = Get-Content -LiteralPath (Join-Path $out 'replay.json') -Raw | ConvertFrom-Json
+            if ($replay.status -ne 'captured' -or -not $replay.default_unchanged -or $replay.page.application.name -cne 'ArcForge') {
+              throw 'The native Default Apps page was not verified.'
+            }
+          } finally {
+            if ((Get-FileHash -LiteralPath $captureLibrary).Hash -ne $env:ARCFORGE_CAPTURE_GL_LIBRARY_SHA256) {
+              throw 'Refusing to remove an unexpected installed OpenGL library.'
+            }
+            Remove-Item -LiteralPath $captureLibrary
+          }
+      - name: Uninstall ArcForge
+        if: always() && env.ARCFORGE_MSI != ''
+        shell: pwsh
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP 'default-apps-evidence/uninstall.log'
+          $uninstall = Start-Process msiexec.exe -ArgumentList ('/x "{0}" /qn /norestart /l*v "{1}"' -f $env:ARCFORGE_MSI, $log) -PassThru -Wait
+          if ($uninstall.ExitCode -notin 0, 1605) { throw "ArcForge uninstall returned $($uninstall.ExitCode)." }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: windows-default-apps
+          path: ${{ runner.temp }}/default-apps-evidence/
+          retention-days: 7
