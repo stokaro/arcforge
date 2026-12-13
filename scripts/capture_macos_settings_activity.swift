@@ -30,7 +30,9 @@ import AppKit
 import ApplicationServices
 import CoreGraphics
 import Foundation
+import ImageIO
 import UniformTypeIdentifiers
+import Vision
 
 struct Failure: Error, CustomStringConvertible {
     let description: String
@@ -306,6 +308,29 @@ func shoot(_ name: String, window: AXUIElement) throws {
     guard let number else { throw Failure("\(name): the window server has no window at \(frame)") }
     try require(shoot(name, arguments: ["-o", "-l\(number)"]), "\(name): the capture failed")
     record("captured \(name)-\(look).png", keys: "", ["window_points": [frame.width, frame.height]])
+}
+
+func verifyNewerSettingsNotice(_ notice: String, in name: String, window: AXUIElement) throws {
+    try shoot(name, window: window)
+    if texts(window).contains(notice) {
+        record("verified \(name)", keys: "", ["notice_observed_by": "Accessibility"])
+        return
+    }
+
+    // The workspace can paint the notice before its equivalent static text
+    // has reached the accessibility tree. Verify the captured pixels directly.
+    let file = output.appendingPathComponent("\(name)-\(look).png")
+    guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+          let screenshot = CGImageSourceCreateImageAtIndex(source, 0, nil)
+    else { throw Failure("Could not read the capture for \(name)") }
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    request.minimumTextHeight = 0.005
+    try VNImageRequestHandler(cgImage: screenshot, options: [:]).perform([request])
+    let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+    let text = lines.joined(separator: " ").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    try require(text.contains(notice), "The capture for \(name) did not show the notice")
+    record("verified \(name)", keys: "", ["notice_observed_by": "Vision"])
 }
 
 /// The controls of a window and those without an accessible name.
@@ -1560,17 +1585,14 @@ if futureSettings {
     let notice = "A newer ArcForge wrote these settings. Changes last until you quit."
     stage("settings from a newer version") {
         try start(photos)
-        let archive = try awaitState("The archive window did not show the notice", timeout: 5) {
+        let archive = try awaitState("The archive window did not open") {
             archiveWindow().flatMap { window in
-                descendants(window).contains { label($0) == notice } ? window : nil
+                text(window, "AXTitle")?.contains(photos.lastPathComponent) == true ? window : nil
             }
         }
-        try shoot("01-status-notice", window: archive)
+        try verifyNewerSettingsNotice(notice, in: "01-status-notice", window: archive)
         let settingsWindow = try openSettings()
-        _ = try awaitState("Settings did not show the notice") {
-            descendants(settingsWindow).first { label($0) == notice }
-        }
-        try shoot("02-settings-notice", window: settingsWindow)
+        try verifyNewerSettingsNotice(notice, in: "02-settings-notice", window: settingsWindow)
     }
     quit()
     stage("settings preserved") {
