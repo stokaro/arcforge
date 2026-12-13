@@ -185,6 +185,149 @@ fn a_canceled_operation_is_logged_as_canceled() {
 }
 
 #[test]
+fn an_extraction_warning_appears_in_both_the_report_and_its_activity_entry() {
+    const WARNING: &str = "The output folder could not be flushed.";
+    let fixture = Fixture::new(b"note.txt");
+    let source = fs::read(&fixture.path).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let jobs = hold_jobs(&mut workspace);
+    workspace.review_extraction_parent(ExtractionScope::All, fixture.directory.clone(), false);
+    workspace.extraction.placement = Placement::NewDirectory;
+    workspace.extraction.name_input = "out".into();
+    workspace.extraction.destination = fixture.directory.join("out");
+    start_default_extraction(&mut workspace, &context);
+    let request = jobs.try_recv().expect("the extraction was submitted");
+    let progress: crate::jobs::ReportProgress = Arc::new(|_| {});
+    let Ok(Completed::Extraction(mut report)) = crate::jobs::execute(&request, &progress) else {
+        panic!("the worker must extract the test file");
+    };
+    assert_eq!(report.status, ExtractionStatus::Completed);
+    assert_eq!(
+        fs::read(fixture.directory.join("out/note.txt")).unwrap(),
+        b"Fixture preview\n"
+    );
+    assert_eq!(fs::read(&fixture.path).unwrap(), source);
+    // Simulate an output flush warning on the completed worker result, so the
+    // test is independent of which errors the test volume can produce.
+    report.warnings.push(WARNING.into());
+    jobs.send(Reply {
+        ticket: request.ticket,
+        result: Ok(Completed::Extraction(report)),
+    });
+    finish_job(&mut workspace);
+
+    // The status bar can repeat the warning. Check the report itself.
+    workspace.error = None;
+    let view = frame(&mut workspace);
+    assert!(view.contains(WARNING), "{view}");
+    let alerts = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let recorded = alerts.clone();
+    workspace.set_native_alerts(Box::new(move |alert, _| {
+        recorded.borrow_mut().push(alert);
+        Box::pin(std::future::ready(NativeAlertAnswer::Cancel))
+    }));
+    workspace.service_native_picker(&NoNativeParent, &context);
+    let alerts = alerts.borrow();
+    let [report] = alerts.as_slice() else {
+        panic!("one native extraction report must be shown");
+    };
+    assert_eq!(report.question, "Extraction complete");
+    assert!(report.detail.contains(WARNING), "{}", report.detail);
+
+    let entries = logged(&workspace);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].kind, ActivityKind::Extract);
+    assert_eq!(entries[0].warnings, [WARNING]);
+    workspace.dispatch_command(WorkspaceCommand::ShowActivity, &context);
+    let view = workspace.form(FormWindow::Activity, &context).unwrap();
+    let arcforge_form::Control::Table(table) = &view.pages[0].rows[0].control else {
+        panic!("Activity must show a table");
+    };
+    let detail = &table.selection().expect("the extraction entry").detail;
+    assert!(detail.contains(WARNING), "{detail}");
+}
+
+#[test]
+fn a_canceled_extraction_with_retained_output_has_one_activity_entry() {
+    let fixture = Fixture::new(b"placeholder.txt");
+    let source = stored_zip_entries(&[(b"a.txt", b"first"), (b"b.txt", b"second")]);
+    fs::write(&fixture.path, &source).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let jobs = hold_jobs(&mut workspace);
+    workspace.review_extraction_parent(ExtractionScope::All, fixture.directory.clone(), false);
+    workspace.extraction.placement = Placement::NewDirectory;
+    workspace.extraction.name_input = "partial".into();
+    workspace.extraction.destination = fixture.directory.join("partial");
+    start_default_extraction(&mut workspace, &context);
+    let request = jobs.try_recv().expect("the extraction was submitted");
+    let cancel = request.cancel.clone();
+    let progress: crate::jobs::ReportProgress = Arc::new(move |step| {
+        if matches!(step, crate::jobs::JobProgress::Extraction(step) if step.completed_entries == 1)
+        {
+            cancel.cancel();
+        }
+    });
+    let result = crate::jobs::execute(&request, &progress);
+    let Ok(Completed::Extraction(report)) = &result else {
+        panic!("a partial extraction must report its output");
+    };
+    assert_eq!(report.status, ExtractionStatus::Cancelled);
+    assert_eq!(report.files_written, 1);
+    jobs.send(Reply {
+        ticket: request.ticket,
+        result,
+    });
+    finish_job(&mut workspace);
+    workspace.poll();
+
+    let entries = logged(&workspace);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].kind, ActivityKind::Extract);
+    assert_eq!(entries[0].outcome, ActivityOutcome::Canceled);
+    assert_eq!(
+        fs::read(fixture.directory.join("partial/a.txt")).unwrap(),
+        b"first"
+    );
+    assert!(!fixture.directory.join("partial/b.txt").exists());
+    assert_eq!(fs::read(&fixture.path).unwrap(), source);
+}
+
+#[test]
+fn a_canceled_save_has_one_activity_entry_and_keeps_staged_edits() {
+    let fixture = Fixture::new(b"note.txt");
+    let source = fs::read(&fixture.path).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.edit(EditAction::Comment("Pending edit".into()), &context);
+    finish_job(&mut workspace);
+    let (worker, requests, replies) = Worker::test_channels();
+    workspace.worker = Some(worker);
+    workspace.dispatch_command(WorkspaceCommand::Save, &context);
+    let request = requests.try_recv().expect("the save was submitted");
+    workspace.dispatch_command(WorkspaceCommand::CancelOperation, &context);
+    let progress: crate::jobs::ReportProgress = Arc::new(|_| {});
+    let result = crate::jobs::execute(&request, &progress);
+    assert!(matches!(result, Err(ArchiveError::Cancelled)));
+    replies
+        .send(Reply {
+            ticket: request.ticket,
+            result,
+        })
+        .unwrap();
+    finish_job(&mut workspace);
+    workspace.poll();
+
+    let entries = logged(&workspace);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].kind, ActivityKind::Save);
+    assert_eq!(entries[0].outcome, ActivityOutcome::Canceled);
+    assert!(workspace.toolbar_state().can_save);
+    assert_eq!(fs::read(&fixture.path).unwrap(), source);
+}
+
+#[test]
 fn the_log_has_no_password_and_no_secret_file_name() {
     let mut fixture = Fixture::new(b"unused.txt");
     fs::remove_file(&fixture.path).unwrap();
