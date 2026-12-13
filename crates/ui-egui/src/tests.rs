@@ -4390,21 +4390,17 @@ fn the_preview_window_offers_quick_look_for_a_large_pdf() {
     let size = egui::vec2(1280.0, 800.0);
     native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
     native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
-    let (button, enabled) = workspace
-        .native_pdf_preview_control()
-        .expect("a large PDF should offer the system renderer");
-    assert!(button.is_positive() && enabled);
+    assert_eq!(
+        workspace.native_pdf_preview_control(),
+        Some(true),
+        "a large PDF should offer the system renderer"
+    );
     let real_worker = workspace.worker.take();
     let (worker, requests, _replies) = Worker::test_channels();
     workspace.worker = Some(worker);
     workspace.open_pdf_in_quick_look(&context);
     native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
-    assert_eq!(
-        workspace
-            .native_pdf_preview_control()
-            .map(|(_, enabled)| enabled),
-        Some(false)
-    );
+    assert_eq!(workspace.native_pdf_preview_control(), Some(false));
     let canceled = requests
         .try_recv()
         .expect("Quick Look starts explicit preparation");

@@ -948,7 +948,7 @@ pub struct ArchiveWorkspace {
     #[cfg(target_os = "macos")]
     quick_look_anchor: Option<(EntryId, egui::Rect)>,
     #[cfg(target_os = "macos")]
-    native_pdf_preview_control: Option<(egui::Rect, bool)>,
+    native_pdf_preview_control: Option<bool>,
     native_startup_controls: [Option<egui::Rect>; 2],
     native_stops: native_stops::NativeStops,
     native_filename_review_attached: bool,
@@ -5692,9 +5692,7 @@ impl ArchiveWorkspace {
             && self.range_preview.as_ref().is_some_and(|page| page.pdf)
             && document.snapshot.supports_quick_look_pdf(entry)
         {
-            let (_, bounds) = ui.allocate_space(egui::vec2(160.0, 27.0));
-            self.native_pdf_preview_control =
-                Some((bounds, !loading && self.toolbar_state().can_preview));
+            self.native_pdf_preview_control = Some(!loading && self.toolbar_state().can_preview);
         }
         if let Some(page) = &self.range_preview {
             let requested_image =
@@ -5791,7 +5789,7 @@ impl ArchiveWorkspace {
     }
 
     #[cfg(target_os = "macos")]
-    pub fn native_pdf_preview_control(&self) -> Option<(egui::Rect, bool)> {
+    pub fn native_pdf_preview_control(&self) -> Option<bool> {
         self.native_pdf_preview_control
     }
 

@@ -1430,11 +1430,7 @@ impl NativeShell {
                         .map(|point| f64::from(point * zoom))
                 };
                 shell.update_preview_window_title(workspace.preview_window_title());
-                shell.update_pdf_preview_control(
-                    workspace
-                        .native_pdf_preview_control()
-                        .map(|(rect, enabled)| (overlay_bounds(rect), enabled)),
-                );
+                shell.update_pdf_preview_control(workspace.native_pdf_preview_control());
                 if let Some(preview) = workspace.native_quick_look() {
                     let file = preview.file;
                     let anchor = preview.anchor.map(overlay_bounds);
@@ -1448,7 +1444,7 @@ impl NativeShell {
                             self.quick_look_file = None;
                             workspace.native_quick_look_closed(context);
                         }
-                    } else {
+                    } else if !preview.from_preview_window || shell.preview_window_is_key() {
                         shell.close_quick_look();
                         self.quick_look_file = None;
                         if shell.show_quick_look(
