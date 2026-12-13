@@ -63,7 +63,12 @@ try {
     $report.review_trail = Move-FocusTo $app.Id @('Review filenames') -Maximum 55 -BeforeKey { Clear-NarratorWindows }
     Press 'Space'
     $report.encoding_trail = Move-FocusTo $app.Id @('Filename encoding') -Maximum 55 -BeforeKey { Clear-NarratorWindows }
+    $null = Wait-PopupValue 'Filename encoding' 'Automatic'
     $report.encoding_focus = Read-FocusedControl
+    if ($report.encoding_focus.name -ne 'Filename encoding' -or
+        $report.encoding_focus.value -ne 'Automatic' -or -not $report.encoding_focus.keyboard_focus) {
+        throw 'Narrator did not read the focused Automatic encoding choice.'
+    }
     Press 'Space'
     Start-Sleep -Milliseconds 850
     Press-MenuKey 'Down'
@@ -72,6 +77,7 @@ try {
     Press-MenuKey 'Escape'
     $null = Wait-PopupValue 'Filename encoding' $report.encoding_focus.value
     $report.encoding_return = Describe-Element (Get-Focused $app.Id)
+    if (-not $report.encoding_return.keyboard_focus) { throw 'Escape did not return focus to the encoding choice.' }
     [void][ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '07-encoding-focus.png'))
     $report.cancel_trail = Move-FocusTo $app.Id @('Cancel') -Maximum 55 -BeforeKey { Clear-NarratorWindows }
     Press 'Space'
@@ -100,7 +106,7 @@ $report.popup_speech = [ordered]@{
     checksum_choice = @($utterances -match '^SHA-256\b')
     checksum_changed = @($utterances -match 'Checksum algorithm.*SHA-256.*(combo box|pop.up)')
     encoding_start = @($utterances -match ('Filename encoding.*' + $encodingValue + '.*(combo box|pop.up)'))
-    encoding_current = @($utterances -match ('^' + $encodingValue + '.*' + $chosen))
+    encoding_current = @($utterances -match ('^' + $encodingValue + '\b.*' + $chosen))
 }
 $report.stage = 'verify Narrator Speech recap'
 if ($report.Contains('checksum_selection_error')) { throw $report.checksum_selection_error }
