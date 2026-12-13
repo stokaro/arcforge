@@ -344,16 +344,19 @@ def logged_state(state: dict) -> str:
     return f"{text}({logged_state(inner) if isinstance(inner, dict) else camel(inner)})"
 
 
-def capture(png: Path, helper: Path | None, pid: int | None) -> dict:
+def capture(png: Path, helper: Path | None, pid: int | None, window_id: int | None = None) -> dict:
     if helper is not None and pid is not None:
-        result = run(helper, pid, png, check=False, timeout=30)
+        exact = [window_id] if window_id is not None else []
+        result = run(helper, pid, png, *exact, check=False, timeout=30)
         try:
             report = json.loads(result.stdout)
         except ValueError:
             report = {"status": "unavailable", "reason": result.stderr.strip()}
-        if report.get("status") == "captured":
+        if report.get("status") == "captured" or window_id is not None:
             return report
         fallback = {"window_capture": report.get("reason") or report.get("status")}
+    elif window_id is not None:
+        return {"status": "unavailable", "reason": "exact window capture needs a helper and a process ID"}
     else:
         fallback = {}
     result = run("/usr/sbin/screencapture", "-x", png, check=False, timeout=30)
@@ -512,10 +515,12 @@ def names(texts: dict, name: str) -> bool:
     return any(wanted in "".join(text.split()).casefold() for text in texts.get("texts", []))
 
 
-def panel_title(helper: Path | None, pid: int, png: Path, name: str | None = None) -> dict:
+def panel_title(
+    helper: Path | None, pid: int, png: Path, name: str | None = None, window_id: int | None = None,
+) -> dict:
     """Capture the panel of `pid` and read its texts; with `name`, say
     whether one of them names that file."""
-    shot = capture(png, helper, pid)
+    shot = capture(png, helper, pid, window_id)
     texts = recognized_texts(helper, png) if shot.get("status") == "captured" else {
         "status": "unavailable", "reason": shot.get("reason", "the panel was not captured"),
     }
@@ -525,12 +530,14 @@ def panel_title(helper: Path | None, pid: int, png: Path, name: str | None = Non
     return texts
 
 
-def wait_for_title(helper: Path | None, pid: int, png: Path, name: str, timeout: float) -> dict:
+def wait_for_title(
+    helper: Path | None, pid: int, png: Path, name: str, timeout: float, window_id: int | None = None,
+) -> dict:
     """The panel's texts once its capture names `name`, or the last ones
     read when `timeout` seconds passed."""
     deadline = time.monotonic() + min(timeout, 15)
     while True:
-        texts = panel_title(helper, pid, png, name)
+        texts = panel_title(helper, pid, png, name, window_id)
         if texts["shows"] or texts.get("status") != "observed" or time.monotonic() >= deadline:
             return texts
         time.sleep(0.5)

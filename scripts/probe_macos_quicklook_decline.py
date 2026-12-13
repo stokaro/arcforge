@@ -24,6 +24,7 @@ def observe(path, probe, helper, options):
         if panel := finder.get("panel"):
             title = quicklook.wait_for_title(
                 helper, panel["pid"], options.output / f"{path.stem}.png", path.name, options.timeout,
+                window_id=panel["id"],
             )
         _, lines = probe.extension_lines(finder["since"])
         requests = [line.split(lifecycle.COMPETITOR_PREFIX, 1)[1].strip() for line in lines]
@@ -61,7 +62,12 @@ def check(options):
         report["scenes"]["declined"] = observe(probe.work / "Declined.zip", probe, helper, options)
         def targeted(scene):
             title = scene["title"]
-            return title.get("shows") is True and title.get("capture", {}).get("capture_kind") == "native-window"
+            capture = title.get("capture", {})
+            panel = scene["finder"].get("panel")
+            return (
+                panel is not None and title.get("shows") is True
+                and capture.get("capture_kind") == "native-window" and capture.get("window_id") == panel["id"]
+            )
 
         system, accepted, declined = (report["scenes"][name] for name in ("system", "accepted", "declined"))
         report["passed"] = (
