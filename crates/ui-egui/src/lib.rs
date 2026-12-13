@@ -11693,8 +11693,18 @@ impl ArchiveWorkspace {
                     ui.small(view.notice);
                     dialog_actions(ui, |ui| {
                         cancel = ui.add_enabled(view.can_cancel, egui::Button::new("Cancel extraction")).clicked();
-                        if view.can_background && ui.button("Continue in background").clicked() {
-                            background = Some(view.serial);
+                        if view.can_background {
+                            let button = ui.button("Continue in background");
+                            #[cfg(all(feature = "native-capture", not(any(windows, target_os = "macos"))))]
+                            if self.capture_operations.is_some() {
+                                ui.ctx().data_mut(|data| data.insert_temp(
+                                    egui::Id::new("capture-extraction-background"),
+                                    (view.serial, button.rect.center()),
+                                ));
+                            }
+                            if button.clicked() {
+                                background = Some(view.serial);
+                            }
                         }
                     });
                 }

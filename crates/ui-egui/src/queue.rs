@@ -184,12 +184,19 @@ impl JobQueue {
                 let started = std::thread::Builder::new()
                     .name(format!("arcforge-job-{id}"))
                     .spawn(move || {
-                        #[cfg(feature = "native-capture")]
-                        if let Some(gate) = gate {
-                            gate.hold(&request.cancel);
-                        }
                         solid.store(reads_solid_stream(&request.task), Ordering::Relaxed);
                         let report = jobs::reporter(&request, &progress, &context);
+                        #[cfg(feature = "native-capture")]
+                        let report = match gate {
+                            Some(gate) if matches!(request.task, Task::Extract { .. }) => {
+                                gate.extraction_report(report, request.cancel.clone())
+                            }
+                            Some(gate) => {
+                                gate.hold(&request.cancel);
+                                report
+                            }
+                            None => report,
+                        };
                         // A job that panics still ends, so the window does
                         // not wait for it forever.
                         let result = catch_unwind(AssertUnwindSafe(|| {

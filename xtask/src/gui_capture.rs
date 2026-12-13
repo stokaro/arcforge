@@ -72,8 +72,9 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("36-extract-conflicts", None),
     ("112-extract-progress", None),
     ("113-extract-progress-canceled", None),
-    // Scene 120 holds an extraction in the background and a test of the
-    // archive; scene 37 stops them first.
+    // Continue the extraction in the background before starting a test.
+    // Scene 37 stops both jobs first.
+    ("127-extract-writing-progress", None),
     ("120-two-operations", None),
     ("37-staged-copies", None),
     ("38-staged-changes", None),
@@ -1210,10 +1211,16 @@ fn capture(
                     let options = read_json(&clients.join("35-extract-options.json"))?;
                     validate_macos_extraction_replay(&options, &observed)?;
                 }
-                if cfg!(windows) && *scene == "112-extract-progress" {
+                if cfg!(windows)
+                    && matches!(
+                        *scene,
+                        "112-extract-progress" | "127-extract-writing-progress"
+                    )
+                {
                     recorded["native_window"] = native_dialog::capture_windows_extraction_progress(
                         root,
                         directory,
+                        scene,
                         child.0.id(),
                         &observed,
                     )?;
@@ -1227,6 +1234,14 @@ fn capture(
                         );
                     }
                     recorded["fixture_and_destination_unchanged"] = json!(true);
+                }
+                if *scene == "120-two-operations" {
+                    let before = read_json(&clients.join("127-extract-writing-progress.json"))?;
+                    validate_background_extraction_transition(&before, &observed)?;
+                    if file_sha256(&fixture)? != fixture_hash {
+                        return Err("background extraction changed the fixture ZIP".into());
+                    }
+                    recorded["same_extraction_continued"] = json!(true);
                 }
                 if cfg!(windows) && *scene == "36-extract-conflicts" {
                     let options = captured
@@ -1249,7 +1264,7 @@ fn capture(
                     "36-extract-conflicts" => {
                         Some(("native_extraction_conflicts", "extraction-conflicts"))
                     }
-                    "112-extract-progress" => {
+                    "112-extract-progress" | "127-extract-writing-progress" => {
                         Some(("native_extraction_progress", "extraction-progress"))
                     }
                     _ => None,
@@ -2341,26 +2356,45 @@ fn validate_extraction_progress_state(value: &Value, canceled: bool) -> Result<(
     Ok(())
 }
 
-/// Scene 120: two operations run beside the window, and its worker is
-/// free (#46).
+fn validate_extraction_writing_state(value: &Value) -> Result<()> {
+    if value["archive_open"] != true
+        || value["archive_name"] != "workspace-demo.zip"
+        || value["snapshot_id"].as_str().is_none_or(str::is_empty)
+        || value["extraction_progress_serial"]
+            .as_u64()
+            .unwrap_or_default()
+            == 0
+        || value["extraction_job"].as_u64().unwrap_or_default() == 0
+        || value["extraction_bytes_written"]
+            .as_u64()
+            .unwrap_or_default()
+            == 0
+        || value["extraction_nothing_written"] != false
+        || value["extraction_progress_canceled"] != false
+    {
+        return Err("the progress capture does not show a writing extraction".into());
+    }
+    Ok(())
+}
+
+/// Scene 120: the extraction and the archive test run beside the window.
 fn validate_operations_state(value: &Value) -> Result<()> {
     let lines: Vec<&str> = value["operations"]
         .as_array()
         .map(|lines| lines.iter().filter_map(Value::as_str).collect())
         .unwrap_or_default();
-    let has = |prefix: &str| {
-        lines
-            .iter()
-            .any(|line| line.starts_with(prefix) && line.ends_with(" · Running…"))
-    };
     if value["archive_open"] != true
         || value["archive_name"] != "workspace-demo.zip"
         || value["snapshot_id"].as_str().is_none_or(str::is_empty)
         || value["operations_button"] != "2 Operations…"
         || lines.len() != 2
-        || !has("Extract “workspace-demo.zip”")
-        || !has("Test “workspace-demo.zip”")
+        || !lines
+            .iter()
+            .any(|line| line.starts_with("Extract “workspace-demo.zip” · Extracting "))
+        || !lines.contains(&"Test “workspace-demo.zip” · Running…")
+        || value["extraction_job"].as_u64().unwrap_or_default() == 0
         || value["worker_idle"] != true
+        || value["archive_can_open"] != true
         || value["workspace_status"] != "Testing “workspace-demo.zip”…"
     {
         return Err(format!(
@@ -2368,6 +2402,17 @@ fn validate_operations_state(value: &Value) -> Result<()> {
             value["operations"], value["workspace_status"]
         )
         .into());
+    }
+    Ok(())
+}
+
+fn validate_background_extraction_transition(before: &Value, after: &Value) -> Result<()> {
+    validate_extraction_writing_state(before)?;
+    validate_operations_state(after)?;
+    if before["snapshot_id"] != after["snapshot_id"]
+        || before["extraction_job"] != after["extraction_job"]
+    {
+        return Err("the background extraction does not match the observed job and archive".into());
     }
     Ok(())
 }
@@ -2786,6 +2831,8 @@ fn validate_scene(
         "112-extract-progress" | "113-extract-progress-canceled"
     ) {
         validate_extraction_progress_state(value, scene == "113-extract-progress-canceled")?;
+    } else if scene == "127-extract-writing-progress" {
+        validate_extraction_writing_state(value)?;
     } else if scene == "120-two-operations" {
         validate_operations_state(value)?;
     } else if scene == "37-staged-copies" {
@@ -6540,7 +6587,10 @@ fn capture_mac_window(
         if let Some(sheet) = sheet_in_region {
             let flag = if matches!(
                 scene,
-                "35-extract-options" | "36-extract-conflicts" | "112-extract-progress"
+                "35-extract-options"
+                    | "36-extract-conflicts"
+                    | "112-extract-progress"
+                    | "127-extract-writing-progress"
             ) {
                 "--with-sheet-window"
             } else {
@@ -10633,6 +10683,46 @@ mod tests {
         after["extraction_progress_serial"] = json!(3);
         after["extraction_nothing_written"] = json!(false);
         assert!(validate_extraction_progress_transition(&before, &after).is_err());
+    }
+
+    #[test]
+    fn background_capture_requires_written_bytes_the_same_job_and_an_available_window() {
+        let mut before = json!({
+            "archive_open": true,
+            "archive_name": "workspace-demo.zip",
+            "snapshot_id": "archive",
+            "extraction_progress_serial": 3,
+            "extraction_job": 7,
+            "extraction_bytes_written": 100,
+            "extraction_progress_canceled": false,
+            "extraction_nothing_written": false,
+        });
+        let after = json!({
+            "archive_open": true,
+            "archive_name": "workspace-demo.zip",
+            "snapshot_id": "archive",
+            "extraction_job": 7,
+            "operations_button": "2 Operations…",
+            "operations": [
+                "Extract “workspace-demo.zip” · Extracting 50% · 100 B of 200 B",
+                "Test “workspace-demo.zip” · Running…",
+            ],
+            "worker_idle": true,
+            "archive_can_open": true,
+            "workspace_status": "Testing “workspace-demo.zip”…",
+        });
+        assert!(validate_background_extraction_transition(&before, &after).is_ok());
+        for (field, invalid) in [
+            ("extraction_job", json!(8)),
+            ("snapshot_id", json!("another archive")),
+            ("archive_can_open", json!(false)),
+        ] {
+            let mut changed = after.clone();
+            changed[field] = invalid;
+            assert!(validate_background_extraction_transition(&before, &changed).is_err());
+        }
+        before["extraction_bytes_written"] = json!(0);
+        assert!(validate_background_extraction_transition(&before, &after).is_err());
     }
 
     #[test]

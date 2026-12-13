@@ -126,6 +126,7 @@ pub enum Scene {
     ExtractConflicts,
     ExtractProgress,
     ExtractProgressCanceled,
+    ExtractWritingProgress,
     /// An extraction in the background and a test of the same archive,
     /// both running beside the window (#46).
     Operations,
@@ -380,6 +381,7 @@ impl Scene {
         Self::ExtractConflicts,
         Self::ExtractProgress,
         Self::ExtractProgressCanceled,
+        Self::ExtractWritingProgress,
         Self::Operations,
         Self::StagedCopies,
         Self::StagedChanges,
@@ -519,6 +521,7 @@ impl Scene {
             Self::ExtractConflicts => "36-extract-conflicts",
             Self::ExtractProgress => "112-extract-progress",
             Self::ExtractProgressCanceled => "113-extract-progress-canceled",
+            Self::ExtractWritingProgress => "127-extract-writing-progress",
             Self::Operations => "120-two-operations",
             Self::StagedCopies => "37-staged-copies",
             Self::StagedChanges => "38-staged-changes",
@@ -1262,6 +1265,8 @@ pub struct ReadyExtractionProgress {
     pub serial: u64,
     pub canceled: bool,
     pub status: String,
+    pub extraction_job: Option<u64>,
+    pub bytes_written: u64,
 }
 
 /// The inspector's archive comment editor with an unsaved draft.
@@ -2034,7 +2039,9 @@ impl ArchiveWorkspace {
             Scene::ExtractProgress | Scene::ExtractProgressCanceled => {
                 return self.prepare_progress_capture(scene, context);
             }
-            Scene::Operations => return self.prepare_operations_capture(context),
+            Scene::ExtractWritingProgress | Scene::Operations => {
+                return self.prepare_operations_capture(scene, context);
+            }
             Scene::ExtractOptions | Scene::ExtractConflicts => {
                 return self.prepare_extraction_capture(scene, context);
             }

@@ -169,11 +169,24 @@ impl ProgressSheet {
 
     #[cfg(feature = "native-capture")]
     pub(super) fn capture_cancel(&self, window: isize) -> bool {
-        if self.window_numbers().is_none_or(|(id, _)| id != window) || !self.cancel.isEnabled() {
+        self.capture_button(window, &self.cancel)
+    }
+
+    #[cfg(feature = "native-capture")]
+    pub(super) fn capture_background(&self, window: isize) -> bool {
+        self.capture_button(window, &self.background)
+    }
+
+    #[cfg(feature = "native-capture")]
+    fn capture_button(&self, window: isize, button: &NSButton) -> bool {
+        if self.window_numbers().is_none_or(|(id, _)| id != window)
+            || button.isHidden()
+            || !button.isEnabled()
+        {
             return false;
         }
         // SAFETY: A nil sender is valid for this AppKit control action.
-        unsafe { self.cancel.performClick(None) };
+        unsafe { button.performClick(None) };
         true
     }
 

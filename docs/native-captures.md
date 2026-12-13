@@ -33,6 +33,14 @@ The local default directory is `target/native-gui/<target>`. CI writes to a fres
 the Rust cache: even an empty restored directory would correctly fail the helper's
 create-new check. The artifact upload reads the same per-run location.
 
+The background extraction replay holds the running ZIP extraction after its
+first write and captures scene `127-extract-writing-progress`. It activates the
+identified AppKit or Win32 button on macOS and Windows. On Linux it sends a
+pointer click to the in-app progress button. Scene `120-two-operations`
+requires the same job in the operation list, a newly started Test Archive job,
+and an available Open command. The observer also compares the source ZIP to its
+original bytes. The next scene cancels the held jobs through the queue.
+
 On Linux, use the session wrapper to start Xvfb, a real Openbox window manager,
 an isolated session D-Bus and the GTK XDG FileChooser portal. It requests Mesa
 software OpenGL and selects GTK through a temporary `portals.conf`; it does not

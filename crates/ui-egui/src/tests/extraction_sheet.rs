@@ -2674,21 +2674,55 @@ fn the_forms_name_only_limits_that_exist() {
     assert!(!limits.contains(&usize::MAX.to_string()), "{limits}");
 }
 
-/// Scene 120 shows an extraction in the background and a test running at
-/// once, both held before they read; the next scene stops them (#46).
+/// Scene 127 captures a writing extraction. Scene 120 observes the same job
+/// in the background beside an archive test. The next scene stops both jobs.
 #[cfg(feature = "native-capture")]
 #[test]
 fn captured_operations_run_together_and_stop_before_the_next_scene() {
     use crate::native_capture::{ReadyScene, Scene};
 
-    let fixture = archive(&[(b"Documents/README.txt", b"new readme")]);
+    let fixture = archive(&[
+        (b"Documents/README.txt", b"new readme"),
+        (b"Documents/Second.txt", b"second entry"),
+    ]);
+    let original = fs::read(&fixture.path).unwrap();
     let context = egui::Context::default();
     let mut workspace = open(&fixture);
+    workspace.set_native_extraction_progress_attached(true);
+    let output = fixture.path.parent().unwrap().join("operations");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let progress = loop {
+        workspace.poll();
+        if let Some(ReadyScene::ExtractionProgress(progress)) = workspace
+            .prepare_operations_capture(Scene::ExtractWritingProgress, &context)
+            .unwrap()
+        {
+            break progress;
+        }
+        assert!(std::time::Instant::now() < deadline, "{}", workspace.status);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    };
+    assert!(progress.bytes_written > 0);
+    let written_bytes: u64 = walk(&output)
+        .iter()
+        .filter_map(|path| path.metadata().ok().filter(|metadata| metadata.is_file()))
+        .map(|metadata| metadata.len())
+        .sum();
+    assert_eq!(written_bytes, progress.bytes_written);
+    assert!(
+        workspace
+            .native_extraction_progress()
+            .unwrap()
+            .can_background
+    );
+    workspace.background_native_extraction_progress(progress.serial, &context);
+    assert!(workspace.native_extraction_progress().is_none());
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     let ready = loop {
         workspace.poll();
-        if let Some(ReadyScene::Operations(ready)) =
-            workspace.prepare_operations_capture(&context).unwrap()
+        if let Some(ReadyScene::Operations(ready)) = workspace
+            .prepare_operations_capture(Scene::Operations, &context)
+            .unwrap()
         {
             break ready;
         }
@@ -2696,16 +2730,18 @@ fn captured_operations_run_together_and_stop_before_the_next_scene() {
         std::thread::sleep(std::time::Duration::from_millis(2));
     };
     let name = fixture.path.file_name().unwrap().to_string_lossy();
+    assert_eq!(Some(ready.extraction_job), progress.extraction_job);
+    assert_eq!(ready.snapshot_id, progress.snapshot_id);
     assert_eq!(ready.button, "2 Operations…");
-    assert_eq!(
-        ready.lines,
-        [
-            format!("Extract “{name}” · Running…"),
-            format!("Test “{name}” · Running…"),
-        ]
+    assert!(
+        ready.lines[0].starts_with(&format!("Extract “{name}” · Extracting ")),
+        "{:?}",
+        ready.lines
     );
+    assert_eq!(ready.lines[1], format!("Test “{name}” · Running…"));
     assert_eq!(ready.status, format!("Testing “{name}”…"));
     assert!(ready.worker_idle);
+    assert!(ready.archive_can_open);
     let text = frame(&mut workspace);
     assert!(text.contains("2 Operations…"), "{text}");
 
@@ -2716,12 +2752,7 @@ fn captured_operations_run_together_and_stop_before_the_next_scene() {
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
     assert!(workspace.operations.is_idle());
-    let output = fixture.path.parent().unwrap().join("operations");
-    let written: Vec<_> = walk(&output);
-    assert!(
-        written.iter().all(|path| path.is_dir()),
-        "a held extraction wrote {written:?}"
-    );
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
 }
 
 #[cfg(feature = "native-capture")]

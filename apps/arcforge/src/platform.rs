@@ -1218,6 +1218,15 @@ impl NativeShell {
         })
     }
 
+    #[cfg(all(target_os = "macos", feature = "native-capture"))]
+    pub(crate) fn capture_background_extraction_progress(&self, window: u64) -> bool {
+        isize::try_from(window).ok().is_some_and(|window| {
+            self.inner
+                .as_ref()
+                .is_some_and(|shell| shell.capture_background_extraction_progress(window))
+        })
+    }
+
     #[cfg(all(windows, feature = "native-capture"))]
     pub(crate) fn windows_extraction_conflict_ids(&self) -> Option<(u64, u64)> {
         self.extraction_window.conflict_window_ids()
