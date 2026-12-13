@@ -15,8 +15,8 @@ use super::session::{Session, write_atomic};
 use super::{RECORD_FORMAT, hex, now_ms, private};
 use crate::archive::extraction::plan_with_apple_double;
 use crate::archive::{
-    AppleDoubleChoice, ArchiveError, ArchiveSnapshot, CancellationToken, DownloadMark,
-    DownloadMarkOutcome, EntryId, EntryKind, ExtractionLimits, ExtractionOptions,
+    AppleDoubleChoice, ArchiveCapability, ArchiveError, ArchiveSnapshot, CancellationToken,
+    DownloadMark, DownloadMarkOutcome, EntryId, EntryKind, ExtractionLimits, ExtractionOptions,
     ExtractionSelection, ExtractionStatus, extract_archive_with,
 };
 
@@ -190,6 +190,7 @@ struct Details {
     relative: PathBuf,
     path: PathBuf,
     source: PathBuf,
+    can_replace: bool,
     record: CopyRecord,
     download_mark: Option<DownloadMark>,
 }
@@ -287,6 +288,9 @@ impl Session {
                                         path: self.path().join(&directory).join(&relative),
                                         relative,
                                         source: snapshot.path().to_path_buf(),
+                                        can_replace: snapshot
+                                            .require(ArchiveCapability::AddFiles)
+                                            .is_ok(),
                                         record,
                                         download_mark,
                                     }),

@@ -324,6 +324,8 @@ unchanged. Otherwise it asks what to do with the edits.
 
 Desktop opening takes an exact visible entry ID, plans it through the core extraction checks and streams it into a copy folder of the window's session (`arcforge_core::archive::temporary`). The same exclusive worker ticket spans extraction and OS dispatch, keeping the copy alive through the terminal result. Before dispatch, errors and cancellation drop the temporary copy, which removes it. After a successful dispatch, the workspace owns the copy: an ordinary copy until ArcForge quits, a decrypted copy until its document closes, another document opens, or its password is forgotten. Releasing, keeping and recovering copies run on a background thread; the workspace presents the native alerts and panels one at a time and only while it is otherwise idle. Quitting waits for that work and for the answers before it closes the window. macOS uses `/usr/bin/open`, Windows uses `ShellExecuteExW` through the `open` dependency, and Linux uses `gio open`. The launcher receives the absolute file path as a native argument.
 
+For the opt-in Wayland drag-out path, an ordinary editor copy from a writable archive carries the checked identities and stamps of the original backing files. A confirmed edit after **Close Archive** checks those stamps on a worker before reopening, then verifies the archive revision, entry, and backing again around staging. The staged input uses the exact editor version the user approved. Only the normal Save operation can publish it.
+
 Linux Open With → Other Application prepares its window identifier on the
 UI event loop. The worker keeps the export and private file alive until
 the OpenURI portal reports the result. It subscribes before sending

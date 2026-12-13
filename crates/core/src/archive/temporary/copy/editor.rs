@@ -12,8 +12,8 @@ use sha2::{Digest as _, Sha256};
 
 mod completion;
 use super::{
-    Sensitivity, Session, TemporaryCopy, Written, hex, identity, modified_nanos, observed_file,
-    private, sha256,
+    DraggedSourceFile, Sensitivity, Session, TemporaryCopy, Written, dragged_source_unchanged, hex,
+    identity, modified_nanos, observed_file, private, sha256,
 };
 use crate::archive::destination::DestinationParent;
 use crate::archive::free_space::{SpaceChecked, check_needed, volume_space};
@@ -38,6 +38,7 @@ pub struct EditorCopy {
     sensitivity: Sensitivity,
     download_mark: Option<DownloadMark>,
     completion_binding: Option<String>,
+    dragged_source: Option<Vec<DraggedSourceFile>>,
 }
 
 /// One version of the file at the exact name handed to the editor.
@@ -136,11 +137,25 @@ impl TemporaryCopy {
             sensitivity: self.sensitivity(),
             download_mark: self.details.download_mark.clone(),
             completion_binding: self.details.record.completion_binding.clone(),
+            dragged_source: if self.details.can_replace
+                && self.sensitivity() == Sensitivity::Ordinary
+            {
+                self.details.record.dragged_source.clone()
+            } else {
+                None
+            },
         }
     }
 }
 
 impl EditorCopy {
+    /// Whether a closed archive is still the exact backing source from the
+    /// drag. None means this copy cannot reopen an archive. Checks the file
+    /// identities on a worker; no archive contents are read.
+    pub fn dragged_source_unchanged(&self) -> Option<bool> {
+        self.dragged_source.as_deref().map(dragged_source_unchanged)
+    }
+
     /// Start reading the editor's current file on a worker. `None` means it
     /// was missing or changed during the read.
     pub fn observe(

@@ -38,7 +38,7 @@ use super::{ArchiveWorkspace, PickerRepaint, archive_label, counted};
 #[path = "editor_watching.rs"]
 mod editor_watching;
 pub(super) use editor_watching::EditorReplacement;
-use editor_watching::{EditorOffer, EditorWatches, Observation, Probe};
+use editor_watching::{ARCHIVE_CHANGED, EditorOffer, EditorWatches, Observation, Probe};
 
 /// What released a group of copies.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -118,6 +118,7 @@ struct RecoveryUpdate {
 
 enum Job {
     ObserveEditor(Box<Probe>),
+    CheckEditorSource(Box<EditorOffer>, u64),
     ExportEditor(Box<EditorReplacement>, PathBuf, PathBuf),
     Release(Why, Vec<TemporaryCopy>),
     Remove(Why, Vec<TemporaryCopy>),
@@ -156,6 +157,7 @@ struct Handled {
 
 enum Reply {
     EditorObserved(Observation),
+    EditorSourceChecked(Box<EditorOffer>, u64, bool),
     EditorExported {
         result: Result<bool, arcforge_core::archive::ArchiveError>,
         copy: PathBuf,
@@ -183,6 +185,10 @@ fn run(job: Job) -> Reply {
     let mut handled = Handled::default();
     let (why, operation) = match job {
         Job::ObserveEditor(probe) => return Reply::EditorObserved(probe.observe()),
+        Job::CheckEditorSource(offer, generation) => {
+            let unchanged = offer.replacement.check_dragged_source().is_ok();
+            return Reply::EditorSourceChecked(offer, generation, unchanged);
+        }
         Job::ExportEditor(replacement, copy, destination) => {
             return Reply::EditorExported {
                 result: replacement.export(&destination),
@@ -325,6 +331,11 @@ enum Exit {
     Done,
 }
 
+enum EditorReopen {
+    Checking(u64),
+    Opening(Box<EditorOffer>),
+}
+
 /// The temporary copies of one window and the prompts about them.
 pub(super) struct TemporaryWork {
     pub(super) editors: EditorWatches,
@@ -339,6 +350,7 @@ pub(super) struct TemporaryWork {
     questions: VecDeque<Question>,
     recovery: Option<Recovery>,
     opening_for_update: Option<RecoveryUpdate>,
+    opening_for_editor: Option<EditorReopen>,
     applying_recovery_update: Option<(Ticket, RecoveryUpdate)>,
     on_screen: Option<OnScreen>,
     exit: Exit,
@@ -362,6 +374,7 @@ impl Default for TemporaryWork {
             questions: VecDeque::new(),
             recovery: None,
             opening_for_update: None,
+            opening_for_editor: None,
             applying_recovery_update: None,
             on_screen: None,
             exit: Exit::Idle,
@@ -435,6 +448,10 @@ impl TemporaryWork {
     }
 
     fn spawn(&mut self, job: Job) {
+        self.start_job(job);
+    }
+
+    fn start_job(&mut self, job: Job) -> bool {
         let sender = self.sender.clone();
         let repaint = self.repaint.clone();
         self.running += 1;
@@ -450,7 +467,9 @@ impl TemporaryWork {
             // Copies the job could not check are kept for the next start.
             self.running -= 1;
             eprintln!("arcforge: temporary file work could not start: {error}");
+            return false;
         }
+        true
     }
 }
 
@@ -1024,6 +1043,9 @@ impl ArchiveWorkspace {
 
     fn apply_temporary_reply(&mut self, reply: Reply) {
         match reply {
+            Reply::EditorSourceChecked(offer, generation, unchanged) => {
+                self.open_editor_source(offer, generation, unchanged);
+            }
             Reply::EditorObserved(observation) => {
                 if let Some(reason) = self.temporary.editors.observe(observation) {
                     self.error = Some(reason);
@@ -1207,6 +1229,7 @@ impl ArchiveWorkspace {
         self.poll_temporary_replies();
         self.poll_temporary_prompt(parent, context);
         self.advance_recovery_update();
+        self.advance_editor_reopen(context);
         if self.advance_exit() {
             context.send_viewport_cmd(egui::ViewportCommand::Close);
         }
@@ -1223,6 +1246,9 @@ impl ArchiveWorkspace {
             return;
         }
         let work = &mut self.temporary;
+        if work.opening_for_editor.is_some() {
+            return;
+        }
         let prompt = if let Some(question) = work.questions.pop_front() {
             Prompt::Question(question)
         } else if work.exit == Exit::Releasing && work.running == 0 && !work.blocked.is_empty() {
@@ -1556,6 +1582,17 @@ impl ArchiveWorkspace {
                 formats: None,
             };
             self.show_temporary_panel(Prompt::Editor(Box::new(offer)), request, parent, context);
+        } else if offer.requires_reopen(self.document_token) {
+            self.status = "Checking the original archive…".into();
+            if self.temporary.start_job(Job::CheckEditorSource(
+                Box::new(offer.clone()),
+                self.generation,
+            )) {
+                self.temporary.opening_for_editor = Some(EditorReopen::Checking(self.generation));
+            } else {
+                offer.problem = Some("ArcForge could not start checking the original archive.");
+                self.temporary.editors.defer(offer);
+            }
         } else if let Some(problem) = offer.conflict(
             self.document_token,
             self.document.as_deref(),
@@ -1564,13 +1601,96 @@ impl ArchiveWorkspace {
             offer.problem = Some(problem);
             self.temporary.editors.defer(offer);
         } else {
-            self.edit(
-                super::edits::EditAction::EditorReplacement(Box::new(offer.replacement.clone())),
-                context,
-            );
-            if let Some(ticket) = self.current {
-                self.temporary.editors.start_update(ticket, offer);
+            self.stage_editor_offer(offer, context);
+        }
+    }
+
+    fn open_editor_source(
+        &mut self,
+        mut offer: Box<EditorOffer>,
+        generation: u64,
+        unchanged: bool,
+    ) {
+        if self.temporary.exit != Exit::Idle
+            || !matches!(
+                self.temporary.opening_for_editor,
+                Some(EditorReopen::Checking(checked)) if checked == generation
+            )
+        {
+            return;
+        }
+        self.temporary.opening_for_editor = None;
+        if !unchanged {
+            offer.problem = Some(ARCHIVE_CHANGED);
+        } else if self.generation != generation
+            || self.current.is_some()
+            || self.transition.is_some()
+            || !self.temporary_prompt_allowed()
+        {
+            offer.problem = Some("A different archive operation took precedence.");
+        }
+        if offer.problem.is_some() {
+            self.temporary.editors.defer(*offer);
+            return;
+        }
+        let Some(context) = self.temporary.repaint.clone() else {
+            return;
+        };
+        let source = offer.replacement.source().to_owned();
+        let already_open = self
+            .document
+            .as_ref()
+            .is_some_and(|document| document.source.path() == source);
+        self.temporary.opening_for_editor = Some(EditorReopen::Opening(offer));
+        if !already_open {
+            // This approval is for the editor file. It cannot confirm
+            // discarding another document's unsaved changes.
+            self.alert_unavailable = None;
+            self.open(source, &context);
+        }
+    }
+
+    fn advance_editor_reopen(&mut self, context: &egui::Context) {
+        if self.temporary.exit != Exit::Idle {
+            self.temporary.opening_for_editor = None;
+            return;
+        }
+        if self.current.is_some() || self.transition.is_some() || !self.temporary_prompt_allowed() {
+            return;
+        }
+        let mut offer = match self.temporary.opening_for_editor.take() {
+            Some(EditorReopen::Opening(offer)) => offer,
+            checking => {
+                self.temporary.opening_for_editor = checking;
+                return;
             }
+        };
+        offer.problem = match self.document.as_deref() {
+            Some(document) if document.source.path() == offer.replacement.source() => {
+                if self.source_changed {
+                    Some(ARCHIVE_CHANGED)
+                } else {
+                    offer.replacement.bind_reopened(document)
+                }
+            }
+            _ => Some("ArcForge could not reopen the original archive."),
+        };
+        if offer.problem.is_some() {
+            self.temporary.editors.defer(*offer);
+        } else {
+            self.stage_editor_offer(*offer, context);
+        }
+    }
+
+    fn stage_editor_offer(&mut self, offer: EditorOffer, context: &egui::Context) {
+        self.edit(
+            super::edits::EditAction::EditorReplacement(Box::new(offer.replacement.clone())),
+            context,
+        );
+        if self.edit_pending
+            && let Some(ticket) = self.current
+        {
+            self.temporary.editors.start_update(ticket, offer);
         }
     }
 
@@ -1713,6 +1833,7 @@ impl TemporaryWork {
             && self.questions.is_empty()
             && self.recovery.is_none()
             && self.opening_for_update.is_none()
+            && self.opening_for_editor.is_none()
             && self.applying_recovery_update.is_none()
     }
 }

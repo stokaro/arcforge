@@ -2732,6 +2732,7 @@ pub(super) fn execute(
                 }
                 EditAction::EditorReplacement(replacement) => {
                     replacement.check(document)?;
+                    replacement.check_reopened_source()?;
                     let checked = revalidate_archive_with_progress(
                         &document.source,
                         &ArchiveLimits::user_started(),
@@ -2747,6 +2748,7 @@ pub(super) fn execute(
                     };
                     edits.replace_input(replacement.entry(), input);
                     check_staged_files(&checked, edits.changes(), &request.cancel)?;
+                    replacement.check_reopened_source()?;
                     source = Arc::new(checked);
                     None
                 }

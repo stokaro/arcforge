@@ -358,6 +358,8 @@ Save in the other application as usual. ArcForge waits for consecutive matching 
 
 **Ignore Once** skips the current save and keeps watching. **Stop Watching** keeps the temporary copy and ends the watch. If the original document has closed, its source changed, the entry was deleted, or a different replacement is already staged, **Save Copy…** writes a checked copy to a new filename and leaves the editor file in place. This also applies to an entry inside a nested archive or an archive that does not support replacement. Temporary-copy recovery still applies when the archive or app closes.
 
+In the opt-in Wayland drag-out build, an ordinary dragged file stays watched after **Close Archive**. **Update Archive** checks the original archive on disk, reopens it through the usual document flow, and stages the editor version for Save. If the archive was moved or replaced, **Save Copy…** keeps the edit separately. Copies made by **Open in Default App** keep the closed-document behavior above.
+
 If an editor saves a document package, use Save As in the editor to keep the package outside ArcForge.
 
 To stage changes automatically, configure the editor's successful-save hook to

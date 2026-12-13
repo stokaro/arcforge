@@ -4118,10 +4118,10 @@ impl ArchiveWorkspace {
         let Some(result) = result else {
             return false;
         };
-        let editor_update = self
-            .temporary
-            .editors
-            .update_finished(reply.ticket, &result);
+        let editor_update =
+            self.temporary
+                .editors
+                .update_finished(reply.ticket, self.document_token, &result);
         let recovered_editor_update = self.finish_recovery_update(
             reply.ticket,
             matches!(&result, Ok(Completed::Edited { .. })),
