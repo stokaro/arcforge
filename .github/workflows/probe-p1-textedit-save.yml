@@ -1,0 +1,53 @@
+name: Probe native TextEdit Save
+
+on:
+  push:
+    branches: [probe/p1-textedit-save]
+
+permissions:
+  contents: read
+
+jobs:
+  macos-textedit:
+    name: Verify the ZIP edit through native TextEdit Save
+    runs-on: macos-26
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: aarch64-apple-darwin
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+      ARCFORGE_CAPTURE_DISPLAY: "GitHub-hosted macOS 26 native desktop session"
+      ARCFORGE_CAPTURE_TEXTEDIT: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: native-gui-macos-26
+          save-if: false
+      - name: Replay the native ZIP editor workflow
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/arcforge-textedit-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          cargo xtask gui-capture --target "$TARGET" --directory "$output"
+          jq -e --arg revision "$GITHUB_SHA"             '.source_commit == $revision and .status == "completed"
+            and .editor_edit.application == "com.apple.TextEdit"
+            and .editor_edit.status == "saved"
+            and .editor_edit.native_document_path_matched == true
+            and .editor_edit.replacement_observed == true
+            and .editor_extraction.source_and_saved_zip_unchanged == true' "$output/capture-run.json"
+      - name: Upload the native editor replay evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-textedit-zip-replay
+          path: ${{ runner.temp }}/arcforge-textedit-${{ github.run_id }}-${{ github.run_attempt }}/
+          if-no-files-found: warn
+          compression-level: 0
+          retention-days: 7
