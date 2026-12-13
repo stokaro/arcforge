@@ -1,0 +1,73 @@
+name: Probe native Notepad Save
+
+on:
+  push:
+    branches: [probe/p1-notepad-save]
+
+permissions:
+  contents: read
+
+jobs:
+  windows-notepad:
+    name: Verify native Notepad Save on ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-pc-windows-msvc
+            runner: windows-2025
+          - target: aarch64-pc-windows-msvc
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      TARGET: ${{ matrix.target }}
+      RUSTUP_TOOLCHAIN: 1.100.1-${{ matrix.target }}
+      ARCFORGE_CAPTURE_NOTEPAD: "1"
+      ARCFORGE_CAPTURE_DISPLAY: "GitHub-hosted Windows native desktop session"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --target $env:TARGET
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.target }}
+          save-if: false
+      - name: Build the native capture application
+        run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
+      - name: Prepare pinned Windows software OpenGL
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Replay the native ZIP editor workflow
+        run: |
+          $output = "$env:RUNNER_TEMP/arcforge-notepad-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          ./scripts/run_windows_native_desktop.ps1 -Check Capture -Output $output
+          $record = Get-Content -Raw (Join-Path $output 'capture-run.json') | ConvertFrom-Json
+          $edit = $record.editor_edit
+          $extraction = $record.editor_extraction
+          if ($record.source_commit -cne $env:GITHUB_SHA -or $record.source_dirty -ne $false -or
+              $record.status -cne 'completed' -or $edit.application -cne 'Notepad' -or
+              $edit.status -cne 'saved' -or $edit.native_document_title_and_text_matched -ne $true -or
+              $edit.saved_copy_path_verified -ne $true -or $edit.replacement_observed -isnot [bool] -or
+              $extraction.source_and_saved_zip_unchanged -ne $true -or
+              $extraction.external_edit_utc_seconds -ne $edit.modification_utc_seconds) {
+            throw 'The verified ZIP editor replay evidence is incomplete.'
+          }
+          $edit | ConvertTo-Json
+      - name: Upload the native editor replay evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-notepad-zip-${{ matrix.target }}
+          path: ${{ runner.temp }}/arcforge-notepad-${{ github.run_id }}-${{ github.run_attempt }}/
+          if-no-files-found: warn
+          compression-level: 0
+          retention-days: 7
+      - name: Remove the Windows capture driver
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
