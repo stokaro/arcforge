@@ -244,10 +244,11 @@ fn copy_extracts_nothing_until_the_window_loses_focus() {
     frame(&mut workspace, &context, false);
     finish_job(&mut workspace);
     let files = clipboard.files().expect("the files went on the clipboard");
-    assert_eq!(
-        files,
-        vec![folder.join("items").join("Docs").join("guide.txt")]
-    );
+    // Spelled as file managers spell it, without the verbatim prefix that
+    // the session folder has on Windows.
+    let expected = folder.join("items").join("Docs").join("guide.txt");
+    let expected = arcforge_core::archive::temporary::plain_path(&expected).unwrap_or(expected);
+    assert_eq!(files, vec![expected]);
     assert_eq!(fs::read(&files[0]).unwrap(), b"guide");
     assert!(!clipboard.0.lock().unwrap().private);
 }
