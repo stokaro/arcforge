@@ -39,6 +39,8 @@ public static class AppDropDesktop {
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
 
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint message, UIntPtr word, IntPtr value);
+
     // Every visible top-level window of a process, owned dialogs included.
     public static IntPtr[] Windows(int pid) {
         var found = new System.Collections.Generic.List<IntPtr>();
@@ -89,8 +91,12 @@ function Answer-Question([string]$Text, [string]$Button, [string]$Frame) {
         $found = Wait-For "the question $Text" {
             foreach ($window in Get-ProcessWindows $process.Id) {
                 if (@(Find-NamesContaining $window $Text).Count -ne 0) {
-                    $control = Find-Typed $window $Button ([System.Windows.Automation.ControlType]::Button)
-                    if ($control) { return , @($window, $control) }
+                    # TaskDialog exposes its buttons as panes named by their
+                    # label, with the control ID in the automation ID.
+                    $control = Find-Named $window $Button
+                    if ($control -and $control.Current.AutomationId -match '^CommandButton_(\d+)$') {
+                        return , @($window, [int]$Matches[1])
+                    }
                 }
             }
         } 25
@@ -110,7 +116,8 @@ function Answer-Question([string]$Text, [string]$Button, [string]$Frame) {
         throw
     }
     if ($Frame) { Capture-Desktop $Frame }
-    $found[1].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    # TDM_CLICK_BUTTON presses the button with that control ID.
+    $null = [AppDropDesktop]::PostMessage($found[0], 0x466, [UIntPtr][uint32]$found[1], [IntPtr]::Zero)
     $null = Wait-For "the question $Text to close" {
         -not (@(Get-ProcessWindows $process.Id) | Where-Object { @(Find-NamesContaining $_ $Text).Count -ne 0 })
     } 15
