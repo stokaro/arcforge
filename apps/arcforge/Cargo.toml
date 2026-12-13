@@ -20,6 +20,9 @@ arcforge-platform-fs.workspace = true
 arcforge-ui-egui.workspace = true
 eframe.workspace = true
 raw-window-handle.workspace = true
+# The clipboard crate the window layer uses already; its file lists carry
+# Copy and Paste between archive windows and file managers (#55).
+arboard = { version = "=3.7.0", default-features = false }
 image = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 
@@ -35,8 +38,6 @@ arcforge-platform-linux.workspace = true
 winit = { version = "=0.30.13", default-features = false, features = ["wayland-csd-adwaita"] }
 
 [target.'cfg(windows)'.dependencies]
-# The clipboard crate the window layer uses already.
-arboard = { version = "=3.7.0", default-features = false }
 arcforge-platform-windows.workspace = true
 
 [lints]

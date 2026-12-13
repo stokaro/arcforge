@@ -9,7 +9,7 @@ The root `Cargo.toml` replaces the crates.io release through
 | Item | Value |
 | --- | --- |
 | Upstream base | tag `v0.30.13`, commit `e9809ef` |
-| Pinned commit | `ad153ccb8e4ab720c310a4da98ea52c44b5214eb` |
+| Pinned commit | `426ed4dea85281d343e787279de65d128c4b58c6` |
 | License | Apache-2.0, unchanged ([`LICENSE`](https://github.com/stokaro/winit/blob/arcforge-0.30/LICENSE)) |
 
 ## Modifications
@@ -55,8 +55,23 @@ The root `Cargo.toml` replaces the crates.io release through
 5. `Cargo.toml`: `dpi` comes from crates.io, as in the published 0.30.13,
    instead of the repository's older in-tree copy. The resolved `dpi` stays
    0.1.2.
+6. `src/platform_impl/linux/wayland/dnd.rs`, `state.rs`, `seat/mod.rs` and
+   `mod.rs`: files dragged onto a window under Wayland arrive as on X11
+   ([#55](https://github.com/stokaro/arcforge/issues/55)). winit 0.30 binds
+   no data device on Wayland, so a drop from a file manager did nothing.
+   Each seat now gets a `wl_data_device`. A drag that offers
+   `text/uri-list` is accepted as a copy; its list is read through the
+   event loop as soon as it enters a window, and each local `file:` URI
+   becomes a `HoveredFile` event and, on the drop, a `DroppedFile` event.
+   Leaving without a drop sends `HoveredFileCancelled`. The drag position
+   arrives as `CursorMoved` in physical pixels, scaled by the window's
+   factor, because the pointer sends nothing while a drag holds it. Other
+   drags are refused. Unit tests cover the URI list. winit's master branch
+   has its own drag and drop API for Wayland (`winit-wayland/src/data_transfer.rs`),
+   which a 0.31 release would bring instead.
 
 The dependency set in `Cargo.lock` is otherwise identical to the crates.io
-release. Drop the patch when a winit release contains both upstream changes and passes
+release. Drop the patch when a winit release contains both upstream changes and the
+Wayland drop of item 6, and passes
 `scripts/check_windows_marquee.ps1` and the step "pin folders" of
 `scripts/check_windows_keyboard_workflow.ps1`, which cover item 4.

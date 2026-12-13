@@ -1,0 +1,583 @@
+//! Files to and from other windows and applications through the clipboard
+//! (#55).
+
+use std::sync::Mutex;
+
+use super::*;
+use crate::file_transfer::{FileClipboard, FileClipboardSupport};
+
+/// Tests that cut or copy run one at a time: the process has one session,
+/// and two tests that copy the same rows would name them by the same text.
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    static SERIAL: Mutex<()> = Mutex::new(());
+    SERIAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// What a test's clipboard holds, shared by every window of the test as
+/// the system clipboard is.
+#[derive(Default)]
+struct Held {
+    files: Option<Vec<PathBuf>>,
+    text: Option<String>,
+    /// The last write asked clipboard histories to leave it out.
+    private: bool,
+    file_writes: usize,
+}
+
+#[derive(Clone, Default)]
+struct TestClipboard(Arc<Mutex<Held>>);
+
+impl TestClipboard {
+    fn install(&self, workspace: &mut ArchiveWorkspace) {
+        workspace.set_file_clipboard(FileClipboardSupport::Available(Box::new(self.clone())));
+    }
+
+    fn set_text(&self, text: &str) {
+        let mut held = self.0.lock().unwrap();
+        held.text = Some(text.to_owned());
+        held.files = None;
+    }
+
+    fn set_files(&self, files: Vec<PathBuf>) {
+        let mut held = self.0.lock().unwrap();
+        held.files = Some(files);
+        held.text = None;
+    }
+
+    fn files(&self) -> Option<Vec<PathBuf>> {
+        self.0.lock().unwrap().files.clone()
+    }
+}
+
+impl FileClipboard for TestClipboard {
+    fn read_files(&mut self) -> Result<Option<Vec<PathBuf>>, ClipboardError> {
+        Ok(self.0.lock().unwrap().files.clone())
+    }
+
+    fn write_files(&mut self, files: &[PathBuf], private: bool) -> Result<(), ClipboardError> {
+        let mut held = self.0.lock().unwrap();
+        held.files = Some(files.to_vec());
+        held.text = None;
+        held.private = private;
+        held.file_writes += 1;
+        Ok(())
+    }
+
+    fn read_text(&mut self) -> Result<Option<String>, ClipboardError> {
+        Ok(self.0.lock().unwrap().text.clone())
+    }
+
+    fn clear(&mut self) -> Result<(), ClipboardError> {
+        let mut held = self.0.lock().unwrap();
+        held.files = None;
+        held.text = None;
+        Ok(())
+    }
+}
+
+/// One frame of `workspace`, with or without focus.
+fn frame(workspace: &mut ArchiveWorkspace, context: &egui::Context, focused: bool) {
+    let mut output = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1050.0, 680.0),
+            )),
+            focused,
+            ..Default::default()
+        },
+        |ui| workspace.show(ui),
+    );
+    output.textures_delta.clear();
+}
+
+/// The text the window put on the clipboard with Cut or Copy, as the
+/// window layer would have.
+fn copied_text(workspace: &ArchiveWorkspace) -> String {
+    workspace
+        .clipboard
+        .as_ref()
+        .expect("rows were cut or copied")
+        .text()
+        .to_owned()
+}
+
+/// Frames until `done` holds.
+fn frames_until(
+    workspace: &mut ArchiveWorkspace,
+    context: &egui::Context,
+    focused: bool,
+    mut done: impl FnMut(&ArchiveWorkspace) -> bool,
+) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !done(workspace) {
+        frame(workspace, context, focused);
+        workspace.poll();
+        assert!(std::time::Instant::now() < deadline, "{}", workspace.status);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+fn select_entry(workspace: &mut ArchiveWorkspace, path: &str) {
+    let document = workspace.document.as_ref().unwrap();
+    let id = document
+        .snapshot
+        .entries
+        .iter()
+        .find(|entry| entry.name.display == path)
+        .map(|entry| entry.id)
+        .expect("the entry exists");
+    workspace.selected_entries = BTreeSet::from([id]);
+    workspace.selected_folders.clear();
+    workspace.selected = Some(id);
+}
+
+fn select_folder(workspace: &mut ArchiveWorkspace, path: &str) {
+    workspace.selected_entries.clear();
+    workspace.selected = None;
+    workspace.selected_folders = BTreeSet::from([path.to_owned()]);
+}
+
+fn entry_paths(workspace: &ArchiveWorkspace) -> Vec<String> {
+    let document = workspace.document.as_ref().unwrap();
+    let mut paths: Vec<String> = document
+        .snapshot
+        .entries
+        .iter()
+        .filter(|entry| !document.edits.removed.contains(&entry.id))
+        .map(|entry| entry.name.display.clone())
+        .chain(
+            document
+                .edits
+                .files()
+                .added
+                .keys()
+                .map(|path| path.to_string()),
+        )
+        .collect();
+    paths.sort();
+    paths
+}
+
+fn second_archive(fixture: &Fixture, name: &str) -> PathBuf {
+    let path = fixture.directory.join(name);
+    fs::write(&path, stored_zip_entries(&[(b"target.txt", b"target")])).unwrap();
+    path
+}
+
+#[test]
+fn pasting_files_from_a_file_manager_stages_the_plan_of_add() {
+    let _serial = serial();
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    let clipboard = TestClipboard::default();
+    clipboard.install(&mut workspace);
+    let file = fixture.directory.join("pasted.txt");
+    fs::write(&file, b"pasted").unwrap();
+    clipboard.set_files(vec![file.clone()]);
+    select_folder(&mut workspace, "Docs/");
+
+    assert!(workspace.can_paste());
+    workspace.dispatch_command(WorkspaceCommand::Paste, &context);
+    finish_job(&mut workspace);
+
+    let review = workspace
+        .add_review
+        .as_ref()
+        .expect("Paste shows the Add review");
+    assert_eq!(review.plan().destination, "Docs");
+    assert!(
+        review
+            .plan()
+            .items
+            .iter()
+            .any(|item| item.path == "Docs/pasted.txt" && item.source.as_deref() == Some(&file))
+    );
+    workspace.answer_add_alert(NativeAlertAnswer::Action(0), &context);
+    finish_job(&mut workspace);
+    assert!(entry_paths(&workspace).contains(&"Docs/pasted.txt".to_owned()));
+}
+
+#[test]
+fn pasting_an_archive_in_an_empty_window_opens_it() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    let clipboard = TestClipboard::default();
+    clipboard.install(&mut workspace);
+    clipboard.set_files(vec![fixture.path.clone()]);
+
+    assert!(workspace.can_paste());
+    workspace.dispatch_command(WorkspaceCommand::Paste, &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.document.as_ref().unwrap().snapshot.path(),
+        fixture.path
+    );
+}
+
+#[test]
+fn copy_extracts_nothing_until_the_window_loses_focus() {
+    let _serial = serial();
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    let clipboard = TestClipboard::default();
+    clipboard.install(&mut workspace);
+    select_entry(&mut workspace, "Docs/guide.txt");
+
+    workspace.dispatch_command(WorkspaceCommand::Copy, &context);
+    clipboard.set_text(&copied_text(&workspace));
+    frames_until(&mut workspace, &context, true, |workspace| {
+        workspace.current_transfer_folder().is_some()
+    });
+    let folder = workspace.current_transfer_folder().unwrap();
+    for _ in 0..5 {
+        frame(&mut workspace, &context, true);
+    }
+    assert!(!folder.join("items").exists(), "nothing is extracted yet");
+    assert_eq!(clipboard.files(), None);
+
+    frame(&mut workspace, &context, false);
+    finish_job(&mut workspace);
+    let files = clipboard.files().expect("the files went on the clipboard");
+    assert_eq!(
+        files,
+        vec![folder.join("items").join("Docs").join("guide.txt")]
+    );
+    assert_eq!(fs::read(&files[0]).unwrap(), b"guide");
+    assert!(!clipboard.0.lock().unwrap().private);
+}
+
+#[test]
+fn paste_within_the_same_archive_extracts_nothing() {
+    let _serial = serial();
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    let clipboard = TestClipboard::default();
+    clipboard.install(&mut workspace);
+    select_entry(&mut workspace, "notes.txt");
+    workspace.dispatch_command(WorkspaceCommand::Copy, &context);
+    clipboard.set_text(&copied_text(&workspace));
+    frames_until(&mut workspace, &context, true, |workspace| {
+        workspace.current_transfer_folder().is_some()
+    });
+    let folder = workspace.current_transfer_folder().unwrap();
+
+    select_folder(&mut workspace, "Archive/");
+    workspace.dispatch_command(WorkspaceCommand::Paste, &context);
+    finish_job(&mut workspace);
+    let copied: Vec<String> = workspace
+        .document
+        .as_ref()
+        .unwrap()
+        .edits
+        .files()
+        .copied
+        .keys()
+        .map(|path| path.to_string())
+        .collect();
+    assert_eq!(copied, ["Archive/notes.txt"]);
+    assert!(!folder.join("items").exists());
+}
+
+#[test]
+fn a_file_clipboard_paste_of_the_windows_own_files_copies_within_the_archive() {
+    let _serial = serial();
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    let clipboard = TestClipboard::default();
+    clipboard.install(&mut workspace);
+    select_entry(&mut workspace, "notes.txt");
+    workspace.dispatch_command(WorkspaceCommand::Copy, &context);
+    clipboard.set_text(&copied_text(&workspace));
+    frames_until(&mut workspace, &context, true, |workspace| {
+        workspace.current_transfer_folder().is_some()
+    });
+    frame(&mut workspace, &context, false);
+    finish_job(&mut workspace);
+    assert!(clipboard.files().is_some());
+
+    select_folder(&mut workspace, "Archive/");
+    workspace.dispatch_command(WorkspaceCommand::Paste, &context);
+    finish_job(&mut workspace);
+    assert!(
+        workspace.add_review.is_none(),
+        "no Add of its own extracted files"
+    );
+    assert!(
+        workspace
+            .document
+            .as_ref()
+            .unwrap()
+            .edits
+            .files()
+            .copied
+            .contains_key("Archive/notes.txt")
+    );
+}
+
+/// Run frames of `source` until `target`'s window job ends: the target
+/// waits for the source to prepare the rows.
+fn paste_from(
+    source: &mut ArchiveWorkspace,
+    target: &mut ArchiveWorkspace,
+    context: &egui::Context,
+    other: &egui::Context,
+) {
+    target.dispatch_command(WorkspaceCommand::Paste, other);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while target.current.is_some() {
+        frame(source, context, false);
+        source.poll();
+        target.poll();
+        assert!(std::time::Instant::now() < deadline, "{}", target.status);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn another_window_pastes_copied_rows_after_asking_for_them() {
+    let _serial = serial();
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut source = moving_workspace(&fixture, &context);
+    let clipboard = TestClipboard::default();
+    clipboard.install(&mut source);
+    select_folder(&mut source, "Docs/");
+    source.dispatch_command(WorkspaceCommand::Copy, &context);
+    clipboard.set_text(&copied_text(&source));
+    frames_until(&mut source, &context, true, |workspace| {
+        workspace.current_transfer_folder().is_some()
+    });
+
+    let other = egui::Context::default();
+    let mut target = ArchiveWorkspace::default();
+    target.open(second_archive(&fixture, "target.zip"), &other);
+    finish_job(&mut target);
+    clipboard.install(&mut target);
+    // The other window cannot read the source's files yet: the clipboard
+    // holds only the text that names the rows.
+    paste_from(&mut source, &mut target, &context, &other);
+
+    let review = target.add_review.as_ref().expect("the rows are planned");
+    let session = arcforge_core::archive::temporary::process_session().unwrap();
+    let sources: Vec<&PathBuf> = review
+        .plan()
+        .items
+        .iter()
+        .filter_map(|item| item.source.as_ref())
+        .collect();
+    assert!(!sources.is_empty());
+    for path in sources {
+        assert!(path.starts_with(session.path()), "{path:?}");
+    }
+    assert!(
+        review
+            .plan()
+            .items
+            .iter()
+            .any(|item| item.path == "Docs/Images/logo.png")
+    );
+    target.answer_add_alert(NativeAlertAnswer::Action(0), &other);
+    finish_job(&mut target);
+    // The source going away leaves the staged items readable.
+    drop(source);
+    target.dispatch_command(WorkspaceCommand::Save, &other);
+    finish_job(&mut target);
+    assert!(target.error.is_none(), "{:?}", target.error);
+    assert!(entry_paths(&target).contains(&"Docs/guide.txt".to_owned()));
+}
+
+#[test]
+fn a_cut_moves_rows_only_after_the_other_window_saved_them() {
+    let _serial = serial();
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut source = moving_workspace(&fixture, &context);
+    let original = fs::read(&fixture.path).unwrap();
+    let clipboard = TestClipboard::default();
+    clipboard.install(&mut source);
+    select_folder(&mut source, "Docs/");
+    source.dispatch_command(WorkspaceCommand::Cut, &context);
+    assert!(
+        source.status.contains("Other apps receive copies."),
+        "{}",
+        source.status
+    );
+    clipboard.set_text(&copied_text(&source));
+    frames_until(&mut source, &context, true, |workspace| {
+        workspace.current_transfer_folder().is_some()
+    });
+
+    let other = egui::Context::default();
+    let mut target = ArchiveWorkspace::default();
+    let target_path = second_archive(&fixture, "target.zip");
+    target.open(target_path.clone(), &other);
+    finish_job(&mut target);
+    clipboard.install(&mut target);
+    paste_from(&mut source, &mut target, &context, &other);
+    target.answer_add_alert(NativeAlertAnswer::Action(0), &other);
+    finish_job(&mut target);
+
+    // Staged in the target is not saved: the source keeps its rows.
+    for _ in 0..20 {
+        frame(&mut source, &context, true);
+        std::thread::sleep(std::time::Duration::from_millis(15));
+    }
+    assert!(
+        !source.has_staged_edits(),
+        "{} / {:?}",
+        source.status,
+        entry_paths(&source)
+    );
+
+    target.dispatch_command(WorkspaceCommand::Save, &other);
+    finish_job(&mut target);
+    assert!(target.error.is_none(), "{:?}", target.error);
+    assert!(
+        target.status.contains("removes the moved items"),
+        "{}",
+        target.status
+    );
+
+    frames_until(
+        &mut source,
+        &context,
+        true,
+        ArchiveWorkspace::has_staged_edits,
+    );
+    finish_job(&mut source);
+    assert_eq!(
+        entry_paths(&source),
+        ["Archive/old.txt", "notes.txt"],
+        "{}",
+        source.status
+    );
+    assert!(
+        source.status.starts_with("Moved 2 items to “target.zip”."),
+        "{}",
+        source.status
+    );
+    // Removal is a staged edit: the file changes only when it is saved.
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    assert!(source.clipboard.is_none());
+}
+
+#[test]
+fn a_cut_whose_target_kept_some_rows_removes_only_the_saved_ones() {
+    let _serial = serial();
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut source = moving_workspace(&fixture, &context);
+    let document = source.document.clone().unwrap();
+    let keys = vec![RowKey::Folder("Docs/".into())];
+    let saved = BTreeSet::from(["Docs/guide.txt".to_owned()]);
+    let moved = crate::file_transfer::moved_entries_for_test(&document, &keys, &saved);
+    let names: Vec<String> = moved
+        .iter()
+        .map(|id| document.entry(*id).unwrap().name.display.clone())
+        .collect();
+    assert_eq!(names, ["Docs/guide.txt"]);
+    source.selected_entries.clear();
+}
+
+#[test]
+fn the_clipboard_names_selected_folders_and_not_what_they_hold() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let workspace = moving_workspace(&fixture, &context);
+    let document = workspace.document.clone().unwrap();
+    let guide = document
+        .snapshot
+        .entries
+        .iter()
+        .find(|entry| entry.name.display == "Docs/guide.txt")
+        .unwrap()
+        .id;
+    let keys = vec![RowKey::Folder("Docs/".into()), RowKey::Entry(guide)];
+    assert_eq!(
+        crate::file_transfer::top_items_for_test(&document, &keys),
+        ["Docs"]
+    );
+}
+
+#[test]
+fn quitting_takes_the_prepared_files_off_the_clipboard() {
+    let _serial = serial();
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    let clipboard = TestClipboard::default();
+    clipboard.install(&mut workspace);
+    select_entry(&mut workspace, "notes.txt");
+    workspace.dispatch_command(WorkspaceCommand::Copy, &context);
+    clipboard.set_text(&copied_text(&workspace));
+    frames_until(&mut workspace, &context, true, |workspace| {
+        workspace.current_transfer_folder().is_some()
+    });
+    let folder = workspace.current_transfer_folder().unwrap();
+    frame(&mut workspace, &context, false);
+    finish_job(&mut workspace);
+    assert!(clipboard.files().is_some());
+
+    workspace.release_transfers();
+    assert_eq!(clipboard.files(), None);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while folder.exists() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the folder is removed"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_window_without_a_file_clipboard_still_hands_rows_to_other_windows() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    workspace.set_file_clipboard(FileClipboardSupport::Missing(
+        "this Wayland session has no X server",
+    ));
+    select_entry(&mut workspace, "notes.txt");
+    workspace.dispatch_command(WorkspaceCommand::Copy, &context);
+    assert!(
+        workspace
+            .status
+            .ends_with("Other ArcForge windows can paste them too."),
+        "{}",
+        workspace.status
+    );
+}
+
+#[test]
+fn copy_is_available_in_an_archive_that_cannot_be_changed() {
+    let _serial = serial();
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    let clipboard = TestClipboard::default();
+    clipboard.install(&mut workspace);
+    select_entry(&mut workspace, "notes.txt");
+    // Staged edits keep rows within the archive: they are not on disk.
+    workspace.edit(EditAction::Comment("changed".into()), &context);
+    finish_job(&mut workspace);
+    select_entry(&mut workspace, "notes.txt");
+    assert!(!workspace.can_hand_out());
+    workspace.dispatch_command(WorkspaceCommand::Copy, &context);
+    assert!(
+        workspace
+            .status
+            .ends_with("Save the archive to paste them in other apps."),
+        "{}",
+        workspace.status
+    );
+    assert!(workspace.current_transfer_folder().is_none());
+}

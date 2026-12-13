@@ -12,6 +12,7 @@ mod alert_replay;
 mod applications;
 #[cfg(feature = "native-capture")]
 mod capture;
+mod file_clipboard;
 #[cfg(target_os = "macos")]
 mod folder_access;
 #[cfg(any(windows, target_os = "macos"))]
@@ -173,6 +174,7 @@ fn main() -> ExitCode {
             platform::install_clipboard(&creation.egui_ctx);
             platform::install_alerts(&mut workspace);
             platform::install_credentials(&mut workspace);
+            workspace.set_file_clipboard(file_clipboard::support());
             platform::install_file_icons(&mut workspace, &creation.egui_ctx);
             // A private folder for copies opened in other apps, and the
             // offer to recover what a session that ended unexpectedly left.

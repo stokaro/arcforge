@@ -45,6 +45,12 @@ pub(super) enum Operation {
         label: String,
         task: Option<Box<Task>>,
     },
+    /// The extraction of cut or copied rows for other windows and
+    /// applications (#55).
+    Transfer {
+        label: String,
+        task: Option<Box<Task>>,
+    },
 }
 
 impl Operation {
@@ -90,13 +96,29 @@ impl Operation {
             }
             Self::Convert { request, .. } => Task::ConvertArchive(request.as_ref().clone()),
             Self::Create { task, .. } => *task.take()?,
+            Self::Transfer { task, .. } => match task.as_deref()? {
+                Task::PrepareTransfer {
+                    document,
+                    selection,
+                    folders,
+                    outgoing,
+                    items,
+                } => Task::PrepareTransfer {
+                    document: Arc::clone(document),
+                    selection: selection.clone(),
+                    folders: folders.clone(),
+                    outgoing: Arc::clone(outgoing),
+                    items: items.clone(),
+                },
+                _ => return None,
+            },
         })
     }
 
     fn kind(&self) -> JobKind {
         match self {
             Self::Test { .. } => JobKind::Test,
-            Self::Extract { .. } => JobKind::Extract,
+            Self::Extract { .. } | Self::Transfer { .. } => JobKind::Extract,
             Self::Convert { .. } => JobKind::Convert,
             Self::Create { .. } => JobKind::Create,
         }
@@ -107,7 +129,8 @@ impl Operation {
             Self::Test { label, .. }
             | Self::Extract { label, .. }
             | Self::Convert { label, .. }
-            | Self::Create { label, .. } => label,
+            | Self::Create { label, .. }
+            | Self::Transfer { label, .. } => label,
         }
     }
 
@@ -118,6 +141,10 @@ impl Operation {
             Self::Extract { request, .. } => Some(&request.document),
             Self::Convert { request, .. } => Some(&request.document),
             Self::Create { .. } => None,
+            Self::Transfer { task, .. } => match task.as_deref()? {
+                Task::PrepareTransfer { document, .. } => Some(document),
+                _ => None,
+            },
         }
     }
 }
@@ -555,6 +582,17 @@ impl ArchiveWorkspace {
             }
             Operation::Create { label, .. } => {
                 self.finish_creation_job(id, &label, stopping, reply.result)
+            }
+            Operation::Transfer { .. } => {
+                let outcome = outcome_of(&reply.result);
+                let result = match reply.result {
+                    Ok(Completed::TransferPrepared(paths)) => Ok(paths),
+                    Ok(_) => Err("the items could not be extracted".to_owned()),
+                    Err(ArchiveError::Cancelled) => Err("preparing them was stopped".to_owned()),
+                    Err(error) => Err(super::native_path::archive_error(&error)),
+                };
+                self.finish_transfer(id, result);
+                (outcome, true)
             }
         };
         if over && let Some(finished) = finished {

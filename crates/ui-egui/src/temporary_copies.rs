@@ -844,6 +844,7 @@ impl ArchiveWorkspace {
 
     /// Release the decrypted copies of document `document`.
     pub(super) fn release_sensitive_copies(&mut self, document: u64, why: Why) {
+        self.release_sensitive_transfers(document);
         let (release, keep) = std::mem::take(&mut self.temporary.copies)
             .into_iter()
             .partition::<Vec<_>, _>(|copy| {
@@ -862,6 +863,7 @@ impl ArchiveWorkspace {
         match self.temporary.exit {
             Exit::Done => return false,
             Exit::Idle => {
+                self.release_transfers();
                 self.temporary.editors.suspend();
                 self.temporary.exit = Exit::Requested;
             }

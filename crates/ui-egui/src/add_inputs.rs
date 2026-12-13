@@ -36,6 +36,8 @@ pub(super) struct AddReview {
     sync_source: Option<PathBuf>,
     page: usize,
     alert: Option<(NativeAlertFuture, Waker)>,
+    /// Items of other windows' transfers among the inputs (#55).
+    transfer: Option<super::file_transfer::TransferIn>,
 }
 
 impl ArchiveWorkspace {
@@ -50,7 +52,7 @@ impl ArchiveWorkspace {
             })
     }
 
-    fn add_target(&self, mode: UpdateMode, folder_picker: bool) -> Option<AddTarget> {
+    pub(super) fn add_target(&self, mode: UpdateMode, folder_picker: bool) -> Option<AddTarget> {
         if !self.can_add() {
             return None;
         }
@@ -118,6 +120,7 @@ impl ArchiveWorkspace {
                 target,
                 sources,
                 check_archive_drop,
+                named: None,
             },
             true,
             "Checking files and folders…",
@@ -132,6 +135,7 @@ impl ArchiveWorkspace {
         summary: PlanSummary,
         sync_source: Option<PathBuf>,
         write_profile: ZipWriteProfile,
+        transfer: Option<super::file_transfer::TransferIn>,
     ) {
         self.status = "Review the proposed changes.".into();
         self.add_review = Some(AddReview {
@@ -142,6 +146,7 @@ impl ArchiveWorkspace {
             sync_source,
             page: 0,
             alert: None,
+            transfer,
         });
     }
 
@@ -207,6 +212,7 @@ impl ArchiveWorkspace {
             }
             NativeAlertAnswer::Action(0) if review.can_stage() => {
                 self.edit(EditAction::AddInputs(review.plan), context);
+                self.adopt_transfer_in(review.transfer);
             }
             NativeAlertAnswer::Action(index)
                 if review.next_action(self.native_input_review.is_some()) == Some(index) =>
@@ -224,6 +230,11 @@ impl ArchiveWorkspace {
 }
 
 impl AddReview {
+    #[cfg(test)]
+    pub(super) fn plan(&self) -> &InputPlan {
+        &self.plan
+    }
+
     fn can_stage(&self) -> bool {
         self.summary.added != 0 || self.summary.replaced != 0 || self.summary.deleted != 0
     }

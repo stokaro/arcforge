@@ -1,0 +1,362 @@
+//! Transfer folders between windows (#55).
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use super::*;
+use crate::archive::temporary::Session;
+
+static NEXT: AtomicU64 = AtomicU64::new(0);
+
+/// A recovery root of its own for one test, removed afterwards.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> Self {
+        let path = fs::canonicalize(std::env::temp_dir())
+            .unwrap()
+            .join(format!(
+                "arcforge-transfer-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+
+    fn session(&self) -> Arc<Session> {
+        Session::start(&self.0.join("root")).unwrap()
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A transfer of `Docs/a.txt` and `Docs/sub/b.txt` cut from `a.zip`, with
+/// `Docs` extracted and published.
+fn published(session: &Arc<Session>, text: &str, cut: bool) -> (Outgoing, Vec<PathBuf>) {
+    let outgoing = Outgoing::create(
+        session,
+        clipboard_key(text),
+        cut,
+        "a.zip",
+        Sensitivity::Ordinary,
+    )
+    .unwrap();
+    let items = outgoing.items_path();
+    fs::create_dir_all(items.join("Docs/sub")).unwrap();
+    fs::write(items.join("Docs/a.txt"), b"alpha").unwrap();
+    fs::write(items.join("Docs/sub/b.txt"), b"beta").unwrap();
+    let paths = outgoing
+        .publish(&["Docs".to_owned(), "missing.txt".to_owned()])
+        .unwrap();
+    (outgoing, paths)
+}
+
+#[test]
+fn a_published_transfer_lists_only_the_items_that_exist() {
+    let scratch = Scratch::new();
+    let session = scratch.session();
+    let (outgoing, paths) = published(&session, "Docs", false);
+    assert_eq!(paths, vec![outgoing.items_path().join("Docs")]);
+}
+
+#[test]
+fn another_window_finds_a_transfer_by_its_clipboard_text_and_never_by_names() {
+    let scratch = Scratch::new();
+    let source = scratch.session();
+    let target = scratch.session();
+    let (outgoing, _) = published(&source, "Docs\r\nnotes.txt", true);
+    let record = fs::read_to_string(outgoing.path().join(TICKET)).unwrap();
+    assert!(!record.contains("Docs"), "{record}");
+
+    let ticket = Ticket::find_by_key(&target, &clipboard_key("Docs\nnotes.txt")).unwrap();
+    assert!(!ticket.own());
+    assert!(ticket.cut());
+    assert_eq!(ticket.archive(), "a.zip");
+    assert!(Ticket::find_by_key(&target, &clipboard_key("other")).is_none());
+}
+
+#[test]
+fn a_window_waits_for_the_items_and_asks_the_source_for_them() {
+    let scratch = Scratch::new();
+    let source = scratch.session();
+    let target = scratch.session();
+    let outgoing = Outgoing::create(
+        &source,
+        clipboard_key("Docs"),
+        false,
+        "a.zip",
+        Sensitivity::Ordinary,
+    )
+    .unwrap();
+    let ticket = Ticket::find_by_key(&target, &clipboard_key("Docs")).unwrap();
+    assert_eq!(ticket.state(), TicketState::Pending);
+    assert!(!outgoing.wanted());
+
+    std::thread::scope(|scope| {
+        let waiting = scope.spawn(|| ticket.wait_ready(&CancellationToken::new()));
+        while !outgoing.wanted() {
+            std::thread::yield_now();
+        }
+        fs::create_dir_all(outgoing.items_path().join("Docs")).unwrap();
+        outgoing.publish(&["Docs".to_owned()]).unwrap();
+        assert_eq!(
+            waiting.join().unwrap().unwrap(),
+            vec![outgoing.items_path().join("Docs")]
+        );
+    });
+}
+
+#[test]
+fn waiting_ends_with_the_reason_or_when_the_source_is_gone() {
+    let scratch = Scratch::new();
+    let source = scratch.session();
+    let target = scratch.session();
+    let outgoing = Outgoing::create(
+        &source,
+        clipboard_key("Docs"),
+        false,
+        "a.zip",
+        Sensitivity::Ordinary,
+    )
+    .unwrap();
+    let ticket = Ticket::find_by_key(&target, &clipboard_key("Docs")).unwrap();
+    outgoing.fail("the disk is full").unwrap();
+    assert_eq!(
+        ticket.wait_ready(&CancellationToken::new()).unwrap_err(),
+        ArchiveError::Io("the disk is full".into())
+    );
+    drop(outgoing);
+    assert_eq!(ticket.state(), TicketState::Gone);
+
+    let outgoing = Outgoing::create(
+        &source,
+        clipboard_key("Again"),
+        false,
+        "a.zip",
+        Sensitivity::Ordinary,
+    )
+    .unwrap();
+    let ticket = Ticket::find_by_key(&target, &clipboard_key("Again")).unwrap();
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    assert_eq!(
+        ticket.wait_ready(&cancel).unwrap_err(),
+        ArchiveError::Cancelled
+    );
+    drop(outgoing);
+}
+
+#[test]
+fn a_transfer_of_a_session_whose_process_ended_is_not_found() {
+    let scratch = Scratch::new();
+    let source = scratch.session();
+    let target = scratch.session();
+    let (outgoing, _) = published(&source, "Docs", false);
+    // The lock of an ended process can be taken.
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .open(source.path().join(LOCK_FILE))
+        .unwrap();
+    // This process holds it for the source session, so release that one
+    // the way an ended process does.
+    source.release_lock_for_test();
+    assert!(lock.try_lock().is_ok());
+    drop(lock);
+    assert!(Ticket::find_by_key(&target, &clipboard_key("Docs")).is_none());
+    drop(outgoing);
+}
+
+#[test]
+fn pasted_items_are_linked_into_the_target_session_and_keep_their_data() {
+    let scratch = Scratch::new();
+    let source = scratch.session();
+    let target = scratch.session();
+    let (outgoing, paths) = published(&source, "Docs", true);
+    let unrelated = scratch.0.join("plain.txt");
+    fs::write(&unrelated, b"plain").unwrap();
+    let mut sources = paths.clone();
+    sources.push(unrelated.clone());
+
+    let imported = import(&target, &sources, &CancellationToken::new())
+        .unwrap()
+        .unwrap();
+    assert!(imported.folder.path().starts_with(target.path()));
+    assert_eq!(imported.sources.len(), 2);
+    assert_eq!(imported.sources[1], unrelated);
+    let copy = &imported.sources[0];
+    assert!(copy.starts_with(imported.folder.path()));
+    assert_eq!(copy.file_name().unwrap(), "Docs");
+    assert_eq!(fs::read(copy.join("a.txt")).unwrap(), b"alpha");
+    assert_eq!(fs::read(copy.join("sub/b.txt")).unwrap(), b"beta");
+    assert_eq!(imported.tickets.len(), 1);
+    assert!(imported.tickets[0].moving);
+
+    // The source going away leaves the target's copies.
+    drop(outgoing);
+    assert_eq!(fs::read(copy.join("a.txt")).unwrap(), b"alpha");
+}
+
+#[test]
+fn sources_outside_any_transfer_are_not_imported() {
+    let scratch = Scratch::new();
+    let target = scratch.session();
+    let plain = scratch.0.join("plain.txt");
+    fs::write(&plain, b"plain").unwrap();
+    assert!(
+        import(&target, &[plain], &CancellationToken::new())
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn the_saved_paths_of_a_transfer_map_back_to_its_items() {
+    let scratch = Scratch::new();
+    let source = scratch.session();
+    let target = scratch.session();
+    let (_outgoing, paths) = published(&source, "Docs", true);
+    let imported = import(&target, &paths, &CancellationToken::new())
+        .unwrap()
+        .unwrap();
+    let copy = &imported.sources[0];
+    let other = scratch.0.join("plain.txt");
+    let saved = imported.tickets[0].saved([
+        (copy.as_path(), true),
+        (copy.join("a.txt").as_path(), false),
+        (other.as_path(), false),
+    ]);
+    assert_eq!(
+        saved,
+        BTreeSet::from(["Docs/".to_owned(), "Docs/a.txt".to_owned()])
+    );
+}
+
+#[test]
+fn a_cut_moves_only_while_its_source_takes_the_items() {
+    let scratch = Scratch::new();
+    let source = scratch.session();
+    let target = scratch.session();
+    let (outgoing, paths) = published(&source, "Docs", true);
+    let imported = import(&target, &paths, &CancellationToken::new())
+        .unwrap()
+        .unwrap();
+    let ticket = &imported.tickets[0].ticket;
+    let saved = BTreeSet::from(["Docs/a.txt".to_owned()]);
+    assert!(ticket.report_moved("b.zip", &saved).unwrap());
+    assert_eq!(
+        outgoing.moved().unwrap(),
+        Some(Moved {
+            archive: "b.zip".into(),
+            paths: saved.clone(),
+        })
+    );
+
+    outgoing.withdraw();
+    assert!(!ticket.live());
+    assert!(!ticket.report_moved("b.zip", &saved).unwrap());
+}
+
+#[test]
+fn a_copy_is_never_live_and_reports_no_move() {
+    let scratch = Scratch::new();
+    let source = scratch.session();
+    let target = scratch.session();
+    let (outgoing, paths) = published(&source, "Docs", false);
+    let imported = import(&target, &paths, &CancellationToken::new())
+        .unwrap()
+        .unwrap();
+    assert!(!imported.tickets[0].moving);
+    assert!(
+        !imported.tickets[0]
+            .ticket
+            .report_moved("b.zip", &BTreeSet::new())
+            .unwrap()
+    );
+    assert_eq!(outgoing.moved().unwrap(), None);
+}
+
+#[test]
+fn a_sensitive_transfer_is_imported_into_a_sensitive_folder() {
+    let scratch = Scratch::new();
+    let source = scratch.session();
+    let target = scratch.session();
+    let outgoing = Outgoing::create(
+        &source,
+        clipboard_key("secret"),
+        false,
+        "a.zip",
+        Sensitivity::Sensitive,
+    )
+    .unwrap();
+    fs::create_dir_all(outgoing.items_path()).unwrap();
+    fs::write(outgoing.items_path().join("s.txt"), b"s").unwrap();
+    let paths = outgoing.publish(&["s.txt".to_owned()]).unwrap();
+    let imported = import(&target, &paths, &CancellationToken::new())
+        .unwrap()
+        .unwrap();
+    assert_eq!(imported.folder.sensitivity(), Sensitivity::Sensitive);
+}
+
+#[test]
+fn a_path_inside_a_transfer_but_not_below_its_items_is_not_a_transfer_item() {
+    let scratch = Scratch::new();
+    let source = scratch.session();
+    let (outgoing, _) = published(&source, "Docs", false);
+    assert!(Ticket::of_path(&source, &outgoing.path().join(TICKET)).is_none());
+    assert!(Ticket::of_path(&source, &outgoing.items_path()).is_none());
+    let (ticket, item) =
+        Ticket::of_path(&source, &outgoing.items_path().join("Docs").join("a.txt")).unwrap();
+    assert!(ticket.own());
+    assert_eq!(item, "Docs/a.txt");
+}
+
+#[test]
+fn recorded_paths_never_leave_the_items_folder() {
+    assert_eq!(
+        relative_path("Docs/a.txt"),
+        Some(Path::new("Docs").join("a.txt"))
+    );
+    assert_eq!(relative_path("../a.txt"), None);
+    assert_eq!(relative_path("Docs/../../a.txt"), None);
+    assert_eq!(relative_path(""), None);
+    assert_eq!(relative_path("a\0b"), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_among_the_items_is_copied_as_a_link() {
+    let scratch = Scratch::new();
+    let source = scratch.session();
+    let target = scratch.session();
+    let outgoing = Outgoing::create(
+        &source,
+        clipboard_key("link"),
+        false,
+        "a.zip",
+        Sensitivity::Ordinary,
+    )
+    .unwrap();
+    let items = outgoing.items_path();
+    fs::create_dir_all(items.join("Docs")).unwrap();
+    std::os::unix::fs::symlink("/etc/passwd", items.join("Docs/link")).unwrap();
+    let paths = outgoing.publish(&["Docs".to_owned()]).unwrap();
+    let imported = import(&target, &paths, &CancellationToken::new())
+        .unwrap()
+        .unwrap();
+    let link = imported.sources[0].join("link");
+    assert!(
+        fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert_eq!(fs::read_link(&link).unwrap(), Path::new("/etc/passwd"));
+}

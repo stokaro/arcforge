@@ -171,7 +171,9 @@ pub(crate) fn install_credentials(workspace: &mut ArchiveWorkspace) {
 pub(crate) fn install_clipboard(context: &eframe::egui::Context) {
     #[cfg(windows)]
     arcforge_ui_egui::install_clipboard(context, crate::windows_clipboard::WindowsClipboard);
-    #[cfg(not(windows))]
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    arcforge_ui_egui::install_paste_shortcuts(context);
+    #[cfg(not(any(windows, target_os = "linux", target_os = "freebsd")))]
     let _ = context;
 }
 
@@ -2520,8 +2522,10 @@ pub(crate) fn native_options(
 
     eframe::NativeOptions {
         viewport,
-        // ArcForge's own clipboard handles these on Windows.
-        clipboard_shortcuts: !cfg!(windows),
+        // ArcForge's own clipboard handles these on Windows, and on Linux it
+        // takes Paste from the window layer, which drops a paste without
+        // text (#55).
+        clipboard_shortcuts: !cfg!(any(windows, target_os = "linux", target_os = "freebsd")),
         #[cfg(target_os = "macos")]
         renderer: if arcforge_platform_macos::supports_native_shell() {
             eframe::Renderer::Wgpu
