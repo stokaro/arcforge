@@ -512,7 +512,7 @@ mod tests {
 
     #[test]
     fn multi_item_archive_drag_retains_failures_and_waits_for_a_writer_on_close() {
-        let mut workspace = Box::<ArchiveWorkspace>::default();
+        let mut workspace = ArchiveWorkspace::default();
         let cancel = CancellationToken::new();
         let state = Arc::new(Mutex::new(Progress {
             writing: true,
@@ -524,6 +524,7 @@ mod tests {
         });
         assert!(workspace.hold_window_close());
         assert!(cancel.is_cancelled());
+        assert!(workspace.hold_window_close());
 
         {
             let mut progress = state.lock().unwrap();
