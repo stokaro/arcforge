@@ -159,6 +159,25 @@ func copiedNotes() -> [URL] {
 }
 
 /// Press a button of an ArcForge alert by its title.
+/// Choose a menu item of `app` through Accessibility: a keystroke goes to
+/// the frontmost app, which a background tool cannot choose.
+func choose(_ app: AXUIElement, _ matches: (String) -> Bool) -> Bool {
+    guard let bar = attribute(app, "AXMenuBar") else { return false }
+    // SAFETY of the cast: AXMenuBar is an AXUIElement.
+    var nodes = [bar as! AXUIElement]
+    var index = 0
+    while index < nodes.count && index < 2000 {
+        let node = nodes[index]
+        index += 1
+        if attribute(node, "AXRole") as? String == "AXMenuItem",
+           let title = attribute(node, "AXTitle") as? String, matches(title) {
+            return AXUIElementPerformAction(node, "AXPress" as CFString) == .success
+        }
+        nodes += attribute(node, "AXChildren") as? [AXUIElement] ?? []
+    }
+    return false
+}
+
 func press(_ app: AXUIElement, _ title: String) -> Bool {
     for window in windows(app) {
         var nodes = [window]
@@ -433,7 +452,17 @@ func settledDockItem(_ title: String) throws -> CGRect {
         func asked(_ text: String) -> Bool { windows(app).contains { texts($0).contains { $0.contains(text) } } }
         func answer(_ text: String, _ button: String, frame: String? = nil) throws {
             _ = arcforge.activate()
-            _ = try wait("ArcForge did not ask “\(text)”") { asked(text) ? true : nil }
+            do {
+                _ = try wait("ArcForge did not ask “\(text)”") { asked(text) ? true : nil }
+            } catch {
+                // Show what was there instead.
+                try? capture(output, "missing-question")
+                print("ArcForge running: \(application.isRunning); its windows:")
+                for window in windows(app) {
+                    print("- \(attribute(window, "AXTitle") as? String ?? "untitled"): \(texts(window))")
+                }
+                throw error
+            }
             if let frame { try capture(output, frame) }
             _ = try wait("ArcForge's question has no \(button) button") { press(app, button) ? true : nil }
             _ = try wait("The question “\(text)” did not close") { asked(text) ? nil : true }
@@ -442,7 +471,7 @@ func settledDockItem(_ title: String) throws -> CGRect {
         // A change answered with Not Now is asked about again when quitting:
         // Update in Archive stops quitting and stages it.
         try answer(question, "Not Now", frame: "05-update-question")
-        key(12, flags: .maskCommand) // Command-Q quits ArcForge.
+        _ = try wait("ArcForge has no Quit menu item") { choose(app) { $0.hasPrefix("Quit ") } ? true : nil }
         let keepChanges = "Do you want to keep the changes made to “Notes.txt”?"
         try answer(keepChanges, "Update in Archive", frame: "06-quit-question")
         RunLoop.main.run(until: Date().addingTimeInterval(1))
@@ -455,21 +484,21 @@ func settledDockItem(_ title: String) throws -> CGRect {
         let second = "Second edit.\n"
         try append(second, to: copy)
         try answer(question, "Not Now")
-        key(13, flags: .maskCommand) // Command-W closes the archive.
+        _ = try wait("ArcForge has no Close Archive menu item") { choose(app) { $0 == "Close Archive" } ? true : nil }
         let beforeClosing = "Do you want to update “Notes.txt” in “\(archive.lastPathComponent)” before closing it?"
         try answer(beforeClosing, "Update in Archive", frame: "07-before-closing-question")
         RunLoop.main.run(until: Date().addingTimeInterval(1))
         try require(windows(app).contains {
             (attribute($0, "AXTitle") as? String)?.contains(archive.lastPathComponent) == true
         }, "The archive closed after Update in Archive")
-        key(1, flags: .maskCommand) // Command-S saves the archive.
+        _ = try wait("ArcForge has no Save menu item") { choose(app) { $0 == "Save" } ? true : nil }
         _ = try wait("The archive did not receive the edits") {
             entry(archive, "Notes.txt") == original + suffix + second ? true : nil
         }
         try require(entry(archive, "Other.txt") == "outside the selection\n", "Save changed another entry")
         print("Update in Archive before closing staged the newer edit, and Save wrote it.")
 
-        key(12, flags: .maskCommand) // Command-Q quits ArcForge.
+        _ = try wait("ArcForge has no Quit menu item") { choose(app) { $0.hasPrefix("Quit ") } ? true : nil }
         _ = try wait("ArcForge did not quit") { application.isRunning ? nil : true }
         try require(application.terminationStatus == 0, "ArcForge exited with \(application.terminationStatus)")
         try require(FileManager.default.fileExists(atPath: copy.path), "Quitting removed the copy TextEdit opened")
