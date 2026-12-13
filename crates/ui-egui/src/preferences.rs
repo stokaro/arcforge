@@ -141,6 +141,8 @@ pub(super) enum PresetChange {
         after: Option<String>,
         /// The user approved the programs it has now.
         approved: bool,
+        /// A new credential to remove if this save cannot reference it.
+        fresh_password: Option<CredentialId>,
     },
     Remove(String),
     Default(PresetKind, Option<String>),
@@ -153,6 +155,7 @@ impl PresetChange {
                 preset,
                 after,
                 approved,
+                ..
             } => {
                 let mut presets = settings.presets();
                 // A full list: the next read of the file shows it.
@@ -178,6 +181,13 @@ impl PresetChange {
 }
 
 impl Change {
+    fn fresh_password(&self) -> Option<&CredentialId> {
+        match self {
+            Self::Preset(PresetChange::Put { fresh_password, .. }) => fresh_password.as_ref(),
+            _ => None,
+        }
+    }
+
     fn apply(&self, settings: &mut Settings) {
         match self {
             Self::Appearance(appearance) => settings.set_appearance(*appearance),
@@ -263,14 +273,15 @@ impl Change {
 pub(super) struct SettingsSaver {
     changes: mpsc::Sender<Change>,
     /// What the file has after a save, and how many changes were in it.
-    results: mpsc::Receiver<(usize, Result<SaveReport, SaveFailure>)>,
+    results: mpsc::Receiver<(usize, SaveReport)>,
     /// Changes sent and not reported yet.
     waiting: usize,
 }
 
 struct SaveReport {
-    settings: Settings,
+    result: Result<Settings, SaveFailure>,
     credential_warning: Option<String>,
+    forgotten_passwords: Vec<CredentialId>,
 }
 
 enum SaveFailure {
@@ -298,6 +309,7 @@ impl SettingsSaver {
         std::thread::Builder::new()
             .name("arcforge-settings".into())
             .spawn(move || {
+                let mut newer_version = false;
                 while let Ok(first) = pending.recv() {
                     let batch: Vec<Change> =
                         std::iter::once(first).chain(pending.try_iter()).collect();
@@ -308,7 +320,9 @@ impl SettingsSaver {
                         .collect();
                     names.dedup();
                     let mut old_presets = None;
-                    let result = if names.is_empty() {
+                    let result = if newer_version {
+                        Err(SaveFailure::NewerVersion)
+                    } else if names.is_empty() {
                         Settings::load(&path).map_err(|error| {
                             SaveFailure::with_context(error, || {
                                 "The presets could not be read".into()
@@ -333,13 +347,38 @@ impl SettingsSaver {
                             })
                         })
                     };
-                    let result = result.map(|settings| SaveReport {
-                        credential_warning: credentials.as_ref().zip(old_presets).and_then(
-                            |(store, old)| forget_unused_preset_passwords(&path, &old, store),
-                        ),
-                        settings,
-                    });
-                    if reply.send((batch.len(), result)).is_err() {
+                    newer_version |= match &result {
+                        Ok(settings) => settings.uses_newer_schema(),
+                        Err(SaveFailure::NewerVersion) => true,
+                        Err(SaveFailure::Other(_)) => false,
+                    };
+                    let mut credential_warning = None;
+                    let mut forgotten_passwords = Vec::new();
+                    if let Some(store) = &credentials {
+                        if let Some(old) = &old_presets
+                            && result.is_ok()
+                        {
+                            credential_warning = forget_unused_preset_passwords(&path, old, store);
+                        }
+                        let mut fresh = batch.iter().filter_map(Change::fresh_password).peekable();
+                        if fresh.peek().is_some() {
+                            let saved = result.as_ref().ok().map(Settings::presets);
+                            for id in fresh {
+                                let superseded = saved.as_ref().is_some_and(|presets| {
+                                    !presets.items().iter().any(|item| preset_credential(item) == Some(id))
+                                });
+                                if !newer_version && !superseded {
+                                    continue;
+                                }
+                                match store.forget(&CredentialKey::for_preset(id)) {
+                                    Ok(_) => forgotten_passwords.push(id.clone()),
+                                    Err(error) => credential_warning = Some(format!("The unsaved preset password could not be removed: {error}")),
+                                }
+                            }
+                        }
+                    }
+                    let report = SaveReport { result, credential_warning, forgotten_passwords };
+                    if reply.send((batch.len(), report)).is_err() {
                         return;
                     }
                     context.request_repaint();
@@ -1162,25 +1201,28 @@ impl ArchiveWorkspace {
             return;
         };
         let mut newer_version = self.settings_from_newer_version;
-        for (changes, result) in saver.results.try_iter() {
+        let mut forgotten = Vec::new();
+        for (changes, report) in saver.results.try_iter() {
             saver.waiting = saver.waiting.saturating_sub(changes);
-            match result {
+            match report.result {
                 Err(SaveFailure::NewerVersion) => newer_version = true,
-                Ok(report) => {
-                    newer_version |= report.settings.uses_newer_schema();
+                Ok(settings) => {
+                    newer_version |= settings.uses_newer_schema();
                     // A later change is not in this file yet.
                     if saver.waiting == 0 && !newer_version {
-                        self.presets = report.settings.presets();
-                        self.saved_filters = report.settings.saved();
-                        self.stored = report.settings;
-                    }
-                    if let Some(warning) = report.credential_warning {
-                        self.status = warning;
+                        self.presets = settings.presets();
+                        self.saved_filters = settings.saved();
+                        self.stored = settings;
                     }
                 }
                 Err(SaveFailure::Other(error)) => self.status = error,
             }
+            if let Some(warning) = report.credential_warning {
+                self.status = warning;
+            }
+            forgotten.extend(report.forgotten_passwords);
         }
+        self.clear_forgotten_preset_passwords(&forgotten);
         if newer_version {
             self.note_newer_settings();
         }
@@ -1188,5 +1230,27 @@ impl ArchiveWorkspace {
 
     fn note_newer_settings(&mut self) {
         self.settings_from_newer_version = true;
+    }
+
+    fn clear_forgotten_preset_passwords(&mut self, forgotten: &[CredentialId]) {
+        if forgotten.is_empty() {
+            return;
+        }
+        let changed = self
+            .presets
+            .items()
+            .iter()
+            .filter(|item| preset_credential(item).is_some_and(|id| forgotten.contains(id)));
+        let mut presets = self.presets.clone();
+        for mut item in changed.cloned() {
+            match &mut item.value {
+                Ok(Preset::Create(preset)) => preset.password = Some(PasswordPolicy::Ask),
+                Ok(Preset::Extract(preset)) => preset.password = Some(PasswordPolicy::Ask),
+                Err(_) => continue,
+            }
+            let _ = presets.put(item, None);
+        }
+        self.stored.set_presets(&presets);
+        self.presets = presets;
     }
 }

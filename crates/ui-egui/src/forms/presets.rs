@@ -311,6 +311,7 @@ impl ArchiveWorkspace {
                 preset: Box::new(item.clone()),
                 after,
                 approved,
+                fresh_password: None,
             },
             context,
         );
@@ -384,10 +385,7 @@ impl ArchiveWorkspace {
     /// Ask for a path in the system's panel. It belongs to the window that
     /// asked where that one stays open, and to the archive window otherwise.
     pub(super) fn choose_preset_path(&mut self, purpose: PresetPath) {
-        if self.settings_from_newer_version
-            || self.native_picker_pending()
-            || self.preset_work.asking()
-        {
+        if self.native_picker_pending() || self.preset_work.asking() {
             return;
         }
         let from = match purpose {
@@ -563,6 +561,7 @@ impl ArchiveWorkspace {
                     preset: Box::new(item.clone()),
                     after: None,
                     approved: false,
+                    fresh_password: None,
                 },
                 context,
             );
@@ -600,7 +599,10 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn ask_preset_password(&mut self) {
-        if self.native_picker_pending() || self.preset_work.asking() {
+        if self.settings_from_newer_version
+            || self.native_picker_pending()
+            || self.preset_work.asking()
+        {
             return;
         }
         let Some(id) = self.forms.preset.as_ref().map(|state| state.id.clone()) else {

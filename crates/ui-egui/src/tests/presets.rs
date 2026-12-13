@@ -702,11 +702,52 @@ fn a_newer_settings_file_replacing_this_windows_copy_keeps_its_preset_password()
     let bytes = serde_json::to_vec(&future).unwrap();
     fs::write(desk.file(), &bytes).unwrap();
 
+    let row = desk.row(SETTINGS, "Presets");
+    desk.send(
+        SETTINGS,
+        FormEvent::Select {
+            row: row.key,
+            item: Some(table(&row).rows[0].key),
+        },
+    );
     desk.press(SETTINGS, "Presets", "Remove");
     assert!(desk.workspace.presets.named("Work").is_none());
+    desk.workspace.finish_preset_jobs(&desk.context);
     desk.written();
     assert_eq!(fs::read(desk.file()).unwrap(), bytes);
     assert!(store.find(&key).unwrap().is_some());
+}
+
+#[test]
+fn a_newer_file_rejecting_a_preset_save_does_not_leave_its_new_password() {
+    let mut desk = Desk::new(FormHost::Modeless);
+    let memory = Arc::new(MemoryStore::new(StoreKind::Keychain));
+    desk.workspace
+        .set_credential_store(RememberedPasswords::new(memory.clone()));
+    desk.workspace.set_native_password_prompt(Box::new(|_, _| {
+        Box::pin(std::future::ready(PasswordAnswer::Typed {
+            password: Zeroizing::new("secret".into()),
+            confirmation: Some(Zeroizing::new("secret".into())),
+            remember: false,
+        }))
+    }));
+    desk.press(SETTINGS, "Presets", "New…");
+    desk.choose("Format", "ZIP");
+    desk.written();
+    let mut future: serde_json::Value =
+        serde_json::from_slice(&fs::read(desk.file()).unwrap()).unwrap();
+    future["schema_version"] = 99.into();
+    let bytes = serde_json::to_vec(&future).unwrap();
+    fs::write(desk.file(), &bytes).unwrap();
+
+    desk.choose("Password", "Remember a Password…");
+    desk.workspace
+        .service_native_picker(&NoNativeParent, &desk.context);
+    desk.workspace.finish_preset_jobs(&desk.context);
+    desk.written();
+
+    assert_eq!(fs::read(desk.file()).unwrap(), bytes);
+    assert!(!memory.holds(b"secret"));
 }
 
 #[test]
