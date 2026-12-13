@@ -35,12 +35,13 @@ try {
     $null = Wait-PopupValue 'Checksum algorithm' 'CRC32'
     Press 'Space'
     Start-Sleep -Milliseconds 850
-    Press-MenuKey 'Home'
-    Start-Sleep -Milliseconds 2500
-    [void][ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '03-checksum-menu-initial-focus.png'))
+    # The unhighlighted Win32 menu starts at its first item on Down.
     Press-MenuKey 'Down'
     Start-Sleep -Milliseconds 2500
-    [void][ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '04-checksum-menu-down-focus.png'))
+    [void][ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '03-checksum-menu-crc32.png'))
+    Press-MenuKey 'Down'
+    Start-Sleep -Milliseconds 2500
+    [void][ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '04-checksum-menu-sha256.png'))
     Press-MenuKey 'Enter'
     try {
         $null = Wait-For 'SHA-256 as the selected checksum algorithm' {
@@ -59,12 +60,13 @@ try {
     }
 
     $report.stage = 'read and dismiss the filename encoding menu'
-    Press 'Ctrl+Shift+E'
+    $report.review_trail = Move-FocusTo $app.Id @('Review filenames') -Maximum 55 -BeforeKey { Clear-NarratorWindows }
+    Press 'Space'
     $report.encoding_trail = Move-FocusTo $app.Id @('Filename encoding') -Maximum 55 -BeforeKey { Clear-NarratorWindows }
     $report.encoding_focus = Read-FocusedControl
     Press 'Space'
     Start-Sleep -Milliseconds 850
-    Press-MenuKey 'Home'
+    Press-MenuKey 'Down'
     Start-Sleep -Milliseconds 3000
     [void][ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '06-encoding-menu.png'))
     Press-MenuKey 'Escape'
