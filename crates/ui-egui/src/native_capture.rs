@@ -2978,7 +2978,7 @@ impl ArchiveWorkspace {
         })))
     }
 
-    fn prepare_test_capture(
+    pub(super) fn prepare_test_capture(
         &mut self,
         context: &egui::Context,
         fixture: &Path,
@@ -2987,11 +2987,11 @@ impl ArchiveWorkspace {
         if self.current.is_some() || self.open_failure.is_some() {
             return Ok(None);
         }
-        let opened = self
+        let Some(document) = self
             .document
             .as_ref()
-            .is_some_and(|document| document.snapshot.path() == fixture);
-        if !opened {
+            .filter(|document| document.snapshot.path() == fixture)
+        else {
             if self.capture_test_requested {
                 return Err(format!(
                     "{DAMAGED_FIXTURE} did not stay open: {}",
@@ -3004,7 +3004,7 @@ impl ArchiveWorkspace {
                 self.close(context);
             }
             return Ok(None);
-        }
+        };
         if !self.capture_test_requested {
             if !self.toolbar_state().can_test {
                 return Err(format!("{DAMAGED_FIXTURE} cannot be tested"));
@@ -3013,10 +3013,14 @@ impl ArchiveWorkspace {
             self.dispatch_command(WorkspaceCommand::TestArchive, context);
             return Ok(None);
         }
+        // Test Archive runs in the operation queue beside the workspace worker.
+        if self.operations.test_of(document).is_some() {
+            return Ok(None);
+        }
         let Some(alert) = self.test_alert() else {
             return Err(format!(
                 "testing {DAMAGED_FIXTURE} asked no alert: {}",
-                self.status
+                self.error.as_deref().unwrap_or(&self.status)
             ));
         };
         if !self.test_alert_on_screen() {
