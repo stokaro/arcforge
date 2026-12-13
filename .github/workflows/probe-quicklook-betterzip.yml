@@ -1,0 +1,49 @@
+name: BetterZip Quick Look coexistence
+
+on:
+  push:
+    branches: [probe/669-betterzip-coexistence]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  finder:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-26]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49114960390
+          name: arcforge-aarch64-apple-darwin
+          path: ${{ runner.temp }}/arcforge-package
+      - name: Fetch BetterZip from MacItBetter
+        run: curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --output "$RUNNER_TEMP/BetterZip.zip" https://macitbetter.com/BetterZip.zip
+      - name: Observe Finder with both installed providers
+        shell: bash
+        run: |
+          images=("$RUNNER_TEMP"/arcforge-package/*-aarch64-apple-darwin*-unsigned.dmg)
+          test "${#images[@]}" -eq 1
+          test -f "${images[0]}"
+          python3 -B scripts/probe_macos_quicklook_betterzip.py \
+            --dmg "${images[0]}" --betterzip "$RUNNER_TEMP/BetterZip.zip" --betterzip-version 6.2 \
+            --betterzip-sha256 91bbb716426359d2561b87ff9d1606befc52d28f555b4a6464e37da119cd6b8a \
+            --arcforge-source 4e613aa0eeb97e415788cbb81ccbdaa89e76f446 --arcforge-run 49114960390 \
+            --output "$RUNNER_TEMP/betterzip-coexistence"
+      - name: Upload the coexistence evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: betterzip-coexistence-${{ matrix.runner }}
+          path: ${{ runner.temp }}/betterzip-coexistence
+          if-no-files-found: warn
+          retention-days: 7

@@ -368,8 +368,8 @@ class Lifecycle:
             state["launch_services_records"] = self.launch_services_records()
         return state
 
-    def election(self) -> str | None:
-        entries = self.arcforge_entries()
+    def election(self, extension_id: str = EXTENSION_ID) -> str | None:
+        entries = [entry for entry in self.pluginkit_entries("-i", extension_id) if entry["id"] == extension_id]
         return entries[0]["election"] if len(entries) == 1 else None
 
     # What the Quick Look host does.
@@ -825,8 +825,10 @@ return "no Done or Cancel button"''', timeout=30).stdout.strip()
 
     # System Settings.
 
-    def settings(self, enable: bool, name: str) -> dict:
-        """Turn ArcForge's Quick Look switch on or off in System Settings:
+    def settings(
+        self, enable: bool, name: str, *, extension_name: str = "ArcForge", extension_id: str = EXTENSION_ID,
+    ) -> dict:
+        """Turn a Quick Look switch on or off in System Settings:
         General > Login Items & Extensions, under Extensions (By Category on
         macOS 26) the info button of Quick Look, then the switch named
         ArcForge in the sheet. On macOS 15 the switch reads off until the
@@ -889,13 +891,14 @@ tell application "System Events" to tell process "System Settings"
     set everything to entire contents of sheet 1 of window 1
     repeat with element in everything
         try
-            if role of element is "AXCheckBox" and (name of element as text) is "ArcForge" then
+            if role of element is "AXCheckBox" and (name of element as text) is EXTENSION_NAME then
                 ACTION
             end if
         end try
     end repeat
     return "missing"
 end tell'''
+        switch = switch.replace("EXTENSION_NAME", json.dumps(extension_name))
         read = switch.replace("ACTION", "return (value of element as text)")
         # Pressed with its accessibility action, as VoiceOver does; a click
         # at the switch's position did not toggle it in a test VM.
@@ -905,11 +908,11 @@ end tell'''
         result["capture_before"] = self.window_capture("System Settings", f"{name}-before")
         if before not in ("0", "1"):
             self.close_settings()
-            return {**result, "status": "unavailable", "reason": f"no ArcForge switch in the sheet: {before}"}
+            return {**result, "status": "unavailable", "reason": f"no {extension_name} switch in the sheet: {before}"}
         clicks = 0
         wanted = "1" if enable else "0"
         current = before
-        election = self.election()
+        election = self.election(extension_id)
         # Off from the default election takes on, then off.
         if not enable and before == "0" and election != "-":
             osascript(click, timeout=60)
@@ -926,7 +929,7 @@ end tell'''
         result["capture_after"] = self.window_capture("System Settings", f"{name}-after")
         self.close_settings()
         time.sleep(2)
-        result["election_after"] = self.election()
+        result["election_after"] = self.election(extension_id)
         result["status"] = "changed"
         return result
 
