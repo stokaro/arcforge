@@ -1077,6 +1077,12 @@ Run the existing **CI** workflow manually on the intended branch:
   universal one included. It uploads normal workflow artifacts and does not
   create a GitHub release.
 
+For #776, the credential smoke on `9344ce3b0` signed the app, both CLI
+copies, and its nested Quick Look extension with the configured Developer
+ID. Apple accepted the probe, and the job verified the stapled ticket
+after the stored ZIP round trip.
+[Credential smoke job](https://github.com/stokaro/arcforge/actions/runs/49126890934/job/151120647918).
+
 Only trusted same-repository manual runs and the version-tag caller use these
 secrets. Ordinary PR builds keep `sign_macos: false` and require no Apple
 credentials. The smoke job allows 75 minutes; signed macOS native jobs allow
