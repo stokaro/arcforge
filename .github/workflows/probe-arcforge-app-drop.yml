@@ -58,10 +58,31 @@ jobs:
               archive.writestr('Other.txt', 'outside the selection\n')
           PY
           xcrun swiftc scripts/replay_macos_textedit_save.swift -o "$RUNNER_TEMP/replay-textedit"
-          xcrun swiftc -warnings-as-errors scripts/probe_macos_url_receiver.swift -o "$RUNNER_TEMP/url-receiver"
+          # The receiver is an app bundle that opens any file, so the Dock
+          # takes a drop on its icon.
+          receiver="$RUNNER_TEMP/File URL Receiver.app"
+          mkdir -p "$receiver/Contents/MacOS"
+          xcrun swiftc -warnings-as-errors scripts/probe_macos_url_receiver.swift -o "$receiver/Contents/MacOS/url-receiver"
+          cat > "$receiver/Contents/Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleIdentifier</key><string>com.stokaro.arcforge.probe.url-receiver</string>
+            <key>CFBundleName</key><string>File URL Receiver</string>
+            <key>CFBundleExecutable</key><string>url-receiver</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>1.0</string>
+            <key>CFBundleDocumentTypes</key><array><dict>
+              <key>CFBundleTypeRole</key><string>Viewer</string>
+              <key>LSHandlerRank</key><string>Alternate</string>
+              <key>LSItemContentTypes</key><array><string>public.data</string></array>
+            </dict></array>
+          </dict></plist>
+          PLIST
+          /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$receiver"
           xcrun swiftc -parse-as-library -warnings-as-errors scripts/probe_macos_archive_app_drop.swift -o "$RUNNER_TEMP/replay-arcforge-dock"
           "$RUNNER_TEMP/replay-arcforge-dock" "$GITHUB_WORKSPACE/target/$TARGET/debug/arcforge" \
-            "$output/App Drop.zip" "$original" "$RUNNER_TEMP/replay-textedit" "$RUNNER_TEMP/url-receiver" "$output" 2>&1 | tee "$output/replay.log"
+            "$output/App Drop.zip" "$original" "$RUNNER_TEMP/replay-textedit" "$receiver/Contents/MacOS/url-receiver" "$output" 2>&1 | tee "$output/replay.log"
       - name: Upload the replay evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

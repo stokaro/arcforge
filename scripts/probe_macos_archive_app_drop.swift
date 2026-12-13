@@ -1,6 +1,6 @@
-// Drag an archive file from ArcForge onto an app's window and onto
-// TextEdit's Dock icon, edit the copy the Dock opened in TextEdit, and
-// update the archive from the question ArcForge asks (#540).
+// Drag an archive file from ArcForge onto an app's window and onto its
+// Dock icon, edit the copy the Dock opened in TextEdit, and update the
+// archive from the question ArcForge asks (#540).
 import AppKit
 import ApplicationServices
 
@@ -374,12 +374,19 @@ func settledDockItem(_ title: String) throws -> CGRect {
             let files = copiedNotes()
             return files.count == 1 && copyFolders().count == 1 && recordedCopies().count == 1 ? files[0] : nil
         }
+        // What the app recorded: how each delivery came, and its files.
+        func deliveries() -> [[String: Any]] {
+            (try? Data(contentsOf: received))
+                .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["drops"]
+                as? [[String: Any]] ?? []
+        }
         let receipt = try wait("The app's window recorded no drop") { () -> [String: Any]? in
-            (try? Data(contentsOf: received)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            deliveries().first { $0["via"] as? String == "window" }
         }
         try capture(output, "03-app-window-after-drop")
         let files = receipt["files"] as? [[String: String]] ?? []
-        try require(files.count == 1, "The app's window did not get exactly one file URL: \(receipt)")
+        try require(deliveries().count == 1 && files.count == 1,
+                    "The app's window did not get exactly one file URL: \(deliveries())")
         try require(URL(fileURLWithPath: files[0]["path"] ?? "").standardizedFileURL.resolvingSymlinksInPath()
                         == windowCopy.standardizedFileURL.resolvingSymlinksInPath(),
                     "The app's window got another path than the recorded copy: \(receipt)")
@@ -388,18 +395,32 @@ func settledDockItem(_ title: String) throws -> CGRect {
         try require(record?["dragged_out_at"] is NSNumber, "The copy is not recorded as dragged out")
         print("Releasing over an app's window gave it the recorded copy \(windowCopy.path)")
 
-        // Released on TextEdit's Dock icon, the drop opens a copy of its
-        // own in TextEdit, which an editor then changes.
+        // Released on the app's Dock icon, the drop asks the app to open a
+        // recorded copy of its own. TextEdit's drag handling fails on the
+        // hosted runners here too, so the app is the same receiver.
+        let receiverIcon = try settledDockItem("File URL Receiver")
         _ = arcforge.activate()
-        _ = try drag(to: dock, cancel: false, frame: "04-held-over-dock")
-        _ = try wait("TextEdit did not open Notes.txt from its Dock icon") { notesOpenInTextEdit() ? true : nil }
+        _ = try drag(to: CGPoint(x: receiverIcon.midX, y: receiverIcon.midY), cancel: false,
+                     frame: "04-held-over-dock")
+        let opened = try wait("The app did not open the file dropped on its Dock icon") { () -> [String: String]? in
+            let drops = deliveries()
+            guard drops.count == 2, drops[1]["via"] as? String == "open" else { return nil }
+            return (drops[1]["files"] as? [[String: String]]).flatMap { $0.count == 1 ? $0[0] : nil }
+        }
         let copy = try wait("The Dock's drop did not leave a second recorded copy") { () -> URL? in
             let files = copiedNotes().filter { $0.standardizedFileURL != windowCopy.standardizedFileURL }
             return files.count == 1 && copyFolders().count == 2 && recordedCopies().count == 2 ? files[0] : nil
         }
-        try require((try? String(contentsOf: copy, encoding: .utf8)) == original,
-                    "The copy TextEdit opened does not hold the entry's bytes")
-        print("Releasing over TextEdit's Dock icon opened the recorded copy \(copy.path)")
+        try require(URL(fileURLWithPath: opened["path"] ?? "").standardizedFileURL.resolvingSymlinksInPath()
+                        == copy.standardizedFileURL.resolvingSymlinksInPath(),
+                    "The app opened another path than the recorded copy: \(deliveries())")
+        try require(opened["text"] == original, "The copy the Dock opened did not hold the entry's bytes")
+        print("Releasing over the app's Dock icon opened the recorded copy \(copy.path)")
+
+        // An editor changes the copy: TextEdit opens it.
+        NSWorkspace.shared.open([copy], withApplicationAt: URL(fileURLWithPath: "/System/Applications/TextEdit.app"),
+                                configuration: NSWorkspace.OpenConfiguration())
+        _ = try wait("TextEdit did not show Notes.txt") { notesOpenInTextEdit() ? true : nil }
 
         let (status, report) = try runTool(replayHelper, [copy.path, suffix, String(application.processIdentifier)])
         try require(status == 0, "The TextEdit replay failed")

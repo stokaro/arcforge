@@ -1,11 +1,39 @@
-// An app window that takes dropped files the way most Mac apps do: it reads
-// their file URLs from the drag pasteboard when the button is released, and
-// reads each file at once. The app-drop probe (#540) drops ArcForge's
-// archive entries on it and checks what it recorded.
+// An app that takes dropped files the way most Mac apps do. Its window
+// reads their file URLs from the drag pasteboard when the button is
+// released, and files dropped on its Dock icon arrive as an open request.
+// It reads each file at once. The app-drop probe (#540) drops ArcForge's
+// archive entries on both and checks what it recorded.
 //
 // Usage: probe_macos_url_receiver OUTPUT.json
 
 import AppKit
+
+/// Append one delivery to the output: how the files came and what each
+/// held when it arrived.
+@MainActor func record(_ via: String, _ urls: [URL], to output: URL) {
+    let files = urls.map { url -> [String: String] in
+        let text = (try? Data(contentsOf: url)).flatMap { String(data: $0, encoding: .utf8) }
+        return ["path": url.path, "text": text ?? ""]
+    }
+    var drops = (try? Data(contentsOf: output))
+        .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["drops"] as? [[String: Any]] ?? []
+    drops.append(["via": via, "files": files])
+    if let data = try? JSONSerialization.data(withJSONObject: ["drops": drops], options: [.sortedKeys]) {
+        try? data.write(to: output, options: .atomic)
+    }
+}
+
+final class Delegate: NSObject, NSApplicationDelegate {
+    let output: URL
+
+    init(output: URL) {
+        self.output = output
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        record("open", urls, to: output)
+    }
+}
 
 final class DropView: NSView {
     private let output: URL
@@ -26,15 +54,8 @@ final class DropView: NSView {
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         let urls = sender.draggingPasteboard.readObjects(
             forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
-        let files = urls.map { url -> [String: String] in
-            let text = (try? Data(contentsOf: url)).flatMap { String(data: $0, encoding: .utf8) }
-            return ["path": url.path, "text": text ?? ""]
-        }
+        record("window", urls, to: output)
         received += 1
-        let record: [String: Any] = ["drop": received, "files": files]
-        if let data = try? JSONSerialization.data(withJSONObject: record, options: [.sortedKeys]) {
-            try? data.write(to: output, options: .atomic)
-        }
         needsDisplay = true
         return !urls.isEmpty
     }
@@ -55,6 +76,8 @@ guard CommandLine.arguments.count == 2 else {
 }
 let output = URL(fileURLWithPath: CommandLine.arguments[1])
 let application = NSApplication.shared
+let delegate = Delegate(output: output)
+application.delegate = delegate
 application.setActivationPolicy(.regular)
 let window = NSWindow(contentRect: NSRect(x: 120, y: 120, width: 520, height: 200),
                       styleMask: [.titled, .miniaturizable, .resizable], backing: .buffered, defer: false)
