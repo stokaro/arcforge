@@ -109,18 +109,22 @@ function Test-Preview([ValidateSet('stop', 'switch', 'replace', 'gzip')][string]
         }
         $case.frames.prepare = Save-Frame $preview $appId $directory '01-prepare'
         Click-Element $preview $prepare
-        $case.progress = Wait-For 'bytes decoded by the real provider' {
+        $observation = Wait-For 'provider progress or a completed unknown-length preview' {
             $copies = @(Get-ScratchCopies $scratch)
             if ($copies.Count -ne 1) { return }
-            $names = if ($Mode -eq 'gzip') {
+            if ($Mode -eq 'gzip') {
                 if ($copies[0].Length -eq 0) { return }
-                Find-NamesContaining $preview 'Reading preview' | Where-Object { $_ -notmatch ' of ' }
+                $reading = @(Find-NamesContaining $preview 'Reading preview')
+                if ($reading -match ' of ') { throw 'The preview presented a total for the unknown-length gzip.' }
+                if ($reading.Count) { return @{ progress = $reading[0] } }
+                if (Find-Named $preview 'Data verified') { return @{ progress = $null } }
             } else {
-                Find-NamesContaining $preview 'Reaching the file' | Where-Object { $_ -like '* decoded' }
+                $reading = @(Find-NamesContaining $preview 'Reaching the file' | Where-Object { $_ -like '* decoded' })
+                if ($reading.Count) { return @{ progress = $reading[0] } }
             }
-            $names | Select-Object -First 1
         } 15
-        $case.frames.progress = Save-Frame $preview $appId $directory '02-progress'
+        $case.progress = $observation.progress
+        if ($case.progress) { $case.frames.progress = Save-Frame $preview $appId $directory '02-progress' }
 
         if ($Mode -ne 'gzip') {
             $copies = @(Get-ScratchCopies $scratch)
@@ -150,9 +154,15 @@ function Test-Preview([ValidateSet('stop', 'switch', 'replace', 'gzip')][string]
                 [IO.File]::Move($archive, (Join-Path $directory 'Original.7z'))
                 [IO.File]::Move($replacement, $archive)
                 $null = Wait-For 'the stale preview closed and Reopen offered' {
-                    [ArcForgeDesktop]::Find($appId, $title, $true) -eq [IntPtr]::Zero -and
+                    $visible = [ArcForgeDesktop]::Find($appId, $title, $true)
+                    if ($visible -ne [IntPtr]::Zero) {
+                        if (Find-Named $visible 'Data verified') {
+                            throw 'ArcForge published verified data after the archive was replaced.'
+                        }
+                    } else {
                         (Find-Typed $workspace 'Reopen' $button) -and -not [IO.Directory]::Exists($copyDirectory)
-                }
+                    }
+                } 90
                 $case.frames.replaced = Save-Frame $workspace $appId $directory '03-source-replaced'
             }
             'stop' {
@@ -197,6 +207,7 @@ function Test-Preview([ValidateSet('stop', 'switch', 'replace', 'gzip')][string]
         $case.status = 'passed'
     } catch {
         $case.reason = $_.Exception.Message
+        $case.scratch_bytes = @(Get-ScratchCopies $scratch | ForEach-Object Length)
         if ($applicationProcess -and -not $applicationProcess.HasExited) {
             $case.windows = [ArcForgeDesktop]::Describe($applicationProcess.Id)
             $visibleWindow = if ($preview -ne [IntPtr]::Zero -and
