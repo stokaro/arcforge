@@ -4149,6 +4149,20 @@ fn nested_save_rejects_parent_conflicts_and_leaves_the_saved_child() {
     }
     let staged = stage_nested_replacement(&parent, &saved, edits, &cancel).unwrap();
     let result_path = folder.0.join("result.zip");
+    assert!(matches!(
+        crate::archive::save_archive_copy(
+            &same_bytes_other_parent,
+            ArchiveEdits {
+                files: &staged,
+                ..edits
+            },
+            &result_path,
+            &StreamLimits::user_started(),
+            &cancel,
+        ),
+        Err(ArchiveError::SourceChanged)
+    ));
+    assert!(!result_path.exists());
     fs::rename(&outer, folder.0.join("previous.zip")).unwrap();
     fs::write(&outer, &original).unwrap();
     assert!(matches!(

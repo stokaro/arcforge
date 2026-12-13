@@ -56,7 +56,14 @@ pub struct StagedInput {
     // undo history keep the directory alive even after the watch ends.
     private_folder: Option<InputFolder>,
     recovery_save: Option<super::temporary::RecoverySaveMarker>,
-    pin_change_time: bool,
+    saved_child_parent: Option<SavedChildParent>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct SavedChildParent {
+    snapshot: String,
+    revision: String,
+    entry: EntryId,
 }
 
 #[derive(Clone, Debug)]
@@ -222,7 +229,7 @@ impl StagedInput {
             stamp,
             private_folder: None,
             recovery_save: None,
-            pin_change_time: false,
+            saved_child_parent: None,
         }
     }
 
@@ -285,7 +292,11 @@ impl StagedInput {
         Ok(())
     }
 
-    pub(super) fn from_saved_child(source: PathBuf) -> Result<Self, ArchiveError> {
+    pub(super) fn from_saved_child(
+        source: PathBuf,
+        parent: &super::ArchiveSnapshot,
+        entry: EntryId,
+    ) -> Result<Self, ArchiveError> {
         let (metadata, stamp) = InputStamp::read_path(&source)?;
         if !metadata.is_file() || stamp.change_time.is_none() {
             return Err(ArchiveError::InputUnavailable {
@@ -294,17 +305,36 @@ impl StagedInput {
             });
         }
         let mut input = Self::new(source, &metadata, &TimeZone::UTC, stamp);
-        input.pin_change_time = true;
+        input.saved_child_parent = Some(SavedChildParent {
+            snapshot: parent.id.clone(),
+            revision: parent.metadata_revision.clone(),
+            entry,
+        });
         Ok(input)
     }
 
     pub(super) fn is_saved_child(&self) -> bool {
-        self.pin_change_time
+        self.saved_child_parent.is_some()
     }
 
     pub(super) fn matches_reviewed_file(&self, stamp: InputStamp) -> bool {
         self.stamp == stamp
-            && (!self.pin_change_time || self.stamp.change_time == stamp.change_time)
+            && (!self.is_saved_child() || self.stamp.change_time == stamp.change_time)
+    }
+
+    pub(super) fn check_replacement_target(
+        &self,
+        parent: &super::ArchiveSnapshot,
+        entry: EntryId,
+    ) -> Result<(), ArchiveError> {
+        if let Some(target) = &self.saved_child_parent
+            && (target.snapshot != parent.id
+                || target.revision != parent.metadata_revision
+                || target.entry != entry)
+        {
+            return Err(ArchiveError::SourceChanged);
+        }
+        Ok(())
     }
 
     pub(super) fn zip_time(&self) -> EntryTime {

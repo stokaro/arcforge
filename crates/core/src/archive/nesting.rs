@@ -321,6 +321,11 @@ pub fn stage_nested_replacement(
         writable
     });
     let parent = writable_parent.as_ref().unwrap_or(parent);
+    if parent.capabilities().provider != "zip-rs" {
+        return Err(ArchiveError::Unsupported(
+            "Saving a child back is available for enclosing ZIP archives.".into(),
+        ));
+    }
     parent.require(ArchiveCapability::SaveCopy)?;
     parent.require(ArchiveCapability::AddFiles)?;
     let child = &child_save.child;
@@ -370,7 +375,7 @@ pub fn stage_nested_replacement(
     }
     child.check_backing()?;
     let saved = &child_save.saved.snapshot;
-    let replacement = StagedInput::from_saved_child(saved.path().to_owned())?;
+    let replacement = StagedInput::from_saved_child(saved.path().to_owned(), parent, entry)?;
     saved
         .session
         .verify_metadata(&ArchiveLimits::user_started(), cancel)?;
