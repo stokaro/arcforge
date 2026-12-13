@@ -75,6 +75,15 @@ def document_closed(window, editor_node):
         connection.close()
 
 
+def workspace_window(pid):
+    windows = xdotool(
+        "search", "--all", "--onlyvisible", "--pid", pid, "--name", "ArcForge"
+    ).splitlines()
+    if len(windows) == 1 and xdotool("getwindowpid", windows[0]) == pid:
+        return windows[0]
+    return None
+
+
 def replay(path, suffix, guide_tag, workspace_pid):
     if os.environ.get("ARCFORGE_CAPTURE_ISOLATED_X11") != "1" or not os.environ.get("DISPLAY"):
         raise SystemExit("The Mousepad replay requires the isolated X11 capture session.")
@@ -91,6 +100,7 @@ def replay(path, suffix, guide_tag, workspace_pid):
     editor, editor_node = wait_for(
         "Mousepad to show the unique guide", deadline, lambda: document_matches(name, original)
     )
+    workspace = wait_for("the ArcForge workspace", deadline, lambda: workspace_window(workspace_pid))
 
     def assert_focus():
         if (
@@ -125,12 +135,13 @@ def replay(path, suffix, guide_tag, workspace_pid):
     assert_focus()
     keys("ctrl+w")
     wait_for("the saved guide to close", deadline, lambda: document_closed(editor[0], editor_node))
-    workspace = xdotool(
-        "search", "--all", "--onlyvisible", "--pid", workspace_pid, "--name", "ArcForge"
-    ).splitlines()
-    if len(workspace) != 1:
-        raise SystemExit("The replay could not identify the ArcForge workspace.")
-    xdotool("windowactivate", "--sync", workspace[0])
+    # Retain the verified window across Ctrl+W. A fresh tree walk can see the
+    # disappearing Mousepad window and fail with BadWindow.
+    if xdotool("getwindowpid", workspace) != workspace_pid:
+        raise SystemExit("The ArcForge workspace changed while the editor was open.")
+    xdotool("windowactivate", "--sync", workspace)
+    wait_for("the ArcForge workspace to regain focus", deadline,
+             lambda: xdotool("getactivewindow") == workspace)
     return {
         "status": "saved",
         "application": "Mousepad",
