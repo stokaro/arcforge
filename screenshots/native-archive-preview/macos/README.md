@@ -670,6 +670,16 @@ English styles are in the
 | [33 First volume alone](aarch64-apple-darwin/33-rar-first-volume-alone.png) | Other Volumes Needed, the advice to open the archive in ArcForge, and the enabled Open in ArcForge button: the state the sandbox gives a volume set |
 | [34 Date column wide](aarch64-apple-darwin/34-date-column-wide.png) | 900 × 480 points with all columns, the Date Modified divider dragged 70 points right: Date Modified is 240 points and shows the long style, "2 January 2024 at 03:04"; Kind, the last column, gives up the 70 points and truncates to "Plain Text…"; Name keeps its width and the columns end at the edge |
 | [35 Date column narrow](aarch64-apple-darwin/35-date-column-narrow.png) | The divider dragged 45 points left: Date Modified is 125 points and shows the short style, "02.01.2024, 03:04", in full; Size, the last column, takes the 45 points, so no gap opens after it |
+| [36 Legacy filename encoding](aarch64-apple-darwin/36-legacy-filename-encoding.png) | The native **Filename Encoding** menu action selects CP866 and the outline finds and selects `Привет.txt` in the reloaded ZIP |
+
+Scene 36 ran with the AppKit controller at `5956ecab0` on macOS 27.2.1 ARM64,
+in light appearance at 760 × 480 points and 2× raster scale. The fixture
+generator replaces the two unflagged `Readme.txt` name fields in the synthetic
+ZIP with equal-length CP866 bytes. `render_scenes` performs the actual AppKit
+submenu action and waits for the codec checkmark and decoded row before drawing.
+The host-independent test also checks an existing UTF-8 entry and byte-for-byte
+archive preservation. This frame covers the controller in an offscreen AppKit
+window. The encoding change still needs a replay with Finder hosting the extension.
 
 ### Column widths after a drag
 
