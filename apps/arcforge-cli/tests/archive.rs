@@ -737,16 +737,6 @@ fn delete_writes_a_new_archive_without_changing_the_original() {
     let deleted = success(cli("delete", &source, &args));
     assert_eq!(deleted["kind"], "delete");
     assert_eq!(deleted["data"]["entries_removed"], 1);
-    let text_output = fixture.0.join("text-report.zip");
-    let text = cli(
-        "delete",
-        &source,
-        &["--entry", "0", "--output", text_output.to_str().unwrap()],
-    );
-    assert!(text.status.success(), "{:?}", text.stderr);
-    let text = String::from_utf8(text.stdout).unwrap();
-    assert!(text.contains("Retained data verified."), "{text}");
-    assert!(!text.contains("CRC32"), "{text}");
     let listed = success(cli("list", &output, &["--json"]));
     let entries = listed["data"]["entries"].as_array().unwrap();
     assert_eq!(entries.len(), 1);
@@ -759,6 +749,22 @@ fn delete_writes_a_new_archive_without_changing_the_original() {
     assert_eq!(failed["data"]["outcome"], "unchanged");
     assert_eq!(fs::read(&source).unwrap(), original);
     assert_eq!(fs::read(&output).unwrap(), saved);
+}
+
+#[test]
+fn a_zip_save_reports_verification_of_the_retained_data() {
+    let fixture = Fixture::new();
+    let source = fixture.path();
+    let text_output = fixture.0.join("text-report.zip");
+    let text = cli(
+        "delete",
+        &source,
+        &["--entry", "0", "--output", text_output.to_str().unwrap()],
+    );
+    assert!(text.status.success(), "{:?}", text.stderr);
+    let text = String::from_utf8(text.stdout).unwrap();
+    assert!(text.contains("Retained data verified."), "{text}");
+    assert!(!text.contains("CRC32"), "{text}");
 }
 
 #[test]
