@@ -30,6 +30,11 @@ func require(_ condition: Bool, _ message: String) throws {
     if !condition { throw failed(message) }
 }
 
+/// A precondition of the whole check, before there is an output folder.
+func expect(_ condition: Bool, _ message: String) throws {
+    if !condition { throw Failure(message) }
+}
+
 func pause(_ seconds: TimeInterval) {
     RunLoop.main.run(until: Date().addingTimeInterval(seconds))
 }
@@ -85,10 +90,10 @@ let keyA: CGKeyCode = 0, keyS: CGKeyCode = 1, keyX: CGKeyCode = 7, keyC: CGKeyCo
 let keyReturn: CGKeyCode = 36, keyEscape: CGKeyCode = 53
 
 let environment = ProcessInfo.processInfo.environment
-try require(environment["GITHUB_ACTIONS"] == "true" && environment["RUNNER_ENVIRONMENT"] == "github-hosted",
-            "Run this only on a disposable hosted runner")
-try require(AXIsProcessTrusted() && CGPreflightPostEventAccess(), "Accessibility or input permission is unavailable")
-try require(CommandLine.arguments.count == 3, "Pass ArcForge.app and a new directory")
+try expect(environment["GITHUB_ACTIONS"] == "true" && environment["RUNNER_ENVIRONMENT"] == "github-hosted",
+           "Run this only on a disposable hosted runner")
+try expect(AXIsProcessTrusted() && CGPreflightPostEventAccess(), "Accessibility or input permission is unavailable")
+try expect(CommandLine.arguments.count == 3, "Pass ArcForge.app and a new directory")
 
 let app = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 let output = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true).resolvingSymlinksInPath()
@@ -100,6 +105,8 @@ var frames: [String] = []
 var windows: [Window] = []
 /// Windows that did not quit when asked and were stopped.
 var killed: [String] = []
+/// The sessions as the windows stopped in the current step left them.
+var leftWhenStopped: [String] = []
 var failureCount = 0
 
 /// A failure, with the screen and the ArcForge windows as they are now,
@@ -274,6 +281,7 @@ final class Window {
             killed.append(archive.lastPathComponent)
             process.terminate()
             process.waitUntilExit()
+            leftWhenStopped += sessionContents()
             forgetLeftovers()
         }
     }
@@ -345,17 +353,26 @@ func save(_ window: Window, _ title: String) throws {
     _ = try awaitState("\(title): the save did not finish") { window.staged() ? nil : true }
 }
 
+/// Run a step. A window that did not quit when asked fails it, as the
+/// Dock's Quit or logging out would have hung.
 func step(_ title: String, _ body: () throws -> [String: Any]) {
+    let stopped = killed.count
+    leftWhenStopped = []
+    var result: [String: Any]
     do {
-        var result = try body()
-        result["step"] = title
-        result["result"] = "passed"
-        result["sessions_after"] = sessionContents()
-        steps.append(result)
+        result = try body()
+        if killed.count > stopped {
+            result["error"] = "ArcForge did not quit when asked: \(killed[stopped...].joined(separator: ", "))"
+        }
     } catch {
-        failures.append("\(title): \(error)")
-        steps.append(["step": title, "result": "failed", "error": "\(error)", "sessions_after": sessionContents()])
+        result = ["error": "\(error)"]
     }
+    result["step"] = title
+    result["result"] = result["error"] == nil ? "passed" : "failed"
+    result["sessions_after"] = sessionContents()
+    result["sessions_when_stopped"] = leftWhenStopped
+    if let error = result["error"] { failures.append("\(title): \(error)") }
+    steps.append(result)
 }
 
 step("Finder copies a file and ArcForge pastes it as Add") {
