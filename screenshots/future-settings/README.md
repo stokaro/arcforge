@@ -18,6 +18,18 @@ which adds only the capture workflow to `b95f7ed3`. The observer found the
 message in both windows and reported the exact settings bytes unchanged.
 [Windows run and original evidence](https://github.com/stokaro/arcforge/actions/runs/49070384971/artifacts/16658176757).
 
+## Linux x64
+
+- [Status notice after opening the ZIP](linux-x64/01-status-notice.png)
+- [Notice on the General page](linux-x64/02-settings-notice.png)
+
+Ubuntu 24.04 used an isolated 1600 × 1000 X11 desktop at 1× with Openbox
+window frames and light appearance. The application was built from
+`f3ac5b96`, which contains `d8b6af90` and the capture workflow.
+The observer found the message in both windows and reported the exact
+settings bytes unchanged.
+[Linux run and original evidence](https://github.com/stokaro/arcforge/actions/runs/49070978952/artifacts/16658445967).
+
 Set `ARCFORGE_CAPTURE_FUTURE_SETTINGS=1` when using the Settings and Activity
 capture scripts in a [native capture session](../../docs/native-captures.md).
-The macOS and Linux pictures are pending native verification.
+The macOS pictures are pending native verification.
