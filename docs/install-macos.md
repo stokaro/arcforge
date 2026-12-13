@@ -115,12 +115,12 @@ and also moving ArcForge to the Trash and installing it again.
 
 ### If another app's preview appears
 
-macOS uses one Quick Look extension per file type. When two apps preview
-the same format, such as ZIP or 7z, and both are on, macOS picks one and
-keeps it. Which one does not follow the order you installed them in, and
-turning ArcForge's switch on does not always change it. Switching the other
-app's Quick Look extension off does: the format then goes to ArcForge.
-Formats only ArcForge previews, such as TAR or RAR, are not affected.
+macOS chooses which enabled Quick Look extension supplies the preview.
+In the BetterZip 6.2 replay on macOS 15 and 26, Finder kept using BetterZip
+for ZIP, 7z, and TAR after ArcForge was enabled. Turning off **BetterZip
+Quick Look Extension** in the Quick Look sheet switched those previews to
+ArcForge. The separate BetterZip switches for comic books and disk images
+can stay on. [Native replay and screenshots](../screenshots/quicklook-betterzip/README.md).
 
 To see where ArcForge's extension stands, run in Terminal:
 
