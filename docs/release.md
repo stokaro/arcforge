@@ -147,7 +147,10 @@ with `crates/quicklook-macos/ArcForgeQuickLook.entitlements`, then the
 application. The standalone CLI is copied from the signed embedded CLI.
 This adds `_CodeSignature/CodeResources` to the extension and to the
 application; a Developer ID bundle has the same layout plus its ticket and
-report. Native `verify-package` compares the extension's Info.plist
+report. The [Developer ID entitlements](../release/developer-id) give the
+app and its extension a shared App Group for the Not Archives list. The
+app writes only the normalized list to the shared container. Native
+`verify-package` compares the extension's Info.plist
 with the contract, checks its architecture, runs `codesign --verify --deep
 --strict` on the application and `codesign --verify --strict` on the
 extension, and requires the extension's signed entitlements to equal the
