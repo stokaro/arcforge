@@ -386,35 +386,40 @@ func settledDockItem(_ title: String) throws -> CGRect {
                 }
                 for window in windows(app) { print("ArcForge window: \(texts(window, limit: 40).joined(separator: " | "))") }
             }
-            let folder = output.appendingPathComponent("finder-apps", isDirectory: true)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
-            try FileManager.default.createSymbolicLink(
-                at: folder.appendingPathComponent("TextEdit.app"),
-                withDestinationURL: URL(fileURLWithPath: "/System/Applications/TextEdit.app"))
-            let (opened, _) = try runTool("/usr/bin/open", [folder.path])
-            try require(opened == 0, "open did not show the folder in Finder")
+            let (opened, _) = try runTool("/usr/bin/open", ["/System/Applications"])
+            try require(opened == 0, "open did not show the Applications folder in Finder")
             let finderApp = try wait("Finder is not running") {
                 NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first
             }
             let finder = AXUIElementCreateApplication(finderApp.processIdentifier)
             AXUIElementSetMessagingTimeout(finder, 0.7)
-            let finderWindow = try wait("Finder did not show finder-apps") {
-                windows(finder).first { (attribute($0, "AXTitle") as? String)?.contains("finder-apps") == true }
+            let finderWindow = try wait("Finder did not show Applications") {
+                windows(finder).first { (attribute($0, "AXTitle") as? String) == "Applications" }
             }
-            try place(finderWindow, CGRect(x: screen.minX + 380, y: screen.minY + 470, width: 600, height: 280))
+            try place(finderWindow, CGRect(x: screen.minX + 8, y: screen.minY + 480, width: screen.width - 16, height: 270))
             RunLoop.main.run(until: Date().addingTimeInterval(1.5))
-            let iconFrame = try wait("TextEdit's icon in the Finder window was not found") { () -> CGRect? in
-                everything(finderWindow).compactMap { node -> CGRect? in
+            let item = try wait("TextEdit's icon in the Finder window was not found") { () -> AXUIElement? in
+                everything(finderWindow).first { node in
                     let names = ["AXTitle", "AXValue", "AXDescription", "AXFilename"].compactMap { attribute(node, $0) as? String }
                     guard names.contains(where: { $0 == "TextEdit" || $0 == "TextEdit.app" }),
-                          let frame = bounds(node), frame.width >= 16, frame.height >= 16 else { return nil }
-                    return frame
-                }.first
+                          let frame = bounds(node) else { return false }
+                    return frame.width >= 16 && frame.height >= 16
+                }
             }
-            print("TextEdit's icon in Finder is at \(iconFrame)")
+            print("TextEdit item role \(attribute(item, "AXRole") as? String ?? "?"), actions: \(String(describing: { var names: CFArray?; AXUIElementCopyActionNames(item, &names); return names as? [String] ?? [] }()))")
+            _ = AXUIElementPerformAction(item, "AXScrollToVisible" as CFString)
+            RunLoop.main.run(until: Date().addingTimeInterval(1))
+            let iconFrame = try wait("TextEdit's icon frame was unavailable") { bounds(item) }
+            let finderFrame = try wait("The Finder window frame was unavailable") { bounds(finderWindow) }
+            print("Finder window at \(finderFrame)")
+            print("TextEdit's item in Finder is at \(iconFrame)")
+            // Scroll it into view: the item can sit below the visible rows.
+            _ = AXUIElementPerformAction(finderWindow, "AXRaise" as CFString)
             try capture(output, "diag-01-finder-ready")
             _ = arcforge.activate()
-            let held = try drag(to: CGPoint(x: iconFrame.midX, y: iconFrame.midY), cancel: false,
+            let target = CGPoint(x: iconFrame.midX, y: iconFrame.minY + min(24, iconFrame.height / 3))
+            print("TextEdit's icon is under the drop point: \(hit(target, owner: finderApp.processIdentifier))")
+            let held = try drag(to: target, cancel: false,
                                 frame: "diag-02-held-over-finder-icon")
             print("Copies written while held over the Finder icon: \(held.count)")
             RunLoop.main.run(until: Date().addingTimeInterval(2))

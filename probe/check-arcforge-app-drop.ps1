@@ -251,12 +251,13 @@ try {
         $link = $shell.CreateShortcut((Join-Path $folder.FullName 'Notepad.lnk'))
         $link.TargetPath = Join-Path $env:WINDIR 'System32\notepad.exe'
         $link.Save()
-        Start-Process explorer.exe -ArgumentList "`"$($folder.FullName)`""
+        Start-Process explorer.exe -ArgumentList ('/n,"' + $folder.FullName + '"')
         $root = [System.Windows.Automation.AutomationElement]::RootElement
         $explorerWindow = Wait-For 'the Explorer window of the shortcut folder' {
-            $root.FindFirst([System.Windows.Automation.TreeScope]::Children,
+            @($root.FindAll([System.Windows.Automation.TreeScope]::Children,
                 [System.Windows.Automation.PropertyCondition]::new(
-                    [System.Windows.Automation.AutomationElement]::NameProperty, 'shortcuts'))
+                    [System.Windows.Automation.AutomationElement]::ClassNameProperty, 'CabinetWClass'))) |
+                Where-Object { $_.Current.Name -like 'shortcuts*' } | Select-Object -First 1
         } 25
         $explorerHandle = [IntPtr]$explorerWindow.Current.NativeWindowHandle
         $null = [AppDropDesktop]::SetWindowPos($explorerHandle, $topmost, [int]($width * .55), 60, [int]($width * .42), ($height - 160), 0x50)
@@ -276,7 +277,19 @@ try {
         Write-Output "Notepad shortcut at ($dropX, $dropY), bounds $itemBounds."
         Capture-Desktop 'diag-01-shortcut-ready'
         $before = @(Get-Process -Name Notepad -ErrorAction SilentlyContinue | ForEach-Object Id)
-        Drag-ToNotepad $false 'diag-02-held-over-shortcut'
+        $null = [ArcForgeDesktop]::SetForegroundWindow($source)
+        $null = [AppDropDesktop]::SetCursorPos($x, $y)
+        [AppDropDesktop]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+        try {
+            Start-Sleep -Milliseconds 170
+            for ($step = 1; $step -le 15; $step++) {
+                $null = [AppDropDesktop]::SetCursorPos([int]($x + ($dropX - $x) * $step / 15), [int]($y + ($dropY - $y) * $step / 15))
+                Start-Sleep -Milliseconds 62
+            }
+            Start-Sleep -Milliseconds 900
+            Capture-Desktop 'diag-02-held-over-shortcut'
+            Write-Output "Copy folders while held: $(@(Get-CopyFolders | ForEach-Object FullName) -join ', ')"
+        } finally { [AppDropDesktop]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
         foreach ($wait in @(3, 10)) {
             Start-Sleep -Seconds $wait
             Write-Output "== after $wait more seconds"
