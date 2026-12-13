@@ -1523,7 +1523,7 @@ fn a_promised_folder_rejects_unrelated_entries_and_cancellation_before_writing()
 
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 #[test]
-fn a_promised_folder_stops_if_the_destination_folder_is_replaced() {
+fn a_promised_folder_never_writes_to_a_replacement_destination() {
     let fixture = Fixture::new(&[
         Entry::file("Folder/First.txt", b"first"),
         Entry::file("Folder/Second.txt", b"second"),
@@ -1532,7 +1532,7 @@ fn a_promised_folder_stops_if_the_destination_folder_is_replaced() {
     let entries: Vec<_> = snapshot.entries.iter().map(|entry| entry.id).collect();
     let destination = fixture.output();
     let displaced = fixture.0.join("displaced");
-    let mut switched = false;
+    let mut replaced = None;
     let report = extract_promised(
         &snapshot,
         PromisedExtraction {
@@ -1544,16 +1544,31 @@ fn a_promised_folder_stops_if_the_destination_folder_is_replaced() {
         &ExtractionLimits::default(),
         &CancellationToken::new(),
         &mut |progress| {
-            if !switched && progress.completed_entries == 1 {
-                fs::rename(&destination, &displaced).unwrap();
-                fs::create_dir(&destination).unwrap();
-                fs::write(destination.join("Existing.txt"), b"receiver").unwrap();
-                switched = true;
+            if replaced.is_none() && progress.completed_entries == 1 {
+                match fs::rename(&destination, &displaced) {
+                    Ok(()) => {
+                        fs::create_dir(&destination).unwrap();
+                        fs::write(destination.join("Existing.txt"), b"receiver").unwrap();
+                        replaced = Some(true);
+                    }
+                    // Windows can prevent the rename while extraction holds
+                    // the directory open (ERROR_SHARING_VIOLATION).
+                    #[cfg(windows)]
+                    Err(error) if error.raw_os_error() == Some(32) => replaced = Some(false),
+                    Err(error) => panic!("could not move the destination directory: {error}"),
+                }
             }
         },
     )
     .unwrap();
-    assert!(switched);
+    if !replaced.expect("the test tried to move the destination") {
+        assert_eq!(report.status, ExtractionStatus::Completed);
+        assert!(!displaced.exists());
+        assert_eq!(fs::read(destination.join("First.txt")).unwrap(), b"first");
+        assert_eq!(fs::read(destination.join("Second.txt")).unwrap(), b"second");
+        assert_eq!(fs::read_dir(&destination).unwrap().count(), 2);
+        return;
+    }
     assert!(matches!(
         report.error,
         Some(ArchiveError::DestinationChanged)
