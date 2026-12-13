@@ -16,7 +16,7 @@ separate preview window. [Preview limits](../reference/limits.md#previews-545).
 | Independent compressed member | Stream the one member into a private, seekable file. Supply available Text or Hex windows as the write frontier advances. | Reopening an earlier window reads the spool. Progress counts the selected member's output. |
 | Sequential or solid provider | Use the same spool after reading the bytes that precede the selected member. Record the predecessor work and the selected member's output separately. | Reaching a late member can dominate the time to the first page. Preserve the provider's source and decoder budgets. |
 | Unknown decoded length | Offer explicit preparation with bytes done and Cancel. Backpressure comes from the scratch-volume reserve and the decoder's working-set limit. | The UI can show progress in bytes; a percentage and final seek range become available when the length is known. |
-| PDF | Measure the file layout and decoder reads against the complete-spool baseline. Hayro's `PdfData` takes a stable contiguous byte view. | Page caching begins after document access is established. A file-backed adapter needs its own mapping and lifetime review. |
+| PDF | Use positional acquisition with a renderer that accepts ranges. Hayro's `PdfData` takes a stable contiguous byte view. [Core Graphics experiment](#pdf-positional-read-experiment). | A small read budget can make document navigation cheap. Embedded image decoding still needs a separate memory budget. |
 | Raster image | Measure bounded downsampling from sequential input separately from the decoders that need a seekable file. | Pixel limits, decoder memory and the payload-read budget are independent. |
 | macOS Quick Look | Prepare a complete file in a private location and keep its lease while the system reads the URL. | The system renderer needs an asynchronous file lifetime. Share the same preparation and cleanup policy with the built-in viewer. |
 
@@ -198,8 +198,58 @@ The user-visible progress for an entry in this state can show bytes
 prepared while the reader learns the length. The missing initial size
 does not prevent the worker from providing a pending first page.
 
-## Reproduce
+## PDF positional read experiment
 
+The macOS probe builds a three-page PDF and stores it in an unencrypted
+ZIP entry. The first and last pages draw colored rectangles. The middle
+page draws an uncompressed 8,192 × 4,096 RGB image. The image stream lies
+between the first and last page objects. The PDF has 100,664,395 bytes.
+
+Core Graphics receives a direct data provider with a positional callback
+and no whole-file pointer. The callback reads only within the known ZIP
+payload interval or within a temporary copy of the same PDF. The fixture
+generator supplies the ZIP offset. Direct reads leave the whole-entry
+checksum unchecked. The copy is streamed in 1 MiB chunks and the ZIP
+reader verifies its CRC before rendering. The probe checks the expected
+center pixel of each rendered page, returns to page one after a jump to
+page three, checks that the ZIP remains byte-identical, and removes the private
+copy. [Core Graphics direct callbacks](https://developer.apple.com/documentation/coregraphics/cgdataproviderdirectcallbacks).
+
+Three samples on macOS 27.2.1 ARM64 used Swift 6.4.2 with `-O`, a 512 × 512
+bitmap, and warmed local files. Each sample rendered the light pages in one
+fresh process and added the scan in a second fresh process. Peak RSS covers
+the renderer process. First-page time starts at data provider construction.
+Preparation time covers ZIP read, CRC, spool write, and close. Read totals count repeated ranges and represent bytes delivered
+to Core Graphics. They do not measure physical disk traffic.
+
+| Measurement | Stored ZIP range | CRC-checked spool |
+| --- | ---: | ---: |
+| Bytes to open and render pages 1, 3, 1 | 33,615 | 33,615 after preparing 100,664,395 bytes |
+| Open through first page | 3.35–4.41 ms | 31.24–50.18 ms including preparation |
+| Jump to last page | 0.13–0.19 ms | 0.13–0.15 ms |
+| Return to first page | 0.09–0.10 ms | 0.09–0.10 ms |
+| Peak RSS for the light pages | 8.62–8.64 MiB | 8.64–8.66 MiB |
+| Bytes to render the scan | 100,680,164 | 100,680,164 |
+| Time to render the scan | 32.05–58.57 ms | 32.65–91.00 ms |
+| Peak RSS including the scan | 138.09–138.14 MiB | 138.08–138.11 MiB |
+
+The largest read request in either mode was 16 KiB. Core Graphics still
+held substantially more decoded data on the scan page. Use independent
+budgets for source I/O and decoder memory. A production adapter must also
+bind each direct read to the current source, make cancellation observable,
+and keep partial integrity distinct from a verified spool. These measurements
+cover the standalone Core Graphics rasterizer. ArcForge continues to use Hayro
+for its built-in PDF viewer.
+
+Run the PDF probe on macOS with Python 3.11 or later and the Swift compiler.
+
+```sh
+scratch=$(mktemp -d)
+swiftc -O scripts/probe_macos_pdf_ranges.swift -o "$scratch/probe"
+python3 -B scripts/probe_macos_pdf_ranges.py --probe "$scratch/probe" --scratch "$scratch"
+```
+
+## Reproduce the archive acquisition experiments
 
 Use Python 3.11 or later and either macOS `time -l` or GNU `time` on Linux.
 Start from the commit containing this experiment and choose a scratch
@@ -223,8 +273,9 @@ process memory report.
 
 ## Remaining experiments
 
-- Measure the PDF adapter and high-resolution raster paths. Replay the
-  late and unknown-length sources through the actual viewer.
+- Compare the built-in PDF renderer and high-resolution image decoders with
+  the native PDF range measurements. Replay the late and unknown-length
+  sources through the actual viewer.
 - Drive the visible preparation and cancellation UI, including a blocked
   source, a view change, source replacement, and an asynchronous Quick
   Look read. Check decoder shutdown and private-file lifetime independently.
