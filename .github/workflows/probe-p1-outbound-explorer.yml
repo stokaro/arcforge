@@ -2,7 +2,7 @@ name: Replay ArcForge copying archive entries to Explorer
 
 on:
   push:
-    branches: [probe/p1-wayland-outbound-current]
+    branches: [probe/p1-wayland-outbound-current, p1/zip-outbound-release-integration]
 
 permissions:
   contents: read
