@@ -2321,17 +2321,85 @@ fn a_file_url_read_while_the_drag_was_held_goes_when_no_app_took_the_drop() {
         workspace.native_archive_drag_started(work, &context);
         let path = (requests[0].open)().unwrap();
         assert!(path.exists());
-        let promised = fixture.directory.join("Finder").join("notes.txt");
+        // Finder asks for the file's name when it takes the promise; it
+        // may write it only after AppKit has ended the drag.
         if finder_took_the_promise {
-            fs::create_dir(promised.parent().unwrap()).unwrap();
-            (requests[0].write)(&promised).unwrap();
+            (requests[0].claimed)();
         }
         ended(finder_took_the_promise);
         workspace.update_archive_drag();
         assert!(!path.exists(), "{finder_took_the_promise}");
         assert!(workspace.temporary.copies().is_empty());
-        assert_eq!(promised.exists(), finder_took_the_promise);
+        let promised = fixture.directory.join("Finder").join("notes.txt");
+        if finder_took_the_promise {
+            fs::create_dir(promised.parent().unwrap()).unwrap();
+            (requests[0].write)(&promised).unwrap();
+            workspace.update_archive_drag();
+            assert_eq!(fs::read(&promised).unwrap(), b"Fixture preview\n");
+            assert_eq!(workspace.status, "Extracted to the drop destination");
+        }
     }
+}
+
+/// A file that can run as a program gets no copy for an app. When the drop
+/// then goes to Finder, which extracts it, the drag reports no failure.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_file_url_refused_while_held_is_reported_only_for_a_drop_on_an_app() {
+    for finder_took_the_promise in [true, false] {
+        let fixture = Fixture::new(b"build.sh");
+        let context = egui::Context::default();
+        let mut workspace = workspace_for(&fixture, &context);
+        drag_first_row(&mut workspace, &context);
+        let (requests, ended, work) = workspace.prepare_native_archive_drag(&context).unwrap();
+        workspace.native_archive_drag_started(work, &context);
+        assert!((requests[0].open)().is_err());
+        workspace.update_archive_drag();
+        assert!(
+            workspace.error.is_none(),
+            "reported while the button was held"
+        );
+        if finder_took_the_promise {
+            (requests[0].claimed)();
+            let promised = fixture.directory.join("Finder").join("build.sh");
+            fs::create_dir(promised.parent().unwrap()).unwrap();
+            (requests[0].write)(&promised).unwrap();
+        }
+        ended(true);
+        workspace.update_archive_drag();
+        assert_eq!(
+            workspace.error.is_some(),
+            !finder_took_the_promise,
+            "{:?}",
+            workspace.error
+        );
+        assert!(workspace.temporary.copies().is_empty());
+    }
+}
+
+/// A receiver may read the file URL after AppKit has ended the drag. It
+/// uses the copy, so the copy is recorded and watched at once.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_file_url_read_after_the_drag_ended_gives_a_watched_copy() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    drag_first_row(&mut workspace, &context);
+    let (requests, ended, work) = workspace.prepare_native_archive_drag(&context).unwrap();
+    workspace.native_archive_drag_started(work, &context);
+    ended(true);
+    workspace.update_archive_drag();
+    let path = (requests[0].open)().unwrap();
+    workspace.update_archive_drag();
+    assert!(path.exists());
+    assert_eq!(workspace.status, "Gave the dropped items to the app");
+    let [copy] = workspace.temporary.copies() else {
+        panic!("the late copy is watched");
+    };
+    assert_eq!(copy.path(), path);
+    workspace.close(&context);
+    assert!(path.exists(), "an app may have the late copy open");
 }
 
 #[cfg(windows)]

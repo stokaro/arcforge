@@ -41,7 +41,13 @@ pub struct ArchiveDragRequest {
     pub write: PromiseWriter,
     /// An app or the Dock reads a file URL instead.
     pub open: AppOpener,
+    /// A receiver asked for the promised file's name: Finder takes the
+    /// promise, whatever read the file URL while the button was held.
+    pub claimed: PromiseClaim,
 }
+
+#[cfg(target_os = "macos")]
+pub type PromiseClaim = Arc<dyn Fn() + Send + Sync>;
 
 /// What ends a macOS drag: whether the receiver took it.
 #[cfg(target_os = "macos")]
@@ -134,6 +140,14 @@ struct Progress {
     /// Finder asked for a promised file.
     #[cfg(target_os = "macos")]
     promised: bool,
+    /// Why a file URL read during the drag could not be written. Reported
+    /// only if the drop went to an app: Finder may still take the promise.
+    #[cfg(target_os = "macos")]
+    open_errors: Vec<String>,
+    /// AppKit ended the drag. A receiver that reads the file URL after
+    /// that uses the copy, so the copy is handed off at once.
+    #[cfg(target_os = "macos")]
+    ended: bool,
     /// The cursor an X11 drag asks for while the button is held.
     #[cfg(target_os = "linux")]
     cursor: Option<egui::CursorIcon>,
@@ -256,6 +270,7 @@ impl ArchiveWorkspace {
                             directory,
                             write: self.promise_writer(&document, selection, &work, context),
                             open: Arc::new(move || Err(error.clone())),
+                            claimed: promise_claim(&work),
                         });
                         continue;
                     }
@@ -270,6 +285,7 @@ impl ArchiveWorkspace {
                 directory,
                 write: self.promise_writer(&document, selection, &work, context),
                 open,
+                claimed: promise_claim(&work),
             });
         }
         let state = work.state.clone();
@@ -278,10 +294,18 @@ impl ArchiveWorkspace {
             let Ok(mut progress) = state.lock() else {
                 return;
             };
+            progress.ended = true;
             let pending = std::mem::take(&mut progress.pending);
-            // Finder fulfilled a promise: an app did not get the copies it
-            // read while the button was held.
+            let open_errors = std::mem::take(&mut progress.open_errors);
+            // Finder took a promise: an app did not get the copies it read
+            // while the button was held.
             let to_app = accepted && !progress.promised;
+            if to_app && !open_errors.is_empty() {
+                progress.results.push(PromiseOutcome {
+                    delivery: Err(open_errors.join("\n")),
+                    warning: None,
+                });
+            }
             drop(progress);
             let handed = !pending.is_empty() && to_app;
             let mut errors = Vec::new();
@@ -326,6 +350,7 @@ impl ArchiveWorkspace {
                 return result.clone();
             }
             let plan = plan.lock().ok().and_then(|mut plan| plan.take());
+            let mut late = false;
             let result = plan
                 .ok_or_else(|| "The dropped file could not be written".to_owned())
                 .and_then(AppCopyPlan::write)
@@ -338,17 +363,34 @@ impl ArchiveWorkspace {
                     let mut progress = state
                         .lock()
                         .map_err(|_| "The workspace could not register the dropped files")?;
-                    progress.pending.push(copies);
+                    if progress.ended {
+                        // The drag is over and the receiver uses the copy.
+                        late = true;
+                        drop(progress);
+                        copies.hand_off()?;
+                    } else {
+                        progress.pending.push(copies);
+                    }
                     Ok(path)
                 });
             if let Ok(mut progress) = state.lock() {
                 progress.writing = false;
                 progress.current = None;
-                if let Err(error) = &result {
-                    progress.results.push(PromiseOutcome {
+                let late = late || progress.ended;
+                match &result {
+                    Ok(_) if late => {
+                        let warnings = std::mem::take(&mut progress.handoff_warnings);
+                        progress.results.push(PromiseOutcome {
+                            delivery: Ok(()),
+                            warning: (!warnings.is_empty()).then(|| warnings.join("\n")),
+                        });
+                    }
+                    Ok(_) => {}
+                    Err(error) if late => progress.results.push(PromiseOutcome {
                         delivery: Err(error.clone()),
                         warning: None,
-                    });
+                    }),
+                    Err(error) => progress.open_errors.push(error.clone()),
                 }
             }
             repaint.request_repaint();
@@ -677,6 +719,18 @@ impl ArchiveWorkspace {
             ));
         }
     }
+}
+
+/// Record that a receiver asked for a promised file, on the thread AppKit
+/// asks on, before the drag's end decides where its copies go.
+#[cfg(target_os = "macos")]
+fn promise_claim(work: &ArchiveDragWork) -> PromiseClaim {
+    let state = work.state.clone();
+    Arc::new(move || {
+        if let Ok(mut progress) = state.lock() {
+            progress.promised = true;
+        }
+    })
 }
 
 impl ArchiveDragWork {

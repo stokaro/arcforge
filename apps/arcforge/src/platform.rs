@@ -1351,6 +1351,7 @@ impl NativeShell {
                         directory: item.directory,
                         write: item.write,
                         open: item.open,
+                        claimed: item.claimed,
                     })
                     .collect();
                 let repaint = context.clone();
@@ -1466,9 +1467,9 @@ impl NativeShell {
                     // copies stay and are watched.
                     move || {
                         let copies = open()?;
-                        let paths = copies.paths().to_vec();
+                        let prepared = PreparedDrop::kept(copies.paths().to_vec())?;
                         copies.hand_off()?;
-                        Ok(PreparedDrop::kept(paths))
+                        Ok(prepared)
                     },
                     cancel,
                     move || repaint.has_requested_repaint(),

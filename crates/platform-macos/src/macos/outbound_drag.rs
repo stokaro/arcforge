@@ -33,12 +33,16 @@ pub type PromiseWriter = Arc<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
 /// Write the copy an app reads by its file URL and give its path. AppKit
 /// may ask more than once; the opener gives the same path each time.
 pub type FileOpener = Arc<dyn Fn() -> Result<PathBuf, String> + Send + Sync>;
+/// Told when a receiver asks for the promised file's name, which it does
+/// only to take the promise.
+pub type PromiseClaim = Arc<dyn Fn() + Send + Sync>;
 
 pub struct FilePromise {
     pub name: String,
     pub directory: bool,
     pub write: PromiseWriter,
     pub open: FileOpener,
+    pub claimed: PromiseClaim,
 }
 
 fn file_url_type() -> &'static NSPasteboardType {
@@ -129,6 +133,8 @@ define_class!(
     unsafe impl NSFilePromiseProviderDelegate for Delegate {
         #[unsafe(method_id(filePromiseProvider:fileNameForType:))]
         fn name(&self, _: &NSFilePromiseProvider, _: &NSString) -> Retained<NSString> {
+            // Asked before the drag ends, unlike the write on the queue.
+            (self.ivars().item.claimed)();
             NSString::from_str(&self.ivars().item.name)
         }
 

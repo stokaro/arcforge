@@ -72,11 +72,14 @@ impl PreparedDrop {
     }
 
     /// Files that stay after the drop, for an app that may keep using them.
-    pub fn kept(paths: Vec<PathBuf>) -> Self {
+    /// Their paths are converted here, so that a caller records the files
+    /// as given away only once the paths can be given.
+    pub fn kept(paths: Vec<PathBuf>) -> Result<Self, String> {
         Self {
             paths,
             staging: None,
         }
+        .with_explorer_paths()
     }
     fn with_explorer_paths(mut self) -> Result<Self, String> {
         self.paths = std::mem::take(&mut self.paths)

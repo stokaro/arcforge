@@ -73,7 +73,7 @@ struct Question {
 struct BeforeClose {
     transition: Transition,
     paths: Vec<PathBuf>,
-    /// How the question names each copy: a decrypted one only by count.
+    /// How the question names each copy: a decrypted one without its name.
     names: Vec<String>,
     archive: String,
 }
@@ -518,6 +518,15 @@ fn copy_label(copy: &TemporaryCopy) -> String {
     }
 }
 
+/// A copy as a sentence that also names its archive calls it: a decrypted
+/// file without its name, which an alert's text could disclose.
+fn label_in_archive(copy: &TemporaryCopy) -> String {
+    match copy.sensitivity() {
+        Sensitivity::Ordinary => format!("“{}”", archive_label(copy.path())),
+        Sensitivity::Sensitive => "a decrypted file".to_owned(),
+    }
+}
+
 fn capitalized(text: &str) -> String {
     let mut characters = text.chars();
     characters.next().map_or_else(String::new, |first| {
@@ -662,7 +671,7 @@ impl Question {
             let _ = write!(
                 detail,
                 "\n\nUpdate in Archive cancels quitting and stages {} in “{}”. Save the archive to apply it.",
-                copy_label(copy),
+                label_in_archive(copy),
                 archive_label(copy.source())
             );
             if self.copies.len() > 1 {
@@ -1906,7 +1915,7 @@ impl ArchiveWorkspace {
         let Some(first) = copies.first() else {
             return false;
         };
-        let names = copies.iter().map(|copy| copy_label(copy)).collect();
+        let names = copies.iter().map(|copy| label_in_archive(copy)).collect();
         let archive = archive_label(first.source());
         self.temporary.before_close = Some(BeforeClose {
             transition: transition.clone(),
