@@ -2,6 +2,9 @@
 ArcForge window with real input in a disposable Linux desktop (#55).
 
 Run it through run_linux_desktop_replay.sh, as `DRIVER APP OUTPUT SOURCE`.
+GNOME tiles ArcForge, whose minimum width is 900 points, into half of the
+output, so set ARCFORGE_REPLAY_MODE=1920x1080 and ARCFORGE_REPLAY_SCREEN=
+2000x1160 there (3840x2160 and 3920x2240 at scale 2).
 
 In the Openbox X11 session:
 
@@ -295,14 +298,20 @@ class Replay:
         wait(f"{title}: the save", lambda: not self.staged(window))
 
     def copy_in_files(self):
-        self.files("--select", str(self.outside))
+        # Shelf holds only Outside.txt. Select All gives the file view the
+        # keyboard, which Ctrl+C needs.
+        self.files(str(self.shelf))
         files = wait("the Files window of Shelf", lambda: self.window("Shelf"))
         self.activate(files)
         copied = lambda: [uri for uri in self.clipboard_files() if uri.endswith("/Outside.txt")]
-        # Files selects the file once the folder is listed; until then Ctrl+C
-        # copies nothing, so it is pressed again.
-        for _ in range(10):
+        # Until Files has listed the folder, Select All and Ctrl+C find
+        # nothing, so they are pressed again.
+        for attempt in range(10):
+            keys("ctrl+a")
             keys("ctrl+c")
+            if attempt == 0:
+                time.sleep(0.5)
+                self.frame("files-copy")
             try:
                 return wait("Files to put Outside.txt on the clipboard", copied, 3)
             except AssertionError:
@@ -437,6 +446,8 @@ class Replay:
         whole = (0, 0, self.width, self.height)
         self.files("--select", str(self.outside))
         wait("Files to show Outside.txt", lambda: self.locate("Outside", whole), 40)
+        # Halves of a 1920-point output are wider than ArcForge's minimum
+        # width of 900 points, so GNOME can tile it.
         self.tile("Left")
         app = self.start(self.target, wayland=True)
         wait("ArcForge to show target.txt", lambda: self.locate("target.txt", whole), 40)
@@ -550,6 +561,11 @@ def main():
     for tool in ("xdotool", "nautilus", "import", "tesseract", "xclip"):
         if not shutil.which(tool):
             sys.exit(f"{tool} is required")
+    if os.environ.get("ARCFORGE_REPLAY_SESSION") == "gnome":
+        mode = os.environ.get("ARCFORGE_REPLAY_MODE") or "1440x900"
+        scale = int((os.environ.get("ARCFORGE_REPLAY_MONITOR_SCALES") or "1").split(",")[0])
+        if int(mode.split("x")[0]) // scale < 1800:
+            sys.exit(f"Half of a {mode} output at scale {scale} is narrower than ArcForge")
     output = Path(sys.argv[2]).resolve()
     output.mkdir(parents=True)
     replay = Replay(Path(sys.argv[1]).resolve(), output, sys.argv[3])
