@@ -638,6 +638,7 @@ fn changed(input: &StagedInput) -> ArchiveError {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use std::path::PathBuf;
 
     use super::*;
