@@ -57,18 +57,24 @@ def focus_elsewhere(desktop, output, archive_focused):
         helper = subprocess.Popen([sys.executable, "-B", "-c", FOCUS_WINDOW], env=environment,
                                   stdout=log, stderr=subprocess.STDOUT)
     try:
-        def visible_label():
-            assert helper.poll() is None, "The focus window exited"
-            words = ocr(desktop.frame())
-            return next((first for first, second in zip(words, words[1:])
-                         if first["text"] == "Focus" and second["text"] == "probe"
-                         and first["line"] == second["line"]), None)
+        def helper_focused():
+            return (helper.poll() is None and not archive_focused()
+                    and log_path.read_text(errors="replace").splitlines()[-1:] == ["active"])
 
-        label = wait("the second native window", visible_label)
-        desktop.click((label["x"] + label["w"] // 2, label["y"] + label["h"] // 2))
-        wait("the second window to gain focus and the archive to lose it", lambda: (
-            log_path.read_text(errors="replace").splitlines()[-1:] == ["active"] and not archive_focused()
-        ))
+        def helper_ready():
+            assert helper.poll() is None, "The focus window exited"
+            if helper_focused():
+                return True, None
+            words = ocr(desktop.frame())
+            label = next((first for first, second in zip(words, words[1:])
+                          if first["text"] == "Focus" and second["text"] == "probe"
+                          and first["line"] == second["line"]), None)
+            return (False, label) if label else None
+
+        active, label = wait("the second native window", helper_ready)
+        if not active:
+            desktop.click((label["x"] + label["w"] // 2, label["y"] + label["h"] // 2))
+        wait("the second window to gain focus and the archive to lose it", helper_focused)
         return helper
     except BaseException:
         stop_focus_window(helper)

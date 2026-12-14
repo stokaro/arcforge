@@ -1,0 +1,131 @@
+{
+  "source": "194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49",
+  "session": "plasma",
+  "binary_sha256": "898ad6319e1cd2a177f3d11f5b567e07bb96765d090a3eb4bbccce029bee8165",
+  "outer_pixels": [
+    1600,
+    1000
+  ],
+  "status": "passed",
+  "appearance": {
+    "light": {
+      "selected": "Documents",
+      "child": "Guide.txt",
+      "keyboard_expanded": true,
+      "inactive_expanded": true,
+      "focus_restored": true,
+      "keyboard_collapsed": true,
+      "colors": {
+        "selected": {
+          "active": [
+            24,
+            112,
+            232
+          ],
+          "inactive": [
+            24,
+            112,
+            232
+          ]
+        },
+        "unselected": {
+          "active": [
+            255,
+            255,
+            255
+          ],
+          "inactive": [
+            255,
+            255,
+            255
+          ]
+        }
+      },
+      "captures": [
+        "01-active-collapsed.png",
+        "02-active-expanded.png",
+        "03-inactive-expanded.png"
+      ],
+      "wayland": {
+        "buffer_scales": [],
+        "preferred_scales": [
+          "120"
+        ],
+        "toplevel_configures": [
+          [
+            "1100",
+            "640"
+          ],
+          [
+            "1100",
+            "640"
+          ],
+          [
+            "1100",
+            "640"
+          ]
+        ]
+      }
+    },
+    "dark": {
+      "selected": "Documents",
+      "child": "Guide.txt",
+      "keyboard_expanded": true,
+      "inactive_expanded": true,
+      "focus_restored": true,
+      "keyboard_collapsed": true,
+      "colors": {
+        "selected": {
+          "active": [
+            24,
+            112,
+            232
+          ],
+          "inactive": [
+            24,
+            112,
+            232
+          ]
+        },
+        "unselected": {
+          "active": [
+            30,
+            30,
+            30
+          ],
+          "inactive": [
+            30,
+            30,
+            30
+          ]
+        }
+      },
+      "captures": [
+        "01-active-collapsed.png",
+        "02-active-expanded.png",
+        "03-inactive-expanded.png"
+      ],
+      "wayland": {
+        "buffer_scales": [],
+        "preferred_scales": [
+          "120"
+        ],
+        "toplevel_configures": [
+          [
+            "1100",
+            "640"
+          ],
+          [
+            "1100",
+            "640"
+          ],
+          [
+            "1100",
+            "640"
+          ]
+        ]
+      }
+    }
+  },
+  "archive_unchanged": true
+}
