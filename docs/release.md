@@ -190,6 +190,14 @@ The host provides glibc, graphics and display libraries, GTK and libadwaita
 for the bundled helper, and any desktop portal backend. The image contains
 the ArcForge desktop entry and icon for environments that integrate AppImages.
 
+On Ubuntu 24.04.5 x86_64 with Xvfb and Openbox, the same image opened a ZIP
+through the bundled GTK chooser without the desktop portal. A staged
+filename change was saved as a new ZIP through that chooser. The extraction
+folder chooser then passed its selected directory to ArcForge, and the
+extracted file matched the original bytes. This replay used GTK 4.14.5 and
+libadwaita 1.5.0 at ordinary X11 scale. AppImage Wayland and HiDPI desktop
+flows still need their own evidence.
+
 ### Free variant
 
 `cargo xtask package --target {aarch64,x86_64}-apple-darwin --variant free` builds
