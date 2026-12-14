@@ -1,5 +1,6 @@
 """Verify Files drops a denied listing and refreshes it after access returns."""
 
+from contextlib import suppress
 import hashlib
 import json
 import os
@@ -21,6 +22,8 @@ OLD = "Before.zip"
 NEW = "After.zip"
 TITLE = "Access replay.zip — ArcForge"
 MEMBER = "Archive marker.txt"
+# Observe across multiple one-second directory watcher polls.
+WATCH_SETTLE_SECONDS = 2.5
 
 
 def make_zip(path, contents):
@@ -77,6 +80,14 @@ def replay(application, output, source):
 
     def permission_notice():
         return next((node.name for node in nodes() if (node.name or "").startswith("Permission denied")), None)
+
+    def require_denied_listing():
+        deadline = time.monotonic() + WATCH_SETTLE_SECONDS
+        while time.monotonic() < deadline:
+            assert archive_visible() and permission_notice() and not listed(OLD) and not listed(NEW), (
+                "The denied listing changed without the next Refresh Folder action."
+            )
+            time.sleep(0.1)
 
     def capture(name, condition):
         wait(name, condition)
@@ -137,13 +148,15 @@ def replay(application, output, source):
         (folder / OLD).rename(retired)
         pending.rename(folder / NEW)
         assert denied(folder)
-        refresh = open_refresh()
-        desktop.frame().save(output / "03-refresh-command.png")
-        assert refresh_item() and not listed(OLD) and not listed(NEW)
-        move_to(refresh)
+        require_denied_listing()
         folder.chmod(0o700)
         assert not denied(folder), "The replay user cannot list the restored folder."
-        xdotool("click", "1")
+        require_denied_listing()
+        report["checks"]["restored_listing_waited_for_manual_refresh"] = True
+        refresh = open_refresh()
+        desktop.frame().save(output / "03-refresh-command.png")
+        assert refresh_item() and permission_notice() and not listed(OLD) and not listed(NEW)
+        click(refresh, 1)
         wait("Refresh Folder to close its menu", lambda: not refresh_item())
         capture("04-refreshed-listing", lambda: archive_visible() and listed(NEW)
                 and not listed(OLD) and not permission_notice())
@@ -154,15 +167,18 @@ def replay(application, output, source):
         report["status"] = "passed"
     except (AssertionError, OSError) as error:
         report["failure"] = str(error)
-        desktop.frame().save(output / "failure.png")
+        with suppress(Exception):
+            desktop.frame().save(output / "failure.png")
         raise
     finally:
         try:
             folder.chmod(0o700)
-            if app is not None:
-                app.close()
         finally:
-            (output / "replay.json").write_text(json.dumps(report, indent=2) + "\n")
+            try:
+                if app is not None:
+                    app.close()
+            finally:
+                (output / "replay.json").write_text(json.dumps(report, indent=2) + "\n")
 
 
 if __name__ == "__main__":

@@ -75,6 +75,18 @@ function Permission-Notice {
         Select-Object -First 1
 }
 
+function Confirm-DeniedListingStaysVisible {
+    # Observe across multiple one-second directory watcher polls.
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ($clock.Elapsed.TotalSeconds -lt 2.5) {
+        if ([ArcForgeDesktop]::GetForegroundWindow() -ne $window -or -not (Permission-Notice) -or
+            (Files-Row $oldName) -or (Files-Row $newName)) {
+            throw 'The denied listing changed without the next Refresh folder action.'
+        }
+        Start-Sleep -Milliseconds 100
+    }
+}
+
 function Open-RefreshMenu {
     $row = Wait-For 'the pinned Files row' { Files-Row $pinLabel }
     $row.SetFocus()
@@ -136,15 +148,19 @@ try {
     [IO.File]::Move($oldFile, $retired)
     [IO.File]::Move($pending, $newFile)
     if (-not (Test-ListingDenied)) { throw 'The permission denial disappeared before restoration.' }
-    Open-RefreshMenu
-    Save-Frame '03-refresh-command'
-    if ((Files-Row $oldName) -or (Files-Row $newName)) { throw 'Files showed directory contents while restricted.' }
+    Confirm-DeniedListingStaysVisible
     Set-Acl -LiteralPath $pinned -AclObject $originalAcl
     $removedListAccess = $false
     if (Test-ListingDenied) { throw 'The original ACL did not restore listing access.' }
+    Confirm-DeniedListingStaysVisible
+    $report.checks.restored_listing_waited_for_manual_refresh = $true
+    Open-RefreshMenu
+    Save-Frame '03-refresh-command'
+    if (-not [ArcForgeDesktop]::PopupHighlighted($app.Id, 'Refresh folder') -or -not (Permission-Notice) -or
+        (Files-Row $oldName) -or (Files-Row $newName)) { throw 'The denied listing or Refresh menu changed before Enter.' }
     Send-Chord $app.Id 'Enter'
     $null = Wait-For 'the menu to close and the replacement to appear in Files' {
-        -not [ArcForgeDesktop]::PopupHighlighted($app.Id, 'Refresh folder') -and
+        -not [ArcForgeDesktop]::PopupContains($app.Id, 'Refresh folder') -and
             (Files-Row $newName) -and -not (Files-Row $oldName) -and -not (Permission-Notice)
     }
     Save-Frame '04-refreshed-listing'
@@ -164,8 +180,11 @@ try {
 } finally {
     try {
         if ($removedListAccess) { Set-Acl -LiteralPath $pinned -AclObject $originalAcl }
-        if ($app -and -not $app.HasExited) { $app.Kill(); $app.WaitForExit(5000) | Out-Null }
     } finally {
-        $report | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $Output 'replay.json')
+        try {
+            if ($app -and -not $app.HasExited) { $app.Kill(); $app.WaitForExit(5000) | Out-Null }
+        } finally {
+            $report | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $Output 'replay.json')
+        }
     }
 }
