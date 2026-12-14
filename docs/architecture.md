@@ -239,6 +239,13 @@ Start each indexing, search, preview, metadata, or validation job against a defi
 
 Apply results only while the captured document generation and relevant request remain current. Perform that comparison at the state-update boundary, together with checking cancellation, so a result cannot pass an earlier check and then overwrite a later edit. Request identity also matters when a user changes a search query or selected preview without changing document contents. Ignore stale progress and completion events, release resources owned by that job, and leave current UI/document state untouched. Cancellation is cooperative; its arrival does not prove a worker has stopped or undo a completed filesystem write. The inspector's SHA-256 action uses the integrity worker with a single saved entry ID. Its result is shown or copied only for that selected entry and document generation while the source remains current.
 
+When a recovery or watched-copy update needs the original archive reopened,
+the workspace waits for the desktop to resolve its open request. The
+request remains pending until it reaches its document window, another
+window is found to own that source, or routing fails. When another window
+owns the archive, ArcForge brings it forward and keeps the edited copy
+available for recovery from the original workspace.
+
 The startup recovery scan classifies abandoned files before spending any
 remaining budget hashing editor updates. An update from a dragged copy
 requires its recorded payload path, the backing files of the original

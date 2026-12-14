@@ -775,6 +775,11 @@ struct ColumnResize {
     changed: bool,
 }
 
+enum WindowOpenRequest {
+    Queued(PathBuf),
+    Routing(PathBuf),
+}
+
 pub struct ArchiveWorkspace {
     /// Which edition of the app this is, for a test; `has` and `offers`
     /// read it. Outside the tests it is the one that was compiled.
@@ -784,7 +789,7 @@ pub struct ArchiveWorkspace {
     managed_windows: bool,
     new_window_requested: bool,
     quit_requested: bool,
-    window_open_request: Option<PathBuf>,
+    window_open_request: Option<WindowOpenRequest>,
     window_close_canceled: bool,
     /// Files the operating system asked to open, waiting for Open.
     system_open: Option<system_open::SystemOpen>,
@@ -2701,7 +2706,36 @@ impl ArchiveWorkspace {
     }
 
     pub fn take_window_open_request(&mut self) -> Option<PathBuf> {
-        self.window_open_request.take()
+        let Some(WindowOpenRequest::Queued(path)) = self
+            .window_open_request
+            .take_if(|request| matches!(request, WindowOpenRequest::Queued(_)))
+        else {
+            return None;
+        };
+        self.window_open_request = Some(WindowOpenRequest::Routing(path.clone()));
+        Some(path)
+    }
+
+    /// Finish the exact request before opening its archive or focusing another owner.
+    pub fn finish_window_open_request(&mut self, path: &Path) -> bool {
+        self.window_open_request
+            .take_if(
+                |request| matches!(request, WindowOpenRequest::Routing(source) if source == path),
+            )
+            .is_some()
+    }
+
+    pub fn is_routing_window_open(&self, path: &Path) -> bool {
+        matches!(&self.window_open_request, Some(WindowOpenRequest::Routing(source)) if source == path)
+    }
+
+    fn waiting_for_window_open(&self, path: &Path) -> bool {
+        match &self.window_open_request {
+            Some(WindowOpenRequest::Queued(source) | WindowOpenRequest::Routing(source)) => {
+                source == path
+            }
+            None => false,
+        }
     }
 
     pub fn take_quit_request(&mut self) -> bool {
@@ -5026,7 +5060,7 @@ impl ArchiveWorkspace {
 
     fn open(&mut self, path: PathBuf, context: &egui::Context) {
         if self.managed_windows {
-            self.window_open_request = Some(path);
+            self.window_open_request = Some(WindowOpenRequest::Queued(path));
             context.request_repaint();
         } else {
             self.open_routed_archive(path, context);
@@ -5186,6 +5220,7 @@ impl ArchiveWorkspace {
             return;
         }
         self.end_document();
+        self.window_open_request = None;
         self.file_manager_action = None;
         self.native_picker_request = None;
         self.forget_password_prompt();

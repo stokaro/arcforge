@@ -99,6 +99,58 @@ pub(super) fn settle(workspace: &mut ArchiveWorkspace, context: &egui::Context) 
     panic!("the workspace did not settle");
 }
 
+fn take_recovery_open(workspace: &mut ArchiveWorkspace, context: &egui::Context) -> PathBuf {
+    (0..32)
+        .find_map(|_| {
+            workspace.finish_temporary_work();
+            workspace.service_native_picker(&NoNativeParent, context);
+            workspace.take_window_open_request()
+        })
+        .expect("recovery asked the desktop to route the archive")
+}
+
+fn route_recovery_open(workspace: &mut ArchiveWorkspace, context: &egui::Context, source: &Path) {
+    let path = take_recovery_open(workspace, context);
+    assert_eq!(path, source);
+    // The target may paint again while the host resolves its file identity.
+    workspace.service_native_picker(&NoNativeParent, context);
+    assert!(workspace.document.is_none());
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert!(workspace.finish_window_open_request(&path));
+    workspace.open_routed_archive(path, context);
+    settle(workspace, context);
+}
+
+#[test]
+fn recovery_keeps_the_edited_copy_when_another_window_owns_the_archive() {
+    let fixture = Fixture::new(b"notes.txt");
+    let original = fs::read(&fixture.path).unwrap();
+    let root = fixture.directory.join("sessions");
+    let copy = left_dragged_edit(&fixture, &root);
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_managed_windows();
+    workspace.temporary.set_root(root);
+    let _asked = script_alerts(&mut workspace, &[NativeAlertAnswer::Action(2)]);
+
+    workspace.begin_temporary_session(&context);
+    let path = take_recovery_open(&mut workspace, &context);
+    assert_eq!(path, fixture.path);
+    assert!(workspace.finish_window_open_request(&path));
+    workspace.keep_recovery_for_other_archive_window(&path);
+    settle(&mut workspace, &context);
+
+    assert!(workspace.document.is_none());
+    assert!(
+        workspace
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains("already open in another ArcForge window"))
+    );
+    assert_eq!(fs::read(copy).unwrap(), b"editor saved after quit");
+    assert_eq!(fs::read(path).unwrap(), original);
+}
+
 /// A copy of the AES RAR 5 fixture, whose files are encrypted with the
 /// password "password".
 fn encrypted_fixture() -> Fixture {
@@ -1264,6 +1316,7 @@ fn updating_a_dragged_file_reopens_the_closed_archive_without_saving_it() {
     fs::write(&fixture.path, &original).unwrap();
     let context = egui::Context::default();
     let mut workspace = workspace_for(&fixture, &context);
+    workspace.set_managed_windows();
     let asked = script_alerts(&mut workspace, &[NativeAlertAnswer::Action(0)]);
     let path = hand_off_dragged_file(&mut workspace, 0);
     workspace.close(&context);
@@ -1276,7 +1329,7 @@ fn updating_a_dragged_file_reopens_the_closed_archive_without_saving_it() {
     sample_editor(&mut workspace, &mut now);
     show_editor_offer(&mut workspace, &context);
     assert_eq!(asked.lock().unwrap()[0].actions[0].label, "Update");
-    settle(&mut workspace, &context);
+    route_recovery_open(&mut workspace, &context, &fixture.path);
 
     let document = workspace.document.as_ref().unwrap();
     assert_eq!(document.source.path(), fixture.path);
@@ -1662,10 +1715,11 @@ fn a_startup_recovery_update_opens_the_zip_and_stages_only_the_edit() {
     let path = left_dragged_edit(&fixture, &root);
     let context = egui::Context::default();
     let mut workspace = ArchiveWorkspace::default();
+    workspace.set_managed_windows();
     workspace.temporary.set_root(root.clone());
     let asked = script_alerts(&mut workspace, &[NativeAlertAnswer::Action(2)]);
     workspace.begin_temporary_session(&context);
-    settle(&mut workspace, &context);
+    route_recovery_open(&mut workspace, &context, &fixture.path);
 
     {
         let asked = asked.lock().unwrap();

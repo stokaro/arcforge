@@ -1584,7 +1584,15 @@ impl ArchiveWorkspace {
             self.temporary.opening_for_update = None;
             return;
         }
-        if self.current.is_some() || !self.temporary_prompt_allowed() {
+        if self.current.is_some()
+            || self.transition.is_some()
+            || !self.temporary_prompt_allowed()
+            || self
+                .temporary
+                .opening_for_update
+                .as_ref()
+                .is_some_and(|update| self.waiting_for_window_open(&update.source))
+        {
             return;
         }
         let Some(update) = self.temporary.opening_for_update.take() else {
@@ -1657,6 +1665,24 @@ impl ArchiveWorkspace {
         self.error = Some(format!(
             "The recovered edit could not be staged. {reason} You can recover the copy as a file."
         ));
+    }
+
+    /// Keep a recovery copy available when another workspace owns its archive.
+    pub fn keep_recovery_for_other_archive_window(&mut self, path: &Path) {
+        const REASON: &str = "The original archive is already open in another ArcForge window.";
+        if let Some(update) = self
+            .temporary
+            .opening_for_update
+            .take_if(|update| update.source == path)
+        {
+            self.refuse_recovery_update(update, REASON);
+        }
+        if let Some(EditorReopen::Opening(mut offer)) = self.temporary.opening_for_editor.take_if(
+            |state| matches!(state, EditorReopen::Opening(offer) if offer.replacement.source() == path)
+        ) {
+            offer.problem = Some(REASON);
+            self.temporary.editors.defer(*offer);
+        }
     }
 
     pub(super) fn finish_recovery_update(&mut self, ticket: Ticket, applied: bool) -> bool {
@@ -1809,7 +1835,15 @@ impl ArchiveWorkspace {
             self.temporary.opening_for_editor = None;
             return;
         }
-        if self.current.is_some() || self.transition.is_some() || !self.temporary_prompt_allowed() {
+        if self.current.is_some()
+            || self.transition.is_some()
+            || !self.temporary_prompt_allowed()
+            || matches!(
+                &self.temporary.opening_for_editor,
+                Some(EditorReopen::Opening(offer))
+                    if self.waiting_for_window_open(offer.replacement.source())
+            )
+        {
             return;
         }
         let mut offer = match self.temporary.opening_for_editor.take() {

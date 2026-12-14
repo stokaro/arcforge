@@ -48,6 +48,11 @@ struct ResolvedRequests {
     keys: HashMap<PathBuf, Option<FileKey>>,
 }
 
+struct Routing {
+    incoming: Receiver<ResolvedRequests>,
+    in_window: Vec<(ViewportId, PathBuf)>,
+}
+
 impl ResolvedRequests {
     fn resolve(requests: Vec<DocumentRequest>, paths: Vec<PathBuf>) -> Self {
         let mut keys = HashMap::new();
@@ -85,7 +90,7 @@ pub(crate) struct DocumentDesktop {
     settings: Option<PathBuf>,
     source: OpenRequestRouter,
     queued: Vec<DocumentRequest>,
-    resolving: Option<Receiver<ResolvedRequests>>,
+    resolving: Option<Routing>,
     closing: BTreeSet<ViewportId>,
     quitting: bool,
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -126,7 +131,7 @@ impl DocumentDesktop {
 
     fn route(&mut self, context: &egui::Context) {
         if let Some(resolving) = &self.resolving {
-            match resolving.try_recv() {
+            match resolving.incoming.try_recv() {
                 Ok(mut resolved) => {
                     self.resolving = None;
                     if self
@@ -150,10 +155,11 @@ impl DocumentDesktop {
                 }
                 Err(TryRecvError::Empty) => return,
                 Err(TryRecvError::Disconnected) => {
-                    self.resolving = None;
-                    self.root
-                        .workspace
-                        .report_window_open_failure("The archive routing worker stopped.");
+                    let stopped = self
+                        .resolving
+                        .take()
+                        .expect("a routing worker disconnected");
+                    self.fail_routing(stopped.in_window, "The archive routing worker stopped.");
                 }
             }
         }
@@ -167,6 +173,16 @@ impl DocumentDesktop {
             return;
         }
         let requests = std::mem::take(&mut self.queued);
+        let in_window = requests
+            .iter()
+            .filter_map(|request| {
+                if let DocumentRequest::InWindow { path, target } = request {
+                    Some((*target, path.clone()))
+                } else {
+                    None
+                }
+            })
+            .collect();
         let paths = self.owned_paths().map(Path::to_path_buf).collect();
         let (send, receive) = mpsc::channel();
         let repaint = context.clone();
@@ -177,11 +193,37 @@ impl DocumentDesktop {
                 let _ = send.send(resolved);
                 repaint.request_repaint_of(ViewportId::ROOT);
             }) {
-            Ok(_) => self.resolving = Some(receive),
-            Err(error) => self
-                .root
-                .workspace
-                .report_window_open_failure(&format!("Could not start archive routing: {error}")),
+            Ok(_) => {
+                self.resolving = Some(Routing {
+                    incoming: receive,
+                    in_window,
+                })
+            }
+            Err(error) => self.fail_routing(
+                in_window,
+                &format!("Could not start archive routing: {error}"),
+            ),
+        }
+    }
+
+    fn fail_routing(&mut self, requests: Vec<(ViewportId, PathBuf)>, reason: &str) {
+        self.root.workspace.report_window_open_failure(reason);
+        for (target, path) in requests {
+            if let Some(workspace) = self.workspace_mut(target)
+                && workspace.finish_window_open_request(&path)
+            {
+                workspace.report_window_open_failure(reason);
+            }
+        }
+    }
+
+    fn workspace_mut(&mut self, id: ViewportId) -> Option<&mut arcforge_ui_egui::ArchiveWorkspace> {
+        if id == ViewportId::ROOT {
+            Some(&mut self.root.workspace)
+        } else {
+            self.children
+                .get_mut(&id)
+                .map(|child| &mut child.window.workspace)
         }
     }
 
@@ -193,6 +235,7 @@ impl DocumentDesktop {
                 child
                     .pending_open
                     .as_deref()
+                    .filter(|path| child.window.workspace.is_routing_window_open(path))
                     .into_iter()
                     .chain(child.window.workspace.archive_window_paths())
             }))
@@ -330,11 +373,10 @@ impl DocumentDesktop {
         self.children
             .iter()
             .find(|(_, child)| {
-                child
-                    .pending_open
-                    .as_deref()
-                    .is_some_and(|other| resolved.same_source(path, other))
-                    || matches(&child.window)
+                child.pending_open.as_deref().is_some_and(|other| {
+                    child.window.workspace.is_routing_window_open(other)
+                        && resolved.same_source(path, other)
+                }) || matches(&child.window)
             })
             .map(|(&id, child)| (id, &child.window))
     }
@@ -347,12 +389,23 @@ impl DocumentDesktop {
         context: &egui::Context,
     ) {
         if let Some((id, _)) = self.window_holding(&path, resolved) {
-            self.activate(id, context);
+            if let Some(workspace) = self.workspace_mut(target)
+                && workspace.finish_window_open_request(&path)
+            {
+                if id != target {
+                    workspace.keep_recovery_for_other_archive_window(&path);
+                }
+                self.activate(id, context);
+            }
             return;
         }
         if target == ViewportId::ROOT && !self.root_hidden {
-            self.root.workspace.open_routed_archive(path, context);
-        } else if let Some(child) = self.children.get_mut(&target) {
+            if self.root.workspace.finish_window_open_request(&path) {
+                self.root.workspace.open_routed_archive(path, context);
+            }
+        } else if let Some(child) = self.children.get_mut(&target)
+            && child.window.workspace.is_routing_window_open(&path)
+        {
             child.pending_open = Some(path);
             context.request_repaint_of(target);
         }
@@ -627,7 +680,9 @@ impl eframe::App for DocumentDesktop {
             #[cfg(any(target_os = "linux", target_os = "freebsd"))]
             self.wayland_targets
                 .associate(frame, context, &child.window.wayland_drops);
-            if let Some(path) = child.pending_open.take() {
+            if let Some(path) = child.pending_open.take()
+                && child.window.workspace.finish_window_open_request(&path)
+            {
                 child.window.workspace.open_routed_archive(path, context);
             }
             #[cfg(target_os = "linux")]
