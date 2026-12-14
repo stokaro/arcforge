@@ -38,10 +38,12 @@ final class Delegate: NSObject, NSApplicationDelegate {
 
 final class DropView: NSView {
     private let output: URL
+    private let sourceFile: String?
     private var received = 0
 
-    init(frame: NSRect, output: URL) {
+    init(frame: NSRect, output: URL, sourceFile: String?) {
         self.output = output
+        self.sourceFile = sourceFile
         super.init(frame: frame)
         registerForDraggedTypes([.fileURL])
     }
@@ -51,6 +53,15 @@ final class DropView: NSView {
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { .copy }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { .copy }
+
+    // The Finder compatibility control uses AppKit's legacy file drag API.
+    @available(macOS, deprecated: 10.7)
+    override func mouseDown(with event: NSEvent) {
+        guard let sourceFile else { return super.mouseDown(with: event) }
+        let point = convert(event.locationInWindow, from: nil)
+        let icon = NSRect(x: point.x - 16, y: point.y - 16, width: 32, height: 32)
+        print("AppKit dragFile started: \(dragFile(sourceFile, from: icon, slideBack: true, event: event))")
+    }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         let urls = sender.draggingPasteboard.readObjects(
@@ -64,7 +75,8 @@ final class DropView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         NSColor.textBackgroundColor.setFill()
         dirtyRect.fill()
-        let text = received == 0 ? "Drop files here" : "Received \(received) drop(s)"
+        let text = sourceFile.map { "Drag \(URL(fileURLWithPath: $0).lastPathComponent)" }
+            ?? (received == 0 ? "Drop files here" : "Received \(received) drop(s)")
         text.draw(at: NSPoint(x: 20, y: bounds.midY - 8),
                   withAttributes: [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize),
                                    .foregroundColor: NSColor.textColor])
@@ -78,8 +90,9 @@ application.delegate = delegate
 application.setActivationPolicy(.regular)
 let window = NSWindow(contentRect: NSRect(x: 120, y: 120, width: 520, height: 200),
                       styleMask: [.titled, .miniaturizable, .resizable], backing: .buffered, defer: false)
-window.title = "File URL Receiver"
-let view = DropView(frame: NSRect(x: 0, y: 0, width: 520, height: 200), output: output)
+let sourceFile = CommandLine.arguments.dropFirst().first
+window.title = sourceFile == nil ? "File URL Receiver" : "Legacy file drag"
+let view = DropView(frame: NSRect(x: 0, y: 0, width: 520, height: 200), output: output, sourceFile: sourceFile)
 view.autoresizingMask = [.width, .height]
 window.contentView = view
 window.makeKeyAndOrderFront(nil)

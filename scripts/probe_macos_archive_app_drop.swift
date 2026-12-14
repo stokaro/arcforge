@@ -473,6 +473,31 @@ func settledDockItem(_ title: String) throws -> CGRect {
                         "TextEdit opened another document instead of the Finder control")
             print("Finder opened the on-disk control in TextEdit at the same drop point.")
             try capture(output, "diag-05-after-finder-control")
+
+            let legacyFile = controlDirectory.appendingPathComponent("Legacy.txt")
+            try Data(original.utf8).write(to: legacyFile)
+            let legacy = Process()
+            legacy.executableURL = receiverBundle.appendingPathComponent("Contents/MacOS/url-receiver")
+            legacy.arguments = [legacyFile.path]
+            try legacy.run()
+            defer { if legacy.isRunning { legacy.terminate() } }
+            let legacyApp = AXUIElementCreateApplication(legacy.processIdentifier)
+            let legacyWindow = try wait("The legacy drag source did not open") {
+                windows(legacyApp).first { attribute($0, "AXTitle") as? String == "Legacy file drag" }
+            }
+            try place(legacyWindow, CGRect(x: screen.minX + 8, y: screen.minY + 40, width: 400, height: 220))
+            let legacyFrame = try wait("The legacy drag window geometry is unavailable") { bounds(legacyWindow) }
+            let legacyPoint = CGPoint(x: legacyFrame.midX, y: legacyFrame.midY)
+            try require(hit(legacyPoint, owner: legacy.processIdentifier), "The legacy drag source is covered")
+            try require(hit(target, owner: finderApp.processIdentifier), "The Finder target is covered")
+            _ = try drag(to: target, cancel: false, frame: "diag-06-held-appkit-file", from: legacyPoint)
+            let openedLegacy = try? wait("TextEdit did not open the AppKit legacy drag file") {
+                windows(editor).first {
+                    (attribute($0, "AXDocument") as? String)?.hasSuffix("/Legacy.txt") == true
+                }
+            }
+            print("Finder opened the AppKit legacy drag: \(openedLegacy != nil)")
+            try capture(output, "diag-07-after-appkit-control")
             return
         }
 
