@@ -171,8 +171,10 @@ def replay(application, output, source):
 
         for route in ("pointer", "keyboard"):
             click_row(GROUP[0])
+            wait(f"the first {route} group row selected in the focused workspace",
+                 lambda: selection() == GROUP[:1] and window().get("keyboard_focus"))
             click_row(GROUP[1], modifier="Control_L")
-            wait("both nonadjacent selected rows", lambda: selection() == GROUP)
+            wait(f"both nonadjacent {route} group rows selected", lambda: selection() == GROUP)
             open_at_selection(route, GROUP[1])
             menu_frame = record_menu(f"{route}-group-menu", "group", "Delete Selected", GROUP)
             assert "Open in Default App" not in menu(), "The group menu exposed the single-row action"
@@ -210,6 +212,7 @@ def replay(application, output, source):
             report["checks"].append({"route": route, "scope": "background", "command": "Select All",
                                      "affected": selection(), "menu": menu_frame, "result": result_frame})
 
+        for route in ("pointer", "keyboard"):
             name = NAMES[2] if route == "pointer" else NAMES[6]
             received = output / f"opened-{name}.json"
             assert not received.exists()
