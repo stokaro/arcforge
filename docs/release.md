@@ -1172,9 +1172,10 @@ source checks took 30.45 minutes, packaging 14.83 minutes, Quick Look
 of keeping the slowest of ten green runs under 45 minutes.
 [Slowest measured job](https://github.com/stokaro/arcforge/actions/runs/49084099168/job/150985788265).
 
-Nine unsigned runs with this split passed all six native targets and the
+Ten unsigned runs with this split passed all six native targets and the
 complete bundle set. Both Apple silicon jobs ran for less than 45 minutes
-in each run, giving #816 nine of the ten required runs.
+in each run. The slowest source check took 28:31 and the slowest native
+package job took 41:15.
 
 | Commit | Apple silicon source checks | Apple silicon native package | Complete bundle set |
 |---|---:|---:|---|
@@ -1187,6 +1188,7 @@ in each run, giving #816 nine of the ten required runs.
 | `05f332ad6` | [24:52](https://github.com/stokaro/arcforge/actions/runs/49197164688/job/151346186907) | [41:04](https://github.com/stokaro/arcforge/actions/runs/49197164688/job/151346187014) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49197164688/job/151375995288) |
 | `05f332ad6` | [24:52](https://github.com/stokaro/arcforge/actions/runs/49197174362/job/151346207180) | [38:43](https://github.com/stokaro/arcforge/actions/runs/49197174362/job/151346207255) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49197174362/job/151380032414) |
 | `05f332ad6` | [21:46](https://github.com/stokaro/arcforge/actions/runs/49197167899/job/151346222587) | [39:36](https://github.com/stokaro/arcforge/actions/runs/49197167899/job/151346222710) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49197167899/job/151381985181) |
+| `6752ea252` | [22:35](https://github.com/stokaro/arcforge/actions/runs/49201286678/job/151359602862) | [32:29](https://github.com/stokaro/arcforge/actions/runs/49201286678/job/151359602868) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49201286678/job/151393917289) |
 
 An earlier [candidate run](https://github.com/stokaro/arcforge/actions/runs/49130042219)
 at `68b8a60a1` finished the Apple silicon source and package jobs in 23:32

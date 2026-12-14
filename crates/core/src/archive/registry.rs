@@ -803,6 +803,22 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
     ) -> Result<WrittenArchive, ArchiveError> {
         Err(unavailable(ArchiveCapability::SaveCopy))
     }
+
+    /// Save a new child archive and return the SHA-256 of the verified
+    /// output, read while its stage is still private.
+    #[allow(clippy::too_many_arguments)]
+    fn save_sealed_copy(
+        &self,
+        _policy: &FilenamePolicy,
+        _edits: ArchiveEdits<'_>,
+        _destination: &Path,
+        _limits: &StreamLimits,
+        _cancel: &CancellationToken,
+        _review: &ReviewRewrite<'_>,
+        _progress: &WorkProgressSink,
+    ) -> Result<(WrittenArchive, [u8; 32]), ArchiveError> {
+        Err(unavailable(ArchiveCapability::SaveCopy))
+    }
 }
 
 fn unavailable(capability: ArchiveCapability) -> ArchiveError {
@@ -1573,6 +1589,31 @@ pub fn save_archive_reviewed_with_progress(
     )
 }
 
+pub(super) fn save_archive_sealed(
+    snapshot: &ArchiveSnapshot,
+    edits: ArchiveEdits<'_>,
+    destination: &Path,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    review: &ReviewRewrite<'_>,
+    progress: &WorkProgressSink,
+) -> Result<(SavedArchive, [u8; 32]), ArchiveError> {
+    super::capabilities::require_editing()?;
+    let (destination, _) =
+        prepare_archive_save(snapshot, edits, SaveTarget::NewFile(destination), cancel)?;
+    let id = snapshot_id()?;
+    let (written, sha256) = snapshot.session.save_sealed_copy(
+        &snapshot.policy,
+        edits,
+        &destination,
+        limits,
+        cancel,
+        review,
+        progress,
+    )?;
+    Ok((finish_archive_save(id, destination, written, edits), sha256))
+}
+
 /// Publish only after the verified stage matches a previous CLI rewrite
 /// review, reporting how far the save has come to `progress`.
 pub fn save_archive_with_review_id(
@@ -1619,7 +1660,7 @@ fn save_archive_impl(
     super::capabilities::require_editing()?;
     let (destination, publication) = prepare_archive_save(snapshot, edits, target, cancel)?;
     let id = snapshot_id()?;
-    let mut saved = snapshot.session.save_copy_reviewed(
+    let written = snapshot.session.save_copy_reviewed(
         &snapshot.policy,
         edits,
         &destination,
@@ -1629,6 +1670,15 @@ fn save_archive_impl(
         review,
         progress,
     )?;
+    Ok(finish_archive_save(id, destination, written, edits))
+}
+
+fn finish_archive_save(
+    id: String,
+    destination: PathBuf,
+    mut saved: WrittenArchive,
+    edits: ArchiveEdits<'_>,
+) -> SavedArchive {
     let snapshot = ArchiveSnapshot::from_parts(
         id,
         destination,
@@ -1646,10 +1696,10 @@ fn save_archive_impl(
             "ArcForge saved the edit but could not update its recovery record. The editor’s copy is kept.".into(),
         );
     }
-    Ok(SavedArchive {
+    SavedArchive {
         report: saved.report,
         snapshot,
-    })
+    }
 }
 
 fn prepare_archive_save(

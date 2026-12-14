@@ -1,5 +1,6 @@
 //! Publish a ZIP or ZIP64 copy with staged deletions, names and representations.
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 #[cfg(test)]
 use std::collections::BTreeSet;
@@ -108,6 +109,7 @@ pub(in crate::archive) fn rewrite_edits_for_test(
             publication: Publication::NewFile,
             review: None,
             progress: &WorkProgressSink::default(),
+            output_sha256: None,
         },
         limits,
         cancel,
@@ -152,6 +154,7 @@ pub(in crate::archive) fn rewrite_publication_for_test(
             publication,
             review: None,
             progress: &WorkProgressSink::default(),
+            output_sha256: None,
         },
         limits,
         cancel,
@@ -197,6 +200,7 @@ pub(in crate::archive) fn rewrite_revalidated_for_test(
         &cancel,
         None,
         &WorkProgressSink::default(),
+        None,
         // Model elapsed time before and after the metadata refresh while
         // keeping the first attempt on its real I/O clock.
         || {
@@ -217,6 +221,7 @@ struct SaveRequest<'a> {
     publication: Publication,
     review: Option<&'a ReviewRewrite<'a>>,
     progress: &'a WorkProgressSink,
+    output_sha256: Option<&'a Cell<[u8; 32]>>,
 }
 
 #[allow(clippy::too_many_arguments)] // Test builds add a hook for the commit boundary.
@@ -230,6 +235,7 @@ pub(super) fn rewrite(
     cancel: &CancellationToken,
     review: Option<&ReviewRewrite<'_>>,
     progress: &WorkProgressSink,
+    output_sha256: Option<&Cell<[u8; 32]>>,
     #[cfg(test)] elapsed: impl Fn() -> std::time::Duration,
     #[cfg(test)] mut before_publish: impl FnMut(),
 ) -> Result<WrittenArchive, ArchiveError> {
@@ -250,6 +256,7 @@ pub(super) fn rewrite(
         publication,
         review: review.map(|_| &request_decision as &ReviewRewrite<'_>),
         progress,
+        output_sha256,
     };
     let (result, used) = rewrite_attempt(
         source,
@@ -348,6 +355,7 @@ pub(super) fn preview_rewrite(
         publication,
         review: None,
         progress: &quiet,
+        output_sha256: None,
     };
     let plan = prepare_rewrite(source, request, limits, cancel, &mut reader)?;
     let review = metadata::ReviewedMetadata::capture(source, request, &plan, &reader)?;
@@ -1330,6 +1338,34 @@ fn rewrite_from_reader(
     progress.step(WorkPhase::CheckingWritten, count, count, checked_bytes);
     reader.account_archive_reads(stream.finish().map_err(staged_changed)?.bytes_read)?;
 
+    let output_sha256 = request
+        .output_sha256
+        .map(|receipt| {
+            // The enclosing save needs to recognize the exact bytes that we
+            // are about to publish, independently of filesystem timestamps.
+            let mut file = identity.as_file().try_clone()?;
+            file.seek(SeekFrom::Start(0))?;
+            let mut hash = Sha256::new();
+            let mut buffer = vec![0_u8; 64 * 1024];
+            let mut bytes = 0;
+            while bytes < bytes_written {
+                reader.check()?;
+                let size = (bytes_written - bytes).min(buffer.len() as u64) as usize;
+                reader.account_archive_reads(size as u64)?;
+                file.read_exact(&mut buffer[..size])?;
+                hash.update(&buffer[..size]);
+                bytes += size as u64;
+                progress.step(
+                    WorkPhase::CheckingWritten,
+                    count,
+                    count,
+                    checked_bytes.saturating_add(bytes),
+                );
+            }
+            Ok::<_, ArchiveError>((receipt, hash.finalize().into()))
+        })
+        .transpose()?;
+
     let capabilities = ZipProvider::written_capabilities(&saved.source);
     // Checked: a crash from here on, such as while the user reviews the
     // stage, leaves it for recovery.
@@ -1387,6 +1423,9 @@ fn rewrite_from_reader(
         metadata_warnings.extend(staging.replace(&identity)?);
     } else {
         staging.publish(&identity)?;
+    }
+    if let Some((receipt, sha256)) = output_sha256 {
+        receipt.set(sha256);
     }
     metadata_warnings.extend(staging.finish_publication(&mut saved.source, identity));
     Ok(WrittenArchive {

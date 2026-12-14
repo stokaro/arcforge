@@ -12,12 +12,12 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use super::registry::save_archive_sealed;
 use super::source::SourceLayer;
 use super::{
     ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits, ArchiveSnapshot,
-    CancellationToken, EntryAccess, EntryId, EntryKind, ReviewRewrite, SaveTarget, SavedArchive,
-    StagedFiles, StagedInput, StreamLimits, WorkProgressSink, check_staged_files,
-    save_archive_reviewed_with_progress,
+    CancellationToken, EntryAccess, EntryId, EntryKind, ReviewRewrite, SavedArchive, StagedFiles,
+    StagedInput, StreamLimits, WorkProgressSink, check_staged_files,
 };
 
 /// How many folders one level's history keeps, oldest dropped first.
@@ -255,6 +255,7 @@ impl NestedEntry {
 pub struct SavedNestedArchive {
     child: Arc<ArchiveSnapshot>,
     saved: SavedArchive,
+    sha256: [u8; 32],
 }
 
 impl SavedNestedArchive {
@@ -317,16 +318,20 @@ pub fn save_nested_archive_copy(
         origin.source.check_private_copy()?;
         Ok(decision)
     };
-    let saved = save_archive_reviewed_with_progress(
+    let (saved, sha256) = save_archive_sealed(
         writable.as_ref().unwrap_or(&child),
         edits,
-        SaveTarget::NewFile(destination),
+        destination,
         limits,
         cancel,
         &review,
         progress,
     )?;
-    Ok(SavedNestedArchive { child, saved })
+    Ok(SavedNestedArchive {
+        child,
+        saved,
+        sha256,
+    })
 }
 
 /// Stage the verified saved child as a replacement of the precise entry
@@ -401,7 +406,8 @@ pub fn stage_nested_replacement(
     }
     child.check_backing()?;
     let saved = &child_save.saved.snapshot;
-    let replacement = StagedInput::from_saved_child(saved.path().to_owned(), parent, entry)?;
+    let replacement =
+        StagedInput::from_saved_child(saved.path().to_owned(), parent, entry, child_save.sha256)?;
     saved
         .session
         .verify_metadata(&ArchiveLimits::user_started(), cancel)?;

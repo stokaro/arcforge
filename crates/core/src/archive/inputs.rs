@@ -66,6 +66,7 @@ struct SavedChildParent {
     snapshot: String,
     revision: String,
     entry: EntryId,
+    sha256: [u8; 32],
 }
 
 #[derive(Clone, Debug)]
@@ -298,6 +299,7 @@ impl StagedInput {
         source: PathBuf,
         parent: &super::ArchiveSnapshot,
         entry: EntryId,
+        sha256: [u8; 32],
     ) -> Result<Self, ArchiveError> {
         let (metadata, stamp) = InputStamp::read_path(&source)?;
         if !metadata.is_file() || stamp.change_time.is_none() {
@@ -311,12 +313,17 @@ impl StagedInput {
             snapshot: parent.id.clone(),
             revision: parent.metadata_revision.clone(),
             entry,
+            sha256,
         }));
         Ok(input)
     }
 
     pub(super) fn is_saved_child(&self) -> bool {
         self.saved_child_parent.is_some()
+    }
+
+    pub(super) fn saved_child_sha256(&self) -> Option<&[u8; 32]> {
+        self.saved_child_parent.as_ref().map(|proof| &proof.sha256)
     }
 
     pub(super) fn matches_reviewed_file(&self, stamp: InputStamp) -> bool {

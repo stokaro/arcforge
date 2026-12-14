@@ -4505,7 +4505,7 @@ fn nested_save_refuses_child_bytes_changed_after_staging() {
         &saved_path,
         &cancel,
     );
-    let files = stage_nested_replacement(&parent, &saved, edits, &cancel).unwrap();
+    let mut files = stage_nested_replacement(&parent, &saved, edits, &cancel).unwrap();
     let mut changed = fs::read(&saved_path).unwrap();
     changed[0] ^= 0xff;
     let modified = fs::metadata(&saved_path).unwrap().modified().unwrap();
@@ -4516,19 +4516,27 @@ fn nested_save_refuses_child_bytes_changed_after_staging() {
         .unwrap()
         .set_modified(modified)
         .unwrap();
-    assert!(matches!(
-        save_archive_copy(
-            &parent,
-            ArchiveEdits {
-                files: &files,
-                ..edits
-            },
-            &result_path,
-            &StreamLimits::user_started(),
-            &cancel,
-        ),
-        Err(ArchiveError::InputUnavailable { .. })
-    ));
+    // Model a filesystem that reports the same change stamp for the two
+    // writes. The replacement must still match the bytes that were staged.
+    let (_, current_stamp) = crate::archive::inputs::InputStamp::read_path(&saved_path).unwrap();
+    files.replaced.get_mut(&0).unwrap().stamp = current_stamp;
+    let result = save_archive_copy(
+        &parent,
+        ArchiveEdits {
+            files: &files,
+            ..edits
+        },
+        &result_path,
+        &StreamLimits::user_started(),
+        &cancel,
+    );
+    let Err(error) = result else {
+        panic!("the save accepted changed bytes for the staged child");
+    };
+    assert!(
+        matches!(error, ArchiveError::InputUnavailable { .. }),
+        "{error}"
+    );
     assert!(!result_path.exists());
     assert_eq!(fs::read(outer).unwrap(), original);
     assert_eq!(fs::read(saved_path).unwrap(), changed);
