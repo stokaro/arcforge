@@ -132,6 +132,34 @@ function Read-Entry([string]$Name) {
     } finally { $zip.Dispose() }
 }
 
+function Send-ArchiveChord([IntPtr]$Window, [string]$Chord) {
+    $null = [ArcForgeDesktop]::SetForegroundWindow($Window)
+    if ([ArcForgeDesktop]::GetForegroundWindow() -ne $Window) {
+        # A dialog can return focus to the runner's terminal. Click the
+        # exposed ArcForge caption to activate the window as a user would.
+        $frame = [AppDropDesktop+Rect]::new()
+        if (-not [AppDropDesktop]::GetWindowRect($Window, [ref]$frame)) {
+            throw 'The ArcForge window is unavailable.'
+        }
+        $captionX = [int](($frame.Left + $frame.Right) / 2)
+        $captionY = $frame.Top + 16
+        if ([AppDropDesktop]::SetCursorPos($captionX, $captionY) -and
+            [AppDropDesktop]::RootAt($captionX, $captionY) -eq $Window) {
+            [AppDropDesktop]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+            [AppDropDesktop]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+        }
+    }
+    try {
+        $null = Wait-For "the ArcForge window to receive $Chord" {
+            [ArcForgeDesktop]::GetForegroundWindow() -eq $Window
+        } 5
+    } catch {
+        Capture-Desktop 'app-drop-archive-focus-failed'
+        throw
+    }
+    Send-Chord $process.Id $Chord
+}
+
 $null = New-Item -ItemType Directory -Path $Output
 $private = New-Item -ItemType Directory -Path (Join-Path $Output 'private')
 $profile = New-Item -ItemType Directory -Path (Join-Path $Output 'profile')
@@ -306,16 +334,14 @@ try {
     $second = "Second edit.`n"
     [IO.File]::AppendAllText($copy.FullName, $second, [Text.UTF8Encoding]::new($false))
     Answer-Question $question 'Not Now' $null
-    $null = [ArcForgeDesktop]::SetForegroundWindow($source)
-    Send-Chord $process.Id 'Ctrl+W'
+    Send-ArchiveChord $source 'Ctrl+W'
     $beforeClosing = "Do you want to update ${open}${entryName}${close} in ${open}App drop.zip${close} before closing it?"
     Answer-Question $beforeClosing 'Update in Archive' 'app-drop-before-closing-question'
     Start-Sleep -Milliseconds 600
     if ([ArcForgeDesktop]::Find($process.Id, 'App drop.zip', $false) -eq [IntPtr]::Zero) {
         throw 'The archive closed after Update in Archive.'
     }
-    $null = [ArcForgeDesktop]::SetForegroundWindow($source)
-    Send-Chord $process.Id 'Ctrl+S'
+    Send-ArchiveChord $source 'Ctrl+S'
     $null = Wait-For 'the archive to hold the edits' {
         try { (Read-Entry $entryName) -ceq ($original + $suffix + $second) } catch { $false }
     } 25

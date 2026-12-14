@@ -127,17 +127,24 @@ func replay(_ path: String, _ suffix: String, workspacePID: pid_t) throws -> [St
     guard after != before else {
         throw ReplayFailure(description: "TextEdit saved in place instead of replacing the handed-off file")
     }
-    guard let close = element(window, kAXCloseButtonAttribute),
-          AXUIElementPerformAction(close, kAXPressAction as CFString) == .success else {
-        throw ReplayFailure(description: "Could not close the saved TextEdit document")
-    }
-    _ = try waitFor("the saved TextEdit document to close", deadline: deadline) {
+    let closeDeadline = ProcessInfo.processInfo.systemUptime + 5
+    var closeAttempted = false
+    var closeRequested = false
+    _ = try waitFor("the saved TextEdit document to close", deadline: closeDeadline) {
         if editor.isTerminated { return true }
         guard let open = attribute(application, kAXWindowsAttribute) as? [AXUIElement] else {
             return nil
         }
-        let stillOpen = open.contains { CFEqual($0, window) || documentMatches($0) }
-        return stillOpen ? nil : true
+        guard let savedWindow = open.first(where: documentMatches) else {
+            return closeAttempted && !open.contains(where: { CFEqual($0, window) }) ? true : nil
+        }
+        // TextEdit can replace the accessibility objects during Save. Read
+        // the close button from the current window for the verified path.
+        if !closeRequested, let close = element(savedWindow, kAXCloseButtonAttribute) {
+            closeAttempted = true
+            closeRequested = AXUIElementPerformAction(close, kAXPressAction as CFString) == .success
+        }
+        return nil
     }
     return [
         "status": "saved",
