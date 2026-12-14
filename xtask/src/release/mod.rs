@@ -1,14 +1,18 @@
 //! Release inventory and evidence for the actual delivered development bundles.
 
+pub(crate) mod appimage;
 pub(crate) mod backends;
 pub(crate) mod bench;
 pub(crate) mod conformance;
+pub(crate) mod debian;
 pub(crate) mod disk_image;
 pub(crate) mod exclusions;
 pub(crate) mod extensions;
+mod linux_package;
 pub(crate) mod macos_signing;
 mod manifest;
 pub(crate) mod msi;
+pub(crate) mod rpm;
 pub(crate) mod universal;
 pub(crate) mod unpack;
 
@@ -227,7 +231,7 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
         }
         // The extension loads only with a valid signature that carries the
         // App Sandbox entitlement, ad hoc or Developer ID.
-        crate::package::quicklook::verify_signatures(&directory.0, target)?;
+        crate::package::quicklook::verify_signatures(&directory.0, target, signed)?;
     }
     // Fail early, before any archive command, on a missing, damaged or
     // foreign component or a backend that was not compiled in.
@@ -321,7 +325,7 @@ fn verify_app_store_package(
     let (commit, dirty) = source_state(root)?;
     let expected_build = build_info(manifest, target, commit.as_deref(), dirty);
     let (directory, digest) = inspect_package(root, &dist, target, &expected_build)?;
-    crate::package::quicklook::verify_signatures(&directory.0, target)?;
+    crate::package::quicklook::verify_signatures(&directory.0, target, false)?;
     backends::check_components(&directory.0, target)?;
     exclusions::check(root, &directory.0, target)?;
     println!(

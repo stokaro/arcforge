@@ -4251,6 +4251,939 @@ fn stale_open_cannot_replace_a_newer_document_or_reopen_a_closed_one() {
 }
 
 #[test]
+fn the_preview_window_offers_to_prepare_an_unknown_size_entry() {
+    use std::io::Write;
+
+    let fixture = Fixture::new(b"unused.txt");
+    let path = fixture.directory.join("notes.gz");
+    let content = b"the pages of this stream\n".repeat(8192);
+    let mut encoder = flate2::write::GzEncoder::new(
+        fs::File::create(&path).unwrap(),
+        flate2::Compression::fast(),
+    );
+    encoder.write_all(&content).unwrap();
+    encoder.finish().unwrap();
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(path, &context);
+    finish_job(&mut workspace);
+    workspace.show_inspector = false;
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    workspace.open_preview_window(&context);
+    assert!(
+        workspace.current.is_none(),
+        "opening the window did not prepare a copy"
+    );
+
+    let (worker, requests, _replies) = Worker::test_channels();
+    workspace.worker = Some(worker);
+    workspace.set_native_alerts(Box::new(|_, _| {
+        Box::pin(std::future::ready(NativeAlertAnswer::Action(0)))
+    }));
+    let size = egui::vec2(1280.0, 800.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let (button, _) = painted_text_rect(&output, "Prepare Paged Preview")
+        .expect("an explicit action for the unknown-length file");
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        button.center(),
+        egui::PointerButton::Primary,
+        3,
+    );
+    let first = requests
+        .try_recv()
+        .expect("the explicit preparation starts");
+    workspace.apply(Reply {
+        ticket: first.ticket,
+        result: Err(ArchiveError::MemoryNeeded {
+            needed: 2 << 30,
+            limit: arcforge_core::archive::MemoryLimit::Available { bytes: 1 << 30 },
+        }),
+    });
+    assert!(workspace.memory_prompt_on_screen());
+    workspace.service_native_picker(&NoNativeParent, &context);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    let request = requests
+        .try_recv()
+        .expect("Continue retries the same preparation");
+    assert!(matches!(
+        request.task,
+        Task::PreviewPage {
+            source: None,
+            offset: 0,
+            ..
+        }
+    ));
+    let report: jobs::ReportProgress = Arc::new(|_| {});
+    let completed = jobs::execute(&request, &report).expect("prepare a verified spool");
+    let Completed::PreviewPage(page) = &completed else {
+        panic!("expected a prepared preview page");
+    };
+    let canceled_copy = Arc::downgrade(&page.source);
+    assert!(workspace.cancel_preview_request());
+    let document = workspace.document.clone().expect("open gzip document");
+    workspace.load_range_page(document, 0, None, 0, &context);
+    let retry = requests.try_recv().expect("retry preparation");
+    workspace.apply(Reply {
+        ticket: request.ticket,
+        result: Ok(completed),
+    });
+    assert!(
+        workspace.range_preview.is_none(),
+        "a canceled page was shown"
+    );
+    assert!(
+        canceled_copy.upgrade().is_none(),
+        "the canceled spool lease survived"
+    );
+    assert_eq!(workspace.current, Some(retry.ticket));
+    workspace.apply(Reply {
+        ticket: retry.ticket,
+        result: jobs::execute(&retry, &report),
+    });
+    let page = workspace.range_preview.as_ref().expect("prepared Hex page");
+    assert_eq!(page.source.size(), content.len() as u64);
+    assert_eq!(
+        page.source.integrity(),
+        arcforge_core::archive::PreviewRangeIntegrity::Verified
+    );
+    assert_eq!(
+        page.content.window.bytes,
+        content[..arcforge_core::archive::PREVIEW_WINDOW_BYTES]
+    );
+    assert_eq!(page.content.text.as_bytes(), page.content.window.bytes);
+    assert!(!page.content.text_lossy);
+    let verified_copy = Arc::downgrade(&page.source);
+    workspace.close_preview_window();
+    assert!(workspace.range_preview.is_none());
+    assert!(verified_copy.upgrade().is_none());
+
+    workspace.open_preview_window(&context);
+    let document = workspace.document.clone().expect("open gzip document");
+    workspace.load_range_page(document, 0, None, 0, &context);
+    let closing = requests
+        .try_recv()
+        .expect("preparation in the reopened window");
+    let completed = jobs::execute(&closing, &report).expect("a queued result just before close");
+    let Completed::PreviewPage(page) = &completed else {
+        panic!("expected a prepared preview page");
+    };
+    let closed_copy = Arc::downgrade(&page.source);
+    workspace.close_preview_window();
+    workspace.apply(Reply {
+        ticket: closing.ticket,
+        result: Ok(completed),
+    });
+    assert!(workspace.preview_window.is_none());
+    assert!(workspace.range_preview.is_none());
+    assert!(
+        closed_copy.upgrade().is_none(),
+        "the closed viewer retained its queued result"
+    );
+}
+
+#[test]
+fn a_paged_preview_can_retry_while_its_canceled_read_is_stalled() {
+    use std::io::Write as _;
+
+    use arcforge_core::archive::{
+        CreateOptions, InputLimits, StreamLimits, create_archive, plan_new_archive_inputs,
+    };
+
+    let fixture = Fixture::new(b"unused.txt");
+    let input = fixture.directory.join("notes.txt");
+    let path = fixture.directory.join("notes.zip");
+    let content = b"notes for the next preview\n".repeat(8192);
+    let mut file = fs::File::create(&input).unwrap();
+    file.write_all(&content).unwrap();
+    file.set_len(jobs::EXTENDED_PREVIEW_BYTES + 1).unwrap();
+    drop(file);
+    let cancel = CancellationToken::new();
+    let inputs = plan_new_archive_inputs(&[input], &InputLimits::default(), &cancel).unwrap();
+    create_archive(
+        &inputs,
+        &path,
+        &CreateOptions::default(),
+        &StreamLimits::default(),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    retry_stalled_paged_preview(path, &content);
+}
+
+#[test]
+fn a_gzip_preview_can_retry_while_its_canceled_read_is_stalled() {
+    use std::io::Write as _;
+
+    let fixture = Fixture::new(b"unused.txt");
+    let path = fixture.directory.join("notes.txt.gz");
+    let content = b"notes for the next preview\n".repeat(8192);
+    let mut encoder = flate2::write::GzEncoder::new(
+        fs::File::create(&path).unwrap(),
+        flate2::Compression::fast(),
+    );
+    encoder.write_all(&content).unwrap();
+    encoder.finish().unwrap();
+    retry_stalled_paged_preview(path, &content);
+}
+
+fn retry_stalled_paged_preview(path: PathBuf, content: &[u8]) {
+    use std::time::{Duration, Instant};
+
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(path, &context);
+    finish_job(&mut workspace);
+    workspace.show_inspector = false;
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    workspace.open_preview_window(&context);
+    let document = workspace.document.clone().expect("open preview document");
+    assert!(
+        arcforge_core::archive::open_entry_preview_range(
+            &document.source,
+            0,
+            &Default::default(),
+            &CancellationToken::new(),
+        )
+        .unwrap()
+        .is_none()
+    );
+
+    let wait_held = |hold: &jobs::open_hold::Hold| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while hold.held().is_none() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        hold.held().is_some()
+    };
+    let first = jobs::open_hold::arm_first(document.source.path());
+    workspace.load_range_page(Arc::clone(&document), 0, None, 0, &context);
+    if !wait_held(&first) {
+        first.release();
+        panic!("the first preview never reached its checkpoint");
+    }
+    assert!(workspace.stop_preview_read());
+
+    let second = jobs::open_hold::arm_first(document.source.path());
+    workspace.load_range_page(Arc::clone(&document), 0, None, 0, &context);
+    if !wait_held(&second) {
+        first.release();
+        second.release();
+        panic!("the retry waited for the canceled preview to return");
+    }
+    assert!(workspace.stop_preview_read());
+    workspace.load_range_page(Arc::clone(&document), 0, None, 0, &context);
+    assert!(workspace.worker.as_ref().unwrap().preview_waits());
+    assert!(workspace.stop_preview_read());
+    let page_size = arcforge_core::archive::PREVIEW_WINDOW_BYTES;
+    workspace.load_range_page(document, 0, None, page_size as u64, &context);
+    assert!(workspace.worker.as_ref().unwrap().preview_waits());
+
+    // Free one slot. The most recent request can use it even while the
+    // first canceled worker is still at its checkpoint.
+    second.release();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while workspace.current.is_some() && Instant::now() < deadline {
+        workspace.poll();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let finished = workspace.current.is_none();
+    first.release();
+    assert!(
+        finished,
+        "the latest preview did not start when one slot opened"
+    );
+    let page = workspace
+        .range_preview
+        .as_ref()
+        .expect("retry produced a page");
+    assert_eq!(
+        page.source.integrity(),
+        arcforge_core::archive::PreviewRangeIntegrity::Verified
+    );
+    assert_eq!(page.content.window.offset, page_size as u64);
+    assert_eq!(page.content.window.bytes, content[page_size..2 * page_size]);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_large_pdf_keeps_the_same_window_and_verified_file_when_switching_to_hex() {
+    use std::io::Write as _;
+
+    let fixture = Fixture::new(b"archive.pdf");
+    let mut payload = b"%PDF-1.4\n".to_vec();
+    payload.resize(jobs::EXTENDED_PREVIEW_BYTES as usize, b' ');
+    let stream = b"0 g 0 0 72 72 re f\n";
+    let content = format!(
+        "<< /Length {} >>\nstream\n{}endstream",
+        stream.len(),
+        std::str::from_utf8(stream).unwrap()
+    );
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 72 72] /Contents 4 0 R >>",
+        content.as_str(),
+    ];
+    let mut offsets = Vec::new();
+    for (index, object) in objects.iter().enumerate() {
+        offsets.push(payload.len());
+        writeln!(&mut payload, "{} 0 obj\n{object}\nendobj", index + 1).unwrap();
+    }
+    let xref = payload.len();
+    writeln!(&mut payload, "xref\n0 5\n0000000000 65535 f ").unwrap();
+    for offset in offsets {
+        writeln!(&mut payload, "{offset:010} 00000 n ").unwrap();
+    }
+    writeln!(
+        &mut payload,
+        "trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF"
+    )
+    .unwrap();
+    fs::write(&fixture.path, stored_zip(b"archive.pdf", &payload)).unwrap();
+
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.show_inspector = false;
+    workspace.native_toolbar_attached = true;
+    let shown = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let native_surface = std::rc::Rc::clone(&shown);
+    workspace.set_embedded_quick_look(
+        |_, _| true,
+        move |request| {
+            *native_surface.borrow_mut() = request.as_ref().map(|request| Arc::clone(request.file));
+            request.is_some()
+        },
+    );
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    workspace.open_preview_window(&context);
+    finish_job(&mut workspace);
+    assert!(
+        workspace.preview.is_none(),
+        "starting with the original byte page is cheap"
+    );
+    configure_style(&context);
+    let size = egui::vec2(1280.0, 800.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    assert_eq!(
+        workspace.native_pdf_preview_control(),
+        Some(true),
+        "a large PDF should offer the system renderer"
+    );
+    let real_worker = workspace.worker.take();
+    let (worker, requests, _replies) = Worker::test_channels();
+    workspace.worker = Some(worker);
+    workspace.open_pdf_in_quick_look(&context);
+    native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
+    assert_eq!(workspace.native_pdf_preview_control(), Some(false));
+    let canceled = requests
+        .try_recv()
+        .expect("Quick Look starts explicit preparation");
+    assert!(matches!(canceled.task, Task::PreviewSystemPdf { .. }));
+    assert!(workspace.stop_preview_read());
+    assert!(canceled.cancel.is_cancelled());
+    workspace.apply(Reply {
+        ticket: canceled.ticket,
+        result: Err(ArchiveError::SourceChanged),
+    });
+    assert!(workspace.native_quick_look().is_none());
+    assert!(workspace.range_preview.is_some());
+
+    workspace.worker = real_worker;
+    workspace.open_pdf_in_quick_look(&context);
+    finish_job(&mut workspace);
+    let window = workspace.preview_window;
+    let document = workspace.document.as_ref().unwrap().clone();
+    let paint = |workspace: &mut ArchiveWorkspace| {
+        context
+            .run_ui(Default::default(), |ui| {
+                workspace.show_range_preview(ui, &document, 0)
+            })
+            .textures_delta
+            .clear();
+    };
+    context.set_embed_viewports(false);
+    paint(&mut workspace);
+    let file = shown
+        .borrow()
+        .as_ref()
+        .expect("PDF inside the preview")
+        .clone();
+    let path = file.path().to_owned();
+    assert_eq!(path.file_name().unwrap(), "Preview.pdf");
+    assert!(path.metadata().unwrap().permissions().readonly());
+    assert_eq!(fs::read(&path).unwrap(), payload);
+    assert!(workspace.native_quick_look().is_none());
+
+    workspace.preview_show_image = false;
+    workspace.preview_hex = true;
+    paint(&mut workspace);
+    assert!(shown.borrow().is_none(), "Hex has the full content area");
+    assert_eq!(workspace.preview_window, window);
+
+    let page = workspace.range_preview.as_ref().unwrap();
+    let source = Some(Arc::clone(&page.source));
+    let offset = arcforge_core::archive::PREVIEW_WINDOW_BYTES;
+    workspace.load_range_page(Arc::clone(&document), 0, source, offset as u64, &context);
+    finish_job(&mut workspace);
+    let page = workspace.range_preview.as_ref().unwrap();
+    assert_eq!(page.content.window.bytes, payload[offset..offset * 2]);
+
+    let request = workspace.request;
+    workspace.open_pdf_in_quick_look(&context);
+    assert_eq!(
+        workspace.request, request,
+        "switching back should reuse the verified file"
+    );
+    paint(&mut workspace);
+    assert!(
+        shown
+            .borrow()
+            .as_ref()
+            .is_some_and(|shown| Arc::ptr_eq(shown, &file))
+    );
+    assert_eq!(workspace.preview_window, window);
+    workspace.close_preview_window();
+    assert!(workspace.preview_window.is_none());
+    assert!(workspace.range_preview.is_none());
+    assert!(shown.borrow().is_none());
+    assert!(
+        path.exists(),
+        "an outstanding native lease keeps the file alive"
+    );
+    drop(file);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while path.exists() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the preview lease did not release its file"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn the_preview_window_renders_a_jpeg_above_the_whole_entry_budget() {
+    let name = b"large.jpg";
+    let fixture = Fixture::new(name);
+    let mut encoded = Vec::new();
+    let pixels = image::RgbImage::from_pixel(2400, 1600, image::Rgb([30, 120, 210]));
+    image::codecs::jpeg::JpegEncoder::new(&mut encoded)
+        .encode_image(&pixels)
+        .unwrap();
+    // A JPEG comment is skipped by the decoder. Repeated legal comments
+    // separate a large original file from a large decoded pixel buffer.
+    const COMMENT_DATA: usize = 65_533;
+    let whole_entry_limit = jobs::EXTENDED_PREVIEW_BYTES as usize;
+    let mut payload = Vec::with_capacity(whole_entry_limit + 2 * COMMENT_DATA);
+    payload.extend_from_slice(&encoded[..2]);
+    while payload.len() + encoded.len() - 2 <= whole_entry_limit {
+        payload.extend_from_slice(&[0xff, 0xfe, 0xff, 0xff]);
+        payload.resize(payload.len() + COMMENT_DATA, b' ');
+    }
+    payload.extend_from_slice(&encoded[2..]);
+    fs::write(&fixture.path, stored_zip(name, &payload)).unwrap();
+
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    // The test context embeds the detached window in the workspace.
+    // Hide the Inspector so a painted Hex label identifies the preview tab.
+    workspace.show_inspector = false;
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    assert!(
+        workspace.current.is_none(),
+        "selection keeps the automatic budget"
+    );
+    workspace.open_preview_window(&context);
+    finish_job(&mut workspace);
+    assert!(workspace.preview.is_none(), "no whole payload was loaded");
+    configure_style(&context);
+    let size = egui::vec2(1280.0, 800.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let (tab, _) = painted_text_rect(&output, "Image")
+        .expect("the detached viewer offers the image above its whole-entry byte limit");
+    let page = workspace.range_preview.as_ref().unwrap();
+    let page_bytes = arcforge_core::archive::PREVIEW_WINDOW_BYTES;
+    assert_eq!(page.content.window.bytes, payload[..page_bytes]);
+    assert!(
+        page.image.is_none(),
+        "Hex is available before decoding the image"
+    );
+
+    let real_worker = workspace.worker.take();
+    let (worker, requests, _replies) = Worker::test_channels();
+    workspace.worker = Some(worker);
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        tab.center(),
+        egui::PointerButton::Primary,
+        3,
+    );
+    let request = requests
+        .try_recv()
+        .expect("the Image tab starts a separate job");
+    assert!(matches!(request.task, Task::PreviewImage { .. }));
+    assert!(workspace.stop_preview_read());
+    assert!(request.cancel.is_cancelled());
+    workspace.apply(Reply {
+        ticket: request.ticket,
+        result: Err(ArchiveError::SourceChanged),
+    });
+    assert!(!workspace.source_changed);
+    let page = workspace.range_preview.as_ref().unwrap();
+    assert_eq!(page.content.window.bytes, payload[..page_bytes]);
+    assert!(page.image.is_none());
+
+    workspace.worker = real_worker;
+    let output = native_workspace_frame(&context, &mut workspace, size, 6, vec![]);
+    let (button, _) = painted_text_rect(&output, "Load Image").unwrap();
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        button.center(),
+        egui::PointerButton::Primary,
+        7,
+    );
+    finish_job(&mut workspace);
+    let page = workspace.range_preview.as_ref().unwrap();
+    let image = Arc::clone(page.image.as_ref().unwrap().as_ref().expect("JPEG decodes"));
+    assert_eq!(image.size, [2048, 1365]);
+    let sample = image.pixels[image.pixels.len() / 2];
+    assert!(sample.r().abs_diff(30) < 4);
+    assert!(sample.g().abs_diff(120) < 4);
+    assert!(sample.b().abs_diff(210) < 4);
+    assert_eq!(
+        page.source.integrity(),
+        arcforge_core::archive::PreviewRangeIntegrity::Partial
+    );
+
+    let output = native_workspace_frame(&context, &mut workspace, size, 10, vec![]);
+    assert!(workspace.preview_texture.is_some());
+    let (hex_tab, _) = painted_text_rect(&output, "Hex").unwrap();
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        hex_tab.center(),
+        egui::PointerButton::Primary,
+        11,
+    );
+    assert!(workspace.preview_hex && !workspace.preview_show_image);
+    let output = native_workspace_frame(&context, &mut workspace, size, 14, vec![]);
+    let (next_button, _) = painted_text_rect(&output, "Next").unwrap();
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        next_button.center(),
+        egui::PointerButton::Primary,
+        15,
+    );
+    finish_job(&mut workspace);
+    let page = workspace.range_preview.as_ref().unwrap();
+    assert_eq!(page.content.window.offset, page_bytes as u64);
+    assert_eq!(
+        page.content.window.bytes,
+        payload[page_bytes..2 * page_bytes]
+    );
+    assert!(Arc::ptr_eq(
+        page.image.as_ref().unwrap().as_ref().unwrap(),
+        &image
+    ));
+    workspace.close_preview_window();
+    assert!(
+        workspace.preview_texture.is_none(),
+        "closing the window releases its texture"
+    );
+}
+
+#[test]
+fn the_preview_window_renders_a_jpeg_from_a_verified_spool() {
+    use std::io::Write;
+
+    let fixture = Fixture::new(b"unused.txt");
+    let path = fixture.directory.join("photo.jpg.gz");
+    let mut encoded = Vec::new();
+    let pixels = image::RgbImage::from_pixel(3, 2, image::Rgb([30, 120, 210]));
+    image::codecs::jpeg::JpegEncoder::new(&mut encoded)
+        .encode_image(&pixels)
+        .unwrap();
+    let mut encoder = flate2::write::GzEncoder::new(
+        fs::File::create(&path).unwrap(),
+        flate2::Compression::fast(),
+    );
+    encoder.write_all(&encoded).unwrap();
+    encoder.finish().unwrap();
+
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(path, &context);
+    finish_job(&mut workspace);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    workspace.open_preview_window(&context);
+    let document = workspace.document.clone().unwrap();
+    workspace.load_range_page(document.clone(), 0, None, 0, &context);
+    finish_job(&mut workspace);
+    let page = workspace.range_preview.as_ref().unwrap();
+    let source = Arc::clone(&page.source);
+    let raster = page.raster.expect("JPEG recognized");
+    assert_eq!(raster, super::preview_image::RangedRaster::Jpeg);
+    assert!(page.image.is_none());
+    assert_eq!(page.content.window.bytes, encoded);
+    workspace.submit_preview_read(
+        Task::PreviewImage {
+            document,
+            source,
+            raster,
+        },
+        0,
+        super::PreviewOrigin::Window,
+        &context,
+    );
+    finish_job(&mut workspace);
+    let page = workspace.range_preview.as_ref().unwrap();
+    let image = page
+        .image
+        .as_ref()
+        .unwrap()
+        .as_ref()
+        .expect("spooled JPEG decodes");
+    assert_eq!(image.size, [3, 2]);
+    assert_eq!(
+        page.source.integrity(),
+        arcforge_core::archive::PreviewRangeIntegrity::Verified
+    );
+    assert_eq!(page.content.window.bytes, encoded);
+}
+
+const RANGED_RASTER_PIXELS: [u8; 18] = [
+    230, 20, 10, 230, 20, 10, 230, 20, 10, 10, 20, 230, 10, 20, 230, 10, 20, 230,
+];
+
+fn check_large_ranged_raster(name: &[u8], payload: &[u8]) {
+    assert!(payload.len() as u64 > jobs::EXTENDED_PREVIEW_BYTES);
+    let fixture = Fixture::new(name);
+    fs::write(&fixture.path, stored_zip(name, payload)).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    assert!(workspace.current.is_none());
+    workspace.open_preview_window(&context);
+    finish_job(&mut workspace);
+    let page_bytes = arcforge_core::archive::PREVIEW_WINDOW_BYTES;
+    let page = workspace.range_preview.as_ref().unwrap();
+    assert_eq!(&page.content.window.bytes, &payload[..page_bytes]);
+    assert!(
+        page.image.is_none(),
+        "the original bytes are available first"
+    );
+
+    configure_style(&context);
+    let size = egui::vec2(1280.0, 800.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let (tab, _) =
+        painted_text_rect(&output, "Image").expect("the raster has a range-backed Image tab");
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        tab.center(),
+        egui::PointerButton::Primary,
+        3,
+    );
+    finish_job(&mut workspace);
+    assert!(workspace.preview.is_none(), "no whole payload was loaded");
+    let page = workspace.range_preview.as_ref().unwrap();
+    assert_eq!(
+        page.source.integrity(),
+        arcforge_core::archive::PreviewRangeIntegrity::Partial
+    );
+    let image = page
+        .image
+        .as_ref()
+        .unwrap()
+        .as_ref()
+        .expect("raster decodes");
+    assert_eq!(
+        image.size,
+        [2, 3],
+        "EXIF orientation rotates the 3 × 2 raster"
+    );
+    assert_eq!(image.pixels[0], egui::Color32::from_rgb(10, 20, 230));
+    assert_eq!(image.pixels[1], egui::Color32::from_rgb(230, 20, 10));
+    assert_eq!(&page.content.window.bytes, &payload[..page_bytes]);
+}
+
+#[test]
+fn the_preview_window_renders_a_large_png_without_collecting_its_chunks() {
+    // Little-endian EXIF IFD with a single Orientation value of 6.
+    let exif = b"II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0";
+    let mut info = png::Info::with_size(3, 2);
+    info.color_type = png::ColorType::Rgb;
+    info.exif_metadata = Some(std::borrow::Cow::Borrowed(exif));
+    let mut payload = Vec::new();
+    let mut png = png::Encoder::with_info(&mut payload, info)
+        .unwrap()
+        .write_header()
+        .unwrap();
+    let comment = [0; 64 * 1024];
+    for _ in 0..=jobs::EXTENDED_PREVIEW_BYTES as usize / comment.len() {
+        png.write_chunk(png::chunk::ChunkType(*b"vpAg"), &comment)
+            .unwrap();
+    }
+    png.write_image_data(&RANGED_RASTER_PIXELS).unwrap();
+    png.finish().unwrap();
+    check_large_ranged_raster(b"photo.png", &payload);
+}
+
+#[test]
+fn the_preview_window_seeks_to_the_strip_of_a_large_tiff() {
+    let strip = jobs::EXTENDED_PREVIEW_BYTES as u32 + 1;
+    let bits = 8 + 2 + 11 * 12 + 4;
+    let mut payload = b"II*\0\x08\0\0\0".to_vec();
+    let tags: [(u16, u16, u32, u32); 11] = [
+        (256, 4, 1, 3),     // ImageWidth
+        (257, 4, 1, 2),     // ImageLength
+        (258, 3, 3, bits),  // BitsPerSample
+        (259, 3, 1, 1),     // Compression
+        (262, 3, 1, 2),     // PhotometricInterpretation
+        (273, 4, 1, strip), // StripOffsets
+        (274, 3, 1, 6),     // Orientation
+        (277, 3, 1, 3),     // SamplesPerPixel
+        (278, 4, 1, 2),     // RowsPerStrip
+        (279, 4, 1, 18),    // StripByteCounts
+        (284, 3, 1, 1),     // PlanarConfiguration
+    ];
+    payload.extend_from_slice(&(tags.len() as u16).to_le_bytes());
+    for (tag, kind, count, value) in tags {
+        payload.extend_from_slice(&tag.to_le_bytes());
+        payload.extend_from_slice(&kind.to_le_bytes());
+        payload.extend_from_slice(&count.to_le_bytes());
+        payload.extend_from_slice(&value.to_le_bytes());
+    }
+    payload.extend_from_slice(&0u32.to_le_bytes());
+    assert_eq!(payload.len(), bits as usize);
+    payload.extend_from_slice(&[8, 0, 8, 0, 8, 0]);
+    payload.resize(strip as usize, 0);
+    payload.extend_from_slice(&RANGED_RASTER_PIXELS);
+    check_large_ranged_raster(b"photo.tiff", &payload);
+}
+
+#[test]
+fn the_preview_window_reads_a_large_stored_zip_entry_in_original_byte_pages() {
+    let fixture = Fixture::new(b"large.bin");
+    let mut payload = vec![b'a'; jobs::EXTENDED_PREVIEW_BYTES as usize + 1];
+    let page_bytes = arcforge_core::archive::PREVIEW_WINDOW_BYTES;
+    let boundary = page_bytes - 1;
+    let wide = "🦀";
+    payload[boundary..boundary + wide.len()].copy_from_slice(wide.as_bytes());
+    payload[jobs::EXTENDED_PREVIEW_BYTES as usize] = b'z';
+    fs::write(&fixture.path, stored_zip(b"large.bin", &payload)).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    // The test context embeds the detached window in the workspace.
+    // Hide the Inspector so a painted Hex label identifies the preview tab.
+    workspace.show_inspector = false;
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    assert!(
+        workspace.current.is_none(),
+        "selection keeps the automatic budget"
+    );
+    workspace.open_preview_window(&context);
+    assert!(
+        workspace.current.is_some(),
+        "the large Stored entry starts a page read"
+    );
+    finish_job(&mut workspace);
+    let page = workspace.range_preview.as_ref().expect("first byte page");
+    assert_eq!(page.content.window.offset, 0);
+    assert_eq!(page.content.window.bytes, payload[..page_bytes]);
+    assert!(workspace.preview.is_none(), "no whole payload was loaded");
+
+    configure_style(&context);
+    let size = egui::vec2(1280.0, 800.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let (text_tab, _) =
+        painted_text_rect(&output, "Text (UTF-8)").expect("a paged UTF-8 view is available");
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        text_tab.center(),
+        egui::PointerButton::Primary,
+        3,
+    );
+    workspace.dispatch_command(WorkspaceCommand::SelectAllPreview, &context);
+    workspace.dispatch_command(WorkspaceCommand::CopyPreview, &context);
+    let output = native_workspace_frame(&context, &mut workspace, size, 6, vec![]);
+    let expected = format!("{}{wide}", "a".repeat(boundary));
+    assert!(
+        output
+            .platform_output
+            .commands
+            .contains(&egui::OutputCommand::CopyText(expected)),
+        "the first page owns the character starting before its byte boundary"
+    );
+    let (next_button, _) = painted_text_rect(&output, "Next").unwrap();
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        next_button.center(),
+        egui::PointerButton::Primary,
+        7,
+    );
+    finish_job(&mut workspace);
+    let page = workspace.range_preview.as_ref().unwrap();
+    assert_eq!(page.content.window.offset, page_bytes as u64);
+    assert_eq!(
+        page.content.window.bytes,
+        payload[page_bytes..2 * page_bytes]
+    );
+    workspace.dispatch_command(WorkspaceCommand::SelectAllPreview, &context);
+    workspace.dispatch_command(WorkspaceCommand::CopyPreview, &context);
+    let output = native_workspace_frame(&context, &mut workspace, size, 10, vec![]);
+    let expected = "a".repeat(page_bytes - (wide.len() - 1));
+    assert!(
+        output
+            .platform_output
+            .commands
+            .contains(&egui::OutputCommand::CopyText(expected)),
+        "continuation bytes from the previous page are skipped in the text view"
+    );
+    let (previous_button, _) = painted_text_rect(&output, "Previous").unwrap();
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        previous_button.center(),
+        egui::PointerButton::Primary,
+        11,
+    );
+    finish_job(&mut workspace);
+    let output = native_workspace_frame(&context, &mut workspace, size, 14, vec![]);
+    let (hex_tab, _) = painted_text_rect(&output, "Hex").unwrap();
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        hex_tab.center(),
+        egui::PointerButton::Primary,
+        15,
+    );
+    assert!(workspace.preview_hex && !workspace.preview_show_image);
+
+    let page = workspace.range_preview.as_ref().unwrap();
+    let source = Some(Arc::clone(&page.source));
+    let document = workspace.document.clone().unwrap();
+    let (worker, requests, _replies) = Worker::test_channels();
+    workspace.worker = Some(worker);
+    workspace.load_range_page(
+        document.clone(),
+        0,
+        source.clone(),
+        jobs::EXTENDED_PREVIEW_BYTES,
+        &context,
+    );
+    let canceled = requests.try_recv().unwrap();
+    assert!(workspace.stop_preview_read());
+    assert!(canceled.cancel.is_cancelled());
+    workspace.apply(Reply {
+        ticket: canceled.ticket,
+        result: Err(ArchiveError::SourceChanged),
+    });
+    assert_eq!(
+        workspace
+            .range_preview
+            .as_ref()
+            .unwrap()
+            .content
+            .window
+            .offset,
+        0
+    );
+    assert!(!workspace.source_changed);
+
+    workspace.load_range_page(document, 0, source, jobs::EXTENDED_PREVIEW_BYTES, &context);
+    let request = requests.try_recv().unwrap();
+    let report: jobs::ReportProgress = Arc::new(|_| {});
+    workspace.apply(Reply {
+        ticket: request.ticket,
+        result: jobs::execute(&request, &report),
+    });
+    let page = workspace.range_preview.as_ref().unwrap();
+    assert_eq!(page.content.window.offset, jobs::EXTENDED_PREVIEW_BYTES);
+    assert_eq!(page.content.window.bytes, b"z");
+
+    configure_style(&context);
+    workspace.dispatch_command(WorkspaceCommand::SelectAllPreview, &context);
+    workspace.dispatch_command(WorkspaceCommand::CopyPreview, &context);
+    let output = native_workspace_frame(&context, &mut workspace, size, 18, vec![]);
+    let mut expected = String::new();
+    jobs::write_hex_row_at(&mut expected, jobs::EXTENDED_PREVIEW_BYTES, b"z");
+    assert!(
+        output
+            .platform_output
+            .commands
+            .contains(&egui::OutputCommand::CopyText(expected))
+    );
+
+    workspace.close_preview_window();
+    assert!(workspace.range_preview.is_none());
+}
+
+#[test]
+fn closing_the_preview_window_stops_its_read_but_keeps_an_inspector_read() {
+    let fixture = Fixture::new(b"entry.txt");
+    let context = egui::Context::default();
+    for owned_by_window in [false, true] {
+        let mut workspace = opened_workspace(&fixture, &context);
+        let (worker, requests, _replies) = Worker::test_channels();
+        workspace.worker = Some(worker);
+        workspace.selected = Some(0);
+        workspace.selected_entries.insert(0);
+        let window = Some((workspace.generation, 0));
+        if owned_by_window {
+            workspace.open_preview_window(&context);
+        } else {
+            workspace.preview_window = window;
+            workspace.preview_requested(&context);
+        }
+        let request = requests.try_recv().expect("an explicit preview read");
+        assert_eq!(workspace.preview_window, window);
+
+        workspace.close_preview_window();
+
+        assert!(workspace.preview_window.is_none());
+        assert_eq!(request.cancel.is_cancelled(), owned_by_window);
+        assert_eq!(
+            workspace.current,
+            (!owned_by_window).then_some(request.ticket),
+        );
+        workspace.apply(Reply {
+            ticket: request.ticket,
+            result: Ok(Completed::Preview(preview(0))),
+        });
+        assert_eq!(workspace.preview.is_none(), owned_by_window);
+        if owned_by_window {
+            assert_eq!(workspace.status, "Preview canceled.");
+        }
+    }
+}
+
+#[test]
 fn stale_preview_and_cancelled_error_cannot_overwrite_current_selection() {
     let fixture = Fixture::new(b"entry.txt");
     let current = Ticket {
@@ -12135,6 +13068,7 @@ fn embedded_quick_look_detaches_for_hex_and_when_the_selection_changes() {
     workspace.quick_look_phase = quick_look::Phase::Ready {
         file: Arc::new(file),
         focus: false,
+        pdf: false,
     };
     let draw = |workspace: &mut ArchiveWorkspace| {
         context
@@ -12260,6 +13194,7 @@ fn embedded_quick_look_uses_the_verified_pdf_and_keeps_hex_in_the_same_window() 
     workspace.quick_look_phase = quick_look::Phase::Ready {
         file: Arc::new(file),
         focus: false,
+        pdf: false,
     };
 
     draw(&mut workspace);

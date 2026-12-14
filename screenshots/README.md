@@ -87,6 +87,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Staged ZIP deletion and Save As](zip-editing/README.md) | Native macOS 26 window and Save As sheet, plus Windows and Linux staging, collision and success scenes |
 | [Unsaved changes when leaving a document](zip-document-lifecycle/README.md) | The native unsaved-changes alert: the AppKit sheet on macOS 26, the TaskDialog on Windows and the libadwaita message dialog on Linux x64 and ARM64 |
 | [Open an archive file](zip-file-open/README.md) | ArcForge after handing a verified temporary copy to the default application on macOS 26, Windows and Linux |
+| [Save an edited nested ZIP](nested-zip-save-back/README.md) | Staged child replacement and separate parent publication on macOS, Windows, and Linux X11 |
 | [Save external edits into an archive](external-editor-save-back/README.md) | Native approval on macOS 26, Windows and Linux, followed by a verified Save As |
 | [Open or add a dropped archive](archive-disk-drop/README.md) | Disk-file drop, native choice, and resulting archive or input review on macOS 26, Windows and Linux X11 |
 | [Windows caption menu focus](windows-caption-mnemonic/README.md) | Original before-and-after Win32 Go popup captures and continued typing in Search |
@@ -132,6 +133,9 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Preview integrity wording](preview-integrity/README.md) | The same verified entry in the Inspector on macOS, Windows, and Linux |
 | [Large JPEG previews](large-jpeg-preview/README.md) | Verified baseline and progressive 48-megapixel JPEGs rendered in the Inspector |
 | [Large PNG and TIFF previews](large-image-preview/README.md) | 48-megapixel PNG and TIFF pictures shown at a reduced size in the Inspector, on macOS 26 and 15, Windows x64 and ARM64, and Plasma Wayland |
+| [Streaming large previews on macOS](macos-stream-preview/README.md) | Solid 7z predecessor decoding, Stop and retry, unknown-length gzip byte counts, and source replacement |
+| [Streaming large previews on Windows and GNOME](native-stream-preview/README.md) | Stop and retry, changing selection or archive source, and verified solid 7z and unknown-length gzip previews |
+| [Large PDFs in macOS Quick Look](macos-large-pdf-quick-look/README.md) | AppKit action, rendered PDF, focus return, and temporary file cleanup on macOS 15 and 26 |
 | [Desktop preview size and PDF scrolling](preview-limits/README.md) | Reproduction and test coverage for the 25 MiB boundary, PDF scrolling, and the final lines of a long text preview |
 | [Embedded PDF on macOS](macos-embedded-pdf/README.md) | The system PDF view and original Hex bytes in the same detached window on macOS 26 and 15 |
 | [Native type sizes](native-type-metrics/README.md) | Each platform's body, row and monospace sizes with a text preview, and list text measured against the AppKit, Win32 and GTK lists in light and dark, on macOS 26, Windows and Linux |

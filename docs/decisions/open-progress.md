@@ -456,7 +456,7 @@ Until #562 the single worker took the next open only when the canceled one
 had returned (`jobs.rs:1506-1533`, measured under [Desktop](#desktop)). With
 cooperative checks this was tens of milliseconds on a local disk, but it
 was as long as a blocked call on a share. Since #562 each open runs on a
-thread of its own (`Opener` in `crates/ui-egui/src/jobs.rs`). At most two
+thread of its own (`ReadJobs` in `crates/ui-egui/src/jobs.rs`). At most two
 canceled opens may still be ending when the next one starts; with a third,
 the new open waits and the status line says "Stopping the previous open…"
 until one ends. Save keeps its exclusive ticket; since #46, testing,
@@ -466,8 +466,8 @@ extraction, conversion and creation run as queued operations of their own
 The bound is two because each ending open can hold a decoder's memory and a
 private copy, and because a user who stops three opens in a row on a share
 that does not answer learns more from the status line than from a fourth
-thread. Reads of one document after it opened (previews, filename review)
-stay on the worker.
+thread. Filename review and whole-entry previews stay on the document
+worker. Paged previews use the separate limit below.
 
 ### Large-file preview preparation (#545)
 
@@ -481,8 +481,27 @@ holds one ticket and the workspace already applies only the current one.
 Since #564 `preview_entry_payload_with_progress` reports Copying of the
 entry's size, with the bytes decoded to reach it of their recorded total,
 for a compressed TAR (in 1 MiB steps) and a solid 7z (every 64 KiB). A RAR
-preview decodes in one rars call with no hook and reports nothing yet; the
-desktop does not show preview progress until #545.
+preview decodes in one rars call and has no byte counter. ArcForge's
+preview surfaces show provider counters during a user-requested read,
+with a spinner when no counters are available. Stop discards the pending
+result and requests cooperative cancellation. Closing the separate
+preview window does the same for a read it started. An Inspector read or
+an existing automatic read can continue. On macOS, eligible images still
+wait for a verified raster before the native Quick Look panel opens.
+During that wait ArcForge can show the progress in the Inspector and in
+its status line.
+Paged previews, their image decoding and their Quick Look preparation use
+up to two background readers per workspace. When a canceled read is still
+ending, another preview can start without waiting for the document worker.
+When both slots are occupied, only the latest request waits. An exclusive
+operation on the document worker waits for the canceled preview readers and
+discards their replies before it starts. Standalone compressed streams
+open a fresh checked cursor per decode, so a held read no longer holds the
+stream provider's input lock. Other providers may still serialize reads.
+[Stream source checks](../streams.md#reading-and-its-results).
+
+The [scratch-file experiment](large-preview-acquisition.md) measures the
+first preview page, predecessor work, repeat seeks, cancellation, and cleanup.
 
 ## Remedies compared
 

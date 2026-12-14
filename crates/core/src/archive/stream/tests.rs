@@ -1187,6 +1187,126 @@ fn info_shows_the_facts_each_format_records() {
 }
 
 #[test]
+fn a_gzip_preview_can_retry_while_the_canceled_decoder_is_held() {
+    use std::io::Write as _;
+    use std::sync::{Mutex, mpsc};
+
+    use super::super::{OpenProgressSink, PreviewRangeIntegrity, prepare_entry_preview_range};
+
+    let folder = Folder::new();
+    let payload = b"A page of checked preview text.\n".repeat(16_384);
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    encoder.write_all(&payload).unwrap();
+    let compressed = encoder.finish().unwrap();
+    let path = folder.write("notes.txt.gz", &compressed);
+    let snapshot = open(&path).unwrap();
+    let cancel = CancellationToken::new();
+    let (held, reached_hold) = mpsc::channel();
+    let (release, gate) = mpsc::channel();
+    let gate = Mutex::new(Some(gate));
+    let progress = OpenProgressSink::every_report(move |sample| {
+        if sample.bytes != 0
+            && let Some(gate) = gate.lock().unwrap().take()
+        {
+            held.send(sample.bytes).unwrap();
+            // Hold the decoder in the running job after the spool has data.
+            // This wait deliberately ignores Stop, as a file read can.
+            gate.recv_timeout(Duration::from_secs(15)).unwrap();
+        }
+    });
+    let (finished, first_result) = mpsc::channel();
+    let first = {
+        let snapshot = snapshot.clone();
+        let cancel = cancel.clone();
+        std::thread::spawn(move || {
+            let result = prepare_entry_preview_range(
+                &snapshot,
+                0,
+                &StreamLimits::user_started(),
+                &cancel,
+                &progress,
+            );
+            finished.send(result).unwrap();
+        })
+    };
+    let written = reached_hold.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!((1..payload.len() as u64).contains(&written));
+    cancel.cancel();
+
+    let (finished, retry_result) = mpsc::channel();
+    let retry = std::thread::spawn(move || {
+        let result = prepare_entry_preview_range(
+            &snapshot,
+            0,
+            &StreamLimits::user_started(),
+            &CancellationToken::new(),
+            &OpenProgressSink::default(),
+        );
+        let _ = finished.send(result);
+    });
+    let result = retry_result.recv_timeout(Duration::from_secs(5));
+    let first_still_held = matches!(first_result.try_recv(), Err(mpsc::TryRecvError::Empty));
+    release.send(()).unwrap();
+    first.join().unwrap();
+    retry.join().unwrap();
+    assert!(
+        first_still_held,
+        "the first decoder returned before release"
+    );
+    assert!(matches!(
+        first_result.recv().unwrap(),
+        Err(ArchiveError::Cancelled)
+    ));
+    let page = result
+        .expect("the retry waited for the canceled gzip decoder")
+        .unwrap();
+    assert_eq!(page.integrity(), PreviewRangeIntegrity::Verified);
+    assert_eq!(page.size(), payload.len() as u64);
+    let limits = ArchiveLimits::default();
+    let cancel = CancellationToken::new();
+    for offset in [0, super::super::PREVIEW_WINDOW_BYTES as u64] {
+        let page = page.read(offset, &limits, &cancel).unwrap();
+        let start = offset as usize;
+        assert_eq!(
+            page.bytes,
+            payload[start..start + super::super::PREVIEW_WINDOW_BYTES]
+        );
+    }
+    assert_eq!(fs::read(path).unwrap(), compressed);
+}
+
+#[test]
+fn a_stream_reader_rejects_an_identical_replacement_of_the_open_file() {
+    let corpus = corpus();
+    let folder = Folder::new();
+    let bytes = &corpus.get("gzip/named.gz").bytes;
+    let path = folder.write("source.gz", bytes);
+    let modified = fs::metadata(&path).unwrap().modified().unwrap();
+    let snapshot = open(&path).unwrap();
+    fs::rename(&path, folder.0.join("original.gz")).unwrap();
+    folder.write("source.gz", bytes);
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), modified);
+
+    // Call the provider directly so this also exercises its own identity
+    // check independently of the archive traversal's backing check.
+    assert!(matches!(
+        snapshot.session.preview(
+            0,
+            &FilenamePolicy::default(),
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+        ),
+        Err(ArchiveError::SourceChanged)
+    ));
+}
+
+#[test]
 fn preview_extract_and_test_read_the_whole_stream_with_its_checks() {
     let corpus = corpus();
     let folder = Folder::new();

@@ -306,9 +306,20 @@ func dropFile(_ file: URL, onto workspace: CGRect, label: String) throws {
     _ = try awaitState("The AppKit drag fixture did not exit after Copy") {
         source.isRunning ? nil : true
     }
-    _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
+    guard let running = NSRunningApplication(processIdentifier: application.processIdentifier) else {
+        throw Failure("ArcForge exited after the file drop")
+    }
+    var nextActivation = Date.distantPast
+    var activationRequests: [Bool] = []
+    defer { report[label + "_activation_requests"] = activationRequests }
     _ = try awaitState("ArcForge did not regain focus after the file drop") {
-        foreground() ? true : nil
+        if foreground() { return true }
+        // The drag source can exit before WindowServer finishes switching away from it.
+        if Date() >= nextActivation {
+            activationRequests.append(running.activate())
+            nextActivation = Date().addingTimeInterval(0.5)
+        }
+        return nil as Bool?
     }
 }
 

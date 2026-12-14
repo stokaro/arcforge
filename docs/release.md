@@ -54,6 +54,159 @@ Linux desktop integration retains `org.stokaro.arcforge`; stored-password
 service names and internal native-control identifiers are independent of the
 macOS bundle ID.
 
+### Linux development DEB
+
+On a native Ubuntu 24.04 build machine with `dpkg-dev` and the Linux
+[build prerequisites](development.md), run:
+
+```sh
+cargo xtask package
+cargo xtask package-deb
+```
+
+`package-deb` checks the portable bundle against the current source checkout
+and target manifest. It uses Ubuntu's shared-library dependency records and
+adds the runtime-loaded display libraries and desktop tools. It emits the
+development DEB, its checksum, and a record binding it to the input bundle in
+`dist/debian/arcforge_<version>_<architecture>/`. The two GNU targets map to
+Debian's `amd64` and `arm64`. A development version such as `0.1.0-dev` becomes
+`0.1.0~dev-1` so dpkg can upgrade it to the corresponding final release. The
+portable tarballs remain the Linux assets in the tag release.
+
+The package installs the GUI, CLI, and GTK helper together in `/usr/bin`.
+It installs the ZIP launcher and icons under `/usr/share`, and the build
+record, dependency inventory, and documentation under `/usr/share/doc/arcforge`.
+The package keeps the notices and the licenses they link to under
+`/usr/share/arcforge` so they remain available on systems that omit optional
+documentation. The desktop session supplies the portal backend
+and graphics drivers it uses. The package uses the same
+[native file-panel fallback](development.md#linux-native-file-panels-at-runtime)
+as the portable bundle. Package installation and removal let dpkg manage the
+system files and desktop cache triggers. The package has no maintainer
+scripts that write user settings, MIME defaults, or archives.
+
+Use `sudo apt install /absolute/path/to/arcforge_<version>_<architecture>.deb`
+and `sudo apt purge arcforge` on a disposable native system. The
+[lifecycle probe](../scripts/check_linux_deb_install.sh) installs an earlier
+package revision, upgrades it, creates and extracts ZIP, 7z, and TAR with the
+installed CLI and an empty tool search path, then removes the package. The
+earlier revision uses the same application binaries and an additional
+package-owned file to exercise dpkg's upgrade cleanup. The probe checks the
+user's original archive, settings, and file association across the upgrade
+and removal.
+
+| Delivery | Architecture | Runtime exercised | Result |
+|---|---|---|---|
+| DEB | amd64 | Ubuntu 24.04.5 LTS, glibc 2.39 | Container install, upgrade, archive operations, and removal |
+| DEB | arm64 | Ubuntu 24.04.5 LTS, glibc 2.39 | Container install, upgrade, archive operations, and removal |
+| RPM | x86_64 | Fedora 44, glibc 2.43 | Container install, upgrade, archive operations, and removal |
+| RPM | aarch64 | Fedora 44, glibc 2.43 | Container install, upgrade, archive operations, and removal |
+| AppImage | x86_64 | Ubuntu 24.04.5 LTS, glibc 2.39 | Launch without FUSE, ZIP/7z/TAR operations, X11 chooser flows and 2× Wayland chooser flows |
+| AppImage | aarch64 | Ubuntu 24.04.5 LTS, glibc 2.39 | Container extraction and launch without FUSE, ZIP/7z/TAR operations |
+
+The installation tests used the portable binaries from `d5b92dade`. Ubuntu
+installed libadwaita 1.5.0, libwayland-client 1.22.0, libX11 1.8.7, and
+libxkbcommon 1.6.0. Fedora installed libadwaita 1.9.4, libwayland-client 1.26.0,
+libX11 1.8.13, and libxkbcommon 1.13.1.
+These are observed runtime versions. On Fedora x86_64, the installed RPM
+opened a ZIP with spaces, Unicode, and a leading hyphen in its name through
+the desktop launcher under Xvfb. It also presented a window for the archive
+and submitted a surface buffer to headless Weston 15.0.2 through Wayland.
+Minimum runtime requirements, additional distributions, file panels, and
+installed HiDPI workflows still need their own evidence.
+[Portable build evidence](https://github.com/stokaro/arcforge/actions/runs/49161609078)
+
+### Linux development RPM
+
+On native Fedora 44, install `rpm-build` and use the checkout that supplied the
+portable Linux bundle. Pass that bundle's directory to the packaging command:
+
+```sh
+cargo xtask package-rpm --directory /path/to/portable-bundle
+```
+
+RPM's ELF dependency generator records requirements from the three inspected
+executables. The [spec](../release/linux/arcforge.spec) adds the desktop tools
+and libraries loaded at runtime. The packager verifies that the RPM contains
+the inspected executable bytes. It writes the RPM, checksum, and input build
+record to `dist/rpm/arcforge-<version>-1.<architecture>/`. The user can install
+it with `sudo dnf install /absolute/path/to/arcforge-<version>-1.<architecture>.rpm`.
+The package owns the application, GTK helper, desktop entry, icons, and
+documentation in the system directories. Notices live in
+`/usr/share/licenses/arcforge`. The Linux code, linked dependencies and
+embedded assets carry the terms recorded in the spec and shipped notices.
+
+On the build machine, run the [predecessor builder](../scripts/make_linux_rpm_predecessor.sh)
+with the current RPM and a new output directory. It needs `cpio` and
+`diffutils`. It builds release 0 with the same executable bytes and a retired
+icon. Transfer the two RPMs and their checksums to a disposable native Fedora
+system. Install `diffutils` and `util-linux` there and run the
+[lifecycle probe](../scripts/check_linux_rpm_install.sh) as root with the
+predecessor and current RPM paths, in that order. The probe checks package
+ownership, CLI archive operations, settings, and the user's ZIP default.
+
+### Linux development AppImage
+
+The development AppImage uses the same inspected GNU Linux payload as the
+DEB and RPM. The [runtime builder](../scripts/build_appimage_runtime.sh)
+produces the loader and its relinking kit on native Alpine 3.22 for either
+`x86_64` or `aarch64`. It expects the package versions checked in the script
+and these build tools in a disposable Alpine environment:
+
+```sh
+apk add bash curl git alpine-sdk autoconf automake libtool xz eudev-dev \
+    gettext-dev linux-headers meson zstd-dev zstd-static zlib-dev zlib-static \
+    musl-dev mimalloc-dev ca-certificates binutils tar
+bash scripts/build_appimage_runtime.sh /path/to/new-runtime-kit
+```
+
+On the matching native Ubuntu architecture, use `desktop-file-utils` and
+`squashfs-tools` to assemble and verify the image:
+
+```sh
+cargo xtask package-appimage --appimage-inputs /path/to/runtime-kit \
+    --directory /path/to/portable-bundle
+```
+
+The packager checks the [pinned runtime and kit digests](../release/linux/appimage-runtime-digests.json),
+appends the SquashFS image to the exact loader bytes, and compares the
+extracted filesystem to the staged AppDir. The output under `dist/appimage/`
+contains the executable, its SHA-256, source-build records, and the relinking
+kit. The same kit and visible notices are inside the AppImage under
+`usr/share/arcforge/appimage-runtime/`.
+
+Run the image directly for the desktop app. Pass `--cli` before an ArcForge
+CLI command to use the included CLI. The loader uses FUSE when the host
+provides a suitable mount helper and device. The
+[AppImage probe](../scripts/check_linux_appimage.sh) uses
+`APPIMAGE_EXTRACT_AND_RUN=1` and the explicit `--appimage-extract-and-run`
+option. On both architectures it verifies archive operations without
+programs on PATH, separate extraction directories with mode 0700 for
+concurrent launches, and cleanup after ordinary completion. Both runtime
+kits built byte for byte twice on their native architectures. The FUSE
+mount path remains pending verification.
+
+The host provides glibc, graphics and display libraries, GTK and libadwaita
+for the bundled helper, and any desktop portal backend. The image contains
+the ArcForge desktop entry and icon for environments that integrate AppImages.
+
+On Ubuntu 24.04.5 x86_64 with Xvfb and Openbox, the same image opened a ZIP
+through the bundled GTK chooser without the desktop portal. A staged
+filename change was saved as a new ZIP through that chooser. The extraction
+folder chooser then passed its selected directory to ArcForge, and the
+extracted file matched the original bytes. This replay used GTK 4.14.5 and
+libadwaita 1.5.0 at ordinary X11 scale.
+
+The same x86_64 AppImage, packaged from `d5b92dade`, passed the three
+chooser flows in Sway 1.9 on Ubuntu 24.04.5 with XWayland disabled. The
+output measured 2560 × 1600 physical pixels and 1280 × 800 logical pixels
+at 2×. ArcForge received the 2× scale over Wayland. With the desktop portal
+absent, the bundled GTK helper handled opening a ZIP, saving a staged
+rename to a new ZIP, and choosing the extraction directory. The saved
+entry and extracted file matched the fixture bytes, and the original ZIP
+was unchanged. Both desktop replays used extract-and-run mode. ARM64
+desktop chooser flows and the AppImage FUSE launch path remain pending.
+
 ### Free variant
 
 `cargo xtask package --target {aarch64,x86_64}-apple-darwin --variant free` builds
@@ -147,7 +300,10 @@ with `crates/quicklook-macos/ArcForgeQuickLook.entitlements`, then the
 application. The standalone CLI is copied from the signed embedded CLI.
 This adds `_CodeSignature/CodeResources` to the extension and to the
 application; a Developer ID bundle has the same layout plus its ticket and
-report. Native `verify-package` compares the extension's Info.plist
+report. The [Developer ID entitlements](../release/developer-id) give the
+app and its extension a shared App Group for the Not Archives list. The
+app writes only the normalized list to the shared container. Native
+`verify-package` compares the extension's Info.plist
 with the contract, checks its architecture, runs `codesign --verify --deep
 --strict` on the application and `codesign --verify --strict` on the
 extension, and requires the extension's signed entitlements to equal the
@@ -1002,6 +1158,59 @@ aarch64 leg was also slow without it: 50:12 in
 where the tests and the release build took longer too, so its limit leaves
 little room. A signed build also waits for Apple in the merge job, whose
 limit is then 90 minutes; that wait has not been measured.
+
+For unsigned Apple silicon builds, the source job runs `cargo xtask check`
+alongside the native packaging job. The complete bundle set requires both
+jobs to pass. Signed builds keep the source check in the native job.
+The source job uses its own Rust cache, and the native job retains package
+verification, Quick Look, and its desktop checks.
+
+Before the split, ten green Apple silicon legs on December 12 and 13 took
+43.18 to 74.03 minutes, with a median of 53.21 minutes. In the slowest leg,
+source checks took 30.45 minutes, packaging 14.83 minutes, Quick Look
+8.10 minutes, and GUI capture 7.03 minutes. Issue #816 tracks the target
+of keeping the slowest of ten green runs under 45 minutes.
+[Slowest measured job](https://github.com/stokaro/arcforge/actions/runs/49084099168/job/150985788265).
+
+Ten unsigned runs with this split passed all six native targets and the
+complete bundle set. Both Apple silicon jobs ran for less than 45 minutes
+in each run. The slowest source check took 28:31 and the slowest native
+package job took 41:15.
+
+| Commit | Apple silicon source checks | Apple silicon native package | Complete bundle set |
+|---|---:|---:|---|
+| `3c9b2e994` | [28:31](https://github.com/stokaro/arcforge/actions/runs/49098766035/job/151032202791) | [31:21](https://github.com/stokaro/arcforge/actions/runs/49098766035/job/151032202884) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49098766035/job/151058726935) |
+| `43fd3cb69` | [26:43](https://github.com/stokaro/arcforge/actions/runs/49108533080/job/151063009891) | [35:28](https://github.com/stokaro/arcforge/actions/runs/49108533080/job/151063010025) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49108533080/job/151088324231) |
+| `68b8a60a1` | [24:44](https://github.com/stokaro/arcforge/actions/runs/49134005876/job/151143871069) | [30:02](https://github.com/stokaro/arcforge/actions/runs/49134005876/job/151143871152) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49134005876/job/151173734661) |
+| `7f46cb789` | [25:55](https://github.com/stokaro/arcforge/actions/runs/49139336281/job/151160666949) | [41:15](https://github.com/stokaro/arcforge/actions/runs/49139336281/job/151160667055) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49139336281/job/151191002932) |
+| `b6f83f5cc` | [24:11](https://github.com/stokaro/arcforge/actions/runs/49169333643/job/151256674839) | [28:03](https://github.com/stokaro/arcforge/actions/runs/49169333643/job/151256674894) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49169333643/job/151286968703) |
+| `b6f83f5cc` | [24:56](https://github.com/stokaro/arcforge/actions/runs/49174460508/job/151273065008) | [33:19](https://github.com/stokaro/arcforge/actions/runs/49174460508/job/151273065138) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49174460508/job/151304509756) |
+| `05f332ad6` | [24:52](https://github.com/stokaro/arcforge/actions/runs/49197164688/job/151346186907) | [41:04](https://github.com/stokaro/arcforge/actions/runs/49197164688/job/151346187014) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49197164688/job/151375995288) |
+| `05f332ad6` | [24:52](https://github.com/stokaro/arcforge/actions/runs/49197174362/job/151346207180) | [38:43](https://github.com/stokaro/arcforge/actions/runs/49197174362/job/151346207255) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49197174362/job/151380032414) |
+| `05f332ad6` | [21:46](https://github.com/stokaro/arcforge/actions/runs/49197167899/job/151346222587) | [39:36](https://github.com/stokaro/arcforge/actions/runs/49197167899/job/151346222710) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49197167899/job/151381985181) |
+| `6752ea252` | [22:35](https://github.com/stokaro/arcforge/actions/runs/49201286678/job/151359602862) | [32:29](https://github.com/stokaro/arcforge/actions/runs/49201286678/job/151359602868) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49201286678/job/151393917289) |
+
+An earlier [candidate run](https://github.com/stokaro/arcforge/actions/runs/49130042219)
+at `68b8a60a1` finished the Apple silicon source and package jobs in 23:32
+and 37:24. Its [Windows x64 native check](https://github.com/stokaro/arcforge/actions/runs/49130042219/job/151131110314)
+reported the opening Inspector divider going from 12 to 0 pixels before its
+297-pixel endpoint. That run failed and is excluded from the count.
+
+The [Windows diagnostic replay](https://github.com/stokaro/arcforge/actions/runs/49138966264)
+used the packaged x64 application from the same source commit on the
+Windows Server 2025 runner desktop at 96 DPI. All three openings reached
+297 pixels with monotonic measured widths. The original failure came from
+the CI debug executable. A recurrence needs the sampled pixel strips on
+both sides of the reported reversal to distinguish the composition
+measurement from a genuine reversal.
+
+The [next candidate](https://github.com/stokaro/arcforge/actions/runs/49149262836/attempts/2)
+finished the Apple silicon source and package jobs in 27:56 and 35:27.
+[Windows x64](https://github.com/stokaro/arcforge/actions/runs/49149262836/job/151224044665)
+passed the MSI check and uploaded its evidence. It timed out at 90 minutes
+while saving the Rust cache, and the complete bundle set was skipped. This
+run is excluded. Both Windows jobs now have a 105-minute limit to leave
+room for cache publication.
 
 ## macOS Developer ID signing
 

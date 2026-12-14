@@ -1,8 +1,10 @@
-use arcforge_platform_macos::{EmbeddedQuickLook, permits_pdf_preview};
+use arcforge_platform_macos::{Edition, EmbeddedQuickLook, NativeShell, permits_pdf_preview};
 use objc2::MainThreadMarker;
-use objc2_app_kit::NSAppearanceNameAqua;
-use objc2_foundation::{NSPoint, NSRect, NSSize};
-use raw_window_handle::WindowHandle;
+use objc2_app_kit::{
+    NSAppearanceNameAqua, NSApplication, NSWindow, NSWindowDidBecomeKeyNotification,
+};
+use objc2_foundation::{NSNotificationCenter, NSPoint, NSRect, NSSize, NSString};
+use raw_window_handle::{HandleError, HasWindowHandle, WindowHandle};
 
 use super::{Test, pictures};
 
@@ -15,7 +17,63 @@ pub(crate) const TESTS: &[Test] = &[
         "embedded_quick_look_rejects_encrypted_or_oversized_pdf_documents",
         rejects_encrypted_or_oversized_pdf_documents,
     ),
+    (
+        "embedded_quick_look_keeps_same_named_preview_controls_with_their_owners",
+        keeps_same_named_preview_controls_with_their_owners,
+    ),
 ];
+
+struct Owner<'a>(&'a NSWindow);
+
+impl HasWindowHandle for Owner<'_> {
+    fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+        // SAFETY: The caller's retained NSWindow owns this test content view.
+        Ok(unsafe { WindowHandle::borrow_raw(pictures::handle(self.0)) })
+    }
+}
+
+fn keeps_same_named_preview_controls_with_their_owners(mtm: MainThreadMarker) {
+    // SAFETY: AppKit provides these immutable names on the main thread.
+    let appearance = unsafe { NSAppearanceNameAqua };
+    let roots = [
+        pictures::owner(mtm, appearance),
+        pictures::owner(mtm, appearance),
+    ];
+    let previews = [
+        pictures::owner(mtm, appearance),
+        pictures::owner(mtm, appearance),
+    ];
+    let shells = roots.each_ref().map(|root| {
+        NativeShell::attach_document(&Owner(root), Edition::default(), false, || {}).unwrap()
+    });
+    let app = NSApplication::sharedApplication(mtm);
+    let center = NSNotificationCenter::defaultCenter();
+    let became_key = |window: &NSWindow| {
+        // SAFETY: The notification has the documented NSWindow sender.
+        unsafe {
+            center.postNotificationName_object(NSWindowDidBecomeKeyNotification, Some(window))
+        };
+        app.mainMenu().unwrap()
+    };
+    let menus = roots.each_ref().map(|root| became_key(root));
+    assert_ne!(&*menus[0] as *const _, &*menus[1] as *const _);
+    for (preview, shell) in previews.iter().zip(&shells) {
+        preview.setTitle(&NSString::from_str("Report.pdf — Preview"));
+        shell.preview_window_registration()(Owner(preview).window_handle().unwrap());
+        shell.update_pdf_preview_control(Some(true));
+    }
+    for (preview, menu) in previews.iter().zip(&menus) {
+        assert_eq!(preview.titlebarAccessoryViewControllers().count(), 1);
+        assert!(std::ptr::eq(&*became_key(preview), &**menu));
+    }
+
+    shells[0].clear_preview_window();
+    shells[0].update_pdf_preview_control(None);
+    assert_eq!(previews[0].titlebarAccessoryViewControllers().count(), 0);
+    assert_eq!(previews[1].titlebarAccessoryViewControllers().count(), 1);
+    became_key(&roots[1]);
+    assert!(std::ptr::eq(&*became_key(&previews[0]), &*menus[1]));
+}
 
 fn rejects_encrypted_or_oversized_pdf_documents(_: MainThreadMarker) {
     let directory = tempfile::tempdir().unwrap();
@@ -68,6 +126,7 @@ fn stays_in_its_viewport_and_detaches(mtm: MainThreadMarker) {
         "Sample.png",
         [10.0, 30.0, 160.0, 85.0],
         true,
+        std::sync::Arc::new(()),
     )
     .expect("AppKit embeds Quick Look for the supported image");
     let subviews = content.subviews();

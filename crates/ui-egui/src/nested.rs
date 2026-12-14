@@ -5,7 +5,8 @@
 //! Enclosing Folder and the path bar return to the parent's folder with
 //! the entry selected; Forward opens the child again from a new copy.
 //! Leaving a level releases its document, and with the last snapshot that
-//! reads it, its private copy. The child is read-only.
+//! reads it, its private copy. Writable ZIP children save to a new file,
+//! then stage that file in the exact enclosing entry.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -53,6 +54,53 @@ pub(super) struct KeptLevel {
     document_token: u64,
     source_changed: bool,
     show_search: bool,
+}
+
+/// What the worker needs to stage the saved child and refresh its parent.
+pub(super) struct NestedSaveParent {
+    document: Arc<PreparedDocument>,
+    entry: EntryId,
+    query: String,
+    folder: Option<String>,
+    mode: ViewMode,
+    expanded_folders: BTreeSet<String>,
+    order: columns::Order,
+}
+
+impl NestedSaveParent {
+    pub(super) fn stage(
+        &self,
+        saved: &arcforge_core::archive::nesting::SavedNestedArchive,
+    ) -> Result<(Arc<PreparedDocument>, Vec<ViewRow>), ArchiveError> {
+        // The child has been published. Finish the in-memory handoff even
+        // when Stop raced the commit.
+        let cancel = arcforge_core::archive::CancellationToken::new();
+        let source = &self.document.source;
+        let mut edits = self.document.edits.clone();
+        let mut staged = arcforge_core::archive::nesting::stage_nested_replacement(
+            source,
+            saved,
+            edits.changes(),
+            &cancel,
+        )?;
+        let replacement = staged
+            .replaced
+            .remove(&self.entry)
+            .ok_or(ArchiveError::SourceChanged)?;
+        edits.replace_input(self.entry, replacement);
+        let mut parent = PreparedDocument::with_edits(Arc::clone(source), edits, &cancel)?;
+        parent.filename_preferences = self.document.filename_preferences.clone();
+        parent.agree_memory(self.document.agreed_memory());
+        let mut rows = parent.view_rows(
+            &self.query,
+            self.folder.as_deref(),
+            self.mode,
+            &self.expanded_folders,
+            &cancel,
+        )?;
+        columns::sort_rows(&parent, &mut rows, self.order, &cancel);
+        Ok((Arc::new(parent), rows))
+    }
 }
 
 /// The name the window shows for a snapshot: the file's, or for an
@@ -144,6 +192,57 @@ impl ArchiveWorkspace {
             .first()
             .map(|outer| outer.kept.document.as_ref())
             .or(self.document.as_deref())
+    }
+
+    pub(super) fn nested_save_parent(&self) -> Option<NestedSaveParent> {
+        let outer = self.levels.outer().last()?;
+        let kept = &outer.kept;
+        Some(NestedSaveParent {
+            document: Arc::clone(&kept.document),
+            entry: outer.child.entry_id,
+            query: kept.query.clone(),
+            folder: kept.folder.clone(),
+            mode: kept.view_mode,
+            expanded_folders: kept.expanded_folders.clone(),
+            order: kept.list_order,
+        })
+    }
+
+    pub(super) fn apply_nested_save(
+        &mut self,
+        path: &Path,
+        report: &arcforge_core::archive::EditReport,
+        view: Result<(Arc<PreparedDocument>, Vec<ViewRow>), ArchiveError>,
+    ) {
+        // A pending Close/Open must not discard the newly staged parent.
+        self.transition = None;
+        let saved = native_path::bounded(path);
+        self.status = format!("Saved the child copy to {saved}.");
+        let (document, rows) = match view {
+            Ok(view) => view,
+            Err(error) => {
+                self.source_changed |= error == ArchiveError::SourceChanged;
+                self.error = Some(format!(
+                    "Could not update the enclosing archive. The saved copy is at {saved}. {}",
+                    native_path::archive_error(&error)
+                ));
+                return;
+            }
+        };
+        let Some(outer) = self.levels.outer_mut().last_mut() else {
+            return;
+        };
+        outer.kept.document = document;
+        outer.kept.rows = rows;
+        outer.kept.preview = None;
+        self.comment_draft = None;
+        if self.restore_levels(1, None) {
+            self.status = format!(
+                "Saved the child copy to {saved}. Save this archive to keep the staged replacement."
+            );
+        }
+        self.error = (!report.post_commit_warnings.is_empty())
+            .then(|| super::escape_display(&report.post_commit_warnings.join(" ")));
     }
 
     /// The path of the levels behind the current one, outermost first: each
@@ -452,10 +551,16 @@ impl ArchiveWorkspace {
         self.clear_selection();
         self.clear_level_state();
         self.policy = document.snapshot.policy.clone();
-        self.status = format!(
-            "{} · Read-only",
-            view_status(rows.len(), document.totals.entries as usize, false)
-        );
+        let status = view_status(rows.len(), document.totals.entries as usize, false);
+        self.status = if document
+            .snapshot
+            .capabilities()
+            .supports(arcforge_core::archive::ArchiveCapability::SaveCopy)
+        {
+            status
+        } else {
+            format!("{status} · Read-only")
+        };
         self.document = Some(document);
         self.rows = rows;
         self.applied_list_order = self.list_order;
@@ -506,10 +611,18 @@ impl ArchiveWorkspace {
     /// again. Refused while a file operation runs; false when nothing was
     /// left.
     pub(super) fn leave_levels(&mut self, count: usize, context: &egui::Context) -> bool {
-        if count == 0 || count > self.levels.depth() || !self.workspace_idle() {
+        if !self.workspace_idle() {
             return false;
         }
-        if !self.next_generation() {
+        if self.has_unsaved_changes() {
+            self.error = Some("Save or revert the changes before leaving this archive.".into());
+            return false;
+        }
+        self.restore_levels(count, Some(context))
+    }
+
+    fn restore_levels(&mut self, count: usize, context: Option<&egui::Context>) -> bool {
+        if count == 0 || count > self.levels.depth() || !self.next_generation() {
             return false;
         }
         let mut tokens = vec![self.document_token];
@@ -596,10 +709,12 @@ impl ArchiveWorkspace {
             self.preview_show_image = kept.preview_show_image;
             self.preview_pages = kept.preview_pages;
         }
-        if self.list_order != self.applied_list_order {
-            self.filter(context);
-        } else if !restored {
-            self.preview_selected(context);
+        if let Some(context) = context {
+            if self.list_order != self.applied_list_order {
+                self.filter(context);
+            } else if !restored {
+                self.preview_selected(context);
+            }
         }
         true
     }

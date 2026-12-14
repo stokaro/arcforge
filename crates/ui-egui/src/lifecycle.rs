@@ -600,7 +600,7 @@ impl ArchiveWorkspace {
     /// Save is offered when Save or Save As would be enabled once the alert
     /// closes.
     fn can_save_for_transition(&self) -> bool {
-        !self.source_changed
+        (!self.source_changed || self.levels.is_nested())
             && self.document.as_ref().is_some_and(|document| {
                 document
                     .snapshot
@@ -810,7 +810,7 @@ impl ArchiveWorkspace {
         let prompt = self.transition.as_ref()?.prompt()?;
         let name = self.document.as_ref().map_or_else(
             || "the archive".into(),
-            |document| archive_label(document.snapshot.path()),
+            |document| super::nested::level_label(&document.snapshot),
         );
         Some(prompt.native_alert(&name))
     }
@@ -827,7 +827,7 @@ impl ArchiveWorkspace {
         {
             let name = self.document.as_ref().map_or_else(
                 || "the archive".into(),
-                |document| archive_label(document.snapshot.path()),
+                |document| super::nested::level_label(&document.snapshot),
             );
             let waker = Waker::from(Arc::new(PickerRepaint(context.clone())));
             let alert = NativeAlert {

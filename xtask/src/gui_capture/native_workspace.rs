@@ -26,6 +26,8 @@ pub(super) fn windows_scene(scene: &str) -> bool {
                 | "95-split-zip-info"
                 // The title names the archive inside another and its chain.
                 | "116-nested-archive"
+                | "130-nested-child-staged"
+                | "131-nested-parent-saved"
         )
 }
 

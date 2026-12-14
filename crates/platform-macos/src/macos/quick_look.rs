@@ -4,6 +4,7 @@ use std::{
     cell::{Cell, RefCell},
     path::Path,
     ptr::{self, NonNull},
+    sync::Arc,
 };
 
 use block2::RcBlock;
@@ -98,6 +99,8 @@ extern_protocol!(
 struct ItemIvars {
     url: Retained<NSURL>,
     title: Retained<NSString>,
+    // Quick Look can retain the item beyond the workspace's panel state.
+    _file_lease: Arc<dyn Send + Sync>,
 }
 
 define_class!(
@@ -124,11 +127,17 @@ define_class!(
     }
 );
 
-fn preview_item(path: &Path, title: &str, mtm: MainThreadMarker) -> Option<Retained<Item>> {
+fn preview_item(
+    path: &Path,
+    title: &str,
+    lease: Arc<dyn Send + Sync>,
+    mtm: MainThreadMarker,
+) -> Option<Retained<Item>> {
     let path = NSString::from_str(path.to_str()?);
     let item = Item::alloc(mtm).set_ivars(ItemIvars {
         url: NSURL::fileURLWithPath(&path),
         title: NSString::from_str(title),
+        _file_lease: lease,
     });
     // SAFETY: Item uses the NSObject initializer after initializing its ivars.
     Some(unsafe { msg_send![super(item), init] })
@@ -171,12 +180,13 @@ impl EmbeddedQuickLook {
         title: &str,
         bounds: [f64; 4],
         browse_images: bool,
+        lease: Arc<dyn Send + Sync>,
     ) -> Option<Self> {
         let mtm = MainThreadMarker::new()?;
         let parent = content_view(&handle)?;
         let rect = content_rect(parent, bounds)?;
         let class = AnyClass::get(c"QLPreviewView")?;
-        let item = preview_item(path, title, mtm)?;
+        let item = preview_item(path, title, lease, mtm)?;
         // SAFETY: QLPreviewView subclasses NSView, and the SDK declares
         // `initWithFrame:style:` with an NSRect and NSUInteger. Zero is
         // QLPreviewViewStyleNormal. The item implements QLPreviewItem.
@@ -241,7 +251,7 @@ impl Drop for EmbeddedQuickLook {
     }
 }
 
-fn content_view<'window>(handle: &'window WindowHandle<'_>) -> Option<&'window NSView> {
+pub(super) fn content_view<'window>(handle: &'window WindowHandle<'_>) -> Option<&'window NSView> {
     MainThreadMarker::new()?;
     let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
         return None;
@@ -537,22 +547,28 @@ pub(super) struct QuickLook {
     panel: Retained<NSPanel>,
 }
 
+pub(super) struct ItemFile<'a> {
+    pub(super) path: &'a Path,
+    pub(super) title: &'a str,
+    pub(super) lease: Arc<dyn Send + Sync>,
+}
+
 impl QuickLook {
     pub(super) fn open(
         window: &NSWindow,
         render_view: &NSView,
-        path: &Path,
-        title: &str,
+        file: ItemFile<'_>,
         anchor: Option<[f64; 4]>,
         wake: impl Fn() + 'static,
     ) -> Option<Self> {
+        let ItemFile { path, title, lease } = file;
         let Some(class) = AnyClass::get(c"QLPreviewPanel") else {
             #[cfg(feature = "native-capture")]
             eprintln!("arcforge quick look: framework class unavailable");
             return None;
         };
         let mtm: MainThreadMarker = window.mtm();
-        let item = preview_item(path, title, mtm)?;
+        let item = preview_item(path, title, lease, mtm)?;
         let icon = Path::new(title)
             .extension()
             .and_then(|extension| extension.to_str())

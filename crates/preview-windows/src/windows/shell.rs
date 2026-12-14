@@ -5,6 +5,9 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::ffi::{OsString, c_void};
+use std::os::windows::ffi::OsStringExt as _;
+use std::path::PathBuf;
 
 use arcforge_core::archive::{ModifiedTime, PreviewNode};
 use windows_api::Win32::Foundation::{FILETIME, LPARAM, SYSTEMTIME};
@@ -16,15 +19,17 @@ use windows_api::Win32::Globalization::{
 use windows_api::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL, FILE_FLAGS_AND_ATTRIBUTES,
 };
+use windows_api::Win32::System::Com::CoTaskMemFree;
 use windows_api::Win32::System::Time::{
     FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTime,
 };
 use windows_api::Win32::UI::Controls::HIMAGELIST;
 use windows_api::Win32::UI::Shell::{
-    SFBS_FLAGS_ROUND_TO_NEAREST_DISPLAYED_DIGIT, SHFILEINFOW, SHGFI_SMALLICON, SHGFI_SYSICONINDEX,
-    SHGFI_TYPENAME, SHGFI_USEFILEATTRIBUTES, SHGetFileInfoW, StrFormatByteSizeEx, StrFormatKBSizeW,
+    KF_FLAG_DEFAULT, SFBS_FLAGS_ROUND_TO_NEAREST_DISPLAYED_DIGIT, SHFILEINFOW, SHGFI_SMALLICON,
+    SHGFI_SYSICONINDEX, SHGFI_TYPENAME, SHGFI_USEFILEATTRIBUTES, SHGetFileInfoW,
+    SHGetKnownFolderPath, StrFormatByteSizeEx, StrFormatKBSizeW,
 };
-use windows_api::core::PCWSTR;
+use windows_api::core::{GUID, PCWSTR};
 
 use crate::outline::is_folder;
 use crate::text::Formats;
@@ -32,6 +37,20 @@ use crate::text::Formats;
 /// A NUL-terminated UTF-16 copy of `text`.
 pub(super) fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
+}
+
+/// A known folder in the current user's profile.
+pub(super) fn known_folder_path(folder: &GUID) -> Option<PathBuf> {
+    // SAFETY: A known folder ID and no token. The Shell allocates the result.
+    let path = unsafe { SHGetKnownFolderPath(folder, KF_FLAG_DEFAULT, None) }.ok()?;
+    if path.is_null() {
+        return None;
+    }
+    // SAFETY: A NUL-terminated path the Shell returned.
+    let folder = OsString::from_wide(unsafe { path.as_wide() });
+    // SAFETY: The string came from CoTaskMemAlloc and is not used again.
+    unsafe { CoTaskMemFree(Some(path.0 as *const c_void)) };
+    (!folder.is_empty()).then(|| PathBuf::from(folder))
 }
 
 /// The user locale's sort key for `name`, as Explorer orders names:

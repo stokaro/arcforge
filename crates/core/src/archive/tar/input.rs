@@ -325,6 +325,8 @@ impl PipeInput {
         meter: Option<&ReadMeter>,
     ) -> Result<Self, ArchiveError> {
         file.seek(SeekFrom::Start(0))?;
+        #[cfg(test)]
+        let file = super::tests::progress::observe_file_reads(file);
         Self::spawn_decoder(file, budget, meter, move |input, sink, budget| {
             decode_with_dictionary_window(
                 format,

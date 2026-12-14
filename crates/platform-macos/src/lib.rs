@@ -935,6 +935,7 @@ pub enum Command {
     ViewFlatList,
     OpenPreviewWindow,
     BrowseImagesFullScreen,
+    OpenPdfInQuickLook,
     SelectAllPreview,
     CopyPreview,
     ToggleLargeListIcons,

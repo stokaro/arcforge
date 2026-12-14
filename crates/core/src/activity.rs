@@ -573,6 +573,11 @@ impl Lock {
         .open(path.with_extension("lock"))?;
         Ok(Self(file.lock().is_ok().then_some(file)))
     }
+
+    #[cfg(any(target_os = "macos", test))]
+    pub(crate) fn held(&self) -> bool {
+        self.0.is_some()
+    }
 }
 
 impl Drop for Lock {

@@ -346,8 +346,10 @@ macOS-specific.
 | `125-editor-extract-review-native-window.png` (all OSes) | None | With scene 111's saved ZIP open, the capture submits the normal extraction request for the entire archive and asks to restore metadata. The platform observer checks the owned preview and presses Extract with Metadata. The output folder must be absent while the preview is open. |
 | `126-editor-extract-report-native-window.png` (all OSes) | None | The platform observer checks the completed report and presses Done. An independent verifier compares the extracted hierarchy and every payload with the saved ZIP, checks the fixed editor, source and added-file UTC times against both the ZIP records and the extracted files, checks safe POSIX modes, and checks that both ZIPs have the same hashes as before extraction. It records the result in `capture-run.json`. |
 | `client/115-nested-open-progress.png` (all OSes) | `Releases/Field Notes 1.0.zip` | An archive inside another (#54). After scene 111 the harness writes `Project files.zip` with the `zip` crate: README.txt, Documents/Plan.txt and, in Releases, `Field Notes 1.0.zip` and `Field Notes 1.1.zip`, every entry stored with fixed times. The first inner ZIP holds About.txt, Notes/Readings.csv, Notes/Station log.txt and a 6 MiB Data/samples.bin. ArcForge opens the file in place of scene 111's clean copy, shows Releases, selects the first inner ZIP with its File tab and chooses Go > Open. A capture-only hold pauses the open after the copy's first report with some bytes copied, so the parent stays on screen while the status line reads Copying the archive to a private file… with the bytes copied of the entry's length, and Stop is available. The readiness record requires the parent at depth 0, the copy's length equal to the entry's, bytes between none and all, the path bar Project files.zip › Releases › Field Notes 1.0.zip and no error. |
-| `client/116-nested-archive.png` (all OSes) and `116-nested-archive-native-window.png` (macOS and Windows) | None | The next scene releases the hold, and the child opens in the same window. The capture shows its Notes folder with nothing selected and the Info tab. The macOS title is Field Notes 1.0.zip with the subtitle in Project files.zip › Releases; Windows composes Field Notes 1.0.zip - Project files.zip - ArcForge in the captured window, and Linux records the title with em dashes. The path bar reads Project files.zip › Releases › Field Notes 1.0.zip › Notes, Info's Inside row Project files.zip › Releases/Field Notes 1.0.zip and the read-only reason names the enclosing archive. The readiness record requires depth 1, a snapshot other than scene 115's, the two Notes rows, Back available and Forward not. |
+| `client/116-nested-archive.png` (all OSes) and `116-nested-archive-native-window.png` (macOS and Windows) | None | The next scene releases the hold, and the child opens in the same window. The capture shows its Notes folder with nothing selected and the Info tab. The macOS title is Field Notes 1.0.zip with the subtitle in Project files.zip › Releases; Windows composes Field Notes 1.0.zip - Project files.zip - ArcForge in the captured window, and Linux records the title with em dashes. The path bar reads Project files.zip › Releases › Field Notes 1.0.zip › Notes, Info's Inside row Project files.zip › Releases/Field Notes 1.0.zip. The readiness record requires depth 1, a snapshot other than scene 115's, the two Notes rows, Back available, Forward unavailable, and editing available for this ZIP child. |
 | `client/117-nested-archive-return.png` (all OSes) | `Releases/Field Notes 1.0.zip` | Back shows the child's root, and Back again returns to the parent: scene 115's own snapshot, in Releases, with the inner ZIP selected, in view and its File tab chosen again, as it was before the child opened. Forward would open the child again. The readiness record requires depth 0, the same snapshot ID as scene 115, Forward available and no running job. The driver checks the fixture's SHA-256 in scenes 115 to 117 and after the run. |
+| `client/130-nested-child-staged.png` and `130-nested-child-staged-native-window.png` (where supported) | None | The child is reopened, Station log.txt is renamed to Survey log.txt, and the normal Save command requests a new file. The harness supplies Field Notes edited.zip. The parent shows a staged replacement. The verifier checks the original file's hash and reads the renamed entry from the independent child copy. |
+| `client/131-nested-parent-saved.png` and `131-nested-parent-saved-native-window.png` (where supported) | None | A separate Save As writes Project files edited.zip. The verifier compares its replaced child with the saved child copy, checks the other nested ZIP, and confirms that the original file stayed unchanged. |
 | `04-open-panel-native-window.png` (macOS) | None | Actual owned `NSOpenPanel`, active native picker and verified window identity |
 | `client/05-staged-delete.png` | None | Original document with a staged rename and image deletion |
 | `06-discard-prompt-native-window.png` (all OSes) | None | Close Archive with staged edits presents the native unsaved-changes alert. The harness captures the owned AppKit sheet, Windows TaskDialog or the GTK alert helper's dialog and answers Cancel; the next scene requires both edits to remain staged |
@@ -1110,10 +1112,12 @@ checks the exact output left by a failed CLI extraction. The capture
 validator also rejects mismatched archive revisions and a changed viewport
 or selection after returning from the compact workspace. Scenes 01 and 63
 record the rendered outline bounds from the first visible row through the
-selected guide. The validator requires the same bounds, scale, and exact
-pixels in that rectangle in both client images. The manifest records the
-checked pixel rectangle. Later rows can still be receiving file type icons,
-and the inspector and native window chrome have separate checks.
+selected guide. The capture waits for file type lookups in those rows to
+finish, including lookups that keep the fallback icon. The validator
+requires the same bounds, scale, and exact pixels in that rectangle in both
+client images. The manifest records the checked pixel rectangle. Later rows
+can still be receiving file type icons, and the inspector and native window
+chrome have separate checks.
 
 At source `615d1fd68`, the following native GUI jobs independently verified the
 created ZIP, the saved copy, and the extracted tree. All five extracted entries
@@ -1223,11 +1227,13 @@ hosted interactive CI desktop with access to native input and screen capture.
 The file source runs in a separate process. On macOS an AppKit dragging
 session offers a file URL. On Windows WinForms offers the shell file list.
 Both observers require the source to report Copy and the original workspace
-to open the ZIP. Each observer undoes the staged row move, then drops a text
-file with a Unicode name and verifies the owned Add and Replace review. The
-ZIP stays byte-identical while changes are staged. After explicit Save, the
-shared Python verifier checks the full list of ZIP members and their exact
-payloads. The dropped text file stays byte-identical.
+to open the ZIP. After the AppKit fixture exits, the macOS observer requests
+activation until ArcForge owns foreground focus. The report records the result
+of each activation request. Each observer undoes the staged row move, then
+drops a text file with a Unicode name and verifies the owned Add and Replace
+review. The ZIP stays byte-identical while changes are staged. After explicit
+Save, the shared Python verifier checks the full list of ZIP members and their
+exact payloads. The dropped text file stays byte-identical.
 
 Both [Windows native replays](https://github.com/stokaro/arcforge/actions/runs/49004116690)
 passed at probe revision `0a6b1f75`, which adds a test workflow to the

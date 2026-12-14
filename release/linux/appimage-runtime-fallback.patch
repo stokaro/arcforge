@@ -1,0 +1,110 @@
+diff --git a/src/runtime/runtime.c b/src/runtime/runtime.c
+--- a/src/runtime/runtime.c
++++ b/src/runtime/runtime.c
+@@ -946,5 +946,5 @@
+             if (remove(path) != 0) {
+                 fprintf(stderr, "Failed to remove %s: %s\n", path, strerror(errno));
+-                return false;
++                return 1;
+             }
+             break;
+@@ -954,5 +954,5 @@
+             if (rmdir(path) != 0) {
+                 fprintf(stderr, "Failed to remove directory %s: %s\n", path, strerror(errno));
+-                return false;
++                return 1;
+             }
+             break;
+@@ -971,5 +971,5 @@
+     // FTW_PHYS: do not follow symlinks, but report symlinks as such; this way, the symlink targets, which might point
+     //           to locations outside path will not be deleted accidentally (attackers might abuse this)
+-    int rv = nftw(path, &rm_recursive_callback, 0, FTW_DEPTH | FTW_MOUNT | FTW_PHYS);
++    int rv = nftw(path, &rm_recursive_callback, 16, FTW_DEPTH | FTW_MOUNT | FTW_PHYS);
+
+     return rv == 0;
+@@ -1579,38 +1579,22 @@
+
+     if (getenv("APPIMAGE_EXTRACT_AND_RUN") != NULL || (arg && strcmp(arg, "appimage-extract-and-run") == 0)) {
+-        char* hexlified_digest = NULL;
+-
+-        // calculate MD5 hash of file, and use it to make extracted directory name "content-aware"
+-        // see https://github.com/AppImage/AppImageKit/issues/841 for more information
+-        {
+-            FILE* f = fopen(appimage_path, "rb");
+-            if (f == NULL) {
+-                perror("Failed to open AppImage file");
+-                exit(EXIT_EXECERROR);
+-            }
+-
+-            Md5Context ctx;
+-            Md5Initialise(&ctx);
+-
+-            char buf[4096];
+-            size_t bytes_read;
+-            while ((bytes_read = fread(buf, sizeof(char), sizeof(buf), f)) > 0) {
+-                Md5Update(&ctx, buf, (uint32_t) bytes_read);
+-            }
+-
+-            MD5_HASH digest;
+-            Md5Finalise(&ctx, &digest);
+-
+-            hexlified_digest = appimage_hexlify((const char*)digest.bytes, sizeof(digest.bytes));
+-        }
+-
+-        char* prefix = malloc(strlen(temp_base) + 20 + strlen(hexlified_digest) + 2);
+-        strcpy(prefix, temp_base);
+-        strcat(prefix, "/appimage_extracted_");
+-        strcat(prefix, hexlified_digest);
+-        free(hexlified_digest);
++        const char suffix[] = "/appimage_extracted_XXXXXX";
++        size_t prefix_size = strlen(temp_base) + sizeof(suffix);
++        char* prefix = malloc(prefix_size);
++        if (prefix == NULL) {
++            perror("Failed to allocate extraction path");
++            exit(EXIT_EXECERROR);
++        }
++        snprintf(prefix, prefix_size, "%s%s", temp_base, suffix);
++        if (mkdtemp(prefix) == NULL) {
++            perror("Failed to create private extraction directory");
++            free(prefix);
++            exit(EXIT_EXECERROR);
++        }
+
+         if (!extract_appimage(appimage_path, prefix, NULL, false, verbose)) {
+             fprintf(stderr, "Failed to extract AppImage\n");
++            rm_recursive(prefix);
++            free(prefix);
+             exit(EXIT_EXECERROR);
+         }
+@@ -1620,4 +1604,6 @@
+             int error = errno;
+             fprintf(stderr, "fork() failed: %s\n", strerror(error));
++            rm_recursive(prefix);
++            free(prefix);
+             exit(EXIT_EXECERROR);
+         } else if (pid == 0) {
+@@ -1628,10 +1614,11 @@
+             strcat(apprun_path, apprun_fname);
+
+-            // create copy of argument list without the --appimage-extract-and-run parameter
+-            char* new_argv[argc];
++            // Consume only the launcher switch that getArg recognized.
++            const char* launch_arg = (arg && strcmp(arg, "appimage-extract-and-run") == 0) ? arg - 2 : NULL;
++            char* new_argv[argc + 1];
+             int new_argc = 0;
+             new_argv[new_argc++] = strdup(apprun_path);
+             for (int i = 1; i < argc; ++i) {
+-                if (strcmp(argv[i], "--appimage-extract-and-run") != 0) {
++                if (argv[i] != launch_arg) {
+                     new_argv[new_argc++] = strdup(argv[i]);
+                 }
+@@ -1656,5 +1643,8 @@
+
+         int status = 0;
+-        int rv = waitpid(pid, &status, 0);
++        int rv;
++        do {
++            rv = waitpid(pid, &status, 0);
++        } while (rv == -1 && errno == EINTR);
+         status = rv > 0 && WIFEXITED (status) ? WEXITSTATUS (status) : EXIT_EXECERROR;
+

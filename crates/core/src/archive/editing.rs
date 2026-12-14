@@ -344,7 +344,11 @@ pub fn check_staged_files(
             )));
         }
     }
+    if files.added.values().any(StagedInput::is_saved_child) {
+        return Err(ArchiveError::SourceChanged);
+    }
     for (&id, input) in &files.replaced {
+        input.check_replacement_target(snapshot, id)?;
         let entry = usize::try_from(id)
             .ok()
             .and_then(|index| snapshot.entries.get(index))

@@ -14,19 +14,20 @@ use arcforge_core::archive::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveItem, ArchiveLimits, ArchivePassword,
     ArchiveProperties, ArchiveSnapshot, CancellationToken, CreateBatchProgress, CreateFormat,
     CreateOptions, CreateProgress, CreateReport, CreatedArchiveBatch, DecoderMemory, EditReport,
-    EntryId, EntryPreviewPayload, ExtractionLimits, ExtractionOptions, ExtractionPhase,
-    ExtractionPreview, ExtractionProgress, ExtractionReport, ExtractionSelection, ExtractionStatus,
-    FilenamePolicy, InputLimits, InputPlan, InputRequest, IntegrityMode, ListingFormat,
-    ListingLimits, ListingReport, ListingRequest, ModifiedTime, NameProvenance, NameResolution,
-    NameState, NewFolders, OpenPhase, OpenProgress, OpenProgressSink, PasswordChange, PlanSummary,
-    RenameTarget, ReviewPoint, Reviewed, SaveTarget, StagedFiles, StreamLimits, WorkPhase,
-    WorkProgress, WorkProgressSink, archive_properties, check_create_batch_options,
-    check_creation_options, check_staged_files, create_archive_batch_encrypted,
-    export_listing_with_progress, extract_archive_reviewed, plan_copy, plan_create_batch,
-    plan_filtered_archive_inputs, plan_inputs, plan_move, plan_new_folder,
-    plan_portable_cleanup_with_progress, plan_rename_with_edits, preview_entry_payload,
-    project_names, reinterpret, revalidate_archive_with_progress,
-    save_archive_reviewed_with_progress, test_archive, validate_archive_comment,
+    EntryAccess, EntryId, EntryPreviewPayload, ExtractionLimits, ExtractionOptions,
+    ExtractionPhase, ExtractionPreview, ExtractionProgress, ExtractionReport, ExtractionSelection,
+    ExtractionStatus, FilenamePolicy, InputLimits, InputPlan, InputRequest, IntegrityMode,
+    ListingFormat, ListingLimits, ListingReport, ListingRequest, ModifiedTime, NameProvenance,
+    NameResolution, NameState, NewFolders, OpenPhase, OpenProgress, OpenProgressSink,
+    PasswordChange, PlanSummary, RenameTarget, ReviewPoint, Reviewed, SaveTarget, StagedFiles,
+    StreamLimits, WorkPhase, WorkProgress, WorkProgressSink, archive_properties,
+    check_create_batch_options, check_creation_options, check_staged_files,
+    create_archive_batch_encrypted, export_listing_with_progress, extract_archive_reviewed,
+    plan_copy, plan_create_batch, plan_filtered_archive_inputs, plan_inputs, plan_move,
+    plan_new_folder, plan_portable_cleanup_with_progress, plan_rename_with_edits,
+    preview_entry_payload_with_progress, project_names, reinterpret,
+    revalidate_archive_with_progress, save_archive_reviewed_with_progress, test_archive,
+    validate_archive_comment,
 };
 
 use super::RowKey;
@@ -35,6 +36,7 @@ use super::edits::{EditAction, EditHistory, FolderRelocation};
 use super::folder_list::{FolderList, FolderListBuilder};
 use super::new_archive::CreationPlan;
 use super::preset_use::FollowUp;
+use super::preview_image::RangedRaster;
 
 pub(super) const DESKTOP_PREVIEW_BYTES: u64 = 25 * 1024 * 1024;
 pub(super) const EXTENDED_PREVIEW_BYTES: u64 = 64 * 1024 * 1024;
@@ -1155,8 +1157,12 @@ pub(super) fn format_preview_hex(
 }
 
 pub(super) fn write_hex_row(output: &mut String, index: usize, bytes: &[u8]) {
+    write_hex_row_at(output, index as u64 * 16, bytes);
+}
+
+pub(super) fn write_hex_row_at(output: &mut String, offset: u64, bytes: &[u8]) {
     const HEX: &[u8; 16] = b"0123456789abcdef";
-    write!(output, "{:08x}  ", index * 16).expect("writing to a String");
+    write!(output, "{offset:08x}  ").expect("writing to a String");
     for &byte in bytes {
         output.push(char::from(HEX[usize::from(byte >> 4)]));
         output.push(char::from(HEX[usize::from(byte & 15)]));
@@ -1325,6 +1331,24 @@ pub(super) enum Task {
         load: PreviewLoad,
         image_decoder: Option<super::PreviewImageDecoder>,
     },
+    PreviewPage {
+        document: Arc<PreparedDocument>,
+        entry: EntryId,
+        source: Option<Arc<arcforge_core::archive::EntryPreviewRange>>,
+        offset: u64,
+    },
+    PreviewImage {
+        document: Arc<PreparedDocument>,
+        source: Arc<arcforge_core::archive::EntryPreviewRange>,
+        raster: RangedRaster,
+    },
+    #[cfg(target_os = "macos")]
+    PreviewSystemPdf {
+        document: Arc<PreparedDocument>,
+        source: Arc<arcforge_core::archive::EntryPreviewRange>,
+        title: String,
+        allows_preview: fn(&Path, usize) -> bool,
+    },
     OpenFile {
         document: Arc<PreparedDocument>,
         entry: EntryId,
@@ -1344,6 +1368,7 @@ pub(super) enum Task {
     Save {
         document: Arc<PreparedDocument>,
         destination: SaveDestination,
+        enclosing: Option<Box<super::nested::NestedSaveParent>>,
         /// A comment typed in the inspector but not yet staged; the save
         /// writes it so pressing Save does not lose the text.
         comment: Option<String>,
@@ -1391,6 +1416,15 @@ impl Task {
     /// a canceled one can end by itself while the next one runs.
     fn opens(&self) -> bool {
         matches!(self, Self::Open { .. } | Self::OpenNested { .. })
+    }
+
+    fn reads_paged_preview(&self) -> bool {
+        match self {
+            Self::PreviewPage { .. } | Self::PreviewImage { .. } => true,
+            #[cfg(target_os = "macos")]
+            Self::PreviewSystemPdf { .. } => true,
+            _ => false,
+        }
     }
 
     /// The files and folders outside the archive that the job reads or
@@ -1460,10 +1494,14 @@ impl Task {
             | Self::Reinterpret { .. }
             | Self::Filter { .. }
             | Self::Preview { .. }
+            | Self::PreviewPage { .. }
+            | Self::PreviewImage { .. }
             | Self::OpenFile { .. }
             | Self::Edit { .. }
             | Self::PrepareTransfer { .. }
             | Self::Integrity { .. } => {}
+            #[cfg(target_os = "macos")]
+            Self::PreviewSystemPdf { .. } => {}
         }
         paths
     }
@@ -1553,6 +1591,16 @@ pub(super) enum Completed {
         marked: Option<super::filter_preview::Marked>,
     },
     Preview(PreparedPreview),
+    PreviewPage(super::range_preview::Page),
+    PreviewImage {
+        source: Arc<arcforge_core::archive::EntryPreviewRange>,
+        image: Result<Arc<egui::ColorImage>, String>,
+    },
+    #[cfg(target_os = "macos")]
+    PreviewSystemPdf {
+        source: Arc<arcforge_core::archive::EntryPreviewRange>,
+        file: super::QuickLookFile,
+    },
     /// The editor copy was saved again before the approved version was pinned.
     EditorFileChanged,
     /// The copy, and the application it went to (see `Handoff::run`).
@@ -1581,6 +1629,7 @@ pub(super) enum Completed {
     },
     Saved {
         report: EditReport,
+        nested: bool,
         /// Retain native units even if preparing the saved document fails.
         path: PathBuf,
         view: Result<(Arc<PreparedDocument>, Vec<ViewRow>), ArchiveError>,
@@ -1631,6 +1680,7 @@ fn sort_completed(
         }
         | Completed::Saved {
             view: Ok((document, rows)),
+            nested: false,
             ..
         } => {
             // These operations have already published their filesystem
@@ -1670,6 +1720,8 @@ pub(super) enum JobProgress {
     ExtractionReview(Box<super::held_extraction::Request>),
     /// How far opening or reopening an archive has come.
     Open(OpenProgress),
+    /// Bytes read for an explicit preview, including decoder work to reach it.
+    Preview(OpenProgress),
     /// How far user-started work over the opened archive has come, such
     /// as a filename review or a listing export. `action` names it for
     /// the status line, as in "Exporting the listing".
@@ -1912,42 +1964,66 @@ pub(super) const EXPORT_ACTION: &str = "Exporting archive listing";
 /// A save names its steps after this: checking, writing and verifying.
 pub(super) const SAVE_ACTION: &str = "Saving the archive";
 
-/// How many canceled opens may still be ending when the next one starts.
-/// Each can hold a decoder's memory and a private copy until it returns.
-const ENDING_OPENS: usize = 2;
+/// Allow two canceled opens or one canceled paged preview alongside the
+/// current request, with independent limits for the two sets of reads.
+const MAX_OPEN_READS: usize = 3;
+const MAX_PREVIEW_READS: usize = 2;
 
-/// Runs each open on a thread of its own (#562), so an open whose read does
-/// not return, as on a share that stopped answering, holds up no other.
-struct Opener {
+/// These reads have no user-visible output until their reply is accepted.
+/// Each can keep a decoder and a private copy if a system call stalls.
+struct ReadJobs {
     context: egui::Context,
     access: Access,
-    replies: SyncSender<Reply>,
-    opened: Receiver<Reply>,
-    /// The opens whose work has not returned, canceled ones included.
+    outcome: SyncSender<Reply>,
+    replies: Receiver<Reply>,
+    thread_name: &'static str,
+    limit: usize,
     running: Arc<AtomicUsize>,
-    /// An open that waits until fewer canceled ones are still ending.
     waiting: Option<Request>,
 }
 
-impl Opener {
-    /// Start `request`, once at most `ENDING_OPENS` others are ending. The
-    /// caller has canceled every open that runs.
+impl ReadJobs {
+    fn new(
+        context: egui::Context,
+        access: Access,
+        thread_name: &'static str,
+        limit: usize,
+    ) -> Self {
+        let (outcome, replies) = mpsc::sync_channel(1);
+        Self {
+            context,
+            access,
+            outcome,
+            replies,
+            thread_name,
+            limit,
+            running: Arc::default(),
+            waiting: None,
+        }
+    }
+
+    fn running(&self) -> usize {
+        self.running.load(Ordering::Acquire)
+    }
+
+    /// The caller canceled the previous request. Keep the newest request
+    /// until a slot is free if the canceled workers are still ending.
     fn start(
         &mut self,
         request: Request,
         progress: &Arc<Mutex<Option<ProgressReply>>>,
     ) -> Result<(), ArchiveError> {
-        if self.running.load(Ordering::Acquire) > ENDING_OPENS {
+        if self.running() >= self.limit {
             self.waiting = Some(request);
             return Ok(());
         }
         let report = reporter(&request, progress, &self.context);
-        let (context, replies) = (self.context.clone(), self.replies.clone());
+        let (context, outcome) = (self.context.clone(), self.outcome.clone());
         let access = self.access.clone();
         let running = Arc::clone(&self.running);
         running.fetch_add(1, Ordering::AcqRel);
         let started = std::thread::Builder::new()
-            .name("arcforge-open".into())
+            .name(self.thread_name.into())
             .spawn(move || {
                 let ticket = request.ticket;
                 // The window waits for the reply, so a panic sends one too.
@@ -1956,9 +2032,9 @@ impl Opener {
                 }))
                 .unwrap_or_else(|_| Err(ArchiveError::Io("archive worker stopped".into())));
                 drop(request);
+                // A worker waiting to deliver a result still uses a slot.
+                let _ = outcome.send(Reply { ticket, result });
                 running.fetch_sub(1, Ordering::AcqRel);
-                // A closed window takes no reply.
-                let _ = replies.send(Reply { ticket, result });
                 context.request_repaint();
             });
         if let Err(error) = started {
@@ -1967,6 +2043,19 @@ impl Opener {
         }
         Ok(())
     }
+}
+
+fn preview_progress(report: &ReportProgress, _path: Option<&Path>) -> OpenProgressSink {
+    let report = Arc::clone(report);
+    #[cfg(test)]
+    let hold = _path.and_then(open_hold::armed);
+    OpenProgressSink::new(move |sample| {
+        report(JobProgress::Preview(sample));
+        #[cfg(test)]
+        if let Some(hold) = &hold {
+            hold.after(&sample);
+        }
+    })
 }
 
 /// Where the job of `request` reports its progress: the slot that holds the
@@ -1979,12 +2068,17 @@ pub(super) fn reporter(
 ) -> ReportProgress {
     let (progress, context) = (Arc::clone(progress), context.clone());
     let ticket = request.ticket;
-    let open = request.task.opens().then(|| request.cancel.clone());
+    let preview =
+        matches!(request.task, Task::Preview { .. }) || request.task.reads_paged_preview();
+    let discard_on_cancel = (request.task.opens() || preview).then(|| request.cancel.clone());
     Arc::new(move |sample| {
-        if open.as_ref().is_some_and(CancellationToken::is_cancelled) {
-            return;
-        }
         if let Ok(mut latest) = progress.lock() {
+            if discard_on_cancel
+                .as_ref()
+                .is_some_and(CancellationToken::is_cancelled)
+            {
+                return;
+            }
             *latest = Some(ProgressReply {
                 ticket,
                 progress: sample,
@@ -2038,8 +2132,9 @@ pub(super) fn complete(
 pub(super) struct Worker {
     requests: SyncSender<Request>,
     replies: Receiver<Reply>,
-    /// Runs the opens; a test without threads receives them as requests.
-    opener: Option<Opener>,
+    /// Tests without threads receive both kinds as shared-worker requests.
+    opener: Option<ReadJobs>,
+    previews: Option<ReadJobs>,
     pending: Option<Request>,
     cancellation: Option<CancellationToken>,
     // Filesystem outcomes must be delivered even when cancellation is requested.
@@ -2057,6 +2152,7 @@ impl Worker {
                 requests,
                 replies,
                 opener: None,
+                previews: None,
                 pending: None,
                 cancellation: None,
                 exclusive: None,
@@ -2072,15 +2168,18 @@ impl Worker {
         let (outgoing, replies) = mpsc::sync_channel(1);
         let progress = Arc::<Mutex<Option<ProgressReply>>>::default();
         let worker_progress = progress.clone();
-        let (opened_by, opened) = mpsc::sync_channel(1);
-        let opener = Opener {
-            context: context.clone(),
-            access: access.clone(),
-            replies: opened_by,
-            opened,
-            running: Arc::default(),
-            waiting: None,
-        };
+        let opener = ReadJobs::new(
+            context.clone(),
+            access.clone(),
+            "arcforge-open",
+            MAX_OPEN_READS,
+        );
+        let previews = ReadJobs::new(
+            context.clone(),
+            access.clone(),
+            "arcforge-paged-preview",
+            MAX_PREVIEW_READS,
+        );
         let thread = std::thread::Builder::new()
             .name("arcforge-archive".into())
             .spawn(move || {
@@ -2105,6 +2204,7 @@ impl Worker {
             requests,
             replies,
             opener: Some(opener),
+            previews: Some(previews),
             pending: None,
             cancellation: None,
             exclusive: None,
@@ -2142,6 +2242,27 @@ impl Worker {
         {
             return opener.start(request, &self.progress);
         }
+        if request.task.reads_paged_preview()
+            && let Some(previews) = &mut self.previews
+        {
+            return previews.start(request, &self.progress);
+        }
+        self.submit_shared(request)
+    }
+
+    fn submit_shared(&mut self, request: Request) -> Result<(), ArchiveError> {
+        // Keep the shared worker's ordering for exclusive operations.
+        if self.exclusive == Some(request.ticket)
+            && let Some(previews) = &self.previews
+        {
+            if previews.running() != 0 {
+                self.pending = Some(request);
+                return Ok(());
+            }
+            // Every preview is canceled before starting exclusive work.
+            // Drop old reply leases before the shared worker can begin.
+            previews.replies.try_iter().for_each(drop);
+        }
         match self.requests.try_send(request) {
             Ok(()) => Ok(()),
             Err(TrySendError::Full(request)) => {
@@ -2171,20 +2292,19 @@ impl Worker {
                 }
             }
         }
-        if let Some(opener) = &mut self.opener {
-            replies.extend(opener.opened.try_iter());
-            if let Some(request) = opener.waiting.take() {
-                opener.start(request, &self.progress)?;
+        for (jobs, accept_replies) in [
+            (&mut self.opener, true),
+            (&mut self.previews, self.exclusive.is_none()),
+        ] {
+            if let Some(jobs) = jobs {
+                replies.extend(jobs.replies.try_iter().filter(|_| accept_replies));
+                if let Some(request) = jobs.waiting.take() {
+                    jobs.start(request, &self.progress)?;
+                }
             }
         }
         if let Some(request) = self.pending.take() {
-            match self.requests.try_send(request) {
-                Ok(()) => {}
-                Err(TrySendError::Full(request)) => self.pending = Some(request),
-                Err(TrySendError::Disconnected(_)) => {
-                    return Err(ArchiveError::Io("archive worker stopped".into()));
-                }
-            }
+            self.submit_shared(request)?;
         }
         Ok(replies)
     }
@@ -2196,8 +2316,8 @@ impl Worker {
         if let Some(pending) = &self.pending {
             pending.cancel.cancel();
         }
-        if let Some(opener) = &mut self.opener {
-            opener.waiting = None;
+        for jobs in [&mut self.opener, &mut self.previews].into_iter().flatten() {
+            jobs.waiting = None;
         }
         // A cancelled file operation still needs its terminal result.
         if self.exclusive.is_none() {
@@ -2207,9 +2327,7 @@ impl Worker {
 
     #[cfg(test)]
     pub fn opens_running(&self) -> usize {
-        self.opener
-            .as_ref()
-            .map_or(0, |opener| opener.running.load(Ordering::Acquire))
+        self.opener.as_ref().map_or(0, ReadJobs::running)
     }
 
     /// Whether the current open waits for canceled ones to end.
@@ -2217,6 +2335,13 @@ impl Worker {
         self.opener
             .as_ref()
             .is_some_and(|opener| opener.waiting.is_some())
+    }
+
+    #[cfg(test)]
+    pub fn preview_waits(&self) -> bool {
+        self.previews
+            .as_ref()
+            .is_some_and(|jobs| jobs.waiting.is_some())
     }
 
     pub fn take_progress(&self) -> Option<ProgressReply> {
@@ -2321,7 +2446,7 @@ fn open_nested(
         }
     };
     let document = super::filename_review::load_preferences(
-        snapshot.for_edition(open.edition),
+        snapshot.for_edition(open.edition).for_nested_editing(),
         open.preferences,
         cancel,
         &sink,
@@ -2745,16 +2870,119 @@ pub(super) fn execute(
             image_decoder,
         } => {
             let mut limits = load.limits();
-            if matches!(load, PreviewLoad::OnDemand) {
-                limits.decoder_memory = document.decoder_memory();
-            }
-            let preview =
-                preview_entry_payload(&document.source, *entry, &limits, &request.cancel)?;
+            let sink = match load {
+                PreviewLoad::Automatic => OpenProgressSink::default(),
+                PreviewLoad::OnDemand => {
+                    limits.decoder_memory = document.decoder_memory();
+                    preview_progress(progress, None)
+                }
+            };
+            let preview = preview_entry_payload_with_progress(
+                &document.source,
+                *entry,
+                &limits,
+                &request.cancel,
+                &sink,
+            )?;
             let name = document
                 .entry(*entry)
                 .map(|entry| entry.name.display.as_str());
             PreparedPreview::new(preview, name, *image_decoder, &request.cancel)
                 .map(Completed::Preview)
+        }
+        Task::PreviewPage {
+            document,
+            entry,
+            source,
+            offset,
+        } => {
+            let limits = ArchiveLimits::user_started();
+            let source = if let Some(source) = source {
+                Arc::clone(source)
+            } else {
+                let range = arcforge_core::archive::open_entry_preview_range(
+                    &document.source,
+                    *entry,
+                    &limits,
+                    &request.cancel,
+                )?;
+                Arc::new(match range {
+                    Some(range) => range,
+                    None => {
+                        let limits = StreamLimits {
+                            decoder_memory: document.decoder_memory(),
+                            ..StreamLimits::user_started()
+                        };
+                        arcforge_core::archive::prepare_entry_preview_range(
+                            &document.source,
+                            *entry,
+                            &limits,
+                            &request.cancel,
+                            &preview_progress(progress, Some(document.source.path())),
+                        )?
+                    }
+                })
+            };
+            let content = source.read_page(*offset, &limits, &request.cancel)?;
+            let raster = (*offset == 0)
+                .then(|| RangedRaster::from_prefix(&content.window.bytes))
+                .flatten();
+            Ok(Completed::PreviewPage(super::range_preview::Page {
+                #[cfg(target_os = "macos")]
+                pdf: *offset == 0 && super::preview_pdf::recognizes(&content.window.bytes),
+                source,
+                content,
+                raster,
+                image: None,
+                error: None,
+            }))
+        }
+        Task::PreviewImage {
+            document,
+            source,
+            raster,
+        } => {
+            document
+                .snapshot
+                .check_entry(EntryAccess::Preview, source.entry_id())?;
+            let image = raster.decode(source, &request.cancel)?.map(Arc::new);
+            Ok(Completed::PreviewImage {
+                source: Arc::clone(source),
+                image,
+            })
+        }
+        #[cfg(target_os = "macos")]
+        Task::PreviewSystemPdf {
+            document,
+            source,
+            title,
+            allows_preview,
+        } => {
+            let limits = StreamLimits {
+                decoder_memory: document.decoder_memory(),
+                ..StreamLimits::user_started()
+            };
+            let file = arcforge_core::archive::prepare_verified_pdf_file(
+                &document.source,
+                source,
+                &limits,
+                &request.cancel,
+                &preview_progress(progress, None),
+            )?;
+            check_cancel(&request.cancel)?;
+            if !allows_preview(
+                file.path(),
+                hayro::hayro_syntax::page::MAX_PREVIEW_PAGE_COUNT,
+            ) {
+                return Err(ArchiveError::Unsupported(
+                    "Quick Look needs an unencrypted PDF with a supported page count.".into(),
+                ));
+            }
+            check_cancel(&request.cancel)?;
+            Ok(Completed::PreviewSystemPdf {
+                source: Arc::clone(source),
+                file: super::QuickLookFile::verified_pdf(file, title.clone())?,
+            })
         }
         Task::OpenFile {
             document,
@@ -3151,6 +3379,7 @@ pub(super) fn execute(
         Task::Save {
             document,
             destination,
+            enclosing,
             comment,
             mode,
             review_timeout,
@@ -3158,6 +3387,7 @@ pub(super) fn execute(
             let target = match destination {
                 SaveDestination::ReplaceSource => SaveTarget::ReplaceSource,
                 SaveDestination::NewFile(path) => SaveTarget::NewFile(path),
+                SaveDestination::Chosen(path) if enclosing.is_some() => SaveTarget::NewFile(path),
                 // Recheck existence at the worker boundary. The exact
                 // replacement is presented before publication.
                 SaveDestination::Chosen(path) => match std::fs::symlink_metadata(path) {
@@ -3186,24 +3416,49 @@ pub(super) fn execute(
             let mut save_limits = document.source.save_limits(&write_limits);
             save_limits.decoder_memory = document.decoder_memory();
             let deadline = save_limits.deadline(std::time::Instant::now());
+            let review = |review: &arcforge_core::archive::RewriteMetadataPreview| {
+                let review_deadline =
+                    review_timeout.and_then(|limit| std::time::Instant::now().checked_add(limit));
+                let deadline = match (deadline, review_deadline) {
+                    (Some(deadline), Some(review)) => Some(deadline.min(review)),
+                    (deadline, review) => deadline.or(review),
+                };
+                super::save_review::request(review, &request.cancel, deadline, &mut |sample| {
+                    progress(sample)
+                })
+            };
+            let sink = work_progress(progress, SAVE_ACTION);
+            if let Some(enclosing) = enclosing {
+                let SaveTarget::NewFile(path) = target else {
+                    return Err(ArchiveError::Unsupported(
+                        "Choose a new file for the edited child archive.".into(),
+                    ));
+                };
+                let saved = arcforge_core::archive::nesting::save_nested_archive_copy(
+                    Arc::clone(&document.source),
+                    edits,
+                    path,
+                    &save_limits,
+                    &request.cancel,
+                    &review,
+                    &sink,
+                )?;
+                let view = enclosing.stage(&saved);
+                return Ok(Completed::Saved {
+                    report: saved.saved().report.clone(),
+                    nested: true,
+                    path: saved.saved().snapshot.path().to_owned(),
+                    view,
+                });
+            }
             let saved = save_archive_reviewed_with_progress(
                 &document.source,
                 edits,
                 target,
                 &save_limits,
                 &request.cancel,
-                &|review| {
-                    let review_deadline = review_timeout
-                        .and_then(|limit| std::time::Instant::now().checked_add(limit));
-                    let deadline = match (deadline, review_deadline) {
-                        (Some(deadline), Some(review)) => Some(deadline.min(review)),
-                        (deadline, review) => deadline.or(review),
-                    };
-                    super::save_review::request(review, &request.cancel, deadline, &mut |sample| {
-                        progress(sample)
-                    })
-                },
-                &work_progress(progress, SAVE_ACTION),
+                &review,
+                &sink,
             )?;
             // Publication won the race against any late cancel. Always report
             // the committed copy, even if preparing its display should fail.
@@ -3211,6 +3466,7 @@ pub(super) fn execute(
             let view = prepare_clean_view(saved.snapshot.for_edition(request.edition()), *mode);
             return Ok(Completed::Saved {
                 report: saved.report,
+                nested: false,
                 path,
                 view,
             });
@@ -3636,6 +3892,7 @@ mod tests {
             requests,
             replies,
             opener: None,
+            previews: None,
             pending: None,
             cancellation: None,
             exclusive: None,

@@ -8,7 +8,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 
 use arcforge_core::archive::temporary::{PrivateFolder, Sensitivity, Session, process_session};
-use arcforge_core::archive::{ArchiveEntry, ArchiveProperties, CancellationToken, EntryKind};
+use arcforge_core::archive::{
+    ArchiveEntry, ArchiveProperties, CancellationToken, EntryKind, VerifiedPdfFile,
+};
 use image::ImageEncoder as _;
 
 const IMAGE_NAME: &str = "Preview.png";
@@ -24,6 +26,7 @@ pub(super) enum Phase {
     Ready {
         file: Arc<QuickLookFile>,
         focus: bool,
+        pdf: bool,
     },
     ArcForge,
 }
@@ -56,7 +59,33 @@ pub struct QuickLookFile {
     _lease: mpsc::Sender<()>,
 }
 
+/// A request for the native shell to show or focus an item.
+pub struct QuickLookPresentation<'a> {
+    pub file: &'a Arc<QuickLookFile>,
+    pub anchor: Option<egui::Rect>,
+    pub focus: bool,
+    pub from_preview_window: bool,
+}
+
 impl QuickLookFile {
+    pub(super) fn verified_pdf(file: VerifiedPdfFile, title: String) -> io::Result<Self> {
+        let path = file.path().to_owned();
+        let (lease, released) = mpsc::channel();
+        // Last lease release can happen in AppKit. Remove the file off-thread.
+        std::thread::Builder::new()
+            .name("arcforge-quick-look-pdf".into())
+            .spawn(move || {
+                let _ = released.recv();
+                drop(file);
+            })?;
+        Ok(Self {
+            path,
+            title,
+            browse_images: false,
+            _lease: lease,
+        })
+    }
+
     pub fn path(&self) -> &Path {
         &self.path
     }

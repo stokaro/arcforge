@@ -315,16 +315,33 @@ drops what was ahead. Two entries with the same name open their own
 children: the window keeps the entry's ID, and Info shows which one it is
 ("2 of 2 named “dup.zip”") beside **Inside**, the nesting path.
 
-A child is read-only. Preview, Test, SHA-256, Extract and Export Listing
-work, and Test names the chain in its report. The edit commands stay in
-the menus and the row menu, turned off, and Info gives the reason ("This
-archive is inside “outer.zip”. Saving changes back into the enclosing
-archive is not available yet."). Commands that would act on the enclosing
-file are off: **Open As…**, the archive's Move, Rename and Trash, Repair,
-Rebuild Volumes and Forget Password. Open Archive needs a parent with no
-staged changes, since the entry is copied from the saved file; it is
-then off in the row menu and Go menu, and a double-click says why.
-Extraction proposes a folder named after the child, beside the file.
+Preview, Test, SHA-256, Extract and Export Listing work inside a child.
+Test names the chain in its report. ZIP and ZIP64 children support staged
+edits when they were copied as whole archives and the chain was opened
+without decrypting an enclosing entry or its filename list. Other
+children show the read-only reason in Info.
+
+**Save** and **Save As** in an editable child ask for a new file in the
+system Save panel. ArcForge writes and verifies the copy, then stages it
+in the exact enclosing ZIP entry and returns to that entry. **Save** the
+enclosing archive separately to publish the replacement. In a chain, repeat
+that step once per level. Undo in the enclosing archive removes the staged
+replacement while the separate child copy stays at the chosen path.
+The input review tells you when pasted items cut from another ArcForge
+window will be copied, with the original items kept in the source.
+
+If the enclosing archive changed, or its format cannot accept the
+replacement, the saved child remains at the chosen path and ArcForge
+reports where it is. Canceling before publication retains the staged edits
+in the current child. Save or revert them before navigating back. If a
+close request starts a child save that stages the replacement, the window
+stays open on the enclosing archive for that archive's own Save decision.
+
+Commands for the enclosing file, including **Open As…**, Move, Rename,
+Trash, Repair, Rebuild Volumes and Forget Password, are unavailable inside
+a child. Open Archive needs a parent with no staged changes because opening
+copies the entry from the saved file. Extraction proposes a folder named
+after the child, beside the file.
 
 Leaving a level releases its document, its private copy and its decrypted
 temporary copies. What an archive inside an encrypted one holds was
@@ -1715,7 +1732,7 @@ The format references are [PKWARE APPNOTE 6.3.10](https://pkware.cachefly.net/we
 
 Available choices are UTF-8, CP437, CP850, CP866, Windows-1251, Windows-1252, KOI8-R, KOI8-U, Shift JIS, GBK, Big5, and EUC-KR. The shared [filename codec registry](filename-codecs.md) defines canonical policy names, selector labels, accepted aliases and exact mapping provenance. CP437/CP850 use audited lookup tables; other legacy choices use strict `encoding_rs` mappings. WHATWG differences from historical Windows/KOI8-U tables are explicit. Unsupported labels such as `iso-8859-1`, `cp932`, `cp936`, `cp949` and `cp950` are rejected with available choices. Choosing CP850 never changes the automatic provisional CP437 fallback.
 
-Only decoded `/` characters form folder boundaries. Original byte `0x5c` is never split before a multibyte decoder runs. Control characters and bidi formatting controls are escaped in visible labels/terminal output. Text preview is decoded separately as strict UTF-8; a filename codec never reinterprets payload contents.
+Only decoded `/` characters form folder boundaries. Original byte `0x5c` is never split before a multibyte decoder runs. Control characters and bidi formatting controls are escaped in visible labels/terminal output. Whole-entry text previews require valid UTF-8. Paged text decodes UTF-8 with visible replacement of invalid byte sequences. Filename codecs affect names only.
 
 Listing and reinterpretation use the same retained central/local evidence as preview and extraction. Before destination creation, extraction verifies source identity and retained metadata, checks every selected local structural header, and validates the complete chosen decoded paths for traversal, collisions and file/directory prefix conflicts. An explicit name choice does not bypass structural method, flags, length, CRC or data-descriptor validation. A returned extraction plan is descriptive; extraction rebuilds a fresh plan and repeats the source/preflight checks. Filename decision previews use those same portable path/comparison rules, including collisions with unselected retained entries. The private prepared decision binds its source, policy and staged edits; Apply rechecks metadata and cannot be authorized by changing public report fields. The user starts a review, sees how far it has come and can stop it, so it has no entry, size, read or time limit ([work over an opened archive](#work-over-an-opened-archive)); `FilenameDecisionLimits::default()` keeps the earlier bounds (100,000 entries and path nodes, 64 MiB of accounting, 256 MiB of rereads, 15 seconds) for a caller that wants them. The [acceptance manifest](filename-workflow-verification.md) maps decisions, profiles and write behavior to byte-level, CLI, independent-reader and native checks.
 
@@ -1747,24 +1764,38 @@ calls, and canceled work never starts a second decode.
 
 Text previews use syntax highlighting for recognized names and script shebangs. The worker applies color to the first 64 KiB and at most 1,024 lines. Highlighting ends before a line longer than 2 KiB. The remaining text and the Hex representation stay available. The file names and verified bytes remain unchanged.
 
-On macOS, Windows, and Linux, press **Space** with one file selected or use the **Open Preview Window** button in its inspector. The resizable window shares the verified preview with the inspector and offers Text, Image, PDF, and Hex when available. Use **Command/Ctrl+A** to select all preview text or Hex and **Command/Ctrl+C** to copy it. In the PDF tab, **Page Up** and **Page Down** move to the previous or next page in the continuous view. Press **Escape** or **Space**, or use the window's close control. It closes when the selection or archive changes. An entry above the automatic limit shows its size and offers **Load Full Preview** if it fits the on-demand limit.
+On macOS, Windows, and Linux, press **Space** with one file selected or use the **Open Preview Window** button in its inspector. The resizable window shares the verified preview with the inspector and offers Text, Image, PDF, and Hex when available. Use **Command/Ctrl+A** to select all preview text or Hex and **Command/Ctrl+C** to copy it. In the PDF tab, **Page Up** and **Page Down** move to the previous or next page in the continuous view. Press **Escape** or **Space**, or use the window's close control. It closes when the selection or archive changes. An entry above the automatic limit shows its size and offers **Load Full Preview** if it fits the whole-entry budget.
+
+For a larger plain Stored ZIP entry, the Inspector offers **Open Paged Preview**. The window shows Text and Hex in 4 KiB pages and marks the checksum unchecked. Each UTF-8 character appears on the page on which its first byte falls. The Hex view shows the original byte offsets and bytes. Select All and Copy Page apply to the current page and representation. When the bytes identify JPEG, PNG, or TIFF, the Image tab starts an explicit thumbnail decode. Stop keeps the byte page available.
 
 On macOS, **Settings > General > Use system viewer for previews** is on by
 default. For eligible entries from unencrypted ZIP and ZIP64 archives, the
 detached ArcForge preview uses embedded Quick Look for images and PDFs. Images
 use a bounded raster. PDFs use a private, read-only copy of the complete verified
-payload already available to the preview window. The worker checks that the PDF
-itself is unencrypted and fits the existing page limit before displaying it.
-The PDF, Image, and Hex controls keep the same window, and Hex uses the
-original verified bytes. **Use Built-In Viewer** switches an open PDF to
-ArcForge's renderer, which also handles PDFs the system preview cannot prepare.
-Turn off the setting to open previews with the built-in renderer by default.
-The setting applies the next time a preview opens. The File menu offers
-**Command+Y** on macOS.
+payload. The worker checks that the PDF itself is unencrypted and fits the
+existing page limit before displaying it. The PDF, Image, and Hex controls stay
+in the same window. **Use Built-In Viewer** switches a whole-entry PDF preview
+to ArcForge's renderer. Turn off the setting to use the built-in renderer by
+default. The setting applies the next time a preview opens. The File menu
+offers **Command+Y** on macOS.
+
+For an eligible PDF open in the paged preview, **Open in Quick Look** prepares
+the verified original on demand. The window shows progress and **Stop** while
+the archive worker streams the copy. The PDF opens beside the Text and Hex
+tabs in that window. Switching to Text or Hex gives back the current byte page
+and stops unfinished preparation. A finished PDF can be reopened from its tab
+using the same verified file. Closing the preview releases that file.
 
 Choose **View > Browse Images in Full Screen** with a single image selected to open ArcForge's image viewer on any desktop. The built-in preview uses **Left Arrow** and **Right Arrow**, or the previous and next buttons, to follow the order of the current list. It skips non-image filenames and entries hidden by search or collapsed folders. A file named as an image still has to pass the same content and integrity checks as any preview. If it cannot be decoded, the window offers the available raw representation and the image navigation remains available. The archive follows the last image you chose. **Zoom In**, **Zoom Out**, **Fit**, and dragging the zoomed image control the bounded raster. Each image starts fitted to the window. **Escape** exits full screen before closing the viewer.
 
-An opened snapshot retains a file-identity handle, native path, length/modified observations, directory/footer fingerprint, and immutable provider records. Preview opens an independent reader, checks path/file identity and observations before/after reading, and rechecks the directory/footer and all retained local metadata. It additionally validates the selected entry’s structural metadata. Rechecks read only the original bounded local extents; changed length fields do not authorize a larger read or allocation. Replacing, truncating, or changing observed metadata invalidates the snapshot. This does not lock the source or provide an atomic filesystem snapshot: concurrent payload changes are additionally detected by the selected entry's CRC, and unselected payloads are not hashed.
+For an eligible compressed or unknown-size entry beyond the whole-entry
+budget, open the separate window and choose **Prepare Paged Preview**. ArcForge
+copies that entry into its private temporary space with progress and
+**Stop**. The page count becomes available when the copy finishes, and the
+window shows whether the provider verified its data. Closing the preview
+releases the copy. A source change invalidates the view.
+
+An opened snapshot retains a file-identity handle, native path, length/modified observations, directory/footer fingerprint, and immutable provider records. A whole-entry preview opens an independent reader, checks path/file identity and observations before/after reading, and rechecks the directory/footer and all retained local metadata. It additionally validates the selected entry’s structural metadata. Rechecks read only the original bounded local extents; changed length fields do not authorize a larger read or allocation. Replacing, truncating, or changing observed metadata invalidates the snapshot. This does not lock the source or provide an atomic filesystem snapshot: concurrent payload changes are additionally detected by the selected entry's CRC, and unselected payloads are not hashed. Direct paging checks the directory/footer, selected local header and descriptor at setup, then checks the backing source before and after each page. It does not read the rest of the payload to compute the CRC.
 
 ## Bounded format support
 
@@ -1813,7 +1844,8 @@ These limits remain:
 - Cycle checks in the structures the work walks, such as the B-tree of a Finder `.DS_Store` in the cleanup review: a node seen twice ends the walk instead of repeating it forever.
 - Background work the user is not waiting for keeps its short budget: the automatic preview, folder scans in the sidebar and format detection. Nothing shows its progress or offers to stop it.
 - A ZIP create or save keeps a write profile the user chose. The default, No Limits, has no entry, size, read or time limit. Standard refuses more than 100,000 entries; Large Archives has no entry count and keeps its byte and time limits. `arcforge-cli` chooses one with `--zip-write-limits`, and a limit flag changes one value of it.
-- Previews keep their size limits, which bound what is held in memory to show one entry. [#545](https://github.com/stokaro/arcforge/issues/545) owns previews beyond them; until then Extract, Open in Default App, Open With and `arcforge-cli export-entry` give the whole file without a size limit.
+- Explicit loads in the Inspector and ArcForge's preview window offer **Stop** while reading, with byte counts where the provider reports them. Closing the separate preview window stops a read it started. Automatic previews keep the smaller background budget. Eligible macOS images wait for their verified raster before Quick Look opens.
+- Whole-entry previews bound the bytes they hold in memory. Direct paging covers larger plain Stored ZIP entries, and explicit private-file preparation covers eligible sequential entries with large or unknown decoded sizes. [#545](https://github.com/stokaro/arcforge/issues/545) owns the remaining large-file preview paths. Extract, Open in Default App, Open With and `arcforge-cli export-entry` give the whole file without a size limit.
 
 [Size and work limits](reference/limits.md) lists every remaining threshold on the work a user starts, with its source, scope, what the user sees and why it stays. [#544](https://github.com/stokaro/arcforge/issues/544) researches progress and Cancel for the work that still has neither.
 

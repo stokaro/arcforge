@@ -15,12 +15,13 @@ use objc2_app_kit::{
     NSAutoresizingMaskOptions, NSBezelStyle, NSButton, NSCellImagePosition, NSColor, NSColorSpace,
     NSCompositingOperation, NSControl, NSControlSize, NSControlStateValueOn,
     NSControlTextEditingDelegate, NSEvent, NSEventMask, NSEventModifierFlags, NSFont,
-    NSFontAttributeName, NSImage, NSLayoutConstraint, NSMenu, NSMenuDelegate, NSMenuItem,
-    NSMenuItemValidation, NSMenuToolbarItem, NSModalResponseCancel, NSMutableParagraphStyle,
-    NSParagraphStyleAttributeName, NSPopUpButton, NSRectFillUsingOperation, NSScrollView,
-    NSSearchField, NSSearchFieldDelegate, NSSearchToolbarItem, NSSplitView, NSSplitViewController,
-    NSTableColumn, NSTableView, NSTableViewDataSource, NSTableViewDelegate, NSTextAlignment,
-    NSTextFieldDelegate, NSTextView, NSTitlebarSeparatorStyle, NSToolbar, NSToolbarDelegate,
+    NSFontAttributeName, NSImage, NSLayoutAttribute, NSLayoutConstraint, NSMenu, NSMenuDelegate,
+    NSMenuItem, NSMenuItemValidation, NSMenuToolbarItem, NSModalResponseCancel,
+    NSMutableParagraphStyle, NSParagraphStyleAttributeName, NSPopUpButton,
+    NSRectFillUsingOperation, NSScrollView, NSSearchField, NSSearchFieldDelegate,
+    NSSearchToolbarItem, NSSplitView, NSSplitViewController, NSTableColumn, NSTableView,
+    NSTableViewDataSource, NSTableViewDelegate, NSTextAlignment, NSTextFieldDelegate, NSTextView,
+    NSTitlebarAccessoryViewController, NSTitlebarSeparatorStyle, NSToolbar, NSToolbarDelegate,
     NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemGroup,
     NSToolbarItemGroupControlRepresentation, NSToolbarItemGroupSelectionMode,
     NSToolbarItemIdentifier, NSToolbarItemVisibilityPriorityHigh,
@@ -948,7 +949,7 @@ impl Action {
 struct TargetIvars {
     queue: RefCell<VecDeque<Command>>,
     state: RefCell<State>,
-    preview_window_title: RefCell<Option<String>>,
+    preview_window: RefCell<Option<Weak<NSWindow>>>,
     wake: Box<dyn Fn()>,
     toolbar: OnceCell<Retained<NSToolbar>>,
     /// The semantic split view tracked by AppKit's standard sidebar toolbar
@@ -1212,8 +1213,7 @@ define_class!(
             }
             if matches!(action, Action::Close | Action::SelectAll | Action::DeselectAll | Action::Copy | Action::Cut | Action::Paste)
                 && let Some(window) = NSApplication::sharedApplication(self.mtm()).keyWindow()
-                && self.ivars().preview_window_title.borrow().as_ref()
-                    .is_some_and(|title| window.title().to_string() == *title)
+                && self.owns_preview_window(&window)
             {
                 if matches!(action, Action::SelectAll | Action::Copy)
                     && quick_look::embedded_preview_has_focus(&window)
@@ -1363,6 +1363,14 @@ define_class!(
         #[unsafe(method(openInspectorPreview:))]
         fn open_inspector_preview(&self, _sender: &NSButton) {
             self.enqueue(Command::OpenPreviewWindow);
+        }
+
+        // SAFETY: Installed only on the PDF preview window's button.
+        #[unsafe(method(openPdfInQuickLook:))]
+        fn open_pdf_in_quick_look(&self, sender: &NSButton) {
+            if sender.window().is_some_and(|window| window.isKeyWindow() && self.owns_preview_window(&window)) {
+                self.enqueue(Command::OpenPdfInQuickLook);
+            }
         }
 
         // SAFETY: Installed only on the NSPathControl created in attach.
@@ -1611,7 +1619,7 @@ impl ShellTarget {
         let allocated = Self::alloc(mtm).set_ivars(TargetIvars {
             queue: RefCell::new(VecDeque::new()),
             state: RefCell::new(State::default()),
-            preview_window_title: RefCell::new(None),
+            preview_window: RefCell::new(None),
             wake: Box::new(wake),
             toolbar: OnceCell::new(),
             split_view: OnceCell::new(),
@@ -3258,17 +3266,69 @@ impl DocumentMenuObserver {
         let observer = Self::alloc(mtm).set_ivars(menus);
         // SAFETY: NSObject's initializer preserves the allocated subclass.
         let observer: Retained<Self> = unsafe { msg_send![super(observer), init] };
+        observer.observe_window(window);
+        observer
+    }
+
+    fn observe_window(&self, window: &NSWindow) {
         // SAFETY: NSWindow sends this notification on the main thread. The
         // observer has the notification selector above and is removed on drop.
         unsafe {
             NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
-                &observer,
+                self,
                 sel!(documentWindowBecameKey:),
                 Some(NSWindowDidBecomeKeyNotification),
                 Some(window),
             );
         }
-        observer
+    }
+
+    fn stop_observing_window(&self, window: &NSWindow) {
+        // SAFETY: Remove only this window's registration, on the AppKit thread.
+        unsafe {
+            NSNotificationCenter::defaultCenter().removeObserver_name_object(
+                self,
+                Some(NSWindowDidBecomeKeyNotification),
+                Some(window),
+            );
+        }
+    }
+}
+
+impl ShellTarget {
+    fn owns_preview_window(&self, window: &NSWindow) -> bool {
+        self.ivars()
+            .preview_window
+            .borrow()
+            .as_ref()
+            .and_then(Weak::load)
+            .is_some_and(|registered| std::ptr::eq(&*registered, window))
+    }
+
+    fn bind_preview_window(&self, window: Option<&NSWindow>, menu: &DocumentMenuObserver) {
+        let old = self
+            .ivars()
+            .preview_window
+            .borrow()
+            .as_ref()
+            .and_then(Weak::load);
+        if match (&old, window) {
+            (Some(old), Some(window)) => std::ptr::eq(&**old, window),
+            (None, None) => true,
+            _ => false,
+        } {
+            return;
+        }
+        if let Some(old) = &old {
+            menu.stop_observing_window(old);
+        }
+        *self.ivars().preview_window.borrow_mut() = window.map(Weak::new);
+        if let Some(window) = window {
+            menu.observe_window(window);
+            if window.isKeyWindow() {
+                menu.ivars().activate(self.mtm());
+            }
+        }
     }
 }
 
@@ -3288,6 +3348,9 @@ pub struct NativeShell {
     render_view: Retained<NSView>,
     inspector_tabs: Retained<NSControl>,
     inspector_preview: Retained<NSButton>,
+    pdf_quick_look: Retained<NSButton>,
+    pdf_quick_look_accessory: Retained<NSTitlebarAccessoryViewController>,
+    pdf_quick_look_window: RefCell<Option<Weak<NSWindow>>>,
     startup_buttons: [Retained<NSButton>; 2],
     previous_inspector_tab: Cell<u8>,
     files_search: Retained<NSSearchField>,
@@ -3521,6 +3584,31 @@ impl NativeShell {
             let identifier = NSString::from_str("ArcForge.InspectorPreview");
             let _: () = msg_send![&*inspector_preview, setAccessibilityIdentifier: &*identifier];
         }
+        let pdf_quick_look = NSButton::new(mtm);
+        pdf_quick_look.setTitle(&NSString::from_str("Open in Quick Look"));
+        pdf_quick_look.setBezelStyle(NSBezelStyle::Push);
+        // SAFETY: The shell retains the target and the selector accepts NSButton.
+        unsafe {
+            pdf_quick_look.setTarget(Some(&*target));
+            pdf_quick_look.setAction(Some(sel!(openPdfInQuickLook:)));
+        }
+        pdf_quick_look.sizeToFit();
+        let size = pdf_quick_look.frame().size;
+        let accessory_view = NSView::initWithFrame(
+            NSView::alloc(mtm),
+            NSRect::new(
+                NSPoint::new(0.0, 0.0),
+                NSSize::new(size.width + 14.0, size.height),
+            ),
+        );
+        pdf_quick_look.setFrameOrigin(NSPoint::new(3.0, 0.0));
+        pdf_quick_look.setAutoresizingMask(
+            NSAutoresizingMaskOptions::ViewMinYMargin | NSAutoresizingMaskOptions::ViewMaxYMargin,
+        );
+        accessory_view.addSubview(&pdf_quick_look);
+        let pdf_quick_look_accessory = NSTitlebarAccessoryViewController::new(mtm);
+        pdf_quick_look_accessory.setLayoutAttribute(NSLayoutAttribute::Right);
+        pdf_quick_look_accessory.setView(&accessory_view);
         let startup_buttons = [
             target.startup_button("Open Archive…", "ArcForge.StartupOpenArchive", Action::Open),
             target.startup_button(
@@ -3719,6 +3807,9 @@ impl NativeShell {
             render_view,
             inspector_tabs,
             inspector_preview,
+            pdf_quick_look,
+            pdf_quick_look_accessory,
+            pdf_quick_look_window: RefCell::new(None),
             startup_buttons,
             previous_inspector_tab: Cell::new(0),
             files_search,
@@ -3914,20 +4005,34 @@ impl NativeShell {
         self.files_refresh.setHidden(!show_refresh);
     }
 
-    /// Present the system preview for a caller-owned raster file.
+    /// Present the system preview and hold its private file for the item lifetime.
     pub fn show_quick_look(
         &self,
         path: &std::path::Path,
         title: &str,
         anchor: Option<[f64; 4]>,
+        lease: Arc<dyn Send + Sync>,
+        from_preview_window: bool,
     ) -> bool {
         self.close_quick_look();
+        let (window, view) = if from_preview_window {
+            // The PDF action belongs to the standalone preview window.
+            // Quick Look looks for a controller on the active responder chain.
+            let Some(window) = self.key_preview_window() else {
+                return false;
+            };
+            let Some(view) = window.contentView() else {
+                return false;
+            };
+            (window, view)
+        } else {
+            (self.window.clone(), self.render_view.clone())
+        };
         let target = Weak::new(&*self.target);
         let preview = quick_look::QuickLook::open(
-            &self.window,
-            &self.render_view,
-            path,
-            title,
+            &window,
+            &view,
+            quick_look::ItemFile { path, title, lease },
             anchor,
             move || {
                 if let Some(target) = target.load() {
@@ -3938,6 +4043,17 @@ impl NativeShell {
         let visible = preview.is_some();
         *self.quick_look.borrow_mut() = preview;
         visible
+    }
+
+    /// Avoid stealing focus when the PDF worker finishes in the background.
+    pub fn preview_window_is_key(&self) -> bool {
+        self.key_preview_window().is_some()
+    }
+
+    fn key_preview_window(&self) -> Option<Retained<NSWindow>> {
+        let app = NSApplication::sharedApplication(self.window.mtm());
+        app.keyWindow()
+            .filter(|window| app.isActive() && self.target.owns_preview_window(window))
     }
 
     /// Keep the transition aligned with the current row through scrolling.
@@ -3956,8 +4072,63 @@ impl NativeShell {
         drop(preview);
     }
 
-    pub fn update_preview_window_title(&self, title: Option<String>) {
-        *self.target.ivars().preview_window_title.borrow_mut() = title;
+    /// Bind the native preview window to this shell's menu and PDF action.
+    pub fn preview_window_registration(
+        &self,
+    ) -> impl Fn(raw_window_handle::WindowHandle<'_>) + use<> {
+        let target = Weak::new(&*self.target);
+        let menu = Weak::new(&*self.menu_observer);
+        move |handle| {
+            if let Some(target) = target.load()
+                && let Some(menu) = menu.load()
+                && let Some(window) = quick_look::content_view(&handle).and_then(NSView::window)
+            {
+                target.bind_preview_window(Some(&window), &menu);
+            }
+        }
+    }
+
+    pub fn clear_preview_window(&self) {
+        self.target.bind_preview_window(None, &self.menu_observer);
+    }
+
+    /// Keep the system viewer action in the separate preview's AppKit title bar.
+    pub fn update_pdf_preview_control(&self, enabled: Option<bool>) {
+        let window = self
+            .target
+            .ivars()
+            .preview_window
+            .borrow()
+            .as_ref()
+            .and_then(Weak::load);
+        let preview = window.zip(enabled);
+        let Some((window, enabled)) = preview else {
+            self.remove_pdf_preview_control();
+            return;
+        };
+        if self.pdf_preview_accessory_index(&window).is_none() {
+            self.remove_pdf_preview_control();
+            window.addTitlebarAccessoryViewController(&self.pdf_quick_look_accessory);
+            *self.pdf_quick_look_window.borrow_mut() = Some(Weak::new(&*window));
+        }
+        self.pdf_quick_look.setEnabled(enabled);
+    }
+
+    fn pdf_preview_accessory_index(&self, window: &NSWindow) -> Option<isize> {
+        window
+            .titlebarAccessoryViewControllers()
+            .iter()
+            .position(|controller| std::ptr::eq(&*controller, &*self.pdf_quick_look_accessory))
+            .and_then(|index| isize::try_from(index).ok())
+    }
+
+    fn remove_pdf_preview_control(&self) {
+        let owner = self.pdf_quick_look_window.borrow_mut().take();
+        if let Some(window) = owner.and_then(|owner| owner.load())
+            && let Some(index) = self.pdf_preview_accessory_index(&window)
+        {
+            window.removeTitlebarAccessoryViewControllerAtIndex(index);
+        }
     }
 
     pub fn update_startup_controls(&self, placements: [Option<[f64; 4]>; 2], enabled: bool) {
@@ -5290,6 +5461,7 @@ impl Drop for NativeShell {
         self.archive_path.removeFromSuperview();
         self.inspector_tabs.removeFromSuperview();
         self.inspector_preview.removeFromSuperview();
+        self.remove_pdf_preview_control();
         for button in &self.startup_buttons {
             button.removeFromSuperview();
         }

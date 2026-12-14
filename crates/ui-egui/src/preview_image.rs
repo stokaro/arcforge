@@ -1,8 +1,8 @@
 //! Small image previews decoded on the archive worker, never on the UI thread.
 
-use std::io::Cursor;
+use std::io::{BufReader, Cursor, Read, Seek};
 
-use arcforge_core::archive::CancellationToken;
+use arcforge_core::archive::{ArchiveError, CancellationToken, EntryPreviewRange};
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
 
 #[path = "preview_image_jpeg.rs"]
@@ -49,6 +49,52 @@ pub(super) fn decode(
     format
         .reading_enabled()
         .then(|| decode_image(bytes, format, cancel).map(color_image))
+}
+
+/// Raster decoders that can read a checked source a part at a time.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum RangedRaster {
+    Jpeg,
+    Png,
+    Tiff,
+}
+
+impl RangedRaster {
+    pub fn from_prefix(bytes: &[u8]) -> Option<Self> {
+        match image::guess_format(bytes).ok() {
+            Some(ImageFormat::Jpeg) => Some(Self::Jpeg),
+            Some(ImageFormat::Png) => Some(Self::Png),
+            Some(ImageFormat::Tiff) => Some(Self::Tiff),
+            _ if bytes.starts_with(b"II+\0") || bytes.starts_with(b"MM\0+") => Some(Self::Tiff),
+            _ => None,
+        }
+    }
+
+    /// Keep a typed source failure even if the decoder reports invalid image data.
+    pub fn decode(
+        self,
+        source: &EntryPreviewRange,
+        cancel: &CancellationToken,
+    ) -> Result<Result<egui::ColorImage, String>, ArchiveError> {
+        let mut cursor = source.render_reader(cancel);
+        let decoded = self.decode_reader(&mut cursor, cancel);
+        cursor.finish()?;
+        Ok(decoded)
+    }
+
+    fn decode_reader(
+        self,
+        source: impl Read + Seek,
+        cancel: &CancellationToken,
+    ) -> Result<egui::ColorImage, String> {
+        let reader = BufReader::with_capacity(128 * 1024, source);
+        match self {
+            Self::Jpeg => jpeg::decode_buffered(reader, cancel),
+            Self::Png => reduce::png(reader, MAX_PREVIEW_SIDE as u16, cancel),
+            Self::Tiff => reduce::tiff(reader, MAX_PREVIEW_SIDE as u16, cancel),
+        }
+        .map(color_image)
+    }
 }
 
 /// Whether the name is that of an image this build decodes.
@@ -104,18 +150,17 @@ fn decode_image(
     if width == 0 || height == 0 {
         return Err("The image has no pixels: its width or height is 0.".into());
     }
-    let orientation = decoder.orientation().map_err(image_error)?;
     let needed = decoder.total_bytes();
-    let mut decoded = if needed <= MAX_DECODED_BYTES {
-        DynamicImage::from_decoder(decoder).map_err(image_error)?
-    } else {
+    if needed > MAX_DECODED_BYTES {
         drop(decoder);
-        match format {
-            ImageFormat::Png => reduce::png(bytes, MAX_PREVIEW_SIDE as u16, cancel)?,
-            ImageFormat::Tiff => reduce::tiff(bytes, MAX_PREVIEW_SIDE as u16, cancel)?,
-            _ => return Err(too_large(format, [width, height], needed)),
-        }
-    };
+        return match format {
+            ImageFormat::Png => reduce::png(Cursor::new(bytes), MAX_PREVIEW_SIDE as u16, cancel),
+            ImageFormat::Tiff => reduce::tiff(Cursor::new(bytes), MAX_PREVIEW_SIDE as u16, cancel),
+            _ => Err(too_large(format, [width, height], needed)),
+        };
+    }
+    let orientation = decoder.orientation().map_err(image_error)?;
+    let mut decoded = DynamicImage::from_decoder(decoder).map_err(image_error)?;
     decoded.apply_orientation(orientation);
     Ok(decoded)
 }
@@ -151,6 +196,10 @@ fn image_error(error: image::ImageError) -> String {
         _ => "Image data could not be decoded. The verified bytes remain available in Hex.".into(),
     }
 }
+
+#[cfg(test)]
+#[path = "preview_image_research.rs"]
+mod research;
 
 #[cfg(test)]
 mod tests {

@@ -7,15 +7,12 @@
 //! `<LocalAppDataLow>\ArcForge\preview-sessions`, and one background pass
 //! removes what a preview host that crashed left there.
 
-use std::ffi::c_void;
-use std::path::PathBuf;
 use std::sync::Once;
 
 use arcforge_core::archive::temporary;
-use windows_api::Win32::System::Com::CoTaskMemFree;
-use windows_api::Win32::UI::Shell::{
-    FOLDERID_LocalAppDataLow, KF_FLAG_DEFAULT, SHGetKnownFolderPath,
-};
+use windows_api::Win32::UI::Shell::FOLDERID_LocalAppDataLow;
+
+use super::shell::known_folder_path;
 
 static PREPARED: Once = Once::new();
 
@@ -23,7 +20,7 @@ static PREPARED: Once = Once::new();
 /// load. Blocking for one folder creation: call it on a worker.
 pub(super) fn prepare() {
     PREPARED.call_once(|| {
-        if let Some(low) = local_app_data_low() {
+        if let Some(low) = known_folder_path(&FOLDERID_LocalAppDataLow) {
             let base = low.join("ArcForge");
             // The core creates the root itself but needs its parent.
             if std::fs::create_dir_all(&base).is_ok() {
@@ -41,18 +38,4 @@ pub(super) fn prepare() {
                 });
             });
     });
-}
-
-fn local_app_data_low() -> Option<PathBuf> {
-    // SAFETY: A known folder ID and no token. The returned string comes
-    // from CoTaskMemAlloc and is freed below.
-    let path =
-        unsafe { SHGetKnownFolderPath(&FOLDERID_LocalAppDataLow, KF_FLAG_DEFAULT, None) }.ok()?;
-    // SAFETY: A NUL-terminated path the shell returned.
-    let folder = String::from_utf16(unsafe { path.as_wide() }).ok();
-    // SAFETY: The string came from CoTaskMemAlloc and is not used again.
-    unsafe { CoTaskMemFree(Some(path.0 as *const c_void)) };
-    folder
-        .filter(|folder| !folder.is_empty())
-        .map(PathBuf::from)
 }

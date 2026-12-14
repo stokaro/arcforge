@@ -2077,6 +2077,118 @@ fn a_split_copy_is_held_to_the_limits_a_caller_set() {
 }
 
 #[test]
+fn unknown_size_preview_prepares_a_checked_range_with_cancellable_byte_progress() {
+    use std::sync::Mutex;
+
+    use crate::archive::{PreviewRangeIntegrity, prepare_entry_preview_range};
+
+    let fixture = Folder::new();
+    let path = fixture.0.join("notes.gz");
+    let block = b"cancellable preview\n".repeat(4096);
+    let repetitions = (65 << 20) / block.len() + 1;
+    let length = (repetitions * block.len()) as u64;
+    let mut encoder = flate2::write::GzEncoder::new(
+        std::fs::File::create(&path).unwrap(),
+        flate2::Compression::fast(),
+    );
+    for _ in 0..repetitions {
+        encoder.write_all(&block).unwrap();
+    }
+    encoder.finish().unwrap();
+    let original = std::fs::read(&path).unwrap();
+    let cancel = CancellationToken::new();
+    let snapshot = open_archive(
+        &path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &cancel,
+    )
+    .unwrap();
+    let entry = &snapshot.entries[0];
+    assert_eq!(entry.recorded_size(), None);
+    let limits = StreamLimits::user_started();
+    let reports = Arc::new(Mutex::new(Vec::new()));
+    let reports_sink = Arc::clone(&reports);
+    let progress = OpenProgressSink::every_report(move |report| {
+        reports_sink.lock().unwrap().push(report);
+    });
+
+    let range = prepare_entry_preview_range(&snapshot, entry.id, &limits, &cancel, &progress)
+        .expect("an unknown-length entry prepares a file for paging");
+    assert_eq!(range.integrity(), PreviewRangeIntegrity::Verified);
+    assert_eq!(range.size(), length);
+    let tail = range
+        .read(range.size() - 13, &ArchiveLimits::default(), &cancel)
+        .unwrap();
+    assert_eq!(tail.bytes, block[block.len() - 13..]);
+    let reports = reports.lock().unwrap();
+    assert!(
+        reports
+            .iter()
+            .any(|at| at.bytes > 0 && at.total_bytes.is_none())
+    );
+    assert_eq!(reports.last().unwrap().bytes, length);
+
+    let stop = CancellationToken::new();
+    let stop_signal = stop.clone();
+    let stop_progress = OpenProgressSink::every_report(move |at| {
+        if at.bytes > 0 {
+            stop_signal.cancel();
+        }
+    });
+    assert!(matches!(
+        prepare_entry_preview_range(&snapshot, entry.id, &limits, &stop, &stop_progress),
+        Err(ArchiveError::Cancelled)
+    ));
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    replace(&path, &original);
+    assert!(matches!(
+        range.read(0, &ArchiveLimits::default(), &cancel),
+        Err(ArchiveError::SourceChanged)
+    ));
+}
+
+#[test]
+fn a_nested_preview_range_keeps_its_spool_and_detects_parent_replacement() {
+    let folder = Folder::new();
+    let inner = zip(&[("deep.txt", b"deep")]);
+    let outer = zip(&[("inner.zip", &inner)]);
+    let path = folder.write("outer.zip", &outer);
+    let budget = budget();
+    let parent = open(&path, &budget, None).unwrap();
+    let child = nested(&parent, 0, &budget, None).unwrap();
+    let spool = child
+        .origin
+        .as_ref()
+        .unwrap()
+        .source
+        .host_window()
+        .unwrap()
+        .unwrap()
+        .path;
+    assert_ne!(spool, path);
+    let limits = ArchiveLimits::default();
+    let cancel = CancellationToken::new();
+    let range = crate::archive::open_entry_preview_range(&child, 0, &limits, &cancel)
+        .unwrap()
+        .unwrap();
+
+    drop(child);
+    drop(parent);
+    assert!(spool.is_file(), "the range still owns the private copy");
+    assert_eq!(range.read(0, &limits, &cancel).unwrap().bytes, b"deep");
+    replace(&path, &outer);
+    assert!(matches!(
+        range.read(0, &limits, &cancel),
+        Err(ArchiveError::SourceChanged)
+    ));
+
+    drop(range);
+    assert!(!spool.exists(), "ending the range freed the private copy");
+    assert_eq!(budget.usage().temp_bytes, 0);
+}
+
+#[test]
 fn changing_the_enclosing_file_invalidates_nested_snapshots() {
     let folder = Folder::new();
     let inner = zip(&[("deep.txt", b"deep")]);
@@ -3536,6 +3648,180 @@ fn assert_decoded_before_the_entry(copying: &[OpenProgress], prefix: u64, size: 
     assert_eq!((last.bytes, last.decoded_bytes), (size, prefix), "{last:?}");
 }
 
+/// A real ZIP reader with one simulated blocked positional read. The gate
+/// does not inspect the cancellation token, just as a pending file-system
+/// request may not see it.
+#[derive(Debug)]
+struct BlockedPreviewSource {
+    file: HostFile,
+    written: Arc<AtomicU64>,
+    entered: std::sync::mpsc::SyncSender<u64>,
+    release: std::sync::Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+}
+
+impl ReadSource for BlockedPreviewSource {
+    fn len(&self) -> u64 {
+        self.file.len()
+    }
+
+    fn read_at(&self, offset: u64, buffer: &mut [u8]) -> Result<usize, ArchiveError> {
+        let written = self.written.load(Ordering::Acquire);
+        if written > 0
+            && let Some(release) = self.release.lock().unwrap().take()
+        {
+            self.entered
+                .send(written)
+                .map_err(|error| ArchiveError::Io(error.to_string()))?;
+            release
+                .recv_timeout(Duration::from_secs(10))
+                .map_err(|error| ArchiveError::Io(error.to_string()))?;
+        }
+        self.file.read_at(offset, buffer)
+    }
+
+    fn identity(&self) -> &SourceIdentity {
+        self.file.identity()
+    }
+
+    fn check_unchanged(&self) -> Result<(), ArchiveError> {
+        self.file.check_unchanged()
+    }
+}
+
+#[test]
+#[ignore = "isolated #545 measurement of the process's in-flight preview spool"]
+fn canceled_zip_preview_releases_its_partial_copy_after_a_blocked_read_returns() {
+    use crate::archive::{PreviewRangeIntegrity, prepare_entry_preview_range};
+    use std::sync::{Mutex, mpsc};
+
+    let folder = Folder::new();
+    crate::archive::temporary::use_process_root(folder.0.join("sessions"));
+    let path = folder.0.join("Blocked read.zip");
+    let mut payload = vec![0; 1024 * 1024];
+    // Keep the compressed data larger than a single provider read.
+    let mut sequence = 1_u32;
+    for word in payload.as_chunks_mut::<4>().0 {
+        sequence = sequence.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        *word = sequence.to_le_bytes();
+    }
+    let mut zip = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+    zip.start_file(
+        "Preview.txt",
+        zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated)
+            .compression_level(Some(1)),
+    )
+    .unwrap();
+    zip.write_all(&payload).unwrap();
+    zip.finish().unwrap();
+    let source_bytes = fs::read(&path).unwrap();
+    let policy = FilenamePolicy::default();
+    let limits = ArchiveLimits::user_started();
+    let cancel = CancellationToken::new();
+    let mut snapshot = open_archive(&path, &policy, &limits, &cancel).unwrap();
+    let wanted = entry(&snapshot, "Preview.txt");
+    assert!(
+        super::super::open_entry_preview_range(&snapshot, wanted, &limits, &cancel)
+            .unwrap()
+            .is_none()
+    );
+
+    let written = Arc::new(AtomicU64::new(0));
+    let (entered, observed_read) = mpsc::sync_channel(1);
+    let (release_read, release) = mpsc::channel();
+    let source = Arc::new(BlockedPreviewSource {
+        file: HostFile::open_selected(&path).unwrap(),
+        written: Arc::clone(&written),
+        entered,
+        release: Mutex::new(Some(release)),
+    });
+    // Substitute the normal provider session with the same ZIP parser and
+    // extractor reading the instrumented file via its positional adapter.
+    let opened = crate::archive::provider::ZipProvider
+        .open_set(
+            ProviderSource::new(path.clone(), fs::File::open(&path).unwrap()),
+            source,
+            &ReadMeter::default(),
+            &policy,
+            &limits,
+            &cancel,
+            None,
+            &OpenProgressSink::default(),
+        )
+        .unwrap();
+    assert_eq!(opened.metadata_revision, snapshot.metadata_revision);
+    snapshot.session = opened.session;
+    assert!(live::lock().is_empty(), "run this measurement in isolation");
+
+    let progress = OpenProgressSink::every_report(move |sample| {
+        written.store(sample.bytes, Ordering::Release);
+    });
+    let (returned, result) = mpsc::channel();
+    let preparing = {
+        let snapshot = snapshot.clone();
+        let cancel = cancel.clone();
+        std::thread::spawn(move || {
+            let outcome = prepare_entry_preview_range(
+                &snapshot,
+                wanted,
+                &StreamLimits::user_started(),
+                &cancel,
+                &progress,
+            );
+            let _ = returned.send((Instant::now(), outcome));
+        })
+    };
+    let written = observed_read.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!((1..payload.len() as u64).contains(&written));
+    let copy = live::lock()[0].0.clone();
+    assert_eq!(fs::metadata(&copy).unwrap().len(), written);
+
+    let canceled = Instant::now();
+    cancel.cancel();
+    assert!(matches!(
+        result.recv_timeout(Duration::from_millis(200)),
+        Err(mpsc::RecvTimeoutError::Timeout)
+    ));
+    assert_eq!(fs::metadata(&copy).unwrap().len(), written);
+    let released = Instant::now();
+    release_read.send(()).unwrap();
+    let (ended, outcome) = result.recv_timeout(Duration::from_secs(5)).unwrap();
+    preparing.join().unwrap();
+    assert!(
+        matches!(outcome, Err(ArchiveError::Cancelled)),
+        "{outcome:?}"
+    );
+    assert!(!copy.parent().unwrap().exists());
+    assert!(live::lock().is_empty());
+
+    let retry = prepare_entry_preview_range(
+        &snapshot,
+        wanted,
+        &StreamLimits::user_started(),
+        &CancellationToken::new(),
+        &OpenProgressSink::default(),
+    )
+    .unwrap();
+    assert_eq!(retry.integrity(), PreviewRangeIntegrity::Verified);
+    let window = retry.read(0, &limits, &CancellationToken::new()).unwrap();
+    assert_eq!(window.bytes.as_slice(), &payload[..window.bytes.len()]);
+    let retry_copy = live::lock()[0].0.clone();
+    drop(retry);
+    assert!(!retry_copy.parent().unwrap().exists());
+    assert!(live::lock().is_empty());
+    assert_eq!(fs::read(path).unwrap(), source_bytes);
+    println!(
+        "{}",
+        serde_json::json!({
+            "bytes_written_when_blocked": written,
+            "canceled_until_read_release_us": released.duration_since(canceled).as_micros(),
+            "read_release_until_canceled_us": ended.duration_since(released).as_micros(),
+            "private_copy_removed": true,
+            "retry_crc_verified": true,
+        })
+    );
+}
+
 /// Cancel while the RAR producer is blocked in a call that does not look
 /// at Cancel, as in a read of a share that stopped answering, returns at
 /// once: the producer is left to end by itself. It ends when the block is
@@ -3971,4 +4257,287 @@ fn a_child_that_does_not_open_is_diagnosed_from_its_copy_as_a_file_would_be() {
     // Every failed copy was removed: only the two children opened hold one.
     drop((chosen, renamed));
     assert_eq!(budget.usage().temp_bytes, 0);
+}
+
+fn open_edited_nested_copy(
+    child: ArchiveSnapshot,
+    edits: crate::archive::ArchiveEdits<'_>,
+    destination: &Path,
+    cancel: &CancellationToken,
+) -> crate::archive::nesting::SavedNestedArchive {
+    use crate::archive::{RewriteReviewDecision, WorkProgressSink};
+    crate::archive::nesting::save_nested_archive_copy(
+        Arc::new(child),
+        edits,
+        destination,
+        &StreamLimits::user_started(),
+        cancel,
+        &|_| Ok(RewriteReviewDecision::Proceed),
+        &WorkProgressSink::default(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn nested_save_stages_only_the_entry_that_was_opened_at_each_level() {
+    use crate::archive::nesting::stage_nested_replacement;
+    use crate::archive::{
+        ArchiveEdits, Renames, StagedFiles, preview_entry_payload, save_archive_copy,
+    };
+
+    let folder = Folder::new();
+    let first = zip(&[("first.txt", b"first")]);
+    let second = zip(&[("second.txt", b"second")]);
+    let middle_bytes = zip(&[("child.zip", &first), ("child.zip", &second)]);
+    let original = zip(&[("middle.zip", &middle_bytes)]);
+    let outer = folder.write("outer.zip", &original);
+    let budget = budget();
+    let parent = open(&outer, &budget, None).unwrap();
+    let middle = nested(&parent, 0, &budget, None).unwrap();
+    let child = nested(&middle, 1, &budget, None).unwrap();
+    assert!(!child.capabilities().supports(ArchiveCapability::SaveCopy));
+    let cancel = CancellationToken::new();
+    let edits = ArchiveEdits {
+        removed: &Default::default(),
+        renamed: &Default::default(),
+        utf8: &Default::default(),
+        archive_comment: None,
+        new_folders: &Default::default(),
+        files: &StagedFiles::new(),
+    };
+    let edited_path = folder.0.join("edited-child.zip");
+    let edited = open_edited_nested_copy(
+        child,
+        ArchiveEdits {
+            renamed: &Renames::from([(0, "edited.txt".into())]),
+            ..edits
+        },
+        &edited_path,
+        &cancel,
+    );
+    assert_eq!(
+        edited.saved().snapshot.entries[0].name.display,
+        "edited.txt"
+    );
+    let edited_bytes = fs::read(&edited_path).unwrap();
+
+    let files = stage_nested_replacement(&middle, &edited, edits, &cancel).unwrap();
+    assert_eq!(files.replaced.keys().copied().collect::<Vec<_>>(), [1]);
+    let middle_path = folder.0.join("edited-middle.zip");
+    let middle = open_edited_nested_copy(
+        middle,
+        ArchiveEdits {
+            files: &files,
+            ..edits
+        },
+        &middle_path,
+        &cancel,
+    );
+
+    let files = stage_nested_replacement(&parent, &middle, edits, &cancel).unwrap();
+    assert_eq!(files.replaced.keys().copied().collect::<Vec<_>>(), [0]);
+    assert_eq!(fs::read(&outer).unwrap(), original);
+    let saved = save_archive_copy(
+        &parent,
+        ArchiveEdits {
+            files: &files,
+            ..edits
+        },
+        &folder.0.join("result.zip"),
+        &StreamLimits::user_started(),
+        &cancel,
+    )
+    .unwrap();
+    let published_middle = nested(&saved.snapshot, 0, &budget, None).unwrap();
+    for (id, expected) in [(0, first), (1, edited_bytes.clone())] {
+        let payload = preview_entry_payload(
+            &published_middle,
+            id,
+            &ArchiveLimits::user_started(),
+            &cancel,
+        )
+        .unwrap();
+        assert!(payload.crc32_verified);
+        assert_eq!(*payload.bytes, expected);
+    }
+    assert_eq!(fs::read(outer).unwrap(), original);
+    assert_eq!(fs::read(edited_path).unwrap(), edited_bytes);
+}
+
+#[test]
+fn nested_save_rejects_parent_conflicts_and_leaves_the_saved_child() {
+    use crate::archive::nesting::stage_nested_replacement;
+    use crate::archive::{ArchiveEdits, Renames, StagedFiles, StagedInput};
+
+    let folder = Folder::new();
+    let inner = zip(&[("old.txt", b"old")]);
+    let original = zip(&[("child.zip", &inner)]);
+    let outer = folder.write("outer.zip", &original);
+    let saved_path = folder.0.join("saved-child.zip");
+    let budget = budget();
+    let parent = open(&outer, &budget, None).unwrap();
+    let same_bytes_other_parent =
+        open(&folder.write("another.zip", &original), &budget, None).unwrap();
+    let child = nested(&parent, 0, &budget, None).unwrap();
+    let cancel = CancellationToken::new();
+    let edits = ArchiveEdits {
+        removed: &Default::default(),
+        renamed: &Default::default(),
+        utf8: &Default::default(),
+        archive_comment: None,
+        new_folders: &Default::default(),
+        files: &StagedFiles::new(),
+    };
+    let saved = open_edited_nested_copy(
+        child,
+        ArchiveEdits {
+            renamed: &Renames::from([(0, "new.txt".into())]),
+            ..edits
+        },
+        &saved_path,
+        &cancel,
+    );
+    let edited = fs::read(&saved_path).unwrap();
+    let stopped = CancellationToken::new();
+    stopped.cancel();
+    assert!(matches!(
+        stage_nested_replacement(&parent, &saved, edits, &stopped),
+        Err(ArchiveError::Cancelled)
+    ));
+    assert!(matches!(
+        stage_nested_replacement(&same_bytes_other_parent, &saved, edits, &cancel),
+        Err(ArchiveError::SourceChanged)
+    ));
+    let removed = [0].into_iter().collect();
+    let renamed = Renames::from([(0, "moved.zip".into())]);
+    let mut files = StagedFiles::new();
+    files
+        .replaced
+        .insert(0, StagedInput::new_for_test(saved_path.clone()));
+    for conflicting in [
+        ArchiveEdits {
+            removed: &removed,
+            ..edits
+        },
+        ArchiveEdits {
+            renamed: &renamed,
+            ..edits
+        },
+        ArchiveEdits {
+            files: &files,
+            ..edits
+        },
+    ] {
+        assert!(matches!(
+            stage_nested_replacement(&parent, &saved, conflicting, &cancel),
+            Err(ArchiveError::Unsupported(_))
+        ));
+    }
+    let staged = stage_nested_replacement(&parent, &saved, edits, &cancel).unwrap();
+    let result_path = folder.0.join("result.zip");
+    assert!(matches!(
+        crate::archive::save_archive_copy(
+            &same_bytes_other_parent,
+            ArchiveEdits {
+                files: &staged,
+                ..edits
+            },
+            &result_path,
+            &StreamLimits::user_started(),
+            &cancel,
+        ),
+        Err(ArchiveError::SourceChanged)
+    ));
+    assert!(!result_path.exists());
+    fs::rename(&outer, folder.0.join("previous.zip")).unwrap();
+    fs::write(&outer, &original).unwrap();
+    assert!(matches!(
+        crate::archive::save_archive_copy(
+            &parent,
+            ArchiveEdits {
+                files: &staged,
+                ..edits
+            },
+            &result_path,
+            &StreamLimits::user_started(),
+            &cancel,
+        ),
+        Err(ArchiveError::SourceChanged)
+    ));
+    assert!(!result_path.exists());
+    assert!(matches!(
+        stage_nested_replacement(&parent, &saved, edits, &cancel),
+        Err(ArchiveError::SourceChanged)
+    ));
+    assert_eq!(fs::read(outer).unwrap(), original);
+    assert_eq!(fs::read(saved_path).unwrap(), edited);
+}
+
+#[test]
+fn nested_save_refuses_child_bytes_changed_after_staging() {
+    use crate::archive::nesting::stage_nested_replacement;
+    use crate::archive::{ArchiveEdits, Renames, StagedFiles, save_archive_copy};
+
+    let folder = Folder::new();
+    let inner = zip(&[("old.txt", b"old")]);
+    let original = zip(&[("child.zip", &inner)]);
+    let outer = folder.write("outer.zip", &original);
+    let saved_path = folder.0.join("saved-child.zip");
+    let result_path = folder.0.join("result.zip");
+    let budget = budget();
+    let parent = open(&outer, &budget, None).unwrap();
+    let child = nested(&parent, 0, &budget, None).unwrap();
+    let cancel = CancellationToken::new();
+    let edits = ArchiveEdits {
+        removed: &Default::default(),
+        renamed: &Default::default(),
+        utf8: &Default::default(),
+        archive_comment: None,
+        new_folders: &Default::default(),
+        files: &StagedFiles::new(),
+    };
+    let saved = open_edited_nested_copy(
+        child,
+        ArchiveEdits {
+            renamed: &Renames::from([(0, "new.txt".into())]),
+            ..edits
+        },
+        &saved_path,
+        &cancel,
+    );
+    let mut files = stage_nested_replacement(&parent, &saved, edits, &cancel).unwrap();
+    let mut changed = fs::read(&saved_path).unwrap();
+    changed[0] ^= 0xff;
+    let modified = fs::metadata(&saved_path).unwrap().modified().unwrap();
+    fs::write(&saved_path, &changed).unwrap();
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&saved_path)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    // Model a filesystem that reports the same change stamp for the two
+    // writes. The replacement must still match the bytes that were staged.
+    let (_, current_stamp) = crate::archive::inputs::InputStamp::read_path(&saved_path).unwrap();
+    files.replaced.get_mut(&0).unwrap().stamp = current_stamp;
+    let result = save_archive_copy(
+        &parent,
+        ArchiveEdits {
+            files: &files,
+            ..edits
+        },
+        &result_path,
+        &StreamLimits::user_started(),
+        &cancel,
+    );
+    let Err(error) = result else {
+        panic!("the save accepted changed bytes for the staged child");
+    };
+    assert!(
+        matches!(error, ArchiveError::InputUnavailable { .. }),
+        "{error}"
+    );
+    assert!(!result_path.exists());
+    assert_eq!(fs::read(outer).unwrap(), original);
+    assert_eq!(fs::read(saved_path).unwrap(), changed);
 }

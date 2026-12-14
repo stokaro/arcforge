@@ -167,9 +167,20 @@ func replay() throws {
     }
     click(row)
     key(49)
+    let large = CommandLine.arguments.dropFirst().contains("--large")
+    if large {
+        let open = try wait("Open in Quick Look in the paged preview") {
+            focused(desktop).flatMap {
+                elements($0, named: "Open in Quick Look", role: kAXButtonRole)
+                    .compactMap(center).first
+            }
+        }
+        click(open)
+    }
     let id = try wait("detached preview with the system PDF control") { () -> Int? in
+        let control = large ? "PDF" : "Use Built-In Viewer"
         guard let window = focused(desktop), let name = title(window), name.contains("Pages.pdf"),
-              !elements(window, named: "Use Built-In Viewer").isEmpty
+              !elements(window, named: control).isEmpty
         else { return nil }
         return windowID(pid: pid, title: name)
     }
