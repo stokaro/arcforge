@@ -198,8 +198,14 @@ at installation. If ArcForge receives a listed file, it
 declines before decoding. On hosted macOS 15.8.3, a test provider returned
 the same Cocoa error for a ZIP. Finder displayed the same generic ZIP card
 as it did without that provider. This checks Finder's fallback for that
-error. The signed App Group handoff is a separate check.
+error.
 [System, accepted, and declined previews](https://github.com/stokaro/arcforge/actions/runs/49128690358/artifacts/16681764890).
+
+A Developer ID package built from `055ba6162` also passed the signed App
+Group replay on macOS 15.8.3 ARM64. After the desktop excluded ZIP, Finder
+showed its system ZIP card and ArcForge still previewed 7z. Restoring ZIP
+brought back the ArcForge preview from the same installed extension.
+[Signed Finder report and captures](https://github.com/stokaro/arcforge/actions/runs/49208565847/artifacts/16715938396).
 
 ## Activation
 
