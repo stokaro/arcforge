@@ -1,4 +1,4 @@
-# Embedded PDF preview on macOS
+# Embedded document previews on macOS
 
 ArcForge uses the system PDF renderer inside the detached Preview window. The
 window still owns the PDF and Hex controls. The test archives contain only the
@@ -50,6 +50,29 @@ pdf = re.sub(rb"(startxref\n)(\d+)",
              lambda match: match[1] + str(int(match[2]) + len(padding)).encode(), pdf)
 pdf = pdf[:first_object] + padding + pdf[first_object:]
 ```
+
+## Rich text
+
+The system viewer opens an eligible RTF member in the **Formatted** tab.
+Hex and UTF-8 source are available beside it. The fixture is a 253-byte
+[RTF note](../../tests/fixtures/embedded-preview-note.rtf) stored in a ZIP.
+
+| System | Formatted | Original Hex | Return to Formatted |
+| --- | --- | --- | --- |
+| macOS 26.6.2 (25G83), Apple silicon | [RTF](rtf-macos-26/01-formatted-note.png) | [Hex](rtf-macos-26/02-hex.png) | [RTF again](rtf-macos-26/03-return-to-note.png) |
+| macOS 15.7.7 (24G720), Apple silicon | [RTF](rtf-macos-15/01-formatted-note.png) | [Hex](rtf-macos-15/02-hex.png) | [RTF again](rtf-macos-15/03-return-to-note.png) |
+
+These are light, 1× window captures with the AppKit title bar from source
+[`c9eb0a99c`](https://github.com/stokaro/arcforge/tree/c9eb0a99c3069c916d9f09a6c1b596f5c631a427).
+They use the same build command, SDK, display dimensions and window dimensions
+as the PDF captures above. The replay verifies the read-only original and
+the formatted content before and after the Hex round trip in the same window.
+It closes the preview, checks that the private copy disappears, and compares
+the source ZIP with its original bytes.
+
+To replay, copy the fixture as `Note.rtf` and create `Note.zip` with `Note.rtf`
+at its root. Follow the build and permission instructions below and run
+`ARCFORGE_VM_REPLAY=1 ./replay --rtf`.
 
 ## Replay
 
