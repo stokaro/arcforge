@@ -87,8 +87,23 @@ func click(_ point: CGPoint) -> TimeInterval {
 }
 
 func key(_ code: CGKeyCode, flags: CGEventFlags = []) {
+    let source = CGEventSource(stateID: .hidSystemState)
+    if flags.contains(.maskCommand) {
+        let event = CGEvent(keyboardEventSource: source, virtualKey: 55, keyDown: true)
+        event?.type = .flagsChanged
+        event?.flags = flags
+        event?.post(tap: .cghidEventTap)
+    }
+    defer {
+        if flags.contains(.maskCommand) {
+            let event = CGEvent(keyboardEventSource: source, virtualKey: 55, keyDown: false)
+            event?.type = .flagsChanged
+            event?.flags = []
+            event?.post(tap: .cghidEventTap)
+        }
+    }
     for down in [true, false] {
-        let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)
+        let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
         event?.flags = flags
         event?.post(tap: .cghidEventTap)
         if down { Thread.sleep(forTimeInterval: 0.04) }
@@ -289,15 +304,6 @@ func press(_ button: String, in window: AXUIElement) throws -> TimeInterval {
     return click(position)
 }
 
-func typeText(_ text: String) {
-    let units = Array(text.utf16)
-    for down in [true, false] {
-        let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down)
-        event?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
-        event?.post(tap: .cghidEventTap)
-    }
-}
-
 func imageCoverage(_ image: NSBitmapImageRep, green: Bool) -> Double {
     var match = 0
     var samples = 0
@@ -320,19 +326,41 @@ func replayImageBrowser() throws {
     let green = "04 Gallery Green.png"
     let broken = "05 Gallery Broken.png"
     try onDesktop(archiveName: archiveName) { desktop, pid, output, _, _ in
+        var passed = false
+        defer {
+            if !passed, let window = focused(desktop), let name = title(window),
+               let id = windowID(pid: pid, title: name) {
+                _ = capture(id, to: output.appendingPathComponent("failure.png"))
+            }
+        }
         let root = try wait("archive and hidden candidate before filtering") { () -> AXUIElement? in
             guard let window = focused(desktop), title(window)?.contains(archiveName) == true,
                   archiveRow(window, named: "02 Hidden Blue.png") != nil else { return nil }
             return window
         }
+        _ = NSRunningApplication(processIdentifier: pid)?.activate(options: [.activateAllWindows])
         key(3, flags: .maskCommand) // Command-F
-        typeText("Gallery")
+        let _: Bool = try wait("keyboard focus in the archive search field") {
+            guard let raw = attr(desktop, kAXFocusedUIElementAttribute),
+                  CFGetTypeID(raw) == AXUIElementGetTypeID(),
+                  let role = attr(unsafeBitCast(raw, to: AXUIElement.self), kAXRoleAttribute) as? String,
+                  ["AXTextField", "AXSearchField", "AXTextArea", "AXComboBox"].contains(role)
+            else { return nil }
+            return true
+        }
+        let searchKeys: [CGKeyCode] = [5, 0, 37, 37, 14, 15, 16] // gallery
+        for letter in searchKeys { key(letter) }
         let redRow = try wait("the archive search to suppress the blue image") { () -> CGPoint? in
             guard archiveRow(root, named: "02 Hidden Blue.png") == nil,
                   archiveRow(root, named: "03 Gallery Notes.txt") != nil else { return nil }
             return archiveRow(root, named: red).flatMap(center)
         }
         click(redRow)
+        let _: Bool = try wait("selection of the red image") {
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+                  let row = archiveRow(root, named: red), selected(row) else { return nil }
+            return true
+        }
         let menu = try wait("the native View menu") { () -> AXUIElement? in
             guard let raw = attr(desktop, kAXMenuBarAttribute), CFGetTypeID(raw) == AXUIElementGetTypeID()
             else { return nil }
@@ -380,22 +408,33 @@ func replayImageBrowser() throws {
             return area
         }
         key(124)
-        let _: (Int, AXUIElement) = try wait("raw representations for the image-named text file") {
-            previewFrame(desktop, pid: pid, entry: broken, containing: { $0 == "Hex" })
+        let _: Bool = try wait("the image-named text bytes in the original fullscreen preview") {
+            guard let raw = previewFrame(desktop, pid: pid, entry: broken, containing: {
+                $0.contains("This member has an image name and plain text bytes.")
+            }), raw.0 == start.0, (attr(raw.1, "AXFullScreen") as? NSNumber)?.boolValue == true,
+                  elements(raw.1, named: "Archive image").isEmpty else { return nil }
+            return true
         }
         key(123) // Left Arrow
-        let _: (Int, AXUIElement) = try wait("the green image after Left Arrow") { imageWindow(green) }
+        let _: Bool = try wait("the green image after Left Arrow") { imageWindow(green)?.0 == start.0 ? true : nil }
         key(53) // Escape
-        let _: (Int, AXUIElement) = try wait("the preview in a normal window after Escape") {
-            imageWindow(green, fullScreen: false)
+        let _: Bool = try wait("the original preview in a normal window after Escape") {
+            imageWindow(green, fullScreen: false)?.0 == start.0 ? true : nil
         }
         key(53)
         let _: Bool = try wait("focus and the last image selection back in the archive") {
-            guard let workspace = focused(desktop), title(workspace)?.contains(archiveName) == true,
+            let previewVisible = visibleWindows().contains {
+                ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid
+                    && ($0[kCGWindowName as String] as? String)?.hasSuffix(" — Preview") == true
+            }
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+                  let workspace = focused(desktop), title(workspace)?.contains(archiveName) == true,
+                  !previewVisible,
                   let row = archiveRow(workspace, named: green), selected(row), !visible(start.0)
             else { return nil }
             return true
         }
+        passed = true
         print("Verified native full screen, zoom and fit, filtered image order, raw fallback, and restored archive selection.")
     }
 }

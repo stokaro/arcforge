@@ -8,7 +8,7 @@ import sys
 
 import pyatspi
 
-from check_wayland_archive_go import find, keys, snapshot, wait, walk
+from check_wayland_archive_go import editor_values, find, keys, snapshot, wait, walk
 from check_wayland_detached_preview import activate
 from check_x11_archive_open_scroll import xdotool
 from check_x11_document_windows import visible_windows
@@ -33,6 +33,17 @@ def coverage(rgb, green=False):
         (g > 122 and r < 64 and b < 71) if green else (r > 170 and g < 64 and b < 64)
         for r, g, b in samples
     ) / len(samples)
+
+def white_tile(rgb):
+    points = []
+    for y in range(25, 76):
+        for x in range(20, 45):
+            i = (y * 96 + x) * 3
+            if min(rgb[i:i + 3]) >= 238:
+                points.append((x, y))
+    if not points or len(points) > 250:
+        return None
+    return tuple(sum(point[axis] for point in points) / len(points) for axis in (0, 1))
 
 
 def run(application, output, source):
@@ -96,14 +107,23 @@ def run(application, output, source):
                 return None
 
             try:
-                wait("the archive's hidden candidate before filtering", lambda: row(workspace, "02 Hidden Blue.png"))
+                def opened():
+                    if process.poll() is not None:
+                        raise AssertionError(f"ArcForge exited during archive startup: {process.returncode}")
+                    return row(workspace, "02 Hidden Blue.png")
+
+                wait("the archive's hidden candidate before filtering", opened)
                 keys("ctrl+f")
+                wait("keyboard focus in the archive search", lambda: (root := window(workspace))
+                     and list(editor_values(root, focused_only=True)))
                 xdotool("type", "--clearmodifiers", "Gallery")
                 start = wait("filtered rows in the archive", lambda: (
                     row(workspace, RED) if row(workspace, "02 Hidden Blue.png") is None
                     and row(workspace, "03 Gallery Notes.txt") else None
                 ))
                 click(start)
+                wait("the red row to be selected", lambda: (selected := row(workspace, RED))
+                     and selected.getState().contains(pyatspi.STATE_SELECTED))
                 keys("space")
                 title = f"{RED} — Preview"
                 ident = wait("the detached native preview", lambda: preview(RED, False))
@@ -118,6 +138,8 @@ def run(application, output, source):
                     return data if coverage(data) > fitted + 0.12 else None
 
                 zoomed = wait("real enlargement of the red image", zoomed_image)
+                marker = white_tile(zoomed)
+                assert marker, "The fixture's white tile was not visible after zooming"
                 canvas = wait("the zoomed canvas", lambda: control(title, "Archive image"))
                 box = canvas.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
                 x, y = box.x + box.width // 2, box.y + box.height // 2
@@ -126,8 +148,8 @@ def run(application, output, source):
 
                 def panned_image():
                     data = capture("03-fullscreen-pan")
-                    changed = sum(a != b for a, b in zip(data, zoomed)) / len(zoomed)
-                    return changed > 0.01 and abs(coverage(data) - coverage(zoomed)) < 0.04
+                    moved = white_tile(data)
+                    return moved and moved[1] > marker[1] + 3 and abs(moved[0] - marker[0]) < 2.5
 
                 wait("the marker to move while dragging the zoomed image", panned_image)
                 activate(wait("Fit", lambda: control(title, "Fit", "push button")))
@@ -136,7 +158,12 @@ def run(application, output, source):
                 assert wait("the visible green image in the same fullscreen window", lambda: preview(GREEN, True)) == ident
                 wait("fitted green pixels", lambda: fitted_pixels("05-next-visible-image", True, fitted))
                 keys("Right")
-                wait("raw representations for the image-named text file", lambda: control(f"{BROKEN} — Preview", "Hex"))
+                broken_title = f"{BROKEN} — Preview"
+                wait("the image-named text bytes in the original fullscreen preview", lambda: (
+                    preview(BROKEN, True) == ident
+                    and control(broken_title, "This member has an image name and plain text bytes.")
+                    and not control(broken_title, "Archive image")
+                ))
                 keys("Left")
                 assert wait("the green preview after Left", lambda: preview(GREEN, True)) == ident
                 keys("Escape")
