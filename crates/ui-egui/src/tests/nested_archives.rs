@@ -116,6 +116,25 @@ fn title_chain(names: &[&str]) -> String {
 }
 
 #[test]
+fn a_system_open_of_the_outer_archive_preserves_the_nested_view() {
+    let context = egui::Context::default();
+    let inner = stored_zip_entries(&[(b"child.txt", b"alpha")]);
+    let fixture = outer_fixture(&[(b"inside.zip", &inner)]);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.open_file(entry_id(&workspace, "inside.zip"), &context);
+    finish_job(&mut workspace);
+    let child = entry_id(&workspace, "child.txt");
+    select(&mut workspace, child, &context);
+
+    workspace.open_files_from_system(vec![fixture.path.clone()], 0, &context);
+
+    assert!(workspace.current.is_none());
+    assert_eq!(workspace.levels.depth(), 1);
+    assert_eq!(workspace.selected, Some(child));
+    assert_eq!(names(&workspace), ["child.txt"]);
+}
+
+#[test]
 fn conversion_names_the_nested_archive_and_reviews_its_own_entries() {
     let context = egui::Context::default();
     let inner = stored_zip_entries(&[(b"child.txt", b"alpha")]);

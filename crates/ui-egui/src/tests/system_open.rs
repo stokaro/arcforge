@@ -119,9 +119,30 @@ fn a_system_request_starts_without_a_frame_while_the_window_is_hidden() {
 }
 
 #[test]
-fn a_system_request_asks_before_replacing_staged_edits() {
+fn a_duplicate_system_open_keeps_selection_and_staged_edits() {
     let fixture = Fixture::new(b"guide.txt");
-    let incoming = archive_named(&fixture, "incoming archive.zip");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.edit(EditAction::Comment("An unsaved note".into()), &context);
+    finish_job(&mut workspace);
+    workspace.dispatch_command(WorkspaceCommand::SelectAll, &context);
+    let selection = workspace.selected_entries.clone();
+    assert!(!selection.is_empty());
+
+    workspace.open_files_from_system(vec![fixture.path.clone()], 0, &context);
+
+    assert_eq!(asked(&workspace), None, "there is no document replacement");
+    assert_eq!(workspace.selected_entries, selection);
+    assert!(workspace.has_staged_edits());
+    assert_eq!(open_path(&workspace), Some(fixture.path.clone()));
+}
+
+#[test]
+fn a_different_archive_with_the_same_name_asks_before_replacing_staged_edits() {
+    let fixture = Fixture::new(b"guide.txt");
+    let other = Fixture::new(b"different.txt");
+    let incoming = other.path.clone();
+    assert_eq!(fixture.path.file_name(), incoming.file_name());
     let original = fs::read(&fixture.path).unwrap();
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
@@ -293,6 +314,7 @@ fn the_message_names_three_files_and_counts_the_rest() {
         Some("Did not open “b.zip”. This window shows one archive at a time.")
     );
 
+    workspace.close(&context);
     workspace.open_files_from_system(paths, 0, &context);
     frame(&mut workspace, &context);
     finish_job(&mut workspace);
@@ -397,7 +419,7 @@ fn files_that_were_not_found_are_reported_and_a_waiting_request_stays() {
 }
 
 #[test]
-fn files_that_were_not_found_are_named_with_the_others_once_the_first_opens() {
+fn missing_files_are_reported_when_a_batch_reuses_the_shown_archive() {
     let fixture = Fixture::new(b"unused.txt");
     let first = archive_named(&fixture, "first.zip");
     let second = archive_named(&fixture, "second.zip");
@@ -417,9 +439,7 @@ fn files_that_were_not_found_are_named_with_the_others_once_the_first_opens() {
     assert_eq!(open_path(&workspace), Some(second));
     assert_eq!(
         workspace.error.as_deref(),
-        Some(
-            "Did not open “first.zip”. This window shows one archive at a time. 3 files could not be found."
-        )
+        Some("3 files could not be found.")
     );
 }
 
@@ -446,10 +466,8 @@ fn record_open(path: &Path) {
     assert!(status.success());
 }
 
-/// macOS records each open it sends in the file. A request that names the
-/// archive the window shows, long after it opened, leaves it usable when
-/// the user keeps it, here by canceling to keep staged edits: that record
-/// is no change of the archive, so a test still reads it.
+/// macOS records each open it sends in the file. An open request for the
+/// shown archive leaves the staged edits and permits subsequent reads.
 #[cfg(target_os = "macos")]
 #[test]
 fn a_system_request_for_the_shown_archive_keeps_it_usable_when_kept() {
@@ -460,12 +478,7 @@ fn a_system_request_for_the_shown_archive_keeps_it_usable_when_kept() {
     workspace.open_files_from_system(vec![fixture.path.clone()], 0, &context);
     record_open(&fixture.path);
     frame(&mut workspace, &context);
-    assert_eq!(
-        asked(&workspace),
-        Some((Transition::Open(fixture.path.clone()), Prompt::SaveChanges))
-    );
-    workspace.answer_transition(Decision::Cancel, &context);
-    frame(&mut workspace, &context);
+    assert_eq!(asked(&workspace), None);
     workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
     finish_job(&mut workspace);
     assert!(!workspace.source_changed, "{}", workspace.status);

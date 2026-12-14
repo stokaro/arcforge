@@ -1,9 +1,9 @@
 //! Files the operating system asks this window to open, such as a macOS
 //! open-documents event from Finder, the Dock or a Quick Look extension.
 //!
-//! The window holds one archive. A request takes the same path as a file
-//! chosen in the Open panel: staged edits are asked about first, and a
-//! failure is reported as Open reports it. While Open is unavailable (a job,
+//! The window holds one archive. A request for its path keeps the document
+//! in place. Other files open as they do through the Open panel: staged edits
+//! are asked about first, and a failure is reported as Open reports it. While Open is unavailable (a job,
 //! an alert or a sheet, an Open panel, a password prompt), the request
 //! waits, and the newest request replaces one that is still waiting, as
 //! does a file the user opens meanwhile. Of several files, the first opens,
@@ -14,8 +14,7 @@
 //! macOS records each open it sends in an attribute of the file, which
 //! moves the file's change time. A request that names the archive the
 //! window shows tells its snapshot when it came, so that record is no
-//! change of the archive if the window keeps it, such as when the user
-//! cancels to keep staged edits or saves them first.
+//! change of the archive when the existing document stays open.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -86,14 +85,18 @@ impl ArchiveWorkspace {
     /// `show`.
     pub fn open_files_from_system(
         &mut self,
-        paths: Vec<PathBuf>,
+        mut paths: Vec<PathBuf>,
         unresolved: usize,
         context: &egui::Context,
     ) {
-        if let Some(document) = &self.document {
-            for path in &paths {
+        if let Some(document) = self.outermost_document() {
+            let shown = document.source.path();
+            // Launch Services records the open even when nothing changes in
+            // our window. A duplicate leaves selection and edits intact.
+            paths.retain(|path| {
                 document.source.note_system_open(path);
-            }
+                path != shown
+            });
         }
         if paths.is_empty() {
             // Nothing to open: a request that is waiting keeps waiting.

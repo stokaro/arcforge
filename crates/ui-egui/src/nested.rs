@@ -137,6 +137,15 @@ fn folder_items(
 }
 
 impl ArchiveWorkspace {
+    /// The original document even while a nested archive is in view.
+    pub(super) fn outermost_document(&self) -> Option<&PreparedDocument> {
+        self.levels
+            .outer()
+            .first()
+            .map(|outer| outer.kept.document.as_ref())
+            .or(self.document.as_deref())
+    }
+
     /// The path of the levels behind the current one, outermost first: each
     /// archive and the folders that hold the next one.
     pub(super) fn outer_path_items(&self, limit: usize) -> Vec<PathItem> {
