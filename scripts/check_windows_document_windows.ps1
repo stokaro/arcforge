@@ -1,0 +1,142 @@
+# Exercise independent archive windows on an isolated Win32 desktop.
+param(
+    [Parameter(Mandatory)][string]$Application,
+    [Parameter(Mandatory)][string]$Output,
+    [Parameter(Mandatory)][ValidatePattern('^ArcForgeCapture-[a-f0-9]{32}$')][string]$ExpectedDesktop
+)
+
+. "$PSScriptRoot/windows_desktop_input.ps1"
+[ArcForgeCaptureDesktop]::Verify($ExpectedDesktop)
+[ArcForgeDesktop]::SetNativeScale()
+$null = New-Item -ItemType Directory -Path $Output
+$settings = (New-Item -ItemType Directory -Path (Join-Path $Output 'settings')).FullName
+Set-Content -LiteralPath (Join-Path $settings 'settings.json') -Value `
+    '{"appearance":"light","favorites_visible":false,"inspector_visible":false,"window":{"width":880,"height":700}}'
+$north = Join-Path $Output 'North archive.zip'
+$south = Join-Path $Output 'South archive.zip'
+$alias = Join-Path $Output 'Another name.zip'
+New-FixtureZip $north ([ordered]@{'North.txt' = "North entry.`n"})
+New-FixtureZip $south ([ordered]@{'South.txt' = "South entry.`n"; 'Index.txt' = "An index.`n"})
+$null = New-Item -ItemType HardLink -Path $alias -Target $north
+$originalNorth = (Get-FileHash -LiteralPath $north).Hash
+$originalSouth = (Get-FileHash -LiteralPath $south).Hash
+
+$start = [Diagnostics.ProcessStartInfo]::new([IO.Path]::GetFullPath($Application))
+$start.UseShellExecute = $false
+$start.Environment['ARCFORGE_PORTABLE_HOME'] = $settings
+foreach ($argument in @('--', $north, $alias, $south)) { $start.ArgumentList.Add($argument) }
+$app = [Diagnostics.Process]::Start($start)
+$report = [ordered]@{
+    status = 'failed'
+    product = Get-ProductIdentity $Application
+    desktop = Get-DesktopIdentity
+    stage = 'Open two archives and a duplicate through a hard link'
+    steps = [Collections.Generic.List[string]]::new()
+}
+
+function Activate-Window([IntPtr]$Window) {
+    $null = Wait-For 'the intended archive window to gain focus' {
+        [void][ArcForgeDesktop]::SetForegroundWindow($Window)
+        [ArcForgeDesktop]::GetForegroundWindow() -eq $Window
+    }
+}
+
+function Save-Frame([IntPtr]$Window, [string]$Name) {
+    $null = [ArcForgeDesktop]::Capture($Window, $app.Id, (Join-Path $Output "$Name.png"))
+}
+
+try {
+    $first = Wait-For 'the North archive window and its row' {
+        $window = [ArcForgeDesktop]::Find($app.Id, 'North archive.zip', $false)
+        if ($window -ne [IntPtr]::Zero -and (Find-Row $window 'North.txt')) { $window }
+    } 30
+    $second = Wait-For 'the South archive window and its rows' {
+        $window = [ArcForgeDesktop]::Find($app.Id, 'South archive.zip', $false)
+        if ($window -ne [IntPtr]::Zero -and (Find-Row $window 'South.txt') -and (Find-Row $window 'Index.txt')) { $window }
+    } 30
+    $documents = @([ArcForgeDesktop]::Describe($app.Id) | Where-Object { $_ -match '\.zip [—-] ArcForge \|' })
+    if ($first -eq $second -or $documents.Count -ne 2 -or $documents -match 'Another name\.zip') {
+        throw "The hard link must reuse its archive window. Found: $($documents -join ' / ')"
+    }
+    $report.steps.Add($report.stage)
+
+    $report.stage = 'Stage a rename only in the North window'
+    Activate-Window $first
+    $null = Select-ArchiveRow $app.Id 'North.txt'
+    Send-Chord $app.Id 'F2'
+    $null = Wait-For 'the first window Rename field' { (Get-ElementValue (Get-Focused $app.Id)) -ceq 'North.txt' }
+    Send-Chord $app.Id 'Ctrl+A'
+    [ArcForgeDesktop]::TypeText($app.Id, 'North revised.txt')
+    $null = Wait-For 'the completed rename draft' { (Get-ElementValue (Get-Focused $app.Id)) -ceq 'North revised.txt' }
+    Send-Chord $app.Id 'Enter'
+    $null = Wait-For 'the staged North rename' {
+        [ArcForgeDesktop]::Title($first).StartsWith('*') -and (Find-Row $first 'North revised.txt')
+    }
+    if ([ArcForgeDesktop]::Title($second).StartsWith('*') -or -not (Find-Row $second 'Index.txt')) {
+        throw 'The first archive rename changed the second document.'
+    }
+    Save-Frame $first '01-first-document-staged'
+    $report.steps.Add($report.stage)
+
+    $report.stage = 'Filter the South archive independently'
+    Activate-Window $second
+    Send-Chord $app.Id 'Ctrl+F'
+    $null = Wait-For 'the focused Search field in South' {
+        $focused = Get-Focused $app.Id
+        $focused -and $focused.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit
+    }
+    [ArcForgeDesktop]::TypeText($app.Id, 'South')
+    $null = Wait-For 'only South.txt in the second archive' {
+        (Find-Row $second 'South.txt') -and -not (Find-Row $second 'Index.txt')
+    }
+    Save-Frame $second '02-second-document-filtered'
+    $report.steps.Add($report.stage)
+
+    $report.stage = 'Cancel closing a dirty document and then close it after Undo'
+    Activate-Window $first
+    [ArcForgeDesktop]::Close($first)
+    $null = Wait-For 'the owned close dialog' {
+        $active = [ArcForgeDesktop]::GetForegroundWindow()
+        $active -ne $first -and [ArcForgeDesktop]::ProcessOf($active) -eq $app.Id -and
+            [ArcForgeDesktop]::Owner($active) -eq $first
+    }
+    Send-Chord $app.Id 'Escape'
+    $null = Wait-For 'the dirty North document to remain open' {
+        [ArcForgeDesktop]::GetForegroundWindow() -eq $first -and (Find-Row $first 'North revised.txt')
+    }
+    Send-Chord $app.Id 'Ctrl+Z'
+    $null = Wait-For 'the first archive to undo its staged rename' {
+        -not [ArcForgeDesktop]::Title($first).StartsWith('*') -and (Find-Row $first 'North.txt')
+    }
+    [ArcForgeDesktop]::Close($first)
+    $null = Wait-For 'only the second archive to remain visible' {
+        [ArcForgeDesktop]::Find($app.Id, 'North archive.zip', $false) -eq [IntPtr]::Zero -and
+            [ArcForgeDesktop]::Find($app.Id, 'South archive.zip', $false) -eq $second
+    }
+    Activate-Window $second
+    if (-not (Find-Row $second 'South.txt') -or (Find-Row $second 'Index.txt')) {
+        throw 'Closing the first window cleared the second archive search.'
+    }
+    Send-Chord $app.Id 'Escape'
+    $null = Wait-For 'both rows in the still-active second archive' {
+        (Find-Row $second 'South.txt') -and (Find-Row $second 'Index.txt')
+    }
+    Save-Frame $second '03-second-document-after-closing-first'
+    [ArcForgeDesktop]::Close($second)
+    if (-not $app.WaitForExit(15000) -or $app.ExitCode -ne 0) { throw 'ArcForge did not exit cleanly.' }
+    if ((Get-FileHash -LiteralPath $north).Hash -cne $originalNorth -or
+        (Get-FileHash -LiteralPath $alias).Hash -cne $originalNorth -or
+        (Get-FileHash -LiteralPath $south).Hash -cne $originalSouth) {
+        throw 'Opening, editing, and closing the windows changed an archive on disk.'
+    }
+    $report.steps.Add($report.stage)
+    $report.status = 'passed'
+} catch {
+    $report.error = $_.Exception.Message
+    $report.windows = [ArcForgeDesktop]::Describe($app.Id)
+    throw
+} finally {
+    $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $Output 'replay.json')
+    if (-not $app.HasExited) { $app.Kill(); $null = $app.WaitForExit(5000) }
+    $app.Dispose()
+}

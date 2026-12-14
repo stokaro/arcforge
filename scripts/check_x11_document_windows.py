@@ -113,7 +113,7 @@ def run(application, output, source):
                 return None
 
             windows = wait("two document windows", document_windows)
-            assert list(windows.values()) == [TITLE, TITLE], windows
+            foreground = xdotool("getactivewindow")
             for index, window in enumerate(windows):
                 xdotool("windowsize", window, "745", "680")
                 xdotool("windowmove", window, str(20 + 800 * index), "60")
@@ -121,6 +121,7 @@ def run(application, output, source):
             first = click_row(NORTH)
             second = click_row(SOUTH)
             assert {first, second} == set(windows), (first, second, windows)
+            assert foreground == second, "The last distinct requested archive did not start in front"
             passed()
 
             step("Stage a rename in the first window without changing the second")

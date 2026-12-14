@@ -12,7 +12,8 @@ use crate::{DesktopApp, configured_workspace, platform};
 
 struct Child {
     window: DesktopApp,
-    focus_on_first_frame: bool,
+    initially_active: bool,
+    viewport_requested: bool,
     pending_open: Option<PathBuf>,
 }
 
@@ -197,7 +198,8 @@ impl DocumentDesktop {
             id,
             Child {
                 window,
-                focus_on_first_frame: false,
+                initially_active: false,
+                viewport_requested: false,
                 pending_open: None,
             },
         );
@@ -210,11 +212,14 @@ impl DocumentDesktop {
             self.root_hidden = false;
             context.send_viewport_cmd_to(id, ViewportCommand::Visible(true));
         }
-        if context.input(|input| input.raw.viewports.contains_key(&id)) {
-            focus_window(id, context);
-        } else if let Some(child) = self.children.get_mut(&id) {
-            child.focus_on_first_frame = true;
+        if let Some(child) = self.children.get_mut(&id)
+            && !child.viewport_requested
+        {
+            child.initially_active = true;
+            return;
         }
+        context.send_viewport_cmd_to(id, ViewportCommand::Minimized(false));
+        context.send_viewport_cmd_to(id, ViewportCommand::Focus);
     }
 
     fn advance_quit(&mut self, context: &egui::Context) {
@@ -347,25 +352,21 @@ impl DocumentDesktop {
         context.request_repaint_of(ViewportId::ROOT);
     }
 
-    fn show_children(&self, context: &egui::Context) {
-        for &id in self.children.keys() {
+    fn show_children(&mut self, context: &egui::Context) {
+        for (&id, child) in &mut self.children {
+            // Eframe recreates an existing native window when the builder's
+            // activation flag changes. Later requests use a focus command.
+            child.viewport_requested = true;
             context.show_viewport_deferred(
                 id,
-                // Changing the builder's activation flag recreates the native
-                // window and its graphics surface. Focus is a window command.
                 platform::native_options(None)
                     .viewport
                     .with_title("ArcForge")
-                    .with_active(false),
+                    .with_active(child.initially_active),
                 |_, _| {},
             );
         }
     }
-}
-
-fn focus_window(id: ViewportId, context: &egui::Context) {
-    context.send_viewport_cmd_to(id, ViewportCommand::Minimized(false));
-    context.send_viewport_cmd_to(id, ViewportCommand::Focus);
 }
 
 impl eframe::App for DocumentDesktop {
@@ -398,9 +399,6 @@ impl eframe::App for DocumentDesktop {
                 context.request_repaint_of(id);
             }
         } else if let Some(child) = self.children.get_mut(&context.viewport_id()) {
-            if std::mem::take(&mut child.focus_on_first_frame) {
-                focus_window(context.viewport_id(), context);
-            }
             #[cfg(any(target_os = "linux", target_os = "freebsd"))]
             self.wayland_targets
                 .associate(frame, context, &child.window.wayland_drops);
