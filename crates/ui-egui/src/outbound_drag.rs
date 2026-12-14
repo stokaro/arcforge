@@ -18,7 +18,7 @@ use arcforge_core::archive::{
     ArchiveError, ExtractionLimits, ExtractionStatus, PromisedExtraction, extract_promised,
 };
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 use arcforge_core::archive::ArchiveLimits;
 
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
@@ -63,8 +63,11 @@ pub type PromiseClaim = Arc<dyn Fn() + Send + Sync>;
 /// the promise and extracts with progress and Stop. On Wayland, a GTK 3
 /// receiver such as Thunar asks for the file list during motion and refuses
 /// the drop until it has it, while the compositor delivers the drop without
-/// waiting for the source; such a selection is written when it asks.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+/// waiting for the source; such a selection is written when it asks. On
+/// Windows, File Explorer can give the paths to an app through a shortcut or
+/// a program in its window, so such a selection goes to Explorer as copies
+/// that can stay.
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 pub const APP_DRAG_LIMIT: u64 = 128 * 1024 * 1024;
 
 /// What ends a macOS drag: whether the receiver took it.
@@ -83,6 +86,12 @@ pub struct WindowsArchiveDragRequest {
     pub stage: Box<dyn FnOnce() -> Result<WindowsArchiveDrop, String> + Send>,
     /// Another app gets recovery-folder copies that stay and are watched.
     pub open: Box<dyn FnOnce() -> Result<AppCopies, String> + Send>,
+    /// Whether Explorer gets `open`'s copies instead of the staging: files
+    /// within [`APP_DRAG_LIMIT`]. Explorer can give the paths to an app
+    /// through a shortcut or a program in its window, and then the copies
+    /// stay and are watched; they go when Explorer reports that it copied
+    /// them.
+    pub explorer_copies: bool,
     pub cancel: Box<dyn Fn()>,
     pub complete: Box<dyn FnOnce(Result<bool, String>)>,
 }
@@ -486,6 +495,7 @@ impl ArchiveWorkspace {
             generation: self.generation,
         };
         let work = ArchiveDragWork::new();
+        let explorer_copies = offers_apps(&document, &selections);
         let copies = (
             Arc::clone(&document),
             selections.clone(),
@@ -557,6 +567,7 @@ impl ArchiveWorkspace {
             WindowsArchiveDragRequest {
                 stage: Box::new(stage),
                 open: Box::new(open),
+                explorer_copies,
                 cancel: Box::new(move || stop.cancel()),
                 complete: Box::new(complete),
             },
@@ -746,7 +757,7 @@ impl ArchiveWorkspace {
 /// together. A link, whose data is another entry's, is left out, and so is
 /// a file whose reading decodes more than that first, as the files before
 /// it in a solid archive or a compressed TAR.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 fn offers_apps(document: &PreparedDocument, selections: &[(String, Selection)]) -> bool {
     let limits = ArchiveLimits {
         max_preview_bytes: APP_DRAG_LIMIT,
@@ -764,7 +775,7 @@ fn offers_apps(document: &PreparedDocument, selections: &[(String, Selection)]) 
 
 /// Whether every item is a file, given as `Some(size)`, and the files hold
 /// at most [`APP_DRAG_LIMIT`] bytes together.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 pub(crate) fn within_app_limit(sizes: impl IntoIterator<Item = Option<u64>>) -> bool {
     let mut total = 0_u64;
     sizes.into_iter().all(|size| {

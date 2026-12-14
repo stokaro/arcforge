@@ -222,6 +222,7 @@ try {
     Capture-Desktop 'app-drop-ready'
     if (@(Get-CopyFolders).Count -ne 0) { throw 'The recovery folder already holds copies.' }
     function Drag-ToNotepad([bool]$Cancel, [string]$Frame) {
+        $existing = @(Get-CopyFolders).Count
         $null = [ArcForgeDesktop]::SetForegroundWindow($source)
         $null = [AppDropDesktop]::SetCursorPos($x, $y)
         [AppDropDesktop]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
@@ -233,7 +234,7 @@ try {
             }
             Start-Sleep -Milliseconds 700
             Capture-Desktop $Frame
-            if (@(Get-CopyFolders).Count -ne 0) { throw 'The held gesture wrote a copy before release.' }
+            if (@(Get-CopyFolders).Count -ne $existing) { throw 'The held gesture wrote a copy before release.' }
             if ($Cancel) {
                 # Escape while the button is still down cancels the OLE drag.
                 [AppDropDesktop]::keybd_event(0x1B, 0, 0, [UIntPtr]::Zero)
@@ -315,6 +316,82 @@ try {
     } 25
     if ((Read-Entry 'Other.txt') -cne "outside the selection`n") { throw 'Save changed another entry.' }
     Write-Output 'Update in Archive before closing staged the newer edit, and Save wrote it.'
+
+    # A shortcut in a File Explorer window starts its app with the paths
+    # Explorer got, so that app opens a recorded copy that stays, while a
+    # drop on the folder itself leaves no copy behind.
+    $saved = Read-Entry $entryName
+    $notepad.Kill()
+    $folder = New-Item -ItemType Directory -Path (Join-Path $Output 'shortcuts')
+    $shell = New-Object -ComObject WScript.Shell
+    $link = $shell.CreateShortcut((Join-Path $folder.FullName 'Notepad.lnk'))
+    $link.TargetPath = Join-Path $env:WINDIR 'System32\notepad.exe'
+    $link.Save()
+    Start-Process explorer.exe -ArgumentList ('/n,"' + $folder.FullName + '"')
+    $desktop = [System.Windows.Automation.AutomationElement]::RootElement
+    $explorer = Wait-For 'the Explorer window of the shortcut folder' {
+        @($desktop.FindAll([System.Windows.Automation.TreeScope]::Children,
+            [System.Windows.Automation.PropertyCondition]::new(
+                [System.Windows.Automation.AutomationElement]::ClassNameProperty, 'CabinetWClass'))) |
+            Where-Object { $_.Current.Name -like 'shortcuts*' } | Select-Object -First 1
+    } 25
+    $explorerHandle = [IntPtr]$explorer.Current.NativeWindowHandle
+    $null = [AppDropDesktop]::SetWindowPos($explorerHandle, $topmost, [int]($width * .55), 60, [int]($width * .42), ($height - 160), 0x50)
+    $shortcut = Wait-For 'the Notepad shortcut in Explorer' {
+        $explorer.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.AndCondition]::new(
+                [System.Windows.Automation.PropertyCondition]::new(
+                    [System.Windows.Automation.AutomationElement]::NameProperty, 'Notepad'),
+                [System.Windows.Automation.PropertyCondition]::new(
+                    [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+                    [System.Windows.Automation.ControlType]::ListItem)))
+    } 25
+    $row = Wait-For 'the Notes.txt row after Save' { Find-Row $source $entryName } 25
+    $bounds = $row.Current.BoundingRectangle
+    $x = [int]($bounds.Left + [Math]::Min(66, $bounds.Width / 2))
+    $y = [int]($bounds.Top + $bounds.Height / 2)
+    $target = $shortcut.Current.BoundingRectangle
+    $dropX = [int]($target.Left + [Math]::Min(24, $target.Width / 2))
+    $dropY = [int]($target.Top + $target.Height / 2)
+    $known = @(Get-Copies | ForEach-Object FullName)
+    Drag-ToNotepad $false 'app-drop-held-over-explorer-shortcut'
+    $record = Wait-For 'a new recorded copy for the shortcut' {
+        @(Get-Copies | Where-Object { $known -notcontains $_.FullName }) | Select-Object -First 1
+    } 25
+    $given = Get-ChildItem -LiteralPath $record.Directory.FullName -Recurse -Filter $entryName -File | Select-Object -First 1
+    $started = Wait-For 'Notepad started from the shortcut with the recorded copy' {
+        @(Get-CimInstance Win32_Process -Filter "Name='notepad.exe'") |
+            Where-Object { $_.CommandLine -and $_.CommandLine.Contains($given.FullName, [StringComparison]::OrdinalIgnoreCase) } |
+            Select-Object -First 1
+    } 25
+    $null = Wait-For 'Notepad showing Notes.txt from the shortcut' {
+        $opened = Get-Process -Id $started.ProcessId -ErrorAction SilentlyContinue
+        $opened -and $opened.MainWindowTitle.Contains('Notes', [StringComparison]::OrdinalIgnoreCase)
+    } 25
+    Start-Sleep -Seconds 3
+    if (-not (Test-Path -LiteralPath $given.FullName)) { throw 'The copy given through the shortcut was removed.' }
+    if ([IO.File]::ReadAllText($given.FullName) -cne $saved) { throw 'The shortcut copy does not hold the entry.' }
+    $dragged = (Get-Content -LiteralPath $record.FullName -Raw | ConvertFrom-Json).PSObject.Properties['dragged_out_at']
+    if ($null -eq $dragged -or $null -eq $dragged.Value) { throw 'The shortcut copy is not recorded as dragged out.' }
+    Capture-Desktop 'app-drop-explorer-shortcut-opened'
+    Stop-Process -Id $started.ProcessId -Force
+    Write-Output "The Notepad shortcut in Explorer opened the recorded copy $($given.FullName)."
+
+    $copies = @(Get-CopyFolders).Count
+    $null = [AppDropDesktop]::SetWindowPos($explorerHandle, $topmost, [int]($width * .55), 60, [int]($width * .42), ($height - 160), 0x50)
+    $area = $explorer.Current.BoundingRectangle
+    $dropX = [int]($area.Left + $area.Width * .6)
+    $dropY = [int]($area.Top + $area.Height * .75)
+    Drag-ToNotepad $false 'app-drop-held-over-explorer-folder'
+    $placed = Join-Path $folder.FullName $entryName
+    $null = Wait-For 'the copy in the Explorer folder' {
+        (Test-Path -LiteralPath $placed) -and [IO.File]::ReadAllText($placed) -ceq $saved
+    } 25
+    $null = Wait-For 'the copy for Explorer to go after the drop' { @(Get-CopyFolders).Count -eq $copies } 15
+    if (@(Get-Copies | Where-Object { $known -notcontains $_.FullName }).Count -ne 1) {
+        throw 'The folder drop left a recorded copy.'
+    }
+    Write-Output 'A drop on the Explorer folder copied the file there and left no copy behind.'
 } finally {
     if ($notepad -and -not $notepad.HasExited) { $notepad.Kill() }
     if (-not $process.HasExited) {
