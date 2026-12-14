@@ -55,6 +55,19 @@ standard library.
    Archive. Save writes both changes, and `Other.txt` is unchanged.
 5. Quit: the copies given to the apps stay.
 
+To check drops on an app icon inside a Finder window, run the app-drop
+workflow manually with `finder_app_icon` enabled. The replay first drops a
+regular file on the same icon to confirm that Finder can open it. When
+ArcForge offered both a promise and a file URL, Finder extracted the
+entry next to the app on macOS 15 and 26. The optional replay expects the
+app to open a recovery copy, so this result fails the check. Offering a
+file URL alone opened the archive
+entry on both versions. Folder drops in that experiment left a recovery
+copy after extraction. ArcForge uses both representations for eligible
+files. [Two-representation app test](https://github.com/stokaro/arcforge/actions/runs/49269108864),
+[file-URL-only app test](https://github.com/stokaro/arcforge/actions/runs/49270565507),
+[file-URL-only folder test](https://github.com/stokaro/arcforge/actions/runs/49272373147).
+
 The [Windows replay](../../probe/check-arcforge-app-drop.ps1) drops onto
 Notepad and the [X11 replay](../../scripts/check_linux_drag_out.py) onto
 Mousepad, with the same questions. ArcForge's Windows TaskDialog is found
