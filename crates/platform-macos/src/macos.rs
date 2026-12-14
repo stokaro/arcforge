@@ -76,7 +76,7 @@ pub use file_icons::{
 };
 pub use form::FormWindow;
 pub use notification::{notifications_unavailable, notify};
-pub use outbound_drag::{ArchiveDrag, FilePromise};
+pub use outbound_drag::{ArchiveDrag, FilePromise, PromiseDelivery};
 pub use password::ask_password;
 pub use save_panel::save_panel;
 

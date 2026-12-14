@@ -2721,6 +2721,137 @@ fn a_hard_link_goes_only_to_finder() {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn a_numbered_finder_destination_waits_for_the_conflict_choice() {
+    use crate::MacPromiseDelivery;
+
+    for (answer, keeps_both) in [
+        (NativeAlertAnswer::Cancel, false),
+        (NativeAlertAnswer::Action(0), true),
+    ] {
+        let fixture = Fixture::new(b"notes.txt");
+        let context = egui::Context::default();
+        let mut workspace = workspace_for(&fixture, &context);
+        drag_first_row(&mut workspace, &context);
+        let (mut requests, ended, work) = workspace.prepare_native_archive_drag(&context).unwrap();
+        let request = requests.pop().unwrap();
+        (request.claimed)();
+        ended(true);
+        workspace.native_archive_drag_started(work, &context);
+
+        let original = fixture.directory.join("notes.txt");
+        fs::write(&original, b"existing content").unwrap();
+        let numbered = fixture.directory.join("notes 2.txt");
+        let before = original.clone();
+        let after = numbered.clone();
+        let questions = Arc::new(Mutex::new(Vec::new()));
+        let asked = Arc::clone(&questions);
+        workspace.set_native_alerts(Box::new(move |alert, _| {
+            assert_eq!(fs::read(&before).unwrap(), b"existing content");
+            assert!(!after.exists());
+            asked.lock().unwrap().push(alert.question);
+            Box::pin(std::future::ready(answer.clone()))
+        }));
+
+        let (done, result) = std::sync::mpsc::channel();
+        let target = numbered.clone();
+        let writer = std::thread::spawn(move || {
+            done.send((request.write)(&target, true)).unwrap();
+        });
+        let until = Instant::now() + Duration::from_secs(5);
+        let outcome = loop {
+            workspace.service_native_picker(&NoNativeParent, &context);
+            match result.recv_timeout(Duration::from_millis(10)) {
+                Ok(outcome) => break Some(outcome),
+                Err(_) if Instant::now() < until => continue,
+                Err(_) => break None,
+            }
+        };
+        workspace.cancel_pending_archive_drags();
+        writer.join().unwrap();
+
+        let outcome = outcome
+            .expect("the answer should release the writer")
+            .unwrap();
+        assert_eq!(
+            *questions.lock().unwrap(),
+            ["Keep both items named “notes.txt”?"]
+        );
+        assert_eq!(matches!(outcome, MacPromiseDelivery::Written), keeps_both);
+        assert_eq!(fs::read(original).unwrap(), b"existing content");
+        assert_eq!(numbered.exists(), keeps_both);
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_finder_conflict_can_cancel_the_whole_selection_before_any_file_is_written() {
+    use crate::MacPromiseDelivery;
+
+    let fixture = Fixture::new(b"first.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"first.txt", b"first bytes"),
+            (b"notes.txt", b"notes bytes"),
+        ]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    workspace.select_row(0, egui::Modifiers::NONE);
+    workspace.select_row(1, egui::Modifiers::COMMAND);
+    drag_first_row(&mut workspace, &context);
+    let (mut requests, ended, work) = workspace.prepare_native_archive_drag(&context).unwrap();
+    assert_eq!(requests.len(), 2);
+    requests.sort_by(|first, second| first.name.cmp(&second.name));
+    for request in &requests {
+        (request.claimed)();
+    }
+    ended(true);
+    workspace.native_archive_drag_started(work, &context);
+
+    let original = fixture.directory.join("notes.txt");
+    fs::write(&original, b"existing content").unwrap();
+    let first = fixture.directory.join("first.txt");
+    let numbered = fixture.directory.join("notes 2.txt");
+    let asked = script_alerts(&mut workspace, &[NativeAlertAnswer::Cancel]);
+    let (done, result) = std::sync::mpsc::channel();
+    let targets = [first.clone(), numbered.clone()];
+    let writer = std::thread::spawn(move || {
+        let answers = requests
+            .into_iter()
+            .zip(targets)
+            .enumerate()
+            .map(|(index, (request, path))| (request.write)(&path, index == 1))
+            .collect::<Vec<_>>();
+        done.send(answers).unwrap();
+    });
+    let until = Instant::now() + Duration::from_secs(5);
+    let answers = loop {
+        workspace.service_native_picker(&NoNativeParent, &context);
+        match result.recv_timeout(Duration::from_millis(10)) {
+            Ok(answers) => break Some(answers),
+            Err(_) if Instant::now() < until => continue,
+            Err(_) => break None,
+        }
+    };
+    workspace.cancel_pending_archive_drags();
+    writer.join().unwrap();
+
+    let answers = answers.expect("the answer should release both writers");
+    assert!(
+        answers
+            .into_iter()
+            .all(|answer| matches!(answer, Ok(MacPromiseDelivery::Cancelled)))
+    );
+    assert_eq!(asked.lock().unwrap().len(), 1);
+    assert_eq!(fs::read(original).unwrap(), b"existing content");
+    assert!(!first.exists());
+    assert!(!numbered.exists());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn an_app_that_reads_the_file_url_gets_one_copy_that_stays_watched_after_closing() {
     let fixture = Fixture::new(b"notes.txt");
     let context = egui::Context::default();
@@ -2777,7 +2908,7 @@ fn a_file_url_read_while_the_drag_was_held_goes_when_no_app_took_the_drop() {
         let promised = fixture.directory.join("Finder").join("notes.txt");
         if finder_took_the_promise {
             fs::create_dir(promised.parent().unwrap()).unwrap();
-            (requests[0].write)(&promised).unwrap();
+            (requests[0].write)(&promised, false).unwrap();
             workspace.update_archive_drag();
             assert_eq!(fs::read(&promised).unwrap(), b"Fixture preview\n");
             assert_eq!(workspace.status, "Extracted to the drop destination");
@@ -2807,7 +2938,7 @@ fn a_file_url_refused_while_held_is_reported_only_for_a_drop_on_an_app() {
             (requests[0].claimed)();
             let promised = fixture.directory.join("Finder").join("build.sh");
             fs::create_dir(promised.parent().unwrap()).unwrap();
-            (requests[0].write)(&promised).unwrap();
+            (requests[0].write)(&promised, false).unwrap();
         }
         ended(true);
         workspace.update_archive_drag();

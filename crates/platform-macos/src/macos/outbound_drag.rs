@@ -38,7 +38,14 @@ use objc2_foundation::{
 use objc2_uniform_type_identifiers::UTType;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-pub type PromiseWriter = Arc<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
+/// Write the supplied path. The second argument says the destination
+/// assigned a different filename than the source offered.
+pub type PromiseWriter = Arc<dyn Fn(&Path, bool) -> Result<PromiseDelivery, String> + Send + Sync>;
+
+pub enum PromiseDelivery {
+    Written,
+    Cancelled,
+}
 /// Write the copy an app reads by its file URL and give its path. AppKit
 /// may ask more than once; the opener gives the same path each time.
 pub type FileOpener = Arc<dyn Fn() -> Result<PathBuf, String> + Send + Sync>;
@@ -159,38 +166,41 @@ define_class!(
                 if in_temporary_folder(path) {
                     // The Dock: its app opens the copy it read by URL, or,
                     // for a drag that offers apps nothing, no file at all.
-                    // A cancel shows no alert.
-                    // SAFETY: Foundation exports the domain for the process
-                    // lifetime, and the error has no user info.
-                    let refused = unsafe {
-                        NSError::errorWithDomain_code_userInfo(
-                            NSCocoaErrorDomain,
-                            USER_CANCELLED,
-                            None,
-                        )
-                    };
+                    let refused = cancelled_promise_error();
                     done.call((Retained::as_ptr(&refused).cast_mut(),));
                     return;
                 }
-                (self.ivars().item.write)(path)
+                let requested = NSString::from_str(&self.ivars().item.name)
+                    .precomposedStringWithCanonicalMapping();
+                let renamed = url.lastPathComponent().is_some_and(|assigned| {
+                    !assigned
+                        .precomposedStringWithCanonicalMapping()
+                        .isEqualToString(&requested)
+                });
+                (self.ivars().item.write)(path, renamed)
             } else {
                 Err("The drop destination did not provide a file URL.".into())
             };
 
-            let error = result.err().map(|message| {
-                let description = NSString::from_str(&message);
-                // SAFETY: The NSError user-info dictionary contains the
-                // documented localized description string.
-                unsafe {
-                    let value: &AnyObject = description.as_ref();
-                    let info = NSDictionary::from_slices(&[NSLocalizedDescriptionKey], &[value]);
-                    NSError::errorWithDomain_code_userInfo(
-                        &NSString::from_str("com.stokaro.arcforge.file-drop"),
-                        1,
-                        Some(&info),
-                    )
+            let error = match result {
+                Ok(PromiseDelivery::Written) => None,
+                Ok(PromiseDelivery::Cancelled) => Some(cancelled_promise_error()),
+                Err(message) => {
+                    let description = NSString::from_str(&message);
+                    // SAFETY: The NSError user-info dictionary contains the
+                    // documented localized description string.
+                    Some(unsafe {
+                        let value: &AnyObject = description.as_ref();
+                        let info =
+                            NSDictionary::from_slices(&[NSLocalizedDescriptionKey], &[value]);
+                        NSError::errorWithDomain_code_userInfo(
+                            &NSString::from_str("com.stokaro.arcforge.file-drop"),
+                            1,
+                            Some(&info),
+                        )
+                    })
                 }
-            });
+            };
             done.call((error.as_ref().map_or(std::ptr::null_mut(), |error| {
                 Retained::as_ptr(error).cast_mut()
             }),));
@@ -203,6 +213,12 @@ type Ended = Box<dyn FnOnce(bool)>;
 /// Foundation's NSUserCancelledError, whose feature this crate does not
 /// enable.
 const USER_CANCELLED: isize = 3072;
+
+fn cancelled_promise_error() -> Retained<NSError> {
+    // SAFETY: Foundation exports the domain for the process lifetime, and
+    // the error uses no user info. Finder dismisses a canceled promise.
+    unsafe { NSError::errorWithDomain_code_userInfo(NSCocoaErrorDomain, USER_CANCELLED, None) }
+}
 
 /// Whether a promise destination is directly in a user's temporary folder,
 /// where the Dock asks for promised files. The Dock names its own folder,

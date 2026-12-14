@@ -1501,12 +1501,22 @@ impl NativeShell {
             {
                 let items = items
                     .into_iter()
-                    .map(|item| arcforge_platform_macos::FilePromise {
-                        name: item.name,
-                        directory: item.directory,
-                        write: item.write,
-                        open: item.open,
-                        claimed: item.claimed,
+                    .map(|item| {
+                        use arcforge_platform_macos::PromiseDelivery;
+                        use arcforge_ui_egui::MacPromiseDelivery;
+
+                        arcforge_platform_macos::FilePromise {
+                            name: item.name,
+                            directory: item.directory,
+                            write: std::sync::Arc::new(move |path, renamed| {
+                                (item.write)(path, renamed).map(|result| match result {
+                                    MacPromiseDelivery::Written => PromiseDelivery::Written,
+                                    MacPromiseDelivery::Cancelled => PromiseDelivery::Cancelled,
+                                })
+                            }),
+                            open: item.open,
+                            claimed: item.claimed,
+                        }
                     })
                     .collect();
                 let repaint = context.clone();

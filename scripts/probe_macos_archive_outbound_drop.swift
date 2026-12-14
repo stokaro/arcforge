@@ -380,10 +380,47 @@ private func verifyPromisedFiles(in target: URL) throws {
         }
         try post(.leftMouseDown, guide)
         try post(.leftMouseUp, guide)
-        // Finder gives the file promise an available name when the intended
-        // name already exists. Verify both files and the source separately.
+        func conflictButton(_ title: String) -> AXUIElement? {
+            var nodes = windows(app)
+            for index in 0..<384 {
+                guard index < nodes.count else { break }
+                let node = nodes[index]
+                if attribute(node, "AXRole") as? String == "AXButton",
+                   attribute(node, "AXTitle") as? String == title {
+                    return node
+                }
+                let children = attribute(node, "AXChildren") as? [AXUIElement] ?? []
+                nodes += children.prefix(max(0, 384 - nodes.count))
+            }
+            return nil
+        }
+
+        func answerConflict(_ answer: String, frame: String) throws {
+            let button = try wait("ArcForge did not offer \(answer) for the Finder drop") {
+                guard conflictButton("Keep Both") != nil, conflictButton("Cancel") != nil else { return nil as AXUIElement? }
+                return conflictButton(answer)
+            }
+            try require(try deliveredNames(in: target) == ["Guide.txt"],
+                        "The Finder destination changed while the question was open")
+            try require(try Data(contentsOf: existingGuide) == originalGuide, "The existing file changed before confirmation")
+            try capture(output, frame)
+            try require(AXUIElementPerformAction(button, kAXPressAction as CFString) == .success,
+                        "ArcForge did not accept \(answer) for the Finder drop")
+            _ = try wait("ArcForge did not dismiss the Finder drop question") {
+                conflictButton("Keep Both") == nil ? true : nil
+            }
+        }
+
+        // Finder assigns an available name. Before fulfilling that promise
+        // the archive window lets the user stop the selection or keep both.
         try drag(cancel: false, selection: ["Guide.txt"], existing: ["Guide.txt"])
         do {
+            try answerConflict("Cancel", frame: "05-finder-conflict-cancel")
+            _ = try wait("Cancel left a written item or a recovery copy") {
+                (try? deliveredNames(in: target)) == ["Guide.txt"] && recordedCopies().isEmpty ? true : nil
+            }
+            try drag(cancel: false, selection: ["Guide.txt"], existing: ["Guide.txt"])
+            try answerConflict("Keep Both", frame: "06-finder-conflict-keep-both")
             let deliveredGuide = target.appendingPathComponent("Guide 2.txt")
             _ = try wait("Finder did not deliver the promised file under its available name") {
                 (try? Data(contentsOf: deliveredGuide)) == Data("guide bytes\n".utf8)
@@ -394,12 +431,12 @@ private func verifyPromisedFiles(in target: URL) throws {
             try require(try Data(contentsOf: existingGuide) == originalGuide, "Finder changed the preexisting file")
             try require(try Data(contentsOf: archive) == source, "The original archive changed")
         } catch {
-            try? capture(output, "05-finder-conflict-failed")
+            try? capture(output, "07-finder-conflict-failed")
             throw error
         }
         _ = finder.activate()
         RunLoop.main.run(until: Date().addingTimeInterval(0.7))
-        try capture(output, "05-finder-kept-both-files")
+        try capture(output, "07-finder-kept-both-files")
         print("Finder preserved Guide.txt and delivered the selected entry as Guide 2.txt. The ZIP is unchanged.")
     }
 }

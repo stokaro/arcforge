@@ -29,7 +29,14 @@ use crate::jobs::PreparedDocument;
 use crate::{ArchiveWorkspace, RowKey, native_path};
 
 #[cfg(target_os = "macos")]
-type PromiseWriter = Arc<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
+type PromiseWriter = Arc<dyn Fn(&Path, bool) -> Result<MacPromiseDelivery, String> + Send + Sync>;
+
+/// How the file promise for the receiver's assigned name ended.
+#[cfg(target_os = "macos")]
+pub enum MacPromiseDelivery {
+    Written,
+    Cancelled,
+}
 
 /// Write a recovery-folder copy for an app that reads the file URL, once,
 /// and give its path.
@@ -150,6 +157,21 @@ pub enum DropFeedback {
 pub struct ArchiveDragWork {
     cancel: CancellationToken,
     state: Arc<Mutex<Progress>>,
+    #[cfg(target_os = "macos")]
+    conflict_alert: Option<DropConflictAlert>,
+}
+
+#[cfg(target_os = "macos")]
+struct DropConflict {
+    name: String,
+    reply: std::sync::mpsc::Sender<bool>,
+}
+
+#[cfg(target_os = "macos")]
+struct DropConflictAlert {
+    answer: crate::NativeAlertFuture,
+    reply: std::sync::mpsc::Sender<bool>,
+    dismiss: Arc<std::sync::atomic::AtomicBool>,
 }
 
 #[derive(Default)]
@@ -173,6 +195,17 @@ struct Progress {
     /// write itself does not tell: the Dock's write may come first.
     #[cfg(target_os = "macos")]
     promised: bool,
+    /// One conflict question and answer for this Finder selection.
+    #[cfg(target_os = "macos")]
+    conflict: Option<DropConflict>,
+    #[cfg(target_os = "macos")]
+    keep_conflicts: Option<bool>,
+    /// Only the first promised output in a folder can inspect the rest of
+    /// the selection before this drop has written any of its own files.
+    #[cfg(target_os = "macos")]
+    checked_drop_folders: BTreeSet<std::path::PathBuf>,
+    #[cfg(target_os = "macos")]
+    drop_cancelled: bool,
     /// Why a file URL read during the drag could not be written. Reported
     /// only if the drop went to an app: Finder may still take the promise.
     #[cfg(target_os = "macos")]
@@ -289,7 +322,8 @@ impl ArchiveWorkspace {
         let work = ArchiveDragWork::new();
         let for_apps = offers_apps(&document, &selections);
         let mut promises = Vec::with_capacity(selections.len());
-        for (name, selection) in selections {
+        let names: Arc<[String]> = selections.iter().map(|(name, _)| name.clone()).collect();
+        for (index, (name, selection)) in selections.into_iter().enumerate() {
             let directory = selection.directory;
             let open = for_apps.then(|| {
                 self.app_opener(AppCopyPlan {
@@ -315,7 +349,7 @@ impl ArchiveWorkspace {
             promises.push(ArchiveDragRequest {
                 name,
                 directory,
-                write: self.promise_writer(&document, selection, &work, context),
+                write: self.promise_writer(&document, selection, (&names, index), &work, context),
                 open,
                 claimed: promise_claim(&work),
             });
@@ -448,14 +482,16 @@ impl ArchiveWorkspace {
         &self,
         document: &Arc<PreparedDocument>,
         selection: Selection,
+        (names, index): (&Arc<[String]>, usize),
         work: &ArchiveDragWork,
         context: &egui::Context,
     ) -> PromiseWriter {
         let document = Arc::clone(document);
+        let names = Arc::clone(names);
         let repaint = context.clone();
         let cancel = work.cancel.clone();
         let state = work.state.clone();
-        Arc::new(move |destination| {
+        Arc::new(move |destination, renamed| {
             let update = |change: &mut dyn FnMut(&mut Progress)| {
                 if let Ok(mut state) = state.lock() {
                     change(&mut state);
@@ -463,12 +499,39 @@ impl ArchiveWorkspace {
                 repaint.request_repaint();
             };
             if cancel.is_cancelled() {
-                return Err(native_path::archive_error(&ArchiveError::Cancelled));
+                return Ok(MacPromiseDelivery::Cancelled);
             }
             update(&mut |progress| {
                 progress.writing = true;
                 progress.current = None;
             });
+            let conflict = if renamed {
+                Some(&names[index])
+            } else {
+                destination.parent().and_then(|folder| {
+                    let first = state.lock().is_ok_and(|mut progress| {
+                        progress.checked_drop_folders.insert(folder.to_owned())
+                    });
+                    if !first {
+                        return None;
+                    }
+                    let mut seen = BTreeSet::new();
+                    names.iter().enumerate().find_map(|(other, name)| {
+                        (!seen.insert(name)
+                            || (other != index && folder.join(name).symlink_metadata().is_ok()))
+                        .then_some(name)
+                    })
+                })
+            };
+            let allowed =
+                allow_promised_drop(conflict.map(String::as_str), &state, &cancel, &repaint);
+            if !allowed || cancel.is_cancelled() {
+                update(&mut |progress| {
+                    progress.writing = false;
+                    progress.drop_cancelled = true;
+                });
+                return Ok(MacPromiseDelivery::Cancelled);
+            }
             let result = write_promise(
                 &document,
                 &selection,
@@ -492,7 +555,7 @@ impl ArchiveWorkspace {
                 progress.results.push(outcome);
             }
             repaint.request_repaint();
-            delivery
+            delivery.map(|()| MacPromiseDelivery::Written)
         })
     }
 
@@ -702,6 +765,80 @@ impl ArchiveWorkspace {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    pub(crate) fn service_finder_drop_conflict<
+        W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle + ?Sized,
+    >(
+        &mut self,
+        parent: &W,
+        context: &egui::Context,
+    ) {
+        use std::sync::atomic::Ordering;
+        use std::task::{Context, Poll, Waker};
+
+        let other_alert = self.native_alert_pending();
+        for work in &mut self.archive_drags {
+            if let Some(alert) = &mut work.conflict_alert {
+                if work.cancel.is_cancelled() {
+                    alert.dismiss.store(true, Ordering::Release);
+                }
+                let waker = Waker::from(Arc::new(crate::PickerRepaint(context.clone())));
+                if let Poll::Ready(answer) =
+                    alert.answer.as_mut().poll(&mut Context::from_waker(&waker))
+                {
+                    let _ = alert
+                        .reply
+                        .send(matches!(answer, crate::NativeAlertAnswer::Action(0)));
+                    work.conflict_alert = None;
+                }
+                return;
+            }
+        }
+        if other_alert {
+            return;
+        }
+
+        for work in &mut self.archive_drags {
+            let question = work
+                .state
+                .lock()
+                .ok()
+                .and_then(|mut state| state.conflict.take());
+            let Some(question) = question else { continue };
+            if work.cancel.is_cancelled() {
+                continue;
+            }
+            let dismiss = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let alert = crate::NativeAlert {
+                question: format!("Keep both items named “{}”?", question.name),
+                detail: "The destination chooses available names. Cancel stops the remaining extraction.".into(),
+                details: None,
+                actions: vec![crate::AlertAction {
+                    label: "Keep Both".into(),
+                    access_key: 'K',
+                }],
+                loses_data: false,
+                destructive: None,
+                document_close: false,
+                kind: crate::AlertKind::Question,
+                dismiss: crate::Dismiss::Cancel,
+                appearance: self.appearance,
+                close_requested: Some(Arc::clone(&dismiss)),
+            };
+            if let Some(answer) =
+                crate::lifecycle::present_alert(&mut self.native_alerts, alert, parent)
+            {
+                work.conflict_alert = Some(DropConflictAlert {
+                    answer,
+                    reply: question.reply,
+                    dismiss,
+                });
+                context.request_repaint();
+            }
+            return;
+        }
+    }
+
     pub(crate) fn update_archive_drag(&mut self) {
         for work in &self.archive_drags {
             let Ok(mut progress) = work.state.lock() else {
@@ -739,9 +876,18 @@ impl ArchiveWorkspace {
                     }
                 }
             }
+            #[cfg(target_os = "macos")]
+            if std::mem::take(&mut progress.drop_cancelled) && !progress.failed {
+                self.status = "Canceled the drop".into();
+            }
         }
-        self.archive_drags
-            .retain(|work| Arc::strong_count(&work.state) > 1 || work.writing());
+        self.archive_drags.retain(|work| {
+            #[cfg(target_os = "macos")]
+            if work.conflict_alert.is_some() {
+                return true;
+            }
+            Arc::strong_count(&work.state) > 1 || work.writing()
+        });
     }
 
     pub(crate) fn archive_drag_progress(&self, ui: &mut egui::Ui) {
@@ -821,11 +967,57 @@ fn promise_claim(work: &ArchiveDragWork) -> PromiseClaim {
     })
 }
 
+/// AppKit serializes one drag's promise writers. The worker waits for the
+/// window's answer without holding its progress lock or blocking the UI.
+#[cfg(target_os = "macos")]
+fn allow_promised_drop(
+    conflict: Option<&str>,
+    progress: &Mutex<Progress>,
+    cancel: &CancellationToken,
+    repaint: &egui::Context,
+) -> bool {
+    use std::sync::mpsc::{self, RecvTimeoutError};
+    use std::time::Duration;
+
+    let Ok(mut state) = progress.lock() else {
+        return false;
+    };
+    if let Some(keep) = state.keep_conflicts {
+        return keep;
+    }
+    let Some(name) = conflict else { return true };
+    let (reply, answer) = mpsc::channel();
+    state.conflict = Some(DropConflict {
+        name: name.to_owned(),
+        reply,
+    });
+    drop(state);
+    repaint.request_repaint();
+
+    let keep = loop {
+        if cancel.is_cancelled() {
+            break false;
+        }
+        match answer.recv_timeout(Duration::from_millis(100)) {
+            Ok(keep) => break keep,
+            Err(RecvTimeoutError::Disconnected) => break false,
+            Err(RecvTimeoutError::Timeout) => continue,
+        }
+    };
+    if let Ok(mut state) = progress.lock() {
+        state.keep_conflicts = Some(keep);
+        state.conflict = None;
+    }
+    keep
+}
+
 impl ArchiveDragWork {
     fn new() -> Self {
         Self {
             cancel: CancellationToken::new(),
             state: Arc::new(Mutex::new(Progress::default())),
+            #[cfg(target_os = "macos")]
+            conflict_alert: None,
         }
     }
 
@@ -1222,6 +1414,8 @@ mod tests {
         workspace.archive_drags.push(ArchiveDragWork {
             cancel: cancel.clone(),
             state: Arc::clone(&state),
+            #[cfg(target_os = "macos")]
+            conflict_alert: None,
         });
         assert!(workspace.hold_window_close());
         assert!(cancel.is_cancelled());

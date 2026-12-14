@@ -51,7 +51,7 @@ mod moving;
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 pub use moving::outbound::{AppCopies, ArchiveDragWork, PlannedAppCopies};
 #[cfg(target_os = "macos")]
-pub use moving::outbound::{ArchiveDragEnded, ArchiveDragRequest};
+pub use moving::outbound::{ArchiveDragEnded, ArchiveDragRequest, MacPromiseDelivery};
 #[cfg(target_os = "linux")]
 pub use moving::outbound::{DropFeedback, LinuxArchiveDragRequest};
 #[cfg(windows)]
@@ -3246,6 +3246,8 @@ impl ArchiveWorkspace {
         self.service_transition_alert(parent, context);
         self.service_shell_failure(parent, context);
         self.service_drop_choice(parent, context);
+        #[cfg(target_os = "macos")]
+        self.service_finder_drop_conflict(parent, context);
         self.service_document_choice(parent, context);
         self.service_memory_prompt(parent, context);
         self.service_save_review(parent, context);
