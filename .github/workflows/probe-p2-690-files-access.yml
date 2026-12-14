@@ -39,7 +39,7 @@ jobs:
             gnome) packages+=(gnome-shell gnome-session-bin gnome-settings-daemon fonts-cantarell xdg-desktop-portal-gtk) ;;
             plasma) packages+=(kwin-wayland plasma-workspace plasma-desktop plasma-integration breeze breeze-icon-theme xdg-desktop-portal-kde) ;;
           esac
-          timeout 360 sudo apt-get -o Acquire::http::Timeout=20 -o Acquire::Retries=1 install -y --no-install-recommends "${packages[@]}"
+          timeout 480 sudo apt-get -o Acquire::http::Timeout=20 -o Acquire::Retries=1 install -y --no-install-recommends "${packages[@]}"
       - name: Verify the exact merged Linux package
         env:
           GH_TOKEN: ${{ github.token }}

@@ -10,6 +10,7 @@ import time
 from zipfile import ZipFile, ZipInfo
 
 import pyatspi
+from gi.repository import GLib
 
 from check_linux_archive_selection import ORIGIN_PROBE, PARK, pointer_position
 from check_wayland_archive_go import wait, walk
@@ -157,15 +158,25 @@ def replay(application, output, source):
         desktop.frame().save(output / "03-refresh-command.png")
         assert refresh_item() and permission_notice() and not listed(OLD) and not listed(NEW)
         click(refresh, 1)
-        wait("Refresh Folder to close its menu", lambda: not refresh_item())
-        capture("04-refreshed-listing", lambda: archive_visible() and listed(NEW)
-                and not listed(OLD) and not permission_notice())
+
+        def recovered():
+            try:
+                return (archive_visible() and not refresh_item() and listed(NEW)
+                        and not listed(OLD) and not permission_notice())
+            except GLib.Error as error:
+                # AT-SPI can return a stale popup node as the menu disappears.
+                if "The application no longer exists" not in error.message:
+                    raise
+                app.alive()
+                return False
+
+        capture("04-refreshed-listing", recovered)
         report["checks"]["refresh_showed_replacement_without_stale_row"] = True
         assert all(path.read_bytes() == before[path.name] for path in (fixture, retired, folder / NEW))
         report["checks"]["archives_unchanged"] = True
         report["wayland"] = app.scale_record()
         report["status"] = "passed"
-    except (AssertionError, OSError) as error:
+    except (AssertionError, GLib.Error, OSError) as error:
         report["failure"] = str(error)
         with suppress(Exception):
             desktop.frame().save(output / "failure.png")
