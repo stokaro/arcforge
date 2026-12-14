@@ -90,7 +90,8 @@ function Answer-Question([string]$Text, [string]$Button, [string]$Frame) {
     try {
         $found = Wait-For "the question $Text" {
             foreach ($window in Get-ProcessWindows $process.Id) {
-                if (@(Find-NamesContaining $window $Text).Count -ne 0) {
+                if ([ArcForgeDesktop]::ClassOf($window) -eq '#32770' -and
+                    @(Find-NamesContaining $window $Text).Count -ne 0) {
                     # TaskDialog exposes its buttons as panes named by their
                     # label, with the control ID in the automation ID.
                     $control = Find-Named $window $Button
@@ -100,27 +101,38 @@ function Answer-Question([string]$Text, [string]$Button, [string]$Frame) {
                 }
             }
         } 25
+        if ($Frame) { Capture-Desktop $Frame }
+
+        $dialog = [IntPtr]$found[0]
+        # TDM_CLICK_BUTTON presses the verified control. Observe closure
+        # through Win32 without reading a disappearing UI Automation tree.
+        if (-not [AppDropDesktop]::PostMessage($dialog, 0x466, [UIntPtr][uint32]$found[1], [IntPtr]::Zero)) {
+            throw "Could not post $Button to the question $Text."
+        }
+        $null = Wait-For "the question $Text to close after $Button" {
+            @(Get-ProcessWindows $process.Id) -notcontains $dialog
+        } 15
     } catch {
-        Capture-Desktop 'app-drop-question-missing'
+        try { Capture-Desktop 'app-drop-question-failed' } catch {
+            Write-Warning 'The failure frame could not be captured.'
+        }
         foreach ($window in Get-ProcessWindows $process.Id) {
             [Console]::Error.WriteLine("ArcForge window $window $([ArcForgeDesktop]::ClassOf($window)): $([ArcForgeDesktop]::Title($window))")
             if ([ArcForgeDesktop]::ClassOf($window) -eq '#32770') {
-                foreach ($element in (Get-Root $window).FindAll([System.Windows.Automation.TreeScope]::Descendants,
-                        [System.Windows.Automation.Condition]::TrueCondition)) {
-                    $name = $element.Current.Name
-                    $codes = ($name.ToCharArray() | Where-Object { [int]$_ -gt 127 } | ForEach-Object { 'U+{0:X4}' -f [int]$_ }) -join ' '
-                    [Console]::Error.WriteLine("  $($element.Current.ControlType.ProgrammaticName) offscreen=$($element.Current.IsOffscreen): $name $codes")
+                try {
+                    foreach ($element in (Get-Root $window).FindAll([System.Windows.Automation.TreeScope]::Descendants,
+                            [System.Windows.Automation.Condition]::TrueCondition)) {
+                        $name = $element.Current.Name
+                        $codes = ($name.ToCharArray() | Where-Object { [int]$_ -gt 127 } | ForEach-Object { 'U+{0:X4}' -f [int]$_ }) -join ' '
+                        [Console]::Error.WriteLine("  $($element.Current.ControlType.ProgrammaticName) offscreen=$($element.Current.IsOffscreen): $name $codes")
+                    }
+                } catch {
+                    Write-Warning 'The failure dialog could not be inspected with UI Automation.'
                 }
             }
         }
         throw
     }
-    if ($Frame) { Capture-Desktop $Frame }
-    # TDM_CLICK_BUTTON presses the button with that control ID.
-    $null = [AppDropDesktop]::PostMessage($found[0], 0x466, [UIntPtr][uint32]$found[1], [IntPtr]::Zero)
-    $null = Wait-For "the question $Text to close" {
-        -not (@(Get-ProcessWindows $process.Id) | Where-Object { @(Find-NamesContaining $_ $Text).Count -ne 0 })
-    } 15
 }
 
 function Read-Entry([string]$Name) {
