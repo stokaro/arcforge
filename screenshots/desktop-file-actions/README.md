@@ -29,3 +29,7 @@ The installed amd64 DEB ran on Debian 13 with Dolphin 25.04.3, KWin 6.3.6 on X11
 | [Compression selection](linux-kde/05-dolphin-compress-dialog.png) | Compress starts a separate ArcForge workspace and the New Archive dialog reports two selected items. The frame was captured after raising its dialog, which initially opened behind Dolphin. |
 
 To reproduce, install the matching DEB in a disposable KDE session. Make `-Review café.zip` with one `Report.txt` entry, `Draft.txt` containing `draft` and a line break, and `Notes.txt` containing `notes` and a line break. Open their folder in Dolphin, select the ZIP in Details view, and choose **Actions > Test with ArcForge**. Leave the archive open, choose **Extract with ArcForge…** from the same menu, capture the chooser and cancel it. Select the two loose text files, choose **Compress with ArcForge…**, and cancel at New Archive. The source ZIP's bytes matched before and after the two warm actions.
+
+### Foreground activation after the fix
+
+The same KDE/X11 replay used the Linux desktop built with `cargo build --locked -p arcforge` from `61dd4ce9c`. Dolphin supplied an X11 startup timestamp on all three launches. KWin focused the [extraction chooser](linux-kde/06-dolphin-extract-focused.png) for the open archive, then the [two-file compression dialog](linux-kde/07-dolphin-compress-focused.png) in its own workspace. The replay checked each focused window and its owner before capturing it, canceled both dialogs, and confirmed the input ZIP retained its original bytes.
