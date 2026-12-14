@@ -1722,6 +1722,137 @@ fn saving_a_child_stages_only_its_parent_entry_until_the_parent_is_saved() {
 }
 
 #[test]
+fn saving_a_deep_edit_requires_a_separate_save_at_every_enclosing_level() {
+    let context = egui::Context::default();
+    let leaf = stored_zip_entries(&[(b"old.txt", b"edited payload"), (b"keep.txt", b"sibling")]);
+    let middle = stored_zip_entries(&[(b"leaf.zip", &leaf), (b"keep.txt", b"middle")]);
+    let container = stored_zip_entries(&[(b"middle.zip", &middle), (b"keep.txt", b"container")]);
+    let fixture = outer_fixture(&[(b"container.zip", &container), (b"keep.txt", b"outer")]);
+    let original = fs::read(&fixture.path).unwrap();
+    let published_leaf = fixture.directory.join("edited leaf.zip");
+    let published_middle = fixture.directory.join("edited middle.zip");
+    let published_container = fixture.directory.join("edited container.zip");
+    let published_outer = fixture.directory.join("edited outer.zip");
+    let mut workspace = opened_workspace(&fixture, &context);
+
+    for name in ["container.zip", "middle.zip", "leaf.zip"] {
+        workspace.open_file(entry_id(&workspace, name), &context);
+        finish_job(&mut workspace);
+        assert!(workspace.error.is_none(), "{name}: {:?}", workspace.error);
+    }
+    workspace.edit(
+        EditAction::Rename {
+            key: RowKey::Entry(entry_id(&workspace, "old.txt")),
+            name: "new.txt".into(),
+        },
+        &context,
+    );
+    finish_job(&mut workspace);
+    assert_eq!(workspace.levels.depth(), 3);
+
+    for (depth, entry, path) in [
+        (2, "leaf.zip", &published_leaf),
+        (1, "middle.zip", &published_middle),
+        (0, "container.zip", &published_container),
+    ] {
+        assert!(workspace.has_unsaved_changes());
+        assert!(!path.exists());
+        if depth == 1 {
+            // Cancel the middle archive's Save panel after the leaf is
+            // already published, then retry from the same staged replacement.
+            workspace.save(&context);
+            let purpose = workspace
+                .native_picker_request
+                .take()
+                .expect("Save As picker");
+            workspace.native_picker = Some(PendingNativePicker {
+                generation: workspace.generation,
+                purpose,
+                future: Box::pin(std::future::ready(Ok(None))),
+                waker: Waker::from(Arc::new(PickerRepaint(context.clone()))),
+            });
+            workspace.poll_native_picker(&context);
+            assert_eq!(workspace.levels.depth(), depth + 1);
+            assert!(workspace.has_unsaved_changes());
+            assert!(published_leaf.is_file());
+            assert!(!path.exists());
+            assert_eq!(fs::read(&fixture.path).unwrap(), original);
+        }
+        workspace.start_save_as(path.clone(), &context);
+        finish_nested_test_save(&mut workspace, &context);
+        assert!(workspace.error.is_none(), "{entry}: {:?}", workspace.error);
+        assert_eq!(workspace.levels.depth(), depth);
+        let selected = entry_id(&workspace, entry);
+        assert_eq!(workspace.selected, Some(selected));
+        let parent = workspace.document.as_ref().unwrap();
+        assert_eq!(
+            parent
+                .edits
+                .files()
+                .replaced
+                .keys()
+                .copied()
+                .collect::<Vec<_>>(),
+            [selected]
+        );
+        assert!(path.is_file());
+        assert!(!published_outer.exists());
+        assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    }
+
+    workspace.start_save_as(published_outer.clone(), &context);
+    finish_nested_test_save(&mut workspace, &context);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert!(!workspace.has_unsaved_changes());
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    drop(workspace);
+
+    // Reopen only the published outer archive, after the original workspace
+    // and its private copies were dropped. Each replacement must contain
+    // exactly the separately saved child and keep its enclosing sibling.
+    let mut restarted = ArchiveWorkspace::default();
+    restarted.open(published_outer, &context);
+    finish_job(&mut restarted);
+    let cancel = CancellationToken::new();
+    for (entry, sibling, path) in [
+        ("container.zip", &b"outer"[..], published_container),
+        ("middle.zip", &b"container"[..], published_middle),
+        ("leaf.zip", &b"middle"[..], published_leaf),
+    ] {
+        assert!(restarted.error.is_none(), "{:?}", restarted.error);
+        let document = restarted.document.as_ref().unwrap();
+        let id = entry_id(&restarted, entry);
+        for (entry_id, expected) in [
+            (id, fs::read(path).unwrap()),
+            (entry_id(&restarted, "keep.txt"), sibling.to_vec()),
+        ] {
+            let payload = arcforge_core::archive::preview_entry_payload(
+                &document.snapshot,
+                entry_id,
+                &arcforge_core::archive::ArchiveLimits::user_started(),
+                &cancel,
+            )
+            .unwrap();
+            assert!(payload.crc32_verified);
+            assert_eq!(*payload.bytes, expected);
+        }
+        restarted.open_file(id, &context);
+        finish_job(&mut restarted);
+    }
+    assert_eq!(names(&restarted), ["new.txt", "keep.txt"]);
+    let leaf = restarted.document.as_ref().unwrap();
+    let edit = arcforge_core::archive::preview_entry_payload(
+        &leaf.snapshot,
+        entry_id(&restarted, "new.txt"),
+        &arcforge_core::archive::ArchiveLimits::user_started(),
+        &cancel,
+    )
+    .unwrap();
+    assert!(edit.crc32_verified);
+    assert_eq!(*edit.bytes, b"edited payload");
+}
+
+#[test]
 fn a_changed_parent_leaves_the_edited_child_in_a_file_that_reopens() {
     let context = egui::Context::default();
     let inner = stored_zip_entries(&[(b"before.txt", b"alpha")]);
