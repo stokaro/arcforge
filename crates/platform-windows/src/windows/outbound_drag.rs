@@ -1,5 +1,5 @@
-//! A synchronous copy with deferred file paths. OLE owns the held gesture
-//! on the window thread. Only a released offer can start the worker.
+//! An OLE copy with deferred file paths. OLE owns the held gesture on the
+//! window thread. Only a released offer can start the worker.
 //! Explorer gets a private staging folder that goes after the drop, or
 //! recovery-folder copies that stay unless Explorer reports that it copied
 //! them; another app that takes the files gets recovery-folder copies that
@@ -462,13 +462,16 @@ enum AsyncDrop {
     NotStarted,
     Running,
     Finished(HRESULT, DROPEFFECT),
+    CopyReported,
     Closed,
 }
 
 impl AsyncDrop {
     fn receipt(self) -> Option<(HRESULT, DROPEFFECT)> {
-        let Self::Finished(status, effect) = self else {
-            return None;
+        let (status, effect) = match self {
+            Self::Finished(status, effect) => (status, effect),
+            Self::CopyReported => (S_OK, DROPEFFECT_COPY),
+            _ => return None,
         };
         // DoDragDrop has already accepted the transfer when EndOperation
         // reports success. Its effect still determines whether it copied.
@@ -508,8 +511,16 @@ impl Offer {
         (self.stopped)()
             || matches!(
                 self.operation.get(),
-                AsyncDrop::Finished(..) | AsyncDrop::Closed
+                AsyncDrop::Finished(..) | AsyncDrop::CopyReported | AsyncDrop::Closed
             )
+    }
+
+    fn post_completion(&self) {
+        // SAFETY: No pointer is passed. The owner thread finishes only after
+        // this COM call returns, or after DoDragDrop if it is still active.
+        if !self.owner.is_null() {
+            unsafe { PostMessageW(self.owner, FINISH_DRAG, 0, 0) };
+        }
     }
 }
 
@@ -605,6 +616,10 @@ impl IDataObject_Impl for Offer_Impl {
         // a folder, and never when it gave their paths to an app.
         // SAFETY: The caller's medium is live for this call.
         let effect = unsafe { medium_value(data) };
+        if release.as_bool() {
+            // SAFETY: With release set, the caller transfers the medium to us.
+            unsafe { ReleaseStgMedium(data.cast_mut()) };
+        }
         #[cfg(feature = "native-capture")]
         eprintln!(
             "archive drop: Shell feedback slot {:?}, effect {effect:?}",
@@ -613,9 +628,19 @@ impl IDataObject_Impl for Offer_Impl {
         if reports_copy(format.cfFormat, &self.feedback, effect) {
             self.copied.set(true);
         }
-        if release.as_bool() {
-            // SAFETY: With release set, the caller transfers the medium to us.
-            unsafe { ReleaseStgMedium(data.cast_mut()) };
+        // Explorer reports the logical effect while its worker can still be
+        // copying. The performed effect reports the finished folder copy,
+        // even on Shell versions that omit EndOperation for this transfer.
+        if format.cfFormat == self.feedback[0]
+            && effect == Some(DROPEFFECT_COPY.0)
+            && self.published.get()
+            && self.released.get() == Some(Receiver::Explorer)
+            && self.operation.get() == AsyncDrop::Running
+        {
+            self.operation.set(AsyncDrop::CopyReported);
+            #[cfg(feature = "native-capture")]
+            eprintln!("archive drop: Explorer reported the finished copy");
+            self.post_completion();
         }
         Ok(())
     }
@@ -685,18 +710,17 @@ impl IDataObjectAsyncCapability_Impl for Offer_Impl {
         _: Ref<IBindCtx>,
         effects: u32,
     ) -> windows_core::Result<()> {
-        if self.operation.get() != AsyncDrop::Running {
-            return Err(E_FAIL.into());
+        match self.operation.get() {
+            AsyncDrop::Running | AsyncDrop::CopyReported => {}
+            // The window already processed the copy receipt or stopped.
+            AsyncDrop::Closed => return Ok(()),
+            _ => return Err(E_FAIL.into()),
         }
         self.operation
             .set(AsyncDrop::Finished(status, DROPEFFECT(effects)));
         #[cfg(feature = "native-capture")]
         eprintln!("archive drop: OLE ended an asynchronous transfer");
-        // SAFETY: No pointer is passed. The owner thread finishes only after
-        // this COM call returns, or after DoDragDrop if it is still active.
-        if !self.owner.is_null() {
-            unsafe { PostMessageW(self.owner, FINISH_DRAG, 0, 0) };
-        }
+        self.post_completion();
         Ok(())
     }
 }
@@ -1094,6 +1118,7 @@ mod tests {
             Rc::new(Cell::new(AsyncDrop::NotStarted)),
             Box::new(|| {}),
             Rc::new(|| false),
+            false,
         )
     }
 
@@ -1103,6 +1128,7 @@ mod tests {
         operation: Rc<Cell<AsyncDrop>>,
         writing: Box<dyn Fn()>,
         stopped: Rc<dyn Fn() -> bool>,
+        published: bool,
     ) -> IDataObject {
         Offer {
             async_enabled: Cell::new(false),
@@ -1120,7 +1146,7 @@ mod tests {
             }))),
             prepared: Rc::new(RefCell::new(None)),
             copied,
-            published: Rc::new(Cell::new(false)),
+            published: Rc::new(Cell::new(published)),
             cancel: Rc::new(|| {}),
             owner: null_mut(),
             wants_frame: Rc::new(|| false),
@@ -1152,6 +1178,7 @@ mod tests {
                 move || started.set(started.get() + 1)
             }),
             Rc::new(|| false),
+            false,
         );
         let capability = data.cast::<IDataObjectAsyncCapability>().unwrap();
         // SAFETY: This test invokes its own apartment-bound object on the
@@ -1192,6 +1219,7 @@ mod tests {
             Rc::new(Cell::new(AsyncDrop::Running)),
             Box::new(|| {}),
             Rc::new(|| true),
+            false,
         );
         let format = FORMATETC {
             cfFormat: CF_HDROP.0,
@@ -1269,6 +1297,48 @@ mod tests {
             // release hands the new medium to the offer.
             unsafe { data.SetData(&raw const format, &raw const value, true) }.unwrap();
             assert_eq!(copied.get(), expected);
+        }
+    }
+
+    #[test]
+    fn only_a_performed_explorer_copy_can_finish_a_published_async_drop() {
+        let [performed, logical, pasted] = FEEDBACK;
+        let copy = DROPEFFECT_COPY.0;
+        for (receiver, published, format, effect, expected) in [
+            (Receiver::Explorer, true, logical, copy, None),
+            (Receiver::Explorer, true, pasted, copy, None),
+            (Receiver::Explorer, true, performed, DROPEFFECT_NONE.0, None),
+            (Receiver::App, true, performed, copy, None),
+            (Receiver::Explorer, false, performed, copy, None),
+            (
+                Receiver::Explorer,
+                true,
+                performed,
+                copy,
+                Some((DRAGDROP_S_DROP, DROPEFFECT_COPY)),
+            ),
+        ] {
+            let operation = Rc::new(Cell::new(AsyncDrop::Running));
+            let data = test_offer(
+                Rc::new(Cell::new(false)),
+                Rc::new(Cell::new(Some(receiver))),
+                operation.clone(),
+                Box::new(|| {}),
+                Rc::new(|| false),
+                published,
+            );
+            let format = FORMATETC {
+                cfFormat: format,
+                dwAspect: DVASPECT_CONTENT.0,
+                lindex: -1,
+                tymed: TYMED_HGLOBAL.0 as u32,
+                ..FORMATETC::default()
+            };
+            let value = medium(&effect.to_le_bytes()).unwrap();
+            // SAFETY: Use the data object on its creating apartment and
+            // transfer ownership of the fresh medium to SetData.
+            unsafe { data.SetData(&raw const format, &raw const value, true) }.unwrap();
+            assert_eq!(operation.get().receipt(), expected);
         }
     }
 
