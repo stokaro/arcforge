@@ -24,19 +24,31 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev \
-            libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri dbus-x11 fonts-cantarell \
+            libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri libadwaita-1-dev dbus-x11 fonts-cantarell \
             gnome-shell gnome-session-bin gnome-settings-daemon xdg-desktop-portal-gtk \
-            xvfb xauth xdotool wayland-utils imagemagick tesseract-ocr python3-gi gir1.2-gtk-4.0
+            xvfb xauth xdotool x11-utils openbox wayland-utils imagemagick tesseract-ocr \
+            python3-gi gir1.2-gtk-4.0 python3-pyatspi python3-xlib at-spi2-core
           rustup toolchain install 1.100.1 --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
       - name: Build ArcForge
-        run: cargo +1.100.1 build --locked -p arcforge
+        id: build
+        run: cargo +1.100.1 build --locked -p arcforge -p arcforge-alert-gtk
+      - name: Check Linux desktop request handling
+        run: cargo +1.100.1 test --locked -p arcforge-platform-linux desktop_open::tests
       - name: Focus the original archive after a real desktop launch
         run: |
           bash scripts/run_linux_desktop_replay.sh gnome "$GITHUB_WORKSPACE/target/debug/arcforge" \
             "$RUNNER_TEMP/arcforge-document-activation" "$GITHUB_SHA" check_wayland_document_activation.py
+      - name: Complete an X11 startup notification and keep each document's state
+        if: always() && !cancelled() && steps.build.outcome == 'success'
+        env:
+          ARCFORGE_REPLAY_SCREEN: 1920x1080
+        run: |
+          export ARCFORGE_ALERT_GTK="$GITHUB_WORKSPACE/target/debug/arcforge-alert-gtk"
+          bash scripts/run_linux_desktop_replay.sh x11 "$GITHUB_WORKSPACE/target/debug/arcforge" \
+            "$RUNNER_TEMP/arcforge-x11-document-activation" "$GITHUB_SHA" check_x11_document_windows.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:
@@ -47,4 +59,9 @@ jobs:
             ${{ runner.temp }}/arcforge-document-activation/flow/*.log
             ${{ runner.temp }}/arcforge-document-activation/flow/*.json
             ${{ runner.temp }}/arcforge-document-activation/flow/*.png
+            ${{ runner.temp }}/arcforge-x11-document-activation/*.log
+            ${{ runner.temp }}/arcforge-x11-document-activation/*.txt
+            ${{ runner.temp }}/arcforge-x11-document-activation/flow/*.log
+            ${{ runner.temp }}/arcforge-x11-document-activation/flow/*.json
+            ${{ runner.temp }}/arcforge-x11-document-activation/flow/*.png
           retention-days: 14
