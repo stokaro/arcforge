@@ -162,11 +162,15 @@ private func verifyPromisedFiles(in target: URL) throws {
         try require(AXIsProcessTrusted() && CGPreflightPostEventAccess() && CGPreflightScreenCaptureAccess(),
                     "Hosted accessibility, input, or capture is unavailable")
         let args = CommandLine.arguments
-        try require(args.count == 4, "Pass ArcForge, a ZIP fixture, and an output directory")
+        let keepBothOnly = args.last == "--sandbox-keep-both"
+        try require(args.count == (keepBothOnly ? 5 : 4),
+                    "Pass ArcForge, a ZIP fixture, an output directory and optionally --sandbox-keep-both")
         let archive = URL(fileURLWithPath: args[2])
         let source = try Data(contentsOf: archive)
         let output = URL(fileURLWithPath: args[3], isDirectory: true)
-        let target = output.appendingPathComponent("Drop Destination", isDirectory: true)
+        let target = output.appendingPathComponent(
+            keepBothOnly ? "Keep Both Destination" : "Drop Destination", isDirectory: true
+        )
         try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)
         try require(NSWorkspace.shared.open(target), "Finder could not open the fixture folder")
         let finder = try wait("Finder did not register a process") {
@@ -198,12 +202,15 @@ private func verifyPromisedFiles(in target: URL) throws {
             // grant for the archive. A path argument grants neither.
             process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
             process.arguments = ["-n", "-a", executable.path, archive.path]
+            let previous = Set(NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
+                .map(\.processIdentifier))
             try process.run()
             process.waitUntilExit()
             try require(process.terminationStatus == 0, "Launch Services did not open the archive")
             application = try wait("The packaged ArcForge did not start", timeout: 60) {
                 NSRunningApplication.runningApplications(withBundleIdentifier: identifier).first {
-                    $0.bundleURL?.resolvingSymlinksInPath() == executable.resolvingSymlinksInPath()
+                    !previous.contains($0.processIdentifier)
+                        && $0.bundleURL?.resolvingSymlinksInPath() == executable.resolvingSymlinksInPath()
                 }
             }
         } else {
@@ -489,6 +496,7 @@ private func verifyPromisedFiles(in target: URL) throws {
             _ action: String,
             requirePanel: Bool,
             frame: String,
+            existing: Bool = true,
             alreadyGranted: () -> Bool = { false }
         ) throws {
             let showsPanel = try wait("ArcForge did not ask for access or use the existing grant") {
@@ -499,8 +507,13 @@ private func verifyPromisedFiles(in target: URL) throws {
             try require(!requirePanel || showsPanel, "ArcForge skipped the first destination folder grant")
             guard showsPanel else { return }
             let button = try wait("The destination grant has no \(action) button") { conflictButton(action) }
-            try require(try Data(contentsOf: existingGuide) == originalGuide,
-                        "The existing file changed before the access decision")
+            if existing {
+                try require(try Data(contentsOf: existingGuide) == originalGuide,
+                            "The existing file changed before the access decision")
+            } else {
+                try require(try deliveredNames(in: target).isEmpty,
+                            "The empty destination changed before the access decision")
+            }
             try capture(output, frame)
             try require(AXUIElementPerformAction(button, kAXPressAction as CFString) == .success,
                         "The folder panel did not accept \(action)")
@@ -537,6 +550,11 @@ private func verifyPromisedFiles(in target: URL) throws {
             }
             try drag(cancel: false, selection: ["Guide.txt"], existing: ["Guide.txt"])
             try answerConflict("Keep Both", frame: "06-finder-conflict-keep-both")
+            if keepBothOnly {
+                try resolveFolderGrant("Allow", requirePanel: true, frame: "06-sandbox-allow-keep-both-access")
+                try verifyKeptBoth()
+                return
+            }
             if bundled {
                 try resolveFolderGrant("Cancel", requirePanel: true, frame: "06-sandbox-cancel-keep-both-access")
                 RunLoop.main.run(until: Date().addingTimeInterval(0.7))
@@ -607,7 +625,8 @@ private func verifyPromisedFiles(in target: URL) throws {
 
                 try FileManager.default.removeItem(at: existingGuide)
                 try drag(cancel: false, selection: ["Guide.txt"], existing: [])
-                try resolveFolderGrant("Allow", requirePanel: false, frame: "15-sandbox-allow-new-file") {
+                try resolveFolderGrant("Allow", requirePanel: false, frame: "15-sandbox-allow-new-file",
+                                       existing: false) {
                     (try? Data(contentsOf: existingGuide)) == archivedGuideBytes
                 }
                 _ = try wait("The sandboxed drop without a conflict did not write the file") {

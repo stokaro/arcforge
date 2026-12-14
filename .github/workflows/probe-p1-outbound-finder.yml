@@ -91,6 +91,11 @@ jobs:
           PY
           xcrun swiftc -parse-as-library -warnings-as-errors scripts/probe_macos_archive_outbound_drop.swift -o "$RUNNER_TEMP/replay-arcforge-finder"
           "$RUNNER_TEMP/replay-arcforge-finder" "$launch" "$output/ArchiveDrop.zip" "$output" 2>&1 | tee "$output/replay.log"
+          if [[ "$APP_STORE_EDITION" == true ]]; then
+            fresh="$output/keep-both"
+            mkdir "$fresh"
+            "$RUNNER_TEMP/replay-arcforge-finder" "$launch" "$output/ArchiveDrop.zip" "$fresh" --sandbox-keep-both 2>&1 | tee "$fresh/replay.log"
+          fi
       - name: Upload the replay evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

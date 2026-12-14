@@ -758,7 +758,7 @@ impl ArchiveWorkspace {
         let name = failed.name();
         let refused_file = need.path == failed.path;
         self.status = format!("“{name}” needs your permission.");
-        self.ask_access([need], move |workspace, allowed, context| {
+        self.ask_access([need], None, move |workspace, allowed, context| {
             if allowed {
                 let password = failed.password.as_ref().map(ArchivePassword::share);
                 workspace.open_document_within(

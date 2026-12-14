@@ -923,9 +923,11 @@ impl ArchiveWorkspace {
                         crate::NativeAlertAnswer::Action(1),
                     ) = (&alert.question, &answer)
                     {
+                        let cancel = work.cancel.clone();
                         self.allow_finder_drop_folder(
                             folder,
                             "review the file to replace",
+                            cancel,
                             alert.reply,
                             context,
                         );
@@ -961,9 +963,11 @@ impl ArchiveWorkspace {
                 continue;
             }
             if let DropQuestion::AuthorizeOutput(folder) = &question.question {
+                let cancel = work.cancel.clone();
                 self.allow_finder_drop_folder(
                     folder,
                     "extract the dropped files",
+                    cancel,
                     question.reply,
                     context,
                 );
@@ -994,11 +998,20 @@ impl ArchiveWorkspace {
         &mut self,
         folder: &Path,
         purpose: &str,
+        cancel: CancellationToken,
         reply: std::sync::mpsc::Sender<DropAnswer>,
         context: &egui::Context,
     ) {
+        if !self.access.is_sandboxed() {
+            let _ = reply.send(if cancel.is_cancelled() {
+                DropAnswer::Cancel
+            } else {
+                DropAnswer::FolderGranted
+            });
+            return;
+        }
         let need = crate::file_access::Need::change_folder(folder, purpose);
-        self.with_access([need], context, move |_, allowed, _| {
+        self.ask_access([need], Some(cancel), move |_, allowed, _| {
             let answer = if allowed {
                 DropAnswer::FolderGranted
             } else {
@@ -1006,6 +1019,7 @@ impl ArchiveWorkspace {
             };
             let _ = reply.send(answer);
         });
+        context.request_repaint();
     }
 
     #[cfg(target_os = "macos")]

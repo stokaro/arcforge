@@ -2077,7 +2077,7 @@ impl ArchiveWorkspace {
             return;
         }
         let need = Need::read_folder(&path, "show the archives in it");
-        self.ask_access([need], move |workspace, allowed, _| {
+        self.ask_access([need], None, move |workspace, allowed, _| {
             if allowed {
                 workspace.refresh_place(path);
             } else if workspace.expanded_places.remove(&path) {
