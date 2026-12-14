@@ -151,3 +151,16 @@ Nothing changes on macOS or Linux. The startup failure dialog, the
 session-end handling and the static C runtime are Windows-only; on macOS
 and Linux a startup failure is still reported on stderr as before. The
 six-target bundles keep their contents and checks.
+
+## Lifecycle replay after PR #846
+
+[Main run 49383728138](https://github.com/stokaro/arcforge/actions/runs/49383728138)
+tested merge commit `194b69f10`. Windows Server 2025 x64 build 26100.33828
+passed all 30 lifecycle checks, including standard-user installation without
+elevation, failed install and upgrade rollback, per-user and per-machine
+upgrade, Explorer preview on and off, default-handler preservation, and
+restoration of machine state. The earlier capture gallery above keeps its
+original source.
+[Recorded checks](after-846/x64.json) ·
+[Full report](https://github.com/stokaro/arcforge/actions/runs/49383728138/artifacts/16817146105) ·
+[Release evidence](https://github.com/stokaro/arcforge/actions/runs/49383728138/artifacts/16817760219)
