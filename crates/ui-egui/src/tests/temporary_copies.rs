@@ -2761,6 +2761,36 @@ fn a_file_url_read_after_the_drag_ended_gives_a_watched_copy() {
     assert!(path.exists(), "an app may have the late copy open");
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn a_late_file_url_request_after_rejection_leaves_no_recovery_copy() {
+    for (finder_took_the_promise, read_during_hover) in
+        [(false, false), (false, true), (true, false), (true, true)]
+    {
+        let fixture = Fixture::new(b"notes.txt");
+        let context = egui::Context::default();
+        let mut workspace = workspace_for(&fixture, &context);
+        drag_first_row(&mut workspace, &context);
+        let (requests, ended, work) = workspace.prepare_native_archive_drag(&context).unwrap();
+        workspace.native_archive_drag_started(work, &context);
+        let open = requests[0].open.as_ref().unwrap();
+        let held = read_during_hover.then(|| open().unwrap());
+        if finder_took_the_promise {
+            (requests[0].claimed)();
+        }
+        ended(finder_took_the_promise);
+        assert!(
+            open().is_err(),
+            "a late URL was offered after the drag ended"
+        );
+        workspace.update_archive_drag();
+
+        assert!(workspace.temporary.copies().is_empty());
+        assert!(held.is_none_or(|path| !path.exists()));
+        assert!(workspace.error.is_none());
+    }
+}
+
 #[cfg(windows)]
 #[test]
 fn explorer_folder_drops_can_extract_script_files() {

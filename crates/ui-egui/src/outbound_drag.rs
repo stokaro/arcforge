@@ -177,10 +177,10 @@ struct Progress {
     /// only if the drop went to an app: Finder may still take the promise.
     #[cfg(target_os = "macos")]
     open_errors: Vec<String>,
-    /// AppKit ended the drag. A receiver that reads the file URL after
-    /// that uses the copy, so the copy is handed off at once.
+    /// Once AppKit ends the drag, only an app that took the drop may read a
+    /// late file URL. None means the drag is still in progress.
     #[cfg(target_os = "macos")]
-    ended: bool,
+    ended_in_app: Option<bool>,
     /// The cursor an X11 drag asks for while the button is held.
     #[cfg(target_os = "linux")]
     cursor: Option<egui::CursorIcon>,
@@ -326,12 +326,12 @@ impl ArchiveWorkspace {
             let Ok(mut progress) = state.lock() else {
                 return;
             };
-            progress.ended = true;
             let pending = std::mem::take(&mut progress.pending);
             let open_errors = std::mem::take(&mut progress.open_errors);
             // Finder took a promise: an app did not get the copies it read
             // while the button was held.
             let to_app = accepted && !progress.promised;
+            progress.ended_in_app = Some(to_app);
             if to_app && !open_errors.is_empty() {
                 progress.results.push(PromiseOutcome {
                     delivery: Err(open_errors.join("\n")),
@@ -378,11 +378,18 @@ impl ArchiveWorkspace {
             let mut opened = opened
                 .lock()
                 .map_err(|_| "The dropped file could not be written".to_owned())?;
+            if state
+                .lock()
+                .map_err(|_| "The workspace could not register the dropped files")?
+                .ended_in_app
+                == Some(false)
+            {
+                return Err(native_path::archive_error(&ArchiveError::Cancelled));
+            }
             if let Some(result) = opened.as_ref() {
                 return result.clone();
             }
             let plan = plan.lock().ok().and_then(|mut plan| plan.take());
-            let mut late = false;
             let result = plan
                 .ok_or_else(|| "The dropped file could not be written".to_owned())
                 .and_then(AppCopyPlan::write)
@@ -395,34 +402,37 @@ impl ArchiveWorkspace {
                     let mut progress = state
                         .lock()
                         .map_err(|_| "The workspace could not register the dropped files")?;
-                    if progress.ended {
-                        // The drag is over and the receiver uses the copy.
-                        late = true;
-                        drop(progress);
-                        copies.hand_off()?;
-                    } else {
-                        progress.pending.push(copies);
+                    match progress.ended_in_app {
+                        None => progress.pending.push(copies),
+                        Some(true) => {
+                            drop(progress);
+                            copies.hand_off()?;
+                        }
+                        Some(false) => {
+                            drop(progress);
+                            copies.withdraw();
+                            return Err(native_path::archive_error(&ArchiveError::Cancelled));
+                        }
                     }
                     Ok(path)
                 });
             if let Ok(mut progress) = state.lock() {
                 progress.writing = false;
                 progress.current = None;
-                let late = late || progress.ended;
-                match &result {
-                    Ok(_) if late => {
+                match (&result, progress.ended_in_app) {
+                    (Ok(_), Some(true)) => {
                         let warnings = std::mem::take(&mut progress.handoff_warnings);
                         progress.results.push(PromiseOutcome {
                             delivery: Ok(()),
                             warning: (!warnings.is_empty()).then(|| warnings.join("\n")),
                         });
                     }
-                    Ok(_) => {}
-                    Err(error) if late => progress.results.push(PromiseOutcome {
+                    (Err(error), Some(true)) => progress.results.push(PromiseOutcome {
                         delivery: Err(error.clone()),
                         warning: None,
                     }),
-                    Err(error) => progress.open_errors.push(error.clone()),
+                    (Err(error), None) => progress.open_errors.push(error.clone()),
+                    _ => {}
                 }
             }
             repaint.request_repaint();
