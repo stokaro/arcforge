@@ -301,11 +301,9 @@ impl DocumentDesktop {
     ) {
         self.activate(id, context);
         #[cfg(target_os = "linux")]
-        {
-            self.desktop_activation = startup_token.map(|token| (id, token));
-            if self.desktop_activation.is_some() {
-                context.request_repaint_of(id);
-            }
+        if let Some(token) = startup_token {
+            self.desktop_activation = Some((id, token));
+            context.request_repaint_of(id);
         }
     }
 
@@ -657,17 +655,6 @@ impl eframe::App for DocumentDesktop {
             self.windows_focus = None;
             arcforge_platform_windows::desktop_open::focus_document(&*frame);
         }
-        #[cfg(target_os = "linux")]
-        if let Some(window) = frame.winit_window()
-            && let Some((_, token)) = self
-                .desktop_activation
-                .take_if(|focus| focus.0 == context.viewport_id())
-        {
-            use winit::platform::startup_notify::WindowExtStartupNotify;
-            use winit::window::ActivationToken;
-
-            let _ = window.apply_activation_token(ActivationToken::from_raw(token));
-        }
         if context.input(|input| input.viewport().focused == Some(true)) {
             self.last_focused = context.viewport_id();
         }
@@ -676,6 +663,25 @@ impl eframe::App for DocumentDesktop {
             self.wayland_targets
                 .associate(frame, context, &self.root.wayland_drops);
             self.route(context);
+        }
+        // A routed file-manager action may start a picker in the same frame.
+        // Consume its activation before the owning workspace runs its logic.
+        #[cfg(target_os = "linux")]
+        if let Some(window) = frame.winit_window()
+            && let Some((_, token)) = self
+                .desktop_activation
+                .take_if(|focus| focus.0 == context.viewport_id())
+        {
+            use raw_window_handle::HasWindowHandle;
+            use winit::platform::startup_notify::WindowExtStartupNotify;
+            use winit::window::ActivationToken;
+
+            if let Ok(handle) = window.window_handle() {
+                arcforge_platform_linux::focus_x11_from_startup_id(handle.as_raw(), &token);
+            }
+            let _ = window.apply_activation_token(ActivationToken::from_raw(token));
+        }
+        if context.viewport_id() == ViewportId::ROOT {
             self.root.logic(context, frame);
             #[cfg(target_os = "macos")]
             if self

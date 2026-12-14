@@ -37,9 +37,9 @@ pub use notification::{notifications_unavailable, notify};
 pub use trash::{trash, trash_unavailable};
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub use window::export_window_async;
-#[cfg(target_os = "linux")]
-pub use window::wake_x11_ime;
 pub use window::{WindowExport, export_window};
+#[cfg(target_os = "linux")]
+pub use window::{focus_x11_from_startup_id, wake_x11_ime};
 
 pub use applications::{Application, Environment, applications_for, make_default};
 #[cfg(target_os = "linux")]
