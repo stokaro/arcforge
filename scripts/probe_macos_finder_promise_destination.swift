@@ -95,12 +95,12 @@ func finderIcon(in window: AXUIElement, for file: URL) -> CGPoint? {
     for index in 0..<768 {
         guard index < nodes.count else { break }
         let node = nodes[index]
-        let labels = ["AXTitle", "AXDescription", "AXValue"].compactMap { attribute(node, $0) as? String }
+        let labels = ["AXTitle", "AXDescription", "AXValue", "AXFilename"].compactMap { attribute(node, $0) as? String }
         let url = (attribute(node, "AXURL") as? URL)?.resolvingSymlinksInPath()
         let labeled = labels.contains { label in names.contains { label == $0 || label.hasPrefix($0 + ", ") } }
         if (url == fileURL || labeled), let frame = bounds(node),
            frame.width < windowFrame.width / 2, frame.height < windowFrame.height / 2 {
-            let point = CGPoint(x: frame.midX, y: frame.minY + frame.height / 3)
+            let point = CGPoint(x: frame.midX, y: frame.midY)
             if windowFrame.contains(point) { return point }
         }
         let children = attribute(node, "AXChildren") as? [AXUIElement] ?? []
@@ -207,7 +207,14 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
         trace("\(mode) destination callback")
         guard url.isFileURL,
               url.resolvingSymlinksInPath().path == destination.resolvingSymlinksInPath().path else {
-            trace("\(mode) destination was not the selected fixture folder")
+                let path = url.resolvingSymlinksInPath()
+                if path.path == "/System/Applications" || path.path == "/Applications" {
+                    trace("\(mode) destination was the Finder applications directory; will not write there")
+                } else if path.path == URL(fileURLWithPath: NSTemporaryDirectory()).resolvingSymlinksInPath().path {
+                    trace("\(mode) destination was the user's temporary directory; will not write there")
+                } else {
+                    trace("\(mode) destination was not the selected fixture folder")
+                }
             return nil
         }
         var name = alternateName
@@ -492,8 +499,9 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
         try place(editorWindow, CGRect(x: screen.minX + screen.width * 0.53, y: screen.minY + 45,
                                        width: screen.width * 0.46, height: 190))
 
+        let textEditBundle = URL(fileURLWithPath: "/System/Applications/TextEdit.app", isDirectory: true)
         let textEdit = Process()
-        textEdit.executableURL = URL(fileURLWithPath: "/System/Applications/TextEdit.app/Contents/MacOS/TextEdit")
+        textEdit.executableURL = textEditBundle.appendingPathComponent("Contents/MacOS/TextEdit")
         textEdit.arguments = ["-NSShowAppCentricOpenPanelInsteadOfUntitledFile", "NO"]
         try textEdit.run()
         defer { if textEdit.isRunning { textEdit.terminate() } }
@@ -506,24 +514,42 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
                 as? [[String: Any]] ?? []
         }
 
+        func reveal(_ file: URL) throws {
+            let reveal = Process()
+            reveal.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+            reveal.arguments = ["-R", file.path]
+            try reveal.run()
+            reveal.waitUntilExit()
+            try require(reveal.terminationStatus == 0, "Finder could not reveal \(file.lastPathComponent)")
+        }
+
         func finderWindow() throws -> (NSRunningApplication, AXUIElement) {
-            try require(NSWorkspace.shared.open(directory), "Finder could not open the receiver's folder")
+            try reveal(textEditBundle)
             let finder = try wait("Finder did not register a process") {
                 NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first
             }
             let finderAX = AXUIElementCreateApplication(finder.processIdentifier)
-            let window = try wait("Finder did not show the receiver's folder") {
-                windows(finderAX).first { attribute($0, "AXTitle") as? String == directory.lastPathComponent }
+            AXUIElementSetMessagingTimeout(finderAX, 0.7)
+            let window = try wait("Finder did not show Applications") {
+                windows(finderAX).first { attribute($0, "AXTitle") as? String == "Applications" }
             }
             _ = finder.activate()
             _ = AXUIElementPerformAction(window, kAXRaiseAction as CFString)
             _ = try wait("Finder did not activate") {
                 NSWorkspace.shared.frontmostApplication?.processIdentifier == finder.processIdentifier ? true : nil
             }
-            key(18, flags: .maskCommand)
-            try place(window, CGRect(x: screen.minX + screen.width * 0.40, y: screen.minY + screen.height * 0.40,
-                                     width: screen.width * 0.59, height: screen.height * 0.47))
+            let top = screen.minY + 435
+            try place(window, CGRect(x: screen.minX + 8, y: top,
+                                     width: screen.width - 16, height: screen.maxY - 80 - top))
             return (finder, window)
+        }
+
+        func openedInTextEdit(_ file: URL) -> Bool {
+            windows(textEditAX).contains { window in
+                guard let value = attribute(window, "AXDocument") as? String,
+                      let document = URL(string: value), document.isFileURL else { return false }
+                return document.resolvingSymlinksInPath() == file.resolvingSymlinksInPath()
+            }
         }
 
         func holdDrag(from start: CGPoint, to end: CGPoint, tracking heldAt: inout CGPoint?) throws {
@@ -541,53 +567,62 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
             }
         }
 
-        func finderControl() throws {
-            let sourceFolder = output.appendingPathComponent("On-disk control", isDirectory: true)
+        func finderControl(onDock: Bool) throws {
+            let control = onDock ? "dock-control" : "finder-control"
+            let sourceFolder = output.appendingPathComponent(control, isDirectory: true)
             try FileManager.default.createDirectory(at: sourceFolder, withIntermediateDirectories: false)
-            let from = sourceFolder.appendingPathComponent("On-disk control.txt")
+            let from = sourceFolder.appendingPathComponent("\(control).txt")
             try promised.write(to: from, options: .withoutOverwriting)
             let (finder, window) = try finderWindow()
-            try require(NSWorkspace.shared.open(sourceFolder), "Finder could not open the control file's folder")
+            key(45, flags: .maskCommand) // Open a second Finder window.
+            try reveal(from)
             let finderAX = AXUIElementCreateApplication(finder.processIdentifier)
             let sourceWindow = try wait("Finder did not show the control file's folder") {
                 windows(finderAX).first { attribute($0, "AXTitle") as? String == sourceFolder.lastPathComponent }
             }
-            key(18, flags: .maskCommand)
-            try place(sourceWindow, CGRect(x: screen.minX + 30, y: screen.minY + screen.height * 0.40,
-                                           width: screen.width * 0.38, height: screen.height * 0.50))
-            let (start, end) = try wait("The two Finder control icons were not exposed") { () -> (CGPoint, CGPoint)? in
-                guard let start = finderIcon(in: sourceWindow, for: from),
-                      let end = finderIcon(in: window, for: receiver),
-                      abs(start.x - end.x) >= 50,
-                      hit(start, owner: finder.processIdentifier),
-                      hit(end, owner: finder.processIdentifier) else { return nil }
-                return (start, end)
+            try place(sourceWindow, CGRect(x: screen.minX + 8, y: screen.minY + 40, width: 580, height: 390))
+            let end: CGPoint
+            if onDock {
+                let tile = try settledDockItem("TextEdit")
+                end = CGPoint(x: tile.midX, y: tile.midY)
+            } else {
+                try reveal(textEditBundle)
+                end = try wait("TextEdit's Finder icon was not exposed") {
+                    finderIcon(in: window, for: textEditBundle).flatMap { hit($0, owner: finder.processIdentifier) ? $0 : nil }
+                }
             }
-            let before = drops().count
+            _ = AXUIElementPerformAction(sourceWindow, kAXRaiseAction as CFString)
+            let start = try wait("The on-disk control icon was not exposed") {
+                finderIcon(in: sourceWindow, for: from).flatMap { hit($0, owner: finder.processIdentifier) ? $0 : nil }
+            }
+            defer {
+                if let close = attribute(sourceWindow, "AXCloseButton") {
+                    _ = AXUIElementPerformAction(close as! AXUIElement, kAXPressAction as CFString)
+                }
+            }
+            trace("\(control) drag starts at \(start) and releases at \(end)")
             var heldAt: CGPoint?
             defer { if let heldAt { key(53); try? post(.leftMouseUp, heldAt) } }
             try holdDrag(from: start, to: end, tracking: &heldAt)
-            RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+            RunLoop.main.run(until: Date().addingTimeInterval(onDock ? 0.4 : 0.5))
+            if !onDock { try capture(output, "\(control)-held") }
             try post(.leftMouseUp, end)
             heldAt = nil
-            _ = try wait("The on-disk Finder control did not reach the receiver") { () -> Bool? in
-                guard let delivery = drops().dropFirst(before).first,
-                      delivery["via"] as? String == "open",
-                      let files = delivery["files"] as? [[String: String]], files.count == 1,
-                      let path = files[0]["path"], let text = files[0]["text"],
-                      URL(fileURLWithPath: path).resolvingSymlinksInPath() == from.resolvingSymlinksInPath(),
-                      Data(text.utf8) == promised else { return nil }
-                return true
+            _ = try wait("The on-disk control did not open in TextEdit") {
+                openedInTextEdit(from) ? true : nil
             }
-            trace("finder-control result: the Finder icon opened the exact on-disk file")
-            try capture(output, "finder-control-after-release")
+            trace("\(control) result: TextEdit opened the exact on-disk file")
+            try capture(output, "\(control)-after-release")
         }
 
         var failures = [String]()
-        do { try finderControl() }
-        catch {
-            failures.append("finder-control: \(error)")
-            try? capture(output, "finder-control-failed")
+        for onDock in [false, true] {
+            let control = onDock ? "dock-control" : "finder-control"
+            do { try finderControl(onDock: onDock) }
+            catch {
+                failures.append("\(control): \(error)")
+                try? capture(output, "\(control)-failed")
+            }
         }
         for mode in ["hybrid-window", "url-dock", "hybrid-dock", "hybrid-item-dock", "url-icon", "hybrid-icon", "hybrid-item-icon"] {
             do {
@@ -614,8 +649,7 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
                 }
                 try place(sourceWindow, CGRect(x: screen.minX + 30, y: screen.minY + 45,
                                                width: screen.width * 0.36, height: 250))
-                let iconCase = mode.hasSuffix("-icon")
-                if iconCase { _ = try finderWindow() }
+                let finderTarget = mode.hasSuffix("-icon") ? try finderWindow() : nil
                 _ = NSRunningApplication(processIdentifier: source.processIdentifier)?.activate()
                 if let frame = bounds(sourceWindow) {
                     let caption = CGPoint(x: frame.midX, y: frame.minY + 13)
@@ -631,11 +665,8 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
                         guard hit(start, owner: source.processIdentifier) else { return nil }
                         let end: CGPoint
                         let owner: pid_t
-                        if iconCase {
-                            guard let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first,
-                                  let window = windows(AXUIElementCreateApplication(finder.processIdentifier)).first(where: {
-                                      attribute($0, "AXTitle") as? String == directory.lastPathComponent
-                                  }), let icon = finderIcon(in: window, for: receiver) else { return nil }
+                        if let (finder, window) = finderTarget {
+                            guard let icon = finderIcon(in: window, for: textEditBundle) else { return nil }
                             end = icon
                             owner = finder.processIdentifier
                         } else if mode.hasSuffix("-dock") {
@@ -661,22 +692,13 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
                     try require(drops().count == before, "The receiver opened the \(mode) URL before release")
                     try post(.leftMouseUp, end)
                     heldAt = nil
-                    if dockCase {
-                        let found = try? wait("TextEdit did not open the \(mode) file from the Dock") { () -> Bool? in
-                            let expected = companion.resolvingSymlinksInPath()
-                            let opened = windows(textEditAX).contains { window in
-                                if let value = attribute(window, "AXDocument") as? String,
-                                   let document = URL(string: value), document.isFileURL {
-                                    return document.resolvingSymlinksInPath() == expected
-                                }
-                                let title = attribute(window, "AXTitle") as? String
-                                return title == companion.lastPathComponent || title == companion.deletingPathExtension().lastPathComponent
-                            }
-                            return opened ? true : nil
+                    if dockCase || finderTarget != nil {
+                        let found = try? wait("TextEdit did not open the \(mode) file") {
+                            openedInTextEdit(companion) ? true : nil
                         }
                         trace("\(mode) result: \(found == true ? "TextEdit opened the exact companion file" : "no matching TextEdit file opened")")
                         try capture(output, "\(mode)-after-release")
-                        try require(found == true || mode != "url-dock", "The TextEdit URL-only Dock control failed")
+                        try require(found == true || !mode.hasPrefix("url-"), "The \(mode) TextEdit control failed")
                         continue
                     }
 
@@ -691,9 +713,8 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
                         try capture(output, "\(mode)-after-release")
                         continue
                     }
-                    let expected = mode == "hybrid-window" ? "window" : "open"
                     let files = delivery?["files"] as? [[String: String]] ?? []
-                    try require(delivery?["via"] as? String == expected && files.count == 1
+                    try require(delivery?["via"] as? String == "window" && files.count == 1
                                 && files[0]["text"] == String(decoding: promised, as: UTF8.self)
                                 && URL(fileURLWithPath: files[0]["path"] ?? "").resolvingSymlinksInPath() == companion.resolvingSymlinksInPath(),
                                 "The \(mode) receiver did not read the exact companion file")
