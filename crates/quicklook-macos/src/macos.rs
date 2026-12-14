@@ -12,8 +12,8 @@ use std::time::Instant;
 use std::sync::Arc;
 
 use arcforge_core::archive::{
-    ArchivePreviewModel, PreviewFailure, PreviewOutcome, PreviewRequests, PreviewState,
-    PreviewTicket,
+    ArchivePreviewModel, PreviewFailure, PreviewLimits, PreviewOutcome, PreviewRequests,
+    PreviewSource, PreviewState, PreviewTicket, load_preview,
 };
 use block2::Block;
 use dispatch2::{DispatchQueue, MainThreadBound};
@@ -37,14 +37,15 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{
     NSArray, NSBundle, NSByteCountFormatter, NSByteCountFormatterCountStyle,
-    NSByteCountFormatterUnits, NSCoder, NSDate, NSDateFormatter, NSDateFormatterStyle,
-    NSEdgeInsets, NSError, NSMutableIndexSet, NSNotification, NSNumber, NSNumberFormatter,
-    NSNumberFormatterStyle, NSObject, NSSize, NSString, NSTimeZone, NSURL, NSUserDefaults,
+    NSByteCountFormatterUnits, NSCocoaErrorDomain, NSCoder, NSDate, NSDateFormatter,
+    NSDateFormatterStyle, NSEdgeInsets, NSError, NSFeatureUnsupportedError, NSMutableIndexSet,
+    NSNotification, NSNumber, NSNumberFormatter, NSNumberFormatterStyle, NSObject, NSSize,
+    NSString, NSTimeZone, NSURL, NSUserCancelledError, NSUserDefaults,
 };
 use objc2_uniform_type_identifiers::UTType;
 
 use crate::columns::{Column, ItemKind, Settings, item_kind, name_width_to_fill};
-use crate::load::{load, shown_diagnostic};
+use crate::load::shown_diagnostic;
 use crate::outline::{Expansion, VisibleTree, is_folder};
 use crate::text::{self, DateStyle, Formats, StateMessage};
 
@@ -353,10 +354,7 @@ define_class!(
     unsafe impl QLPreviewingController for PreviewController {
         #[unsafe(method(preparePreviewOfFileAtURL:completionHandler:))]
         fn prepare_preview_of_file(&self, url: &NSURL, handler: &Block<dyn Fn(*mut NSError)>) {
-            self.prepare(url);
-            // The view shows its own loading state, so the host can present
-            // it at once, as Apple asks; see README.md.
-            handler.call((ptr::null_mut(),));
+            self.prepare(url, handler);
         }
     }
 
@@ -457,8 +455,23 @@ fn notified_index(notification: &NSNotification) -> Option<usize> {
     node_index(Some(&item))
 }
 
+/// Complete the host request once the worker has checked the file policy.
+fn complete_preparation(handler: &Block<dyn Fn(*mut NSError)>, current: bool, excluded: bool) {
+    let code = if !current {
+        NSUserCancelledError
+    } else if excluded {
+        NSFeatureUnsupportedError
+    } else {
+        handler.call((ptr::null_mut(),));
+        return;
+    };
+    // SAFETY: Foundation provides the constant domain. There is no user info dictionary.
+    let error = unsafe { NSError::errorWithDomain_code_userInfo(NSCocoaErrorDomain, code, None) };
+    handler.call((Retained::as_ptr(&error).cast_mut(),));
+}
+
 impl PreviewController {
-    fn prepare(&self, url: &NSURL) {
+    fn prepare(&self, url: &NSURL, handler: &Block<dyn Fn(*mut NSError)>) {
         // Building the view first lets a load that fails at once show its
         // state in the presented view.
         let _ = self.view();
@@ -472,12 +485,13 @@ impl PreviewController {
                 ArchivePreviewModel::unavailable(PreviewFailure::Unreadable),
                 Some("Quick Look did not supply a file URL.".into()),
             );
+            handler.call((ptr::null_mut(),));
             return;
         };
-        self.start(path, ticket);
+        self.start(path, ticket, handler);
     }
 
-    fn start(&self, path: PathBuf, ticket: PreviewTicket) {
+    fn start(&self, path: PathBuf, ticket: PreviewTicket, handler: &Block<dyn Fn(*mut NSError)>) {
         log(&format!(
             "preparing request {}, version {}",
             ticket.generation(),
@@ -488,10 +502,34 @@ impl PreviewController {
         *self.ivars().diagnostic.borrow_mut() = None;
         self.show_model();
         let controller = MainThreadBound::new(Weak::from_retained(&self.retain()), self.mtm());
+        let completion = MainThreadBound::new(handler.copy(), self.mtm());
         let spawned = std::thread::Builder::new()
             .name("arcforge-quicklook-load".into())
             .spawn(move || {
-                let outcome = load(path, &ticket);
+                let not_archives = arcforge_core::settings::preview_policy::not_archives();
+                let excluded = arcforge_core::settings::is_not_archive(&not_archives, &path);
+                let preparation_ticket = ticket.clone();
+                DispatchQueue::main().exec_async(move || {
+                    let Some(mtm) = MainThreadMarker::new() else {
+                        return;
+                    };
+                    let current = preparation_ticket.is_current();
+                    if current && excluded {
+                        log(&format!(
+                            "declining request {}: excluded by settings",
+                            preparation_ticket.generation()
+                        ));
+                    }
+                    complete_preparation(completion.get(mtm), current, excluded);
+                });
+                if excluded {
+                    return;
+                }
+                let outcome = load_preview(
+                    PreviewSource::Path(path),
+                    &ticket,
+                    &PreviewLimits::default(),
+                );
                 DispatchQueue::main().exec_async(move || {
                     let Some(mtm) = MainThreadMarker::new() else {
                         return;
@@ -511,6 +549,7 @@ impl PreviewController {
                 ArchivePreviewModel::unavailable(PreviewFailure::Unreadable),
                 Some(format!("The preview could not start loading: {error}")),
             );
+            handler.call((ptr::null_mut(),));
         }
     }
 
@@ -1504,5 +1543,43 @@ mod tests {
         assert_eq!(finder_kind(ItemKind::Special), "Document");
         assert_eq!(capitalize_first("text"), "Text");
         assert_eq!(capitalize_first(""), "");
+    }
+}
+
+#[cfg(test)]
+mod preparation_tests {
+    use std::cell::RefCell;
+    use std::path::Path;
+    use std::rc::Rc;
+
+    use block2::RcBlock;
+
+    use super::*;
+
+    #[test]
+    fn quick_look_declines_a_listed_type_and_accepts_it_when_removed() {
+        let reported = Rc::new(RefCell::new(Vec::new()));
+        let observations = Rc::clone(&reported);
+        let handler = RcBlock::new(move |error: *mut NSError| {
+            // SAFETY: The preparation callback supplies null or a live NSError.
+            let error = unsafe { error.as_ref() };
+            observations
+                .borrow_mut()
+                .push(error.map(|e| (e.domain().to_string(), e.code())));
+        });
+        let file = Path::new("Exhibit.zip");
+        let listed = arcforge_core::settings::is_not_archive(&["zip".into()], file);
+        complete_preparation(&handler, true, listed);
+        let removed = arcforge_core::settings::is_not_archive(&[], file);
+        complete_preparation(&handler, true, removed);
+        complete_preparation(&handler, false, removed);
+        assert_eq!(
+            *reported.borrow(),
+            [
+                Some(("NSCocoaErrorDomain".into(), NSFeatureUnsupportedError)),
+                None,
+                Some(("NSCocoaErrorDomain".into(), NSUserCancelledError)),
+            ]
+        );
     }
 }

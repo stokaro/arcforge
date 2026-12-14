@@ -121,15 +121,18 @@ The adapter delivers the outcome to its UI thread and applies it only if
 ## Isolation
 
 - **macOS:** the extension runs in its own process under App Sandbox. It
-  has no network entitlement and no file access beyond the file Quick Look
-  grants. It never writes, extracts or launches archive content. Open in
+  has no network entitlement. It reads the file Quick Look grants and,
+  in a Developer ID build, the Not Archives policy from the team's
+  shared App Group. It never writes, extracts or launches archive content. Open in
   ArcForge asks Launch Services to open the previewed file with the app;
   the direct edition's extension has one temporary exception, Launch
   Services opens, for that button; see [Open in ArcForge](#open-in-arcforge).
 - **Windows:** the handler runs in Explorer's preview host process
   (`prevhost.exe`), out of process and at low integrity. ArcForge does not
-  set `DisableLowILProcessIsolation`. The handler reads only the lent
-  stream, and writes only its bounded private copy below
+  set `DisableLowILProcessIsolation`. The handler checks Not Archives in the
+  installed per-user settings when Explorer's stream supplies a filename.
+  An unnamed stream follows normal archive detection. For archive data the
+  handler reads only the lent stream and writes only its bounded private copy below
   `LocalAppData\Low`.
 
 FFI stays in one private module per adapter crate, as in the existing

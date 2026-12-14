@@ -81,6 +81,10 @@ pub fn state_message(state: PreviewState) -> Option<StateMessage> {
 
 fn unavailable(reason: PreviewFailure) -> (&'static str, &'static str) {
     match reason {
+        PreviewFailure::ExcludedBySettings => (
+            "Archive Preview Is Off for This File Type",
+            "This file type is listed under Not Archives in ArcForge Settings.",
+        ),
         PreviewFailure::Unsupported => (
             "Can’t Preview This Archive",
             "ArcForge doesn’t support this archive format or layout.",
@@ -131,6 +135,7 @@ fn partial_reason(reason: PreviewFailure) -> &'static str {
         PreviewFailure::Corrupt => "the rest of the archive is damaged",
         PreviewFailure::PasswordRequired => "the rest of the list is encrypted",
         PreviewFailure::Unsupported => "the rest of the archive is not supported",
+        PreviewFailure::ExcludedBySettings => "this file type is excluded in Settings",
         PreviewFailure::Unreadable => "the rest of the archive couldn’t be read",
         PreviewFailure::VolumesUnavailable => "the other volumes couldn’t be read",
     }

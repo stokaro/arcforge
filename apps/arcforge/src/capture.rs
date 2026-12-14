@@ -2011,6 +2011,8 @@ fn scene_metadata(
                 "path": nested.path,
                 "inside": nested.inside,
                 "read_only": nested.read_only,
+                "can_edit": nested.can_edit,
+                "staged_inner": nested.staged_inner,
                 "copied": nested.copied.map(|(copied, total)| json!({
                     "bytes": copied,
                     "total_bytes": total,
@@ -2609,6 +2611,8 @@ mod tests {
             selected_entry: None,
             inside: Some("Project files.zip › Releases/Field Notes 1.0.zip".into()),
             read_only: Some("This archive is inside another.".into()),
+            can_edit: false,
+            staged_inner: false,
             status: "Opened Field Notes 1.0.zip · Read-only".into(),
             opening: false,
             copied: None,
@@ -2636,6 +2640,7 @@ mod tests {
         assert_eq!(recorded["inspector_tab"], 1);
         let nested = &recorded["nested"];
         assert_eq!(nested["depth"], 1);
+        assert_eq!(nested["can_edit"], false);
         assert_eq!(nested["subtitle"], "in Project files.zip › Releases");
         assert_eq!(nested["folder"], "Notes/");
         assert_eq!(nested["path"][2], "Field Notes 1.0.zip");

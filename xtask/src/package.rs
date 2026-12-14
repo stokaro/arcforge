@@ -453,7 +453,7 @@ pub(crate) fn host_target(root: &Path) -> Result<String> {
         .ok_or_else(|| "rustc did not report its host target".into())
 }
 
-fn copy_file(source: &Path, destination: &Path) -> Result<()> {
+pub(crate) fn copy_file(source: &Path, destination: &Path) -> Result<()> {
     let metadata =
         fs::symlink_metadata(source).map_err(|error| format!("{}: {error}", source.display()))?;
     if !metadata.is_file() {

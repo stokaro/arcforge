@@ -186,6 +186,8 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("115-nested-open-progress", None),
     ("116-nested-archive", None),
     ("117-nested-archive-return", None),
+    ("130-nested-child-staged", None),
+    ("131-nested-parent-saved", None),
     ("119-archive-conversion-review", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
@@ -1902,6 +1904,16 @@ fn capture(
                 let progress = read_json(&clients.join("115-nested-open-progress.json"))?;
                 nested::validate_sequence(scene, &observed, &progress)?;
                 nested::verify_fixture(directory, &evidence["nested_archive_fixture"])?;
+            }
+            if matches!(
+                *scene,
+                "130-nested-child-staged" | "131-nested-parent-saved"
+            ) {
+                let progress = read_json(&clients.join("115-nested-open-progress.json"))?;
+                nested::validate_sequence(scene, &observed, &progress)?;
+                nested::verify_fixture(directory, &evidence["nested_archive_fixture"])?;
+                evidence["nested_save_back"] =
+                    nested::verify_saved_copies(directory, *scene == "131-nested-parent-saved")?;
             }
             if *scene == "104-appledouble-orphan" {
                 // Add this only now so it cannot change the earlier Files captures.

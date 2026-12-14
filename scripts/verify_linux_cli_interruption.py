@@ -28,9 +28,12 @@ def docker(context, *arguments, check=True):
 def await_decoded_data(context, container):
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
+        # Session records are replaced atomically while find walks the tree.
+        # A listed name disappearing does not invalidate the spool observation.
         files = docker(
             context, "exec", container, "/usr/bin/find", "/case/temporary",
-            "-type", "f", "-size", "+1M", "-printf", "%s\\n", check=False,
+            "-ignore_readdir_race", "-type", "f", "-size", "+1M", "-printf", "%s\\n",
+            check=False,
         )
         if files.returncode:
             output = docker(context, "logs", container, check=False)

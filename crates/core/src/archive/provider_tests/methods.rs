@@ -209,6 +209,26 @@ fn info_zip_encryption_reads_with_descriptors() {
 }
 
 #[test]
+fn encrypted_preview_uses_the_in_memory_path_after_unlock() {
+    let file = TempArchive::new(&corpus("7zip-aes256.zip"));
+    let snapshot = open_with(&file.path, PASSWORD).unwrap();
+    let entry = snapshot.entries[0].id;
+    let cancel = CancellationToken::new();
+    assert!(preview_entry_payload(&snapshot, entry, &ArchiveLimits::default(), &cancel).is_ok());
+    assert!(!snapshot.supports_spooled_preview(entry));
+    assert!(matches!(
+        prepare_entry_preview_range(
+            &snapshot,
+            entry,
+            &StreamLimits::user_started(),
+            &cancel,
+            &OpenProgressSink::default(),
+        ),
+        Err(ArchiveError::Unsupported(_))
+    ));
+}
+
+#[test]
 fn an_encrypted_entry_without_a_password_asks_for_it() {
     for name in ["7zip-aes256.zip", "7zip-zipcrypto.zip"] {
         let file = TempArchive::new(&corpus(name));

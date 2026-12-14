@@ -4,9 +4,10 @@ Scenes 112 to 114 of the native capture sequence open a ZIP stored inside
 another ZIP in the same window, as one more navigation level, and go back to
 the parent (#54). The
 [contract](../../docs/zip-browser.md#archives-inside-the-archive) describes
-the navigation, the private copy and the read-only level, and the
+the navigation, the private copy and save-back workflow, and the
 [decision record](../../docs/decisions/nested-archives.md) the choices behind
-them.
+them. The frames below record the earlier read-only workspace. The
+editable child and its save-back flow await native screenshots.
 
 Before the run the harness writes `Project files.zip` with the `zip` crate,
 not with ArcForge (`xtask/src/gui_capture/nested.rs`): a README and a plan,

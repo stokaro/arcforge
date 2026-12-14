@@ -51,6 +51,7 @@ pub enum PreviewLimit {
 #[serde(tag = "kind", content = "detail", rename_all = "snake_case")]
 pub enum PreviewFailure {
     Unsupported,
+    ExcludedBySettings,
     PasswordRequired,
     Corrupt,
     SourceChanged,

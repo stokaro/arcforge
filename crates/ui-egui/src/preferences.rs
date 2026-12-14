@@ -281,6 +281,8 @@ pub(super) struct SettingsSaver {
 struct SaveReport {
     result: Result<Settings, SaveFailure>,
     credential_warning: Option<String>,
+    #[cfg(target_os = "macos")]
+    preview_warning: Option<String>,
     forgotten_passwords: Vec<CredentialId>,
 }
 
@@ -306,6 +308,8 @@ impl SettingsSaver {
     ) -> Result<Self, String> {
         let (changes, pending) = mpsc::channel::<Change>();
         let (reply, results) = mpsc::channel();
+        #[cfg(target_os = "macos")]
+        let is_installed_settings = uses_installed_settings(&path);
         std::thread::Builder::new()
             .name("arcforge-settings".into())
             .spawn(move || {
@@ -377,7 +381,27 @@ impl SettingsSaver {
                             }
                         }
                     }
-                    let report = SaveReport { result, credential_warning, forgotten_passwords };
+                    #[cfg(target_os = "macos")]
+                    let preview_warning = if is_installed_settings
+                        && !newer_version
+                        && result.is_ok()
+                        && batch.iter().any(|change| matches!(
+                            change, Change::NotArchives(_) | Change::ResetOwned(_) | Change::Refresh
+                        ))
+                    {
+                        settings::preview_policy::publish(&path)
+                            .err()
+                            .map(|error| format!("The Quick Look settings could not be updated: {error}"))
+                    } else {
+                        None
+                    };
+                    let report = SaveReport {
+                        result,
+                        credential_warning,
+                        #[cfg(target_os = "macos")]
+                        preview_warning,
+                        forgotten_passwords,
+                    };
                     if reply.send((batch.len(), report)).is_err() {
                         return;
                     }
@@ -458,6 +482,12 @@ pub fn settings_path() -> Result<Option<PathBuf>, String> {
         dirs::config_dir(),
         std::env::var_os(settings::PORTABLE_HOME).as_deref(),
     )
+}
+
+#[cfg(target_os = "macos")]
+fn uses_installed_settings(path: &Path) -> bool {
+    std::env::var_os(settings::PORTABLE_HOME).is_none()
+        && settings_path().ok().flatten().as_deref() == Some(path)
 }
 
 pub(super) const ZIP_WRITE_LIMITS: &str = "ZIP Write Limits…";
@@ -1092,10 +1122,16 @@ impl ArchiveWorkspace {
                 );
             }
         }
+        #[cfg(target_os = "macos")]
+        let refresh_preview_policy = uses_installed_settings(&path);
         self.settings_path = Some(path);
         self.load_activity(retention, context);
         if newer_version {
             self.note_newer_settings();
+        }
+        #[cfg(target_os = "macos")]
+        if refresh_preview_policy && !newer_version && !self.settings_unreadable {
+            self.save_setting(Change::Refresh, context);
         }
         if self.style_retina.is_some() {
             super::appearance::apply(context, self.appearance);
@@ -1218,6 +1254,10 @@ impl ArchiveWorkspace {
                 Err(SaveFailure::Other(error)) => self.status = error,
             }
             if let Some(warning) = report.credential_warning {
+                self.status = warning;
+            }
+            #[cfg(target_os = "macos")]
+            if let Some(warning) = report.preview_warning {
                 self.status = warning;
             }
             forgotten.extend(report.forgotten_passwords);

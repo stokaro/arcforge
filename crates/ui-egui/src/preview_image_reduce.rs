@@ -2,10 +2,10 @@
 //! (#547). Each row, strip or tile is averaged into the preview as it is
 //! decoded and then dropped, so the full raster is never in memory.
 
-use std::io::Cursor;
+use std::io::{BufRead, Cursor, Read, Seek};
 
 use arcforge_core::archive::CancellationToken;
-use image::{DynamicImage, RgbaImage};
+use image::{DynamicImage, RgbaImage, metadata::Orientation};
 use tiff::decoder::{ChunkType, DecodingResult};
 use tiff::tags::{PlanarConfiguration, Tag};
 
@@ -136,19 +136,24 @@ const ADAM7: [[u32; 4]; 7] = [
 ];
 
 pub(super) fn png(
-    bytes: &[u8],
+    input: impl BufRead + Seek,
     side: u16,
     cancel: &CancellationToken,
 ) -> Result<DynamicImage, String> {
     let limits = png::Limits {
         bytes: MAX_PART_BYTES,
     };
-    let mut decoder = png::Decoder::new_with_limits(Cursor::new(bytes), limits);
+    let mut decoder = png::Decoder::new_with_limits(input, limits);
     decoder.set_transformations(png::Transformations::normalize_to_color8());
     decoder.set_ignore_text_chunk(true);
     decoder.set_ignore_iccp_chunk(true);
     let mut reader = decoder.read_info().map_err(png_error)?;
     let (width, height) = reader.info().size();
+    let orientation = reader
+        .info()
+        .exif_metadata
+        .as_deref()
+        .and_then(Orientation::from_exif_chunk);
     let interlaced = reader.info().interlaced;
     let channels = reader.output_color_type().0.samples();
     if reader
@@ -175,13 +180,21 @@ pub(super) fn png(
             reducer.add([x, y], across, rgba(row.data(), channels));
         }
     }
-    reducer.finish()
+    // Finish the first frame's image data and CRC before publishing pixels.
+    if reader.next_row().map_err(png_error)?.is_some() {
+        return Err("The PNG contains more rows than its first frame declares.".into());
+    }
+    let mut image = reducer.finish()?;
+    if let Some(orientation) = orientation {
+        image.apply_orientation(orientation);
+    }
+    Ok(image)
 }
 
 fn png_error(error: png::DecodingError) -> String {
     match error {
         png::DecodingError::LimitsExceeded => part_too_large("row"),
-        _ => "PNG data could not be decoded. The verified bytes remain available in Hex.".into(),
+        _ => "PNG data could not be decoded. The original bytes remain available in Hex.".into(),
     }
 }
 
@@ -189,14 +202,14 @@ fn png_error(error: png::DecodingError) -> String {
 /// may allocate one such row from the declared width alone, which a file of
 /// a few bytes can put near 2^32 pixels.
 pub(super) fn check_tiff(bytes: &[u8]) -> Result<(), String> {
-    tiff_decoder(bytes).map(drop)
+    tiff_decoder(Cursor::new(bytes)).map(drop)
 }
 
-fn tiff_decoder(bytes: &[u8]) -> Result<tiff::decoder::Decoder<Cursor<&[u8]>>, String> {
+fn tiff_decoder<R: Read + Seek>(input: R) -> Result<tiff::decoder::Decoder<R>, String> {
     let mut limits = tiff::decoder::Limits::default();
     limits.decoding_buffer_size = MAX_PART_BYTES;
     limits.intermediate_buffer_size = MAX_PART_BYTES;
-    let mut decoder = tiff::decoder::Decoder::new(Cursor::new(bytes))
+    let mut decoder = tiff::decoder::Decoder::new(input)
         .map_err(tiff_error)?
         .with_limits(limits);
     let samples = decoder
@@ -209,7 +222,7 @@ fn tiff_decoder(bytes: &[u8]) -> Result<tiff::decoder::Decoder<Cursor<&[u8]>>, S
         .and_then(|bits| bits.into_iter().max())
         .unwrap_or(1);
     let (columns, _) = decoder.chunk_dimensions();
-    let row = u64::from(columns) * u64::from(samples) * u64::from(bits) / 8;
+    let row = (u64::from(columns) * u64::from(samples) * u64::from(bits)).div_ceil(8);
     if row > MAX_PART_BYTES as u64 {
         return Err(part_too_large("strip or tile"));
     }
@@ -217,13 +230,17 @@ fn tiff_decoder(bytes: &[u8]) -> Result<tiff::decoder::Decoder<Cursor<&[u8]>>, S
 }
 
 pub(super) fn tiff(
-    bytes: &[u8],
+    input: impl Read + Seek,
     side: u16,
     cancel: &CancellationToken,
 ) -> Result<DynamicImage, String> {
-    let mut decoder = tiff_decoder(bytes)?;
+    let mut decoder = tiff_decoder(input)?;
     let (width, height) = decoder.dimensions().map_err(tiff_error)?;
     let color = decoder.colortype().map_err(tiff_error)?;
+    let orientation = decoder
+        .find_tag(Tag::Orientation)
+        .map_err(tiff_error)?
+        .and_then(|value| Orientation::from_exif(u8::try_from(value.into_u16().ok()?).ok()?));
     // A scan in black and white packs eight pixels in a byte.
     let packed = color == tiff::ColorType::Gray(1);
     let (channels, cmyk) = match color {
@@ -278,6 +295,9 @@ pub(super) fn tiff(
             columns as usize * channels
         };
         for (y, row) in (y..height).zip(samples.chunks_exact(row_bytes.max(1))) {
+            if cancel.is_cancelled() {
+                return Err(CANCELED.into());
+            }
             if packed {
                 reducer.add([x, y], 1, bits(row).take(columns as usize));
             } else if cmyk {
@@ -287,7 +307,11 @@ pub(super) fn tiff(
             }
         }
     }
-    reducer.finish()
+    let mut image = reducer.finish()?;
+    if let Some(orientation) = orientation {
+        image.apply_orientation(orientation);
+    }
+    Ok(image)
 }
 
 /// The pixels of a row in black and white, the first in the highest bit.
@@ -308,7 +332,7 @@ fn cmyk_as_rgba(pixel: &[u8; 4]) -> [u8; 4] {
 }
 
 const INVALID_TIFF: &str =
-    "TIFF data could not be decoded. The verified bytes remain available in Hex.";
+    "TIFF data could not be decoded. The original bytes remain available in Hex.";
 const UNSUPPORTED_TIFF: &str = "This TIFF is too large to decode whole, and its color format does not support a reduced preview. Open it in your default image app or view the bytes in Hex.";
 
 fn tiff_error(error: tiff::TiffError) -> String {
@@ -402,7 +426,9 @@ mod tests {
                 [(false, false), (true, false), (false, true), (true, true)]
             {
                 let bytes = encoded_png(interlaced, sixteen);
-                let reduced = png(&bytes, side, &cancel).unwrap().into_rgba8();
+                let reduced = png(Cursor::new(&bytes), side, &cancel)
+                    .unwrap()
+                    .into_rgba8();
                 assert_eq!(
                     reduced,
                     expected(side, false),
@@ -467,7 +493,7 @@ mod tests {
         };
         for side in [7, 20, 2048] {
             for (rows, sixteen) in [(1, false), (5, false), (43, false), (5, true)] {
-                let reduced = tiff(&strips(rows, sixteen), side, &cancel).unwrap();
+                let reduced = tiff(Cursor::new(&strips(rows, sixteen)), side, &cancel).unwrap();
                 assert_eq!(
                     reduced.into_rgba8(),
                     expected(side, true),
@@ -479,7 +505,9 @@ mod tests {
                     .write_image::<RGBA8>(SIZE[0], SIZE[1], &rgba)
                     .unwrap();
             });
-            let reduced = tiff(&alpha, side, &cancel).unwrap().into_rgba8();
+            let reduced = tiff(Cursor::new(&alpha), side, &cancel)
+                .unwrap()
+                .into_rgba8();
             assert_eq!(reduced, expected(side, false), "RGBA, side {side}");
         }
 
@@ -499,7 +527,7 @@ mod tests {
         ];
         for bytes in encoded {
             let whole = image::load_from_memory_with_format(&bytes, ImageFormat::Tiff).unwrap();
-            let reduced = tiff(&bytes, 2048, &cancel).unwrap();
+            let reduced = tiff(Cursor::new(&bytes), 2048, &cancel).unwrap();
             for (x, y, pixel) in whole.pixels() {
                 assert_eq!(reduced.get_pixel(x, y), pixel, "{x} {y}");
             }
@@ -579,7 +607,9 @@ mod tests {
             entries.push((262, u32::from(!white_is_zero)));
             entries.push((278, SIZE[1]));
             let bytes = raw_tiff(&entries, std::slice::from_ref(&strip), false);
-            let reduced = tiff(&bytes, 2048, &cancel).unwrap().into_rgba8();
+            let reduced = tiff(Cursor::new(&bytes), 2048, &cancel)
+                .unwrap()
+                .into_rgba8();
             let whole = image::load_from_memory_with_format(&bytes, ImageFormat::Tiff).unwrap();
             for (x, y, found) in reduced.enumerate_pixels() {
                 let gray = if white(x, y) != white_is_zero { 255 } else { 0 };
@@ -595,7 +625,12 @@ mod tests {
                 (0..SIZE[0].div_ceil(16)).map(move |x| packed([x * 16, y * 16], [16, 16]))
             })
             .collect();
-        let reduced = tiff(&raw_tiff(&entries, &tiles, true), 2048, &cancel).unwrap();
+        let reduced = tiff(
+            Cursor::new(&raw_tiff(&entries, &tiles, true)),
+            2048,
+            &cancel,
+        )
+        .unwrap();
         for (x, y, found) in reduced.into_rgba8().enumerate_pixels() {
             let gray = if white(x, y) { 255 } else { 0 };
             assert_eq!(found.0, [gray, gray, gray, 255], "{x} {y}");
@@ -618,7 +653,7 @@ mod tests {
         let refusal = check_tiff(&bytes).expect_err("one row would take 16 GiB");
         assert!(refusal.contains("96 MiB"), "{refusal}");
         assert_eq!(
-            tiff(&bytes, 20, &CancellationToken::new()),
+            tiff(Cursor::new(&bytes), 20, &CancellationToken::new()),
             Err(part_too_large("strip or tile"))
         );
     }
@@ -634,12 +669,25 @@ mod tests {
         image.write_to(&mut tiff_bytes, ImageFormat::Tiff).unwrap();
         let tiff_bytes = tiff_bytes.into_inner();
         let cancel = CancellationToken::new();
-        assert!(png(&png_bytes[..png_bytes.len() / 2], 20, &cancel).is_err());
-        assert!(tiff(&tiff_bytes[..tiff_bytes.len() / 2], 20, &cancel).is_err());
-        assert!(tiff(b"II*\0", 20, &cancel).is_err());
+        assert!(png(Cursor::new(&png_bytes[..png_bytes.len() / 2]), 20, &cancel).is_err());
+        assert!(
+            tiff(
+                Cursor::new(&tiff_bytes[..tiff_bytes.len() / 2]),
+                20,
+                &cancel
+            )
+            .is_err()
+        );
+        assert!(tiff(Cursor::new(b"II*\0"), 20, &cancel).is_err());
         cancel.cancel();
-        assert_eq!(png(&png_bytes, 20, &cancel), Err(CANCELED.into()));
-        assert_eq!(tiff(&tiff_bytes, 20, &cancel), Err(CANCELED.into()));
+        assert_eq!(
+            png(Cursor::new(&png_bytes), 20, &cancel),
+            Err(CANCELED.into())
+        );
+        assert_eq!(
+            tiff(Cursor::new(&tiff_bytes), 20, &cancel),
+            Err(CANCELED.into())
+        );
     }
 
     #[test]
