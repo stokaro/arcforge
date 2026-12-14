@@ -99,7 +99,7 @@ jobs:
           retention-days: 14
 
   notepad-drop:
-    if: github.event_name != 'schedule' || github.repository == 'stokaro/arcforge'
+    if: github.event_name != 'push' && (github.event_name != 'schedule' || github.repository == 'stokaro/arcforge')
     name: Drop an archive file on Notepad (${{ matrix.target }})
     strategy:
       fail-fast: false

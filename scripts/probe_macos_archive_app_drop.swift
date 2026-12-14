@@ -326,11 +326,13 @@ func settledDockItem(_ title: String) throws -> CGRect {
         // Held over a Dock icon for long, the Dock shows the app's windows,
         // and a release on the icon then opens nothing; `hold` keeps a
         // drop on an icon short, and its frame is captured after.
-        func drag(to goal: CGPoint, cancel: Bool, frame: String?, hold: TimeInterval = 1.2) throws -> [URL] {
-            try post(.mouseMoved, row)
-            try post(.leftMouseDown, row)
-            heldAt = row
-            let start = CGPoint(x: row.x + 12, y: row.y)
+        func drag(to goal: CGPoint, cancel: Bool, frame: String?, hold: TimeInterval = 1.2,
+                  from origin: CGPoint? = nil) throws -> [URL] {
+            let origin = origin ?? row
+            try post(.mouseMoved, origin)
+            try post(.leftMouseDown, origin)
+            heldAt = origin
+            let start = CGPoint(x: origin.x + 12, y: origin.y)
             try post(.leftMouseDragged, start)
             for step in 1...18 {
                 let fraction = CGFloat(step) / 18
@@ -344,7 +346,7 @@ func settledDockItem(_ title: String) throws -> CGRect {
             if let frame { try capture(output, frame) }
             if cancel {
                 key(53) // Escape cancels the held drag.
-                try post(.leftMouseUp, row)
+                try post(.leftMouseUp, origin)
             } else {
                 try post(.leftMouseUp, goal)
             }
@@ -426,7 +428,7 @@ func settledDockItem(_ title: String) throws -> CGRect {
             try capture(output, "diag-01-finder-ready")
             _ = arcforge.activate()
             let target = CGPoint(x: iconFrame.midX, y: iconFrame.minY + min(24, iconFrame.height / 3))
-            print("TextEdit's icon is under the drop point: \(hit(target, owner: finderApp.processIdentifier))")
+            try require(hit(target, owner: finderApp.processIdentifier), "Finder is not under the drop point")
             let held = try drag(to: target, cancel: false,
                                 frame: "diag-02-held-over-finder-icon")
             print("Copies written while held over the Finder icon: \(held.count)")
@@ -435,6 +437,42 @@ func settledDockItem(_ title: String) throws -> CGRect {
             RunLoop.main.run(until: Date().addingTimeInterval(6))
             report("8 s after the release")
             try capture(output, "diag-03-after-finder-icon-drop")
+
+            // Use the same target and pointer gesture with a real Finder item.
+            // A successful control separates a rejected archive drag from
+            // a failure to hit the app icon in the hosted desktop.
+            let controlDirectory = output.appendingPathComponent("Finder Control", isDirectory: true)
+            try FileManager.default.createDirectory(at: controlDirectory, withIntermediateDirectories: false)
+            let control = controlDirectory.appendingPathComponent("Control.txt")
+            try Data(original.utf8).write(to: control)
+            _ = finderApp.activate()
+            key(45, flags: .maskCommand) // Open a second Finder window.
+            let (revealed, _) = try runTool("/usr/bin/open", ["-R", control.path])
+            try require(revealed == 0, "Finder did not reveal the on-disk control")
+            let controlWindow = try wait("Finder has no window with the control file") {
+                windows(finder).first { attribute($0, "AXTitle") as? String == "Finder Control" }
+            }
+            try place(controlWindow, CGRect(x: screen.minX + 8, y: screen.minY + 40, width: 580, height: 390))
+            let controlPoint = try wait("The control file is not visible in Finder") { () -> CGPoint? in
+                for node in everything(controlWindow) {
+                    let names = ["AXTitle", "AXValue", "AXDescription", "AXFilename"]
+                        .compactMap { attribute(node, $0) as? String }
+                    guard names.contains("Control.txt") || names.contains("Control"),
+                          let frame = bounds(node), frame.width >= 16, frame.height >= 16 else { continue }
+                    let point = CGPoint(x: frame.midX, y: frame.minY + min(24, frame.height / 3))
+                    if hit(point, owner: finderApp.processIdentifier) { return point }
+                }
+                return nil
+            }
+            try require(hit(target, owner: finderApp.processIdentifier), "The control window covers the app icon")
+            _ = try drag(to: target, cancel: false, frame: "diag-04-held-finder-file", from: controlPoint)
+            let openedControl = try wait("TextEdit did not open the on-disk control file from Finder") {
+                windows(editor).first { (attribute($0, "AXTitle") as? String)?.contains("Control") == true }
+            }
+            try require((attribute(openedControl, "AXDocument") as? String)?.hasSuffix("/Control.txt") == true,
+                        "TextEdit opened another document instead of the Finder control")
+            print("Finder opened the on-disk control in TextEdit at the same drop point.")
+            try capture(output, "diag-05-after-finder-control")
             return
         }
 
