@@ -472,6 +472,10 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
         defer { if editor.isRunning { editor.terminate(); editor.waitUntilExit() } }
         let editorAX = AXUIElementCreateApplication(editor.processIdentifier)
         let editorWindow = try wait("The file URL receiver did not open") { windows(editorAX).first }
+        _ = NSRunningApplication(processIdentifier: editor.processIdentifier)?.activate()
+        _ = try wait("The URL receiver did not reach the foreground") {
+            NSWorkspace.shared.frontmostApplication?.processIdentifier == editor.processIdentifier ? true : nil
+        }
         let screen = CGDisplayBounds(CGMainDisplayID())
         try place(editorWindow, CGRect(x: screen.minX + screen.width * 0.53, y: screen.minY + 45,
                                        width: screen.width * 0.46, height: 190))
@@ -482,115 +486,135 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
                 as? [[String: Any]] ?? []
         }
 
+        var failures = [String]()
         for mode in ["hybrid-window", "hybrid-dock", "url-icon", "hybrid-icon"] {
-            let source = Process()
-            source.executableURL = Bundle.main.executableURL
-            let companion = output.appendingPathComponent("Companion URL-\(mode).txt")
-            try promised.write(to: companion, options: .withoutOverwriting)
-            let traceFile = output.appendingPathComponent("\(mode)-source.log")
-            try Data().write(to: traceFile, options: .withoutOverwriting)
-            let sourceLog = try FileHandle(forWritingTo: traceFile)
-            defer { try? sourceLog.close() }
-            source.arguments = ["--source", mode, output.appendingPathComponent("Unused destination").path, companion.path]
-            source.standardOutput = sourceLog
-            source.standardError = sourceLog
-            try source.run()
-            var heldAt: CGPoint?
-            defer {
-                if let heldAt { key(53); try? post(.leftMouseUp, heldAt) }
-                if source.isRunning { source.terminate(); source.waitUntilExit() }
-            }
-            let sourceAX = AXUIElementCreateApplication(source.processIdentifier)
-            let sourceWindow = try wait("The \(mode) promise source did not open") {
-                windows(sourceAX).first { attribute($0, "AXTitle") as? String == "Promise source" }
-            }
-            try place(sourceWindow, CGRect(x: screen.minX + 30, y: screen.minY + 45,
-                                           width: screen.width * 0.36, height: 250))
-            let iconCase = mode.hasSuffix("-icon")
-            if iconCase {
-                try require(NSWorkspace.shared.open(directory), "Finder could not open the receiver's folder")
-                let finder = try wait("Finder did not register a process") {
-                    NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first
-                }
-                let finderAX = AXUIElementCreateApplication(finder.processIdentifier)
-                let finderWindow = try wait("Finder did not show the receiver's folder") {
-                    windows(finderAX).first { attribute($0, "AXTitle") as? String == directory.lastPathComponent }
-                }
-                _ = finder.activate()
-                _ = AXUIElementPerformAction(finderWindow, kAXRaiseAction as CFString)
-                _ = try wait("Finder did not activate") {
-                    NSWorkspace.shared.frontmostApplication?.processIdentifier == finder.processIdentifier ? true : nil
-                }
-                key(18, flags: .maskCommand)
-                try place(finderWindow, CGRect(x: screen.minX + screen.width * 0.46, y: screen.minY + screen.height * 0.40,
-                                               width: screen.width * 0.53, height: screen.height * 0.47))
-            }
-            _ = NSRunningApplication(processIdentifier: source.processIdentifier)?.activate()
-            let (start, end) = try wait("The \(mode) endpoints were not exposed") { () -> (CGPoint, CGPoint)? in
-                guard let frame = bounds(sourceWindow),
-                      NSWorkspace.shared.frontmostApplication?.processIdentifier == source.processIdentifier else { return nil }
-                let start = CGPoint(x: frame.midX, y: frame.midY)
-                guard hit(start, owner: source.processIdentifier) else { return nil }
-                let end: CGPoint
-                let owner: pid_t
-                if iconCase {
-                    guard let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first,
-                          let window = windows(AXUIElementCreateApplication(finder.processIdentifier)).first(where: {
-                              attribute($0, "AXTitle") as? String == directory.lastPathComponent
-                          }), let icon = finderIcon(in: window, for: receiver) else { return nil }
-                    end = icon
-                    owner = finder.processIdentifier
-                } else if mode == "hybrid-dock" {
-                    guard let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first,
-                          let tile = dockItem("File URL Receiver"), tile.width >= 24 else { return nil }
-                    RunLoop.main.run(until: Date().addingTimeInterval(0.7))
-                    guard dockItem("File URL Receiver") == tile else { return nil }
-                    end = CGPoint(x: tile.midX, y: tile.midY)
-                    owner = dock.processIdentifier
-                } else {
-                    guard let window = bounds(editorWindow) else { return nil }
-                    end = CGPoint(x: window.midX, y: window.midY)
-                    owner = editor.processIdentifier
-                }
-                return hit(end, owner: owner) ? (start, end) : nil
-            }
-
-            let before = drops().count
-            try post(.mouseMoved, start)
-            try post(.leftMouseDown, start)
-            heldAt = start
-            for step in 1...14 {
-                let fraction = CGFloat(step) / 14
-                let point = CGPoint(x: start.x + (end.x - start.x) * fraction,
-                                    y: start.y + (end.y - start.y) * fraction)
-                try post(.leftMouseDragged, point)
-                heldAt = point
-            }
-            try capture(output, "\(mode)-held")
-            try require(drops().count == before, "The receiver opened the \(mode) URL before release")
-            try post(.leftMouseUp, end)
-            heldAt = nil
-
-            let delivery: [String: Any]?
             do {
-                delivery = try wait("The \(mode) receiver did not open a file") {
-                    drops().dropFirst(before).first
+                let source = Process()
+                source.executableURL = Bundle.main.executableURL
+                let companion = output.appendingPathComponent("Companion URL-\(mode).txt")
+                try promised.write(to: companion, options: .withoutOverwriting)
+                let traceFile = output.appendingPathComponent("\(mode)-source.log")
+                try Data().write(to: traceFile, options: .withoutOverwriting)
+                let sourceLog = try FileHandle(forWritingTo: traceFile)
+                defer { try? sourceLog.close() }
+                source.arguments = ["--source", mode, output.appendingPathComponent("Unused destination").path, companion.path]
+                source.standardOutput = sourceLog
+                source.standardError = sourceLog
+                try source.run()
+                var heldAt: CGPoint?
+                defer {
+                    if let heldAt { key(53); try? post(.leftMouseUp, heldAt) }
+                    if source.isRunning { source.terminate(); source.waitUntilExit() }
+                }
+                let sourceAX = AXUIElementCreateApplication(source.processIdentifier)
+                let sourceWindow = try wait("The \(mode) promise source did not open") {
+                    windows(sourceAX).first { attribute($0, "AXTitle") as? String == "Promise source" }
+                }
+                try place(sourceWindow, CGRect(x: screen.minX + 30, y: screen.minY + 45,
+                                               width: screen.width * 0.36, height: 250))
+                let iconCase = mode.hasSuffix("-icon")
+                if iconCase {
+                    try require(NSWorkspace.shared.open(directory), "Finder could not open the receiver's folder")
+                    let finder = try wait("Finder did not register a process") {
+                        NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first
+                    }
+                    let finderAX = AXUIElementCreateApplication(finder.processIdentifier)
+                    let finderWindow = try wait("Finder did not show the receiver's folder") {
+                        windows(finderAX).first { attribute($0, "AXTitle") as? String == directory.lastPathComponent }
+                    }
+                    _ = finder.activate()
+                    _ = AXUIElementPerformAction(finderWindow, kAXRaiseAction as CFString)
+                    _ = try wait("Finder did not activate") {
+                        NSWorkspace.shared.frontmostApplication?.processIdentifier == finder.processIdentifier ? true : nil
+                    }
+                    key(18, flags: .maskCommand)
+                    try place(finderWindow, CGRect(x: screen.minX + screen.width * 0.46, y: screen.minY + screen.height * 0.40,
+                                                   width: screen.width * 0.53, height: screen.height * 0.47))
+                }
+                _ = NSRunningApplication(processIdentifier: source.processIdentifier)?.activate()
+                if let frame = bounds(sourceWindow) {
+                    let caption = CGPoint(x: frame.midX, y: frame.minY + 13)
+                    try require(hit(caption, owner: source.processIdentifier), "The source title bar was not exposed")
+                    try post(.leftMouseDown, caption)
+                    try post(.leftMouseUp, caption)
+                }
+                do {
+                    let (start, end) = try wait("The \(mode) endpoints were not exposed") { () -> (CGPoint, CGPoint)? in
+                        guard let frame = bounds(sourceWindow),
+                              NSWorkspace.shared.frontmostApplication?.processIdentifier == source.processIdentifier else { return nil }
+                        let start = CGPoint(x: frame.midX, y: frame.midY)
+                        guard hit(start, owner: source.processIdentifier) else { return nil }
+                        let end: CGPoint
+                        let owner: pid_t
+                        if iconCase {
+                            guard let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first,
+                                  let window = windows(AXUIElementCreateApplication(finder.processIdentifier)).first(where: {
+                                      attribute($0, "AXTitle") as? String == directory.lastPathComponent
+                                  }), let icon = finderIcon(in: window, for: receiver) else { return nil }
+                            end = icon
+                            owner = finder.processIdentifier
+                        } else if mode == "hybrid-dock" {
+                            guard let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first,
+                                  let tile = dockItem("File URL Receiver"), tile.width >= 24 else { return nil }
+                            RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+                            guard dockItem("File URL Receiver") == tile else { return nil }
+                            end = CGPoint(x: tile.midX, y: tile.midY)
+                            owner = dock.processIdentifier
+                        } else {
+                            guard let window = bounds(editorWindow) else { return nil }
+                            end = CGPoint(x: window.midX, y: window.midY)
+                            owner = editor.processIdentifier
+                        }
+                        return hit(end, owner: owner) ? (start, end) : nil
+                    }
+
+                    let before = drops().count
+                    try post(.mouseMoved, start)
+                    try post(.leftMouseDown, start)
+                    heldAt = start
+                    for step in 1...14 {
+                        let fraction = CGFloat(step) / 14
+                        let point = CGPoint(x: start.x + (end.x - start.x) * fraction,
+                                            y: start.y + (end.y - start.y) * fraction)
+                        try post(.leftMouseDragged, point)
+                        heldAt = point
+                    }
+                    try capture(output, "\(mode)-held")
+                    try require(drops().count == before, "The receiver opened the \(mode) URL before release")
+                    try post(.leftMouseUp, end)
+                    heldAt = nil
+
+                    let delivery: [String: Any]?
+                    do {
+                        delivery = try wait("The \(mode) receiver did not open a file") {
+                            drops().dropFirst(before).first
+                        }
+                    } catch {
+                        if mode == "url-icon" { throw error }
+                        trace("\(mode) result: no file opened")
+                        try capture(output, "\(mode)-after-release")
+                        continue
+                    }
+                    let expected = mode == "hybrid-window" ? "window" : "open"
+                    let files = delivery?["files"] as? [[String: String]] ?? []
+                    try require(delivery?["via"] as? String == expected && files.count == 1
+                                && files[0]["text"] == String(decoding: promised, as: UTF8.self)
+                                && URL(fileURLWithPath: files[0]["path"] ?? "").resolvingSymlinksInPath() == companion.resolvingSymlinksInPath(),
+                                "The \(mode) receiver did not read the exact companion file")
+                    trace("\(mode) result: receiver opened the exact companion file")
+                    try capture(output, "\(mode)-after-release")
+                } catch {
+                    trace("\(mode) foreground: \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "unknown")")
+                    trace("\(mode) source bounds: \(String(describing: bounds(sourceWindow)))")
+                    trace("\(mode) receiver bounds: \(String(describing: bounds(editorWindow)))")
+                    try? capture(output, "\(mode)-failed")
+                    throw error
                 }
             } catch {
-                if mode == "url-icon" { throw error }
-                trace("\(mode) result: no file opened")
-                try capture(output, "\(mode)-after-release")
-                continue
+                failures.append("\(mode): \(error)")
             }
-            let expected = mode == "hybrid-window" ? "window" : "open"
-            let files = delivery?["files"] as? [[String: String]] ?? []
-            try require(delivery?["via"] as? String == expected && files.count == 1
-                        && files[0]["text"] == String(decoding: promised, as: UTF8.self)
-                        && URL(fileURLWithPath: files[0]["path"] ?? "").resolvingSymlinksInPath() == companion.resolvingSymlinksInPath(),
-                        "The \(mode) receiver did not read the exact companion file")
-            trace("\(mode) result: receiver opened the exact companion file")
-            try capture(output, "\(mode)-after-release")
         }
+        try require(failures.isEmpty, failures.joined(separator: "\n"))
     }
 
 }
