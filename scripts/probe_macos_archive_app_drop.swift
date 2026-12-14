@@ -71,13 +71,16 @@ func namedRow(_ window: AXUIElement, _ name: String) -> AXUIElement? {
 
 func appIcon(in window: AXUIElement, for bundle: URL) -> CGPoint? {
     let names = [bundle.lastPathComponent, bundle.deletingPathExtension().lastPathComponent]
+    let appURL = bundle.resolvingSymlinksInPath()
     guard let windowFrame = bounds(window) else { return nil }
     var nodes = attribute(window, "AXChildren") as? [AXUIElement] ?? []
     for index in 0..<768 {
         guard index < nodes.count else { break }
         let node = nodes[index]
         let labels = ["AXTitle", "AXDescription", "AXValue"].compactMap { attribute(node, $0) as? String }
-        if labels.contains(where: names.contains), let frame = bounds(node),
+        let url = (attribute(node, "AXURL") as? URL)?.resolvingSymlinksInPath()
+        let labeled = labels.contains { label in names.contains { label == $0 || label.hasPrefix($0 + ", ") } }
+        if (url == appURL || labeled), let frame = bounds(node),
            frame.width < windowFrame.width / 2, frame.height < windowFrame.height / 2 {
             let point = CGPoint(x: frame.midX, y: frame.midY)
             if windowFrame.contains(point) { return point }
@@ -557,8 +560,11 @@ func settledDockItem(_ title: String) throws -> CGRect {
 
         if args.last == "--finder-app-icon" {
             let directory = receiverBundle.deletingLastPathComponent()
+            func directoryContents() throws -> Set<String> {
+                try Set(FileManager.default.contentsOfDirectory(atPath: directory.path)).subtracting([".DS_Store"])
+            }
             let sourceBytes = try Data(contentsOf: archive)
-            let directoryContents = try Set(FileManager.default.contentsOfDirectory(atPath: directory.path))
+            let existingFiles = try directoryContents()
             let existingRecords = Set(recordedCopies())
             let existingDeliveries = deliveries().count
             try require(NSWorkspace.shared.open(directory), "Finder could not open the probe applications folder")
@@ -609,7 +615,7 @@ func settledDockItem(_ title: String) throws -> CGRect {
                 let file = opened.path
                 return file.hasPrefix(directory.path + "/") ? true : nil
             }
-            try require(try Set(FileManager.default.contentsOfDirectory(atPath: directory.path)) == directoryContents,
+            try require(try directoryContents() == existingFiles,
                         "Finder left an extracted file next to the app")
             try require(try Data(contentsOf: archive) == sourceBytes, "The Finder icon drop changed the archive")
             try capture(output, "09-finder-app-icon-after-drop")
