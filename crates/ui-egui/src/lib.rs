@@ -5346,16 +5346,23 @@ impl ArchiveWorkspace {
     }
 
     fn preview_window_focused(&self, context: &egui::Context) -> bool {
-        self.preview_window.is_some()
-            && (context.embed_viewports()
-                || context.input(|input| {
-                    input
-                        .raw
-                        .viewports
-                        .get(&preview_window_id(context.viewport_id()))
-                        .and_then(|viewport| viewport.focused)
-                        .unwrap_or(false)
-                }))
+        if self.preview_window.is_none() {
+            return false;
+        }
+        if context.embed_viewports() {
+            return true;
+        }
+        // Both viewport_id and input lock the context. A worker waiting to
+        // repaint can block a nested read while the first read is still held.
+        let preview = preview_window_id(context.viewport_id());
+        context.input(|input| {
+            input
+                .raw
+                .viewports
+                .get(&preview)
+                .and_then(|viewport| viewport.focused)
+                .unwrap_or(false)
+        })
     }
 
     fn show_preview_window(&mut self, context: &egui::Context) {
