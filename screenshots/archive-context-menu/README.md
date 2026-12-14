@@ -341,3 +341,33 @@ merged #846 at `194b69f10`. The two entries removed and restored, all eight
 selected rows, and both Open With payloads matched the original run.
 [Confirmed results](gnome-wayland-actions/merged-confirmation.json) ·
 [Hosted frames](https://github.com/stokaro/arcforge/actions/runs/49402767755/artifacts/16815502734)
+
+## Run a command from each Plasma Wayland menu
+
+The merged #846 package on Plasma could lose an earlier selected row when
+Ctrl was released just after the mouse button. The window received both
+release events in order, and ArcForge read the frame's final modifier state.
+The candidate uses the modifier state recorded on a single primary release.
+The ArcForge test reproduced the previous single-row outcome and passed
+with both rows selected after the correction.
+[Exact main reproduction](https://github.com/stokaro/arcforge/actions/runs/49402767755/artifacts/16816660638)
+
+The replay ran KWin and Plasma 6.6.7 Wayland on Ubuntu 26.04 x64 with
+light appearance. It built the app from `ac72c406a95427632e9ed9b0a9966f5e1b548cba`,
+which has the same selection code as `2a6268910`, and used the launcher
+files from the merged bundle at `194b69f10`. The unaltered 1600 × 1000
+frames include the nested desktop, ArcForge's window chrome, and the menu.
+The compositor ran at 1×.
+
+| Menu and command | Right-click | Shift+F10 |
+| --- | --- | --- |
+| Delete Selected in the group menu | [Menu](plasma-wayland-actions/01-pointer-group-menu.png) · [Staged view](plasma-wayland-actions/01-pointer-group-deleted.png) | [Menu](plasma-wayland-actions/03-keyboard-group-menu.png) · [Staged view](plasma-wayland-actions/03-keyboard-group-deleted.png) |
+| Select All in the background menu | [Menu](plasma-wayland-actions/02-pointer-background-menu.png) · [Selection](plasma-wayland-actions/02-pointer-background-select-all.png) | [Menu](plasma-wayland-actions/04-keyboard-background-menu.png) · [Selection](plasma-wayland-actions/04-keyboard-background-select-all.png) |
+| Open With in the row menu | [Menu](plasma-wayland-actions/05-pointer-row-menu.png) · [Submenu](plasma-wayland-actions/05-pointer-open-with-submenu.png) | [Menu](plasma-wayland-actions/06-keyboard-row-menu.png) · [Submenu](plasma-wayland-actions/06-keyboard-open-with-submenu.png) |
+
+All six commands passed. Delete staged only the two selected entries and
+Undo restored both. Select All marked every entry, and the local desktop
+handler received the intended member's exact bytes on both routes.
+The ZIP stayed byte-for-byte unchanged.
+[Report](plasma-wayland-actions/replay.json) ·
+[Hosted run](https://github.com/stokaro/arcforge/actions/runs/49407941031)
