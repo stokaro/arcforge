@@ -486,10 +486,10 @@ impl ArchiveDrag {
             );
             // SAFETY: The drag image is a live NSImage valid as frame contents.
             unsafe { drag.setDraggingFrame_contents(frame, Some(icon.as_ref())) };
-            items.push(drag);
             if let Some(url_provider) = url_provider {
                 // Its own item, so an app that reads file URLs finds one; it
-                // has no image of its own, and Finder takes the promise.
+                // has no image of its own. Offer it first to test whether
+                // Finder considers the order when dropping on an app icon.
                 let url_item = NSPasteboardItem::new();
                 if !url_item.setDataProvider_forTypes(
                     ProtocolObject::from_ref(&*url_provider),
@@ -506,6 +506,7 @@ impl ArchiveDrag {
                 items.push(url_drag);
                 providers.push(url_provider);
             }
+            items.push(drag);
         }
         let source = DragSource::alloc(mtm).set_ivars(DragState {
             ended: Cell::new(false),
