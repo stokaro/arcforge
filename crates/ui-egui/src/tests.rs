@@ -7113,7 +7113,10 @@ fn recent_archives_from_two_windows_are_present_on_the_next_launch() {
 
     let mut after_remove = ArchiveWorkspace::default();
     after_remove.load_settings(settings.clone(), &context);
-    assert_eq!(after_remove.recent_archives, [second.path.clone()]);
+    assert_eq!(
+        after_remove.recent_archives,
+        std::slice::from_ref(&second.path)
+    );
     after_remove.run_menu_command(
         MenuCommand::RecentArchive(RecentArchiveChange::Cleared),
         &context,

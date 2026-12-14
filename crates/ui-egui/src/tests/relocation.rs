@@ -105,7 +105,10 @@ fn moving_to_an_alias_of_a_recovery_folder_forgets_the_recent_archive() {
     workspace.open(fixture.path.clone(), &context);
     finish_job(&mut workspace);
     workspace.poll_background(&context);
-    assert_eq!(workspace.recent_archives, [fixture.path.clone()]);
+    assert_eq!(
+        workspace.recent_archives,
+        std::slice::from_ref(&fixture.path)
+    );
 
     workspace.move_into(alias.clone(), &context);
     finish_relocation(&mut workspace, &context);

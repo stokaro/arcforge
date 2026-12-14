@@ -30,9 +30,11 @@ The macOS build that GitHub publishes is the [free edition](install-macos.md#wha
 | ArcForge | Show All |  |
 | ArcForge | Quit ArcForge | Command-Q |
 | File | New Archive… | Command-N |
+| File | New Window | Option-Command-N |
 | File › New Archive with Preset | Edit Presets… |  |
 | File | Open… | Command-O |
 | File | Open by Path… |  |
+| File › Open Recent | Clear Recent Archives |  |
 | File | Open As… |  |
 | File | Quick Look | Command-Y |
 | File | Close Archive | Command-W |
@@ -166,6 +168,7 @@ The macOS build that GitHub publishes is the [free edition](install-macos.md#wha
 | Menu | Command | Shortcut |
 | --- | --- | --- |
 | File | New archive… | Ctrl+N |
+| File | New window | Ctrl+Alt+N |
 | File › New archive with preset | Edit presets… |  |
 | File | Open archive… | Ctrl+O |
 | File | Open by path… |  |
@@ -289,6 +292,7 @@ The macOS build that GitHub publishes is the [free edition](install-macos.md#wha
 | Menu | Command | Shortcut |
 | --- | --- | --- |
 | File | New Archive… | Ctrl+N |
+| File | New Window | Ctrl+Alt+N |
 | File › New Archive with Preset | Edit Presets… |  |
 | File | Open Archive… | Ctrl+O |
 | File | Open by Path… |  |
