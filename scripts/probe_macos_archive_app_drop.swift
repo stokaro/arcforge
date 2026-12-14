@@ -301,12 +301,19 @@ func settledDockItem(_ title: String) throws -> CGRect {
         }
         let screen = CGDisplayBounds(CGMainDisplayID())
         try place(window, CGRect(x: screen.minX + 6, y: screen.minY + 36, width: 900, height: 440))
-        let sourceFrame = try wait("The ArcForge frame was unavailable") { bounds(window) }
-        let row = try wait("The Notes.txt row was unavailable") { () -> CGPoint? in
-            guard let row = namedRow(window, "Notes.txt"), let frame = bounds(row) else { return nil }
-            let point = CGPoint(x: frame.minX + min(75, frame.width / 4), y: frame.midY)
-            return sourceFrame.contains(point) && hit(point, owner: application.processIdentifier) ? point : nil
+        func sourcePoint() throws -> CGPoint {
+            _ = arcforge.activate()
+            return try wait("The active ArcForge window did not expose the Notes.txt drag grip") { () -> CGPoint? in
+                guard arcforge.isActive, let sourceFrame = bounds(window),
+                      let row = namedRow(window, "Notes.txt"), let frame = bounds(row)
+                else { return nil }
+                // This root-level row's file icon is the fixed grip before
+                // its name. The surrounding row also starts marquee selection.
+                let point = CGPoint(x: frame.minX + 30, y: frame.midY)
+                return sourceFrame.contains(point) && hit(point, owner: application.processIdentifier) ? point : nil
+            }
         }
+        let row = try sourcePoint()
         try post(.leftMouseDown, row)
         try post(.leftMouseUp, row)
         _ = try wait("The Notes.txt row was not selected") { selected(namedRow(window, "Notes.txt")) ? true : nil }
@@ -327,6 +334,9 @@ func settledDockItem(_ title: String) throws -> CGRect {
         // and a release on the icon then opens nothing; `hold` keeps a
         // drop on an icon short, and its frame is captured after.
         func drag(to goal: CGPoint, cancel: Bool, frame: String?, hold: TimeInterval = 1.2) throws -> [URL] {
+            let row = try sourcePoint()
+            try require(selected(namedRow(window, "Notes.txt")) && !selected(namedRow(window, "Other.txt")),
+                        "The source drag must start with only Notes.txt selected")
             try post(.mouseMoved, row)
             try post(.leftMouseDown, row)
             heldAt = row
@@ -389,10 +399,10 @@ func settledDockItem(_ title: String) throws -> CGRect {
         }
         let receiverFrame = try wait("The receiver window frame was unavailable") { bounds(receiverWindow) }
         let dropPoint = CGPoint(x: receiverFrame.midX, y: receiverFrame.midY + 10)
+        _ = try sourcePoint()
         _ = try wait("The receiver window was not under the drop point") {
             hit(dropPoint, owner: receiver.processIdentifier) ? true : nil
         }
-        _ = arcforge.activate()
         let heldOverWindow = try drag(to: dropPoint, cancel: false, frame: "02-held-over-app-window")
         print("Copies written while held over the app's window: \(heldOverWindow.count)")
         let windowCopy = try wait("The app's window did not read a recorded recovery-folder copy") { () -> URL? in
@@ -426,7 +436,6 @@ func settledDockItem(_ title: String) throws -> CGRect {
         // ArcForge refuses, so TextEdit opens only that copy. The icon
         // moved when the receiver's joined the Dock.
         let textEditIcon = try settledDockItem("TextEdit")
-        _ = arcforge.activate()
         _ = try drag(to: CGPoint(x: textEditIcon.midX, y: textEditIcon.midY), cancel: false, frame: nil, hold: 0.4)
         _ = try wait("TextEdit did not open Notes.txt from its Dock icon") { notesOpenInTextEdit() ? true : nil }
         try capture(output, "04-textedit-after-dock-drop")
