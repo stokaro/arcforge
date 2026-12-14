@@ -1,0 +1,62 @@
+name: Replay archive drag onto an X11 launcher
+
+on:
+  push:
+    branches: [probe/p2-540-x11-launcher]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  launcher:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      PACKAGE_RUN: "49383728138"
+      PRODUCT_SOURCE: 194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49
+      TARGET: x86_64-unknown-linux-gnu
+      XCURSOR_THEME: Adwaita
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install native X11 replay packages
+        run: |
+          sudo apt-get -o Acquire::http::Timeout=25 -o Acquire::Retries=1 update
+          sudo apt-get -o Acquire::http::Timeout=25 -o Acquire::Retries=1 install -y --no-install-recommends \
+            dbus-x11 libglib2.0-bin libegl-mesa0 libgl1-mesa-dri xvfb xauth xdotool imagemagick \
+            python3-xlib python3-pyatspi at-spi2-core tesseract-ocr tesseract-ocr-eng \
+            libgtk-4-1 libadwaita-1-0 xdg-desktop-portal xdg-desktop-portal-gtk \
+            x11-utils openbox libxfixes3 libxcursor1 adwaita-icon-theme xfce4-panel xfconf mousepad
+      - name: Verify the packaged ArcForge build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          dist="$RUNNER_TEMP/package"
+          bundle="arcforge-0.1.0-dev-$TARGET"
+          mkdir -p "$dist"
+          gh run view "$PACKAGE_RUN" --repo "$GITHUB_REPOSITORY" --json headSha,jobs > "$dist/package-run.json"
+          jq -e --arg source "$PRODUCT_SOURCE" --arg job "Native $TARGET" \
+            '.headSha == $source and any(.jobs[]; .name == $job and .conclusion == "success")' "$dist/package-run.json"
+          gh run download "$PACKAGE_RUN" --repo "$GITHUB_REPOSITORY" --name "arcforge-$TARGET" --dir "$dist"
+          (cd "$dist" && sha256sum --check "$bundle.tar.gz.sha256" && tar -xzf "$bundle.tar.gz")
+          jq -e --arg source "$PRODUCT_SOURCE" --arg target "$TARGET" \
+            '.source_commit == $source and .target == $target and .source_dirty == false' "$dist/$bundle/BUILD-INFO.json"
+          printf 'ARCFORGE_PROBE_APP=%s\n' "$dist/$bundle/arcforge" >> "$GITHUB_ENV"
+      - name: Replay Escape and drop on the Mousepad launcher
+        run: |
+          dpkg-query -W xfce4-panel mousepad openbox > "$RUNNER_TEMP/x11-launcher-versions.txt"
+          bash scripts/run_linux_desktop_replay.sh x11 "$ARCFORGE_PROBE_APP" \
+            "$RUNNER_TEMP/arcforge-x11-launcher" "$PRODUCT_SOURCE" check_x11_archive_launcher.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: archive-x11-launcher
+          path: |
+            ${{ runner.temp }}/x11-launcher-versions.txt
+            ${{ runner.temp }}/arcforge-x11-launcher/*.log
+            ${{ runner.temp }}/arcforge-x11-launcher/flow/*.log
+            ${{ runner.temp }}/arcforge-x11-launcher/flow/*.png
+            ${{ runner.temp }}/arcforge-x11-launcher/flow/report.json
+          retention-days: 14
