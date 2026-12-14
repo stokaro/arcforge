@@ -9,6 +9,10 @@ on:
         description: Compare current and legacy AppKit file promise destinations in Finder
         type: boolean
         default: false
+      url_conflict_probe:
+        description: Test Finder conflict choices using a lazy file URL alone
+        type: boolean
+        default: false
   push:
     branches: [p1/zip-outbound-release-integration, feat/540-follow-up]
 
@@ -17,7 +21,7 @@ permissions:
 
 jobs:
   finder-drop:
-    if: (github.event_name != 'schedule' || github.repository == 'stokaro/arcforge') && !inputs.promise_destination_probe
+    if: (github.event_name != 'schedule' || github.repository == 'stokaro/arcforge') && !inputs.promise_destination_probe && !inputs.url_conflict_probe
     strategy:
       fail-fast: false
       matrix:
@@ -76,7 +80,7 @@ jobs:
           retention-days: 14
 
   finder-promise-destination:
-    if: inputs.promise_destination_probe
+    if: inputs.promise_destination_probe || inputs.url_conflict_probe
     strategy:
       fail-fast: false
       matrix:
@@ -93,6 +97,8 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Drop both AppKit file promises onto a conflicting name in Finder
+        env:
+          TEST_URL_CONFLICT: ${{ inputs.url_conflict_probe }}
         run: |
           set -euo pipefail
           output="$RUNNER_TEMP/arcforge-finder-promise-destination"
@@ -103,6 +109,10 @@ jobs:
           xcrun clang -fobjc-arc -Wall -Wextra -Werror -c "$probe.m" -o "$RUNNER_TEMP/probe-view.o"
           xcrun swiftc -parse-as-library -warnings-as-errors -import-objc-header "$probe.h" \
             "$probe.swift" "$RUNNER_TEMP/probe-view.o" -o "$RUNNER_TEMP/replay-finder-promise"
+          if [[ "$TEST_URL_CONFLICT" == true ]]; then
+            "$RUNNER_TEMP/replay-finder-promise" "$output" "$output" --url-conflict 2>&1 | tee "$output/replay.log"
+            exit
+          fi
           receiver="$RUNNER_TEMP/Promise Receiver/File URL Receiver.app"
           mkdir -p "$receiver/Contents/MacOS"
           xcrun swiftc -warnings-as-errors scripts/probe_macos_url_receiver.swift -o "$receiver/Contents/MacOS/url-receiver"

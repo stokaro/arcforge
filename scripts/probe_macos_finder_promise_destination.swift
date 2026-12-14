@@ -202,7 +202,12 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
     override func mouseDown(with event: NSEvent) {
         let start = convert(event.locationInWindow, from: nil)
         let icon = NSRect(x: start.x - 16, y: start.y - 16, width: 32, height: 32)
-        if mode.hasPrefix("url-"), let companion {
+        if mode.hasPrefix("url-lazy-") {
+            guard let writer = companionWriter() else { return }
+            let item = NSDraggingItem(pasteboardWriter: writer)
+            item.setDraggingFrame(icon, contents: NSWorkspace.shared.icon(for: .plainText))
+            beginDraggingSession(with: [item], event: event, source: self)
+        } else if mode.hasPrefix("url-"), let companion {
             let item = NSDraggingItem(pasteboardWriter: companion as NSURL)
             item.setDraggingFrame(icon, contents: NSWorkspace.shared.icon(for: .plainText))
             beginDraggingSession(with: [item], event: event, source: self)
@@ -331,7 +336,8 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
                 withExtendedLifetime(window) { app.run() }
                 return
             }
-            try require(args.count == 3, "Pass an output directory and the receiver app bundle")
+            try require(args.count == 3 || (args.count == 4 && args[3] == "--url-conflict"),
+                        "Pass an output directory and the receiver app bundle")
             let env = ProcessInfo.processInfo.environment
             try require(env["GITHUB_ACTIONS"] == "true" && env["RUNNER_ENVIRONMENT"] == "github-hosted",
                         "Use the isolated hosted desktop")
@@ -339,17 +345,22 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
                         "Hosted accessibility, input, or capture is unavailable")
             let output = URL(fileURLWithPath: args[1], isDirectory: true)
             var failures = [String]()
-            for mode in ["modern", "legacy", "hybrid-lazy", "choice-cancel", "choice-keep", "choice-replace"] {
+            let urlConflictOnly = args.count == 4
+            let modes = urlConflictOnly ? ["url-lazy-cancel", "url-lazy-keep", "url-lazy-replace"]
+                : ["modern", "legacy", "hybrid-lazy", "choice-cancel", "choice-keep", "choice-replace"]
+            for mode in modes {
                 do { try run(output, mode: mode) }
                 catch {
                     failures.append("\(mode): \(error)")
                     try? capture(output, "\(mode)-failed")
                 }
             }
-            do { try runApp(output, receiver: URL(fileURLWithPath: args[2], isDirectory: true)) }
-            catch {
-                failures.append("App destinations: \(error)")
-                try? capture(output, "app-destinations-failed")
+            if !urlConflictOnly {
+                do { try runApp(output, receiver: URL(fileURLWithPath: args[2], isDirectory: true)) }
+                catch {
+                    failures.append("App destinations: \(error)")
+                    try? capture(output, "app-destinations-failed")
+                }
             }
             try require(failures.isEmpty, failures.joined(separator: "\n"))
         } catch {
@@ -382,7 +393,15 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
                                       y: screen.minY + screen.height * 0.34,
                                       width: screen.width * 0.51, height: screen.height * 0.54))
 
-        let companion = output.appendingPathComponent("Companion URL-\(mode).txt")
+        let urlConflict = mode.hasPrefix("url-lazy-")
+        let companion: URL
+        if urlConflict {
+            let prepared = output.appendingPathComponent("Companion URL-\(mode)", isDirectory: true)
+            try FileManager.default.createDirectory(at: prepared, withIntermediateDirectories: false)
+            companion = prepared.appendingPathComponent(requestedName)
+        } else {
+            companion = output.appendingPathComponent("Companion URL-\(mode).txt")
+        }
         if !mode.contains("-lazy") {
             try promised.write(to: companion, options: .withoutOverwriting)
         }
@@ -441,6 +460,15 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
         try require(before == [requestedName], "The \(mode) source wrote before release")
         try post(.leftMouseUp, end)
         heldAt = nil
+
+        if urlConflict {
+            var verified = false
+            defer { if !verified { key(53) } }
+            try verifyFinderURLConflict(output, mode: mode, finder: finderAX, destination: folder,
+                                        existing: existing, companion: companion)
+            verified = true
+            return
+        }
 
         let chosen: String? = switch mode {
         case "choice-cancel": "Cancel"
@@ -525,6 +553,51 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
                     "The original file did not match the choice during the \(mode) probe")
         try capture(output, "\(mode)-after-release")
     }
+
+    @MainActor private static func verifyFinderURLConflict(
+        _ output: URL, mode: String, finder: AXUIElement, destination: URL, existing: URL, companion: URL
+    ) throws {
+        func button(_ titles: Set<String>) -> AXUIElement? {
+            var nodes = windows(finder)
+            for index in 0..<384 {
+                guard index < nodes.count else { break }
+                let node = nodes[index]
+                if attribute(node, "AXRole") as? String == "AXButton",
+                   let title = attribute(node, "AXTitle") as? String, titles.contains(title) {
+                    return node
+                }
+                let children = attribute(node, "AXChildren") as? [AXUIElement] ?? []
+                nodes += children.prefix(max(0, 384 - nodes.count))
+            }
+            return nil
+        }
+
+        let canceled = mode == "url-lazy-cancel"
+        let keepBoth = mode == "url-lazy-keep"
+        let titles: Set<String> = canceled ? ["Stop", "Cancel"] : [keepBoth ? "Keep Both" : "Replace"]
+        let action = try wait("Finder did not offer \(titles.sorted()) for \(mode)") { button(titles) }
+        try require(try Data(contentsOf: existing) == original,
+                    "Finder changed the destination before confirming the replacement")
+        try capture(output, "\(mode)-question")
+        try require(AXUIElementPerformAction(action, kAXPressAction as CFString) == .success,
+                    "Finder did not accept the selected conflict action")
+        _ = try wait("The \(mode) conflict dialog did not close") { button(titles) == nil ? true : nil }
+        _ = try wait("The \(mode) destination bytes did not match the choice") {
+            guard let names = try? FileManager.default.contentsOfDirectory(atPath: destination.path)
+                .filter({ $0 != ".DS_Store" }) else { return nil as Bool? }
+            let retained = (try? Data(contentsOf: existing)) == (canceled || keepBoth ? original : promised)
+            guard retained, names.count == (keepBoth ? 2 : 1) else { return nil }
+            if keepBoth {
+                guard let other = names.first(where: { $0 != requestedName }),
+                      (try? Data(contentsOf: destination.appendingPathComponent(other))) == promised else { return nil }
+            }
+            return true
+        }
+        try require(try Data(contentsOf: companion) == promised, "Finder removed or changed the source copy")
+        try capture(output, "\(mode)-after-release")
+        trace("\(mode) passed: native Finder question, correct destination bytes, and source copy preserved")
+    }
+
     @MainActor private static func runApp(_ output: URL, receiver: URL) throws {
         let directory = receiver.deletingLastPathComponent()
         let deliveries = directory.appendingPathComponent("received-urls.json")
