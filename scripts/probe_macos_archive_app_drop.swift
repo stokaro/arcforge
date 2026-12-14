@@ -392,8 +392,8 @@ func settledDockItem(_ title: String) throws -> CGRect {
                 }
                 for window in windows(app) { print("ArcForge window: \(texts(window, limit: 40).joined(separator: " | "))") }
             }
-            let (opened, _) = try runTool("/usr/bin/open", ["/System/Applications"])
-            try require(opened == 0, "open did not show the Applications folder in Finder")
+            let (opened, _) = try runTool("/usr/bin/open", ["-R", "/System/Applications/TextEdit.app"])
+            try require(opened == 0, "open did not reveal TextEdit in Finder")
             let finderApp = try wait("Finder is not running") {
                 NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first
             }
@@ -403,15 +403,14 @@ func settledDockItem(_ title: String) throws -> CGRect {
                 windows(finder).first { (attribute($0, "AXTitle") as? String) == "Applications" }
             }
             try place(finderWindow, CGRect(x: screen.minX + 8, y: screen.minY + 480, width: screen.width - 16, height: 270))
-            RunLoop.main.run(until: Date().addingTimeInterval(1.5))
-            // Type-select scrolls TextEdit into view and selects it.
             _ = finderApp.activate()
-            RunLoop.main.run(until: Date().addingTimeInterval(0.8))
-            for code: CGKeyCode in [17, 14, 7, 17, 14, 2, 34, 17] {
-                key(code)
-                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            _ = AXUIElementPerformAction(finderWindow, kAXRaiseAction as CFString)
+            _ = try wait("Finder did not activate after revealing TextEdit") {
+                NSWorkspace.shared.frontmostApplication?.processIdentifier == finderApp.processIdentifier ? true : nil
             }
-            RunLoop.main.run(until: Date().addingTimeInterval(1.2))
+            // Resizing the window may scroll the selection away. Reveal the exact app again.
+            let (revealedApp, _) = try runTool("/usr/bin/open", ["-R", "/System/Applications/TextEdit.app"])
+            try require(revealedApp == 0, "Finder did not reveal TextEdit after resizing")
             let item = try wait("TextEdit's icon in the Finder window was not found") { () -> AXUIElement? in
                 everything(finderWindow).first { node in
                     let names = ["AXTitle", "AXValue", "AXDescription", "AXFilename"].compactMap { attribute(node, $0) as? String }
