@@ -87,14 +87,10 @@ def verify_large_rewrite(cli, archive, source, size, initial_digest):
     original = sha256_file(archive)
     copy = archive.with_name("renamed-zip64.zip")
     args = ("--entry", "0", "--name", "renamed.bin", "--output", copy)
-    failure = edit(cli, "rename", archive, *args, expected=4)
+    failure = edit(cli, "rename", archive, *args, "--max-entry-bytes", str(size - 1), expected=4)
     assert failure["kind"] == "limit_exceeded" and not copy.exists()
-    limits = (
-        "--max-entry-bytes", str(size),
-        "--max-total-bytes", str(size),
-        "--time-limit-seconds", "240",
-    )
-    report = edit(cli, "rename", archive, *args, *limits)
+    assert sha256_file(archive) == original
+    report = edit(cli, "rename", archive, *args)
     assert report["entries_renamed"] == 1 and report["retained_crc32_verified"]
     assert sha256_file(archive) == original
     assert read_large(copy, "renamed.bin", size) == initial_digest
@@ -104,13 +100,19 @@ def verify_large_rewrite(cli, archive, source, size, initial_digest):
         stream.seek(-1, os.SEEK_END)
         stream.write(b"\xa5")
     replacement_digest = sha256_file(source)
-    report = edit(cli, "update", archive, "--in-place", *limits, inputs=[source])["report"]
+    report = edit(cli, "update", archive, "--in-place", "--max-entry-bytes", str(size),
+                  "--max-total-bytes", str(size), "--time-limit-seconds", "240", inputs=[source])["report"]
     assert report["publication"] == "replace_source" and report["files_replaced"] == 1
     assert report["retained_crc32_verified"]
     assert replacement_digest != initial_digest
     assert read_large(archive, source.name, size) == replacement_digest
     assert sha256_file(source) == replacement_digest
-    return {"save_as_sha256": initial_digest, "in_place_and_input_sha256": replacement_digest}
+    return {
+        "explicit_entry_limit_failure": "original bytes preserved and destination not created",
+        "save_as_sha256": initial_digest,
+        "save_as_used_default_limits": True,
+        "in_place_and_input_sha256": replacement_digest,
+    }
 
 
 def has_zip64_footer(path):

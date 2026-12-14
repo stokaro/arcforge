@@ -1663,7 +1663,10 @@ size. See the [independent verification](#verify-new-zip-creation).
 Run the independent Python reader against the built CLI. Use a new evidence
 directory. `--large-entry` creates sparse inputs of 4 GiB − 2 bytes and
 4 GiB + 17 bytes. It checks the ZIP and ZIP64 variants and streams an
-independent SHA-256 comparison for each. `--entry-count` creates 65,536
+independent SHA-256 comparison for each. For the ZIP64 member, Save As with
+an explicit per-entry allowance one byte below the member's size must leave
+the source unchanged and the destination absent. Save As with the default
+settings must preserve the member's bytes. `--entry-count` creates 65,536
 empty files and checks ZIP64 creation both at exactly 65,535 records and
 above that count, including the parent directory record.
 

@@ -103,3 +103,26 @@ then compare the original SHA-256 and directory entries.
 ```sh
 arcforge-cli rename original.zip --entry 0 --name renamed.txt --in-place --json
 ```
+
+## Packaged macOS ARM64 boundary replay
+
+The complete verifier passed on APFS on macOS 27.2.1 (26B131) using the
+[macOS ARM64 free package](https://github.com/stokaro/arcforge/actions/runs/49383728138/artifacts/16808430096)
+from main at `194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49`. The ZIP matched its
+SHA-256 sidecar, and the package reported the same clean source revision.
+The run combined `--large-entry`, `--large-offset`, and `--entry-count`.
+[Replay record](verification/zip64-packaged-macos-arm64.json)
+
+- The 4 GiB + 17-byte member was verified independently. The explicit
+  per-entry limit one byte below the member's size left the source unchanged
+  and created no destination. Default Save As preserved the full payload.
+- The Stored case read back records at the reserved ZIP64 offset and beyond
+  it after Save As and verified a rewrite across that boundary. The 5 GiB
+  read budget refused an in-place save without changing the source or leaving
+  a staged file.
+- ZIP64 creation and rewrite were checked at the 65,535-record boundary and
+  above it using Python's independent ZIP reader.
+
+This replay covers CLI write boundaries for [#66](https://github.com/stokaro/arcforge/issues/66).
+The 95.55-second elapsed time includes fixture generation and independent
+verification. It does not measure GUI indexing or frame latency.

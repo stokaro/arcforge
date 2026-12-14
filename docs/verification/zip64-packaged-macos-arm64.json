@@ -1,0 +1,100 @@
+{
+  "source_commit": "194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49",
+  "package_artifact": "https://github.com/stokaro/arcforge/actions/runs/49383728138/artifacts/16808430096",
+  "target": "aarch64-apple-darwin",
+  "compiler": "rustc 1.100.1",
+  "cli_sha256": "d90bf8f94ba6d14cd116e63d45ab1c6666ab5c70e5c80ecca381bcf9fd3cb196",
+  "verifier_sha256": "7e4ad979e95bb7508fe6eefac1304282ed59571f4bd57d0cfba04db39ac5fc89",
+  "host": {
+    "os": "macOS",
+    "version": "27.2.1",
+    "build": "26B131",
+    "architecture": "arm64",
+    "filesystem": "APFS"
+  },
+  "command": "python3 -B scripts/verify_zip_creation.py --cli <packaged arcforge-cli> --directory <new directory> --large-entry --large-offset --entry-count",
+  "elapsed_seconds_including_fixture_generation_and_verification": 95.55,
+  "checks": {
+    "independent_reader": {
+      "name": "Python zipfile",
+      "version": "3.15.2"
+    },
+    "classic": "verified",
+    "separate": {
+      "outputs": [
+        "Empty folder.zip",
+        "notes.txt.zip",
+        "notes.txt (2).zip"
+      ],
+      "late_name_preflight": "verified",
+      "source_inputs": "unchanged"
+    },
+    "portable_cleanup": {
+      "verified_removals": 2,
+      "raw_retained_metadata": "verified",
+      "source_archive": "unchanged"
+    },
+    "zip64_rewrite_count": {
+      "source_entries": 65536,
+      "zip64_save_as_entries": 65535,
+      "classic_in_place_entries": 65534,
+      "raw_comment_and_extra": "verified"
+    },
+    "zip64_interop": {
+      "signed_and_unsigned_wide_descriptors": {
+        "save_as": "raw headers, descriptor, CRC and payload verified",
+        "in_place": "raw headers, descriptor, CRC and payload verified",
+        "corruption_refused": [
+          "crc",
+          "compressed-size",
+          "size"
+        ]
+      },
+      "retained_locator_shaped_comment": "full ZIP64 footer and comment verified",
+      "small_replacements": "exact local and central sizes with no unnecessary ZIP64 fields"
+    },
+    "classic_boundary_entry": {
+      "logical_bytes": 4294967294,
+      "compressed_archive_bytes": 19542066,
+      "sha256": "2aac6cef7fee5b6abfe5654de17df75c98deff9ebc82351ce15ac0e99f9b060c"
+    },
+    "zip64_entry": {
+      "logical_bytes": 4294967313,
+      "compressed_archive_bytes": 19542121,
+      "sha256": "0a05f7ccc43a8e6c830fd3b8ad9dfc0129ce8f65fd6cc96be998988a1871fe21",
+      "rewrite": {
+        "explicit_entry_limit_failure": "original bytes preserved and destination not created",
+        "save_as_sha256": "0a05f7ccc43a8e6c830fd3b8ad9dfc0129ce8f65fd6cc96be998988a1871fe21",
+        "save_as_used_default_limits": true,
+        "in_place_and_input_sha256": "1aeb7e39d77b047185ce863cc4aceb5fcfffb33f1af12f9b23464787459ef8ba"
+      }
+    },
+    "zip64_offsets": {
+      "source_archive_bytes": 4294967812,
+      "created_local_offsets": [
+        0,
+        4294967295,
+        4294967393
+      ],
+      "save_as_local_offsets": [
+        0,
+        4294967295,
+        4294967393
+      ],
+      "in_place_local_offsets": [
+        0,
+        4294967294,
+        4294967392
+      ],
+      "retained_payload_and_raw_metadata": "verified",
+      "source_sha256": "cb15e906d39024f16dde19dda0fd13d8a0205aed3a324155910a76a32196351e",
+      "read_limit_failure": "original bytes preserved and staging removed"
+    },
+    "zip64_count": {
+      "exact_sentinel_entries": 65535,
+      "files": 65536,
+      "entries": 65537,
+      "archive_bytes": 9699530
+    }
+  }
+}
