@@ -17,9 +17,7 @@ $names = @(1..8 | ForEach-Object { 'Entry {0:00}.txt' -f $_ })
 $entries = [ordered]@{}
 foreach ($name in $names) { $entries[$name] = "Native selection fixture: $name`n" }
 $archive = Join-Path $Output 'Archive selection.zip'
-$otherArchive = Join-Path $Output 'Selection focus probe.zip'
 New-FixtureZip $archive $entries
-New-FixtureZip $otherArchive ([ordered]@{'Other.txt' = "Second archive.`n"})
 $original = (Get-FileHash -LiteralPath $archive).Hash
 
 function Start-ArchiveProcess([string]$Path) {
@@ -34,7 +32,27 @@ function Start-ArchiveProcess([string]$Path) {
     [Diagnostics.Process]::Start($start)
 }
 
+function Start-FocusProbe {
+    $script = @'
+Add-Type -AssemblyName System.Windows.Forms
+$form = [Windows.Forms.Form]::new()
+$form.Text = 'Selection focus probe'
+$form.Width = 240
+$form.Height = 120
+[Windows.Forms.Application]::Run($form)
+'@
+    $start = [Diagnostics.ProcessStartInfo]::new([Environment]::ProcessPath)
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    foreach ($argument in @('-NoProfile', '-NonInteractive', '-STA', '-EncodedCommand',
+        [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script)))) {
+        $start.ArgumentList.Add($argument)
+    }
+    [Diagnostics.Process]::Start($start)
+}
+
 $app = Start-ArchiveProcess $archive
+$focusProbe = $null
 $report = [ordered]@{
     status = 'failed'
     product = Get-ProductIdentity $Application
@@ -109,19 +127,12 @@ try {
     $active = Record-Selection $window 'ctrl-remove' $names[0..3]
     $activeColors = Read-RowColors $window $active
 
-    $report.stage = 'Give the second archive window focus'
-    $sender = Start-ArchiveProcess $otherArchive
-    try {
-        if (-not $sender.WaitForExit(10000) -or $sender.ExitCode -ne 0) {
-            throw 'The second launch did not hand the archive to the existing process.'
-        }
-    } finally {
-        if (-not $sender.HasExited) { $sender.Kill(); $null = $sender.WaitForExit(5000) }
-        $sender.Dispose()
-    }
-    $other = Wait-For 'the second visible archive window' {
-        $handle = [ArcForgeDesktop]::Find($app.Id, 'Selection focus probe.zip', $false)
-        if ($handle -ne [IntPtr]::Zero -and (Find-Row $handle 'Other.txt')) { $handle }
+    $report.stage = 'Give the separate native probe window focus'
+    $focusProbe = Start-FocusProbe
+    $other = Wait-For 'the separate WinForms probe window' {
+        if ($focusProbe.HasExited) { throw "The focus probe exited with code $($focusProbe.ExitCode)." }
+        $handle = [ArcForgeDesktop]::Find($focusProbe.Id, 'Selection focus probe', $true)
+        if ($handle -ne [IntPtr]::Zero) { $handle }
     }
     [ArcForgeDesktop]::MoveIntoView($other, [int]([ArcForgeDesktop]::Screen()[0] * 0.65), 36)
     Activate-Archive $other
@@ -150,6 +161,10 @@ try {
     }
     throw
 } finally {
+    if ($focusProbe) {
+        if (-not $focusProbe.HasExited) { $focusProbe.Kill(); $null = $focusProbe.WaitForExit(5000) }
+        $focusProbe.Dispose()
+    }
     if (-not $app.HasExited) {
         $app.Kill()
         $null = $app.WaitForExit(5000)
