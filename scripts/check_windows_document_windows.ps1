@@ -121,18 +121,28 @@ try {
     Save-Frame $first '02b-raised-by-second-launch'
     $report.steps.Add($report.stage)
 
-    $report.stage = 'Cancel closing a dirty document and then close it after Undo'
+    $report.stage = 'Cancel closing a dirty document'
     Activate-Window $first
     [ArcForgeDesktop]::Close($first)
-    $null = Wait-For 'the owned close dialog' {
+    $cancel = Wait-For 'the visible Cancel button in the document-owned close dialog' {
         $active = [ArcForgeDesktop]::GetForegroundWindow()
-        $active -ne $first -and [ArcForgeDesktop]::ProcessOf($active) -eq $app.Id -and
-            [ArcForgeDesktop]::Owner($active) -eq $first
+        if ($active -ne $first -and [ArcForgeDesktop]::ProcessOf($active) -eq $app.Id -and
+            [ArcForgeDesktop]::Owner($active) -eq $first) {
+            $item = Find-Typed $active 'Cancel' ([System.Windows.Automation.ControlType]::Button)
+            if ((Test-Shown $item) -and $item.Current.IsEnabled) { @{ window = $active; item = $item } }
+        }
     }
-    Send-Chord $app.Id 'Escape'
+    $report.close_dialog = @(Find-NamesContaining $cancel.window '' | Select-Object -First 24)
+    Save-Frame $cancel.window '03a-owned-close-question'
+    $bounds = $cancel.item.Current.BoundingRectangle
+    [ArcForgeDesktop]::ClickAt($cancel.window, [int]($bounds.Left + $bounds.Width / 2),
+        [int]($bounds.Top + $bounds.Height / 2))
     $null = Wait-For 'the dirty North document to remain open' {
         [ArcForgeDesktop]::GetForegroundWindow() -eq $first -and (Find-Row $first 'North revised.txt')
     }
+    $report.steps.Add($report.stage)
+
+    $report.stage = 'Undo and close the first archive without clearing the second'
     Send-Chord $app.Id 'Ctrl+Z'
     $null = Wait-For 'the first archive to undo its staged rename' {
         -not [ArcForgeDesktop]::Title($first).StartsWith('*') -and (Find-Row $first 'North.txt')
@@ -156,6 +166,9 @@ try {
         (Find-Row $second 'South.txt') -and (Find-Row $second 'Index.txt')
     }
     Save-Frame $second '03-second-document-after-closing-first'
+    $report.steps.Add($report.stage)
+
+    $report.stage = 'Close the last archive and exit cleanly'
     [ArcForgeDesktop]::Close($second)
     if (-not $app.WaitForExit(15000) -or $app.ExitCode -ne 0) { throw 'ArcForge did not exit cleanly.' }
     if ((Get-FileHash -LiteralPath $north).Hash -cne $originalNorth -or
@@ -168,6 +181,13 @@ try {
 } catch {
     $report.error = $_.Exception.Message
     $report.windows = [ArcForgeDesktop]::Describe($app.Id)
+    $foreground = [ArcForgeDesktop]::GetForegroundWindow()
+    if ($foreground -ne [IntPtr]::Zero -and [ArcForgeDesktop]::ProcessOf($foreground) -eq $app.Id) {
+        try {
+            $report.foreground = @(Find-NamesContaining $foreground '' | Select-Object -First 36)
+            Save-Frame $foreground 'failure'
+        } catch { $report.capture_error = $_.Exception.Message }
+    }
     throw
 } finally {
     $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $Output 'replay.json')
