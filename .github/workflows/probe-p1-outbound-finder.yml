@@ -17,6 +17,10 @@ on:
         description: Test a native source conflict question with a modern AppKit file promise
         type: boolean
         default: false
+      sandbox_conflict_probe:
+        description: Test modern file promises with app sandbox file permissions
+        type: boolean
+        default: false
   push:
     branches: [p1/zip-outbound-release-integration, feat/540-follow-up]
 
@@ -25,7 +29,7 @@ permissions:
 
 jobs:
   finder-drop:
-    if: (github.event_name != 'schedule' || github.repository == 'stokaro/arcforge') && !inputs.promise_destination_probe && !inputs.url_conflict_probe && !inputs.modern_conflict_probe
+    if: (github.event_name != 'schedule' || github.repository == 'stokaro/arcforge') && !inputs.promise_destination_probe && !inputs.url_conflict_probe && !inputs.modern_conflict_probe && !inputs.sandbox_conflict_probe
     strategy:
       fail-fast: false
       matrix:
@@ -84,7 +88,7 @@ jobs:
           retention-days: 14
 
   finder-promise-destination:
-    if: inputs.promise_destination_probe || inputs.url_conflict_probe || inputs.modern_conflict_probe
+    if: inputs.promise_destination_probe || inputs.url_conflict_probe || inputs.modern_conflict_probe || inputs.sandbox_conflict_probe
     strategy:
       fail-fast: false
       matrix:
@@ -104,6 +108,7 @@ jobs:
         env:
           TEST_URL_CONFLICT: ${{ inputs.url_conflict_probe }}
           TEST_MODERN_CONFLICT: ${{ inputs.modern_conflict_probe }}
+          TEST_SANDBOX_CONFLICT: ${{ inputs.sandbox_conflict_probe }}
         run: |
           set -euo pipefail
           output="$RUNNER_TEMP/arcforge-finder-promise-destination"
@@ -116,6 +121,34 @@ jobs:
             "$probe.swift" "$RUNNER_TEMP/probe-view.o" -o "$RUNNER_TEMP/replay-finder-promise"
           if [[ "$TEST_URL_CONFLICT" == true ]]; then
             "$RUNNER_TEMP/replay-finder-promise" "$output" "$output" --url-conflict 2>&1 | tee "$output/replay.log"
+            exit
+          fi
+          if [[ "$TEST_SANDBOX_CONFLICT" == true ]]; then
+            app="$RUNNER_TEMP/Finder Promise Source.app"
+            mkdir -p "$app/Contents/MacOS"
+            export FINDER_PROBE_SOURCE="$app/Contents/MacOS/replay-finder-promise"
+            export FINDER_PROBE_SANDBOX_SENTINEL="$output/unopened-control.txt"
+            cp "$RUNNER_TEMP/replay-finder-promise" "$FINDER_PROBE_SOURCE"
+            printf 'This test file was never selected.\n' > "$FINDER_PROBE_SANDBOX_SENTINEL"
+            python3 - "$app" "$output/entitlements.plist" <<'PY'
+          import plistlib
+          import sys
+          from pathlib import Path
+          app, entitlements = map(Path, sys.argv[1:])
+          (app / "Contents" / "Info.plist").write_bytes(plistlib.dumps({
+              "CFBundleIdentifier": "com.stokaro.arcforge.probe.sandboxed-promise",
+              "CFBundleName": "Finder Promise Source",
+              "CFBundleExecutable": "replay-finder-promise",
+              "CFBundlePackageType": "APPL",
+          }))
+          entitlements.write_bytes(plistlib.dumps({
+              "com.apple.security.app-sandbox": True,
+              "com.apple.security.files.user-selected.read-write": True,
+          }))
+          PY
+            codesign --force --sign - --entitlements "$output/entitlements.plist" "$app"
+            codesign --verify --strict "$app"
+            "$RUNNER_TEMP/replay-finder-promise" "$output" "$output" --modern-conflict 2>&1 | tee "$output/replay.log"
             exit
           fi
           if [[ "$TEST_MODERN_CONFLICT" == true ]]; then

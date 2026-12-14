@@ -340,6 +340,11 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
         do {
             let args = CommandLine.arguments
             if args.count == 5 && args[1] == "--source" {
+                if let sentinel = ProcessInfo.processInfo.environment["FINDER_PROBE_SANDBOX_SENTINEL"] {
+                    try require((try? Data(contentsOf: URL(fileURLWithPath: sentinel))) == nil,
+                                "The sandboxed source could read the unopened control file")
+                    trace("The sandboxed source could not read the unopened control file")
+                }
                 let app = NSApplication.shared
                 app.setActivationPolicy(.regular)
                 app.finishLaunching()
@@ -431,7 +436,9 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
         let sourceLog = try FileHandle(forWritingTo: sourceTrace)
         defer { try? sourceLog.close() }
         let process = Process()
-        process.executableURL = Bundle.main.executableURL
+        let environment = ProcessInfo.processInfo.environment
+        process.executableURL = environment["FINDER_PROBE_SOURCE"].map { URL(fileURLWithPath: $0) }
+            ?? Bundle.main.executableURL
         process.arguments = ["--source", mode, folder.path, companion.path]
         process.standardOutput = sourceLog
         process.standardError = sourceLog
