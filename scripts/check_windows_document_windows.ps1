@@ -129,14 +129,14 @@ try {
         if ($active -ne $first -and [ArcForgeDesktop]::ProcessOf($active) -eq $app.Id -and
             [ArcForgeDesktop]::Owner($active) -eq $first) {
             $item = Find-Typed $active 'Cancel' ([System.Windows.Automation.ControlType]::Button)
-            if ((Test-Shown $item) -and $item.Current.IsEnabled) { @{ window = $active; item = $item } }
+            if ($item -and (Test-Shown $item) -and $item.Current.IsEnabled) { @{ window = $active; item = $item } }
         }
     }
     $report.close_dialog = @(Find-NamesContaining $cancel.window '' | Select-Object -First 24)
     Save-Frame $cancel.window '03a-owned-close-question'
     $bounds = $cancel.item.Current.BoundingRectangle
     [ArcForgeDesktop]::ClickAt($cancel.window, [int]($bounds.Left + $bounds.Width / 2),
-        [int]($bounds.Top + $bounds.Height / 2))
+        [int]($bounds.Top + $bounds.Height / 2), $true)
     $null = Wait-For 'the dirty North document to remain open' {
         [ArcForgeDesktop]::GetForegroundWindow() -eq $first -and (Find-Row $first 'North revised.txt')
     }

@@ -263,6 +263,7 @@ public static class ArcForgeDesktop
 
     [DllImport("user32.dll", SetLastError = true)] static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flag);
 
     static void Button(uint flags)
     {
@@ -276,10 +277,15 @@ public static class ArcForgeDesktop
     }
 
     // Click the primary button at a screen point that the window must own.
-    public static void ClickAt(IntPtr hwnd, int x, int y)
+    public static void ClickAt(IntPtr hwnd, int x, int y) { ClickAt(hwnd, x, y, false); }
+
+    public static void ClickAt(IntPtr hwnd, int x, int y, bool allowChild)
     {
         MovePointer(x, y);
-        if (GetForegroundWindow() != hwnd || WindowFromPoint(new Point(x, y)) != hwnd)
+        var target = WindowFromPoint(new Point(x, y));
+        const uint root = 2; // GA_ROOT excludes other top-level owned windows.
+        if (GetForegroundWindow() != hwnd ||
+            (target != hwnd && (!allowChild || GetAncestor(target, root) != hwnd)))
             throw new InvalidOperationException("The window is not in the foreground under the pointer.");
         Button(0x0002);
         try { Thread.Sleep(45); }
