@@ -2506,7 +2506,7 @@ fn edit_in_app(workspace: &mut ArchiveWorkspace, context: &egui::Context, path: 
     show_editor_offer(workspace, context);
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 #[test]
 fn apps_are_offered_files_that_hold_at_most_128_mib_together() {
     use crate::moving::outbound::{APP_DRAG_LIMIT, within_app_limit};

@@ -1,7 +1,9 @@
 //! A synchronous copy with deferred file paths. OLE owns the held gesture
 //! on the window thread. Only a released offer can start the worker.
-//! Explorer gets a private staging folder that goes after the drop; another
-//! app that takes the files gets recovery-folder copies that stay.
+//! Explorer gets a private staging folder that goes after the drop, or
+//! recovery-folder copies that stay unless Explorer reports that it copied
+//! them; another app that takes the files gets recovery-folder copies that
+//! stay.
 
 use std::cell::{Cell, RefCell};
 use std::mem::{ManuallyDrop, size_of};
@@ -21,7 +23,9 @@ use windows_api::Win32::System::Com::{
     IEnumFORMATETC, IEnumSTATDATA, STGMEDIUM, STGMEDIUM_0, TYMED_HGLOBAL,
 };
 use windows_api::Win32::System::DataExchange::RegisterClipboardFormatW;
-use windows_api::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+use windows_api::Win32::System::Memory::{
+    GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
+};
 use windows_api::Win32::System::Ole::{
     CF_HDROP, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_NONE, DoDragDrop, IDropSource,
     IDropSource_Impl, OleInitialize, OleUninitialize, ReleaseStgMedium,
@@ -54,6 +58,7 @@ const START_DRAG: u32 = WM_APP + 29;
 const PENDING: HRESULT = HRESULT(0x8000000a_u32 as i32);
 
 type Prepare = Box<dyn FnOnce() -> Result<PreparedDrop, String> + Send>;
+type Keep = Box<dyn FnOnce() -> Result<(), String> + Send>;
 type Cancel = Box<dyn Fn()>;
 type WantsFrame = Box<dyn Fn() -> bool>;
 
@@ -61,6 +66,8 @@ type WantsFrame = Box<dyn Fn() -> bool>;
 pub struct PreparedDrop {
     paths: Vec<PathBuf>,
     staging: Option<Box<dyn Send>>,
+    /// Records the files as given away when Explorer handed them to an app.
+    keep: Option<Keep>,
 }
 
 impl PreparedDrop {
@@ -68,6 +75,23 @@ impl PreparedDrop {
         Self {
             paths,
             staging: Some(Box::new(staging)),
+            keep: None,
+        }
+    }
+
+    /// Recovery-folder copies for Explorer, which can give the paths to an
+    /// app instead of copying them: a drop on a shortcut or a program in
+    /// its window starts the app with them. `keep` records the copies as
+    /// given away. It runs only when Explorer took the drop without
+    /// reporting a performed copy; otherwise the copies go with this value.
+    pub fn unless_copied(
+        paths: Vec<PathBuf>,
+        keep: impl FnOnce() -> Result<(), String> + Send + 'static,
+    ) -> Self {
+        Self {
+            paths,
+            staging: None,
+            keep: Some(Box::new(keep)),
         }
     }
 
@@ -78,6 +102,7 @@ impl PreparedDrop {
         Self {
             paths,
             staging: None,
+            keep: None,
         }
         .with_explorer_paths()
     }
@@ -92,12 +117,15 @@ impl PreparedDrop {
 
 impl Drop for PreparedDrop {
     fn drop(&mut self) {
-        if let Some(staging) = self.staging.take() {
+        let staging = self.staging.take();
+        let unkept = self.keep.take();
+        if staging.is_some() || unkept.is_some() {
             // File handles can be released on the window thread. Remove the
-            // private folder on a worker even when it contains many entries.
+            // private folder, or copies no app was given, on a worker even
+            // when they contain many entries.
             let _ = std::thread::Builder::new()
                 .name("archive-drop-cleanup".into())
-                .spawn(move || drop(staging));
+                .spawn(move || drop((staging, unkept)));
         }
     }
 }
@@ -358,9 +386,11 @@ struct Offer {
     prepare: RefCell<Option<Prepare>>,
     open: RefCell<Option<Prepare>>,
     prepared: Rc<RefCell<Option<Result<PreparedDrop, String>>>>,
-    cancel: Cancel,
+    /// Explorer reported a performed copy: it copied the files itself.
+    copied: Rc<Cell<bool>>,
+    cancel: Rc<dyn Fn()>,
     owner: HWND,
-    wants_frame: WantsFrame,
+    wants_frame: Rc<dyn Fn() -> bool>,
 }
 
 impl IDataObject_Impl for Offer_Impl {
@@ -379,7 +409,12 @@ impl IDataObject_Impl for Offer_Impl {
                 Receiver::App => self.open.take(),
             }
             .ok_or(PENDING)?;
-            let result = run_worker(self.owner, prepare, &*self.cancel, &*self.wants_frame);
+            let result = run_worker(
+                self.owner,
+                move || prepare()?.with_explorer_paths(),
+                &*self.cancel,
+                &*self.wants_frame,
+            );
             self.prepared.replace(Some(result));
         }
         let prepared = self.prepared.borrow();
@@ -432,6 +467,14 @@ impl IDataObject_Impl for Offer_Impl {
         };
         if data.is_null() || !self.feedback.contains(&format.cfFormat) {
             return Err(DV_E_FORMATETC.into());
+        }
+        // Explorer sets the performed effect after it copied the files into
+        // a folder, and never when it gave their paths to an app.
+        // SAFETY: The caller's medium is live for this call.
+        if reports_copy(format.cfFormat, &self.feedback, unsafe {
+            medium_value(data)
+        }) {
+            self.copied.set(true);
         }
         if release.as_bool() {
             // SAFETY: With release set, the caller transfers the medium to us.
@@ -511,6 +554,9 @@ fn copy_to_receiver(
     }
     let released = Rc::new(Cell::new(None));
     let prepared = Rc::new(RefCell::new(None));
+    let copied = Rc::new(Cell::new(false));
+    let cancel: Rc<dyn Fn()> = Rc::from(cancel);
+    let wants_frame: Rc<dyn Fn() -> bool> = Rc::from(wants_frame);
     let data: IDataObject = Offer {
         released: released.clone(),
         in_drag,
@@ -518,15 +564,28 @@ fn copy_to_receiver(
         prepare: RefCell::new(Some(prepare)),
         open: RefCell::new(Some(open)),
         prepared: prepared.clone(),
-        cancel,
+        copied: copied.clone(),
+        cancel: cancel.clone(),
         owner,
-        wants_frame,
+        wants_frame: wants_frame.clone(),
     }
     .into();
     let source: IDropSource = Source::new(released, owner).into();
     let mut effect = DROPEFFECT_NONE;
     // SAFETY: The interfaces live through the modal loop, and effect is writable.
     let outcome = unsafe { DoDragDrop(&data, &source, DROPEFFECT_COPY, &raw mut effect) };
+    if handed_to_app(outcome, effect, copied.get()) {
+        let keep = prepared
+            .borrow_mut()
+            .as_mut()
+            .and_then(|prepared| prepared.as_mut().ok())
+            .and_then(|prepared| prepared.keep.take());
+        if let Some(keep) = keep
+            && let Err(error) = run_worker(owner, keep, &*cancel, &*wants_frame)
+        {
+            return DropCompletion::Failed(error);
+        }
+    }
     let prepared = prepared.borrow();
     match prepared.as_ref() {
         Some(Ok(_)) if outcome == DRAGDROP_S_DROP && effect == DROPEFFECT_COPY => {
@@ -538,12 +597,14 @@ fn copy_to_receiver(
     }
 }
 
-fn run_worker(
+/// Run `work` on a worker while the window thread paints, as OLE's modal
+/// loop leaves it no other chance.
+fn run_worker<T: Send + 'static>(
     owner: HWND,
-    prepare: Prepare,
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
     cancel: &dyn Fn(),
     wants_frame: &dyn Fn() -> bool,
-) -> Result<PreparedDrop, String> {
+) -> Result<T, String> {
     // SAFETY: Default security and an unnamed auto-reset event. Transfer its
     // ownership exactly once to OwnedHandle when creation succeeds.
     let event = unsafe { CreateEventW(null_mut(), 0, 0, null_mut()) };
@@ -556,9 +617,7 @@ fn run_worker(
     let worker = std::thread::Builder::new()
         .name("archive-drop".into())
         .spawn(move || {
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                prepare()?.with_explorer_paths()
-            }));
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work));
             // SAFETY: The owned handle remains live through this worker callback.
             unsafe { SetEvent(completed.as_raw_handle()) };
             result
@@ -665,6 +724,50 @@ fn file_list(paths: &[PathBuf]) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
+/// Whether a feedback format Explorer sets says that it copied the files.
+fn reports_copy(format: u16, feedback: &[u16; 3], value: Option<u32>) -> bool {
+    let [performed, logical, _pasted] = *feedback;
+    (format == performed || format == logical)
+        && value.is_some_and(|effect| effect & DROPEFFECT_COPY.0 != 0)
+}
+
+/// The DWORD a feedback medium holds.
+///
+/// # Safety
+///
+/// `data` is null or points to a live medium for the duration of the call.
+unsafe fn medium_value(data: *const STGMEDIUM) -> Option<u32> {
+    // SAFETY: The caller guarantees the pointer.
+    let medium = unsafe { data.as_ref() }?;
+    if medium.tymed != TYMED_HGLOBAL.0 as u32 {
+        return None;
+    }
+    // SAFETY: An HGLOBAL medium holds a live global handle.
+    let memory = unsafe { medium.u.hGlobal };
+    // SAFETY: GlobalSize and GlobalLock accept any global handle.
+    if unsafe { GlobalSize(memory) } < size_of::<u32>() {
+        return None;
+    }
+    // SAFETY: As above; the lock is paired with the unlock below.
+    let bytes = unsafe { GlobalLock(memory) }.cast::<u8>();
+    if bytes.is_null() {
+        return None;
+    }
+    let mut value = [0; 4];
+    // SAFETY: The locked block holds at least four bytes.
+    unsafe {
+        copy_nonoverlapping(bytes, value.as_mut_ptr(), value.len());
+        let _ = GlobalUnlock(memory);
+    }
+    Some(u32::from_le_bytes(value))
+}
+
+/// Whether a drop released over Explorer gave the paths to an app: Explorer
+/// took it with the copy effect but did not report copying the files.
+fn handed_to_app(outcome: HRESULT, effect: DROPEFFECT, copied: bool) -> bool {
+    outcome == DRAGDROP_S_DROP && effect == DROPEFFECT_COPY && !copied
+}
+
 fn medium(bytes: &[u8]) -> windows_core::Result<STGMEDIUM> {
     // SAFETY: Allocate exactly enough movable global storage for the medium.
     let memory = unsafe { GlobalAlloc(GMEM_MOVEABLE, bytes.len()) }?;
@@ -693,11 +796,17 @@ mod tests {
     use windows_api::Win32::System::Com::{IAgileObject, Marshal::IMarshal};
     use windows_core::Interface;
 
+    const FEEDBACK: [u16; 3] = [0xc101, 0xc102, 0xc103];
+
     fn held_offer() -> IDataObject {
+        offer(Rc::new(Cell::new(false)))
+    }
+
+    fn offer(copied: Rc<Cell<bool>>) -> IDataObject {
         Offer {
             released: Rc::new(Cell::new(None)),
             in_drag: 0xc100,
-            feedback: [0; 3],
+            feedback: FEEDBACK,
             prepare: RefCell::new(Some(Box::new(|| {
                 panic!("a held offer must not stage files")
             }))),
@@ -705,9 +814,10 @@ mod tests {
                 panic!("a held offer must not write copies for an app")
             }))),
             prepared: Rc::new(RefCell::new(None)),
-            cancel: Box::new(|| {}),
+            copied,
+            cancel: Rc::new(|| {}),
             owner: null_mut(),
-            wants_frame: Box::new(|| false),
+            wants_frame: Rc::new(|| false),
         }
         .into()
     }
@@ -741,6 +851,71 @@ mod tests {
             };
             assert_eq!(error.code(), PENDING);
         }
+    }
+
+    // A drop on a shortcut or a program in an Explorer window starts the app
+    // with the paths and reports no performed effect; a copy into a folder
+    // reports Copy (traced on Windows Server 2025 and Windows 11 ARM64).
+    #[test]
+    fn explorer_reports_a_copy_only_through_its_copy_feedback() {
+        let [performed, logical, pasted] = FEEDBACK;
+        let copy = Some(DROPEFFECT_COPY.0);
+        assert!(reports_copy(performed, &FEEDBACK, copy));
+        assert!(reports_copy(logical, &FEEDBACK, copy));
+        // Paste Succeeded acknowledges a clipboard cut, not a folder drop.
+        assert!(!reports_copy(pasted, &FEEDBACK, copy));
+        assert!(!reports_copy(performed, &FEEDBACK, Some(DROPEFFECT_NONE.0)));
+        assert!(!reports_copy(pasted, &FEEDBACK, Some(0)));
+        assert!(!reports_copy(performed, &FEEDBACK, None));
+        assert!(!reports_copy(0xc104, &FEEDBACK, copy));
+    }
+
+    #[test]
+    fn a_performed_copy_set_on_the_offer_is_recorded() {
+        let copied = Rc::new(Cell::new(false));
+        let data = offer(copied.clone());
+        let format = FORMATETC {
+            cfFormat: FEEDBACK[0],
+            dwAspect: DVASPECT_CONTENT.0,
+            lindex: -1,
+            tymed: TYMED_HGLOBAL.0 as u32,
+            ..FORMATETC::default()
+        };
+        for (effect, expected) in [(DROPEFFECT_NONE.0, false), (DROPEFFECT_COPY.0, true)] {
+            let value = medium(&effect.to_le_bytes()).unwrap();
+            // SAFETY: The interface is used on its creating thread, and
+            // release hands the new medium to the offer.
+            unsafe { data.SetData(&raw const format, &raw const value, true) }.unwrap();
+            assert_eq!(copied.get(), expected);
+        }
+    }
+
+    #[test]
+    fn only_an_explorer_drop_without_a_reported_copy_goes_to_an_app() {
+        assert!(handed_to_app(DRAGDROP_S_DROP, DROPEFFECT_COPY, false));
+        assert!(!handed_to_app(DRAGDROP_S_DROP, DROPEFFECT_COPY, true));
+        assert!(!handed_to_app(DRAGDROP_S_DROP, DROPEFFECT_NONE, false));
+        assert!(!handed_to_app(DRAGDROP_S_CANCEL, DROPEFFECT_COPY, false));
+    }
+
+    #[test]
+    fn copies_explorer_did_not_give_to_an_app_go_with_the_drop() {
+        struct Removed(std::sync::mpsc::Sender<()>);
+        impl Drop for Removed {
+            fn drop(&mut self) {
+                let _ = self.0.send(());
+            }
+        }
+        let (removed, gone) = std::sync::mpsc::channel();
+        let copies = Removed(removed);
+        let prepared =
+            PreparedDrop::unless_copied(vec![PathBuf::from(r"C:\copy\Notes.txt")], move || {
+                drop(copies);
+                panic!("Explorer copied the files, so nothing records them");
+            });
+        drop(prepared);
+        gone.recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
     }
 
     #[test]

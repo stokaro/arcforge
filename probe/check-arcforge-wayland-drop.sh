@@ -8,13 +8,7 @@ output=$2
 mode=${3:-nautilus}
 [[ "$mode" == editor || "$mode" == restart || "$mode" == closed || "$mode" == nautilus || "$mode" == thunar || "$mode" == directory || "$mode" == mixed ]]
 receiver_name=Nautilus
-# Thunar asks for the file list while the pointer is over it, so ArcForge
-# writes the copy then.
-early=false
-if [[ "$mode" == thunar ]]; then
-    receiver_name=Thunar
-    early=true
-fi
+if [[ "$mode" == thunar ]]; then receiver_name=Thunar; fi
 mkdir -p "$output"
 output=$(realpath "$output")
 export XDG_RUNTIME_DIR="$output/runtime" TMPDIR="$output/private"
@@ -127,6 +121,11 @@ swaymsg -t get_tree -r > "$output/layout.json"
 
 private_copies() {
     find "$TMPDIR" -type d \( -name 'copy-*' -o -name 'work-*' \) -print | wc -l
+}
+private_copy_matches() {
+    local expected=$1
+    [[ $(private_copies) -eq "$expected" ]] &&
+        [[ $(find "$TMPDIR" -type f -name "$filename" -exec cmp -s "$output/fixture.txt" {} \; -print | wc -l) -eq "$expected" ]]
 }
 fixture_point() {
     awk -v row="$1" 'index($0, "wayland archive drag: fixture row " row "\t") {
@@ -284,13 +283,20 @@ for scene in "${scenes[@]}"; do
         "$src_line" 'wayland archive drag: offer '
     wait_for 'the receiver accepting the offered URI format' fresh_lines "$receiver_log" \
         "$dst_line" 'wl_data_offer[@#][0-9]+\.accept\([^)]*"text/uri-list"\)'
-    if [[ "$early" == true ]]; then
-        [[ $(private_copies) -eq $((existing + 1)) && ! -e "$destination/$filename" ]]
-        printf '%s: %s got the list while the pointer was over it, after its copy was written\n' "$scene" "$receiver_name"
+    # Thunar requires the list during hover. Nautilus can prefetch the list
+    # too, so use the source's protocol trace to distinguish its two paths.
+    if [[ "$mode" == thunar ]] || { [[ "$mode" == nautilus ]] &&
+        fresh_lines "$output/arcforge-protocol.log" "$src_line" 'wl_data_source[@#][0-9]+\.send\("text/uri-list"'; }; then
+        wait_for "the exact private copy for $receiver_name's hover request" private_copy_matches "$((existing + 1))"
+        printf '%s: %s requested the list during hover and ArcForge prepared the exact private copy\n' "$scene" "$receiver_name"
     else
-        [[ $(private_copies) -eq "$existing" && ! -e "$destination/$filename" && ! -e "$destination/$standalone" ]]
+        if [[ $(private_copies) -ne "$existing" ]]; then
+            printf '%s: unexpected private copy during hover over %s\n' "$scene" "$receiver_name" >&2
+            exit 1
+        fi
         printf '%s: hovered over the receiver without creating another private copy\n' "$scene"
     fi
+    [[ ! -e "$destination/$filename" && ! -e "$destination/$standalone" ]]
     if [[ "$scene" == canceled ]]; then
         xdotool mousemove --sync "$gap_x" "$drop_y"
         wait_for "the pointer leaving $receiver_name" fresh_lines "$receiver_log" \
@@ -346,7 +352,10 @@ for scene in "${scenes[@]}"; do
             start_again after-save "$archive"
             wait_for 'the subsequent scan finding no recovery copies to offer' grep -Fqs \
                 'wayland archive drag: startup scan found 0 recoverable copies' "$output/after-save.log"
-            ! accessibility_node "" name 'Recover…'
+            if accessibility_node "" name 'Recover…'; then
+                printf 'Startup offered another recovery for the saved edit\n' >&2
+                exit 1
+            fi
             grep -Fxq 'Changed after ArcForge quit.' "$private_file"
             quit_arcforge
             swaymsg '[app_id="(?i).*mousepad"] focus' >/dev/null
@@ -389,7 +398,10 @@ for scene in "${scenes[@]}"; do
             start_again after-live-save "$archive"
             wait_for 'startup finishing with no duplicate recovery' grep -Fqs \
                 'wayland archive drag: startup scan found 0 recoverable copies' "$output/after-live-save.log"
-            ! accessibility_node "" name 'Recover…'
+            if accessibility_node "" name 'Recover…'; then
+                printf 'Startup offered another recovery for the saved edit\n' >&2
+                exit 1
+            fi
             grep -Fxq 'Changed by Mousepad.' "$private_file"
             quit_arcforge
 
@@ -413,7 +425,7 @@ for scene in "${scenes[@]}"; do
         copies_back() { [[ $(private_copies) -eq "$existing" ]]; }
         wait_for 'the canceled drag removing its copies' copies_back
         [[ ! -e "$destination/$filename" && ! -e "$destination/$standalone" ]]
-        printf '%s: cancellation wrote neither staging nor destination output\n' "$scene"
+        printf '%s: cancellation left no new private copy or destination output\n' "$scene"
     else
         if [[ "$folder_drag" == true ]]; then
             wait_for "the exact directory tree in $receiver_name" directory_matches "$destination/$filename"

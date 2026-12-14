@@ -1501,16 +1501,37 @@ impl NativeShell {
                 let arcforge_ui_egui::WindowsArchiveDragRequest {
                     stage,
                     open,
+                    explorer_copies,
                     cancel,
                     complete,
                 } = request;
                 let repaint = context.clone();
+                // One receiver takes the drop, so only one side runs `open`.
+                let open = std::sync::Arc::new(std::sync::Mutex::new(Some(open)));
+                let for_app = std::sync::Arc::clone(&open);
+                fn take<T>(slot: &std::sync::Mutex<Option<T>>) -> Result<T, String> {
+                    slot.lock()
+                        .ok()
+                        .and_then(|mut slot| slot.take())
+                        .ok_or_else(|| "The dropped files were already written".to_owned())
+                }
                 if drag.queue(
-                    move || stage().map(|drop| PreparedDrop::new(drop.paths, drop.staging)),
+                    move || {
+                        if !explorer_copies {
+                            return stage().map(|drop| PreparedDrop::new(drop.paths, drop.staging));
+                        }
+                        // Explorer may start an app with these paths; the
+                        // copies are recorded then and removed otherwise.
+                        let copies = take(&open)?()?;
+                        Ok(PreparedDrop::unless_copied(
+                            copies.paths().to_vec(),
+                            move || copies.hand_off(),
+                        ))
+                    },
                     // Recorded before the app gets the paths, so that the
                     // copies stay and are watched.
                     move || {
-                        let copies = open()?;
+                        let copies = take(&for_app)?()?;
                         let prepared = PreparedDrop::kept(copies.paths().to_vec())?;
                         copies.hand_off()?;
                         Ok(prepared)
@@ -1764,8 +1785,8 @@ impl NativeShell {
             complete,
             early,
         } = request;
-        // Most Wayland receivers ask for the files after the drop; a GTK 3
-        // one asks during motion, and gets them then when `early` allows.
+        // Receivers can ask for the file list during motion. The worker
+        // answers that request before release when `early` allows.
         let prepare = move || plan().and_then(|planned| (planned.write)());
         let worker = self.wayland_archive_drag.as_ref().unwrap();
         let trace = cfg!(feature = "native-capture")
