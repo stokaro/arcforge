@@ -88,13 +88,13 @@ jobs:
           PLIST
           /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$receiver"
           xcrun swiftc -parse-as-library -warnings-as-errors scripts/probe_macos_archive_app_drop.swift -o "$RUNNER_TEMP/replay-arcforge-dock"
-          options=()
+          set -- "$GITHUB_WORKSPACE/target/$TARGET/debug/arcforge" \
+            "$output/App Drop.zip" "$original" "$RUNNER_TEMP/replay-textedit" "$receiver" "$output"
           if [[ "$TEST_FINDER_APP_ICON" == true ]]; then
-            options+=(--finder-app-icon)
+            set -- "$@" --finder-app-icon
           fi
           set +e
-          "$RUNNER_TEMP/replay-arcforge-dock" "$GITHUB_WORKSPACE/target/$TARGET/debug/arcforge" \
-            "$output/App Drop.zip" "$original" "$RUNNER_TEMP/replay-textedit" "$receiver" "$output" "${options[@]}" 2>&1 | tee "$output/replay.log"
+          "$RUNNER_TEMP/replay-arcforge-dock" "$@" 2>&1 | tee "$output/replay.log"
           status=${PIPESTATUS[0]}
           cp "$(dirname "$receiver")/received-urls.json" "$output/" 2>/dev/null || true
           exit "$status"
