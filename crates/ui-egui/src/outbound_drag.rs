@@ -20,6 +20,8 @@ use arcforge_core::archive::{
 
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 use arcforge_core::archive::ArchiveLimits;
+#[cfg(target_os = "macos")]
+use arcforge_core::archive::{ReviewedPromiseReplacement, extract_reviewed_promise};
 
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 use super::folder_key;
@@ -162,15 +164,34 @@ pub struct ArchiveDragWork {
 }
 
 #[cfg(target_os = "macos")]
+enum DropQuestion {
+    Choose {
+        replacement: Option<std::path::PathBuf>,
+    },
+    ConfirmReplacement,
+}
+
+#[cfg(target_os = "macos")]
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum DropAnswer {
+    Cancel,
+    KeepBoth,
+    CanReviewReplacement,
+    Replace,
+}
+
+#[cfg(target_os = "macos")]
 struct DropConflict {
     name: String,
-    reply: std::sync::mpsc::Sender<bool>,
+    question: DropQuestion,
+    reply: std::sync::mpsc::Sender<DropAnswer>,
 }
 
 #[cfg(target_os = "macos")]
 struct DropConflictAlert {
     answer: crate::NativeAlertFuture,
-    reply: std::sync::mpsc::Sender<bool>,
+    question: DropQuestion,
+    reply: std::sync::mpsc::Sender<DropAnswer>,
     dismiss: Arc<std::sync::atomic::AtomicBool>,
 }
 
@@ -195,13 +216,13 @@ struct Progress {
     /// write itself does not tell: the Dock's write may come first.
     #[cfg(target_os = "macos")]
     promised: bool,
-    /// One conflict question and answer for this Finder selection.
+    /// Native review for this Finder selection.
     #[cfg(target_os = "macos")]
     conflict: Option<DropConflict>,
     #[cfg(target_os = "macos")]
     reviewing_drop: bool,
     #[cfg(target_os = "macos")]
-    keep_conflicts: Option<bool>,
+    keep_conflicts: bool,
     /// Only the first promised output in a folder can inspect the rest of
     /// the selection before this drop has written any of its own files.
     #[cfg(target_os = "macos")]
@@ -493,6 +514,7 @@ impl ArchiveWorkspace {
         let repaint = context.clone();
         let cancel = work.cancel.clone();
         let state = work.state.clone();
+        let access = self.access.clone();
         Arc::new(move |destination, renamed| {
             let update = |change: &mut dyn FnMut(&mut Progress)| {
                 if let Ok(mut state) = state.lock() {
@@ -521,9 +543,47 @@ impl ArchiveWorkspace {
                     })
                 })
             };
-            let allowed =
-                allow_promised_drop(conflict.map(String::as_str), &state, &cancel, &repaint);
-            if !allowed || cancel.is_cancelled() {
+            // A Finder-assigned name can also result from two selected
+            // items having the same basename. Replace is offered only for
+            // a single regular archive entry with an unambiguous original.
+            let original =
+                finder_replacement_target(&document, &selection, &names, destination, renamed);
+            let mut reviewed = None;
+            let mut access_hold = Vec::new();
+            if let Some(name) = conflict {
+                let question = DropQuestion::Choose {
+                    replacement: original
+                        .as_deref()
+                        .and_then(Path::parent)
+                        .map(Path::to_owned),
+                };
+                match ask_finder_drop(name, question, &state, &cancel, &repaint) {
+                    DropAnswer::KeepBoth => {}
+                    DropAnswer::CanReviewReplacement => {
+                        let path = original.as_deref().expect("offered replacement");
+                        access_hold = access.hold(path.parent());
+                        match ReviewedPromiseReplacement::review(&document.snapshot, path) {
+                            Ok(file) => {
+                                if ask_finder_drop(
+                                    name,
+                                    DropQuestion::ConfirmReplacement,
+                                    &state,
+                                    &cancel,
+                                    &repaint,
+                                ) == DropAnswer::Replace
+                                {
+                                    reviewed = Some(Ok(file));
+                                } else {
+                                    cancel.cancel();
+                                }
+                            }
+                            Err(error) => reviewed = Some(Err(error)),
+                        }
+                    }
+                    DropAnswer::Cancel | DropAnswer::Replace => cancel.cancel(),
+                }
+            }
+            if cancel.is_cancelled() {
                 update(&mut |progress| progress.drop_cancelled = true);
                 return Ok(MacPromiseDelivery::Cancelled);
             }
@@ -531,15 +591,27 @@ impl ArchiveWorkspace {
                 progress.writing = true;
                 progress.current = None;
             });
-            let result = extract_promise(
-                &document,
-                &selection,
-                destination,
-                &cancel,
-                &mut |current| {
+            let replacing = reviewed.is_some();
+            let result = {
+                let mut progress = |current: ExtractionProgress| {
                     update(&mut |progress| progress.current = Some(current.clone()));
-                },
-            );
+                };
+                match reviewed {
+                    Some(Ok(file)) => extract_finder_replacement(
+                        &document,
+                        &selection,
+                        original.as_deref().expect("reviewed replacement"),
+                        file,
+                        &cancel,
+                        &mut progress,
+                    ),
+                    Some(Err(error)) => Err(error),
+                    None => {
+                        extract_promise(&document, &selection, destination, &cancel, &mut progress)
+                    }
+                }
+            };
+            drop(access_hold);
             let cancelled = matches!(&result, Err(ArchiveError::Cancelled))
                 || matches!(&result, Ok(report) if report.status == ExtractionStatus::Cancelled);
             let mut outcome = match result {
@@ -563,7 +635,7 @@ impl ArchiveWorkspace {
             }
             repaint.request_repaint();
             delivery.map(|()| {
-                if cancelled {
+                if cancelled || replacing {
                     MacPromiseDelivery::Cancelled
                 } else {
                     MacPromiseDelivery::Written
@@ -799,10 +871,39 @@ impl ArchiveWorkspace {
                 if let Poll::Ready(answer) =
                     alert.answer.as_mut().poll(&mut Context::from_waker(&waker))
                 {
-                    let _ = alert
-                        .reply
-                        .send(matches!(answer, crate::NativeAlertAnswer::Action(0)));
-                    work.conflict_alert = None;
+                    let alert = work.conflict_alert.take().expect("polled alert");
+                    if let (
+                        DropQuestion::Choose {
+                            replacement: Some(folder),
+                        },
+                        crate::NativeAlertAnswer::Action(1),
+                    ) = (&alert.question, &answer)
+                    {
+                        let need = crate::file_access::Need::change_folder(
+                            folder,
+                            "review the file to replace",
+                        );
+                        self.with_access([need], context, move |_, allowed, _| {
+                            let answer = if allowed {
+                                DropAnswer::CanReviewReplacement
+                            } else {
+                                DropAnswer::Cancel
+                            };
+                            let _ = alert.reply.send(answer);
+                        });
+                    } else {
+                        let answer = match (&alert.question, answer) {
+                            (DropQuestion::Choose { .. }, crate::NativeAlertAnswer::Action(0)) => {
+                                DropAnswer::KeepBoth
+                            }
+                            (
+                                DropQuestion::ConfirmReplacement,
+                                crate::NativeAlertAnswer::Action(0),
+                            ) => DropAnswer::Replace,
+                            _ => DropAnswer::Cancel,
+                        };
+                        let _ = alert.reply.send(answer);
+                    }
                 }
                 return;
             }
@@ -822,27 +923,13 @@ impl ArchiveWorkspace {
                 continue;
             }
             let dismiss = Arc::new(std::sync::atomic::AtomicBool::new(false));
-            let alert = crate::NativeAlert {
-                question: format!("Keep both items named “{}”?", arcforge_core::archive::escape_display(&question.name)),
-                detail: "The destination chooses available names. Cancel stops the remaining extraction.".into(),
-                details: None,
-                actions: vec![crate::AlertAction {
-                    label: "Keep Both".into(),
-                    access_key: 'K',
-                }],
-                loses_data: false,
-                destructive: None,
-                document_close: false,
-                kind: crate::AlertKind::Question,
-                dismiss: crate::Dismiss::Cancel,
-                appearance: self.appearance,
-                close_requested: Some(Arc::clone(&dismiss)),
-            };
+            let alert = finder_drop_alert(&question, self.appearance, Arc::clone(&dismiss));
             if let Some(answer) =
                 crate::lifecycle::present_alert(&mut self.native_alerts, alert, parent)
             {
                 work.conflict_alert = Some(DropConflictAlert {
                     answer,
+                    question: question.question,
                     reply: question.reply,
                     dismiss,
                 });
@@ -994,50 +1081,171 @@ fn promise_claim(work: &ArchiveDragWork) -> PromiseClaim {
     })
 }
 
+#[cfg(target_os = "macos")]
+fn finder_drop_alert(
+    conflict: &DropConflict,
+    appearance: arcforge_core::settings::Appearance,
+    dismiss: Arc<std::sync::atomic::AtomicBool>,
+) -> crate::NativeAlert {
+    let name = arcforge_core::archive::escape_display(&conflict.name);
+    let creates_numbered_copy =
+        "The destination chooses available names. Cancel stops the remaining extraction.";
+    let (question, detail, actions, destructive) = match &conflict.question {
+        DropQuestion::Choose { replacement } => {
+            let mut actions = vec![crate::AlertAction {
+                label: "Keep Both".into(),
+                access_key: 'K',
+            }];
+            if replacement.is_some() {
+                actions.push(crate::AlertAction {
+                    label: "Review Replacement…".into(),
+                    access_key: 'R',
+                });
+            }
+            (
+                format!("Keep both items named “{name}”?"),
+                creates_numbered_copy,
+                actions,
+                None,
+            )
+        }
+        DropQuestion::ConfirmReplacement => (
+            format!("Replace “{name}”?"),
+            "The item in the destination folder will be replaced by the file from the archive.",
+            vec![crate::AlertAction {
+                label: "Replace".into(),
+                access_key: 'R',
+            }],
+            Some(0),
+        ),
+    };
+    crate::NativeAlert {
+        question,
+        detail: detail.into(),
+        details: None,
+        actions,
+        loses_data: destructive.is_some(),
+        destructive,
+        document_close: false,
+        kind: crate::AlertKind::Question,
+        dismiss: crate::Dismiss::Cancel,
+        appearance,
+        close_requested: Some(dismiss),
+    }
+}
+
 /// AppKit serializes one drag's promise writers. The worker waits for the
 /// window's answer without holding its progress lock or blocking the UI.
 #[cfg(target_os = "macos")]
-fn allow_promised_drop(
-    conflict: Option<&str>,
+fn ask_finder_drop(
+    name: &str,
+    question: DropQuestion,
     progress: &Mutex<Progress>,
     cancel: &CancellationToken,
     repaint: &egui::Context,
-) -> bool {
+) -> DropAnswer {
     use std::sync::mpsc::{self, RecvTimeoutError};
     use std::time::Duration;
 
     let Ok(mut state) = progress.lock() else {
-        return false;
+        return DropAnswer::Cancel;
     };
-    if let Some(keep) = state.keep_conflicts {
-        return keep;
+    if matches!(question, DropQuestion::Choose { .. }) && state.keep_conflicts {
+        return DropAnswer::KeepBoth;
     }
-    let Some(name) = conflict else { return true };
     let (reply, answer) = mpsc::channel();
     state.reviewing_drop = true;
     state.conflict = Some(DropConflict {
         name: name.to_owned(),
+        question,
         reply,
     });
     drop(state);
     repaint.request_repaint();
 
-    let keep = loop {
+    let answer = loop {
         if cancel.is_cancelled() {
-            break false;
+            break DropAnswer::Cancel;
         }
         match answer.recv_timeout(Duration::from_millis(100)) {
-            Ok(keep) => break keep,
-            Err(RecvTimeoutError::Disconnected) => break false,
+            Ok(answer) => break answer,
+            Err(RecvTimeoutError::Disconnected) => break DropAnswer::Cancel,
             Err(RecvTimeoutError::Timeout) => continue,
         }
     };
     if let Ok(mut state) = progress.lock() {
-        state.keep_conflicts = Some(keep);
+        if answer == DropAnswer::KeepBoth {
+            state.keep_conflicts = true;
+        }
         state.reviewing_drop = false;
         state.conflict = None;
     }
-    keep
+    answer
+}
+
+#[cfg(target_os = "macos")]
+fn finder_replacement_target(
+    document: &PreparedDocument,
+    selection: &Selection,
+    names: &[String],
+    assigned: &Path,
+    renamed: bool,
+) -> Option<std::path::PathBuf> {
+    let [name] = names else { return None };
+    if !renamed
+        || selection.directory
+        || document
+            .snapshot
+            .location
+            .as_ref()
+            .is_some_and(|location| location.is_nested())
+    {
+        return None;
+    }
+    let entry = document.snapshot.entry(selection.entry?)?;
+    if entry.kind != EntryKind::File || entry.link.is_some() {
+        return None;
+    }
+    let path = assigned.with_file_name(name);
+    if path == assigned {
+        return None;
+    }
+    match path.symlink_metadata() {
+        Ok(metadata) if metadata.is_file() => Some(path),
+        // A sandboxed promise may only reach its assigned output. The
+        // folder decision grants access before reviewing the original.
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => Some(path),
+        _ => None,
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn extract_finder_replacement(
+    document: &PreparedDocument,
+    selection: &Selection,
+    destination: &Path,
+    reviewed: ReviewedPromiseReplacement,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(ExtractionProgress),
+) -> Result<arcforge_core::archive::ExtractionReport, ArchiveError> {
+    let Some(entry) = selection.entry else {
+        return Err(ArchiveError::DestinationChanged);
+    };
+    let mut limits = ExtractionLimits::default();
+    limits.stream.decoder_memory = document.decoder_memory();
+    extract_reviewed_promise(
+        &document.snapshot,
+        PromisedExtraction {
+            archive_path: &selection.path,
+            directory: false,
+            entries: &[entry],
+            destination,
+        },
+        reviewed,
+        &limits,
+        cancel,
+        progress,
+    )
 }
 
 impl ArchiveDragWork {
@@ -1441,6 +1649,37 @@ fn drop_error(error: &ArchiveError) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn finder_replacement_needs_a_separate_destructive_confirmation() {
+        let (reply, _) = std::sync::mpsc::channel();
+        let mut conflict = DropConflict {
+            name: "Guide.txt".into(),
+            question: DropQuestion::Choose {
+                replacement: Some("/drop".into()),
+            },
+            reply,
+        };
+        let alert = |conflict: &DropConflict| {
+            finder_drop_alert(
+                conflict,
+                arcforge_core::settings::Appearance::default(),
+                Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            )
+        };
+        let choices = alert(&conflict);
+        assert_eq!(choices.actions[0].label, "Keep Both");
+        assert_eq!(choices.actions[1].label, "Review Replacement…");
+        assert!(!choices.loses_data);
+
+        conflict.question = DropQuestion::ConfirmReplacement;
+        let confirm = alert(&conflict);
+        assert_eq!(confirm.actions[0].label, "Replace");
+        assert_eq!(confirm.dismiss.label(), "Cancel");
+        assert_eq!(confirm.destructive, Some(0));
+        assert!(confirm.loses_data);
+    }
 
     #[test]
     fn the_stop_command_cancels_the_native_archive_drag() {

@@ -36,6 +36,10 @@ use crate::archive::temporary::Sensitivity;
 /// The staged copy of a replacement file inside its stage.
 #[cfg(unix)]
 pub(super) const PAYLOAD: &str = "payload.part";
+/// Before the exchange this holds staged output. After an interrupted
+/// exchange it may hold the user's original, so a later run must leave it.
+#[cfg(target_os = "macos")]
+pub(super) const REVIEWED_PAYLOAD: &str = "reviewed-replacement";
 /// The staged link inside its stage.
 #[cfg(unix)]
 pub(super) const LINK: &str = "link";

@@ -411,8 +411,27 @@ private func verifyPromisedFiles(in target: URL) throws {
             }
         }
 
-        // Finder assigns an available name. Before fulfilling that promise
-        // the archive window lets the user stop the selection or keep both.
+        func confirmReplacement(_ action: String, frame: String) throws {
+            let button = try wait("ArcForge did not offer to replace the exact Finder file") {
+                guard conflictButton("Replace") != nil, conflictButton("Cancel") != nil else {
+                    return nil as AXUIElement?
+                }
+                return conflictButton(action)
+            }
+            try require(try deliveredNames(in: target) == ["Guide.txt"],
+                        "Finder wrote an extra item before replacement was confirmed")
+            try require(try Data(contentsOf: existingGuide) == originalGuide,
+                        "The existing file changed before replacement was confirmed")
+            try capture(output, frame)
+            try require(AXUIElementPerformAction(button, kAXPressAction as CFString) == .success,
+                        "ArcForge did not accept the replacement answer")
+            _ = try wait("ArcForge did not dismiss the replacement confirmation") {
+                conflictButton("Replace") == nil ? true : nil
+            }
+        }
+
+        // Finder assigns an available name. ArcForge reviews conflicts
+        // before writing the promised file or replacing the existing one.
         try drag(cancel: false, selection: ["Guide.txt"], existing: ["Guide.txt"])
         do {
             try answerConflict("Cancel", frame: "05-finder-conflict-cancel")
@@ -438,5 +457,35 @@ private func verifyPromisedFiles(in target: URL) throws {
         RunLoop.main.run(until: Date().addingTimeInterval(0.7))
         try capture(output, "07-finder-kept-both-files")
         print("Finder preserved Guide.txt and delivered the selected entry as Guide 2.txt. The ZIP is unchanged.")
+
+        let numberedGuide = target.appendingPathComponent("Guide 2.txt")
+        try FileManager.default.removeItem(at: numberedGuide)
+        do {
+            try drag(cancel: false, selection: ["Guide.txt"], existing: ["Guide.txt"])
+            try answerConflict("Review Replacement…", frame: "08-finder-review-replacement")
+            try confirmReplacement("Cancel", frame: "09-finder-replace-cancel")
+            _ = try wait("Cancel left a written item or a recovery copy") {
+                (try? deliveredNames(in: target)) == ["Guide.txt"] && recordedCopies().isEmpty ? true : nil
+            }
+            try require(try Data(contentsOf: existingGuide) == originalGuide, "Cancel replaced the existing file")
+
+            try drag(cancel: false, selection: ["Guide.txt"], existing: ["Guide.txt"])
+            try answerConflict("Review Replacement…", frame: "10-finder-review-replacement")
+            try confirmReplacement("Replace", frame: "11-finder-replace-confirm")
+            _ = try wait("The approved replacement did not reach Finder") {
+                (try? Data(contentsOf: existingGuide)) == Data("guide bytes\n".utf8)
+                    && recordedCopies().isEmpty ? true : nil
+            }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+            try require(try deliveredNames(in: target) == ["Guide.txt"], "Finder wrote an extra file after Replace")
+            try require(try Data(contentsOf: archive) == source, "The original archive changed")
+        } catch {
+            try? capture(output, "12-finder-replace-failed")
+            throw error
+        }
+        _ = finder.activate()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+        try capture(output, "12-finder-replaced-file")
+        print("Finder received the confirmed replacement under Guide.txt. The ZIP is unchanged.")
     }
 }
