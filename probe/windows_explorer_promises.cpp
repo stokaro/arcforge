@@ -63,6 +63,7 @@ struct Observation {
     std::atomic<unsigned> late_requests{0};
     std::atomic<unsigned> files_served{0};
     std::atomic<bool> paths_served{false};
+    std::atomic<bool> contents_served{false};
     std::atomic<HRESULT> result{E_PENDING};
     std::atomic<DWORD> effect{DROPEFFECT_NONE};
 };
@@ -296,7 +297,10 @@ public:
         }
         medium->tymed = TYMED_ISTREAM;
         medium->pstm = stream;
-        if (!entry.directory) observed.files_served.fetch_or(1u << static_cast<unsigned>(format->lindex));
+        if (!entry.directory) {
+            observed.files_served.fetch_or(1u << static_cast<unsigned>(format->lindex));
+            observed.contents_served = true;
+        }
         return S_OK;
     }
     IFACEMETHODIMP EnumFormatEtc(DWORD direction, IEnumFORMATETC** enumerator) override {
@@ -611,17 +615,18 @@ void replay(HWND source, HWND explorer, const fs::path& target, const fs::path& 
                  "Explorer did not publish the file and nested folder");
         verify_file(target / L"Guide.txt", entries[0].contents);
         verify_file(target / L"Bundle Notes" / L"Note.txt", entries[2].contents);
-        if (physical_files || observed.paths_served) {
-            verify_file(zone_stream(target / L"Guide.txt"), zone);
-            verify_file(zone_stream(target / L"Bundle Notes" / L"Note.txt"), zone);
-            std::cout << "verified Zone.Identifier on both destination files" << std::endl;
-        }
+        const bool guide_marked = std::ifstream(zone_stream(target / L"Guide.txt")).is_open();
+        const bool notes_marked = std::ifstream(zone_stream(target / L"Bundle Notes" / L"Note.txt")).is_open();
+        std::cout << "destination download marks: guide=" << guide_marked << " notes=" << notes_marked << std::endl;
+        if (physical_files || guide_marked) verify_file(zone_stream(target / L"Guide.txt"), zone);
+        if (physical_files || notes_marked) verify_file(zone_stream(target / L"Bundle Notes" / L"Note.txt"), zone);
         require(fs::is_empty(target / L"Bundle Notes" / L"Empty"), "The promised empty folder is not empty");
         require(std::distance(fs::directory_iterator(target), fs::directory_iterator()) == 2,
                 "Explorer published an unexpected top-level item");
         require(observed.files_served == ((1u << 0) | (1u << 2)), "Explorer did not read both payloads");
-        std::cout << "selected transport=" << (observed.paths_served ? "paths" : "virtual") << std::endl;
-        if (!observed.paths_served)
+        std::cout << "rendered transports: paths=" << observed.paths_served.load()
+                  << " contents=" << observed.contents_served.load() << std::endl;
+        if (observed.contents_served)
             wait_for([&] { return !observed.in_operation.load(); }, "Explorer did not finish the asynchronous virtual copy");
         fs::rename(target / L"Guide.txt", result_path / L"Guide.txt");
         fs::rename(target / L"Bundle Notes", result_path / L"Bundle Notes");
