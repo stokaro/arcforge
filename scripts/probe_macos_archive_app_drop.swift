@@ -303,8 +303,19 @@ func settledDockItem(_ title: String) throws -> CGRect {
         try place(window, CGRect(x: screen.minX + 6, y: screen.minY + 36, width: 900, height: 440))
         func sourcePoint() throws -> CGPoint {
             _ = arcforge.activate()
+            _ = AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier != application.processIdentifier {
+                let focusPoint = try wait("The ArcForge title bar was not available to activate the window") { () -> CGPoint? in
+                    guard let frame = bounds(window) else { return nil }
+                    let point = CGPoint(x: frame.minX + 180, y: frame.minY + 24)
+                    return hit(point, owner: application.processIdentifier) ? point : nil
+                }
+                try post(.leftMouseDown, focusPoint)
+                try post(.leftMouseUp, focusPoint)
+            }
             return try wait("The active ArcForge window did not expose the Notes.txt drag grip") { () -> CGPoint? in
-                guard arcforge.isActive, let sourceFrame = bounds(window),
+                guard NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier,
+                      let sourceFrame = bounds(window),
                       let row = namedRow(window, "Notes.txt"), let frame = bounds(row)
                 else { return nil }
                 // This root-level row's file icon is the fixed grip before
