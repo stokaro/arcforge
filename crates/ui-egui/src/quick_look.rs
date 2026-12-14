@@ -15,8 +15,10 @@ use image::ImageEncoder as _;
 
 const IMAGE_NAME: &str = "Preview.png";
 const PDF_NAME: &str = "Preview.pdf";
+const RICH_TEXT_NAME: &str = "Preview.rtf";
 static IMAGE_ENCODER_BUSY: AtomicBool = AtomicBool::new(false);
 static PDF_WRITER_BUSY: AtomicBool = AtomicBool::new(false);
+static RICH_TEXT_WRITER_BUSY: AtomicBool = AtomicBool::new(false);
 
 #[derive(Default)]
 pub(super) enum Phase {
@@ -48,6 +50,7 @@ pub(super) enum Content {
         bytes: Arc<Vec<u8>>,
         allows_preview: fn(&Path, usize) -> bool,
     },
+    RichText(Arc<Vec<u8>>),
 }
 
 /// Keeps the worker's file alive while the system is showing it.
@@ -111,6 +114,17 @@ pub(super) fn eligible(
         && !entry.encrypted
 }
 
+pub(super) fn recognizes_rich_text(name: &str, bytes: &[u8]) -> bool {
+    Path::new(name)
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("rtf"))
+        && bytes
+            .strip_prefix(b"{\\rtf1")
+            .and_then(|tail| tail.first())
+            .is_some_and(|next| !next.is_ascii_digit())
+        && bytes.trim_ascii_end().ends_with(b"}")
+}
+
 pub(super) enum StartError {
     Busy,
     Unavailable,
@@ -122,10 +136,10 @@ pub(super) fn start(
     title: String,
 ) -> Result<Preparation, StartError> {
     let browse_images = matches!(content, Content::Image(_));
-    let (name, busy) = if browse_images {
-        (IMAGE_NAME, &IMAGE_ENCODER_BUSY)
-    } else {
-        (PDF_NAME, &PDF_WRITER_BUSY)
+    let (name, busy) = match &content {
+        Content::Image(_) => (IMAGE_NAME, &IMAGE_ENCODER_BUSY),
+        Content::Pdf { .. } => (PDF_NAME, &PDF_WRITER_BUSY),
+        Content::RichText(_) => (RICH_TEXT_NAME, &RICH_TEXT_WRITER_BUSY),
     };
     if busy.swap(true, Ordering::Acquire) {
         return Err(StartError::Busy);
@@ -194,19 +208,29 @@ fn prepare_file(
             bytes,
             allows_preview,
         } => {
-            for chunk in bytes.chunks(64 * 1024) {
-                check_cancel(cancel)?;
-                file.write_all(chunk)?;
-            }
+            write_original(&mut file, &bytes, cancel)?;
             drop(file);
             check_cancel(cancel)?;
             if !allows_preview(&path, hayro::hayro_syntax::page::MAX_PREVIEW_PAGE_COUNT) {
                 return Err(io::Error::from(io::ErrorKind::InvalidData));
             }
         }
+        Content::RichText(bytes) => write_original(&mut file, &bytes, cancel)?,
     }
     check_cancel(cancel)?;
     Ok(folder)
+}
+
+fn write_original(
+    file: &mut std::fs::File,
+    bytes: &[u8],
+    cancel: &CancellationToken,
+) -> io::Result<()> {
+    for chunk in bytes.chunks(64 * 1024) {
+        check_cancel(cancel)?;
+        file.write_all(chunk)?;
+    }
+    Ok(())
 }
 
 fn check_cancel(cancel: &CancellationToken) -> io::Result<()> {
@@ -234,6 +258,17 @@ fn encode_image(file: std::fs::File, image: &egui::ColorImage) -> io::Result<()>
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt as _;
+
+    #[test]
+    fn rich_text_needs_an_rtf_control_word_and_an_end_group() {
+        assert!(recognizes_rich_text("Note.RTF", b"{\\rtf1!Hello}\n"));
+        assert!(!recognizes_rich_text(
+            "Note.rtf",
+            b"{\\rtf1\\ansi truncated"
+        ));
+        assert!(!recognizes_rich_text("Note.rtf", b"{\\rtf10 Hello}"));
+        assert!(!recognizes_rich_text("Note.txt", b"{\\rtf1 Hello}"));
+    }
 
     #[test]
     fn a_rejected_or_canceled_pdf_leaves_no_preview_file() {

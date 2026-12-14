@@ -13101,6 +13101,116 @@ fn embedded_quick_look_detaches_for_hex_and_when_the_selection_changes() {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn embedded_quick_look_uses_the_verified_rich_text_and_preserves_its_source() {
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::time::Duration;
+
+    let note = include_bytes!("../../../tests/fixtures/embedded-preview-note.rtf");
+    let original = stored_zip_entries(&[
+        (b"Note.RTF", note.as_slice()),
+        (b"Plain.rtf", b"This is plain text"),
+    ]);
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(&fixture.path, &original).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    context.set_embed_viewports(false);
+
+    let showing = std::rc::Rc::new(std::cell::Cell::new(false));
+    workspace.set_embedded_quick_look(|_, _| true, {
+        let showing = showing.clone();
+        move |request| {
+            showing.set(request.is_some());
+            request.is_some()
+        }
+    });
+    let document = workspace.document.clone().unwrap();
+    workspace.open_preview_window(&context);
+    let entry = document.entry(0).unwrap();
+    assert!(workspace.prepare_quick_look(&context, &document, entry));
+    let quick_look::Phase::Preparing(preparation) = &workspace.quick_look_phase else {
+        panic!("the verified RTF should prepare for the system viewer");
+    };
+    let file = preparation
+        .result
+        .recv_timeout(Duration::from_secs(5))
+        .unwrap()
+        .expect("a private copy of the complete RTF");
+    assert_eq!(file.path().extension().unwrap(), "rtf");
+    assert_eq!(fs::read(file.path()).unwrap(), note.as_slice());
+    assert_eq!(
+        fs::metadata(file.path()).unwrap().permissions().mode() & 0o777,
+        0o400
+    );
+    assert!(!file.browse_images());
+    let private_path = file.path().to_owned();
+    workspace.quick_look_phase = quick_look::Phase::Ready {
+        file: Arc::new(file),
+        focus: false,
+        pdf: false,
+    };
+    let draw = |workspace: &mut ArchiveWorkspace| {
+        context
+            .run_ui(Default::default(), |ui| {
+                workspace.preview_view(ui, PreviewDisplay::Window);
+            })
+            .textures_delta
+            .clear();
+    };
+    draw(&mut workspace);
+    assert!(showing.get(), "show the formatted note first");
+    workspace.preview_show_image = false;
+    workspace.preview_hex = true;
+    draw(&mut workspace);
+    assert!(!showing.get(), "Hex is ArcForge's original-byte view");
+    workspace.preview_requested(&context);
+    finish_job(&mut workspace);
+    draw(&mut workspace);
+    assert!(
+        !showing.get(),
+        "refreshing the inspector preserves the detached Hex view"
+    );
+    assert_eq!(
+        workspace.preview.as_ref().unwrap().preview.bytes.as_slice(),
+        note
+    );
+    workspace.preview_show_image = true;
+    draw(&mut workspace);
+    assert!(showing.get(), "return to the same verified file");
+    assert_eq!(fs::read(private_path).unwrap(), note.as_slice());
+    workspace.close_preview_window();
+    assert!(!showing.get());
+
+    workspace
+        .use_system_viewer
+        .store(false, std::sync::atomic::Ordering::Relaxed);
+    workspace.open_preview_window(&context);
+    assert!(!workspace.prepare_quick_look(&context, &document, entry));
+    draw(&mut workspace);
+    assert!(
+        !showing.get(),
+        "the built-in preference keeps the original-byte view"
+    );
+    workspace.close_preview_window();
+    workspace
+        .use_system_viewer
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+
+    workspace.select_row_key(&RowKey::Entry(1), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    workspace.open_preview_window(&context);
+    assert!(!workspace.prepare_quick_look(&context, &document, document.entry(1).unwrap()));
+    assert!(
+        !showing.get(),
+        "a filename cannot opt plain text into Quick Look"
+    );
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn embedded_quick_look_uses_the_verified_pdf_and_keeps_hex_in_the_same_window() {
     use std::sync::{Condvar, Mutex};
     use std::time::{Duration, Instant};

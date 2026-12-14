@@ -4623,11 +4623,23 @@ impl ArchiveWorkspace {
             }
             Ok(Completed::Preview(preview)) => {
                 if self.selected == Some(preview.preview.entry_id) {
-                    self.preview_hex = preview.text_rows.is_none();
-                    self.preview_show_image = preview.pdf || preview.image.is_some();
+                    let keep_representation = self
+                        .preview_window
+                        .is_some_and(|(_, entry)| entry == preview.preview.entry_id)
+                        && self.preview.as_ref().is_some_and(|previous| {
+                            previous.preview.entry_id == preview.preview.entry_id
+                        });
+                    if !keep_representation {
+                        self.preview_hex = preview.text_rows.is_none();
+                        self.preview_show_image = preview.pdf || preview.image.is_some();
+                    }
                     self.preview_texture = None;
                     self.status = preview_status(&preview.preview);
                     self.preview = Some(preview);
+                    #[cfg(target_os = "macos")]
+                    if !keep_representation {
+                        self.select_formatted_document_preview();
+                    }
                 }
             }
             Ok(Completed::PreviewPage(mut page)) => {
@@ -5538,7 +5550,15 @@ impl ArchiveWorkspace {
         {
             return;
         }
-        self.clear_preview();
+        let refreshing_open_preview = origin == PreviewOrigin::Inspector
+            && self.preview_window == Some((self.generation, entry))
+            && self
+                .preview
+                .as_ref()
+                .is_some_and(|preview| preview.preview.entry_id == entry);
+        if !refreshing_open_preview {
+            self.clear_preview();
+        }
         self.submit_preview_read(
             Task::Preview {
                 document,
@@ -5741,6 +5761,7 @@ impl ArchiveWorkspace {
             } else {
                 quick_look::Phase::ArcForge
             };
+            self.select_formatted_document_preview();
         }
         self.preview_all_text_selected = false;
         self.preview_select_all_requested = false;
@@ -6269,6 +6290,20 @@ impl ArchiveWorkspace {
     }
 
     #[cfg(target_os = "macos")]
+    fn select_formatted_document_preview(&mut self) {
+        if self.preview_system_requested
+            && self.embedded_quick_look.is_some()
+            && let Some((_, entry)) = self.preview_window
+            && self
+                .preview
+                .as_ref()
+                .is_some_and(|preview| preview.preview.entry_id == entry && preview.rich_text)
+        {
+            self.preview_show_image = true;
+        }
+    }
+
+    #[cfg(target_os = "macos")]
     fn prepare_quick_look(
         &mut self,
         context: &egui::Context,
@@ -6284,9 +6319,9 @@ impl ArchiveWorkspace {
         }
         match &self.quick_look_phase {
             Phase::Deciding => {
-                // Quick Look gets a file of the image: never one decrypted
-                // from an encrypted archive, nor from inside one (#54).
-                if document.snapshot.inside_encrypted_layer()
+                // Use the worker's resolved-path check for recovery copies
+                // and archives opened inside encrypted layers (#54).
+                if !document.remember_source
                     || !quick_look::eligible(&document.properties, entry, document.snapshot.path())
                 {
                     #[cfg(feature = "native-capture")]
@@ -6305,17 +6340,24 @@ impl ArchiveWorkspace {
                     // Switching from Hex or Text can still start the system viewer.
                     return false;
                 }
-                let pdf = self.embedded_quick_look.as_ref().and_then(|host| {
+                let document_content = self.embedded_quick_look.as_ref().and_then(|host| {
                     let preview = self.preview.as_ref()?;
-                    (preview.preview.entry_id == entry.id
-                        && preview.preview.crc32_verified
-                        && preview.pdf)
-                        .then(|| quick_look::Content::Pdf {
-                            bytes: Arc::clone(&preview.preview.bytes),
+                    if preview.preview.entry_id != entry.id || !preview.preview.crc32_verified {
+                        return None;
+                    }
+                    let bytes = &preview.preview.bytes;
+                    if preview.pdf {
+                        Some(quick_look::Content::Pdf {
+                            bytes: Arc::clone(bytes),
                             allows_preview: host.allows_pdf,
                         })
+                    } else if preview.rich_text {
+                        Some(quick_look::Content::RichText(Arc::clone(bytes)))
+                    } else {
+                        None
+                    }
                 });
-                let content = pdf.or_else(|| {
+                let content = document_content.or_else(|| {
                     self.quick_look_raster(entry.id)
                         .map(|image| quick_look::Content::Image(Arc::clone(image)))
                 });
@@ -12418,18 +12460,33 @@ impl ArchiveWorkspace {
         let pane_scroller = (cfg!(target_os = "macos") && !window)
             .then_some(self.native_pane_scrollbars_always_visible);
         let switchable = matches!(display, PreviewDisplay::Switchable | PreviewDisplay::Window);
+        let visual = if preview.pdf {
+            Some("PDF")
+        } else if preview.image.is_some() {
+            Some("Image")
+        } else {
+            None
+        };
+        #[cfg(target_os = "macos")]
+        let visual = if window
+            && preview.rich_text
+            && self.embedded_quick_look.is_some()
+            && !ui.ctx().embed_viewports()
+            && !matches!(self.quick_look_phase, quick_look::Phase::ArcForge)
+        {
+            Some("Formatted")
+        } else {
+            visual
+        };
         if window && ui.input(|input| input.pointer.any_pressed()) {
             self.preview_all_text_selected = false;
             self.preview_hex_copy = None;
         }
         if switchable {
             ui.horizontal_wrapped(|ui| {
-                if (preview.pdf || preview.image.is_some())
+                if let Some(label) = visual
                     && ui
-                        .selectable_label(
-                            self.preview_show_image,
-                            if preview.pdf { "PDF" } else { "Image" },
-                        )
+                        .selectable_label(self.preview_show_image, label)
                         .clicked()
                 {
                     self.preview_show_image = true;
@@ -12437,7 +12494,7 @@ impl ArchiveWorkspace {
                 if preview.text_rows.is_some()
                     && ui
                         .selectable_label(
-                            !self.preview_show_image && !self.preview_hex,
+                            !(visual.is_some() && self.preview_show_image) && !self.preview_hex,
                             "Text (UTF-8)",
                         )
                         .clicked()
@@ -12446,7 +12503,10 @@ impl ArchiveWorkspace {
                     self.preview_hex = false;
                 }
                 if ui
-                    .selectable_label(!self.preview_show_image && self.preview_hex, "Hex")
+                    .selectable_label(
+                        !(visual.is_some() && self.preview_show_image) && self.preview_hex,
+                        "Hex",
+                    )
                     .clicked()
                 {
                     self.preview_show_image = false;
@@ -12469,7 +12529,9 @@ impl ArchiveWorkspace {
             });
         }
         let show_image = match display {
-            PreviewDisplay::Switchable | PreviewDisplay::Window => self.preview_show_image,
+            PreviewDisplay::Switchable | PreviewDisplay::Window => {
+                visual.is_some() && self.preview_show_image
+            }
             PreviewDisplay::ImageOrText => preview.pdf || preview.image.is_some(),
             PreviewDisplay::Hex => false,
         };
@@ -12537,6 +12599,7 @@ impl ArchiveWorkspace {
                             return;
                         }
                         self.quick_look_phase = quick_look::Phase::ArcForge;
+                        ui.ctx().request_repaint();
                     }
                     quick_look::Phase::Deciding | quick_look::Phase::Preparing(_) => {
                         (host.update)(None);

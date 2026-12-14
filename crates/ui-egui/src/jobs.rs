@@ -1080,6 +1080,8 @@ pub(super) struct PreparedPreview {
     pub syntax_rows: Vec<Vec<super::preview_syntax::Span>>,
     pub image: Option<Arc<egui::ColorImage>>,
     pub pdf: bool,
+    #[cfg(target_os = "macos")]
+    pub rich_text: bool,
     pub image_error: Option<String>,
 }
 
@@ -1092,6 +1094,10 @@ impl PreparedPreview {
     ) -> Result<Self, ArchiveError> {
         check_cancel(cancel)?;
         let pdf = super::preview_pdf::recognizes(&preview.bytes);
+        #[cfg(target_os = "macos")]
+        let rich_text = preview.crc32_verified
+            && name
+                .is_some_and(|name| super::quick_look::recognizes_rich_text(name, &preview.bytes));
         let decoded = super::preview_image::decode(&preview.bytes, name, image_decoder, cancel);
         let (image, image_error) = match decoded {
             Some(Ok(image)) => (Some(Arc::new(image)), None),
@@ -1121,6 +1127,8 @@ impl PreparedPreview {
             syntax_rows,
             image,
             pdf,
+            #[cfg(target_os = "macos")]
+            rich_text,
             image_error,
         })
     }

@@ -118,11 +118,26 @@ func windowID(pid: Int32, title: String) -> Int? {
     }.flatMap { ($0[kCGWindowNumber as String] as? NSNumber)?.intValue }
 }
 
-func files(in root: URL) -> [URL] {
+func showsFormattedNote(_ image: NSBitmapImageRep) -> Bool {
+    // The rich text fixture paints a large red heading. The source and Hex
+    // representations contain its bytes but have no red heading.
+    var red = 0
+    for y in stride(from: 40, to: image.pixelsHigh, by: 3) {
+        for x in stride(from: 8, to: image.pixelsWide, by: 3) {
+            guard let color = image.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
+            if color.redComponent > 0.57 && color.greenComponent < 0.24 && color.blueComponent < 0.35 {
+                red += 1
+            }
+        }
+    }
+    return red > 100
+}
+
+func files(in root: URL, named filename: String) -> [URL] {
     let names = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)
     var results: [URL] = []
     while let path = names?.nextObject() as? URL {
-        if path.lastPathComponent == "Preview.pdf" { results.append(path) }
+        if path.lastPathComponent == filename { results.append(path) }
     }
     return results
 }
@@ -141,8 +156,17 @@ func replay() throws {
     let display = CGMainDisplayID()
     guard let mode = CGDisplayCopyDisplayMode(display) else { throw ReplayFailure("no display mode") }
     print("Display: \(mode.width) × \(mode.height) pt, \(mode.pixelWidth) × \(mode.pixelHeight) px")
-    let archive = root.appendingPathComponent("Pages.zip")
-    let original = try Data(contentsOf: root.appendingPathComponent("Pages.pdf"))
+    let large = CommandLine.arguments.dropFirst().contains("--large")
+    let richText = CommandLine.arguments.dropFirst().contains("--rtf")
+    guard !large || !richText else { throw ReplayFailure("choose one replay mode") }
+    let archive = root.appendingPathComponent(richText ? "Note.zip" : "Pages.zip")
+    let member = richText ? "Note.rtf" : "Pages.pdf"
+    let scratchName = richText ? "Preview.rtf" : "Preview.pdf"
+    let representation = richText ? "Formatted" : "PDF"
+    let renderedFrame = richText ? "01-formatted-note.png" : "01-system-pdf.png"
+    let returnFrame = richText ? "03-return-to-note.png" : "03-return-to-pdf.png"
+    let showsDocument = richText ? showsFormattedNote : showsRedPage
+    let original = try Data(contentsOf: root.appendingPathComponent(member))
     let sourceArchive = try Data(contentsOf: archive)
     let log = output.appendingPathComponent("app.log")
     _ = FileManager.default.createFile(atPath: log.path, contents: nil)
@@ -163,11 +187,10 @@ func replay() throws {
     AXUIElementSetMessagingTimeout(desktop, 2)
     _ = NSRunningApplication(processIdentifier: pid)?.activate(options: [.activateAllWindows])
     let row = try wait("archive row", seconds: 40) {
-        focused(desktop).flatMap { elements($0, named: "Pages.pdf").compactMap(center).first }
+        focused(desktop).flatMap { elements($0, named: member).compactMap(center).first }
     }
     click(row)
     key(49)
-    let large = CommandLine.arguments.dropFirst().contains("--large")
     if large {
         let open = try wait("Open in Quick Look in the paged preview") {
             focused(desktop).flatMap {
@@ -177,21 +200,21 @@ func replay() throws {
         }
         click(open)
     }
-    let id = try wait("detached preview with the system PDF control") { () -> Int? in
-        let control = large ? "PDF" : "Use Built-In Viewer"
-        guard let window = focused(desktop), let name = title(window), name.contains("Pages.pdf"),
+    let id = try wait("detached preview with the system control") { () -> Int? in
+        let control = large || richText ? representation : "Use Built-In Viewer"
+        guard let window = focused(desktop), let name = title(window), name.contains(member),
               !elements(window, named: control).isEmpty
         else { return nil }
         return windowID(pid: pid, title: name)
     }
-    let path = try wait("private copy of the complete verified PDF") { () -> URL? in
-        files(in: scratch).first { (try? Data(contentsOf: $0)) == original }
+    let path = try wait("private copy of the complete verified document") { () -> URL? in
+        files(in: scratch, named: scratchName).first { (try? Data(contentsOf: $0)) == original }
     }
     let permissions = try FileManager.default.attributesOfItem(atPath: path.path)[.posixPermissions] as? NSNumber
-    guard permissions?.intValue == 0o400 else { throw ReplayFailure("PDF copy is writable") }
-    let _: Bool = try wait("red page rendered inside the ArcForge preview") {
-        guard let bitmap = capture(id, to: output.appendingPathComponent("01-system-pdf.png")),
-              showsRedPage(bitmap) else { return nil }
+    guard permissions?.intValue == 0o400 else { throw ReplayFailure("document copy is writable") }
+    let _: Bool = try wait("document rendered inside the ArcForge preview") {
+        guard let bitmap = capture(id, to: output.appendingPathComponent(renderedFrame)),
+              showsDocument(bitmap) else { return nil }
         return true
     }
     let hex = try wait("Hex representation") {
@@ -202,25 +225,25 @@ func replay() throws {
         guard let owner = focused(desktop), let name = title(owner), windowID(pid: pid, title: name) == id,
               elements(owner, named: "Use Built-In Viewer").isEmpty,
               let bitmap = capture(id, to: output.appendingPathComponent("02-hex.png")),
-              !showsRedPage(bitmap) else { return nil }
+              !showsDocument(bitmap) else { return nil }
         return true
     }
     guard try Data(contentsOf: path) == original else { throw ReplayFailure("the verified copy changed") }
-    let pdf = try wait("PDF representation") {
-        focused(desktop).flatMap { elements($0, named: "PDF").compactMap(center).first }
+    let documentControl = try wait("\(representation) representation") {
+        focused(desktop).flatMap { elements($0, named: representation).compactMap(center).first }
     }
-    click(pdf)
-    let _: Bool = try wait("return to PDF in the same window") {
-        guard let bitmap = capture(id, to: output.appendingPathComponent("03-return-to-pdf.png")),
-              showsRedPage(bitmap) else { return nil }
+    click(documentControl)
+    let _: Bool = try wait("return to \(representation) in the same window") {
+        guard let bitmap = capture(id, to: output.appendingPathComponent(returnFrame)),
+              showsDocument(bitmap) else { return nil }
         return true
     }
     key(53)
-    let _: Bool = try wait("preview close and release of the PDF copy") {
-        !visible(id) && files(in: scratch).isEmpty ? true : nil
+    let _: Bool = try wait("preview close and release of the document copy") {
+        !visible(id) && files(in: scratch, named: scratchName).isEmpty ? true : nil
     }
     guard try Data(contentsOf: archive) == sourceArchive else { throw ReplayFailure("the source archive changed") }
-    print("Verified original read-only PDF bytes, embedded PDF pixels, Hex round trip in the same window, and cleanup.")
+    print("Verified read-only original \(member) bytes, embedded rendering, Hex round trip in the same window, and cleanup.")
 }
 
 do {

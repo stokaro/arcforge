@@ -1770,7 +1770,8 @@ For a larger plain Stored ZIP entry, the Inspector offers **Open Paged Preview**
 
 On macOS, **Settings > General > Use system viewer for previews** is on by
 default. For eligible entries from unencrypted ZIP and ZIP64 archives, the
-detached ArcForge preview uses embedded Quick Look for images and PDFs. Images
+detached ArcForge preview uses embedded Quick Look for images, PDFs, and rich
+text documents. Images
 use a bounded raster. PDFs use a private, read-only copy of the complete verified
 payload. The worker checks that the PDF itself is unencrypted and fits the
 existing page limit before displaying it. The PDF, Image, and Hex controls stay
@@ -1778,6 +1779,14 @@ in the same window. **Use Built-In Viewer** switches a whole-entry PDF preview
 to ArcForge's renderer. Turn off the setting to use the built-in renderer by
 default. The setting applies the next time a preview opens. The File menu
 offers **Command+Y** on macOS.
+
+For `.rtf` files, **Formatted** uses the original verified bytes in a private,
+read-only file. The worker checks for an RTF header and a closing group before
+offering the formatted representation. The same window offers the original
+source as Text when it is UTF-8, and always offers Hex. With the system viewer
+off, the detached window shows the available source representations. After a
+switch to Text or Hex, refreshing the inspector keeps that choice in the
+detached window. Windows and Linux continue to offer the source representations.
 
 For an eligible PDF open in the paged preview, **Open in Quick Look** prepares
 the verified original on demand. The window shows progress and **Stop** while
