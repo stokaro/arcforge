@@ -342,6 +342,10 @@ func settledDockItem(_ title: String) throws -> CGRect {
                 heldAt = location
             }
             RunLoop.main.run(until: Date().addingTimeInterval(hold))
+            if env["ARCFORGE_DIAG_FINDER_APP"] == "1", let frame {
+                let types = NSPasteboard(name: .drag).types?.map(\.rawValue) ?? []
+                print("Pasteboard types at \(frame): \(types)")
+            }
             let held = copyFolders()
             if let frame { try capture(output, frame) }
             if cancel {

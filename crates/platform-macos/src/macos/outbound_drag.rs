@@ -62,6 +62,12 @@ fn file_url_type() -> &'static NSPasteboardType {
     unsafe { NSPasteboardTypeFileURL }
 }
 
+#[allow(deprecated)]
+fn legacy_filenames_type() -> &'static NSPasteboardType {
+    // SAFETY: AppKit exports this legacy constant for the process lifetime.
+    unsafe { objc2_app_kit::NSFilenamesPboardType }
+}
+
 struct ProviderState {
     open: FileOpener,
     directory: bool,
@@ -86,6 +92,19 @@ define_class!(
             item: &NSPasteboardItem,
             kind: &NSPasteboardType,
         ) {
+            if kind.isEqualToString(legacy_filenames_type()) {
+                eprintln!("Finder app-icon probe: requested legacy filename list");
+                let Ok(path) = (self.ivars().open)() else {
+                    return;
+                };
+                let Some(path) = path.to_str() else { return };
+                let path = NSString::from_str(path);
+                let filenames = NSArray::from_slice(&[&*path]);
+                // SAFETY: An array of NSString objects is an AppKit property list.
+                let written = unsafe { item.setPropertyList_forType(&filenames, kind) };
+                eprintln!("Finder app-icon probe: published legacy filename list={written}");
+                return;
+            }
             if !kind.isEqualToString(file_url_type()) {
                 return;
             }
@@ -527,10 +546,19 @@ impl ArchiveDrag {
                 // Its own item, so an app that reads file URLs finds one; it
                 // has no image of its own, and Finder takes the promise.
                 let url_item = NSPasteboardItem::new();
-                if !url_item.setDataProvider_forTypes(
-                    ProtocolObject::from_ref(&*url_provider),
-                    &NSArray::from_slice(&[file_url_type()]),
-                ) {
+                let diagnostic = std::env::var("ARCFORGE_DIAG_FINDER_URL");
+                let legacy_list = diagnostic
+                    .as_deref()
+                    .is_ok_and(|case| case.starts_with("legacy-list"));
+                let legacy_list_only = diagnostic.as_deref() == Ok("legacy-list");
+                let types = if legacy_list {
+                    NSArray::from_slice(&[legacy_filenames_type(), file_url_type()])
+                } else {
+                    NSArray::from_slice(&[file_url_type()])
+                };
+                if !url_item
+                    .setDataProvider_forTypes(ProtocolObject::from_ref(&*url_provider), &types)
+                {
                     return false;
                 }
                 let url_drag = NSDraggingItem::initWithPasteboardWriter(
@@ -538,7 +566,12 @@ impl ArchiveDrag {
                     ProtocolObject::from_ref(&*url_item),
                 );
                 // SAFETY: An empty frame contents is valid.
-                unsafe { url_drag.setDraggingFrame_contents(frame, None) };
+                unsafe {
+                    url_drag.setDraggingFrame_contents(frame, legacy_list.then_some(icon.as_ref()))
+                };
+                if legacy_list_only {
+                    items.pop(); // The file list and URL are the only representations in this control.
+                }
                 items.push(url_drag);
                 providers.push(url_provider);
             }
