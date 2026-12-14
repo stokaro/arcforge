@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use arcforge_core::archive::source::FileKey;
+#[cfg(target_os = "linux")]
+use arcforge_ui_egui::ArchiveFileAction;
 use eframe::egui::{self, ViewportCommand, ViewportId};
 
 use crate::open_requests::{OpenRequestRouter, SystemRequest};
@@ -15,6 +17,8 @@ struct Child {
     initially_active: bool,
     viewport_requested: bool,
     pending_open: Option<PathBuf>,
+    #[cfg(target_os = "linux")]
+    pending_file_action: Option<(PathBuf, ArchiveFileAction)>,
 }
 
 enum DocumentRequest {
@@ -217,6 +221,8 @@ impl DocumentDesktop {
                 initially_active: false,
                 viewport_requested: false,
                 pending_open: None,
+                #[cfg(target_os = "linux")]
+                pending_file_action: None,
             },
         );
         context.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::RequestPaintWhileHidden);
@@ -376,6 +382,64 @@ impl DocumentDesktop {
         context.request_repaint_of(ViewportId::ROOT);
     }
 
+    #[cfg(target_os = "linux")]
+    fn archive_action_request(
+        &mut self,
+        mut request: SystemRequest,
+        action: ArchiveFileAction,
+        resolved: &ResolvedRequests,
+        context: &egui::Context,
+    ) {
+        let Some(path) = request.paths.pop() else {
+            return;
+        };
+        let existing = self.window_holding(&path, resolved).map(|(id, window)| {
+            let owned = window
+                .workspace
+                .archive_window_paths()
+                .find(|other| resolved.same_source(&path, other))
+                .unwrap_or(&path);
+            (id, owned.to_path_buf())
+        });
+        let id = match existing {
+            Some((ViewportId::ROOT, owned)) => {
+                self.root
+                    .workspace
+                    .file_manager_action_on_owned_archive(&owned, action, context);
+                ViewportId::ROOT
+            }
+            Some((id, owned)) => {
+                if let Some(child) = self.children.get_mut(&id) {
+                    // A hidden child may not receive a frame until it is visible.
+                    // Keep the latest action for its chooser and context.
+                    child.pending_file_action = Some((owned, action));
+                }
+                id
+            }
+            None if !self.root_hidden
+                && self.root.workspace.archive_window_paths().next().is_none()
+                && self.root.workspace.toolbar_state().can_open =>
+            {
+                self.root
+                    .workspace
+                    .open_for_file_manager(path, action, context);
+                ViewportId::ROOT
+            }
+            None => {
+                let id = self.new_child(None, context);
+                if let Some(child) = self.children.get_mut(&id) {
+                    child
+                        .window
+                        .workspace
+                        .open_for_file_manager(path, action, context);
+                }
+                id
+            }
+        };
+        self.activate_from_open(id, context, request.startup_token);
+        context.request_repaint_of(ViewportId::ROOT);
+    }
+
     fn open_request(
         &mut self,
         request: SystemRequest,
@@ -383,9 +447,24 @@ impl DocumentDesktop {
         context: &egui::Context,
     ) {
         #[cfg(target_os = "linux")]
-        if request.intent == arcforge_platform_linux::desktop_open::Intent::Compress {
-            self.compress_request(request, context);
-            return;
+        {
+            use arcforge_platform_linux::desktop_open::Intent;
+            match request.intent {
+                Intent::Compress => {
+                    self.compress_request(request, context);
+                    return;
+                }
+                Intent::Extract | Intent::Test => {
+                    let action = if request.intent == Intent::Extract {
+                        ArchiveFileAction::Extract
+                    } else {
+                        ArchiveFileAction::Test
+                    };
+                    self.archive_action_request(request, action, resolved, context);
+                    return;
+                }
+                Intent::OpenArchives => {}
+            }
         }
         if request.paths.is_empty() && request.unresolved == 0 {
             if request.activated {
@@ -550,6 +629,13 @@ impl eframe::App for DocumentDesktop {
                 .associate(frame, context, &child.window.wayland_drops);
             if let Some(path) = child.pending_open.take() {
                 child.window.workspace.open_routed_archive(path, context);
+            }
+            #[cfg(target_os = "linux")]
+            if let Some((path, action)) = child.pending_file_action.take() {
+                child
+                    .window
+                    .workspace
+                    .file_manager_action_on_owned_archive(&path, action, context);
             }
             child.window.logic(context, frame);
         }

@@ -82,11 +82,16 @@ for program in arcforge arcforge-cli arcforge-alert-gtk; do
 done
 launcher=/usr/share/applications/org.stokaro.arcforge.desktop
 service=/usr/share/kio/servicemenus/org.stokaro.arcforge.compress.desktop
+archive_actions=/usr/share/kio/servicemenus/org.stokaro.arcforge.archive-actions.desktop
 desktop-file-validate "$launcher"
 grep -Fx 'Exec=arcforge -- %F' "$launcher"
 test -x "$service"
 test "$(dpkg-query -S "$service")" = "arcforge: $service"
 grep -Fx 'Exec=arcforge --compress -- %F' "$service"
+test -x "$archive_actions"
+test "$(dpkg-query -S "$archive_actions")" = "arcforge: $archive_actions"
+grep -Fx 'Exec=arcforge --extract-archive -- %f' "$archive_actions"
+grep -Fx 'Exec=arcforge --test-archive -- %f' "$archive_actions"
 for icon in scalable/apps/org.stokaro.arcforge.svg symbolic/apps/org.stokaro.arcforge-symbolic.svg; do
     test -s "/usr/share/icons/hicolor/$icon"
 done
@@ -119,7 +124,7 @@ as_user bash -es <<'ARCHIVE_SMOKE'
 ARCHIVE_SMOKE
 
 dpkg --purge arcforge
-for path in /usr/bin/{arcforge,arcforge-cli,arcforge-alert-gtk} "$launcher" "$service" \
+for path in /usr/bin/{arcforge,arcforge-cli,arcforge-alert-gtk} "$launcher" "$service" "$archive_actions" \
     /usr/share/icons/hicolor/{scalable/apps/org.stokaro.arcforge.svg,symbolic/apps/org.stokaro.arcforge-symbolic.svg} \
     /usr/share/{arcforge,doc/arcforge}; do
     test ! -e "$path"

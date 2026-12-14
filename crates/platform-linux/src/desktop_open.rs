@@ -28,6 +28,27 @@ pub enum Intent {
     #[default]
     OpenArchives,
     Compress,
+    Extract,
+    Test,
+}
+
+impl Intent {
+    pub fn validate_count(self, count: usize) -> Result<(), &'static str> {
+        match self {
+            Self::Compress if count == 0 => Err("Select files or folders to compress"),
+            Self::Extract | Self::Test if count != 1 => Err("Select exactly one archive"),
+            _ => Ok(()),
+        }
+    }
+
+    fn action_method(self) -> Option<&'static str> {
+        match self {
+            Self::OpenArchives => None,
+            Self::Compress => Some("Compress"),
+            Self::Extract => Some("ExtractArchive"),
+            Self::Test => Some("TestArchive"),
+        }
+    }
 }
 
 pub struct Request {
@@ -135,11 +156,11 @@ async fn start(profile: &Path, paths: &[PathBuf], intent: Intent) -> Result<Laun
             .filter(|token| usable_startup_token(token));
         let forward = || async {
             let proxy = Proxy::new(&connection, name.as_str(), OBJECT, INTERFACE).await?;
-            if intent == Intent::Compress {
+            if let Some(method) = intent.action_method() {
                 // An older owner may refuse this action. Opening these paths
                 // as archives instead would perform a different operation.
                 return proxy
-                    .call("Compress", &(&paths, token.as_deref().unwrap_or("")))
+                    .call(method, &(&paths, token.as_deref().unwrap_or("")))
                     .await;
             }
             if let Some(token) = &token {
@@ -153,8 +174,8 @@ async fn start(profile: &Path, paths: &[PathBuf], intent: Intent) -> Result<Laun
             proxy.call("Open", &(&paths,)).await
         };
         let delivery_error = |error| {
-            if intent == Intent::Compress && unknown_method(&error) {
-                "This copy of ArcForge is newer than the running one. Quit the running ArcForge and choose Compress with ArcForge again.".into()
+            if intent.action_method().is_some() && unknown_method(&error) {
+                "The running version of ArcForge does not accept this action. Quit ArcForge and choose the file manager action again.".into()
             } else {
                 error.to_string()
             }
@@ -252,20 +273,35 @@ impl Inbox {
     }
 
     fn compress(&self, arguments: Vec<Vec<u8>>, token: String) -> fdo::Result<()> {
-        if arguments.is_empty() {
-            return Err(fdo::Error::InvalidArgs(
-                "Select files or folders to compress".into(),
-            ));
-        }
-        if !token.is_empty() && !usable_startup_token(&token) {
-            return Err(fdo::Error::InvalidArgs("Invalid activation token".into()));
-        }
-        let token = (!token.is_empty()).then_some(token);
-        self.enqueue(arguments, token, Intent::Compress)
+        self.file_action(Intent::Compress, arguments, token)
+    }
+
+    fn extract_archive(&self, arguments: Vec<Vec<u8>>, token: String) -> fdo::Result<()> {
+        self.file_action(Intent::Extract, arguments, token)
+    }
+
+    fn test_archive(&self, arguments: Vec<Vec<u8>>, token: String) -> fdo::Result<()> {
+        self.file_action(Intent::Test, arguments, token)
     }
 }
 
 impl Inbox {
+    fn file_action(
+        &self,
+        intent: Intent,
+        arguments: Vec<Vec<u8>>,
+        token: String,
+    ) -> fdo::Result<()> {
+        intent
+            .validate_count(arguments.len())
+            .map_err(|error| fdo::Error::InvalidArgs(error.into()))?;
+        if !token.is_empty() && !usable_startup_token(&token) {
+            return Err(fdo::Error::InvalidArgs("Invalid activation token".into()));
+        }
+        let token = (!token.is_empty()).then_some(token);
+        self.enqueue(arguments, token, intent)
+    }
+
     fn enqueue(
         &self,
         arguments: Vec<Vec<u8>>,
@@ -370,6 +406,38 @@ mod tests {
         assert_eq!(compress.paths[1], Path::new("/folder/selected directory"));
         assert_eq!(compress.startup_token.as_deref(), Some("activation"));
         assert_eq!(incoming.try_recv().unwrap().intent, Intent::OpenArchives);
+    }
+
+    #[test]
+    fn archive_actions_require_one_path_and_keep_their_distinct_intents() {
+        let (send, incoming) = mpsc::sync_channel(2);
+        let inbox = Inbox {
+            send,
+            wake: Wake::default(),
+        };
+        let path = b"/folder/-Archive \xff.zip".to_vec();
+        assert!(inbox.extract_archive(Vec::new(), String::new()).is_err());
+        assert!(
+            inbox
+                .test_archive(vec![path.clone(), path.clone()], String::new())
+                .is_err()
+        );
+        assert!(incoming.try_recv().is_err());
+
+        inbox
+            .extract_archive(vec![path.clone()], "extract".into())
+            .unwrap();
+        inbox
+            .test_archive(vec![path.clone()], String::new())
+            .unwrap();
+        let extract = incoming.try_recv().unwrap();
+        assert_eq!(extract.intent, Intent::Extract);
+        assert_eq!(extract.paths[0].as_os_str().as_bytes(), path);
+        assert_eq!(extract.startup_token.as_deref(), Some("extract"));
+        let test = incoming.try_recv().unwrap();
+        assert_eq!(test.intent, Intent::Test);
+        assert_eq!(test.paths, extract.paths);
+        assert!(test.startup_token.is_none());
     }
 
     #[test]

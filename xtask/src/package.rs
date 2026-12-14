@@ -23,6 +23,8 @@ pub(crate) mod universal;
 
 pub(crate) const DOLPHIN_SERVICE_MENU: &str =
     "share/kio/servicemenus/org.stokaro.arcforge.compress.desktop";
+pub(crate) const DOLPHIN_ARCHIVE_MENU: &str =
+    "share/kio/servicemenus/org.stokaro.arcforge.archive-actions.desktop";
 
 pub fn run(root: &Path, options: &Options) -> Result<()> {
     crate::notices::run(root)?;
@@ -393,6 +395,10 @@ pub(crate) fn application_icon_files(
                 DOLPHIN_SERVICE_MENU,
             ),
             (
+                "assets/brand/org.stokaro.arcforge.archive-actions.desktop",
+                DOLPHIN_ARCHIVE_MENU,
+            ),
+            (
                 "assets/brand/arcforge.svg",
                 "share/icons/hicolor/scalable/apps/org.stokaro.arcforge.svg",
             ),
@@ -507,7 +513,7 @@ pub(crate) fn files(root: &Path) -> Result<Vec<PathBuf>> {
 
 pub(crate) fn mode(path: &Path) -> u32 {
     // KIO requires execute permission before it will run a service-menu action.
-    if path.ends_with(DOLPHIN_SERVICE_MENU) {
+    if path.ends_with(DOLPHIN_SERVICE_MENU) || path.ends_with(DOLPHIN_ARCHIVE_MENU) {
         return 0o755;
     }
     if matches!(

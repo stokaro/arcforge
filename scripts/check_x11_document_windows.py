@@ -239,6 +239,70 @@ def run(application, output, source):
             assert row(RENAMED) and row(SOUTH) and not row(INDEX)
             passed()
 
+            step("Test the selected archive in its existing workspace")
+            service = ConfigParser(interpolation=None)
+            service.read(entry.with_name("org.stokaro.arcforge.archive-actions.desktop"), encoding="utf-8")
+            test_command = shlex.split(service["Desktop Action testWithArcForge"]["Exec"])
+            assert test_command == ["arcforge", "--test-archive", "--", "%f"], test_command
+            subprocess.run([application, *test_command[1:-1], south], env=env,
+                           stdout=log, stderr=log, check=True, timeout=10)
+            wait("the existing archive window to gain focus", lambda: xdotool("getactivewindow") == second)
+
+            def testing_report():
+                app = app_tree()
+                return next((node for node in walk(app)
+                             if "all 2 entries are intact" in node.name), None) if app else None
+
+            wait("the result for both entries of the selected archive", testing_report)
+            assert visible_windows(process.pid) == {first: f"*{TITLE}", second: TITLE}
+            assert south.read_bytes() == original_south
+            capture(output, "01d-file-manager-test")
+            passed()
+
+            step("Choose an extraction destination for a new file-manager archive and cancel")
+            extract_command = shlex.split(service["Desktop Action extractWithArcForge"]["Exec"])
+            assert extract_command == ["arcforge", "--extract-archive", "--", "%f"], extract_command
+            selected = output / "Extraction selection" / "-Selected 日本語.zip"
+            original_selected = archive(selected, "From the file manager.txt")
+            subprocess.run([application, *extract_command[1:-1], selected], env=env,
+                           stdout=log, stderr=log, check=True, timeout=10)
+            extraction_window = wait("the selected archive's new workspace", compression_workspace)
+
+            def extraction_chooser():
+                active = xdotool("getactivewindow")
+                if xdotool("getwindowname", active) != "Choose a folder for extraction":
+                    return None
+                properties = subprocess.check_output(
+                    ["xprop", "-id", active, "WM_TRANSIENT_FOR", "_NET_WM_WINDOW_TYPE"],
+                    text=True, timeout=5,
+                )
+                if hex(int(extraction_window)) in properties and "_NET_WM_WINDOW_TYPE_DIALOG" in properties:
+                    return active
+                return None
+
+            picker = wait("the folder chooser owned by the selected archive", extraction_chooser)
+            capture(output, "01e-file-manager-extraction-destination")
+            keys("Escape")
+
+            def extraction_canceled():
+                picker_state = subprocess.run(
+                    ["xwininfo", "-id", picker],
+                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5, text=True,
+                )
+                return ("Map State: IsViewable" not in picker_state.stdout
+                        and extraction_window in visible_windows(process.pid))
+
+            wait("Escape dismisses the picker and keeps the archive open", extraction_canceled)
+            activate(extraction_window)
+            keys("alt+F4")
+            wait("only the original archive windows after canceling extraction", lambda: (
+                visible_windows(process.pid) == {first: f"*{TITLE}", second: TITLE}
+            ))
+            assert set(selected.parent.iterdir()) == {selected}
+            assert selected.read_bytes() == original_selected
+            assert row(RENAMED) and row(SOUTH) and not row(INDEX)
+            passed()
+
             step("Cancel closing a dirty window while the other document remains open")
             activate(first)
             keys("alt+F4")

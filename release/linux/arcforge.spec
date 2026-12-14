@@ -35,6 +35,7 @@ cp -a -- "$ARCFORGE_RPM_PAYLOAD/." "%{buildroot}/"
 %dir /usr/share/kio
 %dir /usr/share/kio/servicemenus
 %attr(0755,root,root) /usr/share/kio/servicemenus/org.stokaro.arcforge.compress.desktop
+%attr(0755,root,root) /usr/share/kio/servicemenus/org.stokaro.arcforge.archive-actions.desktop
 /usr/share/icons/hicolor/scalable/apps/org.stokaro.arcforge.svg
 /usr/share/icons/hicolor/symbolic/apps/org.stokaro.arcforge-symbolic.svg
 %doc /usr/share/doc/arcforge

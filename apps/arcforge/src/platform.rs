@@ -199,14 +199,14 @@ pub(crate) fn report_open_request_failure(
 ) {
     eprintln!("arcforge: could not deliver the desktop request: {error}");
     #[cfg(target_os = "linux")]
-    if _request.intent == arcforge_platform_linux::desktop_open::Intent::Compress
+    if _request.intent != arcforge_platform_linux::desktop_open::Intent::OpenArchives
         && let arcforge_ui_egui::NativeAlertAnswer::Unavailable(reason) =
             arcforge_ui_egui::gtk_alert::report_launch_failure(
-                "Could not start compression in ArcForge.",
+                "Could not start the file manager action in ArcForge.",
                 error,
             )
     {
-        eprintln!("arcforge: the compression failure dialog failed: {reason}");
+        eprintln!("arcforge: the file manager action dialog failed: {reason}");
     }
     #[cfg(windows)]
     {

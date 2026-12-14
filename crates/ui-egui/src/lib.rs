@@ -130,6 +130,7 @@ mod side_pane;
 mod status_announcement;
 mod system_clipboard;
 mod system_open;
+pub use system_open::ArchiveFileAction;
 mod tab_strip;
 mod temporary_copies;
 mod testing;
@@ -787,6 +788,7 @@ pub struct ArchiveWorkspace {
     window_close_canceled: bool,
     /// Files the operating system asked to open, waiting for Open.
     system_open: Option<system_open::SystemOpen>,
+    file_manager_action: Option<system_open::PendingFileAction>,
     /// The files a system request left out, named once its first opens.
     not_opened: Option<system_open::NotOpened>,
     worker: Option<Worker>,
@@ -1355,6 +1357,7 @@ impl ArchiveWorkspace {
             window_open_request: None,
             window_close_canceled: false,
             system_open: None,
+            file_manager_action: None,
             #[cfg(test)]
             edition: arcforge_core::BuildVariant::Full,
             not_opened: None,
@@ -1748,6 +1751,7 @@ impl ArchiveWorkspace {
     /// interface pass runs it again; the second run finds nothing new.
     pub fn poll_background(&mut self, context: &egui::Context) {
         self.poll();
+        self.service_file_manager_action(context);
         self.save_opened_recent_archive(context);
         self.poll_transfers(context);
     }
@@ -3715,6 +3719,7 @@ impl ArchiveWorkspace {
         }
         let native_titlebar = self.reserve_native_titlebar(ui);
         self.poll();
+        self.service_file_manager_action(ui.ctx());
         self.save_opened_recent_archive(ui.ctx());
         self.poll_transfers(ui.ctx());
         self.report_clipboard_failures(ui.ctx());
@@ -4518,6 +4523,7 @@ impl ArchiveWorkspace {
                     }
                     self.describe_recovered();
                     self.opened_with_password();
+                    self.opened_for_file_manager(reply.ticket);
                 }
             },
             Ok(Completed::OpenFailed(failed)) => {
@@ -5042,6 +5048,7 @@ impl ArchiveWorkspace {
         // Recent) is a later choice than a request still waiting. A system
         // request reaches this point after it has been taken.
         self.system_open = None;
+        self.file_manager_action = None;
         self.request_transition(Transition::Open(path), context);
     }
 
@@ -5179,6 +5186,7 @@ impl ArchiveWorkspace {
             return;
         }
         self.end_document();
+        self.file_manager_action = None;
         self.native_picker_request = None;
         self.forget_password_prompt();
         self.document = None;

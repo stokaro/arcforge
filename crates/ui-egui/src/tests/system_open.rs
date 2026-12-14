@@ -112,6 +112,91 @@ fn a_system_request_opens_the_file_in_this_window() {
 }
 
 #[test]
+fn a_file_manager_test_checks_the_archive_it_opened() {
+    let fixture = Fixture::new(b"unused.txt");
+    let path = archive_named(&fixture, "-Selected 日本語.zip");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    let original = fs::read(&path).unwrap();
+
+    workspace.open_for_file_manager(path.clone(), crate::ArchiveFileAction::Test, &context);
+    finish_job(&mut workspace);
+    workspace.poll_background(&context);
+    finish_job(&mut workspace);
+
+    assert_eq!(open_path(&workspace), Some(path.clone()));
+    assert!(matches!(
+        workspace.test_verdict(0),
+        Some(arcforge_core::archive::EntryVerdict::Verified { .. })
+    ));
+    assert_eq!(fs::read(path).unwrap(), original);
+}
+
+#[test]
+fn a_canceled_file_manager_open_does_not_test_a_later_archive() {
+    let fixture = Fixture::new(b"unused.txt");
+    let selected = archive_named(&fixture, "Selected.zip");
+    let later = archive_named(&fixture, "Later.zip");
+    let context = egui::Context::default();
+    let (mut workspace, requests, replies) = held_workspace();
+
+    workspace.open_for_file_manager(selected, crate::ArchiveFileAction::Test, &context);
+    workspace.dispatch_command(WorkspaceCommand::CancelOperation, &context);
+    workspace.open_routed_archive(later.clone(), &context);
+    run_held_jobs(&mut workspace, &requests, &replies);
+    workspace.poll_background(&context);
+
+    assert_eq!(open_path(&workspace), Some(later));
+    assert!(workspace.test_verdict(0).is_none());
+    assert!(workspace.toolbar_state().can_test);
+}
+
+#[test]
+fn file_manager_extract_waits_for_a_destination() {
+    let fixture = Fixture::new(b"unused.txt");
+    let path = archive_named(&fixture, "-Selected.zip");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    let original = fs::read(&path).unwrap();
+    let before = fs::read_dir(&fixture.directory).unwrap().count();
+
+    workspace.open_for_file_manager(path.clone(), crate::ArchiveFileAction::Extract, &context);
+    finish_job(&mut workspace);
+    workspace.poll_background(&context);
+
+    assert!(matches!(
+        workspace.native_picker_request,
+        Some(NativePickerPurpose::ExtractionParent {
+            scope: ExtractionScope::All,
+            ..
+        })
+    ));
+    assert_eq!(fs::read(path).unwrap(), original);
+    assert_eq!(fs::read_dir(&fixture.directory).unwrap().count(), before);
+}
+
+#[test]
+fn a_file_manager_test_joins_the_normal_open_of_the_same_archive() {
+    let fixture = Fixture::new(b"unused.txt");
+    let path = archive_named(&fixture, "Already opening.zip");
+    let context = egui::Context::default();
+    let (mut workspace, requests, replies) = held_workspace();
+
+    workspace.open_files_from_system(vec![path.clone()], 0, &context);
+    workspace.file_manager_action_on_owned_archive(&path, crate::ArchiveFileAction::Test, &context);
+    assert!(workspace.error.is_none());
+    run_held_jobs(&mut workspace, &requests, &replies);
+    workspace.poll_background(&context);
+    finish_job(&mut workspace);
+
+    assert_eq!(open_path(&workspace), Some(path));
+    assert!(matches!(
+        workspace.test_verdict(0),
+        Some(arcforge_core::archive::EntryVerdict::Verified { .. })
+    ));
+}
+
+#[test]
 fn a_source_is_reserved_before_its_archive_worker_finishes() {
     let fixture = Fixture::new(b"guide.txt");
     let context = egui::Context::default();

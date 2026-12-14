@@ -395,11 +395,13 @@ On KDE Dolphin, the DEB and RPM install **Compress with ArcForge…** for
 local files and folders. The selected paths go into the normal **New
 Archive** dialog of the running ArcForge. The dialog lets you review the
 inputs and choose where to save, or confirm a destination supplied by the
-default preset. The package owns the service entry, so it
-is removed on uninstall. Dolphin also lets you disable the action in its
-context-menu settings. A custom XDG install can put the service entry from
-`share/kio/servicemenus/` in the corresponding user directory and mark it
-executable. [Dolphin service menus](https://develop.kde.org/docs/apps/dolphin/service-menus/)
+default preset. For a single local ZIP, 7z, TAR, or supported compressed TAR,
+the packages also install **Extract with ArcForge…** and **Test with ArcForge**.
+The installed service entries are removed on uninstall. Dolphin lets you
+disable these actions in its context-menu settings. A custom XDG install can
+put the service entries from `share/kio/servicemenus/` in the corresponding
+user directory and mark them executable.
+[Dolphin service menus](https://develop.kde.org/docs/apps/dolphin/service-menus/)
 
 macOS uses [Thaw (D7)](../assets/brand/macos/ArcForge.icon/Assets/ArcForge-Thaw.png)
 as the source for the asset catalog and ICNS bundle icon displayed by Finder.

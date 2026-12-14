@@ -36,6 +36,19 @@ const NAMED_FILES: usize = 3;
 pub(super) struct SystemOpen {
     paths: Vec<PathBuf>,
     unresolved: usize,
+    action: Option<ArchiveFileAction>,
+}
+
+/// Work the user explicitly requested for an archive in a file manager.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ArchiveFileAction {
+    Extract,
+    Test,
+}
+
+pub(super) enum PendingFileAction {
+    Opening(PathBuf, ArchiveFileAction),
+    Ready(ArchiveFileAction),
 }
 
 /// The files of a request that were left out, shown once its first opens.
@@ -48,6 +61,7 @@ pub(super) struct NotOpened {
 pub(super) struct DocumentChoice {
     path: PathBuf,
     routed: bool,
+    action: Option<ArchiveFileAction>,
     alert: Option<(NativeAlertFuture, Waker)>,
 }
 
@@ -151,7 +165,35 @@ impl ArchiveWorkspace {
             }
             return;
         }
-        self.system_open = Some(SystemOpen { paths, unresolved });
+        self.queue_system_open(
+            SystemOpen {
+                paths,
+                unresolved,
+                action: None,
+            },
+            context,
+        );
+    }
+
+    /// Open an archive in a blank document window before offering its requested action.
+    pub fn open_for_file_manager(
+        &mut self,
+        path: PathBuf,
+        action: ArchiveFileAction,
+        context: &egui::Context,
+    ) {
+        self.queue_system_open(
+            SystemOpen {
+                paths: vec![path],
+                unresolved: 0,
+                action: Some(action),
+            },
+            context,
+        );
+    }
+
+    fn queue_system_open(&mut self, request: SystemOpen, context: &egui::Context) {
+        self.system_open = Some(request);
         self.not_opened = None;
         // Now, also for a window that is minimized or covered: the desktop
         // calls this from eframe's logic pass, which runs without `show`.
@@ -177,6 +219,7 @@ impl ArchiveWorkspace {
         let Some(SystemOpen {
             mut paths,
             unresolved,
+            action,
         }) = self.system_open.take()
         else {
             return;
@@ -200,7 +243,7 @@ impl ArchiveWorkspace {
             "arcforge: open request served: opening the first of {} file(s)",
             paths.len() + 1
         );
-        self.open_routed_from_outside(first, context);
+        self.open_from_outside_with_route(first, true, action, context);
     }
 
     /// Open a file the system or a drop handed over. One that Settings
@@ -208,28 +251,30 @@ impl ArchiveWorkspace {
     /// question; the Open panel and Open as Archive name an archive
     /// themselves and do not ask.
     pub(super) fn open_from_outside(&mut self, path: PathBuf, context: &egui::Context) {
-        self.open_from_outside_with_route(path, false, context);
+        self.open_from_outside_with_route(path, false, None, context);
     }
 
     pub(super) fn open_routed_from_outside(&mut self, path: PathBuf, context: &egui::Context) {
-        self.open_from_outside_with_route(path, true, context);
+        self.open_from_outside_with_route(path, true, None, context);
     }
 
     fn open_from_outside_with_route(
         &mut self,
         path: PathBuf,
         routed: bool,
+        action: Option<ArchiveFileAction>,
         context: &egui::Context,
     ) {
         if self.is_document(&path) {
             self.document_choice = Some(DocumentChoice {
                 path,
                 routed,
+                action,
                 alert: None,
             });
             context.request_repaint();
         } else if routed {
-            self.open_routed_archive(path, context);
+            self.open_routed_for_action(path, action, context);
         } else {
             self.open(path, context);
         }
@@ -267,7 +312,7 @@ impl ArchiveWorkspace {
         context.request_repaint();
         match answer {
             NativeAlertAnswer::Action(0) if choice.routed => {
-                self.open_routed_archive(choice.path, context)
+                self.open_routed_for_action(choice.path, choice.action, context)
             }
             NativeAlertAnswer::Action(0) => self.open(choice.path, context),
             NativeAlertAnswer::Unavailable(reason) => {
@@ -281,6 +326,113 @@ impl ArchiveWorkspace {
                 self.status = format!("“{}” was not opened.", archive_label(&choice.path));
             }
         }
+    }
+
+    fn open_routed_for_action(
+        &mut self,
+        path: PathBuf,
+        action: Option<ArchiveFileAction>,
+        context: &egui::Context,
+    ) {
+        let Some(action) = action else {
+            self.open_routed_archive(path, context);
+            return;
+        };
+        self.open_routed_archive(path.clone(), context);
+        if self
+            .opening_document
+            .as_ref()
+            .is_some_and(|(ticket, opening)| self.current == Some(*ticket) && *opening == path)
+        {
+            self.file_manager_action = Some(PendingFileAction::Opening(path, action));
+        }
+    }
+
+    pub(super) fn opened_for_file_manager(&mut self, ticket: super::jobs::Ticket) {
+        if let Some(PendingFileAction::Opening(path, action)) = &self.file_manager_action
+            && self
+                .opening_document
+                .as_ref()
+                .is_some_and(|(opening, source)| *opening == ticket && source == path)
+        {
+            self.file_manager_action = Some(PendingFileAction::Ready(*action));
+        }
+    }
+
+    pub(super) fn service_file_manager_action(&mut self, context: &egui::Context) {
+        match &self.file_manager_action {
+            Some(PendingFileAction::Opening(path, _))
+                if !self.archive_window_paths().any(|source| source == path) =>
+            {
+                self.file_manager_action = None;
+            }
+            Some(PendingFileAction::Ready(action)) => {
+                let action = *action;
+                self.file_manager_action = None;
+                self.run_file_manager_action(action, context);
+            }
+            _ => {}
+        }
+    }
+
+    /// Perform an action in the window that holds or is opening the selected archive.
+    pub fn file_manager_action_on_owned_archive(
+        &mut self,
+        source: &Path,
+        action: ArchiveFileAction,
+        context: &egui::Context,
+    ) {
+        let open = self
+            .document
+            .as_ref()
+            .is_some_and(|document| document.source.path() == source);
+        if self.file_manager_action.is_some() {
+            self.error =
+                Some("A file manager action is already waiting for this archive to open.".into());
+        } else if open && !self.levels.is_nested() {
+            self.run_file_manager_action(action, context);
+        } else if let Some(request) = self.system_open.as_mut().filter(|request| {
+            request.paths.first().is_some_and(|first| first == source) && request.action.is_none()
+        }) {
+            request.action = Some(action);
+        } else if let Some(choice) = self
+            .document_choice
+            .as_mut()
+            .filter(|choice| choice.routed && choice.path == source && choice.action.is_none())
+        {
+            choice.action = Some(action);
+        } else if self.document.is_none()
+            && self
+                .opening_document
+                .as_ref()
+                .is_some_and(|(_, path)| path == source)
+            && self.archive_window_paths().any(|path| path == source)
+        {
+            self.file_manager_action =
+                Some(PendingFileAction::Opening(source.to_path_buf(), action));
+        } else {
+            self.error = Some("Finish the current task or return to the outermost archive, then try the file manager action again.".into());
+        }
+        context.request_repaint();
+    }
+
+    fn run_file_manager_action(&mut self, action: ArchiveFileAction, context: &egui::Context) {
+        let state = self.toolbar_state();
+        let command = match action {
+            ArchiveFileAction::Extract if self.has_unsaved_changes() => {
+                self.error = Some("Save or discard your staged changes before extracting the archive selected in the file manager.".into());
+                return;
+            }
+            ArchiveFileAction::Extract if state.can_extract_all => {
+                super::WorkspaceCommand::ExtractAll
+            }
+            ArchiveFileAction::Test if state.can_test => super::WorkspaceCommand::TestArchive,
+            _ => {
+                self.error = Some("The file manager action is unavailable for this archive right now. Finish any open dialog or running operation and try the command in the File menu.".into());
+                return;
+            }
+        };
+        self.dispatch_command(command, context);
     }
 
     /// The status bar's line while a request waits.

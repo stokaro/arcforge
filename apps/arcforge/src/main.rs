@@ -46,7 +46,7 @@ enum Startup {
     Version,
     Desktop(Vec<PathBuf>),
     #[cfg(target_os = "linux")]
-    Compress(Vec<PathBuf>),
+    FileManager(arcforge_platform_linux::desktop_open::Intent, Vec<PathBuf>),
     #[cfg(feature = "native-capture")]
     Capture(capture::Options),
     #[cfg(feature = "native-capture")]
@@ -96,13 +96,30 @@ fn parse_args(args: Vec<OsString>) -> Result<Startup, &'static str> {
             }))
         }
         #[cfg(target_os = "linux")]
-        [intent, separator, paths @ ..]
-            if intent == "--compress"
-                && separator == "--"
-                && !paths.is_empty()
-                && paths.iter().all(|path| !path.is_empty()) =>
+        [flag, args @ ..]
+            if ["--compress", "--extract-archive", "--test-archive"]
+                .iter()
+                .any(|option| flag == *option) =>
         {
-            Ok(Startup::Compress(paths.iter().map(PathBuf::from).collect()))
+            use arcforge_platform_linux::desktop_open::Intent;
+            let intent = if flag == "--compress" {
+                Intent::Compress
+            } else if flag == "--extract-archive" {
+                Intent::Extract
+            } else {
+                Intent::Test
+            };
+            let [separator, paths @ ..] = args else {
+                return Err("file manager actions require -- before the selected paths");
+            };
+            if separator != "--" || paths.iter().any(|path| path.is_empty()) {
+                return Err("file manager actions require -- before nonempty selected paths");
+            }
+            intent.validate_count(paths.len())?;
+            Ok(Startup::FileManager(
+                intent,
+                paths.iter().map(PathBuf::from).collect(),
+            ))
         }
         [arg] if arg == "--help" || arg == "-h" => Ok(Startup::Help),
         [arg] if arg == "--version" || arg == "-V" => Ok(Startup::Version),
@@ -155,7 +172,7 @@ fn main() -> ExitCode {
             );
             #[cfg(target_os = "linux")]
             println!(
-                "\nUse arcforge --compress -- PATH [PATH ...] to review selected files in New Archive."
+                "\nUse arcforge --compress -- PATH [PATH ...] to review selected files in New Archive.\nUse arcforge --extract-archive -- ARCHIVE to choose an extraction destination\nor arcforge --test-archive -- ARCHIVE to check the archive."
             );
             return ExitCode::SUCCESS;
         }
@@ -165,10 +182,10 @@ fn main() -> ExitCode {
             ..Default::default()
         },
         #[cfg(target_os = "linux")]
-        Startup::Compress(paths) => open_requests::SystemRequest {
+        Startup::FileManager(intent, paths) => open_requests::SystemRequest {
             paths,
             activated: true,
-            intent: arcforge_platform_linux::desktop_open::Intent::Compress,
+            intent,
             ..Default::default()
         },
     };
@@ -551,6 +568,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn compression_requires_a_separate_intent_and_preserves_native_inputs() {
+        use arcforge_platform_linux::desktop_open::Intent;
         use std::os::unix::ffi::OsStringExt;
 
         let mut args = arguments(&["--compress", "--", "-Selection"]);
@@ -558,7 +576,10 @@ mod tests {
         args.push(native.clone());
         assert_eq!(
             parse_args(args),
-            Ok(Startup::Compress(vec!["-Selection".into(), native.into()]))
+            Ok(Startup::FileManager(
+                Intent::Compress,
+                vec!["-Selection".into(), native.into()]
+            ))
         );
         assert_eq!(
             parse_args(arguments(&["--", "--compress"])),
@@ -571,6 +592,24 @@ mod tests {
             vec!["--compress", "--", ""],
         ] {
             assert!(parse_args(arguments(&invalid)).is_err(), "{invalid:?}");
+        }
+        for (flag, intent) in [
+            ("--extract-archive", Intent::Extract),
+            ("--test-archive", Intent::Test),
+        ] {
+            assert_eq!(
+                parse_args(arguments(&[flag, "--", "-Archive 日本語.zip"])),
+                Ok(Startup::FileManager(
+                    intent,
+                    vec!["-Archive 日本語.zip".into()]
+                ))
+            );
+            assert!(parse_args(arguments(&[flag, "--"])).is_err());
+            assert!(parse_args(arguments(&[flag, "--", "first.zip", "second.zip"])).is_err());
+            assert_eq!(
+                parse_args(arguments(&["--", flag])),
+                Ok(Startup::Desktop(vec![flag.into()]))
+            );
         }
     }
 
