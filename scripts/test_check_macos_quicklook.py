@@ -73,6 +73,29 @@ class LogTests(unittest.TestCase):
         self.assertFalse(scene["version_matches"])
 
 
+class OpenFromPanelTests(unittest.TestCase):
+    def test_warm_open_keeps_both_archive_identities_in_one_process(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cold = Path(directory) / "Cold Open.zip"
+            warm = Path(directory) / "Warm Open.tar.gz"
+            cold.touch()
+            warm.touch()
+            cold_id = check.open_documents.identity(cold)
+            warm_id = check.open_documents.identity(warm)
+
+            def wait_for_both(_description, condition, hold, timeout):
+                self.assertEqual(hold, check.open_documents.HOLD_SECONDS)
+                self.assertEqual(timeout, 60)
+                self.assertFalse(condition(), "The original archive alone cannot satisfy a warm open")
+                self.assertFalse(condition(), "Opening the new archive must keep the original open")
+                self.assertTrue(condition(), "Both archives are open in the existing process")
+
+            with patch.object(check.open_documents, "open_files", side_effect=[{cold_id}, {warm_id}, {cold_id, warm_id}]) as files, \
+                    patch.object(check.open_documents, "wait_steadily", side_effect=wait_for_both):
+                check.wait_for_panel_archives(42, [cold, warm], 60)
+            self.assertEqual([call.args for call in files.call_args_list], [(42,), (42,), (42,)])
+
+
 class ProviderTests(unittest.TestCase):
     LISTING = "\n".join([
         "+    com.stokaro.arcforge.quicklook(0.1.0)",
