@@ -190,6 +190,11 @@ pub use native_stops::NativeControl;
 use nested::{KeptLevel, level_label};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
+/// Optional platform decoder for the archive worker. It returns a bounded
+/// image in the texture's color space, or leaves the input to the built-in decoder.
+pub type PreviewImageDecoder =
+    fn(bytes: &[u8], max_side: u32, cancel: &CancellationToken) -> Option<egui::ColorImage>;
+
 struct PendingNativePicker {
     generation: u64,
     purpose: NativePickerPurpose,
@@ -1217,6 +1222,7 @@ pub struct ArchiveWorkspace {
     preview_copy_requested: bool,
     preview_hex_copy: Option<PendingHexCopy>,
     pdf_preview: Option<Result<preview_pdf::PdfPreview, String>>,
+    preview_image_decoder: Option<PreviewImageDecoder>,
     preview_texture: Option<egui::TextureHandle>,
     preview_show_image: bool,
     preview_hex: bool,
@@ -1610,6 +1616,7 @@ impl ArchiveWorkspace {
             preview_copy_requested: false,
             preview_hex_copy: None,
             pdf_preview: None,
+            preview_image_decoder: None,
             preview_texture: None,
             preview_show_image: false,
             preview_hex: false,
@@ -5269,6 +5276,10 @@ impl ArchiveWorkspace {
         self.load_preview(jobs::PreviewLoad::OnDemand, context);
     }
 
+    pub fn set_preview_image_decoder(&mut self, decoder: PreviewImageDecoder) {
+        self.preview_image_decoder = Some(decoder);
+    }
+
     fn load_preview(&mut self, load: jobs::PreviewLoad, context: &egui::Context) {
         let (Some(document), Some(entry)) = (self.document.clone(), self.selected) else {
             return;
@@ -5298,6 +5309,7 @@ impl ArchiveWorkspace {
                 document,
                 entry,
                 load,
+                image_decoder: self.preview_image_decoder,
             },
             false,
             "Reading and checking preview…",

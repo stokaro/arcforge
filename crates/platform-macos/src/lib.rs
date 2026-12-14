@@ -14,8 +14,6 @@ mod file_url;
 #[cfg(all(target_os = "macos", feature = "native-capture"))]
 pub use macos::PaneCaptureInput;
 #[cfg(target_os = "macos")]
-pub use macos::ask_password;
-#[cfg(target_os = "macos")]
 pub use macos::save_panel;
 #[cfg(target_os = "macos")]
 pub use macos::{
@@ -26,6 +24,8 @@ pub use macos::{
 };
 #[cfg(target_os = "macos")]
 pub use macos::{ScopedAccess, ask_access, create_bookmark, start_bookmark};
+#[cfg(target_os = "macos")]
+pub use macos::{ask_password, decode_preview_thumbnail};
 
 /// One request from the system to open files in ArcForge: an
 /// open-documents Apple event from Finder's Open and Open With, the Dock,

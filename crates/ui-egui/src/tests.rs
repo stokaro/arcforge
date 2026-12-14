@@ -3512,6 +3512,7 @@ fn preview(entry: EntryId) -> PreparedPreview {
             crc32_verified: true,
         },
         None,
+        None,
         &CancellationToken::new(),
     )
     .expect("prepare preview fixture")
@@ -10347,6 +10348,7 @@ fn narrow_preview_keeps_prepared_rows_on_one_line_and_scrolls_horizontally() {
                 crc32_verified: true,
             },
             None,
+            None,
             &CancellationToken::new(),
         )
         .expect("long preview fixture");
@@ -12089,6 +12091,38 @@ fn quick_look_uses_the_rendered_png_and_respects_an_explicit_hex_selection() {
     workspace.preview_hex = true;
     assert!(workspace.quick_look_raster(0).is_none());
     assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
+#[test]
+fn a_platform_raster_does_not_replace_the_verified_preview_bytes() {
+    let fixture = Fixture::new(b"photo.png");
+    let mut image = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(2, 2)
+        .write_to(&mut image, image::ImageFormat::Png)
+        .unwrap();
+    let original = image.into_inner();
+    fs::write(&fixture.path, stored_zip(b"photo.png", &original)).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_preview_image_decoder(|_, _, _| {
+        Some(egui::ColorImage::filled([1, 1], egui::Color32::BLUE))
+    });
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    let preview = workspace.preview.as_ref().unwrap();
+    assert!(preview.preview.crc32_verified);
+    assert_eq!(preview.preview.bytes.as_slice(), original);
+    assert_eq!(
+        preview.image.as_ref().unwrap().pixels,
+        [egui::Color32::BLUE]
+    );
+
+    workspace.set_preview_image_decoder(|_, _, _| None);
+    workspace.preview_requested(&context);
+    finish_job(&mut workspace);
+    let preview = workspace.preview.as_ref().unwrap();
+    assert_eq!(preview.preview.bytes.as_slice(), original);
+    assert_eq!(preview.image.as_ref().unwrap().size, [2, 2]);
 }
 
 #[test]

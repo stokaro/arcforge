@@ -23,6 +23,7 @@ const MAX_DECODED_BYTES: u64 = 96 * 1024 * 1024;
 pub(super) fn decode(
     bytes: &[u8],
     name: Option<&str>,
+    native: Option<super::PreviewImageDecoder>,
     cancel: &CancellationToken,
 ) -> Option<Result<egui::ColorImage, String>> {
     let format = image::guess_format(bytes).ok().or_else(|| {
@@ -30,6 +31,21 @@ pub(super) fn decode(
         let format = ImageFormat::from_path(name?).ok()?;
         (format == ImageFormat::Tga).then_some(format)
     })?;
+    if cancel.is_cancelled() {
+        return None;
+    }
+    if matches!(format, ImageFormat::Jpeg | ImageFormat::Png)
+        && bytes.len() <= MAX_INPUT_BYTES
+        && let Some(decode) = native
+    {
+        let image = decode(bytes, MAX_PREVIEW_SIDE, cancel);
+        if cancel.is_cancelled() {
+            return None;
+        }
+        if let Some(image) = image {
+            return Some(Ok(image));
+        }
+    }
     format
         .reading_enabled()
         .then(|| decode_image(bytes, format, cancel).map(color_image))
@@ -143,7 +159,7 @@ mod tests {
     use super::*;
 
     fn decode(bytes: &[u8], name: Option<&str>) -> Option<Result<egui::ColorImage, String>> {
-        super::decode(bytes, name, &CancellationToken::new())
+        super::decode(bytes, name, None, &CancellationToken::new())
     }
 
     fn encoded(width: u32, height: u32, format: ImageFormat) -> Vec<u8> {
@@ -159,6 +175,26 @@ mod tests {
             .write_to(&mut output, format)
             .expect("encode original test pixels");
         output.into_inner()
+    }
+
+    #[test]
+    fn canceling_the_platform_decode_skips_the_portable_fallback() {
+        let png = encoded(3, 2, ImageFormat::Png);
+        let cancel = CancellationToken::new();
+        let image = super::decode(
+            &png,
+            None,
+            Some(|_, _, cancel| {
+                cancel.cancel();
+                None
+            }),
+            &cancel,
+        );
+        assert!(cancel.is_cancelled());
+        assert!(
+            image.is_none(),
+            "the canceled preview started another decode"
+        );
     }
 
     #[test]

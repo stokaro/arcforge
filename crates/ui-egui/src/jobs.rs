@@ -1085,11 +1085,12 @@ impl PreparedPreview {
     pub(super) fn new(
         preview: EntryPreviewPayload,
         name: Option<&str>,
+        image_decoder: Option<super::PreviewImageDecoder>,
         cancel: &CancellationToken,
     ) -> Result<Self, ArchiveError> {
         check_cancel(cancel)?;
         let pdf = super::preview_pdf::recognizes(&preview.bytes);
-        let decoded = super::preview_image::decode(&preview.bytes, name, cancel);
+        let decoded = super::preview_image::decode(&preview.bytes, name, image_decoder, cancel);
         let (image, image_error) = match decoded {
             Some(Ok(image)) => (Some(Arc::new(image)), None),
             Some(Err(error)) => (None, Some(error)),
@@ -1322,6 +1323,7 @@ pub(super) enum Task {
         document: Arc<PreparedDocument>,
         entry: EntryId,
         load: PreviewLoad,
+        image_decoder: Option<super::PreviewImageDecoder>,
     },
     OpenFile {
         document: Arc<PreparedDocument>,
@@ -2740,6 +2742,7 @@ pub(super) fn execute(
             document,
             entry,
             load,
+            image_decoder,
         } => {
             let mut limits = load.limits();
             if matches!(load, PreviewLoad::OnDemand) {
@@ -2750,7 +2753,8 @@ pub(super) fn execute(
             let name = document
                 .entry(*entry)
                 .map(|entry| entry.name.display.as_str());
-            PreparedPreview::new(preview, name, &request.cancel).map(Completed::Preview)
+            PreparedPreview::new(preview, name, *image_decoder, &request.cancel)
+                .map(Completed::Preview)
         }
         Task::OpenFile {
             document,
@@ -3675,7 +3679,7 @@ mod tests {
         };
         let cancel = CancellationToken::new();
         let prepared =
-            PreparedPreview::new(preview.clone(), None, &cancel).expect("prepared preview");
+            PreparedPreview::new(preview.clone(), None, None, &cancel).expect("prepared preview");
         let rows = prepared.text_rows.as_ref().expect("text rows");
         assert_eq!(rows.len(), 30_001);
         assert_eq!(
@@ -3686,7 +3690,7 @@ mod tests {
         assert_eq!(prepared.preview.bytes, preview.bytes);
         cancel.cancel();
         assert!(matches!(
-            PreparedPreview::new(preview, None, &cancel),
+            PreparedPreview::new(preview, None, None, &cancel),
             Err(ArchiveError::Cancelled)
         ));
     }

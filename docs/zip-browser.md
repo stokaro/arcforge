@@ -1738,6 +1738,12 @@ The source is bounded to 24 Mi pixels and a best-effort decoder budget of
 **1600 pixels per side** using an embedded Rust renderer. See the [PDF
 renderer inventory](reference/pdfcraft-renderer.md) for its limits.
 The verified bytes remain available in Hex if no rendered preview is available.
+On macOS, the archive worker prefers Image I/O for single-image JPEG and PNG
+payloads up to 16 MiB and 12 Mi pixels. It validates the image type and dimensions,
+then produces an orientation-corrected sRGB thumbnail. Larger images, other
+formats and failed system decodes use ArcForge's portable renderer. The original
+verified bytes stay available for Hex. Cancellation is checked between native
+calls, and canceled work never starts a second decode.
 
 Text previews use syntax highlighting for recognized names and script shebangs. The worker applies color to the first 64 KiB and at most 1,024 lines. Highlighting ends before a line longer than 2 KiB. The remaining text and the Hex representation stay available. The file names and verified bytes remain unchanged.
 

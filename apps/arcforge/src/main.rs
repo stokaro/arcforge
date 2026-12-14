@@ -240,6 +240,16 @@ fn configured_workspace(
     platform::install_credentials(&mut workspace);
     workspace.set_file_clipboard(files);
     platform::install_file_icons(&mut workspace, context);
+    #[cfg(target_os = "macos")]
+    workspace.set_preview_image_decoder(|bytes, max_side, cancel| {
+        let (size, rgba) =
+            arcforge_platform_macos::decode_preview_thumbnail(bytes, max_side, || {
+                cancel.is_cancelled()
+            })?;
+        Some(eframe::egui::ColorImage::from_rgba_premultiplied(
+            size, &rgba,
+        ))
+    });
     workspace.set_managed_windows();
     workspace.begin_independent_temporary_session(context, recover);
     workspace

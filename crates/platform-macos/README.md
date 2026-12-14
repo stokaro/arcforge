@@ -32,6 +32,13 @@ Rust buffer. The macOS calls of the core and the command-line program are in
   bitmap, restores its thread's previous graphics context, then copies the bytes
   while the native bitmap is retained. The renderer receives only owned bytes.
   [NSWorkspace icon lookup](https://developer.apple.com/documentation/appkit/nsworkspace/icon(for:))
+- Image I/O decodes checked JPEG and PNG payloads on the preview worker. The
+  adapter validates the detected type, image status and pixel dimensions before
+  requesting an orientation-corrected thumbnail. An owned `CFData` stays live
+  through thumbnail creation. The bounded bitmap context borrows an initialized
+  Rust buffer, draws in sRGB and is released before returning premultiplied RGBA.
+  The adapter checks for cancellation between native operations, and the worker
+  checks again before trying the portable decoder.
 
 - The custom class subclasses `NSObject`, has no custom `Drop`, and is
   `MainThreadOnly`. Its toolbar delegate methods have the exact signatures in
