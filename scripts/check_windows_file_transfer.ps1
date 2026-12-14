@@ -442,11 +442,13 @@ try {
             Send-To $source 'Ctrl+A'
             Send-To $source 'Ctrl+X'
             Save-Frame $source.Window 'cut-source'
+            # Another ArcForge window can request the items by their clipboard
+            # text. The file list is prepared when focus leaves the app.
+            Wait-For 'the cut entry name on the clipboard' {
+                (Get-Clipboard -Raw -ErrorAction SilentlyContinue) -ceq 'notes.txt'
+            } 30 | Out-Null
             $other = Start-ArcForge $target
             Show-Window $other
-            Wait-For 'the cut files on the clipboard' {
-                @([ArcForgeClipboardFiles]::Files() | Where-Object { [IO.Path]::GetFileName($_) -eq 'notes.txt' }).Count -gt 0
-            } 30 | Out-Null
             Send-To $other 'Ctrl+V'
             Complete-Review $other $false 'Cancel'
             if (Test-Staged $other) { throw 'Cancel staged the paste.' }
