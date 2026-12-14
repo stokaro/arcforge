@@ -101,7 +101,7 @@ and removal.
 | DEB | arm64 | Ubuntu 24.04.5 LTS, glibc 2.39 | Container install, upgrade, archive operations, and removal |
 | RPM | x86_64 | Fedora 44, glibc 2.43 | Container install, upgrade, archive operations, and removal |
 | RPM | aarch64 | Fedora 44, glibc 2.43 | Container install, upgrade, archive operations, and removal |
-| AppImage | x86_64 | Ubuntu 24.04.5 LTS, glibc 2.39 | Container extraction and launch without FUSE, ZIP/7z/TAR operations |
+| AppImage | x86_64 | Ubuntu 24.04.5 LTS, glibc 2.39 | Launch without FUSE, ZIP/7z/TAR operations, X11 chooser flows and 2× Wayland chooser flows |
 | AppImage | aarch64 | Ubuntu 24.04.5 LTS, glibc 2.39 | Container extraction and launch without FUSE, ZIP/7z/TAR operations |
 
 The installation tests used the portable binaries from `d5b92dade`. Ubuntu
@@ -195,8 +195,17 @@ through the bundled GTK chooser without the desktop portal. A staged
 filename change was saved as a new ZIP through that chooser. The extraction
 folder chooser then passed its selected directory to ArcForge, and the
 extracted file matched the original bytes. This replay used GTK 4.14.5 and
-libadwaita 1.5.0 at ordinary X11 scale. AppImage Wayland and HiDPI desktop
-flows still need their own evidence.
+libadwaita 1.5.0 at ordinary X11 scale.
+
+The same x86_64 AppImage, packaged from `d5b92dade`, passed the three
+chooser flows in Sway 1.9 on Ubuntu 24.04.5 with XWayland disabled. The
+output measured 2560 × 1600 physical pixels and 1280 × 800 logical pixels
+at 2×. ArcForge received the 2× scale over Wayland. With the desktop portal
+absent, the bundled GTK helper handled opening a ZIP, saving a staged
+rename to a new ZIP, and choosing the extraction directory. The saved
+entry and extracted file matched the fixture bytes, and the original ZIP
+was unchanged. Both desktop replays used extract-and-run mode. ARM64
+desktop chooser flows and the AppImage FUSE launch path remain pending.
 
 ### Free variant
 
