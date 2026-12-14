@@ -10,6 +10,9 @@ param(
 [ArcForgeDesktop]::SetNativeScale()
 $null = New-Item -ItemType Directory -Path $Output
 $settings = (New-Item -ItemType Directory -Path (Join-Path $Output 'settings')).FullName
+# A native desktop and a settings profile do not isolate ArcForge's
+# recovery scan. Both launches must share only this replay's temporary root.
+$privateTemp = (New-Item -ItemType Directory -Path (Join-Path $Output 'temp')).FullName
 Set-Content -LiteralPath (Join-Path $settings 'settings.json') -Value `
     '{"appearance":"light","favorites_visible":false,"inspector_visible":false,"window":{"width":880,"height":700}}'
 $north = Join-Path $Output 'North archive.zip'
@@ -26,6 +29,8 @@ function Start-ArchiveProcess([string[]]$Paths) {
     $start.UseShellExecute = $false
     $start.WorkingDirectory = [IO.Path]::GetFullPath($Output)
     $start.Environment['ARCFORGE_PORTABLE_HOME'] = $settings
+    $start.Environment['TEMP'] = $privateTemp
+    $start.Environment['TMP'] = $privateTemp
     $start.ArgumentList.Add('--')
     foreach ($path in $Paths) { $start.ArgumentList.Add($path) }
     [Diagnostics.Process]::Start($start)
