@@ -614,12 +614,25 @@ func settledDockItem(_ title: String) throws -> CGRect {
 
             let existingRecords = Set(recordedCopies())
             let existingDeliveries = deliveries().count
+            // Opening the control raises the receiver's own window. Put its
+            // covering window behind Finder again before raising ArcForge.
+            _ = finder.activate()
+            _ = AXUIElementPerformAction(finderWindow, kAXRaiseAction as CFString)
+            _ = try wait("Finder did not regain focus after the control drop") {
+                NSWorkspace.shared.frontmostApplication?.processIdentifier == finder.processIdentifier ? true : nil
+            }
             let source = try sourcePoint()
             if !selected(namedRow(window, "Notes.txt")) {
                 try post(.leftMouseDown, source)
                 try post(.leftMouseUp, source)
             }
-            let target = try visibleIcon(receiverBundle)
+            let target: CGPoint
+            do {
+                target = try visibleIcon(receiverBundle)
+            } catch {
+                try? capture(output, "08b-finder-target-unavailable")
+                throw error
+            }
             print("Dragging the archive entry onto the app icon at \(target)")
             _ = try drag(to: target, cancel: false, frame: "08-held-over-finder-app-icon", hold: 0.5)
             let delivery = try wait("The receiver app did not open a file from its icon in Finder") { () -> [String: Any]? in
