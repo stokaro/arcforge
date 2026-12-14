@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import UniformTypeIdentifiers
 
 struct Failure: Error, CustomStringConvertible {
     let description: String
@@ -95,27 +96,8 @@ private func trace(_ value: String) {
     FileHandle.standardOutput.write(Data((value + "\n").utf8))
 }
 
-private final class Promise: NSObject, NSFilePromiseProviderDelegate {
-    func filePromiseProvider(_ provider: NSFilePromiseProvider, fileNameForType type: String) -> String {
-        trace("modern requested name")
-        return requestedName
-    }
-
-    func filePromiseProvider(_ provider: NSFilePromiseProvider, writePromiseTo url: URL,
-                             completionHandler: @escaping @Sendable ((any Error)?) -> Void) {
-        trace("modern destination: \(url.lastPathComponent)")
-        do {
-            try promised.write(to: url, options: .withoutOverwriting)
-            completionHandler(nil)
-        } catch {
-            trace("modern write failed: \(error)")
-            completionHandler(error)
-        }
-    }
-}
-
 private final class SourceView: FinderProbeSourceView, NSDraggingSource {
-    let modern = Promise()
+    let modern: FinderProbePromise
     let destination: URL
     let legacy: Bool
     var deferred: URL?
@@ -123,6 +105,7 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
     init(destination: URL, legacy: Bool) {
         self.destination = destination
         self.legacy = legacy
+        modern = FinderProbePromise(name: requestedName, contents: promised, directory: destination)
         super.init(frame: .zero)
     }
 
@@ -134,6 +117,8 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
         "Drag Guide.txt".draw(at: CGPoint(x: 24, y: bounds.midY),
                               withAttributes: [.font: NSFont.systemFont(ofSize: 18)])
     }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     @available(macOS, deprecated: 10.13)
     override func mouseDown(with event: NSEvent) {
@@ -152,8 +137,9 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
                 }
             }
         } else {
+            trace("modern mouse down")
             let item = NSDraggingItem(pasteboardWriter: NSFilePromiseProvider(fileType: "public.plain-text", delegate: modern))
-            item.setDraggingFrame(icon, contents: NSImage(named: NSImage.Name("NSMultipleDocuments")))
+            item.setDraggingFrame(icon, contents: NSWorkspace.shared.icon(for: .plainText))
             beginDraggingSession(with: [item], event: event, source: self)
         }
     }
@@ -172,6 +158,14 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
         context == .withinApplication ? [] : .copy
+    }
+
+    func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) {
+        trace("modern drag started")
+    }
+
+    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        trace("modern drag ended: \(operation.rawValue)")
     }
 }
 
@@ -258,6 +252,16 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
         try place(sourceWindow, CGRect(x: screen.minX + 30, y: screen.minY + 45,
                                        width: screen.width * 0.36, height: 250))
         _ = NSRunningApplication(processIdentifier: process.processIdentifier)?.activate()
+        if NSWorkspace.shared.frontmostApplication?.processIdentifier != process.processIdentifier,
+           let frame = bounds(sourceWindow) {
+            let caption = CGPoint(x: frame.midX, y: frame.minY + 13)
+            try require(hit(caption, owner: process.processIdentifier), "The source title bar was not exposed")
+            try post(.leftMouseDown, caption)
+            try post(.leftMouseUp, caption)
+        }
+        _ = try wait("The \(mode) promise source was not active before the drag") {
+            NSWorkspace.shared.frontmostApplication?.processIdentifier == process.processIdentifier ? true : nil
+        }
         let (start, end) = try wait("The source and Finder drop points were not exposed") { () -> (CGPoint, CGPoint)? in
             guard let from = bounds(sourceWindow), let to = bounds(finderWindow) else { return nil }
             let start = CGPoint(x: from.midX, y: from.midY)
