@@ -1,0 +1,36 @@
+{
+  "status": "passed",
+  "product": {
+    "application_sha256": "a033fca4916b7e1a880a3b8cb47ac6eb2f72f976d82f5efa8b4d14caea5b7667",
+    "driver_commit": "6ad06825c964fa9d15a46842a9ef3cd54243fdc4",
+    "product_commit": "194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49",
+    "source_dirty": false,
+    "target": "aarch64-pc-windows-msvc"
+  },
+  "desktop": {
+    "product": "Windows 10 Enterprise",
+    "display_version": "25H2",
+    "build": "26200.9974",
+    "architecture": "Arm64",
+    "runner_image": "win11-vs2026-arm64",
+    "runner_image_version": "20261207.238.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "stage": "Restore listing access and refresh",
+  "checks": {
+    "cached_listing_visible": true,
+    "permission_denied_by_os": true,
+    "denied_listing_removed_cached_row": true,
+    "restored_listing_waited_for_manual_refresh": true,
+    "refresh_showed_replacement_without_stale_row": true,
+    "archives_unchanged": true
+  },
+  "permission_notice": "Access is denied. (os error 5)",
+  "client_pixels": [
+    900,
+    660
+  ]
+}

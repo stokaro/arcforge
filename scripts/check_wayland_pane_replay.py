@@ -222,7 +222,7 @@ def set_motion(desktop_name, enabled):
 
 
 class App:
-    def __init__(self, application, output, desktop, archive=None, *, appearance="light"):
+    def __init__(self, application, output, desktop, archive=None, *, appearance="light", favorites=()):
         self.output = output
         output.mkdir(parents=True)
         portable = output / "portable"
@@ -233,6 +233,10 @@ class App:
         (portable / "settings.json").write_text(json.dumps({
             "appearance": appearance, "window": {"width": CLIENT[0], "height": CLIENT[1]},
             "pane_sizes": {"favorites": PANES[0], "inspector": PANES[1]},
+            "favorite_places": [
+                {"label": label, "path": {"encoding": "unix-bytes-hex", "value": os.fsencode(path).hex()}}
+                for label, path in favorites
+            ],
         }) + "\n")
         environment = dict(os.environ, HOME=str(home), ARCFORGE_PORTABLE_HOME=str(portable),
                            WAYLAND_DEBUG="client", OMP_THREAD_LIMIT="1")

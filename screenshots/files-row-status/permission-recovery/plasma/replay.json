@@ -1,0 +1,39 @@
+{
+  "source": "194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49",
+  "binary_sha256": "898ad6319e1cd2a177f3d11f5b567e07bb96765d090a3eb4bbccce029bee8165",
+  "session": "plasma",
+  "outer_pixels": [
+    1600,
+    1000
+  ],
+  "status": "passed",
+  "checks": {
+    "cached_listing_visible": true,
+    "permission_denied_by_os": true,
+    "denied_listing_removed_cached_row": true,
+    "restored_listing_waited_for_manual_refresh": true,
+    "refresh_showed_replacement_without_stale_row": true,
+    "archives_unchanged": true
+  },
+  "permission_notice": "Permission denied (os error 13)",
+  "wayland": {
+    "buffer_scales": [],
+    "preferred_scales": [
+      "120"
+    ],
+    "toplevel_configures": [
+      [
+        "0",
+        "0"
+      ],
+      [
+        "0",
+        "0"
+      ],
+      [
+        "1100",
+        "640"
+      ]
+    ]
+  }
+}
