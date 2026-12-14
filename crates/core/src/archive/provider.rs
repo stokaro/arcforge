@@ -19,6 +19,9 @@ mod headers;
 mod io;
 mod package;
 mod payload;
+mod preview_range;
+#[cfg(test)]
+mod preview_range_research;
 mod representation;
 mod rewrite;
 pub(in crate::archive) use file_metadata::{CarriedMark, RewriteFileStamp, copy_download_mark};
@@ -1544,6 +1547,23 @@ impl ArchiveSession for SourceState {
         cancel: &CancellationToken,
     ) -> Result<Vec<u8>, ArchiveError> {
         preview_zip_entry(self, self.record(entry)?, entry, policy, limits, cancel)
+    }
+
+    fn supports_preview_range(&self, entry: EntryId) -> bool {
+        preview_range::StoredZipRange::supports(self, entry)
+    }
+
+    fn open_preview_range(
+        self: Arc<Self>,
+        entry: EntryId,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<Option<super::EntryPreviewRange>, ArchiveError> {
+        Ok(
+            preview_range::StoredZipRange::open(self, entry, policy, limits, cancel)?
+                .map(|(range, _)| super::EntryPreviewRange::new(entry, range.size(), range)),
+        )
     }
 
     fn begin_stream<'a>(

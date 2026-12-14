@@ -132,6 +132,9 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Preview integrity wording](preview-integrity/README.md) | The same verified entry in the Inspector on macOS, Windows, and Linux |
 | [Large JPEG previews](large-jpeg-preview/README.md) | Verified baseline and progressive 48-megapixel JPEGs rendered in the Inspector |
 | [Large PNG and TIFF previews](large-image-preview/README.md) | 48-megapixel PNG and TIFF pictures shown at a reduced size in the Inspector, on macOS 26 and 15, Windows x64 and ARM64, and Plasma Wayland |
+| [Streaming large previews on macOS](macos-stream-preview/README.md) | Solid 7z predecessor decoding, Stop and retry, unknown-length gzip byte counts, and source replacement |
+| [Streaming large previews on Windows and GNOME](native-stream-preview/README.md) | Stop and retry, changing selection or archive source, and verified solid 7z and unknown-length gzip previews |
+| [Large PDFs in macOS Quick Look](macos-large-pdf-quick-look/README.md) | AppKit action, rendered PDF, focus return, and temporary file cleanup on macOS 15 and 26 |
 | [Desktop preview size and PDF scrolling](preview-limits/README.md) | Reproduction and test coverage for the 25 MiB boundary, PDF scrolling, and the final lines of a long text preview |
 | [Native type sizes](native-type-metrics/README.md) | Each platform's body, row and monospace sizes with a text preview, and list text measured against the AppKit, Win32 and GTK lists in light and dark, on macOS 26, Windows and Linux |
 | [Live appearance on Plasma Wayland](plasma-live-appearance/README.md) | Breeze and workspace palette changes in one loaded archive, including the Light override and return to Follow System Style |

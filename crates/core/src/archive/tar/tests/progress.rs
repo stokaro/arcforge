@@ -3,6 +3,8 @@
 //! listing whose decoder waits on a stalled read returns when canceled,
 //! without waiting for that read.
 
+use std::cell::RefCell;
+use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
@@ -107,7 +109,7 @@ impl Gate {
 
     pub(super) fn is_stalled(&self) -> bool {
         let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        state.stalled && !state.released
+        state.stalled && !state.released && !state.dropped
     }
 
     pub(super) fn release(&self) {
@@ -115,60 +117,68 @@ impl Gate {
     }
 }
 
-/// Compressed bytes that arrive up to `stall_at` and then wait in `read`
-/// until the test releases them, as a read of a stalled network share
-/// does: nothing the reader's caller does wakes it.
-pub(super) struct StalledReader {
-    bytes: Vec<u8>,
-    at: usize,
-    stall_at: usize,
-    gate: Arc<Gate>,
+/// A compressed source that waits inside a read after delivering `stall_at`
+/// bytes. Cancellation is invisible to the read until the test releases it.
+pub(super) struct StalledReader<R = io::Cursor<Vec<u8>>> {
+    reader: R,
+    position: usize,
+    stall: Option<(usize, Arc<Gate>)>,
 }
 
 impl StalledReader {
     pub(super) fn new(bytes: Vec<u8>, stall_at: usize) -> (Self, Arc<Gate>) {
         let gate = Arc::new(Gate::default());
         let reader = Self {
-            bytes,
-            at: 0,
-            stall_at,
-            gate: Arc::clone(&gate),
+            reader: io::Cursor::new(bytes),
+            position: 0,
+            stall: Some((stall_at, Arc::clone(&gate))),
         };
         (reader, gate)
     }
 }
 
-impl Read for StalledReader {
+impl<R: Read> Read for StalledReader<R> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        if self.at >= self.stall_at {
-            self.gate.update(|state| state.stalled = true);
-            let state = self
-                .gate
-                .state
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
+        let Some((stall_at, gate)) = &self.stall else {
+            return self.reader.read(buffer);
+        };
+        let limit = if self.position < *stall_at {
+            buffer.len().min(stall_at - self.position)
+        } else {
+            gate.update(|state| state.stalled = true);
+            let state = gate.state.lock().unwrap_or_else(PoisonError::into_inner);
             drop(
-                self.gate
-                    .changed
+                gate.changed
                     .wait_while(state, |state| !state.released)
                     .unwrap_or_else(PoisonError::into_inner),
             );
-        }
-        let end = if self.at < self.stall_at {
-            self.stall_at
-        } else {
-            self.bytes.len()
+            buffer.len()
         };
-        let count = buffer.len().min(end - self.at);
-        buffer[..count].copy_from_slice(&self.bytes[self.at..self.at + count]);
-        self.at += count;
+        let count = self.reader.read(&mut buffer[..limit])?;
+        self.position += count;
         Ok(count)
     }
 }
 
-impl Drop for StalledReader {
+impl<R> Drop for StalledReader<R> {
     fn drop(&mut self) {
-        self.gate.update(|state| state.dropped = true);
+        if let Some((_, gate)) = &self.stall {
+            gate.update(|state| state.dropped = true);
+        }
+    }
+}
+
+thread_local! {
+    static NEXT_FILE_STALL: RefCell<Option<(usize, Arc<Gate>)>> = const { RefCell::new(None) };
+}
+
+/// The probe gates the next decoder started on its own preparation thread.
+/// The provider still opens and verifies the regular file before handing it over.
+pub(in crate::archive::tar) fn observe_file_reads(file: File) -> impl Read + Send + 'static {
+    StalledReader {
+        reader: file,
+        position: 0,
+        stall: NEXT_FILE_STALL.take(),
     }
 }
 
@@ -666,5 +676,135 @@ fn measure_cancel_while_the_source_is_stalled() {
         "CANCEL | tar.gz, decoder blocked in a read for 2 s after Cancel | stalled | {latency} | {outcome}; \
          decoder ended and closed the source {} after the read returned |",
         millis(stopped)
+    );
+}
+
+#[test]
+#[ignore = "isolated #545 measurement of the process's in-flight preview spool"]
+fn canceled_tar_preview_removes_its_copy_before_a_blocked_read_returns() {
+    use crate::archive::temporary::{process_session, use_process_root};
+    use crate::archive::{PreviewRangeIntegrity, StreamLimits, prepare_entry_preview_range};
+
+    struct ReleaseOnDrop(Arc<Gate>);
+
+    impl Drop for ReleaseOnDrop {
+        fn drop(&mut self) {
+            self.0.release();
+        }
+    }
+
+    let folder = Folder::new();
+    use_process_root(folder.path("sessions"));
+    let source_bytes = gzip_stored(&one_huge_member(4 * 1024 * 1024));
+    let path = folder.write("Blocked read.tar.gz", &source_bytes);
+    let archive = super::fixtures::open(&path).unwrap();
+    let wanted = archive
+        .entries
+        .iter()
+        .find(|e| e.name.display == "huge.bin")
+        .unwrap()
+        .id;
+    let session = process_session().unwrap();
+    let copies = || {
+        fs::read_dir(session.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().path().join("preview"))
+            .filter(|file| file.is_file())
+            .collect::<Vec<_>>()
+    };
+    let cancel = CancellationToken::new();
+    let gate = Arc::new(Gate::default());
+    let _release_on_drop = ReleaseOnDrop(Arc::clone(&gate));
+    let (returned, result) = mpsc::channel();
+    let preparing = {
+        let archive = archive.clone();
+        let cancel = cancel.clone();
+        let gate = Arc::clone(&gate);
+        thread::spawn(move || {
+            NEXT_FILE_STALL.set(Some((1024 * 1024, gate)));
+            let outcome = prepare_entry_preview_range(
+                &archive,
+                wanted,
+                &StreamLimits::user_started(),
+                &cancel,
+                &OpenProgressSink::default(),
+            );
+            let _ = returned.send((Instant::now(), outcome));
+        })
+    };
+    assert!(gate.wait_stalled(Duration::from_secs(5)));
+    let paths = copies();
+    assert_eq!(paths.len(), 1);
+    let copy_directory = paths[0].parent().unwrap();
+    let partial = fs::metadata(&paths[0]).unwrap().len();
+    assert!((1..4 * 1024 * 1024).contains(&partial));
+
+    let canceled = Instant::now();
+    cancel.cancel();
+    let (ended, outcome) = result.recv_timeout(Duration::from_secs(5)).unwrap();
+    preparing.join().unwrap();
+    assert!(
+        matches!(outcome, Err(ArchiveError::Cancelled)),
+        "{outcome:?}"
+    );
+    assert!(!copy_directory.exists());
+    assert!(gate.is_stalled());
+
+    let retry_started = Instant::now();
+    let (returned, result) = mpsc::channel();
+    let retrying = thread::spawn(move || {
+        let outcome = prepare_entry_preview_range(
+            &archive,
+            wanted,
+            &StreamLimits::user_started(),
+            &CancellationToken::new(),
+            &OpenProgressSink::default(),
+        );
+        let _ = returned.send(outcome);
+    });
+    let retry = match result.recv_timeout(Duration::from_secs(5)) {
+        Ok(result) => {
+            retrying.join().unwrap();
+            result.unwrap()
+        }
+        Err(error) => {
+            // A retry that waits for the first decoder must fail the probe.
+            // Release the reader so both workers have a chance to end.
+            gate.release();
+            if result.recv_timeout(Duration::from_secs(5)).is_ok() {
+                retrying.join().unwrap();
+            }
+            panic!("retry did not return while the original decoder was stalled: {error}");
+        }
+    };
+    let retry_cancel = CancellationToken::new();
+    assert_eq!(retry.integrity(), PreviewRangeIntegrity::CompleteUnverified);
+    assert_eq!(retry.size(), 4 * 1024 * 1024);
+    let limits = ArchiveLimits::user_started();
+    for offset in [0, retry.size() - 4096] {
+        assert_eq!(
+            retry.read(offset, &limits, &retry_cancel).unwrap().bytes,
+            [0x5a; 4096]
+        );
+    }
+    let paths = copies();
+    assert_eq!(paths.len(), 1);
+    drop(retry);
+    assert!(!paths[0].parent().unwrap().exists());
+    assert!(gate.is_stalled());
+    let retry_elapsed = retry_started.elapsed();
+    let released = Instant::now();
+    gate.release();
+    assert!(gate.wait_dropped(Duration::from_secs(5)));
+    let released_elapsed = released.elapsed();
+    assert_eq!(fs::read(path).unwrap(), source_bytes);
+    println!(
+        "{}",
+        serde_json::json!({
+            "bytes_written_when_blocked": partial,
+            "cancel_until_copy_removed_us": ended.duration_since(canceled).as_micros(),
+            "retry_and_cleanup_while_blocked_us": retry_elapsed.as_micros(),
+            "release_until_reader_drop_observed_us": released_elapsed.as_micros(),
+        })
     );
 }

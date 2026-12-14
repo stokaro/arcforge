@@ -730,7 +730,7 @@ pub(crate) struct NativeShell {
     wayland_archive_drag: Option<arcforge_platform_linux::wayland_drag::ArchiveDrag>,
     // The native panel closes before its URL is released during teardown.
     #[cfg(target_os = "macos")]
-    quick_look_image: Option<std::sync::Arc<arcforge_ui_egui::QuickLookImage>>,
+    quick_look_file: Option<std::sync::Arc<arcforge_ui_egui::QuickLookFile>>,
     /// An AppKit menu opened on a button press; its tracking takes the
     /// button's release, so winit never reports it.
     #[cfg(target_os = "macos")]
@@ -1084,6 +1084,9 @@ impl NativeShell {
                                 workspace.answer_native_extraction_form(serial, action, context);
                             }
                         }
+                        arcforge_platform_macos::Command::OpenPdfInQuickLook => {
+                            workspace.open_pdf_in_quick_look(context);
+                        }
                         arcforge_platform_macos::Command::ContextMenuChoice(choice) => {
                             workspace.answer_context_menu(choice, context);
                         }
@@ -1426,32 +1429,40 @@ impl NativeShell {
                     [rect.left(), rect.top(), rect.width(), rect.height()]
                         .map(|point| f64::from(point * zoom))
                 };
-                if let Some((image, rect, focus)) = workspace.native_quick_look() {
-                    let anchor = rect.map(overlay_bounds);
+                shell.update_preview_window_title(workspace.preview_window_title());
+                shell.update_pdf_preview_control(workspace.native_pdf_preview_control());
+                if let Some(preview) = workspace.native_quick_look() {
+                    let file = preview.file;
+                    let anchor = preview.anchor.map(overlay_bounds);
                     if self
-                        .quick_look_image
+                        .quick_look_file
                         .as_ref()
-                        .is_some_and(|current| std::sync::Arc::ptr_eq(current, image))
+                        .is_some_and(|current| std::sync::Arc::ptr_eq(current, file))
                     {
-                        if !shell.update_quick_look(anchor, focus) {
+                        if !shell.update_quick_look(anchor, preview.focus) {
                             shell.close_quick_look();
-                            self.quick_look_image = None;
+                            self.quick_look_file = None;
                             workspace.native_quick_look_closed(context);
                         }
-                    } else {
+                    } else if !preview.from_preview_window || shell.preview_window_is_key() {
                         shell.close_quick_look();
-                        self.quick_look_image = None;
-                        if shell.show_quick_look(image.path(), image.title(), anchor) {
-                            self.quick_look_image = Some(std::sync::Arc::clone(image));
+                        self.quick_look_file = None;
+                        if shell.show_quick_look(
+                            file.path(),
+                            file.title(),
+                            anchor,
+                            file.clone(),
+                            preview.from_preview_window,
+                        ) {
+                            self.quick_look_file = Some(std::sync::Arc::clone(file));
                         } else {
                             workspace.native_quick_look_unavailable(context);
                         }
                     }
-                } else if self.quick_look_image.is_some() {
+                } else if self.quick_look_file.is_some() {
                     shell.close_quick_look();
-                    self.quick_look_image = None;
+                    self.quick_look_file = None;
                 }
-                shell.update_preview_window_title(workspace.preview_window_title());
                 shell.update_inspector_preview(
                     workspace.native_preview_control().map(overlay_bounds),
                 );
@@ -2344,6 +2355,7 @@ fn workspace_command(
     use arcforge_ui_egui::{Column, FilterStart, HelpItem, WorkspaceCommand as Workspace};
     Some(match command {
         Native::ContextMenuChoice(_)
+        | Native::OpenPdfInQuickLook
         | Native::OpenPathAnswered { .. }
         | Native::FilenameReview(_)
         | Native::ExtractionForm { .. }

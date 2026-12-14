@@ -376,7 +376,11 @@ pub(super) enum Purpose {
 pub(super) enum Resume {
     Preview(EntryId),
     /// A preview the user asked for with Load Preview.
-    LoadPreview(EntryId),
+    LoadPreview(EntryId, super::PreviewOrigin),
+    /// The explicit preparation of a private, seekable Hex preview.
+    PrepareHexPreview(EntryId),
+    #[cfg(target_os = "macos")]
+    PrepareSystemPdf(EntryId),
     OpenFile {
         entry: EntryId,
         handoff: super::open_file::Handoff,
@@ -1244,13 +1248,20 @@ impl ArchiveWorkspace {
                         .entry(entry)
                         .is_some_and(|entry| super::jobs::PreviewLoad::Automatic.permits(entry))
                 {
-                    self.load_preview(super::jobs::PreviewLoad::Automatic, context);
+                    self.preview_selected(context);
                 }
             }
-            Resume::LoadPreview(entry) => {
+            Resume::LoadPreview(entry, origin) => {
                 if self.selected == Some(entry) {
-                    self.load_preview(super::jobs::PreviewLoad::OnDemand, context);
+                    self.load_preview(origin, context);
                 }
+            }
+            Resume::PrepareHexPreview(entry) => {
+                self.load_range_page(document, entry, None, 0, context);
+            }
+            #[cfg(target_os = "macos")]
+            Resume::PrepareSystemPdf(entry) => {
+                self.load_quick_look_pdf(&document, entry, context);
             }
             Resume::OpenFile {
                 entry,
@@ -1386,7 +1397,7 @@ impl ArchiveWorkspace {
         })) = result.as_ref()
             && self
                 .preview_request
-                .is_some_and(|(previewed, _)| previewed == ticket)
+                .is_some_and(|preview| preview.ticket == ticket)
         {
             let (entry, evidence) = (*entry, *evidence);
             self.preview_request = None;

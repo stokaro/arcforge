@@ -1,4 +1,4 @@
-//! A bounded, read-only projection of an archive image for macOS Quick Look.
+//! Private preview files for macOS Quick Look.
 
 use std::io::{self, BufWriter, Write as _};
 use std::os::unix::fs::OpenOptionsExt as _;
@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 
 use arcforge_core::archive::temporary::{PrivateFolder, Sensitivity, Session, process_session};
-use arcforge_core::archive::{ArchiveEntry, ArchiveProperties, EntryKind};
+use arcforge_core::archive::{ArchiveEntry, ArchiveProperties, EntryKind, VerifiedPdfFile};
 use image::ImageEncoder as _;
 
 const PREVIEW_NAME: &str = "Preview.png";
@@ -18,23 +18,49 @@ static ENCODER_BUSY: AtomicBool = AtomicBool::new(false);
 pub(super) enum Phase {
     #[default]
     Deciding,
-    Encoding(Receiver<Option<QuickLookImage>>),
+    Encoding(Receiver<Option<QuickLookFile>>),
     Ready {
-        file: Arc<QuickLookImage>,
+        file: Arc<QuickLookFile>,
         focus: bool,
+        pdf: bool,
     },
     ArcForge,
 }
 
-/// Keeps the worker's projected file alive while the system is showing it.
+/// Keeps the worker's file alive while the system is showing it.
 /// Closing the last lease wakes the worker to remove the private folder.
-pub struct QuickLookImage {
+pub struct QuickLookFile {
     path: PathBuf,
     title: String,
     _lease: mpsc::Sender<()>,
 }
 
-impl QuickLookImage {
+/// A request for the native shell to show or focus an item.
+pub struct QuickLookPresentation<'a> {
+    pub file: &'a Arc<QuickLookFile>,
+    pub anchor: Option<egui::Rect>,
+    pub focus: bool,
+    pub from_preview_window: bool,
+}
+
+impl QuickLookFile {
+    pub(super) fn verified_pdf(file: VerifiedPdfFile, title: String) -> io::Result<Self> {
+        let path = file.path().to_owned();
+        let (lease, released) = mpsc::channel();
+        // Last lease release can happen in AppKit. Remove the file off-thread.
+        std::thread::Builder::new()
+            .name("arcforge-quick-look-pdf".into())
+            .spawn(move || {
+                let _ = released.recv();
+                drop(file);
+            })?;
+        Ok(Self {
+            path,
+            title,
+            _lease: lease,
+        })
+    }
+
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -60,7 +86,7 @@ pub(super) fn start(
     context: &egui::Context,
     image: Arc<egui::ColorImage>,
     title: String,
-) -> Option<Receiver<Option<QuickLookImage>>> {
+) -> Option<Receiver<Option<QuickLookFile>>> {
     if ENCODER_BUSY.swap(true, Ordering::Acquire) {
         return None;
     }
@@ -85,7 +111,7 @@ pub(super) fn start(
 
             if let Some(folder) = folder {
                 let (lease, released) = mpsc::channel();
-                let file = QuickLookImage {
+                let file = QuickLookFile {
                     path: folder.path().join(PREVIEW_NAME),
                     title,
                     _lease: lease,

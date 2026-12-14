@@ -622,6 +622,178 @@ fn stored_previews_return_complete_text_or_binary_and_verified_crc() {
 }
 
 #[test]
+fn stored_preview_windows_skip_payload_and_refuse_a_replaced_source() {
+    use std::io::{Read, Seek, SeekFrom};
+
+    let payload: Vec<u8> = (0..37 * PREVIEW_WINDOW_BYTES)
+        .map(|index| (index >> 8) as u8)
+        .collect();
+    let mut entry = EntryFixture::stored(b"large.bin", &payload);
+    entry.descriptor = Some(true);
+    let fixture = zip_fixture(&[entry], b"");
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = file.open();
+    let id = snapshot.entries[0].id;
+    let cancel = CancellationToken::new();
+    let limits = ArchiveLimits {
+        max_preview_bytes: 64,
+        max_read_bytes: PREVIEW_WINDOW_BYTES as u64,
+        ..ArchiveLimits::default()
+    };
+    assert!(matches!(
+        preview_entry_payload(&snapshot, id, &limits, &cancel),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+
+    let range = open_entry_preview_range(&snapshot, id, &limits, &cancel)
+        .unwrap()
+        .expect("Stored ZIP uses direct windows");
+    assert_eq!(range.entry_id(), id);
+    assert_eq!(range.size(), payload.len() as u64);
+    // The total budget only fits one window. The bytes before this
+    // window cannot have been read to reach it.
+    let offset = 3 * PREVIEW_WINDOW_BYTES;
+    let page = range.read(offset as u64, &limits, &cancel).unwrap();
+    assert_eq!(page.offset, offset as u64);
+    assert_eq!(page.bytes, payload[offset..offset + PREVIEW_WINDOW_BYTES]);
+    let text_limits = ArchiveLimits {
+        max_read_bytes: PREVIEW_WINDOW_BYTES as u64 + 6,
+        ..limits.clone()
+    };
+    let text_page = range
+        .read_page(offset as u64, &text_limits, &cancel)
+        .unwrap();
+    assert_eq!(text_page.window.bytes, page.bytes);
+    let short_context = ArchiveLimits {
+        max_read_bytes: text_limits.max_read_bytes - 1,
+        ..text_limits
+    };
+    assert!(matches!(
+        range.read_page(offset as u64, &short_context, &cancel),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+    let tail = range.read(range.size() - 3, &limits, &cancel).unwrap();
+    assert_eq!(tail.bytes, payload[payload.len() - 3..]);
+    assert!(
+        range
+            .read(u64::MAX, &limits, &cancel)
+            .unwrap()
+            .bytes
+            .is_empty()
+    );
+    let one_byte_short = ArchiveLimits {
+        max_read_bytes: PREVIEW_WINDOW_BYTES as u64 - 1,
+        ..limits.clone()
+    };
+    assert!(matches!(
+        range.read(offset as u64, &one_byte_short, &cancel),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+    let mut render = range.render_reader(&cancel);
+    assert_eq!(render.seek(SeekFrom::Start(1)).unwrap(), 1);
+    let mut buffer = vec![0; payload.len()];
+    let count = render.read(&mut buffer).unwrap();
+    assert_eq!(count, 128 * 1024);
+    assert_eq!(buffer[..count], payload[1..1 + count]);
+    assert_eq!(render.seek(SeekFrom::End(-3)).unwrap(), range.size() - 3);
+    render.read_exact(&mut buffer[..3]).unwrap();
+    assert_eq!(buffer[..3], payload[payload.len() - 3..]);
+    assert_eq!(render.read(&mut buffer).unwrap(), 0);
+
+    let canceled = CancellationToken::new();
+    canceled.cancel();
+    assert!(matches!(
+        range.read(0, &limits, &canceled),
+        Err(ArchiveError::Cancelled)
+    ));
+
+    let mut canceled_render = range.render_reader(&canceled);
+    assert!(canceled_render.read(&mut buffer).is_err());
+    assert_eq!(canceled_render.finish(), Err(ArchiveError::Cancelled));
+
+    fs::rename(&file.path, file.directory.join("previous.zip")).unwrap();
+    fs::write(&file.path, &fixture.bytes).unwrap();
+    assert_eq!(render.finish(), Err(ArchiveError::SourceChanged));
+    assert!(matches!(
+        range.read(0, &limits, &cancel),
+        Err(ArchiveError::SourceChanged)
+    ));
+    assert!(matches!(
+        range.read(u64::MAX, &limits, &cancel),
+        Err(ArchiveError::SourceChanged)
+    ));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_system_pdf_reuses_only_a_current_verified_private_spool() {
+    let payload = b"%PDF-1.4\nSynthetic preview bytes\n%%EOF\n";
+    let fixture = zip_fixture(
+        &[EntryFixture::deflated(
+            "nested/보고서.PDF".as_bytes(),
+            payload,
+        )],
+        b"",
+    );
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = file.open();
+    let cancel = CancellationToken::new();
+    let limits = StreamLimits::user_started();
+    let progress = OpenProgressSink::default();
+    let range = prepare_entry_preview_range(&snapshot, 0, &limits, &cancel, &progress).unwrap();
+    let prepared = range.verified_spool().unwrap().path().to_owned();
+    let pdf = prepare_verified_pdf_file(&snapshot, &range, &limits, &cancel, &progress).unwrap();
+    assert_eq!(pdf.path(), prepared);
+    assert_eq!(prepared.file_name().unwrap(), "Preview.pdf");
+    assert!(prepared.metadata().unwrap().permissions().readonly());
+    assert_eq!(fs::read(&prepared).unwrap(), payload);
+
+    fs::rename(&file.path, file.directory.join("previous.zip")).unwrap();
+    fs::write(&file.path, &fixture.bytes).unwrap();
+    assert!(matches!(
+        prepare_verified_pdf_file(&snapshot, &range, &limits, &cancel, &progress),
+        Err(ArchiveError::SourceChanged)
+    ));
+    drop(range);
+    assert!(prepared.exists());
+    drop(pdf);
+    assert!(!prepared.exists());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_system_pdf_needs_a_complete_crc_and_an_ordinary_entry() {
+    let payload = b"%PDF-1.4\nSynthetic preview bytes\n%%EOF\n";
+    let mut fixture = zip_fixture(&[EntryFixture::stored(b"a.pdf", payload)], b"");
+    fixture.bytes[fixture.data_offsets[0] + 8] ^= 1;
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = file.open();
+    let cancel = CancellationToken::new();
+    let range = open_entry_preview_range(&snapshot, 0, &ArchiveLimits::user_started(), &cancel)
+        .unwrap()
+        .unwrap();
+    assert_eq!(range.integrity(), PreviewRangeIntegrity::Partial);
+    let limits = StreamLimits::user_started();
+    let progress = OpenProgressSink::default();
+    let error = prepare_verified_pdf_file(&snapshot, &range, &limits, &cancel, &progress)
+        .expect_err("the partial reader does not establish a source checksum");
+    assert!(
+        matches!(error, ArchiveError::InvalidArchive(ref reason) if reason == "Invalid checksum"),
+        "{error}"
+    );
+    cancel.cancel();
+    assert!(matches!(
+        prepare_verified_pdf_file(&snapshot, &range, &limits, &cancel, &progress),
+        Err(ArchiveError::Cancelled)
+    ));
+    let mut encrypted = EntryFixture::stored(b"a.pdf", payload);
+    encrypted.flags = 1;
+    let encrypted = zip_fixture(&[encrypted], b"");
+    let encrypted = TempArchive::new(&encrypted.bytes);
+    assert!(!encrypted.open().supports_quick_look_pdf(0));
+}
+
+#[test]
 fn deflate_preview_reads_the_complete_small_entry() {
     let payload = b"bounded deflate preview\n".repeat(1024);
     let fixture = zip_fixture(&[EntryFixture::deflated(b"compressed.txt", &payload)], b"");

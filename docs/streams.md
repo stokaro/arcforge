@@ -55,6 +55,14 @@ Preview, Hash, Test and Extract decode the whole stream from its start. Concaten
 
 Test reports an entry as verified only when a check in the format covered all of its data. A Brotli, LZMA or compress file, an XZ file with any stream of check type None and a Zstandard file with any frame without a content checksum decode cleanly but test as unverified, and Hash prints no digest for them. A truncated compress file reads as a shorter one, because the format records no size. An `.lzma` header that declares the size may also be followed by an end marker, as liblzma accepts.
 
+Each decode opens its own input cursor and checks that the file's identity,
+length and modification time match the opened document. At completion it
+checks that the file is unchanged and that the path still names that source.
+A stalled read can keep its own cursor until it returns, while a retry can
+open a separate one. When concurrent reads both need an uncached decoder
+memory estimate, each header walk charges its own input budget. The cache
+holds the completed estimate without holding a lock during a read.
+
 ## Budgets
 
 The decoder enforces these budgets while it reads, and checks cancellation between reads:

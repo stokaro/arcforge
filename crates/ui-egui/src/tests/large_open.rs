@@ -124,7 +124,7 @@ fn an_archive_over_the_background_budget_opens_and_shows_its_progress() {
     workspace.preview_selected(&context);
     assert!(workspace.current.is_none());
     assert!(workspace.error.is_none(), "{:?}", workspace.error);
-    workspace.load_preview(crate::jobs::PreviewLoad::OnDemand, &context);
+    workspace.preview_requested(&context);
     finish_job_with_timeout(&mut workspace, Duration::from_secs(600));
     assert!(workspace.error.is_none(), "{:?}", workspace.error);
     assert!(workspace.preview.is_some());
@@ -423,7 +423,7 @@ fn a_large_directory_waits_for_load_preview_and_an_asked_preview_loads_at_once()
     assert!(painted_text_rect(&output, "Load Preview").is_some());
 
     // Load Preview reads it, bound only by the preview size limit.
-    workspace.load_preview(crate::jobs::PreviewLoad::OnDemand, &context);
+    workspace.preview_requested(&context);
     finish_job_with_timeout(&mut workspace, Duration::from_secs(600));
     assert!(workspace.error.is_none(), "{:?}", workspace.error);
     assert_eq!(workspace.preview.as_ref().unwrap().preview.entry_id, 0);
@@ -566,6 +566,62 @@ fn opening_a_compressed_tar_shows_the_bytes_it_decodes() {
     let (read, decoded) = status.rsplit_once(" · ").unwrap();
     assert!(read.ends_with(" (99%)"), "{status}");
     assert!(!decoded.contains('%'), "{status}");
+}
+
+#[test]
+fn explicit_preview_reports_the_bytes_decoded_to_reach_the_selected_entry() {
+    use std::io::Write;
+
+    let fixture = Fixture::new(b"unused.txt");
+    let path = fixture.directory.join("preview.tar.gz");
+    let tar = ustar(&[
+        ("earlier.bin", &vec![0x5a; 4 << 20]),
+        ("after.txt", b"after\n"),
+    ]);
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    encoder.write_all(&tar).unwrap();
+    fs::write(&path, encoder.finish().unwrap()).unwrap();
+
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(path, &context);
+    finish_job(&mut workspace);
+    workspace.selected = Some(workspace.document.as_ref().unwrap().snapshot.entries[1].id);
+    let (worker, requests, _replies) = Worker::test_channels();
+    workspace.worker = Some(worker);
+    workspace.preview_requested(&context);
+    let request = requests.try_recv().expect("explicit preview request");
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let report: jobs::ReportProgress = {
+        let seen = Arc::clone(&seen);
+        Arc::new(move |progress| seen.lock().unwrap().push(progress))
+    };
+    let result = jobs::execute(&request, &report).unwrap();
+    assert!(matches!(result, Completed::Preview(_)));
+    let samples = seen.lock().unwrap();
+    // A small member can finish inside the reporting interval. The first
+    // sample still describes real work on its compressed prefix.
+    let Some(jobs::JobProgress::Preview(first)) = samples.first() else {
+        panic!("the desktop received no preview progress");
+    };
+    workspace.status = "Extraction complete.".into();
+    workspace.apply_progress(jobs::ProgressReply {
+        ticket: request.ticket,
+        progress: jobs::JobProgress::Preview(*first),
+    });
+    let text = workspace.preview_read_progress().expect("preview progress");
+    assert!(text.starts_with("Reaching the file… "), "{text}");
+    assert!(text.ends_with("of 4.0 MiB decoded"), "{text}");
+    assert_eq!(workspace.status, "Extraction complete.");
+    assert!(workspace.preview_status_line().is_none());
+
+    assert!(workspace.stop_preview_read());
+    workspace.apply_progress(jobs::ProgressReply {
+        ticket: request.ticket,
+        progress: jobs::JobProgress::Preview(*first),
+    });
+    assert_eq!(workspace.status, "Preview canceled.");
+    assert!(workspace.preview_read_progress().is_none());
 }
 
 /// A TAR of `members`, each a file with a ustar header.

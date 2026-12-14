@@ -4,6 +4,7 @@ use std::{
     cell::{Cell, RefCell},
     path::Path,
     ptr,
+    sync::Arc,
 };
 
 use objc2::rc::{Retained, Weak};
@@ -94,6 +95,8 @@ extern_protocol!(
 struct ItemIvars {
     url: Retained<NSURL>,
     title: Retained<NSString>,
+    // Quick Look can retain the item beyond the workspace's panel state.
+    _file_lease: Arc<dyn Send + Sync>,
 }
 
 define_class!(
@@ -304,15 +307,21 @@ pub(super) struct QuickLook {
     panel: Retained<NSPanel>,
 }
 
+pub(super) struct ItemFile<'a> {
+    pub(super) path: &'a Path,
+    pub(super) title: &'a str,
+    pub(super) lease: Arc<dyn Send + Sync>,
+}
+
 impl QuickLook {
     pub(super) fn open(
         window: &NSWindow,
         render_view: &NSView,
-        path: &Path,
-        title: &str,
+        file: ItemFile<'_>,
         anchor: Option<[f64; 4]>,
         wake: impl Fn() + 'static,
     ) -> Option<Self> {
+        let ItemFile { path, title, lease } = file;
         let path = NSString::from_str(path.to_str()?);
         let Some(class) = AnyClass::get(c"QLPreviewPanel") else {
             #[cfg(feature = "native-capture")]
@@ -323,6 +332,7 @@ impl QuickLook {
         let item = Item::alloc(mtm).set_ivars(ItemIvars {
             url: NSURL::fileURLWithPath(&path),
             title: NSString::from_str(title),
+            _file_lease: lease,
         });
         // SAFETY: Item uses the NSObject initializer, after initializing ivars.
         let item: Retained<Item> = unsafe { msg_send![super(item), init] };
