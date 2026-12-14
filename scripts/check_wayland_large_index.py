@@ -66,7 +66,9 @@ def replay(application, output, source):
               "host": {"os": platform.freedesktop_os_release()["PRETTY_NAME"], "architecture": platform.machine(),
                        "cpu": cpu[1] if cpu else None, "available_logical_cpus": len(os.sched_getaffinity(0)),
                        "runner_image": os.environ.get("ImageVersion")},
-              "observer_interval_ms": POLL_SECONDS * 1000}
+              "observer_poll_sleep_ms": POLL_SECONDS * 1000,
+              "timing_scope": "Warm-cache probe wall time, including desktop input and AT-SPI observation. "
+                              "Open also includes isolated profile setup. Peak RSS covers all measured GUI actions."}
     app = None
 
     def state():
@@ -125,6 +127,7 @@ def replay(application, output, source):
             screen_point = tuple(value + offset for value, offset in zip(point, origin))
             actual = pointer_position(desktop, app, surface, screen_point)
             assert all(abs(expected - observed) <= 1 for expected, observed in zip(point, actual)), (point, actual)
+            assert not selected(name), f"The exact result was already selected before the click: {name}"
             input_start = time.monotonic()
             xdotool("mousedown", "1", "mouseup", "1")
             _, selection_elapsed = observe(f"the matching file {name} to report selected", lambda: selected(name), input_start)
