@@ -874,15 +874,15 @@ def open_problems(step: dict, bundle_id: str) -> list:
 
 
 def open_from_panel(
-    step: str, path: Path, replaced: list, pid: int | None, installed: Path,
+    step: str, path: Path, retained: list[Path], pid: int | None, installed: Path,
     helper: Path | None, output: Path, options,
 ) -> tuple:
     """Preview `path` in Finder, click Open in ArcForge with a real mouse
-    event and check that ArcForge holds that file open, matched by device
-    and inode, for two seconds and has let go of `replaced`. With no `pid`
-    ArcForge must start (a cold open); with one, that process must take
-    the file (a warm open). Then bring Finder back and press Escape, and
-    record whether the panel stayed on screen at each moment."""
+    event and check that ArcForge holds it and the retained archives open,
+    matched by device and inode, for two seconds. A cold open must start
+    ArcForge. A warm open must reuse the process and keep its existing
+    archive windows. Then bring Finder back and press Escape, and record
+    whether the panel stayed on screen at each moment."""
     executable = installed / "Contents/MacOS/arcforge"
     bundle_id = open_documents.bundle_identifier(installed)
     stem = f"open-in-arcforge-{step}"
@@ -914,16 +914,18 @@ def open_from_panel(
                 "ArcForge to start", lambda: open_documents.executable_processes(executable), options.timeout,
             )[0]
         record["pid"] = pid
-        want = open_documents.identity(path)
-        gone = [open_documents.identity(old) for old in replaced]
+        fixtures = [path, *retained]
+        expected = {open_documents.identity(fixture) for fixture in fixtures}
+        labels = ", ".join(sorted(fixture.name for fixture in fixtures))
 
         def opened():
-            held = open_documents.open_files(pid)
-            return want in held and not any(old in held for old in gone)
+            return expected <= open_documents.open_files(pid)
 
         open_documents.wait_steadily(
-            f"ArcForge to keep {path.name} open", opened, open_documents.HOLD_SECONDS, options.timeout,
+            f"ArcForge to keep these archives open: {labels}",
+            opened, open_documents.HOLD_SECONDS, options.timeout,
         )
+        record["held_fixtures"] = sorted(fixture.name for fixture in fixtures)
         record["seconds_to_open"] = round(time.monotonic() - clicked - open_documents.HOLD_SECONDS, 2)
         if open_documents.executable_processes(executable) != [pid]:
             raise open_documents.CheckFailed("a second ArcForge process started")
@@ -956,8 +958,11 @@ def open_from_panel(
         }
         if pid is not None and open_documents.process_exists(pid):
             record["diagnosis"]["descriptors"] = descriptors(pid)
+            held = open_documents.open_files(pid)
             record["diagnosis"]["held_fixtures"] = sorted(
-                old.name for old in [path, *replaced] if open_documents.identity(old) in open_documents.open_files(pid)
+                fixture.name
+                for fixture in [path, *retained]
+                if open_documents.identity(fixture) in held
             )
             record["diagnosis"]["application"] = open_documents.running_application(
                 pid, "JSON.stringify({active: app.active, hidden: app.hidden, finishedLaunching: app.finishedLaunching})",
