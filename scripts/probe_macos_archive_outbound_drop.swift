@@ -485,10 +485,15 @@ private func verifyPromisedFiles(in target: URL) throws {
 
         // The sandbox should require an explicit folder grant before any
         // destructive confirmation. Later reviews can use the kept grant.
-        func resolveFolderGrant(_ action: String, requirePanel: Bool, frame: String) throws {
-            let showsPanel = try wait("ArcForge did not ask for access or show a replacement confirmation") {
+        func resolveFolderGrant(
+            _ action: String,
+            requirePanel: Bool,
+            frame: String,
+            alreadyGranted: () -> Bool = { false }
+        ) throws {
+            let showsPanel = try wait("ArcForge did not ask for access or use the existing grant") {
                 if conflictButton("Allow") != nil { return true }
-                if conflictButton("Replace") != nil { return false }
+                if conflictButton("Replace") != nil || alreadyGranted() { return false }
                 return nil as Bool?
             }
             try require(!requirePanel || showsPanel, "ArcForge skipped the first destination folder grant")
@@ -504,6 +509,24 @@ private func verifyPromisedFiles(in target: URL) throws {
             }
         }
 
+        let numberedGuide = target.appendingPathComponent("Guide 2.txt")
+        let archivedGuideBytes = Data("guide bytes\n".utf8)
+        func verifyKeptBoth() throws {
+            _ = try wait("Finder did not deliver the promised file under its available name") {
+                (try? Data(contentsOf: numberedGuide)) == archivedGuideBytes
+                    && recordedCopies().isEmpty ? true : nil
+            }
+            try require(try deliveredNames(in: target) == ["Guide 2.txt", "Guide.txt"],
+                        "Finder wrote an unexpected item")
+            try require(try Data(contentsOf: existingGuide) == originalGuide, "Finder changed the preexisting file")
+            try require(try Data(contentsOf: archive) == source, "The original archive changed")
+            _ = finder.activate()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+            try capture(output, "07-finder-kept-both-files")
+            print("Finder preserved Guide.txt and delivered the selected entry as Guide 2.txt. The ZIP is unchanged.")
+            try FileManager.default.removeItem(at: numberedGuide)
+        }
+
         // Finder assigns an available name. ArcForge reviews conflicts
         // before writing the promised file or replacing the existing one.
         try drag(cancel: false, selection: ["Guide.txt"], existing: ["Guide.txt"])
@@ -514,26 +537,20 @@ private func verifyPromisedFiles(in target: URL) throws {
             }
             try drag(cancel: false, selection: ["Guide.txt"], existing: ["Guide.txt"])
             try answerConflict("Keep Both", frame: "06-finder-conflict-keep-both")
-            let deliveredGuide = target.appendingPathComponent("Guide 2.txt")
-            _ = try wait("Finder did not deliver the promised file under its available name") {
-                (try? Data(contentsOf: deliveredGuide)) == Data("guide bytes\n".utf8)
-                    && recordedCopies().isEmpty ? true : nil
+            if bundled {
+                try resolveFolderGrant("Cancel", requirePanel: true, frame: "06-sandbox-cancel-keep-both-access")
+                RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+                try require(try deliveredNames(in: target) == ["Guide.txt"], "Canceling access left a numbered copy")
+                try require(try Data(contentsOf: existingGuide) == originalGuide, "Canceling access changed the original")
+                print("Canceling the Keep Both folder grant left the existing destination untouched.")
+            } else {
+                try verifyKeptBoth()
             }
-            try require(try deliveredNames(in: target) == ["Guide 2.txt", "Guide.txt"],
-                        "Finder wrote an unexpected item")
-            try require(try Data(contentsOf: existingGuide) == originalGuide, "Finder changed the preexisting file")
-            try require(try Data(contentsOf: archive) == source, "The original archive changed")
         } catch {
             try? capture(output, "07-finder-conflict-failed")
             throw error
         }
-        _ = finder.activate()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.7))
-        try capture(output, "07-finder-kept-both-files")
-        print("Finder preserved Guide.txt and delivered the selected entry as Guide 2.txt. The ZIP is unchanged.")
 
-        let numberedGuide = target.appendingPathComponent("Guide 2.txt")
-        try FileManager.default.removeItem(at: numberedGuide)
         do {
             if bundled {
                 try drag(cancel: false, selection: ["Guide.txt"], existing: ["Guide.txt"])
@@ -578,7 +595,33 @@ private func verifyPromisedFiles(in target: URL) throws {
         try capture(output, "12-finder-replaced-file")
         print("Finder received the confirmed replacement under Guide.txt. The ZIP is unchanged.")
 
-        if !bundled {
+        if bundled {
+            try originalGuide.write(to: existingGuide)
+            do {
+                try drag(cancel: false, selection: ["Guide.txt"], existing: ["Guide.txt"])
+                try answerConflict("Keep Both", frame: "13-sandbox-keep-both-with-grant")
+                try resolveFolderGrant("Allow", requirePanel: false, frame: "14-sandbox-allow-keep-both") {
+                    (try? Data(contentsOf: numberedGuide)) == archivedGuideBytes
+                }
+                try verifyKeptBoth()
+
+                try FileManager.default.removeItem(at: existingGuide)
+                try drag(cancel: false, selection: ["Guide.txt"], existing: [])
+                try resolveFolderGrant("Allow", requirePanel: false, frame: "15-sandbox-allow-new-file") {
+                    (try? Data(contentsOf: existingGuide)) == archivedGuideBytes
+                }
+                _ = try wait("The sandboxed drop without a conflict did not write the file") {
+                    (try? Data(contentsOf: existingGuide)) == archivedGuideBytes ? true : nil
+                }
+                try require(try deliveredNames(in: target) == ["Guide.txt"], "The ordinary drop left other files")
+                try require(try Data(contentsOf: archive) == source, "The ordinary drop changed the original archive")
+                try capture(output, "16-sandbox-new-file")
+                print("The approved folder also accepted a drop without a name conflict.")
+            } catch {
+                try? capture(output, "17-sandbox-granted-drop-failed")
+                throw error
+            }
+        } else {
             let existingUnused = target.appendingPathComponent("Unused.txt")
             let originalUnused = Data("another existing file\n".utf8)
             let archivedGuide = Data("guide bytes\n".utf8)

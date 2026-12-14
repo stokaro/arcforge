@@ -173,6 +173,7 @@ enum DropQuestion {
         replacement: Option<std::path::PathBuf>,
     },
     ConfirmReplacement,
+    AuthorizeOutput(std::path::PathBuf),
 }
 
 #[cfg(target_os = "macos")]
@@ -180,7 +181,7 @@ enum DropQuestion {
 enum DropAnswer {
     Cancel,
     KeepBoth,
-    CanReviewReplacement,
+    FolderGranted,
     Replace,
 }
 
@@ -577,7 +578,7 @@ impl ArchiveWorkspace {
                                 progress.kept_drop_names.insert(keep_key);
                             }
                         }
-                        DropAnswer::CanReviewReplacement => {
+                        DropAnswer::FolderGranted => {
                             let _hold = access.hold([folder]);
                             match ReviewedPromiseReplacement::review(&document.snapshot, &original)
                             {
@@ -606,6 +607,22 @@ impl ArchiveWorkspace {
                     }
                 }
             }
+            // Finder can authorize the filename assigned to a promise
+            // without granting the parent access needed for a checked
+            // extraction. Ask before opening or modifying the destination.
+            if reviewed.is_none()
+                && access.is_sandboxed()
+                && !cancel.is_cancelled()
+                && ask_finder_drop(
+                    &items[index].name,
+                    DropQuestion::AuthorizeOutput(folder.to_owned()),
+                    &state,
+                    &cancel,
+                    &repaint,
+                ) != DropAnswer::FolderGranted
+            {
+                cancel.cancel();
+            }
             if cancel.is_cancelled() {
                 update(&mut |progress| progress.drop_cancelled = true);
                 return Ok(MacPromiseDelivery::Cancelled);
@@ -620,18 +637,16 @@ impl ArchiveWorkspace {
                 let mut progress = |current: ExtractionProgress| {
                     update(&mut |progress| progress.current = Some(current.clone()));
                 };
+                let _hold = access.hold([folder]);
                 match reviewed {
-                    Some(Ok(file)) => {
-                        let _hold = access.hold([folder]);
-                        extract_finder_replacement(
-                            &document,
-                            &selection,
-                            &requested,
-                            file,
-                            &cancel,
-                            &mut progress,
-                        )
-                    }
+                    Some(Ok(file)) => extract_finder_replacement(
+                        &document,
+                        &selection,
+                        &requested,
+                        file,
+                        &cancel,
+                        &mut progress,
+                    ),
                     Some(Err(error)) => Err(error),
                     None => {
                         extract_promise(&document, &selection, destination, &cancel, &mut progress)
@@ -908,18 +923,12 @@ impl ArchiveWorkspace {
                         crate::NativeAlertAnswer::Action(1),
                     ) = (&alert.question, &answer)
                     {
-                        let need = crate::file_access::Need::change_folder(
+                        self.allow_finder_drop_folder(
                             folder,
                             "review the file to replace",
+                            alert.reply,
+                            context,
                         );
-                        self.with_access([need], context, move |_, allowed, _| {
-                            let answer = if allowed {
-                                DropAnswer::CanReviewReplacement
-                            } else {
-                                DropAnswer::Cancel
-                            };
-                            let _ = alert.reply.send(answer);
-                        });
                     } else {
                         let answer = match (&alert.question, answer) {
                             (DropQuestion::Choose { .. }, crate::NativeAlertAnswer::Action(0)) => {
@@ -951,8 +960,20 @@ impl ArchiveWorkspace {
             if work.cancel.is_cancelled() {
                 continue;
             }
+            if let DropQuestion::AuthorizeOutput(folder) = &question.question {
+                self.allow_finder_drop_folder(
+                    folder,
+                    "extract the dropped files",
+                    question.reply,
+                    context,
+                );
+                return;
+            }
             let dismiss = Arc::new(std::sync::atomic::AtomicBool::new(false));
-            let alert = finder_drop_alert(&question, self.appearance, Arc::clone(&dismiss));
+            let Some(alert) = finder_drop_alert(&question, self.appearance, Arc::clone(&dismiss))
+            else {
+                continue;
+            };
             if let Some(answer) =
                 crate::lifecycle::present_alert(&mut self.native_alerts, alert, parent)
             {
@@ -966,6 +987,25 @@ impl ArchiveWorkspace {
             }
             return;
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn allow_finder_drop_folder(
+        &mut self,
+        folder: &Path,
+        purpose: &str,
+        reply: std::sync::mpsc::Sender<DropAnswer>,
+        context: &egui::Context,
+    ) {
+        let need = crate::file_access::Need::change_folder(folder, purpose);
+        self.with_access([need], context, move |_, allowed, _| {
+            let answer = if allowed {
+                DropAnswer::FolderGranted
+            } else {
+                DropAnswer::Cancel
+            };
+            let _ = reply.send(answer);
+        });
     }
 
     #[cfg(target_os = "macos")]
@@ -1115,7 +1155,7 @@ fn finder_drop_alert(
     conflict: &DropConflict,
     appearance: arcforge_core::settings::Appearance,
     dismiss: Arc<std::sync::atomic::AtomicBool>,
-) -> crate::NativeAlert {
+) -> Option<crate::NativeAlert> {
     let name = arcforge_core::archive::escape_display(&conflict.name);
     let creates_numbered_copy =
         "The destination chooses available names. Cancel stops the remaining extraction.";
@@ -1147,8 +1187,9 @@ fn finder_drop_alert(
             }],
             Some(0),
         ),
+        DropQuestion::AuthorizeOutput(_) => return None,
     };
-    crate::NativeAlert {
+    Some(crate::NativeAlert {
         question,
         detail: detail.into(),
         details: None,
@@ -1160,7 +1201,7 @@ fn finder_drop_alert(
         dismiss: crate::Dismiss::Cancel,
         appearance,
         close_requested: Some(dismiss),
-    }
+    })
 }
 
 /// AppKit serializes one drag's promise writers. The worker waits for the
@@ -1763,17 +1804,20 @@ mod tests {
                 Arc::new(std::sync::atomic::AtomicBool::new(false)),
             )
         };
-        let choices = alert(&conflict);
+        let choices = alert(&conflict).unwrap();
         assert_eq!(choices.actions[0].label, "Keep Both");
         assert_eq!(choices.actions[1].label, "Review Replacement…");
         assert!(!choices.loses_data);
 
         conflict.question = DropQuestion::ConfirmReplacement;
-        let confirm = alert(&conflict);
+        let confirm = alert(&conflict).unwrap();
         assert_eq!(confirm.actions[0].label, "Replace");
         assert_eq!(confirm.dismiss.label(), "Cancel");
         assert_eq!(confirm.destructive, Some(0));
         assert!(confirm.loses_data);
+
+        conflict.question = DropQuestion::AuthorizeOutput("/drop".into());
+        assert!(alert(&conflict).is_none());
     }
 
     #[test]
