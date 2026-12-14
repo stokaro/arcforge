@@ -79,6 +79,17 @@ mod preview_syntax;
 mod quick_look;
 #[cfg(target_os = "macos")]
 pub use quick_look::QuickLookImage;
+
+/// The region of the active detached window that owns this system preview.
+#[cfg(target_os = "macos")]
+pub struct EmbeddedQuickLookRequest<'a> {
+    pub context: &'a egui::Context,
+    pub file: &'a Arc<QuickLookImage>,
+    pub bounds: egui::Rect,
+}
+
+#[cfg(target_os = "macos")]
+type EmbeddedQuickLook = Box<dyn FnMut(Option<EmbeddedQuickLookRequest<'_>>) -> bool>;
 mod pane_focus;
 mod queue;
 mod recovery;
@@ -937,6 +948,10 @@ pub struct ArchiveWorkspace {
     #[cfg(target_os = "macos")]
     quick_look_phase: quick_look::Phase,
     #[cfg(target_os = "macos")]
+    embedded_quick_look: Option<EmbeddedQuickLook>,
+    #[cfg(target_os = "macos")]
+    preview_system_requested: bool,
+    #[cfg(target_os = "macos")]
     quick_look_anchor: Option<(EntryId, egui::Rect)>,
     native_startup_controls: [Option<egui::Rect>; 2],
     native_stops: native_stops::NativeStops,
@@ -1435,6 +1450,10 @@ impl ArchiveWorkspace {
             native_preview_control: None,
             #[cfg(target_os = "macos")]
             quick_look_phase: quick_look::Phase::default(),
+            #[cfg(target_os = "macos")]
+            embedded_quick_look: None,
+            #[cfg(target_os = "macos")]
+            preview_system_requested: false,
             #[cfg(target_os = "macos")]
             quick_look_anchor: None,
             native_startup_controls: [None; 2],
@@ -2834,6 +2853,7 @@ impl ArchiveWorkspace {
                 self.open_preview_window(context);
                 #[cfg(target_os = "macos")]
                 {
+                    self.preview_system_requested = false;
                     self.quick_look_phase = quick_look::Phase::ArcForge;
                 }
                 self.preview_show_image = self
@@ -5248,6 +5268,13 @@ impl ArchiveWorkspace {
     }
 
     fn clear_preview(&mut self) {
+        #[cfg(target_os = "macos")]
+        {
+            self.hide_embedded_quick_look();
+            if self.preview_system_requested {
+                self.quick_look_phase = quick_look::Phase::Deciding;
+            }
+        }
         self.preview_image_view = preview_image_view::ImageView::default();
         self.pdf_preview = None;
         self.preview_hex_copy = None;
@@ -5354,7 +5381,9 @@ impl ArchiveWorkspace {
         let selection = (self.generation, entry);
         if self.preview_window == Some(selection) {
             #[cfg(target_os = "macos")]
-            if let quick_look::Phase::Ready { focus, .. } = &mut self.quick_look_phase {
+            if self.embedded_quick_look.is_none()
+                && let quick_look::Phase::Ready { focus, .. } = &mut self.quick_look_phase
+            {
                 *focus = true;
                 context.request_repaint();
                 return;
@@ -5371,7 +5400,8 @@ impl ArchiveWorkspace {
         self.preview_fullscreen_requested = false;
         #[cfg(target_os = "macos")]
         {
-            self.quick_look_phase = if self.use_system_viewer_for_previews() {
+            self.preview_system_requested = self.use_system_viewer_for_previews();
+            self.quick_look_phase = if self.preview_system_requested {
                 quick_look::Phase::Deciding
             } else {
                 quick_look::Phase::ArcForge
@@ -5399,6 +5429,8 @@ impl ArchiveWorkspace {
         self.preview_hex_copy = None;
         #[cfg(target_os = "macos")]
         {
+            self.hide_embedded_quick_look();
+            self.preview_system_requested = false;
             self.quick_look_phase = quick_look::Phase::default();
         }
     }
@@ -5477,7 +5509,8 @@ impl ArchiveWorkspace {
             return;
         };
         #[cfg(target_os = "macos")]
-        if self.prepare_quick_look(context, &document, entry) {
+        if self.prepare_quick_look(context, &document, entry) && self.embedded_quick_look.is_none()
+        {
             return;
         }
         if self.preview_image_order.is_none() && self.selected_is_preview_image() {
@@ -5662,7 +5695,9 @@ impl ArchiveWorkspace {
     ) -> bool {
         use quick_look::Phase;
 
-        if !self.native_toolbar_attached || context.embed_viewports() {
+        if context.embed_viewports()
+            || (!self.native_toolbar_attached && self.embedded_quick_look.is_none())
+        {
             return false;
         }
         match &self.quick_look_phase {
@@ -5725,11 +5760,31 @@ impl ArchiveWorkspace {
         })
     }
 
+    /// Install a native surface for the Image representation in detached previews.
+    /// A request of `None` releases the surface before the file lease is dropped.
+    #[cfg(target_os = "macos")]
+    pub fn set_embedded_quick_look(
+        &mut self,
+        update: impl FnMut(Option<EmbeddedQuickLookRequest<'_>>) -> bool + 'static,
+    ) {
+        self.embedded_quick_look = Some(Box::new(update));
+    }
+
+    #[cfg(target_os = "macos")]
+    fn hide_embedded_quick_look(&mut self) {
+        if let Some(update) = &mut self.embedded_quick_look {
+            update(None);
+        }
+    }
+
     /// The current Quick Look image and its visible archive-row icon.
     #[cfg(target_os = "macos")]
     pub fn native_quick_look(
         &mut self,
     ) -> Option<(&Arc<QuickLookImage>, Option<egui::Rect>, bool)> {
+        if self.embedded_quick_look.is_some() {
+            return None;
+        }
         let (_, entry) = self.preview_window?;
         let quick_look::Phase::Ready { file, focus } = &mut self.quick_look_phase else {
             return None;
@@ -11784,6 +11839,35 @@ impl ArchiveWorkspace {
                     Err(mpsc::TryRecvError::Empty) => {}
                 }
             }
+        }
+        #[cfg(target_os = "macos")]
+        if window && let Some(update) = &mut self.embedded_quick_look {
+            if show_image && !ui.ctx().embed_viewports() {
+                match &self.quick_look_phase {
+                    quick_look::Phase::Ready { file, .. } => {
+                        let bounds = ui.available_rect_before_wrap().intersect(ui.clip_rect());
+                        if bounds.is_positive() {
+                            if update(Some(EmbeddedQuickLookRequest {
+                                context: ui.ctx(),
+                                file,
+                                bounds,
+                            })) {
+                                ui.allocate_rect(bounds, egui::Sense::hover());
+                                return;
+                            }
+                            update(None);
+                            self.quick_look_phase = quick_look::Phase::ArcForge;
+                        }
+                    }
+                    quick_look::Phase::Deciding | quick_look::Phase::Encoding(_) => {
+                        update(None);
+                        ui.weak("Preparing Quick Look…");
+                        return;
+                    }
+                    quick_look::Phase::ArcForge => {}
+                }
+            }
+            update(None);
         }
         if show_image && preview.pdf {
             if self.pdf_preview.is_none() {

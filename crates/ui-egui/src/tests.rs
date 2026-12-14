@@ -12093,6 +12093,77 @@ fn quick_look_uses_the_rendered_png_and_respects_an_explicit_hex_selection() {
     assert_eq!(fs::read(&fixture.path).unwrap(), original);
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn embedded_quick_look_detaches_for_hex_and_when_the_selection_changes() {
+    let fixture = Fixture::new(b"unused.txt");
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgba8(8, 8)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"Pixels.png", png.get_ref()), (b"other.txt", b"Next")]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    context.set_embed_viewports(false);
+
+    let latest = std::rc::Rc::new(std::cell::Cell::new(false));
+    workspace.set_embedded_quick_look({
+        let latest = latest.clone();
+        move |request| {
+            latest.set(request.is_some());
+            request.is_some()
+        }
+    });
+    let document = workspace.document.clone().unwrap();
+    workspace.open_preview_window(&context);
+    let entry = document.entry(0).unwrap();
+    assert!(workspace.prepare_quick_look(&context, &document, entry));
+    let quick_look::Phase::Encoding(result) = &workspace.quick_look_phase else {
+        panic!("system Image mode starts a bounded projection");
+    };
+    let file = result
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .unwrap()
+        .expect("generated Quick Look PNG");
+    workspace.quick_look_phase = quick_look::Phase::Ready {
+        file: Arc::new(file),
+        focus: false,
+    };
+    let draw = |workspace: &mut ArchiveWorkspace| {
+        context
+            .run_ui(Default::default(), |ui| {
+                workspace.preview_view(ui, PreviewDisplay::Window);
+            })
+            .textures_delta
+            .clear();
+    };
+    draw(&mut workspace);
+    assert!(latest.get());
+    workspace.preview_show_image = false;
+    workspace.preview_hex = true;
+    draw(&mut workspace);
+    assert!(!latest.get());
+    assert_eq!(
+        workspace.preview.as_ref().unwrap().preview.bytes.as_slice(),
+        png.get_ref(),
+    );
+
+    workspace.preview_show_image = true;
+    draw(&mut workspace);
+    assert!(latest.get());
+    workspace.select_row_key(&RowKey::Entry(1), egui::Modifiers::NONE, &context);
+    assert!(
+        !latest.get(),
+        "the previous file must disappear before the new preview loads"
+    );
+}
+
 #[test]
 fn a_platform_raster_does_not_replace_the_verified_preview_bytes() {
     let fixture = Fixture::new(b"photo.png");

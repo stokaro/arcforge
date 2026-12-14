@@ -62,6 +62,7 @@ mod outbound_drag;
 mod password;
 pub use image_io::decode_preview_thumbnail;
 mod quick_look;
+pub use quick_look::EmbeddedQuickLook;
 mod quit_event;
 mod save_panel;
 mod sidebar_surface;

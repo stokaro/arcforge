@@ -191,7 +191,7 @@ pub use web::{WebLogger, WebRunner};
 mod native;
 
 #[cfg(target_os = "macos")]
-pub use native::macos::WindowChromeMetrics;
+pub use native::macos::{WindowChromeMetrics, with_immediate_window_handle};
 
 #[cfg(not(target_arch = "wasm32"))]
 #[cfg(any(feature = "glow", feature = "wgpu_no_default_features"))]

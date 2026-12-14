@@ -45,6 +45,12 @@ Input collected while the root is hidden waits for its next UI pass.
 Non-painting logic stays with the root. This is a prerequisite for the
 independent document windows in [#50](https://github.com/stokaro/arcforge/issues/50).
 
+On macOS, both renderers also lend the live immediate viewport's window
+handle during its UI callback. The scoped handle is tied to the viewport ID
+and is cleared when that callback ends. ArcForge uses it to install the AppKit
+Quick Look view into the detached preview without taking ownership of eframe's
+window or looking it up by title.
+
 The macOS main window presents with AppKit transactions for the lifetime of
 each Metal surface. This keeps the native sidebar materials and archive
 content in the same transaction. The renderer applies that preference at

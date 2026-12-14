@@ -40,6 +40,13 @@ Rust buffer. The macOS calls of the core and the command-line program are in
   The adapter checks for cancellation between native operations, and the worker
   checks again before trying the portable decoder.
 
+- Detached system previews use the public QuickLookUI `QLPreviewView` as a child
+  of the AppKit view borrowed from eframe. The adapter owns the child and its
+  preview item on the main thread. The desktop workspace keeps the local file
+  alive through `close` and detachment. Its AppKit event monitor holds a weak
+  reference to the child and is unregistered during teardown.
+  [QuickLookUI preview view](https://developer.apple.com/documentation/quicklookui/qlpreviewview)
+
 - The custom class subclasses `NSObject`, has no custom `Drop`, and is
   `MainThreadOnly`. Its toolbar delegate methods have the exact signatures in
   pinned objc2-app-kit 0.3.2. It implements no window or application delegate, so

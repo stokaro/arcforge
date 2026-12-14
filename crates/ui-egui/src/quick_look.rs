@@ -77,11 +77,11 @@ pub(super) fn start(
     std::thread::Builder::new()
         .name("arcforge-quick-look-image".into())
         .spawn(move || {
-            let _slot = slot;
             let folder = process_session()
                 .ok()
                 .and_then(|session| encode(&session, &image).ok());
             drop(image);
+            drop(slot);
 
             if let Some(folder) = folder {
                 let (lease, released) = mpsc::channel();

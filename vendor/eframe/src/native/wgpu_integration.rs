@@ -1374,6 +1374,15 @@ fn render_immediate_viewport(
         pixels_per_point,
         viewport_output,
     } = egui_ctx.run_ui(input, |ui| {
+        #[cfg(target_os = "macos")]
+        let _window_scope = super::macos::ImmediateWindowScope::enter(
+            ids.this,
+            shared
+                .borrow()
+                .viewports
+                .get(&ids.this)
+                .and_then(|viewport| viewport.window.clone()),
+        );
         viewport_ui_cb(ui);
     });
 

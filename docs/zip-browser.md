@@ -1749,7 +1749,14 @@ Text previews use syntax highlighting for recognized names and script shebangs. 
 
 On macOS, Windows, and Linux, press **Space** with one file selected or use the **Open Preview Window** button in its inspector. The resizable window shares the verified preview with the inspector and offers Text, Image, PDF, and Hex when available. Use **Command/Ctrl+A** to select all preview text or Hex and **Command/Ctrl+C** to copy it. In the PDF tab, **Page Up** and **Page Down** move to the previous or next page in the continuous view. Press **Escape** or **Space**, or use the window's close control. It closes when the selection or archive changes. An entry above the automatic limit shows its size and offers **Load Full Preview** if it fits the on-demand limit.
 
-On macOS, **Settings > General > Use system viewer for previews** is on by default. Quick Look shows a bounded raster of an eligible image from an unencrypted ZIP or ZIP64 archive. Other content is shown in ArcForge's preview window. Turn the setting off to open that window for every preview, including images. The change applies the next time a preview opens, and the same **Command+Y** shortcut remains available in the File menu.
+On macOS, **Settings > General > Use system viewer for previews** is on by
+default. The detached ArcForge preview uses an embedded Quick Look view for a
+bounded raster of an eligible image from an unencrypted ZIP or ZIP64 archive.
+The Image and Hex controls stay in the same window, and Hex uses the original
+verified bytes. Other content and previews with no available system view use
+ArcForge's built-in renderer. Turn the setting off to use the built-in renderer
+for every preview. A change applies the next time a preview opens. The File
+menu also offers **Command+Y** on macOS.
 
 Choose **View > Browse Images in Full Screen** with a single image selected to open ArcForge's image viewer on any desktop. The built-in preview uses **Left Arrow** and **Right Arrow**, or the previous and next buttons, to follow the order of the current list. It skips non-image filenames and entries hidden by search or collapsed folders. A file named as an image still has to pass the same content and integrity checks as any preview. If it cannot be decoded, the window offers the available raw representation and the image navigation remains available. The archive follows the last image you chose. **Zoom In**, **Zoom Out**, **Fit**, and dragging the zoomed image control the bounded raster. Each image starts fitted to the window. **Escape** exits full screen before closing the viewer.
 

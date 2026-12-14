@@ -70,6 +70,47 @@ fn the_x11_input_method_spot_is_below_the_cursor() {
     );
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) fn install_embedded_quick_look(workspace: &mut ArchiveWorkspace) {
+    use arcforge_platform_macos::EmbeddedQuickLook;
+    use arcforge_ui_egui::QuickLookImage;
+    use std::sync::Arc;
+
+    // Drop the view before the file it may still be reading.
+    let mut surface: Option<(EmbeddedQuickLook, Arc<QuickLookImage>)> = None;
+    workspace.set_embedded_quick_look(move |request| {
+        let Some(request) = request else {
+            surface = None;
+            return false;
+        };
+        let [left, top, width, height] = [
+            request.bounds.left(),
+            request.bounds.top(),
+            request.bounds.width(),
+            request.bounds.height(),
+        ]
+        .map(|point| f64::from(point * request.context.zoom_factor()));
+        let bounds = [left, top, width, height];
+        eframe::with_immediate_window_handle(request.context.viewport_id(), |window| {
+            if surface.as_ref().is_some_and(|(view, file)| {
+                Arc::ptr_eq(file, request.file) && view.place(window, bounds)
+            }) {
+                return true;
+            }
+            drop(surface.take());
+            surface = EmbeddedQuickLook::attach(
+                window,
+                request.file.path(),
+                request.file.title(),
+                bounds,
+            )
+            .map(|view| (view, Arc::clone(request.file)));
+            surface.is_some()
+        })
+        .unwrap_or(false)
+    });
+}
+
 pub(crate) fn install_file_icons(
     workspace: &mut ArchiveWorkspace,
     context: &eframe::egui::Context,

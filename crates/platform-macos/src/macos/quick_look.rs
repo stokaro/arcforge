@@ -3,21 +3,23 @@
 use std::{
     cell::{Cell, RefCell},
     path::Path,
-    ptr,
+    ptr::{self, NonNull},
 };
 
-use objc2::rc::{Retained, Weak};
+use block2::RcBlock;
+use objc2::rc::{Allocated, Retained, Weak};
 use objc2::runtime::{AnyClass, AnyObject};
 use objc2::{DefinedClass, MainThreadOnly, Message, define_class, extern_protocol, msg_send};
 use objc2_app_kit::{
-    NSEvent, NSEventModifierFlags, NSEventType, NSImage, NSPanel, NSResponder, NSView, NSWindow,
-    NSWindowDelegate, NSWorkspace,
+    NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSImage, NSPanel, NSResponder, NSView,
+    NSWindow, NSWindowDelegate, NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{
     MainThreadMarker, NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize,
     NSString, NSURL,
 };
 use objc2_uniform_type_identifiers::UTType;
+use raw_window_handle::{RawWindowHandle, WindowHandle};
 
 #[link(name = "Quartz", kind = "framework")]
 unsafe extern "C" {}
@@ -119,6 +121,194 @@ define_class!(
         }
     }
 );
+
+fn preview_item(path: &Path, title: &str, mtm: MainThreadMarker) -> Option<Retained<Item>> {
+    let path = NSString::from_str(path.to_str()?);
+    let item = Item::alloc(mtm).set_ivars(ItemIvars {
+        url: NSURL::fileURLWithPath(&path),
+        title: NSString::from_str(title),
+    });
+    // SAFETY: Item uses the NSObject initializer after initializing its ivars.
+    Some(unsafe { msg_send![super(item), init] })
+}
+
+/// The Quick Look surface inside a borrowed AppKit viewport. Its caller owns
+/// the local file until this surface is dropped.
+pub struct EmbeddedQuickLook {
+    view: Retained<NSView>,
+    _item: Retained<Item>,
+    key_monitor: Option<Retained<AnyObject>>,
+}
+
+impl EmbeddedQuickLook {
+    pub fn attach(
+        handle: WindowHandle<'_>,
+        path: &Path,
+        title: &str,
+        bounds: [f64; 4],
+    ) -> Option<Self> {
+        let mtm = MainThreadMarker::new()?;
+        let parent = content_view(&handle)?;
+        let rect = content_rect(parent, bounds)?;
+        let class = AnyClass::get(c"QLPreviewView")?;
+        let item = preview_item(path, title, mtm)?;
+        // SAFETY: QLPreviewView subclasses NSView, and the SDK declares
+        // `initWithFrame:style:` with an NSRect and NSUInteger. Zero is
+        // QLPreviewViewStyleNormal. The item implements QLPreviewItem.
+        let view: Retained<NSView> = unsafe {
+            let allocated: Allocated<NSView> = msg_send![class, alloc];
+            let view: Option<Retained<NSView>> =
+                msg_send![allocated, initWithFrame: rect, style: 0usize];
+            let view = view?;
+            let _: () = msg_send![&*view, setShouldCloseWithWindow: false];
+            let _: () = msg_send![&*view, setPreviewItem: &*item];
+            view
+        };
+        parent.addSubview(&view);
+        let key_monitor = monitor_preview_keys(&view);
+        Some(Self {
+            view,
+            _item: item,
+            key_monitor,
+        })
+    }
+
+    /// Keep the native view within the content rectangle from the latest UI pass.
+    pub fn place(&self, handle: WindowHandle<'_>, bounds: [f64; 4]) -> bool {
+        let Some(parent) = content_view(&handle) else {
+            return false;
+        };
+        // SAFETY: This surface retains the child on the main thread while
+        // AppKit returns its current superview.
+        let Some(superview) = (unsafe { self.view.superview() }) else {
+            return false;
+        };
+        if !ptr::eq(parent, &*superview) {
+            return false;
+        }
+        let Some(rect) = content_rect(parent, bounds) else {
+            return false;
+        };
+        if self.view.frame() != rect {
+            self.view.setFrame(rect);
+        }
+        true
+    }
+}
+
+impl Drop for EmbeddedQuickLook {
+    fn drop(&mut self) {
+        if let Some(monitor) = self.key_monitor.take() {
+            // SAFETY: We own the token returned by the AppKit monitor registration.
+            unsafe { NSEvent::removeMonitor(&monitor) };
+        }
+        if let Some(window) = self.view.window()
+            && preview_has_focus(&window, &self.view)
+            // SAFETY: The child and window are retained on the main thread.
+            && let Some(parent) = unsafe { self.view.superview() }
+        {
+            window.makeFirstResponder(Some(&parent));
+        }
+        // SAFETY: This is the public, one-shot QLPreviewView teardown. The
+        // owner still holds the item and its file throughout this call.
+        let _: () = unsafe { msg_send![&*self.view, close] };
+        self.view.removeFromSuperview();
+    }
+}
+
+fn content_view<'window>(handle: &'window WindowHandle<'_>) -> Option<&'window NSView> {
+    MainThreadMarker::new()?;
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
+        return None;
+    };
+    // SAFETY: The raw AppKit handle borrows its NSView for this callback.
+    Some(unsafe { handle.ns_view.cast::<NSView>().as_ref() })
+}
+
+fn content_rect(parent: &NSView, [x, y, width, height]: [f64; 4]) -> Option<NSRect> {
+    if ![x, y, width, height].iter().all(|value| value.is_finite()) || width <= 0.0 || height <= 0.0
+    {
+        return None;
+    }
+    let bounds = parent.bounds();
+    let top = if parent.isFlipped() {
+        y
+    } else {
+        bounds.size.height - y - height
+    };
+    Some(NSRect::new(
+        NSPoint::new(bounds.origin.x + x, bounds.origin.y + top),
+        NSSize::new(width, height),
+    ))
+}
+
+fn preview_has_focus(window: &NSWindow, preview: &NSView) -> bool {
+    window
+        .firstResponder()
+        .and_then(|responder| responder.downcast::<NSView>().ok())
+        .is_some_and(|view| view.isDescendantOf(preview))
+}
+
+fn monitor_preview_keys(view: &NSView) -> Option<Retained<AnyObject>> {
+    const SPACE: u16 = 49;
+    const ESCAPE: u16 = 53;
+    const LEFT: u16 = 123;
+    const RIGHT: u16 = 124;
+    let preview = Weak::new(view);
+    let handler = RcBlock::new(move |event: NonNull<NSEvent>| {
+        // SAFETY: AppKit gives the monitor a live event on the main thread.
+        let key = unsafe { event.as_ref() };
+        let Some(view) = preview.load() else {
+            return event.as_ptr();
+        };
+        let Some(window) = view.window() else {
+            return event.as_ptr();
+        };
+        let modifiers = NSEventModifierFlags::Shift
+            | NSEventModifierFlags::Control
+            | NSEventModifierFlags::Option
+            | NSEventModifierFlags::Command;
+        let code = key.keyCode();
+        if !matches!(code, SPACE | ESCAPE | LEFT | RIGHT)
+            || key.modifierFlags().intersects(modifiers)
+            || !key
+                .window(view.mtm())
+                .is_some_and(|owner| ptr::eq(&*owner, &*window))
+            || !preview_has_focus(&window, &view)
+        {
+            return event.as_ptr();
+        }
+        if matches!(code, LEFT | RIGHT) {
+            // The archive shell owns image navigation even while Quick Look has focus.
+            // SAFETY: The child and window are retained on the main thread.
+            let Some(parent) = (unsafe { view.superview() }) else {
+                return event.as_ptr();
+            };
+            if key.r#type() == NSEventType::KeyDown {
+                parent.keyDown(key);
+            } else {
+                parent.keyUp(key);
+            }
+        } else if key.r#type() != NSEventType::KeyDown {
+            return event.as_ptr();
+        } else if code == ESCAPE && window.styleMask().contains(NSWindowStyleMask::FullScreen) {
+            if !key.isARepeat() {
+                window.toggleFullScreen(None);
+            }
+        } else if code != SPACE || !key.isARepeat() {
+            window.performClose(None);
+        }
+        ptr::null_mut()
+    });
+    // SAFETY: The handler returns the input event or null and is unregistered
+    // before the retained preview is destroyed.
+    unsafe {
+        NSEvent::addLocalMonitorForEventsMatchingMask_handler(
+            NSEventMask::KeyDown | NSEventMask::KeyUp,
+            &handler,
+        )
+    }
+}
 
 struct Preview {
     item: Retained<Item>,
@@ -313,19 +503,13 @@ impl QuickLook {
         anchor: Option<[f64; 4]>,
         wake: impl Fn() + 'static,
     ) -> Option<Self> {
-        let path = NSString::from_str(path.to_str()?);
         let Some(class) = AnyClass::get(c"QLPreviewPanel") else {
             #[cfg(feature = "native-capture")]
             eprintln!("arcforge quick look: framework class unavailable");
             return None;
         };
         let mtm: MainThreadMarker = window.mtm();
-        let item = Item::alloc(mtm).set_ivars(ItemIvars {
-            url: NSURL::fileURLWithPath(&path),
-            title: NSString::from_str(title),
-        });
-        // SAFETY: Item uses the NSObject initializer, after initializing ivars.
-        let item: Retained<Item> = unsafe { msg_send![super(item), init] };
+        let item = preview_item(path, title, mtm)?;
         let icon = Path::new(title)
             .extension()
             .and_then(|extension| extension.to_str())

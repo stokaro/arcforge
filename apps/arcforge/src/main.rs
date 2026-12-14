@@ -250,6 +250,8 @@ fn configured_workspace(
             size, &rgba,
         ))
     });
+    #[cfg(target_os = "macos")]
+    platform::install_embedded_quick_look(&mut workspace);
     workspace.set_managed_windows();
     workspace.begin_independent_temporary_session(context, recover);
     workspace

@@ -17,10 +17,10 @@ pub use macos::PaneCaptureInput;
 pub use macos::save_panel;
 #[cfg(target_os = "macos")]
 pub use macos::{
-    ArchiveDrag, FilePromise, FormWindow, NativeShell, discard_marked_text, disclosure_icons,
-    file_path_icon, file_type_icon, folder_with_subfolders_icon, generic_file_icon,
-    persistent_scrollbars, reduce_motion, review_inputs, show_alert, supports_native_shell,
-    title_bar_height,
+    ArchiveDrag, EmbeddedQuickLook, FilePromise, FormWindow, NativeShell, discard_marked_text,
+    disclosure_icons, file_path_icon, file_type_icon, folder_with_subfolders_icon,
+    generic_file_icon, persistent_scrollbars, reduce_motion, review_inputs, show_alert,
+    supports_native_shell, title_bar_height,
 };
 #[cfg(target_os = "macos")]
 pub use macos::{ScopedAccess, ask_access, create_bookmark, start_bookmark};
