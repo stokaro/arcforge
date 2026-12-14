@@ -521,9 +521,16 @@ impl DocumentDesktop {
         context: &egui::Context,
     ) {
         #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
-        {
+        let request = {
             use crate::open_requests::Intent;
             match request.intent {
+                Intent::Compress | Intent::Extract | Intent::Test if request.unresolved != 0 => {
+                    // Report the missing selection through the existing open error.
+                    SystemRequest {
+                        paths: Vec::new(),
+                        ..request
+                    }
+                }
                 Intent::Compress => {
                     self.compress_request(request, context);
                     return;
@@ -537,9 +544,9 @@ impl DocumentDesktop {
                     self.archive_action_request(request, action, resolved, context);
                     return;
                 }
-                Intent::OpenArchives => {}
+                Intent::OpenArchives => request,
             }
-        }
+        };
         if request.paths.is_empty() && request.unresolved == 0 {
             if request.activated {
                 let id = if self.children.contains_key(&self.last_focused) {

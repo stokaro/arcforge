@@ -62,6 +62,8 @@ static RESOLVER: Mutex<Option<Sender<Pending>>> = Mutex::new(None);
 enum Item {
     /// A file URL's path, as the sender spelled it.
     Path(PathBuf),
+    /// Finder can put a file ID URL on the Services pasteboard.
+    FileReferenceUrl(String),
     /// A bookmark, alias, FSRef or FSSpec record (its type and data), for
     /// the resolver thread.
     Reference { kind: u32, data: Vec<u8> },
@@ -424,7 +426,19 @@ fn service_request(
         }
         let text = text.to_string();
         budget = budget.checked_sub(text.len()).ok_or(too_large)?;
-        items.push(Item::Path(path_from_file_url(&text).ok_or(local_file)?));
+        let path = path_from_file_url(&text).ok_or(local_file)?;
+        // Resolving a Finder file ID can touch the file system, so keep its URL
+        // intact until the resolver runs. Ordinary URLs keep the sender's bytes.
+        let item = if path
+            .as_os_str()
+            .as_encoded_bytes()
+            .starts_with(b"/.file/id=")
+        {
+            Item::FileReferenceUrl(text)
+        } else {
+            Item::Path(path)
+        };
+        items.push(item);
     }
     Ok(Pending {
         items,
@@ -453,13 +467,18 @@ fn resolve(pending: Pending) -> OpenRequest {
     let mut paths = Vec::new();
     let mut unresolved = 0;
     for item in pending.items {
-        match item {
-            Item::Path(path) => paths.push(path),
-            Item::Reference { kind, data } => match resolve_reference(kind, &data) {
-                Some(path) => paths.push(path),
-                None => unresolved += 1,
-            },
-            Item::Unresolved => unresolved += 1,
+        let path = match item {
+            Item::Path(path) => Some(path),
+            Item::FileReferenceUrl(text) => NSURL::URLWithString(&NSString::from_str(&text))
+                .filter(|url| url.isFileReferenceURL())
+                .and_then(|url| url.filePathURL())
+                .and_then(|url| canonical_file_url_path(&url)),
+            Item::Reference { kind, data } => resolve_reference(kind, &data),
+            Item::Unresolved => None,
+        };
+        match path {
+            Some(path) => paths.push(path),
+            None => unresolved += 1,
         }
     }
     OpenRequest {
@@ -495,7 +514,11 @@ fn resolve_reference(kind: u32, data: &[u8]) -> Option<PathBuf> {
         };
         descriptor?.fileURLValue()?
     };
-    let path = url_path(&url)?;
+    canonical_file_url_path(&url)
+}
+
+fn canonical_file_url_path(url: &NSURL) -> Option<PathBuf> {
+    let path = url_path(url)?;
     // Foundation spells a resolved reference decomposed (NFD), even when the
     // name on disk is precomposed, and spells /tmp as /private/tmp, having
     // followed its symbolic links. realpath returns the file system's own
@@ -572,28 +595,28 @@ mod tests {
         }
     }
 
-    #[test]
-    fn finder_services_keep_ordered_native_paths_and_reject_partial_selections() {
+    fn pasteboard(urls: &[&str]) -> Retained<NSPasteboard> {
         use objc2::runtime::ProtocolObject;
         use objc2_app_kit::{NSPasteboardItem, NSPasteboardWriting};
         use objc2_foundation::NSArray;
 
-        fn pasteboard(urls: &[&str]) -> Retained<NSPasteboard> {
-            let board = NSPasteboard::pasteboardWithUniqueName();
-            let items: Vec<Retained<ProtocolObject<dyn NSPasteboardWriting>>> = urls
-                .iter()
-                .map(|url| {
-                    let item = NSPasteboardItem::new();
-                    // SAFETY: AppKit exports the constant for the process lifetime.
-                    let file_url_type = unsafe { NSPasteboardTypeFileURL };
-                    assert!(item.setString_forType(&NSString::from_str(url), file_url_type));
-                    ProtocolObject::from_retained(item)
-                })
-                .collect();
-            assert!(board.writeObjects(&NSArray::from_retained_slice(&items)));
-            board
-        }
+        let board = NSPasteboard::pasteboardWithUniqueName();
+        let items: Vec<Retained<ProtocolObject<dyn NSPasteboardWriting>>> = urls
+            .iter()
+            .map(|url| {
+                let item = NSPasteboardItem::new();
+                // SAFETY: AppKit exports the constant for the process lifetime.
+                let file_url_type = unsafe { NSPasteboardTypeFileURL };
+                assert!(item.setString_forType(&NSString::from_str(url), file_url_type));
+                ProtocolObject::from_retained(item)
+            })
+            .collect();
+        assert!(board.writeObjects(&NSArray::from_retained_slice(&items)));
+        board
+    }
 
+    #[test]
+    fn finder_services_keep_ordered_native_paths_and_reject_partial_selections() {
         let files = pasteboard(&[
             "file:///tmp/-a%20b",
             "file:///tmp/%e6%97%a5",
@@ -627,6 +650,47 @@ mod tests {
         assert_eq!(
             service_request(&single, Some(&test)).unwrap().intent,
             OpenIntent::Test
+        );
+    }
+
+    #[test]
+    fn finder_services_resolve_file_references_after_receiving_the_selection() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let archive = directory.path().join("-café 日本.zip");
+        std::fs::write(&archive, b"").expect("fixture");
+        let reference = NSURL::from_file_path(&archive)
+            .expect("file URL")
+            .fileReferenceURL()
+            .expect("file reference URL");
+        let text = reference
+            .absoluteString()
+            .expect("absolute URL")
+            .to_string();
+        let board = pasteboard(&[&text]);
+        let test = NSString::from_str("test");
+        let pending = service_request(&board, Some(&test)).expect("accept reference");
+
+        let renamed = archive.with_file_name("-renamed café 日本.zip");
+        std::fs::rename(archive, &renamed).expect("rename before resolving");
+        assert_eq!(
+            resolve(pending),
+            OpenRequest {
+                paths: vec![std::fs::canonicalize(&renamed).expect("canonical path")],
+                unresolved: 0,
+                activated: true,
+                intent: OpenIntent::Test,
+            }
+        );
+        let pending = service_request(&board, Some(&test)).expect("accept reference");
+        std::fs::remove_file(renamed).expect("remove before resolving");
+        assert_eq!(
+            resolve(pending),
+            OpenRequest {
+                paths: Vec::new(),
+                unresolved: 1,
+                activated: true,
+                intent: OpenIntent::Test,
+            }
         );
     }
 
