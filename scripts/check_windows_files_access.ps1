@@ -128,6 +128,9 @@ try {
         [ArcForgeDesktop]::ClickAt($window, [int]($bounds.Left + 62), [int]($bounds.Top + $bounds.Height / 2), $true)
     }
     $null = Wait-For 'the initial cached listing' { (Files-Row $oldName) -and -not (Files-Row $newName) }
+    # Keep the pinned folder's path tooltip out of the result frames.
+    $frame = [ArcForgeDesktop]::FrameBounds($window)
+    [ArcForgeDesktop]::MovePointer([int](($frame[0] + $frame[2]) / 2), [int](($frame[1] + $frame[3]) / 2))
     Save-Frame '01-cached-before'
     $report.checks.cached_listing_visible = $true
 
