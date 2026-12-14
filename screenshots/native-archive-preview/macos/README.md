@@ -698,6 +698,30 @@ change on a shared Mac. AppKit has no text size to apply to a view; the
 extension uses the system font at its standard size, as Finder's list
 does by default.
 
+## Switch between two archives in one Quick Look panel
+
+The free Apple silicon bundle from merged [PR #846](https://github.com/stokaro/arcforge/pull/846)
+at `194b69f10` opened the synthetic `Trip Photos.zip` and `Sample.7z`
+together through `qlmanage -p`. The shipped replay waits for the first
+title, brings Quick Look forward, presses Right Arrow once, and checks
+the second title in the same panel. The captures are unaltered 770 × 523
+window images at 1× in light appearance. They include the native title
+bar and omit its shadow.
+
+| Scene | Quick Look window |
+| --- | --- |
+| First archive shown | [Trip Photos.zip](aarch64-apple-darwin/macos-15-panel-navigation/before-right-arrow.png) |
+| One Right Arrow | [Sample.7z](aarch64-apple-darwin/macos-15-panel-navigation/after-right-arrow.png) |
+
+[The initial main run](https://github.com/stokaro/arcforge/actions/runs/49383728138/job/151990353584)
+on ARM64 macOS 15.8.3 (24H241) stayed on the first archive after the
+keypress. [A dedicated replay](https://github.com/stokaro/arcforge/actions/runs/49401432086)
+used the same package and OS build and switched archives. That replay also
+passed all 29 format previews, close and reopen, Open in ArcForge, and
+extension cleanup. The initial failure's cause is still undetermined.
+[Replay workflow](https://github.com/stokaro/arcforge/blob/f98d4ef45b9a1f2dca67761c73225594a823f6fd/.github/workflows/probe-p2-846-quicklook-main.yml)
+· [Report and original captures](https://github.com/stokaro/arcforge/actions/runs/49401432086/artifacts/16814266503)
+
 ## Open gaps
 
 - Open in ArcForge is checked with ad hoc signatures only. Notarization
