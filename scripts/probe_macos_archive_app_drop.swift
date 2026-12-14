@@ -69,6 +69,25 @@ func namedRow(_ window: AXUIElement, _ name: String) -> AXUIElement? {
     return nil
 }
 
+func appIcon(in window: AXUIElement, for bundle: URL) -> CGPoint? {
+    let names = [bundle.lastPathComponent, bundle.deletingPathExtension().lastPathComponent]
+    guard let windowFrame = bounds(window) else { return nil }
+    var nodes = attribute(window, "AXChildren") as? [AXUIElement] ?? []
+    for index in 0..<768 {
+        guard index < nodes.count else { break }
+        let node = nodes[index]
+        let labels = ["AXTitle", "AXDescription", "AXValue"].compactMap { attribute(node, $0) as? String }
+        if labels.contains(where: names.contains), let frame = bounds(node),
+           frame.width < windowFrame.width / 2, frame.height < windowFrame.height / 2 {
+            let point = CGPoint(x: frame.midX, y: frame.midY)
+            if windowFrame.contains(point) { return point }
+        }
+        let children = attribute(node, "AXChildren") as? [AXUIElement] ?? []
+        nodes += children.prefix(max(0, 768 - nodes.count))
+    }
+    return nil
+}
+
 func selected(_ node: AXUIElement?) -> Bool {
     guard let node else { return false }
     return (attribute(node, "AXSelected") as? NSNumber)?.boolValue ?? false
@@ -254,8 +273,8 @@ func settledDockItem(_ title: String) throws -> CGRect {
         try require(AXIsProcessTrusted() && CGPreflightPostEventAccess() && CGPreflightScreenCaptureAccess(),
                     "Hosted accessibility, input, or capture is unavailable")
         let args = CommandLine.arguments
-        try require(args.count == 7,
-                    "Pass ArcForge, a ZIP fixture, its original Notes.txt text, the TextEdit replay helper, the file URL receiver app, and an output directory")
+        try require(args.count == 7 || (args.count == 8 && args[7] == "--finder-app-icon"),
+                    "Pass ArcForge, a ZIP fixture, its original Notes.txt text, the TextEdit replay helper, the file URL receiver app, and an output directory, optionally with --finder-app-icon")
         let archive = URL(fileURLWithPath: args[2])
         let original = args[3]
         let replayHelper = args[4]
@@ -535,6 +554,67 @@ func settledDockItem(_ title: String) throws -> CGRect {
         }
         try require(entry(archive, "Other.txt") == "outside the selection\n", "Save changed another entry")
         print("Update in Archive before closing staged the newer edit, and Save wrote it.")
+
+        if args.last == "--finder-app-icon" {
+            let directory = receiverBundle.deletingLastPathComponent()
+            let sourceBytes = try Data(contentsOf: archive)
+            let directoryContents = try Set(FileManager.default.contentsOfDirectory(atPath: directory.path))
+            let existingRecords = Set(recordedCopies())
+            let existingDeliveries = deliveries().count
+            try require(NSWorkspace.shared.open(directory), "Finder could not open the probe applications folder")
+            let finder = try wait("Finder did not open") {
+                NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first
+            }
+            let finderAX = AXUIElementCreateApplication(finder.processIdentifier)
+            AXUIElementSetMessagingTimeout(finderAX, 0.7)
+            let finderWindow = try wait("Finder did not show the probe applications folder") {
+                windows(finderAX).first { attribute($0, "AXTitle") as? String == directory.lastPathComponent }
+            }
+            _ = finder.activate()
+            _ = try wait("Finder did not activate") {
+                NSWorkspace.shared.frontmostApplication?.processIdentifier == finder.processIdentifier ? true : nil
+            }
+            key(18, flags: .maskCommand) // Icon view makes the app itself the target.
+            try place(finderWindow, CGRect(x: screen.minX + 100, y: screen.minY + 490,
+                                            width: min(680, screen.width - 110), height: min(440, screen.height - 510)))
+            let source = try sourcePoint()
+            if !selected(namedRow(window, "Notes.txt")) {
+                try post(.leftMouseDown, source)
+                try post(.leftMouseUp, source)
+            }
+            let target = try wait("Finder did not expose a visible app icon") { () -> CGPoint? in
+                guard let point = appIcon(in: finderWindow, for: receiverBundle),
+                      hit(point, owner: finder.processIdentifier)
+                else { return nil }
+                return point
+            }
+            _ = try drag(to: target, cancel: false, frame: "08-held-over-finder-app-icon", hold: 0.5)
+            let delivery = try wait("The receiver app did not open a file from its icon in Finder") { () -> [String: Any]? in
+                let newDeliveries = deliveries().dropFirst(existingDeliveries)
+                return newDeliveries.first { $0["via"] as? String == "open" }
+            }
+            let files = delivery["files"] as? [[String: String]] ?? []
+            try require(deliveries().count == existingDeliveries + 1 && files.count == 1,
+                        "The app did not open exactly one file: \(delivery)")
+            let opened = URL(fileURLWithPath: files[0]["path"] ?? "").resolvingSymlinksInPath()
+            try require(files[0]["text"] == original + suffix + second,
+                        "The app did not read the edited archive entry's exact bytes")
+            _ = try wait("The file opened through Finder was not recorded as a dragged copy") { () -> Bool? in
+                let newRecords = Set(recordedCopies()).subtracting(existingRecords)
+                guard newRecords.count == 1, let record = newRecords.first,
+                      let data = try? Data(contentsOf: record),
+                      let info = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      info["dragged_out_at"] is NSNumber else { return nil }
+                let directory = record.deletingLastPathComponent().resolvingSymlinksInPath()
+                let file = opened.path
+                return file.hasPrefix(directory.path + "/") ? true : nil
+            }
+            try require(try Set(FileManager.default.contentsOfDirectory(atPath: directory.path)) == directoryContents,
+                        "Finder left an extracted file next to the app")
+            try require(try Data(contentsOf: archive) == sourceBytes, "The Finder icon drop changed the archive")
+            try capture(output, "09-finder-app-icon-after-drop")
+            print("Dropping on an application icon in Finder opened exactly one recorded recovery copy.")
+        }
 
         _ = try wait("ArcForge has no Quit menu item") { choose(app) { $0.hasPrefix("Quit ") } ? true : nil }
         _ = try wait("ArcForge did not quit") { application.isRunning ? nil : true }
