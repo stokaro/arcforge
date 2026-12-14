@@ -10,7 +10,6 @@ import zipfile
 
 import pyatspi
 
-from check_wayland_archive_close import active_helper
 from check_wayland_archive_go import editor_values, keys, wait, walk
 from check_wayland_window_captions import capture
 from check_x11_archive_open_scroll import xdotool
@@ -33,7 +32,7 @@ def archive(path, *entries):
 
 def visible_windows(pid):
     try:
-        windows = xdotool("search", "--onlyvisible", "--pid", str(pid), "--name", ".+")
+        windows = xdotool("search", "--all", "--onlyvisible", "--pid", str(pid), "--name", ".+")
     except subprocess.CalledProcessError as error:
         if error.returncode == 1:
             return {}
@@ -54,7 +53,7 @@ def run(application, output, source):
     settings.mkdir()
     (settings / "settings.json").write_text(json.dumps({
         "appearance": "light", "favorites_visible": False, "inspector_visible": False,
-        "window": {"width": 745, "height": 680},
+        "window": {"width": 900, "height": 680},
     }) + "\n")
     north = output / "North shelf" / "Collection.zip"
     south = output / "South shelf" / "Collection.zip"
@@ -113,11 +112,13 @@ def run(application, output, source):
                 return None
 
             windows = wait("two document windows", document_windows)
+            wait("a different native row in each document", lambda: row(NORTH) and row(SOUTH) and row(INDEX))
             foreground = xdotool("getactivewindow")
             for index, window in enumerate(windows):
-                xdotool("windowsize", window, "745", "680")
-                xdotool("windowmove", window, str(20 + 800 * index), "60")
-            wait("a different native row in each document", lambda: row(NORTH) and row(SOUTH) and row(INDEX))
+                # The workspace has a 900-point minimum width. Leave room
+                # for both native frames so neither can intercept a row click.
+                xdotool("windowsize", window, "900", "680")
+                xdotool("windowmove", window, str(20 + 940 * index), "60")
             first = click_row(NORTH)
             second = click_row(SOUTH)
             assert {first, second} == set(windows), (first, second, windows)
@@ -157,8 +158,14 @@ def run(application, output, source):
                 active = xdotool("getactivewindow")
                 if active in (first, second):
                     return None
-                return active if any(active_helper(process, helper) == int(xdotool("getwindowpid", active))
-                                     for helper in ("arcforge-alert-gtk", "zenity")) else None
+                properties = subprocess.check_output(
+                    ["xprop", "-id", active, "-notype", "WM_TRANSIENT_FOR", "_NET_WM_WINDOW_TYPE"],
+                    text=True,
+                ).splitlines()
+                owner = f"WM_TRANSIENT_FOR: window id # {int(first):#x}"
+                if owner in properties and "_NET_WM_WINDOW_TYPE = _NET_WM_WINDOW_TYPE_DIALOG" in properties:
+                    return active
+                return None
 
             wait("the active GTK close question", alert)
             capture(output, "02-dirty-window-close-question")
@@ -177,7 +184,10 @@ def run(application, output, source):
             activate(second)
             assert row(SOUTH) and not row(INDEX)
             capture(output, "03-second-document-after-closing-first")
-            keys("Escape")
+            keys("ctrl+f")
+            wait("the second document's preserved search value", lambda: "South" in editor())
+            keys("ctrl+a")
+            keys("BackSpace")
             wait("the second document to clear its search", lambda: row(SOUTH) and row(INDEX))
             keys("alt+F4")
             assert process.wait(timeout=15) == 0
@@ -191,14 +201,18 @@ def run(application, output, source):
             capture(output, "failure")
             raise
         finally:
-            (output / "replay.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
             if process.poll() is None:
-                process.terminate()
                 try:
-                    process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait(timeout=5)
+                    process.terminate()
+                    try:
+                        process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait(timeout=5)
+                except PermissionError as error:
+                    report["cleanup_error"] = str(error)
+                    # The wrapper still shuts down this isolated X server.
+            (output / "replay.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
 
 
 if __name__ == "__main__":

@@ -550,6 +550,8 @@ jobs:
         run: bash scripts/run_linux_gui_capture.sh --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/$TARGET"
       - name: Verify independent archive windows on Linux X11
         if: runner.os == 'Linux' && env.CI_SCREENSHOTS == 'true'
+        env:
+          ARCFORGE_REPLAY_SCREEN: 1920x1080
         run: |
           bash scripts/run_linux_desktop_replay.sh x11 "$GITHUB_WORKSPACE/target/$TARGET/debug/arcforge" \
             "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/$TARGET/document-windows" \

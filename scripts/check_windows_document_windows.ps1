@@ -117,7 +117,12 @@ try {
     if (-not (Find-Row $second 'South.txt') -or (Find-Row $second 'Index.txt')) {
         throw 'Closing the first window cleared the second archive search.'
     }
-    Send-Chord $app.Id 'Escape'
+    Send-Chord $app.Id 'Ctrl+F'
+    $null = Wait-For 'the preserved search value in the second archive' {
+        (Get-ElementValue (Get-Focused $app.Id)) -ceq 'South'
+    }
+    Send-Chord $app.Id 'Ctrl+A'
+    Send-Chord $app.Id 'Backspace'
     $null = Wait-For 'both rows in the still-active second archive' {
         (Find-Row $second 'South.txt') -and (Find-Row $second 'Index.txt')
     }
