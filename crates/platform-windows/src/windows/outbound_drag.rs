@@ -602,27 +602,26 @@ impl Offer {
     }
 
     fn virtual_contents(&self, entry: &VirtualFile) -> windows_core::Result<STGMEDIUM> {
-        let content = if let Some(load) = &entry.contents {
+        let stream = if let Some(load) = &entry.contents {
             let load = Arc::clone(load);
-            match run_worker(
-                self.owner,
-                move || load(),
-                &*self.cancel,
-                &*self.wants_frame,
-            ) {
-                Ok(content) => Some(content),
+            let prepare = move || {
+                let content = load()?;
+                virtual_files::background_stream(content).map_err(|error| error.to_string())
+            };
+            match run_worker(self.owner, prepare, &*self.cancel, &*self.wants_frame) {
+                Ok(stream) => stream.resolve()?,
                 Err(error) => {
                     self.virtual_delivery.replace(Some(Err(error)));
                     return Err(E_FAIL.into());
                 }
             }
         } else {
-            None
+            virtual_files::empty_stream()
         };
         if self.data_closed() {
             return Err(E_ABORT.into());
         }
-        Ok(virtual_files::stream(content))
+        Ok(virtual_files::medium(stream))
     }
 }
 
@@ -779,7 +778,7 @@ impl IDataObject_Impl for Offer_Impl {
         // even on Shell versions that omit EndOperation for this transfer.
         if format.cfFormat == self.feedback[0]
             && effect == Some(DROPEFFECT_COPY.0)
-            && self.published.get()
+            && (self.published.get() || matches!(*self.virtual_delivery.borrow(), Some(Ok(()))))
             && self.released.get() == Some(Receiver::Explorer)
             && self.operation.get() == AsyncDrop::Running
         {
@@ -1279,7 +1278,7 @@ mod tests {
             Rc::new(Cell::new(AsyncDrop::NotStarted)),
             Box::new(|| {}),
             Rc::new(|| false),
-            false,
+            (false, None),
         )
     }
 
@@ -1289,7 +1288,7 @@ mod tests {
         operation: Rc<Cell<AsyncDrop>>,
         writing: Box<dyn Fn()>,
         stopped: Rc<dyn Fn() -> bool>,
-        published: bool,
+        (published, virtual_delivery): (bool, Option<Result<(), String>>),
     ) -> IDataObject {
         Offer {
             async_enabled: Cell::new(false),
@@ -1311,7 +1310,7 @@ mod tests {
             prepared: Rc::new(RefCell::new(None)),
             copied,
             published: Rc::new(Cell::new(published)),
-            virtual_delivery: Rc::new(RefCell::new(None)),
+            virtual_delivery: Rc::new(RefCell::new(virtual_delivery)),
             cancel: Rc::new(|| {}),
             owner: null_mut(),
             wants_frame: Rc::new(|| false),
@@ -1343,7 +1342,7 @@ mod tests {
                 move || started.set(started.get() + 1)
             }),
             Rc::new(|| false),
-            false,
+            (false, None),
         );
         let capability = data.cast::<IDataObjectAsyncCapability>().unwrap();
         // SAFETY: This test invokes its own apartment-bound object on the
@@ -1384,7 +1383,7 @@ mod tests {
             Rc::new(Cell::new(AsyncDrop::Running)),
             Box::new(|| {}),
             Rc::new(|| true),
-            false,
+            (false, None),
         );
         let format = FORMATETC {
             cfFormat: CF_HDROP.0,
@@ -1469,15 +1468,35 @@ mod tests {
     fn only_a_performed_explorer_copy_can_finish_a_published_async_drop() {
         let [performed, logical, pasted] = FEEDBACK;
         let copy = DROPEFFECT_COPY.0;
-        for (receiver, published, format, effect, expected) in [
-            (Receiver::Explorer, true, logical, copy, None),
-            (Receiver::Explorer, true, pasted, copy, None),
-            (Receiver::Explorer, true, performed, DROPEFFECT_NONE.0, None),
-            (Receiver::App, true, performed, copy, None),
-            (Receiver::Explorer, false, performed, copy, None),
+        for (receiver, delivery, format, effect, expected) in [
+            (Receiver::Explorer, (true, None), logical, copy, None),
+            (Receiver::Explorer, (true, None), pasted, copy, None),
             (
                 Receiver::Explorer,
-                true,
+                (true, None),
+                performed,
+                DROPEFFECT_NONE.0,
+                None,
+            ),
+            (Receiver::App, (true, None), performed, copy, None),
+            (Receiver::Explorer, (false, None), performed, copy, None),
+            (
+                Receiver::Explorer,
+                (false, Some(Err("reading failed".into()))),
+                performed,
+                copy,
+                None,
+            ),
+            (
+                Receiver::Explorer,
+                (true, None),
+                performed,
+                copy,
+                Some((DRAGDROP_S_DROP, DROPEFFECT_COPY)),
+            ),
+            (
+                Receiver::Explorer,
+                (false, Some(Ok(()))),
                 performed,
                 copy,
                 Some((DRAGDROP_S_DROP, DROPEFFECT_COPY)),
@@ -1490,7 +1509,7 @@ mod tests {
                 operation.clone(),
                 Box::new(|| {}),
                 Rc::new(|| false),
-                published,
+                delivery,
             );
             let format = FORMATETC {
                 cfFormat: format,

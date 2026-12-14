@@ -1,24 +1,23 @@
 //! File names and read-only streams offered to Explorer's virtual file receiver.
 
-use std::cell::Cell;
 use std::ffi::c_void;
 use std::io::{Read, Seek, SeekFrom};
 use std::mem::{ManuallyDrop, offset_of, size_of};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
 
 use windows_api::Win32::Foundation::{
     E_NOTIMPL, E_POINTER, S_FALSE, S_OK, STG_E_ACCESSDENIED, STG_E_INVALIDFUNCTION,
     STG_E_READFAULT, STG_E_WRITEFAULT,
 };
 use windows_api::Win32::System::Com::{
-    ISequentialStream_Impl, IStream, IStream_Impl, LOCKTYPE, STATFLAG, STATSTG, STGC, STGM_READ,
-    STGMEDIUM, STGMEDIUM_0, STGTY_STREAM, STREAM_SEEK, STREAM_SEEK_CUR, STREAM_SEEK_END,
-    STREAM_SEEK_SET, TYMED_ISTREAM,
+    CO_MTA_USAGE_COOKIE, CoDecrementMTAUsage, CoIncrementMTAUsage, ISequentialStream_Impl, IStream,
+    IStream_Impl, LOCKTYPE, STATFLAG, STATSTG, STGC, STGM_READ, STGMEDIUM, STGMEDIUM_0,
+    STGTY_STREAM, STREAM_SEEK, STREAM_SEEK_CUR, STREAM_SEEK_END, STREAM_SEEK_SET, TYMED_ISTREAM,
 };
 use windows_api::Win32::UI::Shell::{
     FD_ATTRIBUTES, FD_FILESIZE, FD_UNICODE, FD_WRITESTIME, FILEDESCRIPTORW, FILEGROUPDESCRIPTORW,
 };
-use windows_core::{HRESULT, Ref, implement};
+use windows_core::{AgileReference, HRESULT, Ref, implement};
 use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL};
 
 /// Checked metadata from the archive extraction plan. A directory has no
@@ -111,12 +110,78 @@ fn file_time(seconds: i64) -> Option<u64> {
     since_1601.checked_mul(10_000_000)
 }
 
-pub(super) fn stream(content: Option<VirtualContent>) -> STGMEDIUM {
+pub(super) fn background_stream(
+    content: VirtualContent,
+) -> windows_core::Result<AgileReference<IStream>> {
+    let cleanup = StreamApartment::cleanup()?;
+    // SAFETY: Called on a fresh worker. COM enters it into the MTA and
+    // returns a usage cookie that keeps the MTA alive after the worker exits.
+    let cookie = unsafe { CoIncrementMTAUsage() }?;
     let stream: IStream = ReadOnlyStream {
-        content: content.map(Arc::new),
-        position: Cell::new(0),
+        content: Some(Arc::new(content)),
+        position: Mutex::new(0),
+        apartment: Some(Arc::new(StreamApartment {
+            cookie: cookie.0 as usize,
+            cleanup,
+        })),
     }
     .into();
+    // Marshal the MTA stream back to the window's OLE apartment. Large
+    // reads and CopyTo are served in the MTA, away from window input.
+    AgileReference::new(&stream)
+}
+
+struct StreamApartment {
+    cookie: usize,
+    cleanup: &'static mpsc::Sender<usize>,
+}
+
+impl StreamApartment {
+    fn cleanup() -> windows_core::Result<&'static mpsc::Sender<usize>> {
+        static CLEANUP: OnceLock<std::io::Result<mpsc::Sender<usize>>> = OnceLock::new();
+        CLEANUP
+            .get_or_init(|| {
+                let (send, receive) = mpsc::channel::<usize>();
+                std::thread::Builder::new()
+                    .name("archive-drop-com".into())
+                    .spawn(move || {
+                        for cookie in receive {
+                            // SAFETY: Each value uniquely owns the usage
+                            // increment returned by COM. Release is allowed
+                            // from a different thread.
+                            let _ =
+                                unsafe { CoDecrementMTAUsage(CO_MTA_USAGE_COOKIE(cookie as _)) };
+                        }
+                    })?;
+                Ok(send)
+            })
+            .as_ref()
+            .map_err(|error| {
+                windows_core::Error::from_hresult(HRESULT::from_win32(
+                    error.raw_os_error().unwrap_or(8) as u32,
+                ))
+            })
+    }
+}
+
+impl Drop for StreamApartment {
+    fn drop(&mut self) {
+        // COM can wait for the last MTA call during teardown, so the
+        // stream destructor cannot release its own cookie synchronously.
+        let _ = self.cleanup.send(self.cookie);
+    }
+}
+
+pub(super) fn empty_stream() -> IStream {
+    ReadOnlyStream {
+        content: None,
+        position: Mutex::new(0),
+        apartment: None,
+    }
+    .into()
+}
+
+pub(super) fn medium(stream: IStream) -> STGMEDIUM {
     STGMEDIUM {
         tymed: TYMED_ISTREAM.0 as u32,
         u: STGMEDIUM_0 {
@@ -129,7 +194,8 @@ pub(super) fn stream(content: Option<VirtualContent>) -> STGMEDIUM {
 #[implement(IStream, Agile = false)]
 struct ReadOnlyStream {
     content: Option<Arc<VirtualContent>>,
-    position: Cell<u64>,
+    position: Mutex<u64>,
+    apartment: Option<Arc<StreamApartment>>,
 }
 
 impl ReadOnlyStream {
@@ -141,11 +207,11 @@ impl ReadOnlyStream {
         let Some(content) = &self.content else {
             return Ok(0);
         };
-        let position = self.position.get();
+        let mut position = self.position.lock().map_err(|_| STG_E_READFAULT)?;
         let count = buffer.len().min(
             content
                 .length
-                .saturating_sub(position)
+                .saturating_sub(*position)
                 .min(usize::MAX as u64) as usize,
         );
         if count == 0 {
@@ -153,7 +219,7 @@ impl ReadOnlyStream {
         }
         let mut reader = content.reader.lock().map_err(|_| STG_E_READFAULT)?;
         reader
-            .seek(SeekFrom::Start(position))
+            .seek(SeekFrom::Start(*position))
             .map_err(|_| STG_E_READFAULT)?;
         let read = reader
             .read(&mut buffer[..count])
@@ -161,7 +227,7 @@ impl ReadOnlyStream {
         if read == 0 {
             return Err(STG_E_READFAULT.into());
         }
-        self.position.set(position + read as u64);
+        *position += read as u64;
         Ok(read)
     }
 }
@@ -210,16 +276,17 @@ impl ISequentialStream_Impl for ReadOnlyStream_Impl {
 
 impl IStream_Impl for ReadOnlyStream_Impl {
     fn Seek(&self, offset: i64, base: STREAM_SEEK, position: *mut u64) -> windows_core::Result<()> {
+        let mut cursor = self.position.lock().map_err(|_| STG_E_READFAULT)?;
         let start = match base {
             STREAM_SEEK_SET => 0,
-            STREAM_SEEK_CUR => self.position.get(),
+            STREAM_SEEK_CUR => *cursor,
             STREAM_SEEK_END => self.length(),
             _ => return Err(STG_E_INVALIDFUNCTION.into()),
         };
         let next = start
             .checked_add_signed(offset)
             .ok_or(STG_E_INVALIDFUNCTION)?;
-        self.position.set(next);
+        *cursor = next;
         // SAFETY: COM supplies an optional writable position.
         unsafe { write_count(position, next) };
         Ok(())
@@ -304,7 +371,8 @@ impl IStream_Impl for ReadOnlyStream_Impl {
     fn Clone(&self) -> windows_core::Result<IStream> {
         Ok(ReadOnlyStream {
             content: self.content.clone(),
-            position: Cell::new(self.position.get()),
+            position: Mutex::new(*self.position.lock().map_err(|_| STG_E_READFAULT)?),
+            apartment: self.apartment.clone(),
         }
         .into())
     }
@@ -389,6 +457,54 @@ mod tests {
     }
 
     #[test]
+    fn background_stream_serves_reads_away_from_the_window_apartment() {
+        use std::io::{Cursor, Result};
+
+        struct ThreadProbe {
+            bytes: Cursor<[u8; 3]>,
+            reader: Arc<Mutex<Option<std::thread::ThreadId>>>,
+        }
+
+        impl Read for ThreadProbe {
+            fn read(&mut self, buffer: &mut [u8]) -> Result<usize> {
+                self.reader
+                    .lock()
+                    .unwrap()
+                    .replace(std::thread::current().id());
+                self.bytes.read(buffer)
+            }
+        }
+
+        impl Seek for ThreadProbe {
+            fn seek(&mut self, position: SeekFrom) -> Result<u64> {
+                self.bytes.seek(position)
+            }
+        }
+
+        let _apartment = super::super::OleApartment::enter().unwrap();
+        let reader = Arc::new(Mutex::new(None));
+        let probe = ThreadProbe {
+            bytes: Cursor::new(*b"zip"),
+            reader: Arc::clone(&reader),
+        };
+        let reference = std::thread::spawn(|| background_stream(VirtualContent::new(probe, 3)))
+            .join()
+            .unwrap()
+            .unwrap();
+        let stream = reference.resolve().unwrap();
+        let mut bytes = [0; 3];
+        let mut count = 0;
+        // SAFETY: Both output buffers stay live through the COM call.
+        assert_eq!(
+            unsafe { stream.Read(bytes.as_mut_ptr().cast(), 3, Some(&raw mut count)) },
+            S_OK
+        );
+        assert_eq!(bytes, *b"zip");
+        assert_eq!(count, 3);
+        assert_ne!(reader.lock().unwrap().unwrap(), std::thread::current().id());
+    }
+
+    #[test]
     fn stream_clones_share_bytes_with_independent_positions() {
         use windows_api::Win32::System::Com::STATFLAG_NONAME;
 
@@ -397,7 +513,8 @@ mod tests {
                 std::io::Cursor::new(*b"archive"),
                 7,
             ))),
-            position: Cell::new(0),
+            position: Mutex::new(0),
+            apartment: None,
         }
         .into();
         // SAFETY: Each output points to live, appropriately sized storage.
