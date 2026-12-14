@@ -1,0 +1,48 @@
+name: Focus archive windows from a Wayland launch
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gnome:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install build and replay packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev \
+            libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri dbus-x11 fonts-cantarell \
+            gnome-shell gnome-session-bin gnome-settings-daemon xdg-desktop-portal-gtk \
+            xvfb xauth xdotool wayland-utils imagemagick tesseract-ocr python3-gi gir1.2-gtk-4.0
+          rustup toolchain install 1.100.1 --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+      - name: Build ArcForge
+        run: cargo +1.100.1 build --locked -p arcforge
+      - name: Focus the original archive after a real desktop launch
+        run: |
+          bash scripts/run_linux_desktop_replay.sh gnome "$GITHUB_WORKSPACE/target/debug/arcforge" \
+            "$RUNNER_TEMP/arcforge-document-activation" "$GITHUB_SHA" check_wayland_document_activation.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: arcforge-wayland-document-activation
+          path: |
+            ${{ runner.temp }}/arcforge-document-activation/*.log
+            ${{ runner.temp }}/arcforge-document-activation/*.txt
+            ${{ runner.temp }}/arcforge-document-activation/flow/*.log
+            ${{ runner.temp }}/arcforge-document-activation/flow/*.json
+            ${{ runner.temp }}/arcforge-document-activation/flow/*.png
+          retention-days: 14
