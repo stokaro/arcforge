@@ -82,8 +82,10 @@ for program in arcforge arcforge-cli arcforge-alert-gtk; do
     test "$(rpm -qf --queryformat '%{NAME}' "/usr/bin/$program")" = arcforge
 done
 launcher=/usr/share/applications/org.stokaro.arcforge.desktop
+service=/usr/share/kio/servicemenus/org.stokaro.arcforge.compress.desktop
 desktop-file-validate "$launcher"
 grep -Fx 'Exec=arcforge -- %F' "$launcher"
+grep -Fx 'Exec=arcforge --compress -- %F' "$service"
 test -s /usr/share/licenses/arcforge/THIRD_PARTY_NOTICES.md
 rpm -qpl "$package" | grep -Fx /usr/share/doc/arcforge/BUILD-INFO.json
 for mime in application/zip application/x-7z-compressed application/x-compressed-tar; do
@@ -113,7 +115,7 @@ as_user bash -es <<'ARCHIVE_SMOKE'
 ARCHIVE_SMOKE
 
 dnf -y --setopt=clean_requirements_on_remove=False remove arcforge
-for path in /usr/bin/{arcforge,arcforge-cli,arcforge-alert-gtk} "$launcher" \
+for path in /usr/bin/{arcforge,arcforge-cli,arcforge-alert-gtk} "$launcher" "$service" \
     /usr/share/icons/hicolor/{scalable/apps/org.stokaro.arcforge.svg,symbolic/apps/org.stokaro.arcforge-symbolic.svg} \
     /usr/share/{licenses,doc}/arcforge; do
     test ! -e "$path"

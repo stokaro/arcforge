@@ -385,11 +385,21 @@ An installation can put the executable on `PATH` and install the contents of
 `share/` under an XDG data directory such as `~/.local/share`. The portable
 archive does not install these files on extraction.
 
-The installed Linux desktop entry lists ArcForge as an **Open With** choice
-for ZIP archives. It passes one local path to ArcForge after the option
-separator. Installing the entry registers the capability and leaves the
-user's default handler preference in place.
+The installed Linux desktop entry offers ArcForge in **Open With** for ZIP,
+7z, TAR, and supported compressed TAR types. The file manager passes the
+selected local paths together after the option separator. Installing the
+entry keeps the user's existing default handler preference.
 [Freedesktop desktop entry specification](https://specifications.freedesktop.org/desktop-entry/latest/exec-variables.html)
+
+On KDE Dolphin, the DEB and RPM install **Compress with ArcForge…** for
+local files and folders. The selected paths go into the normal **New
+Archive** dialog of the running ArcForge. The dialog lets you review the
+inputs and choose where to save, or confirm a destination supplied by the
+default preset. The package owns the service entry, so it
+is removed on uninstall. Dolphin also lets you disable the action in its
+context-menu settings. A custom XDG install can put the service entry from
+`share/kio/servicemenus/` in the corresponding user directory and mark it
+executable. [Dolphin service menus](https://develop.kde.org/docs/apps/dolphin/service-menus/)
 
 macOS uses [Thaw (D7)](../assets/brand/macos/ArcForge.icon/Assets/ArcForge-Thaw.png)
 as the source for the asset catalog and ICNS bundle icon displayed by Finder.

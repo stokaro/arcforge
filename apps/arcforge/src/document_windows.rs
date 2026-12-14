@@ -25,6 +25,12 @@ enum DocumentRequest {
 impl DocumentRequest {
     fn paths(&self) -> &[PathBuf] {
         match self {
+            #[cfg(target_os = "linux")]
+            Self::System(request)
+                if request.intent == arcforge_platform_linux::desktop_open::Intent::Compress =>
+            {
+                &[]
+            }
             Self::System(request) => &request.paths,
             Self::InWindow { path, .. } => std::slice::from_ref(path),
         }
@@ -87,16 +93,10 @@ impl DocumentDesktop {
         root: DesktopApp,
         settings: Option<PathBuf>,
         source: OpenRequestRouter,
-        paths: Vec<PathBuf>,
+        startup: SystemRequest,
     ) -> Self {
-        let queued = (!paths.is_empty())
-            .then_some(DocumentRequest::System(SystemRequest {
-                paths,
-                unresolved: 0,
-                activated: true,
-                #[cfg(target_os = "linux")]
-                startup_token: None,
-            }))
+        let queued = (!startup.paths.is_empty())
+            .then_some(DocumentRequest::System(startup))
             .into_iter()
             .collect();
         Self {
@@ -352,12 +352,41 @@ impl DocumentDesktop {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    fn compress_request(&mut self, request: SystemRequest, context: &egui::Context) {
+        let id = if !self.root_hidden
+            && self.root.workspace.archive_window_paths().next().is_none()
+            && self.root.workspace.toolbar_state().can_open
+        {
+            self.root
+                .workspace
+                .new_archive_from_files(request.paths, context);
+            ViewportId::ROOT
+        } else {
+            let id = self.new_child(None, context);
+            if let Some(child) = self.children.get_mut(&id) {
+                child
+                    .window
+                    .workspace
+                    .new_archive_from_files(request.paths, context);
+            }
+            id
+        };
+        self.activate_from_open(id, context, request.startup_token);
+        context.request_repaint_of(ViewportId::ROOT);
+    }
+
     fn open_request(
         &mut self,
         request: SystemRequest,
         resolved: &ResolvedRequests,
         context: &egui::Context,
     ) {
+        #[cfg(target_os = "linux")]
+        if request.intent == arcforge_platform_linux::desktop_open::Intent::Compress {
+            self.compress_request(request, context);
+            return;
+        }
         if request.paths.is_empty() && request.unresolved == 0 {
             if request.activated {
                 let id = if self.children.contains_key(&self.last_focused) {

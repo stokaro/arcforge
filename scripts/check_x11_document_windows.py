@@ -1,9 +1,11 @@
 """Exercise independent archive windows on the isolated X11 replay desktop."""
 
+from configparser import ConfigParser
 import json
 import os
 from pathlib import Path
 import platform
+import shlex
 import subprocess
 import sys
 import zipfile
@@ -12,7 +14,8 @@ import pyatspi
 
 from check_wayland_archive_go import editor_values, keys, wait, walk
 from check_wayland_window_captions import capture
-from check_x11_archive_open_scroll import xdotool
+from check_wayland_archive_close import active_helper
+from check_x11_archive_open_scroll import await_chooser, xdotool
 
 
 TITLE = "Collection.zip — ArcForge"
@@ -180,6 +183,60 @@ def run(application, output, source):
 
             wait("the original archive window to complete the startup notification", notified_window)
             assert visible_windows(process.pid) == {first: f"*{TITLE}", second: TITLE}
+            passed()
+
+            step("Review the file-manager compression selection in a separate workspace")
+            selection = output / "Compression selection"
+            selection.mkdir()
+            note = selection / "-Note 日本語.txt"
+            note.write_bytes(b"first synthetic selection\n")
+            directory = selection / "Fixture folder"
+            directory.mkdir()
+            member = directory / "Nested sample.txt"
+            member.write_bytes(b"second synthetic selection\n")
+            manifest = ConfigParser(interpolation=None)
+            manifest.read(entry.with_name("org.stokaro.arcforge.compress.desktop"), encoding="utf-8")
+            command = shlex.split(manifest["Desktop Action compressWithArcForge"]["Exec"])
+            assert command == ["arcforge", "--compress", "--", "%F"], command
+            subprocess.run([application, *command[1:-1], note, directory], env=env,
+                           stdout=log, stderr=log, check=True, timeout=10)
+
+            def compression_workspace():
+                extra_windows = set(visible_windows(process.pid)) - {first, second}
+                return next(iter(extra_windows)) if len(extra_windows) == 1 else None
+
+            compression_window = wait("the separate compression workspace", compression_workspace)
+
+            def native_control(text, role=None):
+                helper = active_helper(process, "arcforge-alert-gtk")
+                if helper is None:
+                    return None
+                app = next((candidate for candidate in desktop if candidate.get_process_id() == helper), None)
+                if app is None:
+                    return None
+                return next((node for node in walk(app)
+                             if text in node.name and (role is None or node.getRoleName() == role)
+                             and node.getState().contains(pyatspi.STATE_SHOWING)), None)
+
+            await_chooser(process, compression_window)
+            wait("the two selected inputs in the creation question", lambda: native_control("2 items selected"))
+            review = wait("the Review Contents action", lambda: native_control("Review Contents", "push button"))
+            assert review.queryAction().doAction(0)
+            wait("the selected option-like Unicode file", lambda: native_control(note.name))
+            wait("the member of the selected directory", lambda: native_control(member.name))
+            await_chooser(process, compression_window)
+            capture(output, "01c-file-manager-compression-review")
+            keys("Escape")
+            wait("the compression review to close", lambda: native_control(member.name) is None)
+            activate(compression_window)
+            keys("alt+F4")
+            wait("only the original archive windows after canceling compression", lambda: (
+                visible_windows(process.pid) == {first: f"*{TITLE}", second: TITLE}
+            ))
+            assert note.read_bytes() == b"first synthetic selection\n"
+            assert member.read_bytes() == b"second synthetic selection\n"
+            assert set(selection.rglob("*")) == {note, directory, member}
+            assert row(RENAMED) and row(SOUTH) and not row(INDEX)
             passed()
 
             step("Cancel closing a dirty window while the other document remains open")

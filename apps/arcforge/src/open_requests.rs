@@ -19,6 +19,8 @@ pub(crate) struct SystemRequest {
     pub(crate) unresolved: usize,
     /// The sender brought ArcForge to the front.
     pub(crate) activated: bool,
+    #[cfg(target_os = "linux")]
+    pub(crate) intent: arcforge_platform_linux::desktop_open::Intent,
     /// A launcher-provided token still to be used on the chosen Linux window.
     #[cfg(target_os = "linux")]
     pub(crate) startup_token: Option<String>,
@@ -96,6 +98,8 @@ mod tests {
                 paths: paths.iter().map(|path| path.to_path_buf()).collect(),
                 unresolved,
                 activated,
+                #[cfg(target_os = "linux")]
+                intent: arcforge_platform_linux::desktop_open::Intent::OpenArchives,
                 #[cfg(target_os = "linux")]
                 startup_token: None,
             });

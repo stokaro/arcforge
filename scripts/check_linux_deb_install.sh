@@ -81,8 +81,10 @@ for program in arcforge arcforge-cli arcforge-alert-gtk; do
     test "$(dpkg-query -S "/usr/bin/$program")" = "arcforge: /usr/bin/$program"
 done
 launcher=/usr/share/applications/org.stokaro.arcforge.desktop
+service=/usr/share/kio/servicemenus/org.stokaro.arcforge.compress.desktop
 desktop-file-validate "$launcher"
 grep -Fx 'Exec=arcforge -- %F' "$launcher"
+grep -Fx 'Exec=arcforge --compress -- %F' "$service"
 for icon in scalable/apps/org.stokaro.arcforge.svg symbolic/apps/org.stokaro.arcforge-symbolic.svg; do
     test -s "/usr/share/icons/hicolor/$icon"
 done
@@ -115,7 +117,7 @@ as_user bash -es <<'ARCHIVE_SMOKE'
 ARCHIVE_SMOKE
 
 dpkg --purge arcforge
-for path in /usr/bin/{arcforge,arcforge-cli,arcforge-alert-gtk} "$launcher" \
+for path in /usr/bin/{arcforge,arcforge-cli,arcforge-alert-gtk} "$launcher" "$service" \
     /usr/share/icons/hicolor/{scalable/apps/org.stokaro.arcforge.svg,symbolic/apps/org.stokaro.arcforge-symbolic.svg} \
     /usr/share/{arcforge,doc/arcforge}; do
     test ! -e "$path"

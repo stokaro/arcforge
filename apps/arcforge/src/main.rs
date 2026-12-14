@@ -45,6 +45,8 @@ enum Startup {
     Help,
     Version,
     Desktop(Vec<PathBuf>),
+    #[cfg(target_os = "linux")]
+    Compress(Vec<PathBuf>),
     #[cfg(feature = "native-capture")]
     Capture(capture::Options),
     #[cfg(feature = "native-capture")]
@@ -93,6 +95,15 @@ fn parse_args(args: Vec<OsString>) -> Result<Startup, &'static str> {
                 archive: archive.into(),
             }))
         }
+        #[cfg(target_os = "linux")]
+        [intent, separator, paths @ ..]
+            if intent == "--compress"
+                && separator == "--"
+                && !paths.is_empty()
+                && paths.iter().all(|path| !path.is_empty()) =>
+        {
+            Ok(Startup::Compress(paths.iter().map(PathBuf::from).collect()))
+        }
         [arg] if arg == "--help" || arg == "-h" => Ok(Startup::Help),
         [arg] if arg == "--version" || arg == "-V" => Ok(Startup::Version),
         args => {
@@ -124,7 +135,7 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let paths = match startup {
+    let startup_request = match startup {
         #[cfg(feature = "native-capture")]
         Startup::Capture(options) => return capture::run(options),
         #[cfg(feature = "native-capture")]
@@ -142,9 +153,24 @@ fn main() -> ExitCode {
             println!(
                 "Usage: arcforge [ARCHIVE ...]\n       arcforge -- PATH [PATH ...]\n       arcforge --help | --version\n\nLaunch the ArcForge desktop with zero or more archive paths.\nDouble-click a file to open it in the default app. ZIP browsing, previews, and extraction are available.\nSingle-disk ZIP and ZIP64 support staged edits with Save and Save As. Use arcforge-cli for command discovery.\nPaths may also be entered in the window or dropped into the workspace."
             );
+            #[cfg(target_os = "linux")]
+            println!(
+                "\nUse arcforge --compress -- PATH [PATH ...] to review selected files in New Archive."
+            );
             return ExitCode::SUCCESS;
         }
-        Startup::Desktop(paths) => paths,
+        Startup::Desktop(paths) => open_requests::SystemRequest {
+            paths,
+            activated: true,
+            ..Default::default()
+        },
+        #[cfg(target_os = "linux")]
+        Startup::Compress(paths) => open_requests::SystemRequest {
+            paths,
+            activated: true,
+            intent: arcforge_platform_linux::desktop_open::Intent::Compress,
+            ..Default::default()
+        },
     };
 
     let settings = match arcforge_ui_egui::settings_path() {
@@ -156,14 +182,15 @@ fn main() -> ExitCode {
     };
     // Install the AppKit listener before launch events arrive. A forwarded
     // launch on Windows or Linux can exit before loading fonts or starting UI.
-    let open_requests = match platform::OpenRequestListener::start(settings.as_deref(), &paths) {
-        Ok(Some(listener)) => listener,
-        Ok(None) => return ExitCode::SUCCESS,
-        Err(error) => {
-            platform::report_open_request_failure(&error);
-            return ExitCode::FAILURE;
-        }
-    };
+    let open_requests =
+        match platform::OpenRequestListener::start(settings.as_deref(), &startup_request) {
+            Ok(Some(listener)) => listener,
+            Ok(None) => return ExitCode::SUCCESS,
+            Err(error) => {
+                platform::report_open_request_failure(&error, &startup_request);
+                return ExitCode::FAILURE;
+            }
+        };
     // Read a bounded set of system font files before the UI event loop starts.
     arcforge_ui_egui::typography::prepare();
     // The window has to be created at its size, so the size is read before
@@ -192,7 +219,7 @@ fn main() -> ExitCode {
                 root,
                 settings,
                 open_requests.connect(&creation.egui_ctx),
-                paths,
+                startup_request,
             )))
         }),
     ) {
@@ -516,6 +543,32 @@ mod tests {
             vec!["--", ""],
             vec!["--unknown"],
             vec!["--help", "archive.zip"],
+        ] {
+            assert!(parse_args(arguments(&invalid)).is_err(), "{invalid:?}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn compression_requires_a_separate_intent_and_preserves_native_inputs() {
+        use std::os::unix::ffi::OsStringExt;
+
+        let mut args = arguments(&["--compress", "--", "-Selection"]);
+        let native = OsString::from_vec(b"folder \xff.txt".to_vec());
+        args.push(native.clone());
+        assert_eq!(
+            parse_args(args),
+            Ok(Startup::Compress(vec!["-Selection".into(), native.into()]))
+        );
+        assert_eq!(
+            parse_args(arguments(&["--", "--compress"])),
+            Ok(Startup::Desktop(vec!["--compress".into()]))
+        );
+        for invalid in [
+            vec!["--compress"],
+            vec!["--compress", "file"],
+            vec!["--compress", "--"],
+            vec!["--compress", "--", ""],
         ] {
             assert!(parse_args(arguments(&invalid)).is_err(), "{invalid:?}");
         }

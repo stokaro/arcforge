@@ -23,8 +23,16 @@ const PENDING_REQUESTS: usize = 16;
 
 type Wake = Arc<Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>;
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Intent {
+    #[default]
+    OpenArchives,
+    Compress,
+}
+
 pub struct Request {
     pub paths: Vec<PathBuf>,
+    pub intent: Intent,
     pub startup_token: Option<String>,
 }
 
@@ -57,15 +65,19 @@ pub enum Launch {
 /// A session without a bus can still launch normally. After discovering an
 /// owner, return delivery errors to the caller so it cannot start a second
 /// writer after an ambiguous acknowledgement.
-pub fn listen_or_forward(profile: &Path, paths: &[PathBuf]) -> Result<Launch, String> {
-    block_on(start(profile, paths))
+pub fn listen_or_forward(
+    profile: &Path,
+    paths: &[PathBuf],
+    intent: Intent,
+) -> Result<Launch, String> {
+    block_on(start(profile, paths, intent))
 }
 
 fn usable_startup_token(token: &str) -> bool {
     !token.is_empty() && token.len() <= MAX_ACTIVATION_BYTES && !token.contains('\0')
 }
 
-async fn start(profile: &Path, paths: &[PathBuf]) -> Result<Launch, String> {
+async fn start(profile: &Path, paths: &[PathBuf], intent: Intent) -> Result<Launch, String> {
     let variable = |key| std::env::var_os(key).filter(|value| !value.is_empty());
     let session = if let Some(wayland) = variable("WAYLAND_DISPLAY") {
         // A Wayland socket can be named relative to the session runtime
@@ -123,6 +135,13 @@ async fn start(profile: &Path, paths: &[PathBuf]) -> Result<Launch, String> {
             .filter(|token| usable_startup_token(token));
         let forward = || async {
             let proxy = Proxy::new(&connection, name.as_str(), OBJECT, INTERFACE).await?;
+            if intent == Intent::Compress {
+                // An older owner may refuse this action. Opening these paths
+                // as archives instead would perform a different operation.
+                return proxy
+                    .call("Compress", &(&paths, token.as_deref().unwrap_or("")))
+                    .await;
+            }
             if let Some(token) = &token {
                 match proxy.call("OpenWithActivation", &(&paths, token)).await {
                     // This is a definitive refusal before queueing. It can
@@ -133,17 +152,24 @@ async fn start(profile: &Path, paths: &[PathBuf]) -> Result<Launch, String> {
             }
             proxy.call("Open", &(&paths,)).await
         };
+        let delivery_error = |error| {
+            if intent == Intent::Compress && unknown_method(&error) {
+                "This copy of ArcForge is newer than the running one. Quit the running ArcForge and choose Compress with ArcForge again.".into()
+            } else {
+                error.to_string()
+            }
+        };
         match forward().await {
             Ok(()) => return Ok(Launch::Forwarded),
             Err(error) if no_owner(&error) => {
                 // The bus could not deliver to an owner. Start here if the
                 // incumbent has quit, or give the request to its replacement.
                 if !claim().await? {
-                    forward().await.map_err(|error| error.to_string())?;
+                    forward().await.map_err(delivery_error)?;
                     return Ok(Launch::Forwarded);
                 }
             }
-            Err(error) => return Err(error.to_string()),
+            Err(error) => return Err(delivery_error(error)),
         }
     }
     Ok(Launch::Primary(OpenRequests {
@@ -215,19 +241,37 @@ struct Inbox {
 #[zbus::interface(name = "com.stokaro.ArcForge.DesktopOpen1")]
 impl Inbox {
     fn open(&self, arguments: Vec<Vec<u8>>) -> fdo::Result<()> {
-        self.enqueue(arguments, None)
+        self.enqueue(arguments, None, Intent::OpenArchives)
     }
 
     fn open_with_activation(&self, arguments: Vec<Vec<u8>>, token: String) -> fdo::Result<()> {
         if !usable_startup_token(&token) {
             return Err(fdo::Error::InvalidArgs("Invalid activation token".into()));
         }
-        self.enqueue(arguments, Some(token))
+        self.enqueue(arguments, Some(token), Intent::OpenArchives)
+    }
+
+    fn compress(&self, arguments: Vec<Vec<u8>>, token: String) -> fdo::Result<()> {
+        if arguments.is_empty() {
+            return Err(fdo::Error::InvalidArgs(
+                "Select files or folders to compress".into(),
+            ));
+        }
+        if !token.is_empty() && !usable_startup_token(&token) {
+            return Err(fdo::Error::InvalidArgs("Invalid activation token".into()));
+        }
+        let token = (!token.is_empty()).then_some(token);
+        self.enqueue(arguments, token, Intent::Compress)
     }
 }
 
 impl Inbox {
-    fn enqueue(&self, arguments: Vec<Vec<u8>>, startup_token: Option<String>) -> fdo::Result<()> {
+    fn enqueue(
+        &self,
+        arguments: Vec<Vec<u8>>,
+        startup_token: Option<String>,
+        intent: Intent,
+    ) -> fdo::Result<()> {
         let mut bytes_remaining = MAX_REQUEST_BYTES;
         let mut paths = Vec::new();
         for argument in arguments {
@@ -246,6 +290,7 @@ impl Inbox {
         self.send
             .try_send(Request {
                 paths,
+                intent,
                 startup_token,
             })
             .map_err(|error| match error {
@@ -290,6 +335,41 @@ mod tests {
         let request = incoming.try_recv().unwrap();
         assert_eq!(request.paths[0].as_os_str().as_bytes(), path);
         assert!(request.startup_token.is_none());
+    }
+
+    #[test]
+    fn a_compression_request_carries_its_exact_selection_and_never_acts_as_open() {
+        let (send, incoming) = mpsc::sync_channel(2);
+        let inbox = Inbox {
+            send,
+            wake: Wake::default(),
+        };
+        let path = b"/folder/-selection \xff.txt";
+        assert!(inbox.compress(Vec::new(), String::new()).is_err());
+        assert!(
+            inbox
+                .compress(vec![b"/malformed\0.txt".to_vec()], String::new())
+                .is_err()
+        );
+        assert!(
+            inbox
+                .compress(vec![path.to_vec()], "bad\0token".into())
+                .is_err()
+        );
+        assert!(incoming.try_recv().is_err());
+        inbox
+            .compress(
+                vec![path.to_vec(), b"/folder/selected directory".to_vec()],
+                "activation".into(),
+            )
+            .unwrap();
+        inbox.open(vec![b"/archive.zip".to_vec()]).unwrap();
+        let compress = incoming.try_recv().unwrap();
+        assert_eq!(compress.intent, Intent::Compress);
+        assert_eq!(compress.paths[0].as_os_str().as_bytes(), path);
+        assert_eq!(compress.paths[1], Path::new("/folder/selected directory"));
+        assert_eq!(compress.startup_token.as_deref(), Some("activation"));
+        assert_eq!(incoming.try_recv().unwrap().intent, Intent::OpenArchives);
     }
 
     #[test]

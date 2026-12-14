@@ -193,8 +193,21 @@ pub(crate) fn report_startup_failure(report: &crate::startup_failure::Report) {
     let _ = report;
 }
 
-pub(crate) fn report_open_request_failure(error: &str) {
-    eprintln!("arcforge: could not deliver the open request: {error}");
+pub(crate) fn report_open_request_failure(
+    error: &str,
+    _request: &crate::open_requests::SystemRequest,
+) {
+    eprintln!("arcforge: could not deliver the desktop request: {error}");
+    #[cfg(target_os = "linux")]
+    if _request.intent == arcforge_platform_linux::desktop_open::Intent::Compress
+        && let arcforge_ui_egui::NativeAlertAnswer::Unavailable(reason) =
+            arcforge_ui_egui::gtk_alert::report_launch_failure(
+                "Could not start compression in ArcForge.",
+                error,
+            )
+    {
+        eprintln!("arcforge: the compression failure dialog failed: {reason}");
+    }
     #[cfg(windows)]
     {
         let alert = arcforge_platform_windows::Alert {
@@ -2797,7 +2810,7 @@ pub(crate) struct OpenRequestListener {
 impl OpenRequestListener {
     pub(crate) fn start(
         _settings: Option<&std::path::Path>,
-        _paths: &[std::path::PathBuf],
+        _request: &crate::open_requests::SystemRequest,
     ) -> Result<Option<Self>, String> {
         #[cfg(target_os = "macos")]
         let listener = match arcforge_platform_macos::OpenRequests::listen() {
@@ -2815,10 +2828,10 @@ impl OpenRequestListener {
             match _settings.and_then(std::path::Path::parent) {
                 Some(profile) => {
                     #[cfg(windows)]
-                    let launch =
-                        listen_or_forward(profile, _paths).map_err(|error| error.to_string());
+                    let launch = listen_or_forward(profile, &_request.paths)
+                        .map_err(|error| error.to_string());
                     #[cfg(target_os = "linux")]
-                    let launch = listen_or_forward(profile, _paths);
+                    let launch = listen_or_forward(profile, &_request.paths, _request.intent);
                     match launch? {
                         Launch::Primary(requests) => Self {
                             requests: Some(requests),
@@ -2886,6 +2899,7 @@ impl crate::open_requests::OpenRequestSource for DesktopOpenRequests {
                 paths: request.paths,
                 unresolved: 0,
                 activated: true,
+                intent: request.intent,
                 startup_token: request.startup_token,
             });
         requests.collect()

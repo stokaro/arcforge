@@ -386,6 +386,10 @@ pub(crate) fn application_icon_files(
                 "share/applications/org.stokaro.arcforge.desktop",
             ),
             (
+                "assets/brand/org.stokaro.arcforge.compress.desktop",
+                "share/kio/servicemenus/org.stokaro.arcforge.compress.desktop",
+            ),
+            (
                 "assets/brand/arcforge.svg",
                 "share/icons/hicolor/scalable/apps/org.stokaro.arcforge.svg",
             ),
