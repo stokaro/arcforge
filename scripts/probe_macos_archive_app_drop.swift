@@ -69,9 +69,9 @@ func namedRow(_ window: AXUIElement, _ name: String) -> AXUIElement? {
     return nil
 }
 
-func appIcon(in window: AXUIElement, for bundle: URL) -> CGPoint? {
-    let names = [bundle.lastPathComponent, bundle.deletingPathExtension().lastPathComponent]
-    let appURL = bundle.resolvingSymlinksInPath()
+func finderIcon(in window: AXUIElement, for file: URL) -> CGPoint? {
+    let names = [file.lastPathComponent, file.deletingPathExtension().lastPathComponent]
+    let fileURL = file.resolvingSymlinksInPath()
     guard let windowFrame = bounds(window) else { return nil }
     var nodes = attribute(window, "AXChildren") as? [AXUIElement] ?? []
     for index in 0..<768 {
@@ -80,9 +80,9 @@ func appIcon(in window: AXUIElement, for bundle: URL) -> CGPoint? {
         let labels = ["AXTitle", "AXDescription", "AXValue"].compactMap { attribute(node, $0) as? String }
         let url = (attribute(node, "AXURL") as? URL)?.resolvingSymlinksInPath()
         let labeled = labels.contains { label in names.contains { label == $0 || label.hasPrefix($0 + ", ") } }
-        if (url == appURL || labeled), let frame = bounds(node),
+        if (url == fileURL || labeled), let frame = bounds(node),
            frame.width < windowFrame.width / 2, frame.height < windowFrame.height / 2 {
-            let point = CGPoint(x: frame.midX, y: frame.midY)
+            let point = CGPoint(x: frame.midX, y: frame.minY + frame.height / 3)
             if windowFrame.contains(point) { return point }
         }
         let children = attribute(node, "AXChildren") as? [AXUIElement] ?? []
@@ -366,14 +366,11 @@ func settledDockItem(_ title: String) throws -> CGRect {
         // Held over a Dock icon for long, the Dock shows the app's windows,
         // and a release on the icon then opens nothing; `hold` keeps a
         // drop on an icon short, and its frame is captured after.
-        func drag(to goal: CGPoint, cancel: Bool, frame: String?, hold: TimeInterval = 1.2) throws -> [URL] {
-            let row = try sourcePoint()
-            try require(selected(namedRow(window, "Notes.txt")) && !selected(namedRow(window, "Other.txt")),
-                        "The source drag must start with only Notes.txt selected")
-            try post(.mouseMoved, row)
-            try post(.leftMouseDown, row)
-            heldAt = row
-            let start = CGPoint(x: row.x + 12, y: row.y)
+        func holdDrag(from point: CGPoint, to goal: CGPoint, wait hold: TimeInterval) throws {
+            try post(.mouseMoved, point)
+            try post(.leftMouseDown, point)
+            heldAt = point
+            let start = CGPoint(x: point.x + 12, y: point.y)
             try post(.leftMouseDragged, start)
             for step in 1...18 {
                 let fraction = CGFloat(step) / 18
@@ -383,6 +380,12 @@ func settledDockItem(_ title: String) throws -> CGRect {
                 heldAt = location
             }
             RunLoop.main.run(until: Date().addingTimeInterval(hold))
+        }
+        func drag(to goal: CGPoint, cancel: Bool, frame: String?, hold: TimeInterval = 1.2) throws -> [URL] {
+            let row = try sourcePoint()
+            try require(selected(namedRow(window, "Notes.txt")) && !selected(namedRow(window, "Other.txt")),
+                        "The source drag must start with only Notes.txt selected")
+            try holdDrag(from: row, to: goal, wait: hold)
             let held = copyFolders()
             if let frame { try capture(output, frame) }
             if cancel {
@@ -564,9 +567,10 @@ func settledDockItem(_ title: String) throws -> CGRect {
                 try Set(FileManager.default.contentsOfDirectory(atPath: directory.path)).subtracting([".DS_Store"])
             }
             let sourceBytes = try Data(contentsOf: archive)
+            let controlFile = directory.appendingPathComponent("Finder Control.txt")
+            let controlText = "Plain text from Finder.\n"
+            try controlText.write(to: controlFile, atomically: true, encoding: .utf8)
             let existingFiles = try directoryContents()
-            let existingRecords = Set(recordedCopies())
-            let existingDeliveries = deliveries().count
             try require(NSWorkspace.shared.open(directory), "Finder could not open the probe applications folder")
             let finder = try wait("Finder did not open") {
                 NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first
@@ -583,17 +587,40 @@ func settledDockItem(_ title: String) throws -> CGRect {
             key(18, flags: .maskCommand) // Icon view makes the app itself the target.
             try place(finderWindow, CGRect(x: screen.minX + 100, y: screen.minY + 490,
                                             width: min(680, screen.width - 110), height: min(440, screen.height - 510)))
+            func visibleIcon(_ file: URL) throws -> CGPoint {
+                try wait("Finder did not expose a visible icon for \(file.lastPathComponent)") { () -> CGPoint? in
+                    guard let point = finderIcon(in: finderWindow, for: file),
+                          hit(point, owner: finder.processIdentifier)
+                    else { return nil }
+                    return point
+                }
+            }
+            let beforeControl = deliveries().count
+            let controlSource = try visibleIcon(controlFile)
+            let controlTarget = try visibleIcon(receiverBundle)
+            print("Dragging the on-disk control from \(controlSource) onto the app icon at \(controlTarget)")
+            try holdDrag(from: controlSource, to: controlTarget, wait: 0.5)
+            try capture(output, "08a-finder-control-held")
+            try post(.leftMouseUp, controlTarget)
+            heldAt = nil
+            let control = try wait("Finder did not open the on-disk control at the app icon") { () -> [[String: String]]? in
+                deliveries().dropFirst(beforeControl).first { $0["via"] as? String == "open" }?["files"]
+                    as? [[String: String]]
+            }
+            try require(control.count == 1 && control[0]["text"] == controlText
+                && URL(fileURLWithPath: control[0]["path"] ?? "").resolvingSymlinksInPath() == controlFile.resolvingSymlinksInPath(),
+                        "The app did not read the exact on-disk control file")
+            print("The same Finder app icon opened the on-disk control.")
+
+            let existingRecords = Set(recordedCopies())
+            let existingDeliveries = deliveries().count
             let source = try sourcePoint()
             if !selected(namedRow(window, "Notes.txt")) {
                 try post(.leftMouseDown, source)
                 try post(.leftMouseUp, source)
             }
-            let target = try wait("Finder did not expose a visible app icon") { () -> CGPoint? in
-                guard let point = appIcon(in: finderWindow, for: receiverBundle),
-                      hit(point, owner: finder.processIdentifier)
-                else { return nil }
-                return point
-            }
+            let target = try visibleIcon(receiverBundle)
+            print("Dragging the archive entry onto the app icon at \(target)")
             _ = try drag(to: target, cancel: false, frame: "08-held-over-finder-app-icon", hold: 0.5)
             let delivery = try wait("The receiver app did not open a file from its icon in Finder") { () -> [String: Any]? in
                 let newDeliveries = deliveries().dropFirst(existingDeliveries)
