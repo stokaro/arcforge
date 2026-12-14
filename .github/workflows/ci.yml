@@ -643,6 +643,13 @@ jobs:
       - name: Open archives in the macOS bundle as Finder does, cold and warm
         if: runner.os == 'macOS'
         run: python3 -B scripts/check_macos_open_documents.py --protected-folders --screenshot-on-failure --target "$TARGET" --packages "$DIST" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/$TARGET/open-documents"
+      - name: Run archive actions from the packaged Finder Services menu
+        if: runner.os == 'macOS' && runner.environment == 'github-hosted' && env.CI_SCREENSHOTS == 'true'
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/$TARGET"
+          swiftc -warnings-as-errors scripts/check_macos_finder_services.swift -o "$RUNNER_TEMP/finder-services-check"
+          "$RUNNER_TEMP/finder-services-check" "$evidence"/open-documents/bundle/*/ArcForge.app "$evidence/finder-services"
       # With the bundle that the step above unpacked.
       - name: Compare the toolbar's overflow menu with its hidden buttons
         if: runner.os == 'macOS'

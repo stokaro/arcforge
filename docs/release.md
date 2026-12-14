@@ -403,6 +403,14 @@ put the service entries from `share/kio/servicemenus/` in the corresponding
 user directory and mark them executable.
 [Dolphin service menus](https://develop.kde.org/docs/apps/dolphin/service-menus/)
 
+The direct-download macOS bundles register three native Finder **Services**
+commands in their application bundle. Finder hands ArcForge the selected
+local file URLs. The commands can be enabled or disabled under
+**System Settings > Keyboard > Keyboard Shortcuts > Services**. The app
+bundle owns the registrations and removing it removes the commands. The
+Mac App Store bundles continue to use Open With and the in-app commands.
+[AppKit service registration](https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/SysServices/Articles/properties.html)
+
 macOS uses [Thaw (D7)](../assets/brand/macos/ArcForge.icon/Assets/ArcForge-Thaw.png)
 as the source for the asset catalog and ICNS bundle icon displayed by Finder.
 The macOS bundle also includes [Crystal Clear](../assets/brand/macos/experiments/crystal-clear/README.md)

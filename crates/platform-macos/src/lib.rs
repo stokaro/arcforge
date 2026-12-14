@@ -27,11 +27,18 @@ pub use macos::{ScopedAccess, ask_access, create_bookmark, start_bookmark};
 #[cfg(target_os = "macos")]
 pub use macos::{ask_password, decode_preview_thumbnail};
 
-/// One request from the system to open files in ArcForge: an
-/// open-documents Apple event from Finder's Open and Open With, the Dock,
-/// `open -a`, or `NSWorkspace` (a Quick Look extension's Open button).
-/// macOS sends these instead of command-line arguments, both to launch the
-/// application and while it runs.
+/// The operation selected in Finder or another supported system entry point.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum OpenIntent {
+    #[default]
+    OpenArchives,
+    Compress,
+    Extract,
+    Test,
+}
+
+/// An open-documents Apple event or a Finder service request. macOS sends
+/// these instead of command-line arguments at launch and while the app runs.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct OpenRequest {
     /// The files in the order the event lists them, as native paths.
@@ -42,8 +49,10 @@ pub struct OpenRequest {
     /// ArcForge was active when the event arrived: the sender brought it to
     /// the front, as Finder, the Dock and a plain `open -a` do. A
     /// background open (`open -g`, `NSWorkspace` with `activates` off)
-    /// leaves it where it was.
+    /// leaves it where it was. Explicit Finder services also activate it.
     pub activated: bool,
+    /// What the user asked ArcForge to do with these paths.
+    pub intent: OpenIntent,
 }
 
 /// Whether the desktop application is hidden. Query on the main thread

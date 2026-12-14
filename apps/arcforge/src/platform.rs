@@ -3061,6 +3061,7 @@ impl crate::open_requests::OpenRequestSource for MacOpenRequests {
                 paths: request.paths,
                 unresolved: request.unresolved,
                 activated: request.activated,
+                intent: request.intent,
             })
             .collect()
     }

@@ -12,6 +12,8 @@ use eframe::egui;
 
 #[cfg(target_os = "linux")]
 pub(crate) use arcforge_platform_linux::desktop_open::Intent;
+#[cfg(target_os = "macos")]
+pub(crate) use arcforge_platform_macos::OpenIntent as Intent;
 #[cfg(windows)]
 pub(crate) use arcforge_platform_windows::desktop_open::Intent;
 
@@ -24,7 +26,7 @@ pub(crate) struct SystemRequest {
     pub(crate) unresolved: usize,
     /// The sender brought ArcForge to the front.
     pub(crate) activated: bool,
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     pub(crate) intent: Intent,
     /// A launcher-provided token still to be used on the chosen Linux window.
     #[cfg(target_os = "linux")]
@@ -62,7 +64,7 @@ impl OpenRequestRouter {
     /// for a request that activated ArcForge.
     pub(crate) fn route(&mut self, workspace: &mut ArchiveWorkspace, context: &egui::Context) {
         let requests = self.take();
-        #[cfg(any(windows, target_os = "linux"))]
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
         let requests: Vec<_> = requests
             .into_iter()
             .filter(|request| request.intent == Intent::OpenArchives)
@@ -108,7 +110,7 @@ mod tests {
                 paths: paths.iter().map(|path| path.to_path_buf()).collect(),
                 unresolved,
                 activated,
-                #[cfg(any(windows, target_os = "linux"))]
+                #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
                 intent: Intent::OpenArchives,
                 #[cfg(target_os = "linux")]
                 startup_token: None,

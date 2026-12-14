@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use arcforge_core::archive::source::FileKey;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 use arcforge_ui_egui::ArchiveFileAction;
 use eframe::egui::{self, ViewportCommand, ViewportId};
 
@@ -17,8 +17,8 @@ struct Child {
     initially_active: bool,
     viewport_requested: bool,
     pending_open: Option<PathBuf>,
-    #[cfg(any(windows, target_os = "linux"))]
-    pending_file_action: Option<(PathBuf, ArchiveFileAction)>,
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    pending_file_actions: Vec<(PathBuf, ArchiveFileAction)>,
 }
 
 enum DocumentRequest {
@@ -29,7 +29,7 @@ enum DocumentRequest {
 impl DocumentRequest {
     fn paths(&self) -> &[PathBuf] {
         match self {
-            #[cfg(any(windows, target_os = "linux"))]
+            #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
             Self::System(request) if request.intent == crate::open_requests::Intent::Compress => {
                 &[]
             }
@@ -262,8 +262,8 @@ impl DocumentDesktop {
                 initially_active: false,
                 viewport_requested: false,
                 pending_open: None,
-                #[cfg(any(windows, target_os = "linux"))]
-                pending_file_action: None,
+                #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+                pending_file_actions: Vec::new(),
             },
         );
         context.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::RequestPaintWhileHidden);
@@ -409,7 +409,7 @@ impl DocumentDesktop {
         }
     }
 
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     fn compress_request(&mut self, request: SystemRequest, context: &egui::Context) {
         let id = if !self.root_hidden
             && self.root.workspace.archive_window_paths().next().is_none()
@@ -440,7 +440,7 @@ impl DocumentDesktop {
         context.request_repaint_of(ViewportId::ROOT);
     }
 
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     fn archive_action_request(
         &mut self,
         mut request: SystemRequest,
@@ -477,9 +477,9 @@ impl DocumentDesktop {
             }
             Some((id, owned)) => {
                 if let Some(child) = self.children.get_mut(&id) {
-                    // A hidden child may not receive a frame until it is visible.
-                    // Keep the latest action for its chooser and context.
-                    child.pending_file_action = Some((owned, action));
+                    // Dispatch in the child's viewport so its native chooser
+                    // belongs to the archive. The workspace handles busy requests.
+                    child.pending_file_actions.push((owned, action));
                 }
                 id
             }
@@ -520,7 +520,7 @@ impl DocumentDesktop {
         resolved: &ResolvedRequests,
         context: &egui::Context,
     ) {
-        #[cfg(any(windows, target_os = "linux"))]
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
         {
             use crate::open_requests::Intent;
             match request.intent {
@@ -706,8 +706,8 @@ impl eframe::App for DocumentDesktop {
             {
                 child.window.workspace.open_routed_archive(path, context);
             }
-            #[cfg(any(windows, target_os = "linux"))]
-            if let Some((path, action)) = child.pending_file_action.take() {
+            #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+            for (path, action) in std::mem::take(&mut child.pending_file_actions) {
                 child
                     .window
                     .workspace

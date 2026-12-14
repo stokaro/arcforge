@@ -2054,7 +2054,7 @@ impl ArchiveWorkspace {
 
     /// Start the ordinary creation review with a file manager's selection.
     /// The desktop gives this request an empty, idle archive workspace.
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     pub fn new_archive_from_files(&mut self, paths: Vec<PathBuf>, context: &egui::Context) {
         if !paths.is_empty() && self.document.is_none() && self.workspace_idle() {
             self.request_new_archive(None, context);
@@ -3521,7 +3521,7 @@ mod tests {
         workspace.creation_destination_picked(Some(destination), Some(index), context);
     }
 
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     #[test]
     fn file_manager_compression_reviews_the_selection_before_writing() {
         let folder = tempfile::tempdir().unwrap();

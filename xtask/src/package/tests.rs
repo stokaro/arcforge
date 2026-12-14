@@ -567,3 +567,34 @@ fn linux_executables_load_only_the_documented_runtime() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn the_direct_download_registers_only_arcforge_finder_actions() {
+    for variant in [Variant::Full, Variant::Free] {
+        let plist = macos_bundle_info_plist(variant, "11.0");
+        let (_, services) = plist
+            .split_once("<key>NSServices</key>")
+            .expect("Finder services");
+        for (title, token) in [
+            ("Compress with ArcForge", "compress"),
+            ("Extract with ArcForge", "extract"),
+            ("Test with ArcForge", "test"),
+        ] {
+            assert!(services.contains(title), "{title}");
+            assert!(services.contains(&format!("<key>NSUserData</key><string>{token}</string>")));
+        }
+        assert_eq!(
+            services
+                .matches("<string>com.apple.finder</string>")
+                .count(),
+            3
+        );
+        assert!(services.contains("<string>public.directory</string>"));
+        assert!(services.contains("<string>public.zip-archive</string>"));
+        assert!(!services.contains("<string>com.rarlab.rar-archive</string>"));
+        assert!(plist.contains("<key>LSHandlerRank</key><string>Alternate</string>"));
+    }
+    for variant in [Variant::AppStore, Variant::UnpackerFree] {
+        assert!(!macos_bundle_info_plist(variant, "11.0").contains("<key>NSServices</key>"));
+    }
+}
