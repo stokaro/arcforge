@@ -86,10 +86,13 @@ func click(_ point: CGPoint) -> TimeInterval {
     return released
 }
 
-func key(_ code: CGKeyCode) {
-    CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true)?.post(tap: .cghidEventTap)
-    Thread.sleep(forTimeInterval: 0.04)
-    CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false)?.post(tap: .cghidEventTap)
+func key(_ code: CGKeyCode, flags: CGEventFlags = []) {
+    for down in [true, false] {
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)
+        event?.flags = flags
+        event?.post(tap: .cghidEventTap)
+        if down { Thread.sleep(forTimeInterval: 0.04) }
+    }
 }
 
 func capture(_ window: Int, to path: URL) -> NSBitmapImageRep? {
@@ -169,7 +172,8 @@ func onDesktop<T>(
     _ = FileManager.default.createFile(atPath: log.path, contents: nil)
     let stream = try FileHandle(forWritingTo: log)
     let app = Process()
-    app.executableURL = root.appendingPathComponent("ArcForge.app/Contents/MacOS/arcforge")
+    app.executableURL = env["ARCFORGE_REPLAY_APPLICATION"].map { URL(fileURLWithPath: $0) }
+        ?? root.appendingPathComponent("ArcForge.app/Contents/MacOS/arcforge")
     app.arguments = [archive.path]
     app.environment = env.merging(["TMPDIR": scratch.path + "/"]) { _, new in new }
     app.standardOutput = stream
@@ -283,6 +287,117 @@ func press(_ button: String, in window: AXUIElement) throws -> TimeInterval {
     guard let position = elements(window, named: button, role: kAXButtonRole).compactMap(center).first
     else { throw ReplayFailure("missing button \(button)") }
     return click(position)
+}
+
+func typeText(_ text: String) {
+    let units = Array(text.utf16)
+    for down in [true, false] {
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down)
+        event?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+        event?.post(tap: .cghidEventTap)
+    }
+}
+
+func imageCoverage(_ image: NSBitmapImageRep, green: Bool) -> Double {
+    var match = 0
+    var samples = 0
+    for y in stride(from: image.pixelsHigh / 10, to: image.pixelsHigh, by: 12) {
+        for x in stride(from: 0, to: image.pixelsWide, by: 12) {
+            samples += 1
+            guard let color = image.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
+            let r = color.redComponent, g = color.greenComponent, b = color.blueComponent
+            if green ? (g > 0.48 && r < 0.25 && b < 0.28) : (r > 0.67 && g < 0.25 && b < 0.25) {
+                match += 1
+            }
+        }
+    }
+    return Double(match) / Double(max(1, samples))
+}
+
+func replayImageBrowser() throws {
+    let archiveName = "Image Browser.zip"
+    let red = "01 Gallery Red.png"
+    let green = "04 Gallery Green.png"
+    let broken = "05 Gallery Broken.png"
+    try onDesktop(archiveName: archiveName) { desktop, pid, output, _, _ in
+        let root = try wait("archive and hidden candidate before filtering") { () -> AXUIElement? in
+            guard let window = focused(desktop), title(window)?.contains(archiveName) == true,
+                  archiveRow(window, named: "02 Hidden Blue.png") != nil else { return nil }
+            return window
+        }
+        key(3, flags: .maskCommand) // Command-F
+        typeText("Gallery")
+        let redRow = try wait("the archive search to suppress the blue image") { () -> CGPoint? in
+            guard archiveRow(root, named: "02 Hidden Blue.png") == nil,
+                  archiveRow(root, named: "03 Gallery Notes.txt") != nil else { return nil }
+            return archiveRow(root, named: red).flatMap(center)
+        }
+        click(redRow)
+        let menu = try wait("the native View menu") { () -> AXUIElement? in
+            guard let raw = attr(desktop, kAXMenuBarAttribute), CFGetTypeID(raw) == AXUIElementGetTypeID()
+            else { return nil }
+            return elements(unsafeBitCast(raw, to: AXUIElement.self), named: "View", role: "AXMenuBarItem").first
+        }
+        guard AXUIElementPerformAction(menu, kAXPressAction as CFString) == .success else {
+            throw ReplayFailure("could not open View")
+        }
+        let browse = try wait("Browse Images in Full Screen") {
+            elements(menu, named: "Browse Images in Full Screen", role: kAXMenuItemRole).first
+        }
+        guard AXUIElementPerformAction(browse, kAXPressAction as CFString) == .success else {
+            throw ReplayFailure("could not start the image browser")
+        }
+
+        func imageWindow(_ entry: String, fullScreen: Bool = true) -> (Int, AXUIElement)? {
+            guard let view = previewFrame(desktop, pid: pid, entry: entry, containing: { $0 == "Zoom In" }),
+                  (attr(view.1, "AXFullScreen") as? NSNumber)?.boolValue == fullScreen else { return nil }
+            return view
+        }
+        func measure(_ id: Int, _ frame: String, green: Bool = false) -> Double? {
+            capture(id, to: output.appendingPathComponent(frame + ".png")).map { imageCoverage($0, green: green) }
+        }
+        let start = try wait("a full-screen red preview") { imageWindow(red) }
+        let fitted = try wait("the fitted red pixels") { () -> Double? in
+            guard let area = measure(start.0, "01-fullscreen-fit"), area > 0.4 else { return nil }
+            return area
+        }
+        try press("Zoom In", in: start.1)
+        let _: Double = try wait("more image pixels after Zoom In") {
+            guard let area = measure(start.0, "02-fullscreen-zoom"), area > fitted + 0.12 else { return nil }
+            return area
+        }
+        try press("Fit", in: start.1)
+        let _: Double = try wait("the fitted area after Fit") {
+            guard let area = measure(start.0, "03-fit-restored"), abs(area - fitted) < 0.04 else { return nil }
+            return area
+        }
+        key(124) // Right Arrow
+        let next = try wait("the visible green image after the text row and the filtered image") { imageWindow(green) }
+        guard next.0 == start.0 else { throw ReplayFailure("navigation opened another native window") }
+        let _: Double = try wait("green pixels from the newly selected file") {
+            guard let area = measure(next.0, "04-next-visible-image", green: true),
+                  abs(area - fitted) < 0.06 else { return nil }
+            return area
+        }
+        key(124)
+        let _: (Int, AXUIElement) = try wait("raw representations for the image-named text file") {
+            previewFrame(desktop, pid: pid, entry: broken, containing: { $0 == "Hex" })
+        }
+        key(123) // Left Arrow
+        let _: (Int, AXUIElement) = try wait("the green image after Left Arrow") { imageWindow(green) }
+        key(53) // Escape
+        let _: (Int, AXUIElement) = try wait("the preview in a normal window after Escape") {
+            imageWindow(green, fullScreen: false)
+        }
+        key(53)
+        let _: Bool = try wait("focus and the last image selection back in the archive") {
+            guard let workspace = focused(desktop), title(workspace)?.contains(archiveName) == true,
+                  let row = archiveRow(workspace, named: green), selected(row), !visible(start.0)
+            else { return nil }
+            return true
+        }
+        print("Verified native full screen, zoom and fit, filtered image order, raw fallback, and restored archive selection.")
+    }
 }
 
 func exposeEarlierRow(_ desktop: AXUIElement, preview: AXUIElement, archive: String) throws -> CGPoint {
@@ -452,7 +567,8 @@ do {
     case "gzip": try replayStream(.finish)
     case "replace": try replayStream(.replaceSource)
     case "switch": try replayStream(.switchSelection)
-    default: throw ReplayFailure("expected pdf, solid, gzip, replace or switch")
+    case "image-browser": try replayImageBrowser()
+    default: throw ReplayFailure("expected pdf, solid, gzip, replace, switch or image-browser")
     }
 } catch {
     FileHandle.standardError.write(Data("Large preview replay: \(error.localizedDescription)\n".utf8))
