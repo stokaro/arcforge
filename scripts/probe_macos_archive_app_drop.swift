@@ -484,7 +484,10 @@ func settledDockItem(_ title: String) throws -> CGRect {
                 source.executableURL = receiverBundle.appendingPathComponent("Contents/MacOS/url-receiver")
                 source.arguments = [file.path, mode]
                 try source.run()
-                defer { if source.isRunning { source.terminate() } }
+                defer {
+                    if source.isRunning { source.terminate() }
+                    source.waitUntilExit()
+                }
                 let sourceApp = try wait("The AppKit drag source did not register") {
                     NSRunningApplication(processIdentifier: source.processIdentifier)
                 }
@@ -514,7 +517,7 @@ func settledDockItem(_ title: String) throws -> CGRect {
                 try capture(output, "diag-after-\(mode)")
                 return opened != nil
             }
-            for mode in ["copy-generic", "lazy", "url-with-promise", "lazy-with-promise", "file-list"] {
+            for mode in ["lazy", "lazy-with-promise", "url-before-promise", "one-item-url-first", "one-item-promise-first"] {
                 _ = try replayFileSource(mode)
             }
             try require(try replayFileSource("legacy"), "Finder did not open the legacy AppKit file control")

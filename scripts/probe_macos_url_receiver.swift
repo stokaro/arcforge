@@ -67,6 +67,28 @@ final class DragFile: NSObject, NSPasteboardItemDataProvider, NSFilePromiseProvi
     }
 }
 
+final class FilePromiseWithURL: NSFilePromiseProvider {
+    var file: URL?
+    var urlFirst = true
+
+    override func writableTypes(for pasteboard: NSPasteboard) -> [NSPasteboard.PasteboardType] {
+        let promisedTypes = super.writableTypes(for: pasteboard)
+        return urlFirst ? [.fileURL] + promisedTypes : promisedTypes + [.fileURL]
+    }
+
+    override func writingOptions(forType type: NSPasteboard.PasteboardType, pasteboard: NSPasteboard) -> NSPasteboard.WritingOptions {
+        type == .fileURL ? .promised : super.writingOptions(forType: type, pasteboard: pasteboard)
+    }
+
+    override func pasteboardPropertyList(forType type: NSPasteboard.PasteboardType) -> Any? {
+        if type == .fileURL {
+            FileHandle.standardError.write(Data("AppKit requested the URL from its promise writer\n".utf8))
+            return file?.absoluteString
+        }
+        return super.pasteboardPropertyList(forType: type)
+    }
+}
+
 final class DropView: NSView, NSDraggingSource {
     private let output: URL
     private let sourceFile: String?
@@ -104,10 +126,21 @@ final class DropView: NSView, NSDraggingSource {
             return
         }
         let url = URL(fileURLWithPath: sourceFile)
-        let providesLazyURL = sourceMode == "lazy" || sourceMode == "lazy-with-promise"
-        let offersPromise = sourceMode == "url-with-promise" || sourceMode == "lazy-with-promise"
+        let reverseItems = sourceMode == "url-before-promise"
+        let providesLazyURL = sourceMode == "lazy" || sourceMode == "lazy-with-promise" || reverseItems
+        let offersPromise = sourceMode == "url-with-promise" || sourceMode == "lazy-with-promise" || reverseItems
         let provider = DragFile(url)
         dragFileProvider = provider
+        let image = NSWorkspace.shared.icon(forFile: sourceFile)
+        if sourceMode == "one-item-url-first" || sourceMode == "one-item-promise-first" {
+            let writer = FilePromiseWithURL(fileType: UTType.plainText.identifier, delegate: provider)
+            writer.file = url
+            writer.urlFirst = sourceMode == "one-item-url-first"
+            let item = NSDraggingItem(pasteboardWriter: writer)
+            item.setDraggingFrame(icon, contents: image)
+            beginDraggingSession(with: [item], event: event, source: self)
+            return
+        }
         let item: NSDraggingItem
         if providesLazyURL {
             let writer = NSPasteboardItem()
@@ -133,13 +166,12 @@ final class DropView: NSView, NSDraggingSource {
         } else {
             item = NSDraggingItem(pasteboardWriter: url as NSURL)
         }
-        let image = NSWorkspace.shared.icon(forFile: sourceFile)
-        item.setDraggingFrame(icon, contents: offersPromise ? nil : image)
+        item.setDraggingFrame(icon, contents: offersPromise && !reverseItems ? nil : image)
         if offersPromise {
             let writer = NSFilePromiseProvider(fileType: UTType.plainText.identifier, delegate: provider)
             let promise = NSDraggingItem(pasteboardWriter: writer)
-            promise.setDraggingFrame(icon, contents: image)
-            beginDraggingSession(with: [promise, item], event: event, source: self)
+            promise.setDraggingFrame(icon, contents: reverseItems ? nil : image)
+            beginDraggingSession(with: reverseItems ? [item, promise] : [promise, item], event: event, source: self)
         } else {
             beginDraggingSession(with: [item], event: event, source: self)
         }
@@ -154,6 +186,10 @@ final class DropView: NSView, NSDraggingSource {
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
         guard context == .outsideApplication else { return [] }
         return [.copy, .generic]
+    }
+
+    func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) {
+        FileHandle.standardError.write(Data("AppKit \(sourceMode ?? "default") drag started\n".utf8))
     }
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
