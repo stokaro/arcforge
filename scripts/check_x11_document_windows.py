@@ -163,6 +163,7 @@ def run(application, output, source):
             wait("the original archive window to gain focus", lambda: xdotool("getactivewindow") == first)
             assert visible_windows(process.pid) == {first: f"*{TITLE}", second: TITLE}
             assert row(RENAMED) and row(SOUTH) and not row(INDEX)
+            capture(output, "01b-reopened-from-desktop")
             passed()
 
             step("Cancel closing a dirty window while the other document remains open")
