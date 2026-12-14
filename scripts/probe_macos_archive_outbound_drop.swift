@@ -10,8 +10,8 @@ func require(_ condition: Bool, _ message: String) throws {
     if !condition { throw Failure(message) }
 }
 
-func wait<T>(_ message: String, _ poll: () -> T?) throws -> T {
-    let deadline = Date().addingTimeInterval(16)
+func wait<T>(_ message: String, timeout: TimeInterval = 16, _ poll: () -> T?) throws -> T {
+    let deadline = Date().addingTimeInterval(timeout)
     repeat {
         if let result = poll() { return result }
         RunLoop.main.run(until: Date().addingTimeInterval(0.08))
@@ -185,27 +185,64 @@ private func verifyPromisedFiles(in target: URL) throws {
         try place(finderWindow, CGRect(x: screen.minX + screen.width * 0.35,
                                       y: screen.minY + screen.height * 0.56,
                                       width: screen.width * 0.64, height: screen.height * 0.39))
-        let settings = output.appendingPathComponent("settings", isDirectory: true)
-        try FileManager.default.createDirectory(at: settings, withIntermediateDirectories: false)
-        let preferences: [String: Any] = [
-            "appearance": "light", "favorites_visible": false, "inspector_visible": false,
-        ]
-        try JSONSerialization.data(withJSONObject: preferences).write(to: settings.appendingPathComponent("settings.json"))
-        let application = Process()
-        application.executableURL = URL(fileURLWithPath: args[1])
-        application.arguments = ["--", archive.path]
-        application.environment = env.merging(["ARCFORGE_PORTABLE_HOME": settings.path]) { _, new in new }
-        try application.run()
+        let executable = URL(fileURLWithPath: args[1])
+        let bundled = executable.pathExtension == "app"
+        let process = Process()
+        let application: NSRunningApplication
+        if bundled {
+            let bundle = Bundle(url: executable)
+            guard let identifier = bundle?.bundleIdentifier else {
+                throw Failure("Could not read the packaged application identifier")
+            }
+            // Launch Services passes an open-document event and the sandbox
+            // grant for the archive. A path argument grants neither.
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+            process.arguments = ["-n", "-a", executable.path, archive.path]
+            try process.run()
+            process.waitUntilExit()
+            try require(process.terminationStatus == 0, "Launch Services did not open the archive")
+            application = try wait("The packaged ArcForge did not start", timeout: 60) {
+                NSRunningApplication.runningApplications(withBundleIdentifier: identifier).first {
+                    $0.bundleURL?.resolvingSymlinksInPath() == executable.resolvingSymlinksInPath()
+                }
+            }
+        } else {
+            let settings = output.appendingPathComponent("settings", isDirectory: true)
+            try FileManager.default.createDirectory(at: settings, withIntermediateDirectories: false)
+            let preferences: [String: Any] = [
+                "appearance": "light", "favorites_visible": false, "inspector_visible": false,
+            ]
+            try JSONSerialization.data(withJSONObject: preferences).write(to: settings.appendingPathComponent("settings.json"))
+            process.executableURL = executable
+            process.arguments = ["--", archive.path]
+            process.environment = env.merging(["ARCFORGE_PORTABLE_HOME": settings.path]) { _, new in new }
+            try process.run()
+            do {
+                application = try wait("ArcForge did not start") {
+                    NSRunningApplication(processIdentifier: process.processIdentifier)
+                }
+            } catch {
+                if process.isRunning { process.terminate(); process.waitUntilExit() }
+                throw error
+            }
+        }
         var heldAt: CGPoint?
         defer {
-            if heldAt != nil { key(53) }
-            if application.isRunning { application.terminate(); application.waitUntilExit() }
-            if let heldAt { try? post(.leftMouseUp, heldAt) }
+            if let heldAt {
+                key(53)
+                try? post(.leftMouseUp, heldAt)
+            }
+            if bundled {
+                application.terminate()
+            } else if process.isRunning {
+                process.terminate()
+                process.waitUntilExit()
+            }
         }
         let app = AXUIElementCreateApplication(application.processIdentifier)
         AXUIElementSetMessagingTimeout(app, 0.7)
-        _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
-        let window = try wait("ArcForge did not open the original ZIP") {
+        _ = application.activate()
+        let window = try wait("ArcForge did not open the original ZIP", timeout: bundled ? 60 : 16) {
             windows(app).first { (attribute($0, "AXTitle") as? String)?.contains(archive.lastPathComponent) == true }
         }
         try place(window, CGRect(x: screen.minX + 6, y: screen.minY + 36, width: 900, height: 440))
@@ -229,14 +266,6 @@ private func verifyPromisedFiles(in target: URL) throws {
             }
         }
         let guide = try point("Guide.txt")
-        let notes = try point("Bundle Notes")
-        try post(.leftMouseDown, guide)
-        try post(.leftMouseUp, guide)
-        try post(.leftMouseDown, notes, flags: .maskCommand)
-        try post(.leftMouseUp, notes, flags: .maskCommand)
-        _ = try wait("The application did not retain both selected archive rows") {
-            selected(namedRow(window, "Guide.txt")) && selected(namedRow(window, "Bundle Notes")) ? true : nil
-        }
         func drag(cancel: Bool, captureHeld: Bool = false,
                   selection: [String] = ["Guide.txt", "Bundle Notes"], existing: [String] = []) throws {
             let title = CGPoint(x: sourceFrame.minX + 275, y: sourceFrame.minY + 18)
@@ -277,104 +306,116 @@ private func verifyPromisedFiles(in target: URL) throws {
             }
             heldAt = nil
         }
-        func verifyDelivery() throws {
-            try verifyPromisedFiles(in: target)
-            let unchanged = try Data(contentsOf: archive)
-            try require(unchanged == source, "The original archive changed")
+        if !bundled {
+            let notes = try point("Bundle Notes")
+            try post(.leftMouseDown, guide)
+            try post(.leftMouseUp, guide)
+            try post(.leftMouseDown, notes, flags: .maskCommand)
+            try post(.leftMouseUp, notes, flags: .maskCommand)
+            _ = try wait("The application did not retain both selected archive rows") {
+                selected(namedRow(window, "Guide.txt")) && selected(namedRow(window, "Bundle Notes")) ? true : nil
+            }
+            func verifyDelivery() throws {
+                try verifyPromisedFiles(in: target)
+                let unchanged = try Data(contentsOf: archive)
+                try require(unchanged == source, "The original archive changed")
+                do {
+                    _ = try wait("Finder took the file URL instead of the promise") {
+                        recordedCopies().isEmpty ? true : nil
+                    }
+                } catch {
+                    throw Failure("\(error): \(recordedCopies())")
+                }
+            }
+            try drag(cancel: false, captureHeld: true)
+            try verifyDelivery()
+            _ = finder.activate()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+            try capture(output, "02-finder-received-archive-selection")
+            print("Finder received the exact two selected archive items. The ZIP is unchanged.")
+            let evidence = output.appendingPathComponent("Delivered Files", isDirectory: true)
+            try FileManager.default.createDirectory(at: evidence, withIntermediateDirectories: false)
+            for name in try deliveredNames(in: target) {
+                try FileManager.default.moveItem(at: target.appendingPathComponent(name),
+                                                 to: evidence.appendingPathComponent(name))
+            }
+            try drag(cancel: true)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+            let afterCancel = try deliveredNames(in: target)
+            try require(afterCancel.isEmpty, "Cancel wrote files")
+            _ = try wait("A canceled drag left a recovery-folder copy") { recordedCopies().isEmpty ? true : nil }
+            print("Canceled the next drag without writing a destination")
+            try drag(cancel: false)
+            try verifyDelivery()
+            print("A third gesture succeeded after the canceled drag")
+
+            // Files only: each item also offers apps a file URL, which Finder
+            // can read while the pointer crosses it. Finder still takes the
+            // promises, gets each file once, and the copies such reads wrote
+            // are removed.
+            for name in try deliveredNames(in: target) {
+                try FileManager.default.removeItem(at: target.appendingPathComponent(name))
+            }
+            let title = CGPoint(x: sourceFrame.minX + 275, y: sourceFrame.minY + 18)
+            try post(.leftMouseDown, title)
+            try post(.leftMouseUp, title)
+            _ = try wait("ArcForge did not regain focus before the files-only drag") {
+                NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier ? true : nil
+            }
+            let unused = try point("Unused.txt")
+            try post(.leftMouseDown, guide)
+            try post(.leftMouseUp, guide)
+            try post(.leftMouseDown, unused, flags: .maskCommand)
+            try post(.leftMouseUp, unused, flags: .maskCommand)
+            _ = try wait("The application did not select the two files") {
+                selected(namedRow(window, "Guide.txt")) && selected(namedRow(window, "Unused.txt"))
+                    && !selected(namedRow(window, "Bundle Notes")) ? true : nil
+            }
+            try post(.mouseMoved, guide)
+            try post(.leftMouseDown, guide)
+            heldAt = guide
+            let start = CGPoint(x: guide.x + 12, y: guide.y)
+            try post(.leftMouseDragged, start)
+            for step in 1...14 {
+                let fraction = CGFloat(step) / 14
+                try post(.leftMouseDragged, CGPoint(x: start.x + (goal.x - start.x) * fraction,
+                                                    y: start.y + (goal.y - start.y) * fraction))
+            }
+            heldAt = goal
+            RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+            try capture(output, "03-arcforge-files-over-finder")
+            print("Recorded copies while files were held over Finder: \(recordedCopies().count)")
+            try post(.leftMouseUp, goal)
+            heldAt = nil
+            let unusedFile = target.appendingPathComponent("Unused.txt")
             do {
-                _ = try wait("Finder took the file URL instead of the promise") {
-                    recordedCopies().isEmpty ? true : nil
+                _ = try wait("Finder did not receive exactly the two files") {
+                    (try? deliveredNames(in: target)) == ["Guide.txt", "Unused.txt"]
+                        && (try? Data(contentsOf: target.appendingPathComponent("Guide.txt"))) == Data("guide bytes\n".utf8)
+                        && (try? Data(contentsOf: unusedFile)) == Data("outside the selection\n".utf8) ? true : nil
                 }
             } catch {
-                throw Failure("\(error): \(recordedCopies())")
+                throw Failure("\(error). Destination: \((try? deliveredNames(in: target)) ?? [])")
             }
-        }
-        try drag(cancel: false, captureHeld: true)
-        try verifyDelivery()
-        _ = finder.activate()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.7))
-        try capture(output, "02-finder-received-archive-selection")
-        print("Finder received the exact two selected archive items. The ZIP is unchanged.")
-        let evidence = output.appendingPathComponent("Delivered Files", isDirectory: true)
-        try FileManager.default.createDirectory(at: evidence, withIntermediateDirectories: false)
-        for name in try deliveredNames(in: target) {
-            try FileManager.default.moveItem(at: target.appendingPathComponent(name),
-                                             to: evidence.appendingPathComponent(name))
-        }
-        try drag(cancel: true)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.7))
-        let afterCancel = try deliveredNames(in: target)
-        try require(afterCancel.isEmpty, "Cancel wrote files")
-        _ = try wait("A canceled drag left a recovery-folder copy") { recordedCopies().isEmpty ? true : nil }
-        print("Canceled the next drag without writing a destination")
-        try drag(cancel: false)
-        try verifyDelivery()
-        print("A third gesture succeeded after the canceled drag")
+            _ = try wait("A copy written for the file URL stayed after Finder took the promises") {
+                recordedCopies().isEmpty ? true : nil
+            }
+            RunLoop.main.run(until: Date().addingTimeInterval(1))
+            try require(try deliveredNames(in: target) == ["Guide.txt", "Unused.txt"], "Finder received a file twice")
+            try require(try Data(contentsOf: archive) == source, "The original archive changed")
+            _ = finder.activate()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+            try capture(output, "04-finder-received-files-only")
+            print("Finder received the two selected files once each, and no copy stayed.")
 
-        // Files only: each item also offers apps a file URL, which Finder
-        // can read while the pointer crosses it. Finder still takes the
-        // promises, gets each file once, and the copies such reads wrote
-        // are removed.
-        for name in try deliveredNames(in: target) {
-            try FileManager.default.removeItem(at: target.appendingPathComponent(name))
         }
-        let title = CGPoint(x: sourceFrame.minX + 275, y: sourceFrame.minY + 18)
-        try post(.leftMouseDown, title)
-        try post(.leftMouseUp, title)
-        _ = try wait("ArcForge did not regain focus before the files-only drag") {
-            NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier ? true : nil
-        }
-        let unused = try point("Unused.txt")
-        try post(.leftMouseDown, guide)
-        try post(.leftMouseUp, guide)
-        try post(.leftMouseDown, unused, flags: .maskCommand)
-        try post(.leftMouseUp, unused, flags: .maskCommand)
-        _ = try wait("The application did not select the two files") {
-            selected(namedRow(window, "Guide.txt")) && selected(namedRow(window, "Unused.txt"))
-                && !selected(namedRow(window, "Bundle Notes")) ? true : nil
-        }
-        try post(.mouseMoved, guide)
-        try post(.leftMouseDown, guide)
-        heldAt = guide
-        let start = CGPoint(x: guide.x + 12, y: guide.y)
-        try post(.leftMouseDragged, start)
-        for step in 1...14 {
-            let fraction = CGFloat(step) / 14
-            try post(.leftMouseDragged, CGPoint(x: start.x + (goal.x - start.x) * fraction,
-                                                y: start.y + (goal.y - start.y) * fraction))
-        }
-        heldAt = goal
-        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
-        try capture(output, "03-arcforge-files-over-finder")
-        print("Recorded copies while files were held over Finder: \(recordedCopies().count)")
-        try post(.leftMouseUp, goal)
-        heldAt = nil
-        let unusedFile = target.appendingPathComponent("Unused.txt")
-        do {
-            _ = try wait("Finder did not receive exactly the two files") {
-                (try? deliveredNames(in: target)) == ["Guide.txt", "Unused.txt"]
-                    && (try? Data(contentsOf: target.appendingPathComponent("Guide.txt"))) == Data("guide bytes\n".utf8)
-                    && (try? Data(contentsOf: unusedFile)) == Data("outside the selection\n".utf8) ? true : nil
-            }
-        } catch {
-            throw Failure("\(error). Destination: \((try? deliveredNames(in: target)) ?? [])")
-        }
-        _ = try wait("A copy written for the file URL stayed after Finder took the promises") {
-            recordedCopies().isEmpty ? true : nil
-        }
-        RunLoop.main.run(until: Date().addingTimeInterval(1))
-        try require(try deliveredNames(in: target) == ["Guide.txt", "Unused.txt"], "Finder received a file twice")
-        try require(try Data(contentsOf: archive) == source, "The original archive changed")
-        _ = finder.activate()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.7))
-        try capture(output, "04-finder-received-files-only")
-        print("Finder received the two selected files once each, and no copy stayed.")
 
         let existingGuide = target.appendingPathComponent("Guide.txt")
         let originalGuide = Data("original destination bytes\n".utf8)
         try originalGuide.write(to: existingGuide)
-        try FileManager.default.removeItem(at: unusedFile)
-        _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
+        let unusedFile = target.appendingPathComponent("Unused.txt")
+        if !bundled { try FileManager.default.removeItem(at: unusedFile) }
+        _ = application.activate()
         _ = try wait("ArcForge did not regain focus before the conflict replay") {
             hit(guide, owner: application.processIdentifier) ? true : nil
         }
@@ -430,6 +471,27 @@ private func verifyPromisedFiles(in target: URL) throws {
             }
         }
 
+        // The sandbox should require an explicit folder grant before any
+        // destructive confirmation. Later reviews can use the kept grant.
+        func resolveFolderGrant(_ action: String, requirePanel: Bool, frame: String) throws {
+            let showsPanel = try wait("ArcForge did not ask for access or show a replacement confirmation") {
+                if conflictButton("Allow") != nil { return true }
+                if conflictButton("Replace") != nil { return false }
+                return nil as Bool?
+            }
+            try require(!requirePanel || showsPanel, "ArcForge skipped the first destination folder grant")
+            guard showsPanel else { return }
+            let button = try wait("The destination grant has no \(action) button") { conflictButton(action) }
+            try require(try Data(contentsOf: existingGuide) == originalGuide,
+                        "The existing file changed before the access decision")
+            try capture(output, frame)
+            try require(AXUIElementPerformAction(button, kAXPressAction as CFString) == .success,
+                        "The folder panel did not accept \(action)")
+            _ = try wait("ArcForge did not dismiss the destination folder panel") {
+                conflictButton("Allow") == nil ? true : nil
+            }
+        }
+
         // Finder assigns an available name. ArcForge reviews conflicts
         // before writing the promised file or replacing the existing one.
         try drag(cancel: false, selection: ["Guide.txt"], existing: ["Guide.txt"])
@@ -461,8 +523,21 @@ private func verifyPromisedFiles(in target: URL) throws {
         let numberedGuide = target.appendingPathComponent("Guide 2.txt")
         try FileManager.default.removeItem(at: numberedGuide)
         do {
+            if bundled {
+                try drag(cancel: false, selection: ["Guide.txt"], existing: ["Guide.txt"])
+                try answerConflict("Review Replacement…", frame: "08-sandbox-review-before-denying")
+                try resolveFolderGrant("Cancel", requirePanel: true, frame: "09-sandbox-cancel-folder")
+                RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+                try require(conflictButton("Replace") == nil, "Canceling access opened a replacement confirmation")
+                try require(try deliveredNames(in: target) == ["Guide.txt"], "Canceling access wrote another file")
+                try require(try Data(contentsOf: existingGuide) == originalGuide, "Canceling access replaced the original")
+                print("Canceling the native folder grant left the existing destination untouched.")
+            }
             try drag(cancel: false, selection: ["Guide.txt"], existing: ["Guide.txt"])
             try answerConflict("Review Replacement…", frame: "08-finder-review-replacement")
+            if bundled {
+                try resolveFolderGrant("Allow", requirePanel: true, frame: "10-sandbox-allow-folder")
+            }
             try confirmReplacement("Cancel", frame: "09-finder-replace-cancel")
             _ = try wait("Cancel left a written item or a recovery copy") {
                 (try? deliveredNames(in: target)) == ["Guide.txt"] && recordedCopies().isEmpty ? true : nil
@@ -471,6 +546,9 @@ private func verifyPromisedFiles(in target: URL) throws {
 
             try drag(cancel: false, selection: ["Guide.txt"], existing: ["Guide.txt"])
             try answerConflict("Review Replacement…", frame: "10-finder-review-replacement")
+            if bundled {
+                try resolveFolderGrant("Allow", requirePanel: false, frame: "11-sandbox-allow-folder")
+            }
             try confirmReplacement("Replace", frame: "11-finder-replace-confirm")
             _ = try wait("The approved replacement did not reach Finder") {
                 (try? Data(contentsOf: existingGuide)) == Data("guide bytes\n".utf8)
