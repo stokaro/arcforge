@@ -421,19 +421,31 @@ private func verifyPromisedFiles(in target: URL) throws {
         }
         try post(.leftMouseDown, guide)
         try post(.leftMouseUp, guide)
-        func conflictButton(_ title: String) -> AXUIElement? {
+        func conflictNode(_ matches: (AXUIElement) -> Bool) -> AXUIElement? {
             var nodes = windows(app)
             for index in 0..<384 {
                 guard index < nodes.count else { break }
                 let node = nodes[index]
-                if attribute(node, "AXRole") as? String == "AXButton",
-                   attribute(node, "AXTitle") as? String == title {
-                    return node
-                }
+                if matches(node) { return node }
                 let children = attribute(node, "AXChildren") as? [AXUIElement] ?? []
                 nodes += children.prefix(max(0, 384 - nodes.count))
             }
             return nil
+        }
+
+        func conflictButton(_ title: String) -> AXUIElement? {
+            conflictNode {
+                attribute($0, "AXRole") as? String == "AXButton"
+                    && attribute($0, "AXTitle") as? String == title
+            }
+        }
+
+        func conflictNames(_ names: [String], question: (String) -> String) -> String? {
+            names.first { name in
+                conflictNode { node in
+                    ["AXTitle", "AXValue"].contains { attribute(node, $0) as? String == question(name) }
+                } != nil
+            }
         }
 
         func answerConflict(_ answer: String, frame: String) throws {
@@ -565,5 +577,126 @@ private func verifyPromisedFiles(in target: URL) throws {
         RunLoop.main.run(until: Date().addingTimeInterval(0.7))
         try capture(output, "12-finder-replaced-file")
         print("Finder received the confirmed replacement under Guide.txt. The ZIP is unchanged.")
+
+        if !bundled {
+            let existingUnused = target.appendingPathComponent("Unused.txt")
+            let originalUnused = Data("another existing file\n".utf8)
+            let archivedGuide = Data("guide bytes\n".utf8)
+            let archivedUnused = Data("outside the selection\n".utf8)
+            try originalGuide.write(to: existingGuide)
+            try originalUnused.write(to: existingUnused)
+            _ = application.activate()
+            let unused = try point("Unused.txt")
+            try post(.leftMouseDown, unused, flags: .maskCommand)
+            try post(.leftMouseUp, unused, flags: .maskCommand)
+            let selectedNames = ["Guide.txt", "Unused.txt"]
+
+            func answerBatchReplacement(
+                _ action: String,
+                frame: String,
+                existing: [String] = ["Guide.txt", "Unused.txt"],
+                beforeAnswer: (String) throws -> Void = { _ in }
+            ) throws -> String {
+                let question = try wait("A file in the batch did not have its own Review Replacement action") {
+                    conflictButton("Review Replacement…")
+                }
+                try require(AXUIElementPerformAction(question, kAXPressAction as CFString) == .success,
+                            "ArcForge did not start a batch file review")
+                let (decision, name) = try wait("ArcForge did not name the reviewed batch file") {
+                    guard conflictButton("Replace") != nil, let button = conflictButton(action),
+                          let name = conflictNames(selectedNames, question: { "Replace “\($0)”?" })
+                    else { return nil as (AXUIElement, String)? }
+                    return (button, name)
+                }
+                try require(try deliveredNames(in: target) == existing, "A batch review wrote an unexpected file")
+                try capture(output, frame)
+                try beforeAnswer(name)
+                try require(AXUIElementPerformAction(decision, kAXPressAction as CFString) == .success,
+                            "ArcForge did not accept the batch decision")
+                _ = try wait("ArcForge did not dismiss the batch file confirmation") {
+                    conflictButton("Replace") == nil ? true : nil
+                }
+                return name
+            }
+
+            func expectedBytes(guide: Data, unused: Data) -> Bool {
+                (try? Data(contentsOf: existingGuide)) == guide
+                    && (try? Data(contentsOf: existingUnused)) == unused
+            }
+
+            func oneReplacement(_ replaced: String) -> Bool {
+                expectedBytes(
+                    guide: replaced == "Guide.txt" ? archivedGuide : originalGuide,
+                    unused: replaced == "Unused.txt" ? archivedUnused : originalUnused
+                )
+            }
+
+            do {
+                try drag(cancel: false, selection: selectedNames, existing: selectedNames)
+                let first = try answerBatchReplacement("Replace", frame: "13-finder-first-batch-confirmation")
+                _ = try wait("Confirming one file did not replace only the file named in the dialog") {
+                    oneReplacement(first) ? true : nil
+                }
+                let stopped = try answerBatchReplacement("Cancel", frame: "14-finder-stop-remaining-conflict")
+                RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+                try require(first != stopped && oneReplacement(first), "Cancel changed the unapproved file")
+
+                try originalGuide.write(to: existingGuide)
+                try originalUnused.write(to: existingUnused)
+                try drag(cancel: false, selection: selectedNames, existing: selectedNames)
+                let (keep, kept) = try wait("ArcForge did not offer to keep both copies of a named file") {
+                    guard let button = conflictButton("Keep Both"),
+                          let name = conflictNames(selectedNames, question: { "Keep both items named “\($0)”?" })
+                    else { return nil as (AXUIElement, String)? }
+                    return (button, name)
+                }
+                try require(AXUIElementPerformAction(keep, kAXPressAction as CFString) == .success,
+                            "ArcForge did not accept Keep Both")
+                let numbered = kept.replacingOccurrences(of: ".txt", with: " 2.txt")
+                let numberedFile = target.appendingPathComponent(numbered)
+                let numberedBytes = kept == "Guide.txt" ? archivedGuide : archivedUnused
+                _ = try wait("Keep Both did not write the numbered copy") {
+                    (try? Data(contentsOf: numberedFile)) == numberedBytes ? true : nil
+                }
+                let replaced = try answerBatchReplacement("Replace", frame: "15-finder-mixed-batch",
+                                                          existing: (selectedNames + [numbered]).sorted())
+                _ = try wait("Keep Both changed the later replacement choice") {
+                    replaced != kept && oneReplacement(replaced) ? true : nil
+                }
+                try FileManager.default.removeItem(at: numberedFile)
+
+                try FileManager.default.removeItem(at: existingGuide)
+                try originalUnused.write(to: existingUnused)
+                try drag(cancel: false, selection: selectedNames, existing: ["Unused.txt"])
+                let reviewed = try answerBatchReplacement("Replace", frame: "16-finder-later-name-review",
+                                                          existing: ["Unused.txt"])
+                _ = try wait("The initial review was not used for the correct later file") {
+                    reviewed == "Unused.txt" && expectedBytes(guide: archivedGuide, unused: archivedUnused) ? true : nil
+                }
+                try require(try deliveredNames(in: target) == selectedNames, "The batch left a numbered copy")
+
+                try originalGuide.write(to: existingGuide)
+                try originalUnused.write(to: existingUnused)
+                try drag(cancel: false, selection: selectedNames, existing: selectedNames)
+                let changed = Data("changed after review\n".utf8)
+                let stale = try answerBatchReplacement("Replace", frame: "17-finder-stale-destination") { name in
+                    try changed.write(to: target.appendingPathComponent(name), options: .atomic)
+                }
+                RunLoop.main.run(until: Date().addingTimeInterval(2))
+                let staleNames = try deliveredNames(in: target)
+                try require(
+                    expectedBytes(guide: stale == "Guide.txt" ? changed : originalGuide,
+                                  unused: stale == "Unused.txt" ? changed : originalUnused)
+                        && conflictButton("Review Replacement…") == nil
+                        && staleNames == selectedNames,
+                    "A stale replacement did not stop the remaining promises"
+                )
+                try require(try Data(contentsOf: archive) == source, "The batch changed the original ZIP")
+                print("Finder handled separate batch choices, reviewed later files before writing and stopped on a stale target.")
+            } catch {
+                try? capture(output, "18-finder-batch-replace-failed")
+                throw error
+            }
+        }
     }
 }

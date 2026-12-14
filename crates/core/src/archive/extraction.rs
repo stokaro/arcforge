@@ -1530,7 +1530,8 @@ fn is_device_or_fifo(entry: &ArchiveEntry) -> bool {
     )
 }
 
-pub(super) fn portable_collision_key(path: &str) -> String {
+/// Compare archive output names across filesystems that fold case or normalize Unicode.
+pub fn portable_collision_key(path: &str) -> String {
     // Decomposition leaves ASCII unchanged, and default folding only
     // lowercases its uppercase letters.
     if path.is_ascii() {

@@ -1,6 +1,8 @@
 //! Bind an outbound drag to the selected rows of its current archive view.
 //! The native host invokes one writer per accepted promise off the UI thread.
 
+#[cfg(target_os = "macos")]
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 use std::path::Path;
@@ -21,7 +23,9 @@ use arcforge_core::archive::{
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 use arcforge_core::archive::ArchiveLimits;
 #[cfg(target_os = "macos")]
-use arcforge_core::archive::{ReviewedPromiseReplacement, extract_reviewed_promise};
+use arcforge_core::archive::{
+    ReviewedPromiseReplacement, extract_reviewed_promise, portable_collision_key,
+};
 
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 use super::folder_key;
@@ -222,11 +226,15 @@ struct Progress {
     #[cfg(target_os = "macos")]
     reviewing_drop: bool,
     #[cfg(target_os = "macos")]
-    keep_conflicts: bool,
+    kept_drop_names: BTreeSet<(std::path::PathBuf, String)>,
     /// Only the first promised output in a folder can inspect the rest of
     /// the selection before this drop has written any of its own files.
     #[cfg(target_os = "macos")]
     checked_drop_folders: BTreeSet<std::path::PathBuf>,
+    /// A conflict in a later promise may be reviewed before the first
+    /// output is written. Only its exact destination can use the review.
+    #[cfg(target_os = "macos")]
+    reviewed_drop_files: BTreeMap<std::path::PathBuf, ReviewedPromiseReplacement>,
     #[cfg(target_os = "macos")]
     drop_cancelled: bool,
     /// Why a file URL read during the drag could not be written. Reported
@@ -247,6 +255,13 @@ struct PromiseOutcome {
     warning: Option<String>,
     #[cfg(windows)]
     mark: arcforge_core::archive::DownloadMarkOutcome,
+}
+
+#[cfg(target_os = "macos")]
+struct FinderDropItem {
+    name: String,
+    duplicate: bool,
+    regular: bool,
 }
 
 #[derive(Clone)]
@@ -345,7 +360,7 @@ impl ArchiveWorkspace {
         let work = ArchiveDragWork::new();
         let for_apps = offers_apps(&document, &selections);
         let mut promises = Vec::with_capacity(selections.len());
-        let names: Arc<[String]> = selections.iter().map(|(name, _)| name.clone()).collect();
+        let items = finder_drop_items(&document, &selections);
         for (index, (name, selection)) in selections.into_iter().enumerate() {
             let directory = selection.directory;
             let open = for_apps.then(|| {
@@ -372,7 +387,7 @@ impl ArchiveWorkspace {
             promises.push(ArchiveDragRequest {
                 name,
                 directory,
-                write: self.promise_writer(&document, selection, (&names, index), &work, context),
+                write: self.promise_writer(&document, selection, (&items, index), &work, context),
                 open,
                 claimed: promise_claim(&work),
             });
@@ -505,12 +520,12 @@ impl ArchiveWorkspace {
         &self,
         document: &Arc<PreparedDocument>,
         selection: Selection,
-        (names, index): (&Arc<[String]>, usize),
+        (items, index): (&Arc<[FinderDropItem]>, usize),
         work: &ArchiveDragWork,
         context: &egui::Context,
     ) -> PromiseWriter {
         let document = Arc::clone(document);
-        let names = Arc::clone(names);
+        let items = Arc::clone(items);
         let repaint = context.clone();
         let cancel = work.cancel.clone();
         let state = work.state.clone();
@@ -525,62 +540,70 @@ impl ArchiveWorkspace {
             if cancel.is_cancelled() {
                 return Ok(MacPromiseDelivery::Cancelled);
             }
-            let conflict = if renamed {
-                Some(&names[index])
-            } else {
-                destination.parent().and_then(|folder| {
-                    let first = state.lock().is_ok_and(|mut progress| {
-                        progress.checked_drop_folders.insert(folder.to_owned())
-                    });
-                    if !first {
-                        return None;
-                    }
-                    let mut seen = BTreeSet::new();
-                    names.iter().enumerate().find_map(|(other, name)| {
-                        (!seen.insert(name)
-                            || (other != index && folder.join(name).symlink_metadata().is_ok()))
-                        .then_some(name)
-                    })
-                })
-            };
-            // A Finder-assigned name can also result from two selected
-            // items having the same basename. Replace is offered only for
-            // a single regular archive entry with an unambiguous original.
-            let original =
-                finder_replacement_target(&document, &selection, &names, destination, renamed);
-            let mut reviewed = None;
-            let mut access_hold = Vec::new();
-            if let Some(name) = conflict {
-                let question = DropQuestion::Choose {
-                    replacement: original
-                        .as_deref()
-                        .and_then(Path::parent)
-                        .map(Path::to_owned),
-                };
-                match ask_finder_drop(name, question, &state, &cancel, &repaint) {
-                    DropAnswer::KeepBoth => {}
-                    DropAnswer::CanReviewReplacement => {
-                        let path = original.as_deref().expect("offered replacement");
-                        access_hold = access.hold(path.parent());
-                        match ReviewedPromiseReplacement::review(&document.snapshot, path) {
-                            Ok(file) => {
-                                if ask_finder_drop(
-                                    name,
-                                    DropQuestion::ConfirmReplacement,
-                                    &state,
-                                    &cancel,
-                                    &repaint,
-                                ) == DropAnswer::Replace
-                                {
-                                    reviewed = Some(Ok(file));
-                                } else {
-                                    cancel.cancel();
-                                }
+            let folder = destination
+                .parent()
+                .ok_or_else(|| "The drop destination has no parent folder.".to_owned())?;
+            let requested = folder.join(&items[index].name);
+            let mut reviewed = state
+                .lock()
+                .ok()
+                .and_then(|mut progress| progress.reviewed_drop_files.remove(&requested).map(Ok));
+
+            // The first callback can see conflicts in later promises before
+            // this drop writes any of its own files. Later callbacks use
+            // Finder's assigned names so they do not conflict with our work.
+            let first = state
+                .lock()
+                .is_ok_and(|mut progress| progress.checked_drop_folders.insert(folder.to_owned()));
+            if reviewed.is_none()
+                && let Some(conflict) = finder_drop_conflict(&items, index, folder, renamed, first)
+            {
+                let item = &items[conflict];
+                let original = folder.join(&item.name);
+                let can_review = !item.duplicate
+                    && item.regular
+                    && finder_existing_regular(&original, conflict == index && renamed);
+                let keep_key = (folder.to_owned(), portable_collision_key(&item.name));
+                if !state
+                    .lock()
+                    .is_ok_and(|progress| progress.kept_drop_names.contains(&keep_key))
+                {
+                    let question = DropQuestion::Choose {
+                        replacement: can_review.then(|| folder.to_owned()),
+                    };
+                    match ask_finder_drop(&item.name, question, &state, &cancel, &repaint) {
+                        DropAnswer::KeepBoth => {
+                            if let Ok(mut progress) = state.lock() {
+                                progress.kept_drop_names.insert(keep_key);
                             }
-                            Err(error) => reviewed = Some(Err(error)),
                         }
+                        DropAnswer::CanReviewReplacement => {
+                            let _hold = access.hold([folder]);
+                            match ReviewedPromiseReplacement::review(&document.snapshot, &original)
+                            {
+                                Ok(file) => {
+                                    if ask_finder_drop(
+                                        &item.name,
+                                        DropQuestion::ConfirmReplacement,
+                                        &state,
+                                        &cancel,
+                                        &repaint,
+                                    ) == DropAnswer::Replace
+                                    {
+                                        if conflict == index {
+                                            reviewed = Some(Ok(file));
+                                        } else if let Ok(mut progress) = state.lock() {
+                                            progress.reviewed_drop_files.insert(original, file);
+                                        }
+                                    } else {
+                                        cancel.cancel();
+                                    }
+                                }
+                                Err(error) => reviewed = Some(Err(error)),
+                            }
+                        }
+                        DropAnswer::Cancel | DropAnswer::Replace => cancel.cancel(),
                     }
-                    DropAnswer::Cancel | DropAnswer::Replace => cancel.cancel(),
                 }
             }
             if cancel.is_cancelled() {
@@ -592,26 +615,29 @@ impl ArchiveWorkspace {
                 progress.current = None;
             });
             let replacing = reviewed.is_some();
+            let unused_promise = replacing && renamed;
             let result = {
                 let mut progress = |current: ExtractionProgress| {
                     update(&mut |progress| progress.current = Some(current.clone()));
                 };
                 match reviewed {
-                    Some(Ok(file)) => extract_finder_replacement(
-                        &document,
-                        &selection,
-                        original.as_deref().expect("reviewed replacement"),
-                        file,
-                        &cancel,
-                        &mut progress,
-                    ),
+                    Some(Ok(file)) => {
+                        let _hold = access.hold([folder]);
+                        extract_finder_replacement(
+                            &document,
+                            &selection,
+                            &requested,
+                            file,
+                            &cancel,
+                            &mut progress,
+                        )
+                    }
                     Some(Err(error)) => Err(error),
                     None => {
                         extract_promise(&document, &selection, destination, &cancel, &mut progress)
                     }
                 }
             };
-            drop(access_hold);
             let cancelled = matches!(&result, Err(ArchiveError::Cancelled))
                 || matches!(&result, Ok(report) if report.status == ExtractionStatus::Cancelled);
             let mut outcome = match result {
@@ -627,6 +653,9 @@ impl ArchiveWorkspace {
                 outcome.delivery = Ok(());
             }
             let delivery = outcome.delivery.clone();
+            if replacing && delivery.is_err() {
+                cancel.cancel();
+            }
             if let Ok(mut progress) = state.lock() {
                 progress.writing = false;
                 progress.current = None;
@@ -635,7 +664,7 @@ impl ArchiveWorkspace {
             }
             repaint.request_repaint();
             delivery.map(|()| {
-                if cancelled || replacing {
+                if cancelled || unused_promise {
                     MacPromiseDelivery::Cancelled
                 } else {
                     MacPromiseDelivery::Written
@@ -1150,9 +1179,6 @@ fn ask_finder_drop(
     let Ok(mut state) = progress.lock() else {
         return DropAnswer::Cancel;
     };
-    if matches!(question, DropQuestion::Choose { .. }) && state.keep_conflicts {
-        return DropAnswer::KeepBoth;
-    }
     let (reply, answer) = mpsc::channel();
     state.reviewing_drop = true;
     state.conflict = Some(DropConflict {
@@ -1174,9 +1200,6 @@ fn ask_finder_drop(
         }
     };
     if let Ok(mut state) = progress.lock() {
-        if answer == DropAnswer::KeepBoth {
-            state.keep_conflicts = true;
-        }
         state.reviewing_drop = false;
         state.conflict = None;
     }
@@ -1184,38 +1207,71 @@ fn ask_finder_drop(
 }
 
 #[cfg(target_os = "macos")]
-fn finder_replacement_target(
+fn finder_drop_items(
     document: &PreparedDocument,
-    selection: &Selection,
-    names: &[String],
-    assigned: &Path,
+    selections: &[(String, Selection)],
+) -> Arc<[FinderDropItem]> {
+    let keys: Vec<_> = selections
+        .iter()
+        .map(|(name, _)| portable_collision_key(name))
+        .collect();
+    let mut counts = BTreeMap::new();
+    for key in &keys {
+        *counts.entry(key).or_insert(0_u32) += 1;
+    }
+    let nested = document
+        .snapshot
+        .location
+        .as_ref()
+        .is_some_and(|location| location.is_nested());
+    selections
+        .iter()
+        .zip(&keys)
+        .map(|((name, selection), key)| FinderDropItem {
+            name: name.clone(),
+            duplicate: counts[key] > 1,
+            regular: !nested
+                && !selection.directory
+                && selection
+                    .entry
+                    .and_then(|entry| document.snapshot.entry(entry))
+                    .is_some_and(|entry| entry.kind == EntryKind::File && entry.link.is_none()),
+        })
+        .collect()
+}
+
+#[cfg(target_os = "macos")]
+fn finder_drop_conflict(
+    items: &[FinderDropItem],
+    index: usize,
+    folder: &Path,
     renamed: bool,
-) -> Option<std::path::PathBuf> {
-    let [name] = names else { return None };
-    if !renamed
-        || selection.directory
-        || document
-            .snapshot
-            .location
-            .as_ref()
-            .is_some_and(|location| location.is_nested())
-    {
+    first: bool,
+) -> Option<usize> {
+    if renamed {
+        return Some(index);
+    }
+    if !first {
         return None;
     }
-    let entry = document.snapshot.entry(selection.entry?)?;
-    if entry.kind != EntryKind::File || entry.link.is_some() {
-        return None;
-    }
-    let path = assigned.with_file_name(name);
-    if path == assigned {
-        return None;
-    }
+    items
+        .iter()
+        .enumerate()
+        .find(|(other, item)| {
+            item.duplicate
+                || (*other != index && folder.join(&item.name).symlink_metadata().is_ok())
+        })
+        .map(|(other, _)| other)
+}
+
+#[cfg(target_os = "macos")]
+fn finder_existing_regular(path: &Path, renamed: bool) -> bool {
     match path.symlink_metadata() {
-        Ok(metadata) if metadata.is_file() => Some(path),
-        // A sandboxed promise may only reach its assigned output. The
-        // folder decision grants access before reviewing the original.
-        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => Some(path),
-        _ => None,
+        Ok(metadata) => metadata.is_file(),
+        // The sandboxed callback can reach its assigned output while the
+        // earlier file is still protected. Review starts after a folder grant.
+        Err(error) if renamed && error.kind() == std::io::ErrorKind::PermissionDenied => true,
+        Err(_) => false,
     }
 }
 
@@ -1649,6 +1705,45 @@ fn drop_error(error: &ArchiveError) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn finder_batch_checks_later_conflicts_before_writing_and_trusts_each_assigned_name() {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("Guide.txt"), b"existing").unwrap();
+        let items = [
+            FinderDropItem {
+                name: "Notes.txt".into(),
+                duplicate: false,
+                regular: true,
+            },
+            FinderDropItem {
+                name: "Guide.txt".into(),
+                duplicate: false,
+                regular: true,
+            },
+        ];
+        assert_eq!(
+            finder_drop_conflict(&items, 0, folder.path(), false, true),
+            Some(1)
+        );
+        assert_eq!(
+            finder_drop_conflict(&items, 0, folder.path(), false, false),
+            None
+        );
+        assert_eq!(
+            finder_drop_conflict(&items, 1, folder.path(), true, false),
+            Some(1)
+        );
+        assert!(finder_existing_regular(
+            &folder.path().join("Guide.txt"),
+            true
+        ));
+        assert!(!finder_existing_regular(
+            &folder.path().join("absent.txt"),
+            true
+        ));
+    }
 
     #[cfg(target_os = "macos")]
     #[test]
