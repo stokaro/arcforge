@@ -323,6 +323,33 @@ impl DocumentDesktop {
         context.request_repaint_of(id);
     }
 
+    fn finish_root_close(&mut self, context: &egui::Context) {
+        let root = ViewportId::ROOT;
+        if !self.closing.contains(&root) {
+            return;
+        }
+        if self.children.is_empty() {
+            // The workspace handles a new native event. If it held the
+            // window for a modal result, finish that same request later.
+            if !context.input(|input| input.viewport().close_requested())
+                && !self.root.workspace.hold_window_close()
+            {
+                self.closing.remove(&root);
+                context.send_viewport_cmd(ViewportCommand::Close);
+            }
+            return;
+        }
+        context.send_viewport_cmd(ViewportCommand::CancelClose);
+        if !self.root.workspace.hold_window_close() {
+            self.root.workspace.save_layout(context);
+            self.root.workspace.release_closed_document();
+            self.closing.remove(&root);
+            self.root_hidden = true;
+            context.send_viewport_cmd(ViewportCommand::Visible(false));
+            self.advance_quit(context);
+        }
+    }
+
     fn observe_window_requests(&mut self, id: ViewportId, context: &egui::Context) {
         let window = if id == ViewportId::ROOT {
             &mut self.root
@@ -759,17 +786,7 @@ impl eframe::App for DocumentDesktop {
             self.closing.insert(id);
         }
         if id == ViewportId::ROOT {
-            if self.closing.contains(&id) && !self.children.is_empty() {
-                context.send_viewport_cmd(ViewportCommand::CancelClose);
-                if !self.root.workspace.hold_window_close() {
-                    self.root.workspace.save_layout(&context);
-                    self.root.workspace.release_closed_document();
-                    self.closing.remove(&id);
-                    self.root_hidden = true;
-                    context.send_viewport_cmd(ViewportCommand::Visible(false));
-                    self.advance_quit(&context);
-                }
-            }
+            self.finish_root_close(&context);
             if !self.root_hidden {
                 self.root.ui(ui, frame);
             }
@@ -811,6 +828,31 @@ impl eframe::App for DocumentDesktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_deferred_close_resumes_for_the_last_archive_window() {
+        let mut desktop = DocumentDesktop::new(
+            DesktopApp::default(),
+            None,
+            OpenRequestRouter::default(),
+            SystemRequest::default(),
+        );
+        let context = egui::Context::default();
+        // The previous frame intercepted Close while a native question was
+        // up. The next frame has no Close event and the workspace is ready.
+        desktop.closing.insert(ViewportId::ROOT);
+        let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+            desktop.finish_root_close(ui.ctx());
+        });
+        output.textures_delta.clear();
+        assert!(
+            output.viewport_output[&ViewportId::ROOT]
+                .commands
+                .contains(&ViewportCommand::Close)
+        );
+        assert!(desktop.closing.is_empty());
+        assert!(!desktop.root_hidden);
+    }
 
     #[test]
     fn equal_names_are_distinct_but_two_links_to_one_archive_share_a_window() {
