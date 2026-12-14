@@ -15,11 +15,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use windows_api::Win32::Foundation::{
-    DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, DV_E_FORMATETC, E_FAIL,
-    E_NOTIMPL, E_POINTER, GlobalFree, OLE_E_ADVISENOTSUPPORTED, S_OK,
+    DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, DV_E_FORMATETC, E_ABORT,
+    E_FAIL, E_NOTIMPL, E_POINTER, GlobalFree, OLE_E_ADVISENOTSUPPORTED, S_OK,
 };
 use windows_api::Win32::System::Com::{
-    DATADIR_GET, DVASPECT_CONTENT, FORMATETC, IAdviseSink, IDataObject, IDataObject_Impl,
+    DATADIR_GET, DVASPECT_CONTENT, FORMATETC, IAdviseSink, IBindCtx, IDataObject, IDataObject_Impl,
     IEnumFORMATETC, IEnumSTATDATA, STGMEDIUM, STGMEDIUM_0, TYMED_HGLOBAL,
 };
 use windows_api::Win32::System::DataExchange::RegisterClipboardFormatW;
@@ -33,9 +33,10 @@ use windows_api::Win32::System::Ole::{
 use windows_api::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
 use windows_api::Win32::UI::Shell::{
     CFSTR_INDRAGLOOP, CFSTR_LOGICALPERFORMEDDROPEFFECT, CFSTR_PASTESUCCEEDED,
-    CFSTR_PERFORMEDDROPEFFECT, DROPFILES, SHCreateStdEnumFmtEtc,
+    CFSTR_PERFORMEDDROPEFFECT, DROPFILES, IDataObjectAsyncCapability,
+    IDataObjectAsyncCapability_Impl, SHCreateStdEnumFmtEtc,
 };
-use windows_core::{BOOL, HRESULT, PCWSTR, Ref, implement};
+use windows_core::{BOOL, HRESULT, Interface, PCWSTR, Ref, implement};
 use windows_sys::Win32::Foundation::{
     HWND, LPARAM, LRESULT, POINT, WAIT_OBJECT_0, WAIT_TIMEOUT, WPARAM,
 };
@@ -55,6 +56,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use crate::OwnerWindow;
 
 const START_DRAG: u32 = WM_APP + 29;
+const FINISH_DRAG: u32 = WM_APP + 30;
 const PENDING: HRESULT = HRESULT(0x8000000a_u32 as i32);
 
 type Prepare = Box<dyn FnOnce() -> Result<PreparedDrop, String> + Send>;
@@ -65,16 +67,20 @@ type WantsFrame = Box<dyn Fn() -> bool>;
 /// The private staging lives at least until Explorer returns from Drop.
 pub struct PreparedDrop {
     paths: Vec<PathBuf>,
-    staging: Option<Box<dyn Send>>,
+    /// Retains a published staging tree if a stopped receiver may still use it.
+    retain_stage: Option<Keep>,
     /// Records the files as given away when Explorer handed them to an app.
     keep: Option<Keep>,
 }
 
 impl PreparedDrop {
-    pub fn new(paths: Vec<PathBuf>, staging: impl Send + 'static) -> Self {
+    pub fn staged(
+        paths: Vec<PathBuf>,
+        retain: impl FnOnce() -> Result<(), String> + Send + 'static,
+    ) -> Self {
         Self {
             paths,
-            staging: Some(Box::new(staging)),
+            retain_stage: Some(Box::new(retain)),
             keep: None,
         }
     }
@@ -90,7 +96,7 @@ impl PreparedDrop {
     ) -> Self {
         Self {
             paths,
-            staging: None,
+            retain_stage: None,
             keep: Some(Box::new(keep)),
         }
     }
@@ -101,11 +107,32 @@ impl PreparedDrop {
     pub fn kept(paths: Vec<PathBuf>) -> Result<Self, String> {
         Self {
             paths,
-            staging: None,
+            retain_stage: None,
             keep: None,
         }
         .with_explorer_paths()
     }
+    fn retain_after_drop(
+        &mut self,
+        outcome: HRESULT,
+        negotiated: DROPEFFECT,
+        copied: bool,
+        published: bool,
+        detached: bool,
+    ) -> Option<Keep> {
+        if copied {
+            None
+        } else if detached && published {
+            // A receiver could still be reading paths which we already
+            // gave it. Retain the copies or stage before releasing it.
+            self.keep.take().or_else(|| self.retain_stage.take())
+        } else if handed_to_app(outcome, negotiated, false) || (outcome.is_err() && published) {
+            self.keep.take()
+        } else {
+            None
+        }
+    }
+
     fn with_explorer_paths(mut self) -> Result<Self, String> {
         self.paths = std::mem::take(&mut self.paths)
             .into_iter()
@@ -117,7 +144,7 @@ impl PreparedDrop {
 
 impl Drop for PreparedDrop {
     fn drop(&mut self) {
-        let staging = self.staging.take();
+        let staging = self.retain_stage.take();
         let unkept = self.keep.take();
         if staging.is_some() || unkept.is_some() {
             // File handles can be released on the window thread. Remove the
@@ -140,6 +167,8 @@ struct Job {
     prepare: Prepare,
     open: Prepare,
     cancel: Cancel,
+    stopped: Box<dyn Fn() -> bool>,
+    writing: Box<dyn Fn()>,
     wants_frame: WantsFrame,
     done: Box<dyn FnOnce(DropCompletion)>,
 }
@@ -149,6 +178,37 @@ struct WindowState {
     active: Cell<bool>,
     took_release: Cell<bool>,
     pending: RefCell<Option<Job>>,
+    transfer: RefCell<Option<Transfer>>,
+}
+
+impl WindowState {
+    fn abort(&self) {
+        self.live.set(false);
+        self.pending.take();
+        if let Some(transfer) = self.transfer.take() {
+            (transfer.cancel)();
+            transfer.detach();
+        }
+    }
+
+    fn transfer_finished(&self) -> bool {
+        self.transfer.borrow().as_ref().is_some_and(|transfer| {
+            transfer.operation.get().receipt().is_some() || (transfer.stopped)()
+        })
+    }
+
+    fn finish_async(&self) {
+        if self.transfer_finished()
+            && let Some(transfer) = self.transfer.take()
+        {
+            if let Some((status, performed)) = transfer.operation.get().receipt() {
+                transfer.finish(status, performed, false);
+            } else {
+                transfer.detach();
+            }
+            self.active.set(false);
+        }
+    }
 }
 
 /// Hands a row drag to OLE after the application has returned from its frame.
@@ -165,6 +225,7 @@ impl ArchiveDrag {
             active: Cell::new(false),
             took_release: Cell::new(false),
             pending: RefCell::new(None),
+            transfer: RefCell::new(None),
         });
         // SAFETY: Attachment and teardown run on the owning window thread.
         // The adapter retains the state until it removes this subclass.
@@ -190,7 +251,8 @@ impl ArchiveDrag {
         &self,
         prepare: impl FnOnce() -> Result<PreparedDrop, String> + Send + 'static,
         open: impl FnOnce() -> Result<PreparedDrop, String> + Send + 'static,
-        cancel: impl Fn() + 'static,
+        (cancel, stopped): (impl Fn() + 'static, impl Fn() -> bool + 'static),
+        writing: impl Fn() + 'static,
         wants_frame: impl Fn() -> bool + 'static,
         done: impl FnOnce(DropCompletion) + 'static,
     ) -> bool {
@@ -201,6 +263,8 @@ impl ArchiveDrag {
             prepare: Box::new(prepare),
             open: Box::new(open),
             cancel: Box::new(cancel),
+            stopped: Box::new(stopped),
+            writing: Box::new(writing),
             wants_frame: Box::new(wants_frame),
             done: Box::new(done),
         }));
@@ -210,6 +274,16 @@ impl ArchiveDrag {
             return false;
         }
         true
+    }
+
+    /// Also observe cancellation during a frame. A target that never
+    /// calls EndOperation must not hold an archive window open.
+    pub fn poll_transfer(&self) {
+        if self.state.transfer_finished() {
+            // SAFETY: Post to the owning window so cleanup and its worker
+            // cannot reenter an egui frame through a nested paint.
+            unsafe { PostMessageW(self.window, FINISH_DRAG, 0, 0) };
+        }
     }
 
     pub fn take_pointer_release(&self) -> bool {
@@ -222,6 +296,7 @@ impl Drop for ArchiveDrag {
         if self.state.live.replace(false) {
             // SAFETY: This adapter installed the subclass on this window thread.
             unsafe { RemoveWindowSubclass(self.window, Some(window_message), 0) };
+            self.state.abort();
         }
     }
 }
@@ -243,33 +318,37 @@ unsafe extern "system" fn window_message(
     };
     match message {
         WM_NCDESTROY => {
-            state.live.set(false);
-            state.pending.take();
+            state.abort();
             // SAFETY: This is the subclass registered for this live owner.
             unsafe { RemoveWindowSubclass(window, Some(window_message), 0) };
         }
         START_DRAG => {
-            if let Some(Job {
-                prepare,
-                open,
-                cancel,
-                wants_frame,
-                done,
-            }) = state.pending.take()
-            {
-                state.active.set(true);
-                let result = if primary_down() {
+            if let Some(job) = state.pending.take() {
+                if primary_down() {
+                    state.active.set(true);
                     state.took_release.set(true);
                     // SAFETY: Release winit's capture on the window thread
                     // before OLE captures the pointer for the native drag.
                     unsafe { ReleaseCapture() };
-                    perform_drag(window, prepare, open, cancel, wants_frame)
+                    if let Some(transfer) = perform_drag(window, job) {
+                        if state.live.get() {
+                            state.transfer.replace(Some(transfer));
+                            state.finish_async();
+                        } else {
+                            (transfer.cancel)();
+                            transfer.detach();
+                        }
+                    } else {
+                        state.active.set(false);
+                    }
                 } else {
-                    DropCompletion::Canceled
-                };
-                state.active.set(false);
-                done(result);
+                    (job.done)(DropCompletion::Canceled);
+                }
             }
+            return 0;
+        }
+        FINISH_DRAG => {
+            state.finish_async();
             return 0;
         }
         _ => {}
@@ -378,8 +457,38 @@ impl IDropSource_Impl for Source_Impl {
     }
 }
 
-#[implement(IDataObject, Agile = false)]
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum AsyncDrop {
+    NotStarted,
+    Running,
+    Finished(HRESULT, DROPEFFECT),
+    Closed,
+}
+
+impl AsyncDrop {
+    fn receipt(self) -> Option<(HRESULT, DROPEFFECT)> {
+        let Self::Finished(status, effect) = self else {
+            return None;
+        };
+        // DoDragDrop has already accepted the transfer when EndOperation
+        // reports success. Its effect still determines whether it copied.
+        Some((
+            if status.is_ok() {
+                DRAGDROP_S_DROP
+            } else {
+                status
+            },
+            effect,
+        ))
+    }
+}
+
+#[implement(IDataObject, IDataObjectAsyncCapability, Agile = false)]
 struct Offer {
+    async_enabled: Cell<bool>,
+    operation: Rc<Cell<AsyncDrop>>,
+    writing: Box<dyn Fn()>,
+    stopped: Rc<dyn Fn() -> bool>,
     released: Rc<Cell<Option<Receiver>>>,
     in_drag: u16,
     feedback: [u16; 3],
@@ -388,9 +497,20 @@ struct Offer {
     prepared: Rc<RefCell<Option<Result<PreparedDrop, String>>>>,
     /// Explorer reported a performed copy: it copied the files itself.
     copied: Rc<Cell<bool>>,
+    published: Rc<Cell<bool>>,
     cancel: Rc<dyn Fn()>,
     owner: HWND,
     wants_frame: Rc<dyn Fn() -> bool>,
+}
+
+impl Offer {
+    fn data_closed(&self) -> bool {
+        (self.stopped)()
+            || matches!(
+                self.operation.get(),
+                AsyncDrop::Finished(..) | AsyncDrop::Closed
+            )
+    }
 }
 
 impl IDataObject_Impl for Offer_Impl {
@@ -399,6 +519,9 @@ impl IDataObject_Impl for Offer_Impl {
         // SAFETY: QueryGetData checked this caller-owned input pointer.
         if unsafe { (*format).cfFormat } == self.in_drag {
             return medium(&u32::from(self.released.get().is_none()).to_le_bytes());
+        }
+        if self.data_closed() {
+            return Err(E_ABORT.into());
         }
         let Some(receiver) = self.released.get() else {
             return Err(PENDING.into());
@@ -415,13 +538,23 @@ impl IDataObject_Impl for Offer_Impl {
                 &*self.cancel,
                 &*self.wants_frame,
             );
+            if self.data_closed() {
+                return Err(E_ABORT.into());
+            }
             self.prepared.replace(Some(result));
         }
         let prepared = self.prepared.borrow();
         let Some(Ok(prepared)) = prepared.as_ref() else {
             return Err(E_FAIL.into());
         };
-        medium(&file_list(&prepared.paths).ok_or(DV_E_FORMATETC)?)
+        let mut result = medium(&file_list(&prepared.paths).ok_or(DV_E_FORMATETC)?)?;
+        if self.data_closed() {
+            // SAFETY: OLE has not received this owned medium.
+            unsafe { ReleaseStgMedium(&raw mut result) };
+            return Err(E_ABORT.into());
+        }
+        self.published.set(true);
+        Ok(result)
     }
 
     fn QueryGetData(&self, format: *const FORMATETC) -> HRESULT {
@@ -513,31 +646,151 @@ impl IDataObject_Impl for Offer_Impl {
     }
 }
 
-fn perform_drag(
-    owner: HWND,
-    prepare: Prepare,
-    open: Prepare,
-    cancel: Cancel,
-    wants_frame: WantsFrame,
-) -> DropCompletion {
-    // SAFETY: This runs on the window thread, and every successful call has
-    // a paired OleUninitialize after both interfaces are released.
-    if let Err(error) = unsafe { OleInitialize(None) } {
-        return DropCompletion::Failed(error.to_string());
+impl IDataObjectAsyncCapability_Impl for Offer_Impl {
+    fn SetAsyncMode(&self, enabled: BOOL) -> windows_core::Result<()> {
+        self.async_enabled.set(enabled.as_bool());
+        Ok(())
     }
-    let result = copy_to_receiver(owner, prepare, open, cancel, wants_frame);
-    // SAFETY: OleInitialize above succeeded on this thread.
-    unsafe { OleUninitialize() };
-    result
+
+    fn GetAsyncMode(&self) -> windows_core::Result<BOOL> {
+        Ok(self.async_enabled.get().into())
+    }
+
+    fn StartOperation(&self, _: Ref<IBindCtx>) -> windows_core::Result<()> {
+        if self.data_closed()
+            || !self.async_enabled.get()
+            || self.released.get().is_none()
+            || self.operation.get() != AsyncDrop::NotStarted
+        {
+            return Err(E_FAIL.into());
+        }
+        self.operation.set(AsyncDrop::Running);
+        #[cfg(feature = "native-capture")]
+        eprintln!("archive drop: OLE started an asynchronous transfer");
+        (self.writing)();
+        Ok(())
+    }
+
+    fn InOperation(&self) -> windows_core::Result<BOOL> {
+        Ok((self.operation.get() == AsyncDrop::Running).into())
+    }
+
+    fn EndOperation(
+        &self,
+        status: HRESULT,
+        _: Ref<IBindCtx>,
+        effects: u32,
+    ) -> windows_core::Result<()> {
+        if self.operation.get() != AsyncDrop::Running {
+            return Err(E_FAIL.into());
+        }
+        self.operation
+            .set(AsyncDrop::Finished(status, DROPEFFECT(effects)));
+        #[cfg(feature = "native-capture")]
+        eprintln!("archive drop: OLE ended an asynchronous transfer");
+        // SAFETY: No pointer is passed. The owner thread finishes only after
+        // this COM call returns, or after DoDragDrop if it is still active.
+        if !self.owner.is_null() {
+            unsafe { PostMessageW(self.owner, FINISH_DRAG, 0, 0) };
+        }
+        Ok(())
+    }
 }
 
-fn copy_to_receiver(
+struct OleApartment;
+
+impl OleApartment {
+    fn enter() -> windows_core::Result<Self> {
+        // SAFETY: The guard is created on the window thread and stays there
+        // until its related drag interfaces have been released.
+        unsafe { OleInitialize(None) }?;
+        Ok(Self)
+    }
+}
+
+impl Drop for OleApartment {
+    fn drop(&mut self) {
+        // SAFETY: This pairs with the successful initialization above.
+        unsafe { OleUninitialize() };
+    }
+}
+
+struct Transfer {
+    operation: Rc<Cell<AsyncDrop>>,
+    prepared: Rc<RefCell<Option<Result<PreparedDrop, String>>>>,
+    copied: Rc<Cell<bool>>,
+    published: Rc<Cell<bool>>,
+    cancel: Rc<dyn Fn()>,
+    wants_frame: Rc<dyn Fn() -> bool>,
+    stopped: Rc<dyn Fn() -> bool>,
     owner: HWND,
-    prepare: Prepare,
-    open: Prepare,
-    cancel: Cancel,
-    wants_frame: WantsFrame,
-) -> DropCompletion {
+    negotiated: DROPEFFECT,
+    done: Box<dyn FnOnce(DropCompletion)>,
+    // Keep an OLE reference after DoDragDrop returns. The field order
+    // releases the interface before balancing OleInitialize.
+    _data: IDataObject,
+    _apartment: OleApartment,
+}
+
+impl Transfer {
+    fn detach(self) {
+        self.finish(DRAGDROP_S_CANCEL, DROPEFFECT_NONE, true);
+    }
+
+    fn finish(self, outcome: HRESULT, performed: DROPEFFECT, detached: bool) {
+        self.operation.set(AsyncDrop::Closed);
+        let mut prepared = self.prepared.take();
+        let copied = self.copied.get() || performed.0 & DROPEFFECT_COPY.0 != 0;
+        let keep = prepared
+            .as_mut()
+            .and_then(|prepared| prepared.as_mut().ok())
+            .and_then(|prepared| {
+                prepared.retain_after_drop(
+                    outcome,
+                    self.negotiated,
+                    copied,
+                    self.published.get(),
+                    detached,
+                )
+            });
+        let result = if let Some(keep) = keep
+            && let Err(error) = run_worker(self.owner, keep, &*self.cancel, &*self.wants_frame)
+        {
+            DropCompletion::Failed(error)
+        } else if detached {
+            DropCompletion::Canceled
+        } else {
+            match prepared {
+                Some(Ok(_)) if outcome == DRAGDROP_S_DROP && self.negotiated == DROPEFFECT_COPY => {
+                    DropCompletion::Copied
+                }
+                _ if (self.stopped)() => DropCompletion::Canceled,
+                Some(Err(error)) => DropCompletion::Failed(error),
+                _ if outcome.is_err() => DropCompletion::Failed(outcome.message()),
+                _ => DropCompletion::Canceled,
+            }
+        };
+        (self.done)(result);
+    }
+}
+
+fn perform_drag(owner: HWND, job: Job) -> Option<Transfer> {
+    let Job {
+        prepare,
+        open,
+        cancel,
+        stopped,
+        writing,
+        wants_frame,
+        done,
+    } = job;
+    let apartment = match OleApartment::enter() {
+        Ok(apartment) => apartment,
+        Err(error) => {
+            done(DropCompletion::Failed(error.to_string()));
+            return None;
+        }
+    };
     let register = |name: PCWSTR| {
         // SAFETY: The registered names are static null-terminated literals.
         unsafe { RegisterClipboardFormatW(name) as u16 }
@@ -550,14 +803,24 @@ fn copy_to_receiver(
     ]
     .map(register);
     if in_drag == 0 || feedback.contains(&0) {
-        return DropCompletion::Failed("Windows could not register the file drop formats".into());
+        done(DropCompletion::Failed(
+            "Windows could not register the file drop formats".into(),
+        ));
+        return None;
     }
     let released = Rc::new(Cell::new(None));
     let prepared = Rc::new(RefCell::new(None));
     let copied = Rc::new(Cell::new(false));
+    let published = Rc::new(Cell::new(false));
+    let operation = Rc::new(Cell::new(AsyncDrop::NotStarted));
     let cancel: Rc<dyn Fn()> = Rc::from(cancel);
     let wants_frame: Rc<dyn Fn() -> bool> = Rc::from(wants_frame);
+    let stopped: Rc<dyn Fn() -> bool> = Rc::from(stopped);
     let data: IDataObject = Offer {
+        async_enabled: Cell::new(false),
+        operation: operation.clone(),
+        writing,
+        stopped: stopped.clone(),
         released: released.clone(),
         in_drag,
         feedback,
@@ -565,36 +828,54 @@ fn copy_to_receiver(
         open: RefCell::new(Some(open)),
         prepared: prepared.clone(),
         copied: copied.clone(),
+        published: published.clone(),
         cancel: cancel.clone(),
         owner,
         wants_frame: wants_frame.clone(),
     }
     .into();
+    let mode = data
+        .cast::<IDataObjectAsyncCapability>()
+        .and_then(|capability| {
+            // SAFETY: This is our data object on its creating apartment.
+            unsafe { capability.SetAsyncMode(true) }
+        });
+    if let Err(error) = mode {
+        done(DropCompletion::Failed(error.to_string()));
+        return None;
+    }
     let source: IDropSource = Source::new(released, owner).into();
     let mut effect = DROPEFFECT_NONE;
     // SAFETY: The interfaces live through the modal loop, and effect is writable.
     let outcome = unsafe { DoDragDrop(&data, &source, DROPEFFECT_COPY, &raw mut effect) };
-    if handed_to_app(outcome, effect, copied.get()) {
-        let keep = prepared
-            .borrow_mut()
-            .as_mut()
-            .and_then(|prepared| prepared.as_mut().ok())
-            .and_then(|prepared| prepared.keep.take());
-        if let Some(keep) = keep
-            && let Err(error) = run_worker(owner, keep, &*cancel, &*wants_frame)
-        {
-            return DropCompletion::Failed(error);
+    drop(source);
+    let transfer = Transfer {
+        operation,
+        prepared,
+        copied,
+        published,
+        cancel,
+        wants_frame,
+        stopped,
+        owner,
+        negotiated: effect,
+        done,
+        _data: data,
+        _apartment: apartment,
+    };
+    if outcome == DRAGDROP_S_DROP {
+        if transfer.operation.get() == AsyncDrop::Running {
+            #[cfg(feature = "native-capture")]
+            eprintln!("archive drop: returned to the window during the OLE transfer");
+            return Some(transfer);
+        }
+        if let Some((result, effect)) = transfer.operation.get().receipt() {
+            transfer.finish(result, effect, false);
+            return None;
         }
     }
-    let prepared = prepared.borrow();
-    match prepared.as_ref() {
-        Some(Ok(_)) if outcome == DRAGDROP_S_DROP && effect == DROPEFFECT_COPY => {
-            DropCompletion::Copied
-        }
-        Some(Err(error)) => DropCompletion::Failed(error.clone()),
-        _ if outcome.is_err() => DropCompletion::Failed(outcome.message()),
-        _ => DropCompletion::Canceled,
-    }
+    transfer.finish(outcome, DROPEFFECT_NONE, false);
+    None
 }
 
 /// Run `work` on a worker while the window thread paints, as OLE's modal
@@ -803,8 +1084,28 @@ mod tests {
     }
 
     fn offer(copied: Rc<Cell<bool>>) -> IDataObject {
+        test_offer(
+            copied,
+            Rc::new(Cell::new(None)),
+            Rc::new(Cell::new(AsyncDrop::NotStarted)),
+            Box::new(|| {}),
+            Rc::new(|| false),
+        )
+    }
+
+    fn test_offer(
+        copied: Rc<Cell<bool>>,
+        released: Rc<Cell<Option<Receiver>>>,
+        operation: Rc<Cell<AsyncDrop>>,
+        writing: Box<dyn Fn()>,
+        stopped: Rc<dyn Fn() -> bool>,
+    ) -> IDataObject {
         Offer {
-            released: Rc::new(Cell::new(None)),
+            async_enabled: Cell::new(false),
+            operation,
+            writing,
+            stopped,
+            released,
             in_drag: 0xc100,
             feedback: FEEDBACK,
             prepare: RefCell::new(Some(Box::new(|| {
@@ -815,6 +1116,7 @@ mod tests {
             }))),
             prepared: Rc::new(RefCell::new(None)),
             copied,
+            published: Rc::new(Cell::new(false)),
             cancel: Rc::new(|| {}),
             owner: null_mut(),
             wants_frame: Rc::new(|| false),
@@ -830,6 +1132,82 @@ mod tests {
         assert!(offer.cast::<IMarshal>().is_err());
         assert!(source.cast::<IAgileObject>().is_err());
         assert!(source.cast::<IMarshal>().is_err());
+    }
+
+    #[test]
+    fn asynchronous_receipts_start_only_after_release_and_finish_once() {
+        let released = Rc::new(Cell::new(None));
+        let operation = Rc::new(Cell::new(AsyncDrop::NotStarted));
+        let started = Rc::new(Cell::new(0));
+        let data = test_offer(
+            Rc::new(Cell::new(false)),
+            released.clone(),
+            operation.clone(),
+            Box::new({
+                let started = started.clone();
+                move || started.set(started.get() + 1)
+            }),
+            Rc::new(|| false),
+        );
+        let capability = data.cast::<IDataObjectAsyncCapability>().unwrap();
+        // SAFETY: This test invokes its own apartment-bound object on the
+        // creating thread and passes null for the reserved bind context.
+        unsafe {
+            assert!(!capability.GetAsyncMode().unwrap().as_bool());
+            capability.SetAsyncMode(true).unwrap();
+            assert!(capability.GetAsyncMode().unwrap().as_bool());
+            assert!(capability.StartOperation(None).is_err());
+            assert_eq!(started.get(), 0);
+            released.set(Some(Receiver::Explorer));
+            capability.StartOperation(None).unwrap();
+            assert!(capability.InOperation().unwrap().as_bool());
+            assert_eq!(started.get(), 1);
+            assert!(capability.StartOperation(None).is_err());
+
+            capability
+                .EndOperation(S_OK, None, DROPEFFECT_COPY.0)
+                .unwrap();
+            assert!(!capability.InOperation().unwrap().as_bool());
+            assert_eq!(
+                operation.get().receipt(),
+                Some((DRAGDROP_S_DROP, DROPEFFECT_COPY))
+            );
+            assert!(capability.EndOperation(E_FAIL, None, 0).is_err());
+            assert_eq!(
+                operation.get().receipt(),
+                Some((DRAGDROP_S_DROP, DROPEFFECT_COPY))
+            );
+        }
+    }
+
+    #[test]
+    fn a_stopped_offer_returns_terminal_cancellation_without_preparing_paths() {
+        let data = test_offer(
+            Rc::new(Cell::new(false)),
+            Rc::new(Cell::new(Some(Receiver::Explorer))),
+            Rc::new(Cell::new(AsyncDrop::Running)),
+            Box::new(|| {}),
+            Rc::new(|| true),
+        );
+        let format = FORMATETC {
+            cfFormat: CF_HDROP.0,
+            dwAspect: DVASPECT_CONTENT.0,
+            lindex: -1,
+            tymed: TYMED_HGLOBAL.0 as u32,
+            ..FORMATETC::default()
+        };
+        // SAFETY: The object and complete format live on this apartment.
+        let result = unsafe { data.GetData(&raw const format) };
+        let Err(error) = result else {
+            panic!("a stopped transfer returned files")
+        };
+        assert_eq!(error.code(), E_ABORT);
+    }
+
+    #[test]
+    fn a_failed_async_receipt_keeps_the_native_error() {
+        let operation = AsyncDrop::Finished(E_FAIL, DROPEFFECT_NONE);
+        assert_eq!(operation.receipt(), Some((E_FAIL, DROPEFFECT_NONE)));
     }
 
     #[test]
@@ -896,6 +1274,51 @@ mod tests {
         assert!(!handed_to_app(DRAGDROP_S_DROP, DROPEFFECT_COPY, true));
         assert!(!handed_to_app(DRAGDROP_S_DROP, DROPEFFECT_NONE, false));
         assert!(!handed_to_app(DRAGDROP_S_CANCEL, DROPEFFECT_COPY, false));
+    }
+
+    #[test]
+    fn an_async_copy_receipt_and_a_shortcut_keep_different_paths() {
+        let paths = || vec![PathBuf::from(r"C:\copy\Notes.txt")];
+        let folder = AsyncDrop::Finished(S_OK, DROPEFFECT_COPY)
+            .receipt()
+            .unwrap();
+        let shortcut = AsyncDrop::Finished(S_OK, DROPEFFECT_NONE)
+            .receipt()
+            .unwrap();
+        let mut prepared = PreparedDrop::unless_copied(paths(), || Ok(()));
+        assert!(
+            prepared
+                .retain_after_drop(
+                    folder.0,
+                    DROPEFFECT_COPY,
+                    folder.1 == DROPEFFECT_COPY,
+                    true,
+                    false
+                )
+                .is_none()
+        );
+        assert!(
+            prepared
+                .retain_after_drop(
+                    shortcut.0,
+                    DROPEFFECT_COPY,
+                    shortcut.1 == DROPEFFECT_COPY,
+                    true,
+                    false
+                )
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn stopping_keeps_only_already_published_staging() {
+        for published in [false, true] {
+            let mut stage =
+                PreparedDrop::staged(vec![PathBuf::from(r"C:\copy\Notes.txt")], || Ok(()));
+            let keep =
+                stage.retain_after_drop(DRAGDROP_S_CANCEL, DROPEFFECT_COPY, false, published, true);
+            assert_eq!(keep.is_some(), published);
+        }
     }
 
     #[test]

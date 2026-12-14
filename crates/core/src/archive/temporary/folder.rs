@@ -192,6 +192,16 @@ impl PrivateFolder {
         drop(self.dir.take());
         Ok(())
     }
+
+    /// Retain a tree a receiver already received, even if its retention
+    /// marker cannot be written. Report that error without deleting the tree.
+    pub fn retain_published(mut self) -> io::Result<()> {
+        let saved = write_atomic(self.dir(), HANDED_OFF, b"1\n");
+        // Even without a marker, leave the tree for recovery. The session
+        // must not retry removal when it ends.
+        drop(self.dir.take());
+        saved
+    }
 }
 
 impl Drop for PrivateFolder {

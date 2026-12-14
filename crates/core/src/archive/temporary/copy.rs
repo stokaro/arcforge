@@ -662,6 +662,15 @@ impl TemporaryCopy {
     /// Persist the drag handoff before publishing the local path.
     /// The recovery scan leaves an unchanged copy in place during the grace period.
     pub fn mark_dragged_out(&mut self, snapshot: &ArchiveSnapshot) -> io::Result<()> {
+        self.prepare_drag_handoff(snapshot)?;
+        self.mark_handed_off();
+        Ok(())
+    }
+
+    /// Give an offered path a durable recovery grace period before the
+    /// receiver can use it. It remains removable on normal drop until a
+    /// receiver takes ownership.
+    pub fn prepare_drag_handoff(&mut self, snapshot: &ArchiveSnapshot) -> io::Result<()> {
         if snapshot.path() != self.source() || snapshot.metadata_revision != self.source_revision()
         {
             return Err(io::Error::other(
@@ -682,7 +691,6 @@ impl TemporaryCopy {
             }
             return Err(error);
         }
-        self.mark_handed_off();
         Ok(())
     }
 

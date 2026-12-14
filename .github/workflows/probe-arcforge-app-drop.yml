@@ -9,6 +9,10 @@ on:
         description: Also exercise the app icon in a Finder window on macOS
         type: boolean
         default: false
+      windows_only:
+        description: Exercise the Windows receiver and Explorer shortcut without the macOS matrix
+        type: boolean
+        default: false
   push:
     branches: [feat/540-remaining]
 
@@ -17,7 +21,7 @@ permissions:
 
 jobs:
   dock-drop:
-    if: github.event_name != 'schedule' || github.repository == 'stokaro/arcforge'
+    if: (github.event_name != 'schedule' || github.repository == 'stokaro/arcforge') && !inputs.windows_only
     strategy:
       fail-fast: false
       matrix:
