@@ -133,6 +133,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked --target $env:TARGET -p arcforge-ui-egui --lib an_app_on_windows
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --target $env:TARGET -p arcforge-ui-egui --lib explorer_
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo build --locked --target $env:TARGET -p arcforge --features native-capture
           exit $LASTEXITCODE
       - name: Prepare the CI-only native GUI renderer

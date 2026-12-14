@@ -221,10 +221,15 @@ try {
     }
     Capture-Desktop 'app-drop-ready'
     if (@(Get-CopyFolders).Count -ne 0) { throw 'The recovery folder already holds copies.' }
-    function Drag-ToNotepad([bool]$Cancel, [string]$Frame) {
+    function Drag-FromArchive([bool]$Cancel, [string]$Frame, [IntPtr]$Explorer = [IntPtr]::Zero) {
         $existing = @(Get-CopyFolders).Count
         $null = [ArcForgeDesktop]::SetForegroundWindow($source)
         $null = [AppDropDesktop]::SetCursorPos($x, $y)
+        if ([AppDropDesktop]::RootAt($x, $y) -ne $source -or
+            ($Explorer -ne [IntPtr]::Zero -and [AppDropDesktop]::RootAt($dropX, $dropY) -ne $Explorer)) {
+            Capture-Desktop $Frame
+            throw 'The archive row or drop target is covered.'
+        }
         [AppDropDesktop]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
         try {
             Start-Sleep -Milliseconds 170
@@ -244,13 +249,13 @@ try {
         } finally { [AppDropDesktop]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
     }
 
-    Drag-ToNotepad $true 'app-drop-held-before-escape'
+    Drag-FromArchive $true 'app-drop-held-before-escape'
     Start-Sleep -Seconds 2
     if (@(Get-CopyFolders).Count -ne 0) { throw 'A canceled drag wrote a recovery-folder copy.' }
     if (@(Find-NamesContaining $editor $entryName).Count -ne 0) { throw 'Notepad opened the file after a canceled drag.' }
     Write-Output 'Escape over Notepad wrote no copy, and Notepad opened nothing.'
 
-    Drag-ToNotepad $false 'app-drop-held'
+    Drag-FromArchive $false 'app-drop-held'
 
     $copy = Wait-For 'the recorded recovery-folder copy' {
         if (@(Get-Copies).Count -eq 1 -and @(Get-CopyFolders).Count -eq 1) {
@@ -321,7 +326,8 @@ try {
     # Explorer got, so that app opens a recorded copy that stays, while a
     # drop on the folder itself leaves no copy behind.
     $saved = Read-Entry $entryName
-    $notepad.Kill()
+    $savedHash = (Get-FileHash -LiteralPath $archive).Hash
+    if (-not $notepad.HasExited) { $notepad.Kill(); $notepad.WaitForExit() }
     $folder = New-Item -ItemType Directory -Path (Join-Path $Output 'shortcuts')
     $shell = New-Object -ComObject WScript.Shell
     $link = $shell.CreateShortcut((Join-Path $folder.FullName 'Notepad.lnk'))
@@ -354,9 +360,14 @@ try {
     $dropX = [int]($target.Left + [Math]::Min(24, $target.Width / 2))
     $dropY = [int]($target.Top + $target.Height / 2)
     $known = @(Get-Copies | ForEach-Object FullName)
-    Drag-ToNotepad $false 'app-drop-held-over-explorer-shortcut'
-    $record = Wait-For 'a new recorded copy for the shortcut' {
-        @(Get-Copies | Where-Object { $known -notcontains $_.FullName }) | Select-Object -First 1
+    Drag-FromArchive $false 'app-drop-held-over-explorer-shortcut' $explorerHandle
+    $record = Wait-For 'a new copy recorded as dragged out for the shortcut' {
+        foreach ($candidate in Get-Copies) {
+            if ($known -contains $candidate.FullName) { continue }
+            $state = Get-Content -LiteralPath $candidate.FullName -Raw | ConvertFrom-Json
+            $dragged = $state.PSObject.Properties['dragged_out_at']
+            if ($null -ne $dragged -and $null -ne $dragged.Value) { return $candidate }
+        }
     } 25
     $given = Get-ChildItem -LiteralPath $record.Directory.FullName -Recurse -Filter $entryName -File | Select-Object -First 1
     $started = Wait-For 'Notepad started from the shortcut with the recorded copy' {
@@ -371,8 +382,6 @@ try {
     Start-Sleep -Seconds 3
     if (-not (Test-Path -LiteralPath $given.FullName)) { throw 'The copy given through the shortcut was removed.' }
     if ([IO.File]::ReadAllText($given.FullName) -cne $saved) { throw 'The shortcut copy does not hold the entry.' }
-    $dragged = (Get-Content -LiteralPath $record.FullName -Raw | ConvertFrom-Json).PSObject.Properties['dragged_out_at']
-    if ($null -eq $dragged -or $null -eq $dragged.Value) { throw 'The shortcut copy is not recorded as dragged out.' }
     Capture-Desktop 'app-drop-explorer-shortcut-opened'
     Stop-Process -Id $started.ProcessId -Force
     Write-Output "The Notepad shortcut in Explorer opened the recorded copy $($given.FullName)."
@@ -382,11 +391,16 @@ try {
     $area = $explorer.Current.BoundingRectangle
     $dropX = [int]($area.Left + $area.Width * .6)
     $dropY = [int]($area.Top + $area.Height * .75)
-    Drag-ToNotepad $false 'app-drop-held-over-explorer-folder'
-    $placed = Join-Path $folder.FullName $entryName
+    $otherRow = Wait-For 'the Other.txt row after Save' { Find-Row $source 'Other.txt' } 25
+    $bounds = $otherRow.Current.BoundingRectangle
+    $x = [int]($bounds.Left + [Math]::Min(66, $bounds.Width / 2))
+    $y = [int]($bounds.Top + $bounds.Height / 2)
+    Drag-FromArchive $false 'app-drop-held-over-explorer-folder' $explorerHandle
+    $placed = Join-Path $folder.FullName 'Other.txt'
     $null = Wait-For 'the copy in the Explorer folder' {
-        (Test-Path -LiteralPath $placed) -and [IO.File]::ReadAllText($placed) -ceq $saved
+        (Test-Path -LiteralPath $placed) -and [IO.File]::ReadAllText($placed) -ceq "outside the selection`n"
     } 25
+    if ((Get-FileHash -LiteralPath $archive).Hash -cne $savedHash) { throw 'The drops changed the ZIP.' }
     $null = Wait-For 'the copy for Explorer to go after the drop' { @(Get-CopyFolders).Count -eq $copies } 15
     if (@(Get-Copies | Where-Object { $known -notcontains $_.FullName }).Count -ne 1) {
         throw 'The folder drop left a recorded copy.'
@@ -406,4 +420,5 @@ try {
 if ($process.ExitCode -ne 0) { throw "ArcForge exited with $($process.ExitCode)." }
 if (-not (Test-Path -LiteralPath $copy.FullName)) { throw 'Quitting removed the copy Notepad was given.' }
 if ((Get-FileHash -LiteralPath $archive).Hash -ceq $originalHash) { throw 'The archive was not updated.' }
-Write-Output 'Quitting kept the copy that was given to Notepad.'
+if (-not (Test-Path -LiteralPath $given.FullName)) { throw 'Quitting removed the copy opened through the Explorer shortcut.' }
+Write-Output 'Quitting kept both copies that were given to Notepad.'

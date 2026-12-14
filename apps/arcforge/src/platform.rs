@@ -1478,16 +1478,16 @@ impl NativeShell {
                         }
                         // Explorer may start an app with these paths; the
                         // copies are recorded then and removed otherwise.
-                        let copies = take(&open)?()?;
+                        let copies = take(&open)?(true)?;
                         Ok(PreparedDrop::unless_copied(
                             copies.paths().to_vec(),
-                            move || copies.hand_off(),
+                            move || copies.hand_off_published(),
                         ))
                     },
                     // Recorded before the app gets the paths, so that the
                     // copies stay and are watched.
                     move || {
-                        let copies = take(&for_app)?()?;
+                        let copies = take(&for_app)?(false)?;
                         let prepared = PreparedDrop::kept(copies.paths().to_vec())?;
                         copies.hand_off()?;
                         Ok(prepared)

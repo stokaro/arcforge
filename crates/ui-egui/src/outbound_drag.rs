@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 use arcforge_core::archive::temporary::{
-    CopyOrigin, PrivateFolder, Sensitivity, Session, TemporaryCopy,
+    CopyOptions, CopyOrigin, PrivateFolder, Sensitivity, Session, TemporaryCopy,
 };
 use arcforge_core::archive::{
     ArchiveCapability, CancellationToken, EntryId, EntryKind, ExtractionProgress, NameState,
@@ -84,10 +84,11 @@ pub struct WindowsArchiveDrop {
 pub struct WindowsArchiveDragRequest {
     /// Explorer copies a private staging folder that goes after the drop.
     pub stage: Box<dyn FnOnce() -> Result<WindowsArchiveDrop, String> + Send>,
-    /// Another app gets recovery-folder copies that stay and are watched.
-    pub open: Box<dyn FnOnce() -> Result<AppCopies, String> + Send>,
+    /// An app gets recovery-folder copies that stay and are watched.
+    /// Ask to preserve archived metadata when Explorer may copy the files.
+    pub open: Box<dyn FnOnce(bool) -> Result<AppCopies, String> + Send>,
     /// Whether Explorer gets `open`'s copies instead of the staging: files
-    /// within [`APP_DRAG_LIMIT`]. Explorer can give the paths to an app
+    /// within [`APP_DRAG_LIMIT`] that may be opened by an app. Explorer can give the paths to an app
     /// through a shortcut or a program in its window, and then the copies
     /// stay and are watched; they go when Explorer reports that it copied
     /// them.
@@ -302,7 +303,10 @@ impl ArchiveWorkspace {
                             return Arc::new(move || Err(error.clone())) as AppOpener;
                         }
                     },
-                    origin,
+                    copy_options: CopyOptions {
+                        origin,
+                        ..CopyOptions::default()
+                    },
                     cancel: work.cancel.clone(),
                     progress: work.state.clone(),
                     repaint: context.clone(),
@@ -495,7 +499,10 @@ impl ArchiveWorkspace {
             generation: self.generation,
         };
         let work = ArchiveDragWork::new();
-        let explorer_copies = offers_apps(&document, &selections);
+        let explorer_copies = offers_apps(&document, &selections)
+            && selections
+                .iter()
+                .all(|(name, _)| !crate::open_file::opens_as_program(Path::new(name)));
         let copies = (
             Arc::clone(&document),
             selections.clone(),
@@ -503,13 +510,16 @@ impl ArchiveWorkspace {
             work.state.clone(),
             context.clone(),
         );
-        let open = move || {
+        let open = move |preserve_metadata| {
             let (document, selections, cancel, progress, repaint) = copies;
             AppCopyPlan {
                 document,
                 selections,
                 session: session?,
-                origin,
+                copy_options: CopyOptions {
+                    origin,
+                    preserve_metadata,
+                },
                 cancel,
                 progress,
                 repaint,
@@ -608,7 +618,10 @@ impl ArchiveWorkspace {
             document,
             selections,
             session,
-            origin,
+            copy_options: CopyOptions {
+                origin,
+                ..CopyOptions::default()
+            },
             cancel: work.cancel.clone(),
             progress: work.state.clone(),
             repaint: context.clone(),
@@ -817,7 +830,7 @@ struct AppCopyPlan {
     document: Arc<PreparedDocument>,
     selections: Vec<(String, Selection)>,
     session: Arc<Session>,
-    origin: CopyOrigin,
+    copy_options: CopyOptions,
     cancel: CancellationToken,
     progress: Arc<Mutex<Progress>>,
     repaint: egui::Context,
@@ -832,7 +845,7 @@ impl AppCopyPlan {
             document,
             selections,
             session,
-            origin,
+            copy_options,
             cancel,
             progress,
             repaint,
@@ -928,7 +941,7 @@ impl AppCopyPlan {
                         reserved,
                         &document.snapshot,
                         entry,
-                        origin,
+                        copy_options,
                         &cancel,
                     )
                     .map_err(|error| drop_error(&error))?;
@@ -975,6 +988,16 @@ impl AppCopies {
     /// Record the copies as handed to another app, so that they stay in
     /// the recovery folder and are watched.
     pub fn hand_off(self) -> Result<(), String> {
+        self.record_handoff(false)
+    }
+
+    /// Explorer can open the files before OLE reports the drop result.
+    #[cfg(windows)]
+    pub fn hand_off_published(self) -> Result<(), String> {
+        self.record_handoff(true)
+    }
+
+    fn record_handoff(self, already_published: bool) -> Result<(), String> {
         let Self {
             mut copies,
             staging,
@@ -984,16 +1007,29 @@ impl AppCopies {
             repaint,
             ..
         } = self;
-        let recorded = copies
-            .iter_mut()
-            .try_for_each(|copy| copy.mark_dragged_out(&document.snapshot));
+        let mut recorded = Ok(());
+        for copy in &mut copies {
+            if already_published {
+                copy.mark_handed_off();
+            }
+            if let Err(error) = copy.mark_dragged_out(&document.snapshot) {
+                if recorded.is_ok() {
+                    recorded = Err(error);
+                }
+                if !already_published {
+                    break;
+                }
+            }
+        }
         let retained = match (recorded, staging) {
             (Ok(()), Some(staging)) => staging.keep_after_handoff(),
             (result, _) => result,
         };
         if let Err(error) = retained {
-            for copy in copies {
-                let _ = copy.remove();
+            if !already_published {
+                for copy in copies {
+                    let _ = copy.remove();
+                }
             }
             return Err(format!("The temporary copy could not be recorded: {error}"));
         }

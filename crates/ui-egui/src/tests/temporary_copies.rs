@@ -2763,6 +2763,78 @@ fn a_file_url_read_after_the_drag_ended_gives_a_watched_copy() {
 
 #[cfg(windows)]
 #[test]
+fn explorer_folder_drops_can_extract_script_files() {
+    let fixture = Fixture::new(b"example.CMD");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    drag_first_row(&mut workspace, &context);
+    let (request, _work) = workspace.prepare_windows_archive_drag(&context).unwrap();
+    assert!(!request.explorer_copies);
+    assert!((request.open)(false).is_err());
+    let drop = (request.stage)().unwrap();
+    assert_eq!(drop.paths[0].file_name().unwrap(), "example.CMD");
+    assert_eq!(fs::read(&drop.paths[0]).unwrap(), b"Fixture preview\n");
+}
+
+#[cfg(windows)]
+#[test]
+fn explorer_prepared_copy_keeps_the_archived_modification_time() {
+    const UTC_SECONDS: u32 = 1_655_209_800;
+    let fixture = Fixture::new(b"notes.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_records(
+            &[(b"notes.txt", b"Fixture preview\n", 0)],
+            Some((UTC_SECONDS, 0o100644)),
+        ),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    drag_first_row(&mut workspace, &context);
+    let (request, _work) = workspace.prepare_windows_archive_drag(&context).unwrap();
+    assert!(request.explorer_copies);
+    let copies = (request.open)(true).unwrap();
+    let modified = fs::metadata(&copies.paths()[0])
+        .unwrap()
+        .modified()
+        .unwrap();
+    assert_eq!(
+        modified,
+        std::time::UNIX_EPOCH + std::time::Duration::from_secs(u64::from(UTC_SECONDS))
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn explorer_published_copy_survives_failure_to_record_the_handoff() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    drag_first_row(&mut workspace, &context);
+    let (request, _work) = workspace.prepare_windows_archive_drag(&context).unwrap();
+    assert!(request.explorer_copies);
+    let copies = (request.open)(true).unwrap();
+    let payload = copies.paths()[0].clone();
+    let record = payload
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("copy.json");
+    let backup = record.with_extension("backup");
+    fs::rename(&record, &backup).unwrap();
+    fs::create_dir(&record).unwrap();
+    fs::write(&payload, b"The app saved an edit").unwrap();
+    let outcome = copies.hand_off_published();
+    assert!(outcome.is_err());
+    assert_eq!(fs::read(&payload).unwrap(), b"The app saved an edit");
+    fs::remove_dir(&record).unwrap();
+    fs::rename(&backup, &record).unwrap();
+}
+
+#[cfg(windows)]
+#[test]
 fn an_app_on_windows_gets_recorded_copies_that_stay_watched_after_closing() {
     let fixture = Fixture::new(b"notes.txt");
     let context = egui::Context::default();
@@ -2771,7 +2843,7 @@ fn an_app_on_windows_gets_recorded_copies_that_stay_watched_after_closing() {
     drag_first_row(&mut workspace, &context);
     let (request, work) = workspace.prepare_windows_archive_drag(&context).unwrap();
     workspace.native_archive_drag_started(work, &context);
-    let copies = (request.open)().unwrap();
+    let copies = (request.open)(false).unwrap();
     let path = copies.paths()[0].clone();
     assert_eq!(path.file_name().unwrap(), "notes.txt");
     copies.hand_off().unwrap();

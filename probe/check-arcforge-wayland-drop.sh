@@ -284,9 +284,9 @@ for scene in "${scenes[@]}"; do
     wait_for 'the receiver accepting the offered URI format' fresh_lines "$receiver_log" \
         "$dst_line" 'wl_data_offer[@#][0-9]+\.accept\([^)]*"text/uri-list"\)'
     # Thunar requires the list during hover. Nautilus can prefetch the list
-    # too, so use the source's protocol trace to distinguish its two paths.
+    # too, so use the receiver's request to distinguish its two paths.
     if [[ "$mode" == thunar ]] || { [[ "$mode" == nautilus ]] &&
-        fresh_lines "$output/arcforge-protocol.log" "$src_line" 'wl_data_source[@#][0-9]+\.send\("text/uri-list"'; }; then
+        fresh_lines "$receiver_log" "$dst_line" 'wl_data_offer[@#][0-9]+\.receive\("text/uri-list"'; }; then
         wait_for "the exact private copy for $receiver_name's hover request" private_copy_matches "$((existing + 1))"
         printf '%s: %s requested the list during hover and ArcForge prepared the exact private copy\n' "$scene" "$receiver_name"
     else
