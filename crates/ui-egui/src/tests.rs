@@ -12113,7 +12113,7 @@ fn embedded_quick_look_detaches_for_hex_and_when_the_selection_changes() {
     context.set_embed_viewports(false);
 
     let latest = std::rc::Rc::new(std::cell::Cell::new(false));
-    workspace.set_embedded_quick_look({
+    workspace.set_embedded_quick_look(|_, _| true, {
         let latest = latest.clone();
         move |request| {
             latest.set(request.is_some());
@@ -12124,10 +12124,11 @@ fn embedded_quick_look_detaches_for_hex_and_when_the_selection_changes() {
     workspace.open_preview_window(&context);
     let entry = document.entry(0).unwrap();
     assert!(workspace.prepare_quick_look(&context, &document, entry));
-    let quick_look::Phase::Encoding(result) = &workspace.quick_look_phase else {
+    let quick_look::Phase::Preparing(preparation) = &workspace.quick_look_phase else {
         panic!("system Image mode starts a bounded projection");
     };
-    let file = result
+    let file = preparation
+        .result
         .recv_timeout(std::time::Duration::from_secs(5))
         .unwrap()
         .expect("generated Quick Look PNG");
@@ -12162,6 +12163,80 @@ fn embedded_quick_look_detaches_for_hex_and_when_the_selection_changes() {
         !latest.get(),
         "the previous file must disappear before the new preview loads"
     );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn embedded_quick_look_uses_the_verified_pdf_and_keeps_hex_in_the_same_window() {
+    // The test observes the file passed to AppKit. AppKit rendering is tested separately.
+    let bytes = b"%PDF-1.6\n%\xff\x00\xfe\n%%EOF\n";
+    let fixture = Fixture::new(b"Report.pdf");
+    fs::write(&fixture.path, stored_zip(b"Report.pdf", bytes)).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    context.set_embed_viewports(false);
+
+    let shown = std::rc::Rc::new(std::cell::RefCell::new(None));
+    workspace.set_embedded_quick_look(|_, _| true, {
+        let shown = shown.clone();
+        move |request| {
+            *shown.borrow_mut() = request
+                .as_ref()
+                .map(|request| request.file.path().to_owned());
+            request.is_some()
+        }
+    });
+    let document = workspace.document.clone().unwrap();
+    let entry = document.entry(0).unwrap();
+    workspace.open_preview_window(&context);
+    let window = workspace.preview_window;
+    assert!(
+        workspace.prepare_quick_look(&context, &document, entry),
+        "system PDF mode should prepare the original document"
+    );
+    let quick_look::Phase::Preparing(preparation) = &workspace.quick_look_phase else {
+        panic!("system PDF mode prepares a private file on the worker");
+    };
+    let file = preparation
+        .result
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .unwrap()
+        .expect("generated Quick Look PDF");
+    let path = file.path().to_owned();
+    assert_eq!(path.file_name().unwrap(), "Preview.pdf");
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    workspace.quick_look_phase = quick_look::Phase::Ready {
+        file: Arc::new(file),
+        focus: false,
+    };
+
+    let draw = |workspace: &mut ArchiveWorkspace| {
+        context
+            .run_ui(Default::default(), |ui| {
+                workspace.preview_view(ui, PreviewDisplay::Window);
+            })
+            .textures_delta
+            .clear();
+    };
+    draw(&mut workspace);
+    assert_eq!(*shown.borrow(), Some(path.clone()));
+    workspace.preview_show_image = false;
+    workspace.preview_hex = true;
+    draw(&mut workspace);
+    assert!(shown.borrow().is_none());
+    assert_eq!(workspace.preview_window, window);
+    assert_eq!(
+        workspace.preview.as_ref().unwrap().preview.bytes.as_slice(),
+        bytes
+    );
+
+    workspace.preview_show_image = true;
+    draw(&mut workspace);
+    assert_eq!(*shown.borrow(), Some(path));
+    workspace.close_preview_window();
+    assert!(shown.borrow().is_none());
 }
 
 #[test]

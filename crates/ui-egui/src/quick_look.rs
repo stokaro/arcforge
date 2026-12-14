@@ -1,4 +1,4 @@
-//! A bounded, read-only projection of an archive image for macOS Quick Look.
+//! Private read-only files for macOS Quick Look.
 
 use std::io::{self, BufWriter, Write as _};
 use std::os::unix::fs::OpenOptionsExt as _;
@@ -8,39 +8,65 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 
 use arcforge_core::archive::temporary::{PrivateFolder, Sensitivity, Session, process_session};
-use arcforge_core::archive::{ArchiveEntry, ArchiveProperties, EntryKind};
+use arcforge_core::archive::{ArchiveEntry, ArchiveProperties, CancellationToken, EntryKind};
 use image::ImageEncoder as _;
 
-const PREVIEW_NAME: &str = "Preview.png";
-static ENCODER_BUSY: AtomicBool = AtomicBool::new(false);
+const IMAGE_NAME: &str = "Preview.png";
+const PDF_NAME: &str = "Preview.pdf";
+static IMAGE_ENCODER_BUSY: AtomicBool = AtomicBool::new(false);
+static PDF_WRITER_BUSY: AtomicBool = AtomicBool::new(false);
 
 #[derive(Default)]
 pub(super) enum Phase {
     #[default]
     Deciding,
-    Encoding(Receiver<Option<QuickLookImage>>),
+    Preparing(Preparation),
     Ready {
-        file: Arc<QuickLookImage>,
+        file: Arc<QuickLookFile>,
         focus: bool,
     },
     ArcForge,
 }
 
-/// Keeps the worker's projected file alive while the system is showing it.
+pub(super) struct Preparation {
+    pub(super) result: Receiver<Option<QuickLookFile>>,
+    cancel: CancellationToken,
+}
+
+impl Drop for Preparation {
+    fn drop(&mut self) {
+        self.cancel.cancel();
+    }
+}
+
+pub(super) enum Content {
+    Image(Arc<egui::ColorImage>),
+    Pdf {
+        bytes: Arc<Vec<u8>>,
+        allows_preview: fn(&Path, usize) -> bool,
+    },
+}
+
+/// Keeps the worker's file alive while the system is showing it.
 /// Closing the last lease wakes the worker to remove the private folder.
-pub struct QuickLookImage {
+pub struct QuickLookFile {
     path: PathBuf,
     title: String,
+    browse_images: bool,
     _lease: mpsc::Sender<()>,
 }
 
-impl QuickLookImage {
+impl QuickLookFile {
     pub fn path(&self) -> &Path {
         &self.path
     }
 
     pub fn title(&self) -> &str {
         &self.title
+    }
+
+    pub fn browse_images(&self) -> bool {
+        self.browse_images
     }
 }
 
@@ -58,36 +84,44 @@ pub(super) fn eligible(
 
 pub(super) fn start(
     context: &egui::Context,
-    image: Arc<egui::ColorImage>,
+    content: Content,
     title: String,
-) -> Option<Receiver<Option<QuickLookImage>>> {
-    if ENCODER_BUSY.swap(true, Ordering::Acquire) {
+) -> Option<Preparation> {
+    let browse_images = matches!(content, Content::Image(_));
+    let (name, busy) = if browse_images {
+        (IMAGE_NAME, &IMAGE_ENCODER_BUSY)
+    } else {
+        (PDF_NAME, &PDF_WRITER_BUSY)
+    };
+    if busy.swap(true, Ordering::Acquire) {
         return None;
     }
-    struct EncoderSlot;
-    impl Drop for EncoderSlot {
+    struct WorkerSlot(&'static AtomicBool);
+    impl Drop for WorkerSlot {
         fn drop(&mut self) {
-            ENCODER_BUSY.store(false, Ordering::Release);
+            self.0.store(false, Ordering::Release);
         }
     }
 
-    let slot = EncoderSlot;
+    let slot = WorkerSlot(busy);
+    let cancel = CancellationToken::new();
+    let writing = cancel.clone();
     let (send, receive) = mpsc::sync_channel(1);
     let context = context.clone();
     std::thread::Builder::new()
-        .name("arcforge-quick-look-image".into())
+        .name("arcforge-quick-look".into())
         .spawn(move || {
             let folder = process_session()
                 .ok()
-                .and_then(|session| encode(&session, &image).ok());
-            drop(image);
+                .and_then(|session| prepare_file(&session, content, name, &writing).ok());
             drop(slot);
 
-            if let Some(folder) = folder {
+            if let Some(folder) = folder.filter(|_| !writing.is_cancelled()) {
                 let (lease, released) = mpsc::channel();
-                let file = QuickLookImage {
-                    path: folder.path().join(PREVIEW_NAME),
+                let file = QuickLookFile {
+                    path: folder.path().join(name),
                     title,
+                    browse_images,
                     _lease: lease,
                 };
                 if send.send(Some(file)).is_ok() {
@@ -100,18 +134,56 @@ pub(super) fn start(
             }
         })
         .ok()?;
-    Some(receive)
+    Some(Preparation {
+        result: receive,
+        cancel,
+    })
 }
 
-fn encode(session: &Arc<Session>, image: &egui::ColorImage) -> io::Result<PrivateFolder> {
-    let [width, height] = image.size.map(|side| side as u32);
+fn prepare_file(
+    session: &Arc<Session>,
+    content: Content,
+    name: &str,
+    cancel: &CancellationToken,
+) -> io::Result<PrivateFolder> {
+    check_cancel(cancel)?;
     let folder = session.private_folder("quick-look", Sensitivity::Ordinary)?;
-    let path = folder.path().join(PREVIEW_NAME);
-    let file = std::fs::OpenOptions::new()
+    let path = folder.path().join(name);
+    let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o400)
         .open(&path)?;
+    match content {
+        Content::Image(image) => encode_image(file, &image)?,
+        Content::Pdf {
+            bytes,
+            allows_preview,
+        } => {
+            for chunk in bytes.chunks(64 * 1024) {
+                check_cancel(cancel)?;
+                file.write_all(chunk)?;
+            }
+            drop(file);
+            check_cancel(cancel)?;
+            if !allows_preview(&path, hayro::hayro_syntax::page::MAX_PREVIEW_PAGE_COUNT) {
+                return Err(io::Error::from(io::ErrorKind::InvalidData));
+            }
+        }
+    }
+    check_cancel(cancel)?;
+    Ok(folder)
+}
+
+fn check_cancel(cancel: &CancellationToken) -> io::Result<()> {
+    if cancel.is_cancelled() {
+        return Err(io::Error::from(io::ErrorKind::Interrupted));
+    }
+    Ok(())
+}
+
+fn encode_image(file: std::fs::File, image: &egui::ColorImage) -> io::Result<()> {
+    let [width, height] = image.size.map(|side| side as u32);
     let mut output = BufWriter::new(file);
     let pixels: Vec<_> = image
         .pixels
@@ -121,8 +193,7 @@ fn encode(session: &Arc<Session>, image: &egui::ColorImage) -> io::Result<Privat
     image::codecs::png::PngEncoder::new(&mut output)
         .write_image(&pixels, width, height, image::ExtendedColorType::Rgba8)
         .map_err(io::Error::other)?;
-    output.flush()?;
-    Ok(folder)
+    output.flush()
 }
 
 #[cfg(test)]
@@ -131,15 +202,51 @@ mod tests {
     use std::os::unix::fs::PermissionsExt as _;
 
     #[test]
+    fn a_rejected_or_canceled_pdf_leaves_no_preview_file() {
+        let temp = tempfile::tempdir().unwrap();
+        let session = Session::start(&temp.path().join("session")).unwrap();
+        let initial_items = std::fs::read_dir(session.path()).unwrap().count();
+        let pdf = || Content::Pdf {
+            bytes: Arc::new(b"%PDF-1.6".to_vec()),
+            allows_preview: |path, _| {
+                assert!(path.is_file(), "the worker checks the finished file");
+                false
+            },
+        };
+
+        let cancel = CancellationToken::new();
+        let rejected = prepare_file(&session, pdf(), PDF_NAME, &cancel).unwrap_err();
+        assert_eq!(rejected.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(
+            std::fs::read_dir(session.path()).unwrap().count(),
+            initial_items
+        );
+
+        cancel.cancel();
+        let canceled = prepare_file(&session, pdf(), PDF_NAME, &cancel).unwrap_err();
+        assert_eq!(canceled.kind(), io::ErrorKind::Interrupted);
+        assert_eq!(
+            std::fs::read_dir(session.path()).unwrap().count(),
+            initial_items
+        );
+    }
+
+    #[test]
     fn quick_look_projects_pixels_to_a_private_png_with_a_fixed_name() {
         let temp = tempfile::tempdir().unwrap();
         let session = Session::start(&temp.path().join("session")).unwrap();
         let raster = egui::ColorImage::filled([3, 2], egui::Color32::from_rgb(6, 90, 190));
-        let preview = encode(&session, &raster).unwrap();
-        let path = preview.path().join(PREVIEW_NAME);
+        let preview = prepare_file(
+            &session,
+            Content::Image(Arc::new(raster)),
+            IMAGE_NAME,
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        let path = preview.path().join(IMAGE_NAME);
 
         assert!(path.starts_with(session.path()));
-        assert_eq!(path.file_name().unwrap(), PREVIEW_NAME);
+        assert_eq!(path.file_name().unwrap(), IMAGE_NAME);
         assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o400);
         let pixels = image::open(&path).unwrap().into_rgba8();
         assert_eq!(pixels.dimensions(), (3, 2));

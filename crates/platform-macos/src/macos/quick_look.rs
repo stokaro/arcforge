@@ -14,6 +14,8 @@ use objc2_app_kit::{
     NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSImage, NSPanel, NSResponder, NSView,
     NSWindow, NSWindowDelegate, NSWindowStyleMask, NSWorkspace,
 };
+use objc2_core_foundation::{CFString, CFURL, CFURLPathStyle};
+use objc2_core_graphics::CGPDFDocument;
 use objc2_foundation::{
     MainThreadMarker, NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize,
     NSString, NSURL,
@@ -132,6 +134,28 @@ fn preview_item(path: &Path, title: &str, mtm: MainThreadMarker) -> Option<Retai
     Some(unsafe { msg_send![super(item), init] })
 }
 
+/// Inspect a verified private PDF on its preparation worker. A document can
+/// be encrypted even when Core Graphics opened it without asking for a password.
+pub fn permits_pdf_preview(path: &Path, max_pages: usize) -> bool {
+    let Some(path) = path.to_str() else {
+        return false;
+    };
+    let path = CFString::from_str(path);
+    let Some(url) = CFURL::with_file_system_path(
+        None,
+        Some(&path),
+        CFURLPathStyle::CFURLPOSIXPathStyle,
+        false,
+    ) else {
+        return false;
+    };
+    let Some(pdf) = CGPDFDocument::with_url(Some(&url)) else {
+        return false;
+    };
+    !CGPDFDocument::is_encrypted(Some(&pdf))
+        && (1..=max_pages).contains(&CGPDFDocument::number_of_pages(Some(&pdf)))
+}
+
 /// The Quick Look surface inside a borrowed AppKit viewport. Its caller owns
 /// the local file until this surface is dropped.
 pub struct EmbeddedQuickLook {
@@ -146,6 +170,7 @@ impl EmbeddedQuickLook {
         path: &Path,
         title: &str,
         bounds: [f64; 4],
+        browse_images: bool,
     ) -> Option<Self> {
         let mtm = MainThreadMarker::new()?;
         let parent = content_view(&handle)?;
@@ -165,7 +190,7 @@ impl EmbeddedQuickLook {
             view
         };
         parent.addSubview(&view);
-        let key_monitor = monitor_preview_keys(&view);
+        let key_monitor = monitor_preview_keys(&view, browse_images);
         Some(Self {
             view,
             _item: item,
@@ -249,7 +274,24 @@ fn preview_has_focus(window: &NSWindow, preview: &NSView) -> bool {
         .is_some_and(|view| view.isDescendantOf(preview))
 }
 
-fn monitor_preview_keys(view: &NSView) -> Option<Retained<AnyObject>> {
+pub(super) fn embedded_preview_has_focus(window: &NSWindow) -> bool {
+    let Some(class) = AnyClass::get(c"QLPreviewView") else {
+        return false;
+    };
+    let mut focus = window
+        .firstResponder()
+        .and_then(|responder| responder.downcast::<NSView>().ok());
+    while let Some(view) = focus {
+        if view.isKindOfClass(class) {
+            return true;
+        }
+        // SAFETY: AppKit retains the view hierarchy on the main thread.
+        focus = unsafe { view.superview() };
+    }
+    false
+}
+
+fn monitor_preview_keys(view: &NSView, browse_images: bool) -> Option<Retained<AnyObject>> {
     const SPACE: u16 = 49;
     const ESCAPE: u16 = 53;
     const LEFT: u16 = 123;
@@ -269,7 +311,8 @@ fn monitor_preview_keys(view: &NSView) -> Option<Retained<AnyObject>> {
             | NSEventModifierFlags::Option
             | NSEventModifierFlags::Command;
         let code = key.keyCode();
-        if !matches!(code, SPACE | ESCAPE | LEFT | RIGHT)
+        let image_arrow = browse_images && matches!(code, LEFT | RIGHT);
+        if (!matches!(code, SPACE | ESCAPE) && !image_arrow)
             || key.modifierFlags().intersects(modifiers)
             || !key
                 .window(view.mtm())
@@ -278,7 +321,7 @@ fn monitor_preview_keys(view: &NSView) -> Option<Retained<AnyObject>> {
         {
             return event.as_ptr();
         }
-        if matches!(code, LEFT | RIGHT) {
+        if image_arrow {
             // The archive shell owns image navigation even while Quick Look has focus.
             // SAFETY: The child and window are retained on the main thread.
             let Some(parent) = (unsafe { view.superview() }) else {

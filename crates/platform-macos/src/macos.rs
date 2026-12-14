@@ -62,7 +62,7 @@ mod outbound_drag;
 mod password;
 pub use image_io::decode_preview_thumbnail;
 mod quick_look;
-pub use quick_look::EmbeddedQuickLook;
+pub use quick_look::{EmbeddedQuickLook, permits_pdf_preview};
 mod quit_event;
 mod save_panel;
 mod sidebar_surface;
@@ -1215,6 +1215,15 @@ define_class!(
                 && self.ivars().preview_window_title.borrow().as_ref()
                     .is_some_and(|title| window.title().to_string() == *title)
             {
+                if matches!(action, Action::SelectAll | Action::Copy)
+                    && quick_look::embedded_preview_has_focus(&window)
+                    && let Some(selector) = action.edit_selector()
+                {
+                    let app = NSApplication::sharedApplication(self.mtm());
+                    // SAFETY: Only standard one-sender text-editing selectors.
+                    unsafe { app.sendAction_to_from(selector, None, Some(sender)) };
+                    return;
+                }
                 match action {
                     Action::Close => window.performClose(Some(sender)),
                     Action::SelectAll => self.enqueue(Command::SelectAllPreview),

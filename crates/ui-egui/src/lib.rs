@@ -78,18 +78,24 @@ mod preview_syntax;
 #[cfg(target_os = "macos")]
 mod quick_look;
 #[cfg(target_os = "macos")]
-pub use quick_look::QuickLookImage;
+pub use quick_look::QuickLookFile;
 
 /// The region of the active detached window that owns this system preview.
 #[cfg(target_os = "macos")]
 pub struct EmbeddedQuickLookRequest<'a> {
     pub context: &'a egui::Context,
-    pub file: &'a Arc<QuickLookImage>,
+    pub file: &'a Arc<QuickLookFile>,
     pub bounds: egui::Rect,
 }
 
 #[cfg(target_os = "macos")]
-type EmbeddedQuickLook = Box<dyn FnMut(Option<EmbeddedQuickLookRequest<'_>>) -> bool>;
+type UpdateEmbeddedQuickLook = dyn FnMut(Option<EmbeddedQuickLookRequest<'_>>) -> bool;
+
+#[cfg(target_os = "macos")]
+struct EmbeddedQuickLook {
+    allows_pdf: fn(&Path, usize) -> bool,
+    update: Box<UpdateEmbeddedQuickLook>,
+}
 mod pane_focus;
 mod queue;
 mod recovery;
@@ -5713,33 +5719,45 @@ impl ArchiveWorkspace {
                     return false;
                 }
                 if self.preview_is_loading(entry.id)
-                    && image::ImageFormat::from_path(&entry.name.display)
-                        .is_ok_and(|format| format.reading_enabled())
+                    && (self.embedded_quick_look.is_some()
+                        || image::ImageFormat::from_path(&entry.name.display)
+                            .is_ok_and(|format| format.reading_enabled()))
                 {
                     return true;
                 }
-                let image = self.quick_look_raster(entry.id);
-                #[cfg(feature = "native-capture")]
-                eprintln!("arcforge quick look: raster available {}", image.is_some());
-                let job = image.and_then(|image| {
-                    quick_look::start(
-                        context,
-                        Arc::clone(image),
-                        bounded_display(&display_basename(entry)),
-                    )
+                if !self.preview_show_image && self.preview.is_some() {
+                    // Switching from Hex or Text can still start the system viewer.
+                    return false;
+                }
+                let pdf = self.embedded_quick_look.as_ref().and_then(|host| {
+                    let preview = self.preview.as_ref()?;
+                    (preview.preview.entry_id == entry.id
+                        && preview.preview.crc32_verified
+                        && preview.pdf)
+                        .then(|| quick_look::Content::Pdf {
+                            bytes: Arc::clone(&preview.preview.bytes),
+                            allows_preview: host.allows_pdf,
+                        })
                 });
-                self.quick_look_phase = job.map_or(Phase::ArcForge, Phase::Encoding);
+                let content = pdf.or_else(|| {
+                    self.quick_look_raster(entry.id)
+                        .map(|image| quick_look::Content::Image(Arc::clone(image)))
+                });
+                let job = content.and_then(|content| {
+                    quick_look::start(context, content, bounded_display(&display_basename(entry)))
+                });
+                self.quick_look_phase = job.map_or(Phase::ArcForge, Phase::Preparing);
             }
-            Phase::Encoding(job) => match job.try_recv() {
-                Ok(Some(image)) => {
+            Phase::Preparing(job) => match job.result.try_recv() {
+                Ok(Some(file)) => {
                     self.quick_look_phase = Phase::Ready {
-                        file: Arc::new(image),
+                        file: Arc::new(file),
                         focus: false,
                     };
                 }
                 Ok(None) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     #[cfg(feature = "native-capture")]
-                    eprintln!("arcforge quick look: raster encoding failed");
+                    eprintln!("arcforge quick look: file preparation failed");
                     self.quick_look_phase = Phase::ArcForge;
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => (),
@@ -5760,28 +5778,30 @@ impl ArchiveWorkspace {
         })
     }
 
-    /// Install a native surface for the Image representation in detached previews.
+    /// Install a native surface for visual representations in detached previews.
     /// A request of `None` releases the surface before the file lease is dropped.
     #[cfg(target_os = "macos")]
     pub fn set_embedded_quick_look(
         &mut self,
+        allows_pdf: fn(&Path, usize) -> bool,
         update: impl FnMut(Option<EmbeddedQuickLookRequest<'_>>) -> bool + 'static,
     ) {
-        self.embedded_quick_look = Some(Box::new(update));
+        self.embedded_quick_look = Some(EmbeddedQuickLook {
+            allows_pdf,
+            update: Box::new(update),
+        });
     }
 
     #[cfg(target_os = "macos")]
     fn hide_embedded_quick_look(&mut self) {
-        if let Some(update) = &mut self.embedded_quick_look {
-            update(None);
+        if let Some(host) = &mut self.embedded_quick_look {
+            (host.update)(None);
         }
     }
 
     /// The current Quick Look image and its visible archive-row icon.
     #[cfg(target_os = "macos")]
-    pub fn native_quick_look(
-        &mut self,
-    ) -> Option<(&Arc<QuickLookImage>, Option<egui::Rect>, bool)> {
+    pub fn native_quick_look(&mut self) -> Option<(&Arc<QuickLookFile>, Option<egui::Rect>, bool)> {
         if self.embedded_quick_look.is_some() {
             return None;
         }
@@ -11778,6 +11798,20 @@ impl ArchiveWorkspace {
                     self.preview_show_image = false;
                     self.preview_hex = true;
                 }
+                #[cfg(target_os = "macos")]
+                if window
+                    && self.preview_show_image
+                    && preview.pdf
+                    && self.embedded_quick_look.is_some()
+                    && matches!(
+                        self.quick_look_phase,
+                        quick_look::Phase::Preparing(_) | quick_look::Phase::Ready { .. }
+                    )
+                    && ui.small_button("Use Built-In Viewer").clicked()
+                {
+                    self.preview_system_requested = false;
+                    self.quick_look_phase = quick_look::Phase::ArcForge;
+                }
             });
         }
         let show_image = match display {
@@ -11841,13 +11875,13 @@ impl ArchiveWorkspace {
             }
         }
         #[cfg(target_os = "macos")]
-        if window && let Some(update) = &mut self.embedded_quick_look {
+        if window && let Some(host) = &mut self.embedded_quick_look {
             if show_image && !ui.ctx().embed_viewports() {
                 match &self.quick_look_phase {
                     quick_look::Phase::Ready { file, .. } => {
                         let bounds = ui.available_rect_before_wrap().intersect(ui.clip_rect());
                         if bounds.is_positive() {
-                            if update(Some(EmbeddedQuickLookRequest {
+                            if (host.update)(Some(EmbeddedQuickLookRequest {
                                 context: ui.ctx(),
                                 file,
                                 bounds,
@@ -11855,19 +11889,23 @@ impl ArchiveWorkspace {
                                 ui.allocate_rect(bounds, egui::Sense::hover());
                                 return;
                             }
-                            update(None);
+                            (host.update)(None);
                             self.quick_look_phase = quick_look::Phase::ArcForge;
                         }
                     }
-                    quick_look::Phase::Deciding | quick_look::Phase::Encoding(_) => {
-                        update(None);
+                    quick_look::Phase::Deciding | quick_look::Phase::Preparing(_) => {
+                        (host.update)(None);
                         ui.weak("Preparing Quick Look…");
                         return;
                     }
                     quick_look::Phase::ArcForge => {}
                 }
+            } else if matches!(self.quick_look_phase, quick_look::Phase::Preparing(_)) {
+                // Leaving the visual tab cancels an unfinished copy. When
+                // returning to it, reuse the verified bytes already in memory.
+                self.quick_look_phase = quick_look::Phase::Deciding;
             }
-            update(None);
+            (host.update)(None);
         }
         if show_image && preview.pdf {
             if self.pdf_preview.is_none() {

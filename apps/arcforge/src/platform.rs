@@ -72,13 +72,13 @@ fn the_x11_input_method_spot_is_below_the_cursor() {
 
 #[cfg(target_os = "macos")]
 pub(crate) fn install_embedded_quick_look(workspace: &mut ArchiveWorkspace) {
-    use arcforge_platform_macos::EmbeddedQuickLook;
-    use arcforge_ui_egui::QuickLookImage;
+    use arcforge_platform_macos::{EmbeddedQuickLook, permits_pdf_preview};
+    use arcforge_ui_egui::QuickLookFile;
     use std::sync::Arc;
 
     // Drop the view before the file it may still be reading.
-    let mut surface: Option<(EmbeddedQuickLook, Arc<QuickLookImage>)> = None;
-    workspace.set_embedded_quick_look(move |request| {
+    let mut surface: Option<(EmbeddedQuickLook, Arc<QuickLookFile>)> = None;
+    workspace.set_embedded_quick_look(permits_pdf_preview, move |request| {
         let Some(request) = request else {
             surface = None;
             return false;
@@ -103,6 +103,7 @@ pub(crate) fn install_embedded_quick_look(workspace: &mut ArchiveWorkspace) {
                 request.file.path(),
                 request.file.title(),
                 bounds,
+                request.file.browse_images(),
             )
             .map(|view| (view, Arc::clone(request.file)));
             surface.is_some()
@@ -771,7 +772,7 @@ pub(crate) struct NativeShell {
     wayland_archive_drag: Option<arcforge_platform_linux::wayland_drag::ArchiveDrag>,
     // The native panel closes before its URL is released during teardown.
     #[cfg(target_os = "macos")]
-    quick_look_image: Option<std::sync::Arc<arcforge_ui_egui::QuickLookImage>>,
+    quick_look_image: Option<std::sync::Arc<arcforge_ui_egui::QuickLookFile>>,
     /// An AppKit menu opened on a button press; its tracking takes the
     /// button's release, so winit never reports it.
     #[cfg(target_os = "macos")]
