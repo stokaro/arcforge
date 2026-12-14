@@ -91,3 +91,15 @@ a replacement for the other. It checked the filename shown in each native
 question and inspected each result. A separate replay changed the
 reviewed destination after the confirmation appeared and confirmed the
 remaining promise did not write. The source ZIP was unchanged.
+
+## App Store folder access
+
+The [ad hoc signed App Store bundle replay](https://github.com/stokaro/arcforge/actions/runs/49357204124/artifacts/16794616678)
+at `09927799b8916191a32ad4610651840e2ccfe923` opened the synthetic ZIP
+through Launch Services on macOS 15.8.3 (24H241). The replay canceled the
+standard folder grant and checked the original file, allowed the folder
+and accepted the separate replacement confirmation, then tested Keep Both
+and a drop without a name conflict. The ZIP was unchanged. This
+[original 1024 × 768 frame](09-macos-15-app-store-finder-replaced-file.png)
+shows the packaged application and Finder after the reviewed replacement.
+The artifact also contains the native folder panel and its decision frames.
