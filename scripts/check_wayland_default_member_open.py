@@ -68,6 +68,7 @@ def show(application):
     pending = output / "receipt.pending"
     pending.write_text(json.dumps({
         "name": path.name,
+        "relative_path": path.relative_to(output / "handoff").as_posix(),
         "size": len(payload),
         "sha256": hashlib.sha256(payload).hexdigest(),
         "activation_token": bool(os.environ.get("XDG_ACTIVATION_TOKEN")),
@@ -179,10 +180,11 @@ def replay(application, output, source):
         value = json.loads(receipt.read_text())
         assert (value["name"], value["size"], value["sha256"]) == (
             MEMBER, len(CONTENTS), hashlib.sha256(CONTENTS).hexdigest())
-        report["steps"]["receipt"] = value
-        copies = list(temp.glob(f"arcforge-*/session-*/copy-*/entry/{MEMBER}"))
+        copies = list(temp.rglob(MEMBER))
         assert len(copies) == 1, "The recipient should hold one tracked recovery copy."
         copy = copies[0]
+        assert copy == temp / value.pop("relative_path"), "The handler must open the tracked copy."
+        report["steps"]["receipt"] = {**value, "opened_tracked_copy": True}
         record = copy.parent.parent / "copy.json"
         assert record.is_file() and copy.read_bytes() == CONTENTS
         assert stat.S_IMODE(copy.parent.parent.parent.stat().st_mode) == 0o700
@@ -197,11 +199,12 @@ def replay(application, output, source):
         keys("ctrl+q")
         wait("the receiver to close and focus to return", lambda: not receiving_windows() and archive_focused())
         assert copy.read_bytes() == CONTENTS and record.is_file()
-        report["steps"]["copy_retained_after_viewer_exit"] = True
+        report["steps"]["copy_retained_after_viewer_close"] = True
 
         keys("ctrl+w")
         def closed():
-            return archive_title not in archive_windows() and not copy.exists() and not record.exists()
+            return (archive_title not in archive_windows() and not record.exists()
+                    and not any(temp.rglob(MEMBER)))
 
         wait("Close Archive to remove the unchanged tracked copy", closed)
         capture("03-archive-closed-copy-released", closed)
