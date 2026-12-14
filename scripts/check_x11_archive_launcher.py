@@ -1,5 +1,6 @@
 """Drop an archive member onto a real Xfce launcher in the disposable X11 session."""
 
+import json
 import os
 from pathlib import Path
 import shutil
@@ -14,6 +15,14 @@ class LauncherReplay(DragOut):
     def open_launcher(self):
         config = Path(os.environ["XDG_CONFIG_HOME"]).resolve()
         assert config == self.output.parent / "config"
+        # Keep the application title and Files pane free of runner paths.
+        os.environ["GSETTINGS_BACKEND"] = "keyfile"
+        subprocess.run(["gsettings", "set", "org.xfce.mousepad.preferences.window", "path-in-title", "false"],
+                       check=True, timeout=5)
+        settings_path = self.home / "settings.json"
+        settings = json.loads(settings_path.read_text())
+        settings["favorites_visible"] = False
+        settings_path.write_text(json.dumps(settings) + "\n")
         entry = config / "xfce4" / "panel" / "launcher-1" / "mousepad.desktop"
         entry.parent.mkdir(parents=True)
         entry.write_text("[Desktop Entry]\nType=Application\nName=Mousepad\n"
