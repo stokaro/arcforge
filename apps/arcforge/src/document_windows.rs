@@ -184,6 +184,10 @@ impl DocumentDesktop {
             workspace: configured_workspace(None, self.settings.as_deref(), context, false),
             ..Default::default()
         };
+        #[cfg(target_os = "macos")]
+        window
+            .workspace
+            .share_preview_viewer_with(&self.root.workspace);
         if let Some(path) = path {
             window
                 .workspace

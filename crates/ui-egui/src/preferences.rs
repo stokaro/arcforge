@@ -7,6 +7,8 @@
 //! are written on a thread of their own, so the UI never waits for the disk.
 
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "macos")]
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::task::{Context as TaskContext, Poll, Waker};
 use std::time::{Duration, Instant};
@@ -47,6 +49,8 @@ pub(super) const SAVE_ON_EXIT: Duration = if cfg!(test) {
 pub(super) enum Change {
     Appearance(Appearance),
     ShowHiddenFiles(bool),
+    #[cfg(target_os = "macos")]
+    UseSystemViewerForPreviews(bool),
     Panes {
         favorites: bool,
         inspector: bool,
@@ -193,6 +197,10 @@ impl Change {
         match self {
             Self::Appearance(appearance) => settings.set_appearance(*appearance),
             Self::ShowHiddenFiles(show) => settings.set_show_hidden_files(*show),
+            #[cfg(target_os = "macos")]
+            Self::UseSystemViewerForPreviews(use_system) => {
+                settings.set_use_system_viewer_for_previews(*use_system);
+            }
             Self::Panes {
                 favorites,
                 inspector,
@@ -239,10 +247,20 @@ impl Change {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    fn changes_preview_viewer(&self) -> bool {
+        matches!(
+            self,
+            Self::UseSystemViewerForPreviews(_) | Self::ResetOwned(_)
+        )
+    }
+
     fn name(&self) -> &'static str {
         match self {
             Self::Appearance(_) => "appearance",
             Self::ShowHiddenFiles(_) => "hidden files choice",
+            #[cfg(target_os = "macos")]
+            Self::UseSystemViewerForPreviews(_) => "preview viewer choice",
             Self::Panes { .. } => "pane layout",
             Self::ListView(_) => "list view",
             Self::LargeListIcons(_) => "list icon size",
@@ -306,6 +324,7 @@ impl SettingsSaver {
         path: PathBuf,
         context: egui::Context,
         credentials: Option<RememberedPasswords>,
+        #[cfg(target_os = "macos")] use_system_viewer: Arc<AtomicBool>,
     ) -> Result<Self, String> {
         let (changes, pending) = mpsc::channel::<Change>();
         let (reply, results) = mpsc::channel();
@@ -342,6 +361,15 @@ impl SettingsSaver {
                             }
                             for change in &batch {
                                 change.apply(settings);
+                            }
+                            #[cfg(target_os = "macos")]
+                            if batch.iter().any(Change::changes_preview_viewer) {
+                                // Windows can acquire the file lock in a different order than
+                                // their edits. Save the current choice inside that lock.
+                                let use_system = use_system_viewer.load(Ordering::Relaxed);
+                                if use_system != settings.use_system_viewer_for_previews() {
+                                    settings.set_use_system_viewer_for_previews(use_system);
+                                }
                             }
                         })
                         .map_err(|error| {
@@ -974,6 +1002,18 @@ impl ArchiveWorkspace {
         self.status = "ArcForge settings were reset.".into();
     }
 
+    #[cfg(target_os = "macos")]
+    pub fn use_system_viewer_for_previews(&self) -> bool {
+        self.use_system_viewer.load(Ordering::Relaxed)
+    }
+
+    /// Use the same live preview preference as another document window.
+    /// Call after loading the new window's settings and before it opens a preview.
+    #[cfg(target_os = "macos")]
+    pub fn share_preview_viewer_with(&mut self, other: &Self) {
+        self.use_system_viewer = Arc::clone(&other.use_system_viewer);
+    }
+
     pub fn hidden_files_shown(&self) -> bool {
         self.show_hidden_files
     }
@@ -1060,6 +1100,9 @@ impl ArchiveWorkspace {
             Ok(settings) => {
                 newer_version = settings.uses_newer_schema();
                 self.stored = settings.clone();
+                #[cfg(target_os = "macos")]
+                self.use_system_viewer
+                    .store(settings.use_system_viewer_for_previews(), Ordering::Relaxed);
                 self.presets = settings.presets();
                 self.desktop_toolbar_layout = settings.desktop_toolbar();
                 self.show_desktop_toolbar = settings.desktop_toolbar_visible();
@@ -1128,6 +1171,14 @@ impl ArchiveWorkspace {
     /// Queue `change` for the settings file, when there is one.
     pub(super) fn save_setting(&mut self, change: Change, context: &egui::Context) {
         change.apply(&mut self.stored);
+        #[cfg(target_os = "macos")]
+        if change.changes_preview_viewer() {
+            self.use_system_viewer.store(
+                self.stored.use_system_viewer_for_previews(),
+                Ordering::Relaxed,
+            );
+            context.request_repaint_of(egui::ViewportId::ROOT);
+        }
         if self.settings_from_newer_version {
             return;
         }
@@ -1135,7 +1186,13 @@ impl ArchiveWorkspace {
             return;
         };
         if self.settings_saver.is_none() {
-            match SettingsSaver::start(path, context.clone(), self.credentials.clone()) {
+            match SettingsSaver::start(
+                path,
+                context.clone(),
+                self.credentials.clone(),
+                #[cfg(target_os = "macos")]
+                Arc::clone(&self.use_system_viewer),
+            ) {
                 Ok(saver) => self.settings_saver = Some(saver),
                 Err(error) => {
                     self.status = format!("The {} could not be saved: {error}", change.name());

@@ -1128,6 +1128,8 @@ pub struct ArchiveWorkspace {
     /// The settings file as this window knows it, with every change it made
     /// since.
     stored: arcforge_core::settings::Settings,
+    #[cfg(target_os = "macos")]
+    use_system_viewer: Arc<std::sync::atomic::AtomicBool>,
     /// The saved presets (#48), as `stored` has them.
     presets: arcforge_core::settings::saved::SavedList<arcforge_core::archive::preset::Preset>,
     preset_work: forms::PresetWork,
@@ -1561,6 +1563,8 @@ impl ArchiveWorkspace {
             settings_path: None,
             settings_saver: None,
             stored: arcforge_core::settings::Settings::default(),
+            #[cfg(target_os = "macos")]
+            use_system_viewer: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             presets: Settings::default().presets(),
             preset_work: forms::PresetWork::default(),
             next_preset: None,
@@ -5355,7 +5359,11 @@ impl ArchiveWorkspace {
         self.preview_fullscreen_requested = false;
         #[cfg(target_os = "macos")]
         {
-            self.quick_look_phase = quick_look::Phase::default();
+            self.quick_look_phase = if self.use_system_viewer_for_previews() {
+                quick_look::Phase::Deciding
+            } else {
+                quick_look::Phase::ArcForge
+            };
         }
         self.preview_all_text_selected = false;
         self.preview_copy_requested = false;

@@ -4441,6 +4441,18 @@ impl NativeShell {
                         "Show Inspector"
                     }))
                 }
+                Action::QuickLook
+                    if before.use_system_viewer_for_previews
+                        != state.use_system_viewer_for_previews =>
+                {
+                    item.setTitle(&NSString::from_str(
+                        if state.use_system_viewer_for_previews {
+                            "Quick Look"
+                        } else {
+                            "Open Preview Window"
+                        },
+                    ))
+                }
                 Action::ToggleToolbar => {
                     item.setTitle(&NSString::from_str(if self.toolbar.isVisible() {
                         "Hide Toolbar"

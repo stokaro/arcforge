@@ -319,6 +319,11 @@ desktop program is. Linux draws a separate modeless window, because the winit
 window has no toolkit; its layout follows the settings of GNOME and KDE, with
 the list of pages at the left.
 
+On macOS, General holds the preview viewer choice because it applies across
+document windows. A new preview uses the current choice. An open preview keeps
+its viewer and position. The File menu keeps Command-Y and names the viewer
+chosen in Settings (#542).
+
 The macOS toolbar keeps AppKit's own Customize Toolbar, so macOS has no
 Toolbar page.
 

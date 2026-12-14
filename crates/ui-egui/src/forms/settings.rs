@@ -72,6 +72,8 @@ mod key {
     pub const SIZE_UNITS: u16 = 4;
     pub const RELATIVE_DATES: u16 = 5;
     pub const NEWER_SCHEMA: u16 = 6;
+    #[cfg(target_os = "macos")]
+    pub const SYSTEM_PREVIEW: u16 = 7;
     pub const TOOLBAR_VISIBLE: u16 = 10;
     pub const TOOLBAR_LABELS: u16 = 11;
     pub const TOOLBAR_ITEMS: u16 = 12;
@@ -376,6 +378,16 @@ impl ArchiveWorkspace {
                 )
             },
         ];
+        #[cfg(target_os = "macos")]
+        rows.push(Row {
+            keywords: &["Quick Look", "image"],
+            ..row(
+                key::SYSTEM_PREVIEW,
+                "Use system viewer for previews",
+                "Open eligible images in Quick Look. Turn off to use the ArcForge preview window.",
+                Control::Toggle(self.use_system_viewer_for_previews()),
+            )
+        });
         if self.settings_from_newer_version {
             rows.insert(
                 0,
@@ -889,6 +901,10 @@ impl ArchiveWorkspace {
             // Not through `dispatch_command`, which waits while Settings
             // holds the archive window.
             key::HIDDEN_FILES => self.change_hidden_files_shown(on, context),
+            #[cfg(target_os = "macos")]
+            key::SYSTEM_PREVIEW if on != self.use_system_viewer_for_previews() => {
+                self.save_setting(Change::UseSystemViewerForPreviews(on), context);
+            }
             key::EVERY_VOLUME => {
                 self.set_every_volume_listed(on);
                 self.save_setting(Change::ListEveryVolume(on), context);

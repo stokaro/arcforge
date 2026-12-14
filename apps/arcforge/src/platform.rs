@@ -2627,6 +2627,7 @@ fn native_state(
         can_preview: state.can_preview,
         can_browse_images: state.can_browse_images,
         can_quick_look: state.can_open_preview_window,
+        use_system_viewer_for_previews: workspace.use_system_viewer_for_previews(),
         can_select_all: state.can_select_all,
         can_clear_selection: state.can_clear_selection,
         can_select_by_filter: state.can_select_by_filter,

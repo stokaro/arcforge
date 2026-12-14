@@ -1159,8 +1159,9 @@ pub struct State {
     pub can_rebuild_volumes: bool,
     pub can_preview: bool,
     pub can_browse_images: bool,
-    /// One file is selected, so Quick Look can show it.
+    /// Whether the preview command can open the selected file.
     pub can_quick_look: bool,
+    pub use_system_viewer_for_previews: bool,
     pub can_select_all: bool,
     pub can_clear_selection: bool,
     pub can_select_by_filter: bool,
@@ -1272,6 +1273,7 @@ impl Default for State {
             can_preview: false,
             can_browse_images: false,
             can_quick_look: false,
+            use_system_viewer_for_previews: true,
             can_select_all: false,
             can_clear_selection: false,
             can_select_by_filter: false,

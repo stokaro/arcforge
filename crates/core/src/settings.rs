@@ -37,6 +37,7 @@ const SETTINGS_FILE: &str = "settings.json";
 
 const APPEARANCE: &str = "appearance";
 const SHOW_HIDDEN_FILES: &str = "show_hidden_files";
+const USE_SYSTEM_VIEWER_FOR_PREVIEWS: &str = "use_system_viewer_for_previews";
 const FAVORITES_VISIBLE: &str = "favorites_visible";
 const INSPECTOR_VISIBLE: &str = "inspector_visible";
 const LIST_VIEW: &str = "list_view";
@@ -612,6 +613,16 @@ impl Settings {
             .insert(SHOW_HIDDEN_FILES.into(), Value::from(show));
     }
 
+    /// Whether macOS prefers the system viewer for eligible previews.
+    pub fn use_system_viewer_for_previews(&self) -> bool {
+        self.flag(USE_SYSTEM_VIEWER_FOR_PREVIEWS, true)
+    }
+
+    pub fn set_use_system_viewer_for_previews(&mut self, use_system: bool) {
+        self.values
+            .insert(USE_SYSTEM_VIEWER_FOR_PREVIEWS.into(), use_system.into());
+    }
+
     /// Whether the Favorites pane is shown. Shown by default.
     pub fn favorites_visible(&self) -> bool {
         self.flag(FAVORITES_VISIBLE, true)
@@ -941,6 +952,8 @@ impl Settings {
     /// The same in `edition`, which shares the settings with the other
     /// editions: what it does not show stays too.
     pub fn reset_owned_in(&mut self, edition: BuildVariant) {
+        #[cfg(target_os = "macos")]
+        self.values.remove(USE_SYSTEM_VIEWER_FOR_PREVIEWS);
         if edition.has(EditionFeature::Automation) {
             for key in [
                 <crate::archive::FilterRules as saved::SavedValue>::KEY,
