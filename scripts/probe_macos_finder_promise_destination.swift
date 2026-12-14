@@ -242,9 +242,15 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
         let promisedTypes = board.types ?? []
         trace("\(mode) drag started with pasteboard types: \(promisedTypes.map(\.rawValue))")
         if mode.hasPrefix("hybrid"), let companion {
-            let count = board.addTypes([.fileURL], owner: nil)
-            let wrote = board.setString(companion.absoluteString, forType: .fileURL)
-            trace("hybrid URL attached: \(count != 0 && wrote), types: \((board.types ?? []).map(\.rawValue))")
+            let attached: Bool
+            if mode.contains("-item") {
+                let item = NSPasteboardItem()
+                attached = item.setString(companion.absoluteString, forType: .fileURL) && board.writeObjects([item])
+            } else {
+                let change = board.addTypes([.fileURL], owner: nil)
+                attached = change != 0 && board.setString(companion.absoluteString, forType: .fileURL)
+            }
+            trace("hybrid URL attached: \(attached), item count: \(board.pasteboardItems?.count ?? 0)")
         }
     }
 
@@ -279,7 +285,7 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
                         "Hosted accessibility, input, or capture is unavailable")
             let output = URL(fileURLWithPath: args[1], isDirectory: true)
             var failures = [String]()
-            for mode in ["modern", "legacy", "hybrid", "choice-cancel", "choice-keep", "choice-replace"] {
+            for mode in ["modern", "legacy", "hybrid", "hybrid-item", "choice-cancel", "choice-keep", "choice-replace"] {
                 do { try run(output, mode: mode) }
                 catch {
                     failures.append("\(mode): \(error)")
@@ -446,7 +452,7 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
                     (try? Data(contentsOf: alternate)) == promised ? true : nil
                 }
                 trace("\(mode) result: destination callback let the source choose the name")
-            } else if mode == "hybrid",
+            } else if mode.hasPrefix("hybrid"),
                       (try? Data(contentsOf: folder.appendingPathComponent(companion.lastPathComponent))) == promised {
                 trace("hybrid result: Finder copied the companion URL")
             } else {
@@ -454,7 +460,7 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
                 try require(names == [requestedName], "The \(mode) drag left unexpected files without a destination callback")
                 trace("\(mode) result: Finder did not invoke the destination callback")
             }
-            if mode == "hybrid" {
+            if mode.hasPrefix("hybrid") {
                 try require(log.contains("hybrid URL attached: true"), "The companion URL was not attached to the drag")
             }
         }
@@ -486,14 +492,92 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
         try place(editorWindow, CGRect(x: screen.minX + screen.width * 0.53, y: screen.minY + 45,
                                        width: screen.width * 0.46, height: 190))
 
+        let textEdit = Process()
+        textEdit.executableURL = URL(fileURLWithPath: "/System/Applications/TextEdit.app/Contents/MacOS/TextEdit")
+        textEdit.arguments = ["-NSShowAppCentricOpenPanelInsteadOfUntitledFile", "NO"]
+        try textEdit.run()
+        defer { if textEdit.isRunning { textEdit.terminate() } }
+        let textEditAX = AXUIElementCreateApplication(textEdit.processIdentifier)
+        AXUIElementSetMessagingTimeout(textEditAX, 0.7)
+
         func drops() -> [[String: Any]] {
             (try? Data(contentsOf: deliveries))
                 .flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }?["drops"]
                 as? [[String: Any]] ?? []
         }
 
+        func finderWindow() throws -> (NSRunningApplication, AXUIElement) {
+            try require(NSWorkspace.shared.open(directory), "Finder could not open the receiver's folder")
+            let finder = try wait("Finder did not register a process") {
+                NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first
+            }
+            let finderAX = AXUIElementCreateApplication(finder.processIdentifier)
+            let window = try wait("Finder did not show the receiver's folder") {
+                windows(finderAX).first { attribute($0, "AXTitle") as? String == directory.lastPathComponent }
+            }
+            _ = finder.activate()
+            _ = AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+            _ = try wait("Finder did not activate") {
+                NSWorkspace.shared.frontmostApplication?.processIdentifier == finder.processIdentifier ? true : nil
+            }
+            key(18, flags: .maskCommand)
+            try place(window, CGRect(x: screen.minX + screen.width * 0.40, y: screen.minY + screen.height * 0.40,
+                                     width: screen.width * 0.59, height: screen.height * 0.47))
+            return (finder, window)
+        }
+
+        func holdDrag(from start: CGPoint, to end: CGPoint, tracking heldAt: inout CGPoint?) throws {
+            try post(.mouseMoved, start)
+            try post(.leftMouseDown, start)
+            heldAt = start
+            let first = CGPoint(x: start.x + 12, y: start.y)
+            try post(.leftMouseDragged, first)
+            for step in 1...16 {
+                let fraction = CGFloat(step) / 16
+                let point = CGPoint(x: first.x + (end.x - first.x) * fraction,
+                                    y: first.y + (end.y - first.y) * fraction)
+                try post(.leftMouseDragged, point)
+                heldAt = point
+            }
+        }
+
+        func finderControl() throws {
+            let from = directory.appendingPathComponent("On-disk control.txt")
+            try promised.write(to: from, options: .withoutOverwriting)
+            let (finder, window) = try finderWindow()
+            let (start, end) = try wait("The two Finder control icons were not exposed") { () -> (CGPoint, CGPoint)? in
+                guard let start = finderIcon(in: window, for: from),
+                      let end = finderIcon(in: window, for: receiver),
+                      hit(start, owner: finder.processIdentifier),
+                      hit(end, owner: finder.processIdentifier) else { return nil }
+                return (start, end)
+            }
+            let before = drops().count
+            var heldAt: CGPoint?
+            defer { if let heldAt { key(53); try? post(.leftMouseUp, heldAt) } }
+            try holdDrag(from: start, to: end, tracking: &heldAt)
+            try post(.leftMouseUp, end)
+            heldAt = nil
+            _ = try wait("The on-disk Finder control did not reach the receiver") { () -> Bool? in
+                guard let delivery = drops().dropFirst(before).first,
+                      delivery["via"] as? String == "open",
+                      let files = delivery["files"] as? [[String: String]], files.count == 1,
+                      let path = files[0]["path"], let text = files[0]["text"],
+                      URL(fileURLWithPath: path).resolvingSymlinksInPath() == from.resolvingSymlinksInPath(),
+                      Data(text.utf8) == promised else { return nil }
+                return true
+            }
+            trace("finder-control result: the Finder icon opened the exact on-disk file")
+            try capture(output, "finder-control-after-release")
+        }
+
         var failures = [String]()
-        for mode in ["hybrid-window", "url-dock", "hybrid-dock", "url-icon", "hybrid-icon"] {
+        do { try finderControl() }
+        catch {
+            failures.append("finder-control: \(error)")
+            try? capture(output, "finder-control-failed")
+        }
+        for mode in ["hybrid-window", "url-dock", "hybrid-dock", "hybrid-item-dock", "hybrid-icon", "hybrid-item-icon"] {
             do {
                 let source = Process()
                 source.executableURL = Bundle.main.executableURL
@@ -519,24 +603,7 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
                 try place(sourceWindow, CGRect(x: screen.minX + 30, y: screen.minY + 45,
                                                width: screen.width * 0.36, height: 250))
                 let iconCase = mode.hasSuffix("-icon")
-                if iconCase {
-                    try require(NSWorkspace.shared.open(directory), "Finder could not open the receiver's folder")
-                    let finder = try wait("Finder did not register a process") {
-                        NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first
-                    }
-                    let finderAX = AXUIElementCreateApplication(finder.processIdentifier)
-                    let finderWindow = try wait("Finder did not show the receiver's folder") {
-                        windows(finderAX).first { attribute($0, "AXTitle") as? String == directory.lastPathComponent }
-                    }
-                    _ = finder.activate()
-                    _ = AXUIElementPerformAction(finderWindow, kAXRaiseAction as CFString)
-                    _ = try wait("Finder did not activate") {
-                        NSWorkspace.shared.frontmostApplication?.processIdentifier == finder.processIdentifier ? true : nil
-                    }
-                    key(18, flags: .maskCommand)
-                    try place(finderWindow, CGRect(x: screen.minX + screen.width * 0.46, y: screen.minY + screen.height * 0.40,
-                                                   width: screen.width * 0.53, height: screen.height * 0.47))
-                }
+                if iconCase { _ = try finderWindow() }
                 _ = NSRunningApplication(processIdentifier: source.processIdentifier)?.activate()
                 if let frame = bounds(sourceWindow) {
                     let caption = CGPoint(x: frame.midX, y: frame.minY + 13)
@@ -561,9 +628,9 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
                             owner = finder.processIdentifier
                         } else if mode.hasSuffix("-dock") {
                             guard let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first,
-                                  let tile = dockItem("File URL Receiver"), tile.width >= 24 else { return nil }
+                                  let tile = dockItem("TextEdit"), tile.width >= 24 else { return nil }
                             RunLoop.main.run(until: Date().addingTimeInterval(0.7))
-                            guard dockItem("File URL Receiver") == tile else { return nil }
+                            guard dockItem("TextEdit") == tile else { return nil }
                             end = CGPoint(x: tile.midX, y: tile.midY)
                             owner = dock.processIdentifier
                         } else {
@@ -575,20 +642,27 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
                     }
 
                     let before = drops().count
-                    try post(.mouseMoved, start)
-                    try post(.leftMouseDown, start)
-                    heldAt = start
-                    for step in 1...14 {
-                        let fraction = CGFloat(step) / 14
-                        let point = CGPoint(x: start.x + (end.x - start.x) * fraction,
-                                            y: start.y + (end.y - start.y) * fraction)
-                        try post(.leftMouseDragged, point)
-                        heldAt = point
-                    }
-                    try capture(output, "\(mode)-held")
+                    let dockCase = mode.hasSuffix("-dock")
+                    try holdDrag(from: start, to: end, tracking: &heldAt)
+                    if !dockCase { try capture(output, "\(mode)-held") }
                     try require(drops().count == before, "The receiver opened the \(mode) URL before release")
                     try post(.leftMouseUp, end)
                     heldAt = nil
+                    if dockCase {
+                        let found = try? wait("TextEdit did not open the \(mode) file from the Dock") { () -> Bool? in
+                            let expected = companion.resolvingSymlinksInPath()
+                            let opened = windows(textEditAX).contains { window in
+                                guard let value = attribute(window, "AXDocument") as? String,
+                                      let document = URL(string: value), document.isFileURL else { return false }
+                                return document.resolvingSymlinksInPath() == expected
+                            }
+                            return opened ? true : nil
+                        }
+                        trace("\(mode) result: \(found == true ? "TextEdit opened the exact companion file" : "no matching TextEdit file opened")")
+                        try capture(output, "\(mode)-after-release")
+                        try require(found == true || mode != "url-dock", "The TextEdit URL-only Dock control failed")
+                        continue
+                    }
 
                     let delivery: [String: Any]?
                     do {
