@@ -803,15 +803,15 @@ function Invoke-NewShell([string]$Script, [string[]]$Arguments) {
     Assert ($LASTEXITCODE -eq 0) "Asking the shell in a new process failed: $json"
     $json | ConvertFrom-Json -AsHashtable
 }
+function Get-EffectiveDefaultCommand([string]$Extension) {
+    Invoke-NewShell '[ArcForgeShell]::DefaultCommand($args[0]) | ConvertTo-Json -Compress' @($Extension)
+}
 function Get-Associations {
     $state = [ordered]@{}
     $shown = Invoke-NewShell @'
 $shown = [ordered]@{}
 foreach ($extension in $args) {
     $shown[$extension] = @([ArcForgeShell]::TypeName($extension), [ArcForgeShell]::Query($extension, 15))
-}
-function Get-EffectiveDefaultCommand([string]$Extension) {
-    Invoke-NewShell '[ArcForgeShell]::DefaultCommand($args[0]) | ConvertTo-Json -Compress' @($Extension)
 }
 $shown | ConvertTo-Json -Depth 4 -Compress
 '@ $Extensions
