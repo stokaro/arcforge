@@ -1,0 +1,40 @@
+{
+  "source": "194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49",
+  "binary_sha256": "898ad6319e1cd2a177f3d11f5b567e07bb96765d090a3eb4bbccce029bee8165",
+  "session": "plasma",
+  "fixture_sha256": "a269c3b9cf29352db1ea02e774c0bc4726baf47273954c19097fc4b59b83006e",
+  "outer_pixels": [
+    1600,
+    1000
+  ],
+  "status": "passed",
+  "checks": {
+    "pinned_place_reopened_same_window": true,
+    "picker_cancel_preserved_archive_path_and_focus": true,
+    "chosen_folder_reopened_same_window": true,
+    "only_destination_remained_with_original_zip_bytes": true,
+    "open_recent_reopens_destination": true
+  },
+  "picker_provider": "xdg-desktop-portal-kde",
+  "picker_confirmed_with": "OK",
+  "wayland": {
+    "buffer_scales": [],
+    "preferred_scales": [
+      "120"
+    ],
+    "toplevel_configures": [
+      [
+        "1100",
+        "640"
+      ],
+      [
+        "1100",
+        "640"
+      ],
+      [
+        "1100",
+        "640"
+      ]
+    ]
+  }
+}
