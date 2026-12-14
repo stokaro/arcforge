@@ -151,7 +151,17 @@ fn a_reserved_copy_and_folder_are_written_where_they_were_planned_and_not_before
     let other = copy_of(&session, &snapshot, 0);
     assert_ne!(other.path(), planned);
     let (copy, _) = session
-        .copy_entry_in(file, &snapshot, 0, origin, &cancel, |_| Ok(()))
+        .copy_entry_in(
+            file,
+            &snapshot,
+            0,
+            CopyOptions {
+                origin,
+                ..CopyOptions::default()
+            },
+            &cancel,
+            |_| Ok(()),
+        )
         .unwrap();
     assert_eq!(copy.path(), planned);
     assert_eq!(fs::read(&planned).unwrap(), b"original");

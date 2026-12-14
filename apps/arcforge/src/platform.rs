@@ -1457,16 +1457,37 @@ impl NativeShell {
                 let arcforge_ui_egui::WindowsArchiveDragRequest {
                     stage,
                     open,
+                    explorer_copies,
                     cancel,
                     complete,
                 } = request;
                 let repaint = context.clone();
+                // One receiver takes the drop, so only one side runs `open`.
+                let open = std::sync::Arc::new(std::sync::Mutex::new(Some(open)));
+                let for_app = std::sync::Arc::clone(&open);
+                fn take<T>(slot: &std::sync::Mutex<Option<T>>) -> Result<T, String> {
+                    slot.lock()
+                        .ok()
+                        .and_then(|mut slot| slot.take())
+                        .ok_or_else(|| "The dropped files were already written".to_owned())
+                }
                 if drag.queue(
-                    move || stage().map(|drop| PreparedDrop::new(drop.paths, drop.staging)),
+                    move || {
+                        if !explorer_copies {
+                            return stage().map(|drop| PreparedDrop::new(drop.paths, drop.staging));
+                        }
+                        // Explorer may start an app with these paths; the
+                        // copies are recorded then and removed otherwise.
+                        let copies = take(&open)?(true)?;
+                        Ok(PreparedDrop::unless_copied(
+                            copies.paths().to_vec(),
+                            move || copies.hand_off_published(),
+                        ))
+                    },
                     // Recorded before the app gets the paths, so that the
                     // copies stay and are watched.
                     move || {
-                        let copies = open()?;
+                        let copies = take(&for_app)?(false)?;
                         let prepared = PreparedDrop::kept(copies.paths().to_vec())?;
                         copies.hand_off()?;
                         Ok(prepared)
@@ -1631,11 +1652,14 @@ impl NativeShell {
                 }
             }
         }
+        // X11 names the paths during motion and writes them after the
+        // release, so it never writes early.
         let arcforge_ui_egui::LinuxArchiveDragRequest {
             plan,
             canceled,
             feedback,
             complete,
+            early: _,
         } = request;
         let worker = self.x11_archive_drag.as_ref().unwrap();
         if worker.start(Request {
@@ -1648,7 +1672,7 @@ impl NativeShell {
                         write: Box::new(move || {
                             write().map(|files| PreparedFiles {
                                 paths: files.paths().to_vec(),
-                                hand_off: Box::new(move || files.hand_off()),
+                                hand_off: Box::new(move |_| files.hand_off()),
                             })
                         }),
                     }
@@ -1677,7 +1701,9 @@ impl NativeShell {
         context: &eframe::egui::Context,
         frame: &eframe::Frame,
     ) {
-        use arcforge_platform_linux::wayland_drag::{ArchiveDrag, Origin, PreparedFiles, Request};
+        use arcforge_platform_linux::wayland_drag::{
+            ArchiveDrag, FileListDelivery, Origin, PreparedFiles, Request,
+        };
         use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
         use winit::platform::wayland::WindowExtWayland;
 
@@ -1715,8 +1741,10 @@ impl NativeShell {
             canceled,
             feedback: _,
             complete,
+            early,
         } = request;
-        // Wayland asks for the files only after the drop.
+        // Receivers can ask for the file list during motion. The worker
+        // answers that request before release when `early` allows.
         let prepare = move || plan().and_then(|planned| (planned.write)());
         let worker = self.wayland_archive_drag.as_ref().unwrap();
         let trace = cfg!(feature = "native-capture")
@@ -1729,12 +1757,16 @@ impl NativeShell {
             prepare: Box::new(move || {
                 prepare().map(|files| PreparedFiles {
                     paths: files.paths().to_vec(),
-                    hand_off: Box::new(move || files.hand_off()),
+                    hand_off: Box::new(move |delivery| match delivery {
+                        FileListDelivery::Unsent => files.hand_off(),
+                        FileListDelivery::Sent => files.hand_off_published(),
+                    }),
                 })
             }),
             canceled,
             complete,
             trace,
+            early,
         }) {
             if trace {
                 eprintln!(

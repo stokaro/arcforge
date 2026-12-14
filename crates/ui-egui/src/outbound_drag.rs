@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 use arcforge_core::archive::temporary::{
-    CopyOrigin, PrivateFolder, Sensitivity, Session, TemporaryCopy,
+    CopyOptions, CopyOrigin, PrivateFolder, Sensitivity, Session, TemporaryCopy,
 };
 use arcforge_core::archive::{
     ArchiveCapability, CancellationToken, EntryId, EntryKind, ExtractionProgress, NameState,
@@ -18,7 +18,7 @@ use arcforge_core::archive::{
     ArchiveError, ExtractionLimits, ExtractionStatus, PromisedExtraction, extract_promised,
 };
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 use arcforge_core::archive::ArchiveLimits;
 
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
@@ -55,13 +55,19 @@ pub struct ArchiveDragRequest {
 #[cfg(target_os = "macos")]
 pub type PromiseClaim = Arc<dyn Fn() + Send + Sync>;
 
-/// The most a macOS drag offers apps and the Dock as files. AppKit asks for
-/// a file URL on the main thread and waits for the answer, and receivers
-/// such as Finder and the Dock ask while the pointer is only passing over
-/// them, so the copy is written then, with the window waiting and no Stop.
-/// A larger selection, or one with a folder, goes only to Finder, which
-/// takes the promise and extracts with progress and Stop.
-#[cfg(target_os = "macos")]
+/// The most a drag writes for a receiver that asks while the pointer is only
+/// passing over it. On macOS, AppKit asks for a file URL on the main thread
+/// and waits for the answer, and Finder and the Dock ask during the hold,
+/// so the copy is written then, with the window waiting and no Stop. A
+/// larger selection, or one with a folder, goes only to Finder, which takes
+/// the promise and extracts with progress and Stop. On Wayland, a GTK 3
+/// receiver such as Thunar asks for the file list during motion and refuses
+/// the drop until it has it, while the compositor delivers the drop without
+/// waiting for the source; such a selection is written when it asks. On
+/// Windows, File Explorer can give the paths to an app through a shortcut or
+/// a program in its window, so such a selection goes to Explorer as copies
+/// that can stay.
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 pub const APP_DRAG_LIMIT: u64 = 128 * 1024 * 1024;
 
 /// What ends a macOS drag: whether the receiver took it.
@@ -78,8 +84,15 @@ pub struct WindowsArchiveDrop {
 pub struct WindowsArchiveDragRequest {
     /// Explorer copies a private staging folder that goes after the drop.
     pub stage: Box<dyn FnOnce() -> Result<WindowsArchiveDrop, String> + Send>,
-    /// Another app gets recovery-folder copies that stay and are watched.
-    pub open: Box<dyn FnOnce() -> Result<AppCopies, String> + Send>,
+    /// An app gets recovery-folder copies that stay and are watched.
+    /// Ask to preserve archived metadata when Explorer may copy the files.
+    pub open: Box<dyn FnOnce(bool) -> Result<AppCopies, String> + Send>,
+    /// Whether Explorer gets `open`'s copies instead of the staging: files
+    /// within [`APP_DRAG_LIMIT`] that may be opened by an app. Explorer can give the paths to an app
+    /// through a shortcut or a program in its window, and then the copies
+    /// stay and are watched; they go when Explorer reports that it copied
+    /// them.
+    pub explorer_copies: bool,
     pub cancel: Box<dyn Fn()>,
     pub complete: Box<dyn FnOnce(Result<bool, String>)>,
 }
@@ -119,6 +132,10 @@ pub struct LinuxArchiveDragRequest {
     /// its own and never calls this.
     pub feedback: Box<dyn Fn(DropFeedback) + Send>,
     pub complete: Box<dyn FnOnce(Result<bool, String>) + Send>,
+    /// Whether the files may be written before the drop, for a Wayland
+    /// receiver that asks for the list while the pointer is over it: only
+    /// files within [`APP_DRAG_LIMIT`], as a macOS drag offers apps.
+    pub early: bool,
 }
 
 /// Whether the window under the pointer takes the dragged files.
@@ -286,7 +303,10 @@ impl ArchiveWorkspace {
                             return Arc::new(move || Err(error.clone())) as AppOpener;
                         }
                     },
-                    origin,
+                    copy_options: CopyOptions {
+                        origin,
+                        ..CopyOptions::default()
+                    },
                     cancel: work.cancel.clone(),
                     progress: work.state.clone(),
                     repaint: context.clone(),
@@ -323,7 +343,7 @@ impl ArchiveWorkspace {
             let mut errors = Vec::new();
             for copies in pending {
                 if to_app {
-                    errors.extend(copies.hand_off().err());
+                    errors.extend(copies.hand_off_published().err());
                 } else {
                     copies.withdraw();
                 }
@@ -479,6 +499,10 @@ impl ArchiveWorkspace {
             generation: self.generation,
         };
         let work = ArchiveDragWork::new();
+        let explorer_copies = offers_apps(&document, &selections)
+            && selections
+                .iter()
+                .all(|(name, _)| !crate::open_file::opens_as_program(Path::new(name)));
         let copies = (
             Arc::clone(&document),
             selections.clone(),
@@ -486,13 +510,16 @@ impl ArchiveWorkspace {
             work.state.clone(),
             context.clone(),
         );
-        let open = move || {
+        let open = move |preserve_metadata| {
             let (document, selections, cancel, progress, repaint) = copies;
             AppCopyPlan {
                 document,
                 selections,
                 session: session?,
-                origin,
+                copy_options: CopyOptions {
+                    origin,
+                    preserve_metadata,
+                },
                 cancel,
                 progress,
                 repaint,
@@ -550,6 +577,7 @@ impl ArchiveWorkspace {
             WindowsArchiveDragRequest {
                 stage: Box::new(stage),
                 open: Box::new(open),
+                explorer_copies,
                 cancel: Box::new(move || stop.cancel()),
                 complete: Box::new(complete),
             },
@@ -585,11 +613,15 @@ impl ArchiveWorkspace {
             }
             cursor_repaint.request_repaint();
         };
+        let early = offers_apps(&document, &selections);
         let copies = AppCopyPlan {
             document,
             selections,
             session,
-            origin,
+            copy_options: CopyOptions {
+                origin,
+                ..CopyOptions::default()
+            },
             cancel: work.cancel.clone(),
             progress: work.state.clone(),
             repaint: context.clone(),
@@ -615,6 +647,7 @@ impl ArchiveWorkspace {
                 canceled: Box::new(move || checks.is_cancelled()),
                 feedback: Box::new(feedback),
                 complete: Box::new(complete),
+                early,
             },
             work,
         ))
@@ -737,7 +770,7 @@ impl ArchiveWorkspace {
 /// together. A link, whose data is another entry's, is left out, and so is
 /// a file whose reading decodes more than that first, as the files before
 /// it in a solid archive or a compressed TAR.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 fn offers_apps(document: &PreparedDocument, selections: &[(String, Selection)]) -> bool {
     let limits = ArchiveLimits {
         max_preview_bytes: APP_DRAG_LIMIT,
@@ -755,7 +788,7 @@ fn offers_apps(document: &PreparedDocument, selections: &[(String, Selection)]) 
 
 /// Whether every item is a file, given as `Some(size)`, and the files hold
 /// at most [`APP_DRAG_LIMIT`] bytes together.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 pub(crate) fn within_app_limit(sizes: impl IntoIterator<Item = Option<u64>>) -> bool {
     let mut total = 0_u64;
     sizes.into_iter().all(|size| {
@@ -797,7 +830,7 @@ struct AppCopyPlan {
     document: Arc<PreparedDocument>,
     selections: Vec<(String, Selection)>,
     session: Arc<Session>,
-    origin: CopyOrigin,
+    copy_options: CopyOptions,
     cancel: CancellationToken,
     progress: Arc<Mutex<Progress>>,
     repaint: egui::Context,
@@ -812,7 +845,7 @@ impl AppCopyPlan {
             document,
             selections,
             session,
-            origin,
+            copy_options,
             cancel,
             progress,
             repaint,
@@ -908,7 +941,7 @@ impl AppCopyPlan {
                         reserved,
                         &document.snapshot,
                         entry,
-                        origin,
+                        copy_options,
                         &cancel,
                     )
                     .map_err(|error| drop_error(&error))?;
@@ -955,6 +988,16 @@ impl AppCopies {
     /// Record the copies as handed to another app, so that they stay in
     /// the recovery folder and are watched.
     pub fn hand_off(self) -> Result<(), String> {
+        self.record_handoff(false)
+    }
+
+    /// Record an accepted drop whose files were already shared. The
+    /// receiver may have opened or edited them before it accepted the drop.
+    pub fn hand_off_published(self) -> Result<(), String> {
+        self.record_handoff(true)
+    }
+
+    fn record_handoff(self, already_published: bool) -> Result<(), String> {
         let Self {
             mut copies,
             staging,
@@ -964,16 +1007,29 @@ impl AppCopies {
             repaint,
             ..
         } = self;
-        let recorded = copies
-            .iter_mut()
-            .try_for_each(|copy| copy.mark_dragged_out(&document.snapshot));
+        let mut recorded = Ok(());
+        for copy in &mut copies {
+            if already_published {
+                copy.mark_handed_off();
+            }
+            if let Err(error) = copy.mark_dragged_out(&document.snapshot) {
+                if recorded.is_ok() {
+                    recorded = Err(error);
+                }
+                if !already_published {
+                    break;
+                }
+            }
+        }
         let retained = match (recorded, staging) {
             (Ok(()), Some(staging)) => staging.keep_after_handoff(),
             (result, _) => result,
         };
         if let Err(error) = retained {
-            for copy in copies {
-                let _ = copy.remove();
+            if !already_published {
+                for copy in copies {
+                    let _ = copy.remove();
+                }
             }
             return Err(format!("The temporary copy could not be recorded: {error}"));
         }

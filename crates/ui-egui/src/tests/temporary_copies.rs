@@ -2506,7 +2506,7 @@ fn edit_in_app(workspace: &mut ArchiveWorkspace, context: &egui::Context, path: 
     show_editor_offer(workspace, context);
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 #[test]
 fn apps_are_offered_files_that_hold_at_most_128_mib_together() {
     use crate::moving::outbound::{APP_DRAG_LIMIT, within_app_limit};
@@ -2540,6 +2540,47 @@ fn a_dragged_folder_goes_only_to_finder() {
     assert!(requests.iter().any(|request| request.directory));
     // One folder keeps every item from apps, so none gets a partial drop.
     assert!(requests.iter().all(|request| request.open.is_none()));
+}
+
+/// A Wayland receiver that asks for the list during motion gets files
+/// written then only when they fit the limit that apps get on macOS; a
+/// folder waits for the drop.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_linux_drag_writes_early_only_files_within_the_app_limit() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"A/notes.txt", b"first"), (b"small.txt", b"second")]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    workspace.set_native_archive_drag_attached(true);
+    let small = workspace
+        .document
+        .as_ref()
+        .unwrap()
+        .snapshot
+        .entries
+        .iter()
+        .find(|entry| entry.name.display == "small.txt")
+        .unwrap()
+        .id;
+    workspace.selected_entries = std::collections::BTreeSet::from([small]);
+    let payload = workspace.drag_payload(&RowKey::Entry(small), 1).unwrap();
+    egui::DragAndDrop::set_payload(&context, payload);
+    let (request, _work) = workspace.prepare_linux_archive_drag(&context).unwrap();
+    assert!(request.early);
+
+    // A folder in the selection keeps every item for the drop.
+    workspace.set_native_archive_drag_attached(true);
+    workspace.select_all_visible(&context);
+    let key = workspace.selected_keys()[0].clone();
+    let payload = workspace.drag_payload(&key, 0).unwrap();
+    egui::DragAndDrop::set_payload(&context, payload);
+    let (request, _work) = workspace.prepare_linux_archive_drag(&context).unwrap();
+    assert!(!request.early);
 }
 
 /// Apps are offered a TAR's file, which a raw TAR reads on its own, but
@@ -2722,6 +2763,113 @@ fn a_file_url_read_after_the_drag_ended_gives_a_watched_copy() {
 
 #[cfg(windows)]
 #[test]
+fn explorer_folder_drops_can_extract_script_files() {
+    let fixture = Fixture::new(b"example.CMD");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    drag_first_row(&mut workspace, &context);
+    let (request, _work) = workspace.prepare_windows_archive_drag(&context).unwrap();
+    assert!(!request.explorer_copies);
+    assert!((request.open)(false).is_err());
+    let drop = (request.stage)().unwrap();
+    assert_eq!(drop.paths[0].file_name().unwrap(), "example.CMD");
+    assert_eq!(fs::read(&drop.paths[0]).unwrap(), b"Fixture preview\n");
+}
+
+#[cfg(windows)]
+#[test]
+fn explorer_prepared_copy_keeps_the_archived_modification_time() {
+    const UTC_SECONDS: u32 = 1_655_209_800;
+    let fixture = Fixture::new(b"notes.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_records(
+            &[(b"notes.txt", b"Fixture preview\n", 0)],
+            Some((UTC_SECONDS, 0o100644)),
+        ),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    drag_first_row(&mut workspace, &context);
+    let (request, _work) = workspace.prepare_windows_archive_drag(&context).unwrap();
+    assert!(request.explorer_copies);
+    let copies = (request.open)(true).unwrap();
+    let modified = fs::metadata(&copies.paths()[0])
+        .unwrap()
+        .modified()
+        .unwrap();
+    assert_eq!(
+        modified,
+        std::time::UNIX_EPOCH + std::time::Duration::from_secs(u64::from(UTC_SECONDS))
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn an_accepted_macos_file_url_survives_failure_to_record_the_handoff() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    drag_first_row(&mut workspace, &context);
+    let (requests, ended, work) = workspace.prepare_native_archive_drag(&context).unwrap();
+    workspace.native_archive_drag_started(work, &context);
+    let payload = (requests[0].open.as_ref().unwrap())().unwrap();
+    let (record, backup) = block_drag_handoff_record(&payload);
+    fs::write(&payload, b"The app saved an edit").unwrap();
+
+    ended(true);
+    workspace.update_archive_drag();
+
+    assert!(
+        workspace
+            .error
+            .as_deref()
+            .is_some_and(|error| { error.contains("The temporary copy could not be recorded") })
+    );
+    assert_eq!(fs::read(&payload).unwrap(), b"The app saved an edit");
+    fs::remove_dir(&record).unwrap();
+    fs::rename(&backup, &record).unwrap();
+}
+
+#[cfg(any(target_os = "macos", windows))]
+fn block_drag_handoff_record(
+    payload: &std::path::Path,
+) -> (std::path::PathBuf, std::path::PathBuf) {
+    let record = payload
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("copy.json");
+    let backup = record.with_extension("backup");
+    fs::rename(&record, &backup).unwrap();
+    fs::create_dir(&record).unwrap();
+    (record, backup)
+}
+
+#[cfg(windows)]
+#[test]
+fn explorer_published_copy_survives_failure_to_record_the_handoff() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    drag_first_row(&mut workspace, &context);
+    let (request, _work) = workspace.prepare_windows_archive_drag(&context).unwrap();
+    assert!(request.explorer_copies);
+    let copies = (request.open)(true).unwrap();
+    let payload = copies.paths()[0].clone();
+    let (record, backup) = block_drag_handoff_record(&payload);
+    fs::write(&payload, b"The app saved an edit").unwrap();
+    let outcome = copies.hand_off_published();
+    assert!(outcome.is_err());
+    assert_eq!(fs::read(&payload).unwrap(), b"The app saved an edit");
+    fs::remove_dir(&record).unwrap();
+    fs::rename(&backup, &record).unwrap();
+}
+
+#[cfg(windows)]
+#[test]
 fn an_app_on_windows_gets_recorded_copies_that_stay_watched_after_closing() {
     let fixture = Fixture::new(b"notes.txt");
     let context = egui::Context::default();
@@ -2730,7 +2878,7 @@ fn an_app_on_windows_gets_recorded_copies_that_stay_watched_after_closing() {
     drag_first_row(&mut workspace, &context);
     let (request, work) = workspace.prepare_windows_archive_drag(&context).unwrap();
     workspace.native_archive_drag_started(work, &context);
-    let copies = (request.open)().unwrap();
+    let copies = (request.open)(false).unwrap();
     let path = copies.paths()[0].clone();
     assert_eq!(path.file_name().unwrap(), "notes.txt");
     copies.hand_off().unwrap();
