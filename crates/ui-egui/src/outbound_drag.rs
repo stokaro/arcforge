@@ -1,7 +1,7 @@
 //! Bind an outbound drag to the selected rows of its current archive view.
 //! The native host invokes one writer per accepted promise off the UI thread.
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(target_os = "macos")]
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
@@ -1671,8 +1671,20 @@ fn describe_windows_drag(
 ) -> Result<Vec<WindowsVirtualFile>, ArchiveError> {
     use arcforge_core::archive::{
         ExtractionSelection, begin_stream, export_unmarked_virtual_file, plan_extraction_paths,
-        portable_collision_key,
     };
+
+    // Explorer's virtual folder merge can replace a nested file after
+    // consent to merge the folder alone. Use ordinary file paths so Explorer
+    // presents the file conflict for folders and multi-item selections.
+    let [(name, selection)] = selections else {
+        return Ok(Vec::new());
+    };
+    let Some(entry) = selection.entry.and_then(|id| document.entry(id)) else {
+        return Ok(Vec::new());
+    };
+    if selection.directory || entry.link.is_some() || name.starts_with("._") {
+        return Ok(Vec::new());
+    }
 
     let mut limits = ExtractionLimits::default();
     limits.stream.decoder_memory = document.decoder_memory();
@@ -1681,79 +1693,33 @@ fn describe_windows_drag(
         return Ok(Vec::new());
     }
     stream.finish()?;
-    let mut ids = BTreeSet::new();
-    let mut folders = BTreeSet::new();
-    let mut roots = BTreeMap::new();
-    let mut names = BTreeSet::new();
-    for (root, (name, selection)) in selections.iter().enumerate() {
-        if !names.insert(portable_collision_key(name))
-            || roots.insert(selection.path.as_str(), root).is_some()
-        {
-            return Ok(Vec::new());
-        }
-        if selection.directory {
-            folders.insert(folder_key(&selection.path));
-        }
-        if let Some(entry) = selection.entry {
-            ids.insert(entry);
-        }
-    }
-    let ids = document.expand_selection(ids, folders, cancel)?;
+
+    let id = entry.id;
     let plan = plan_extraction_paths(
         &document.snapshot,
-        &ExtractionSelection::ExactEntries(ids.into_iter().collect()),
+        &ExtractionSelection::ExactEntries(vec![id]),
         &limits,
         cancel,
     )?;
-    if !plan.skipped.is_empty() {
+    if !plan.skipped.is_empty()
+        || !plan.destinations().any(|(path, directory, entry)| {
+            !directory && entry == Some(id) && path == selection.path
+        })
+    {
         return Ok(Vec::new());
     }
-    let mut entries = Vec::new();
-    for (path, directory, entry) in plan.destinations() {
-        if cancel.is_cancelled() {
-            return Err(ArchiveError::Cancelled);
-        }
-        let root = std::iter::once(path)
-            .chain(path.rmatch_indices('/').map(|(index, _)| &path[..index]))
-            .find_map(|prefix| roots.get(prefix).map(|&root| (root, prefix)));
-        let Some((root, prefix)) = root else { continue };
-        let entry = entry.and_then(|id| document.entry(id));
-        if entry.is_some_and(|entry| entry.link.is_some())
-            || path
-                .rsplit('/')
-                .next()
-                .is_some_and(|name| name.starts_with("._"))
-        {
-            return Ok(Vec::new());
-        }
-        let contents: Option<WindowsVirtualLoader> = if directory {
-            None
-        } else if let Some(entry) = entry {
-            let id = entry.id;
-            let document = Arc::clone(&document);
-            let limits = limits.stream.clone();
-            let cancel = cancel.clone();
-            Some(Box::new(move || {
-                export_unmarked_virtual_file(&document.snapshot, id, &limits, &cancel)
-                    .map_err(|error| drop_error(&error))
-            }))
-        } else {
-            return Ok(Vec::new());
-        };
-        let mut name = selections[root].0.clone();
-        let relative = path[prefix.len()..].trim_start_matches('/');
-        if !relative.is_empty() {
-            name.push('\\');
-            name.push_str(&relative.replace('/', "\\"));
-        }
-        entries.push(WindowsVirtualFile {
-            name,
-            size: entry.and_then(|entry| entry.recorded_size()),
-            modified_utc: entry.and_then(|entry| entry.modified_time.utc_seconds),
-            contents,
-        });
-    }
-    Ok(entries)
+    let size = entry.recorded_size();
+    let modified_utc = entry.modified_time.utc_seconds;
+    let cancel = cancel.clone();
+    Ok(vec![WindowsVirtualFile {
+        name: name.clone(),
+        size,
+        modified_utc,
+        contents: Some(Box::new(move || {
+            export_unmarked_virtual_file(&document.snapshot, id, &limits.stream, &cancel)
+                .map_err(|error| drop_error(&error))
+        })),
+    }])
 }
 
 #[cfg(windows)]

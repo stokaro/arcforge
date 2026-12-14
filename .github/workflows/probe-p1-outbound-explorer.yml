@@ -61,12 +61,18 @@ jobs:
               ConvertTo-Json | Set-Content (Join-Path $results 'windows.json')
           ./probe/check-arcforge-explorer.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output (Join-Path $results 'replay') 2>&1 |
               Tee-Object -FilePath (Join-Path $results 'replay.log')
-      - name: Copy without a download mark using Explorer virtual files
+      - name: Copy an unmarked folder and preserve the existing file on Cancel
         timeout-minutes: 6
         run: |
           $results = Join-Path $env:RUNNER_TEMP 'arcforge-explorer'
-          ./probe/check-arcforge-explorer.ps1 -VirtualFiles -Application "target/$env:TARGET/debug/arcforge.exe" -Output (Join-Path $results 'virtual-replay') 2>&1 |
-              Tee-Object -FilePath (Join-Path $results 'virtual-replay.log')
+          ./probe/check-arcforge-explorer.ps1 -UnmarkedFolder -Application "target/$env:TARGET/debug/arcforge.exe" -Output (Join-Path $results 'unmarked-folder-replay') 2>&1 |
+              Tee-Object -FilePath (Join-Path $results 'unmarked-folder-replay.log')
+      - name: Copy one unmarked file through the virtual stream
+        timeout-minutes: 6
+        run: |
+          $results = Join-Path $env:RUNNER_TEMP 'arcforge-explorer'
+          ./probe/check-arcforge-explorer.ps1 -VirtualFile -Application "target/$env:TARGET/debug/arcforge.exe" -Output (Join-Path $results 'virtual-file-replay') 2>&1 |
+              Tee-Object -FilePath (Join-Path $results 'virtual-file-replay.log')
       - name: Remove the CI-only renderer
         if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
         run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
@@ -79,9 +85,12 @@ jobs:
             ${{ runner.temp }}/arcforge-explorer/source.txt
             ${{ runner.temp }}/arcforge-explorer/windows.json
             ${{ runner.temp }}/arcforge-explorer/replay.log
-            ${{ runner.temp }}/arcforge-explorer/virtual-replay.log
-            ${{ runner.temp }}/arcforge-explorer/virtual-replay/explorer-*.png
-            ${{ runner.temp }}/arcforge-explorer/virtual-replay/application.log
+            ${{ runner.temp }}/arcforge-explorer/unmarked-folder-replay.log
+            ${{ runner.temp }}/arcforge-explorer/unmarked-folder-replay/explorer-*.png
+            ${{ runner.temp }}/arcforge-explorer/unmarked-folder-replay/application.log
+            ${{ runner.temp }}/arcforge-explorer/virtual-file-replay.log
+            ${{ runner.temp }}/arcforge-explorer/virtual-file-replay/explorer-*.png
+            ${{ runner.temp }}/arcforge-explorer/virtual-file-replay/application.log
             ${{ runner.temp }}/arcforge-explorer/replay/explorer-*.png
             ${{ runner.temp }}/arcforge-explorer/replay/application.log
           if-no-files-found: warn
