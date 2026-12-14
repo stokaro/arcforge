@@ -1,0 +1,314 @@
+import AppKit
+import ApplicationServices
+
+struct Failure: Error, CustomStringConvertible {
+    let description: String
+    init(_ description: String) { self.description = description }
+}
+
+func require(_ condition: Bool, _ message: String) throws {
+    if !condition { throw Failure(message) }
+}
+
+func wait<T>(_ message: String, _ poll: () -> T?) throws -> T {
+    let deadline = Date().addingTimeInterval(16)
+    repeat {
+        if let result = poll() { return result }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.08))
+    } while Date() < deadline
+    throw Failure(message)
+}
+
+func attribute(_ node: AXUIElement, _ name: String) -> CFTypeRef? {
+    var value: CFTypeRef?
+    return AXUIElementCopyAttributeValue(node, name as CFString, &value) == .success ? value : nil
+}
+
+func windows(_ app: AXUIElement) -> [AXUIElement] {
+    attribute(app, "AXWindows") as? [AXUIElement] ?? []
+}
+
+func bounds(_ node: AXUIElement) -> CGRect? {
+    guard let position = attribute(node, "AXPosition"), let size = attribute(node, "AXSize"),
+          CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID()
+    else { return nil }
+    var origin = CGPoint.zero
+    var dimensions = CGSize.zero
+    guard AXValueGetValue(position as! AXValue, .cgPoint, &origin),
+          AXValueGetValue(size as! AXValue, .cgSize, &dimensions),
+          dimensions.width > 0, dimensions.height > 0 else { return nil }
+    return CGRect(origin: origin, size: dimensions)
+}
+
+func place(_ window: AXUIElement, _ frame: CGRect) throws {
+    var origin = frame.origin
+    var size = frame.size
+    guard let sizeValue = AXValueCreate(.cgSize, &size), let originValue = AXValueCreate(.cgPoint, &origin)
+    else { throw Failure("Could not encode the fixture window frame") }
+    try require(AXUIElementSetAttributeValue(window, "AXSize" as CFString, sizeValue) == .success,
+                "The fixture window did not accept a size")
+    try require(AXUIElementSetAttributeValue(window, "AXPosition" as CFString, originValue) == .success,
+                "The fixture window did not accept a position")
+}
+
+func hit(_ point: CGPoint, owner: pid_t) -> Bool {
+    var element: AXUIElement?
+    guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(),
+                                           Float(point.x), Float(point.y), &element) == .success,
+          let element else { return false }
+    var pid: pid_t = 0
+    return AXUIElementGetPid(element, &pid) == .success && pid == owner
+}
+
+func post(_ type: CGEventType, _ at: CGPoint, flags: CGEventFlags = []) throws {
+    guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: at, mouseButton: .left)
+    else { throw Failure("Could not build the pointer event") }
+    event.flags = flags
+    event.post(tap: .cghidEventTap)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.09))
+}
+
+func key(_ code: CGKeyCode, flags: CGEventFlags = []) {
+    for down in [true, false] {
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)
+        event?.flags = flags
+        event?.post(tap: .cghidEventTap)
+    }
+    RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+}
+
+func capture(_ output: URL, _ name: String) throws {
+    let command = Process()
+    command.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+    command.arguments = ["-x", output.appendingPathComponent(name + ".png").path]
+    try command.run()
+    command.waitUntilExit()
+    try require(command.terminationStatus == 0, "Could not capture the composed desktop")
+}
+
+private let original = Data("original bytes\n".utf8)
+private let promised = Data("promised bytes\n".utf8)
+private let requestedName = "Guide.txt"
+private let alternateName = "Guide selected by the source.txt"
+
+private func trace(_ value: String) {
+    FileHandle.standardOutput.write(Data((value + "\n").utf8))
+}
+
+private final class Promise: NSObject, NSFilePromiseProviderDelegate {
+    func filePromiseProvider(_ provider: NSFilePromiseProvider, fileNameForType type: String) -> String {
+        trace("modern requested name")
+        return requestedName
+    }
+
+    func filePromiseProvider(_ provider: NSFilePromiseProvider, writePromiseTo url: URL,
+                             completionHandler: @escaping @Sendable ((any Error)?) -> Void) {
+        trace("modern destination: \(url.lastPathComponent)")
+        do {
+            try promised.write(to: url, options: .withoutOverwriting)
+            completionHandler(nil)
+        } catch {
+            trace("modern write failed: \(error)")
+            completionHandler(error)
+        }
+    }
+}
+
+private final class SourceView: FinderProbeSourceView, NSDraggingSource {
+    let modern = Promise()
+    let destination: URL
+    let legacy: Bool
+    var deferred: URL?
+
+    init(destination: URL, legacy: Bool) {
+        self.destination = destination
+        self.legacy = legacy
+        super.init(frame: .zero)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func draw(_ dirtyRect: CGRect) {
+        NSColor.windowBackgroundColor.setFill()
+        dirtyRect.fill()
+        "Drag Guide.txt".draw(at: CGPoint(x: 24, y: bounds.midY),
+                              withAttributes: [.font: NSFont.systemFont(ofSize: 18)])
+    }
+
+    @available(macOS, deprecated: 10.13)
+    override func mouseDown(with event: NSEvent) {
+        let start = convert(event.locationInWindow, from: nil)
+        let icon = NSRect(x: start.x - 16, y: start.y - 16, width: 32, height: 32)
+        if legacy {
+            trace("legacy mouse down")
+            let started = dragPromisedFiles(ofTypes: ["txt"], from: icon, source: self, slideBack: true, event: event)
+            trace("legacy drag returned: \(started)")
+            if let deferred {
+                do {
+                    try promised.write(to: deferred, options: .withoutOverwriting)
+                    trace("legacy wrote alternate")
+                } catch {
+                    trace("legacy write failed: \(error)")
+                }
+            }
+        } else {
+            let item = NSDraggingItem(pasteboardWriter: NSFilePromiseProvider(fileType: "public.plain-text", delegate: modern))
+            item.setDraggingFrame(icon, contents: NSImage(named: NSImage.Name("NSMultipleDocuments")))
+            beginDraggingSession(with: [item], event: event, source: self)
+        }
+    }
+
+    @available(macOS, deprecated: 10.13)
+    override func namesOfPromisedFilesDropped(atDestination url: URL) -> [String]? {
+        trace("legacy destination callback")
+        guard url.isFileURL,
+              url.resolvingSymlinksInPath().path == destination.resolvingSymlinksInPath().path else {
+            trace("legacy destination was not the selected fixture folder")
+            return nil
+        }
+        deferred = url.appendingPathComponent(alternateName)
+        return [alternateName]
+    }
+
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        context == .withinApplication ? [] : .copy
+    }
+}
+
+@main private struct PromiseDestinationReplay {
+    @MainActor static func main() {
+        do {
+            let args = CommandLine.arguments
+            if args.count == 4 && args[1] == "--source" {
+                let app = NSApplication.shared
+                app.setActivationPolicy(.regular)
+                app.finishLaunching()
+                let source = SourceView(destination: URL(fileURLWithPath: args[3]), legacy: args[2] == "legacy")
+                let window = NSWindow(contentRect: CGRect(x: 30, y: 460, width: 450, height: 250),
+                                      styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+                window.title = "Promise source"
+                window.contentView = source
+                window.makeKeyAndOrderFront(nil)
+                withExtendedLifetime(window) { app.run() }
+                return
+            }
+            try require(args.count == 2, "Pass an output directory")
+            let env = ProcessInfo.processInfo.environment
+            try require(env["GITHUB_ACTIONS"] == "true" && env["RUNNER_ENVIRONMENT"] == "github-hosted",
+                        "Use the isolated hosted desktop")
+            try require(AXIsProcessTrusted() && CGPreflightPostEventAccess() && CGPreflightScreenCaptureAccess(),
+                        "Hosted accessibility, input, or capture is unavailable")
+            let output = URL(fileURLWithPath: args[1], isDirectory: true)
+            do {
+                try run(output, mode: "modern")
+                try run(output, mode: "legacy")
+            } catch {
+                try? capture(output, "replay-failed")
+                throw error
+            }
+        } catch {
+            FileHandle.standardError.write(Data("Finder promise replay: \(error)\n".utf8))
+            exit(1)
+        }
+    }
+
+    @MainActor private static func run(_ output: URL, mode: String) throws {
+        let folder = output.appendingPathComponent("Promise test \(mode)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        let existing = folder.appendingPathComponent(requestedName)
+        try original.write(to: existing, options: .withoutOverwriting)
+
+        try require(NSWorkspace.shared.open(folder), "Finder could not open the fixture folder")
+        let finder = try wait("Finder did not register a process") {
+            NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first
+        }
+        let finderAX = AXUIElementCreateApplication(finder.processIdentifier)
+        let finderWindow = try wait("Finder did not show \(folder.lastPathComponent)") {
+            windows(finderAX).first { attribute($0, "AXTitle") as? String == folder.lastPathComponent }
+        }
+        _ = finder.activate()
+        _ = try wait("Finder did not activate") {
+            NSWorkspace.shared.frontmostApplication?.processIdentifier == finder.processIdentifier ? true : nil
+        }
+        key(19, flags: .maskCommand)
+        let screen = CGDisplayBounds(CGMainDisplayID())
+        try place(finderWindow, CGRect(x: screen.minX + screen.width * 0.48,
+                                      y: screen.minY + screen.height * 0.34,
+                                      width: screen.width * 0.51, height: screen.height * 0.54))
+
+        let sourceTrace = output.appendingPathComponent("\(mode)-source.log")
+        try Data().write(to: sourceTrace, options: .withoutOverwriting)
+        let sourceLog = try FileHandle(forWritingTo: sourceTrace)
+        defer { try? sourceLog.close() }
+        let process = Process()
+        process.executableURL = Bundle.main.executableURL
+        process.arguments = ["--source", mode, folder.path]
+        process.standardOutput = sourceLog
+        process.standardError = sourceLog
+        try process.run()
+        var heldAt: CGPoint?
+        defer {
+            if let heldAt { key(53); try? post(.leftMouseUp, heldAt) }
+            if process.isRunning { process.terminate(); process.waitUntilExit() }
+        }
+        let sourceAX = AXUIElementCreateApplication(process.processIdentifier)
+        let sourceWindow = try wait("The \(mode) promise source did not open") {
+            windows(sourceAX).first { attribute($0, "AXTitle") as? String == "Promise source" }
+        }
+        try place(sourceWindow, CGRect(x: screen.minX + 30, y: screen.minY + 45,
+                                       width: screen.width * 0.36, height: 250))
+        _ = NSRunningApplication(processIdentifier: process.processIdentifier)?.activate()
+        let (start, end) = try wait("The source and Finder drop points were not exposed") { () -> (CGPoint, CGPoint)? in
+            guard let from = bounds(sourceWindow), let to = bounds(finderWindow) else { return nil }
+            let start = CGPoint(x: from.midX, y: from.midY)
+            let end = CGPoint(x: to.midX, y: to.minY + to.height * 0.55)
+            return hit(start, owner: process.processIdentifier) && hit(end, owner: finder.processIdentifier)
+                ? (start, end) : nil
+        }
+
+        try post(.mouseMoved, start)
+        try post(.leftMouseDown, start)
+        heldAt = start
+        for step in 1...14 {
+            let fraction = CGFloat(step) / 14
+            let point = CGPoint(x: start.x + (end.x - start.x) * fraction,
+                                y: start.y + (end.y - start.y) * fraction)
+            try post(.leftMouseDragged, point)
+            heldAt = point
+        }
+        try capture(output, "\(mode)-held")
+        let before = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0 != ".DS_Store" }
+        try require(before == [requestedName], "The \(mode) source wrote before release")
+        try post(.leftMouseUp, end)
+        heldAt = nil
+
+        if mode == "modern" {
+            let numbered = folder.appendingPathComponent("Guide 2.txt")
+            _ = try wait("The modern positive control did not deliver the numbered file") {
+                (try? Data(contentsOf: numbered)) == promised ? true : nil
+            }
+            let log = try String(contentsOf: sourceTrace, encoding: .utf8)
+            try require(log.contains("modern destination: Guide 2.txt"), "The modern callback did not see Finder's assigned name")
+        } else {
+            let log = try wait("The legacy drag did not return after release") { () -> String? in
+                guard let text = try? String(contentsOf: sourceTrace, encoding: .utf8),
+                      text.contains("legacy drag returned:") else { return nil }
+                return text
+            }
+            if log.contains("legacy destination callback") {
+                let alternate = folder.appendingPathComponent(alternateName)
+                _ = try wait("Finder asked the legacy source but the alternate file did not arrive") {
+                    (try? Data(contentsOf: alternate)) == promised ? true : nil
+                }
+                trace("legacy result: destination callback let the source choose the name")
+            } else {
+                let names = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0 != ".DS_Store" }
+                try require(names == [requestedName], "The legacy drag left files without a destination callback")
+                trace("legacy result: Finder did not invoke the destination callback")
+            }
+        }
+        let bytes = try Data(contentsOf: existing)
+        try require(bytes == original, "The original file changed during the \(mode) probe")
+        try capture(output, "\(mode)-after-release")
+    }
+}

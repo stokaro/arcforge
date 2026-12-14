@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: '13 4 * * 1'
   workflow_dispatch:
+    inputs:
+      promise_destination_probe:
+        description: Compare current and legacy AppKit file promise destinations in Finder
+        type: boolean
+        default: false
   push:
     branches: [p1/zip-outbound-release-integration, feat/540-follow-up]
 
@@ -12,7 +17,7 @@ permissions:
 
 jobs:
   finder-drop:
-    if: github.event_name != 'schedule' || github.repository == 'stokaro/arcforge'
+    if: (github.event_name != 'schedule' || github.repository == 'stokaro/arcforge') && !inputs.promise_destination_probe
     strategy:
       fail-fast: false
       matrix:
@@ -68,4 +73,42 @@ jobs:
           path: ${{ runner.temp }}/arcforge-finder-evidence/
           if-no-files-found: warn
           compression-level: 0
+          retention-days: 14
+
+  finder-promise-destination:
+    if: inputs.promise_destination_probe
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-26]
+    name: Compare Finder promise callbacks (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 8
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Drop both AppKit file promises onto a conflicting name in Finder
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/arcforge-finder-promise-destination"
+          mkdir -p "$output"
+          git rev-parse HEAD > "$output/source.txt"
+          sw_vers > "$output/macos.txt"
+          probe=scripts/probe_macos_finder_promise_destination
+          xcrun clang -fobjc-arc -Wall -Wextra -Werror -c "$probe.m" -o "$RUNNER_TEMP/probe-view.o"
+          xcrun swiftc -parse-as-library -warnings-as-errors -import-objc-header "$probe.h" \
+            "$probe.swift" "$RUNNER_TEMP/probe-view.o" -o "$RUNNER_TEMP/replay-finder-promise"
+          "$RUNNER_TEMP/replay-finder-promise" "$output" 2>&1 | tee "$output/replay.log"
+      - name: Upload promise callback evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arcforge-finder-promise-destination-${{ matrix.runner }}
+          path: ${{ runner.temp }}/arcforge-finder-promise-destination/
+          if-no-files-found: warn
           retention-days: 14
