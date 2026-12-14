@@ -148,7 +148,9 @@ class DesktopEntryTests(unittest.TestCase):
             evidence.write("\n")
 
     def open_with_default(self, application, archive, mime, log):
-        portable = archive.with_suffix(".portable")
+        # ZIP and 7z deliberately share a display stem, but each cold launch
+        # needs its own profile so it cannot forward to a previous process.
+        portable = archive.with_name(f"{archive.name}.portable")
         portable.mkdir()
         self.environment["ARCFORGE_PORTABLE_HOME"] = str(portable)
         original_archive = archive.read_bytes()
