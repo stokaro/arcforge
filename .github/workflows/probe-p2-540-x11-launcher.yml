@@ -28,7 +28,7 @@ jobs:
             dbus-x11 libglib2.0-bin libegl-mesa0 libgl1-mesa-dri xvfb xauth xdotool imagemagick \
             python3-xlib python3-pyatspi at-spi2-core tesseract-ocr tesseract-ocr-eng \
             libgtk-4-1 libadwaita-1-0 xdg-desktop-portal xdg-desktop-portal-gtk \
-            x11-utils openbox libxfixes3 libxcursor1 adwaita-icon-theme xfce4-panel xfconf mousepad
+            x11-utils openbox libxkbcommon-x11-0 libxfixes3 libxcursor1 adwaita-icon-theme xfce4-panel xfconf mousepad
       - name: Verify the packaged ArcForge build
         env:
           GH_TOKEN: ${{ github.token }}
