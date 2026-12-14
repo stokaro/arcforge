@@ -31,6 +31,26 @@ def ocr_point(path, word, region=None):
     return None
 
 
+def update_visible_question():
+    import pyatspi
+
+    for application in pyatspi.Registry.getDesktop(0):
+        pending = [application]
+        while pending:
+            node = pending.pop()
+            if node is None:
+                continue
+            try:
+                if (node.getRole() == pyatspi.ROLE_PUSH_BUTTON
+                        and node.name == "Update"
+                        and node.getState().contains(pyatspi.STATE_SHOWING)):
+                    return node.queryAction().doAction(0)
+                pending.extend(node)
+            except (RuntimeError, LookupError):
+                continue
+    return False
+
+
 def plasma_script(script):
     return run("gdbus", "call", "--session", "--dest", "org.kde.plasmashell",
                "--object-path", "/PlasmaShell", "--method", "org.kde.PlasmaShell.evaluateScript",
@@ -163,11 +183,8 @@ if __name__ == "__main__":
         wait("Kate saving into the recorded copy", lambda: copy.read_bytes() == edited)
         wait("ArcForge asking to import the Kate save", lambda: helper_running(proc))
         assert archive.read_bytes() == original
-        def update_button():
-            frame(output / "update-question.png")
-            return ocr_point(output / "update-question.png", "Update", lambda x, y: y > 320)
-        choice = wait("the Update button in the native GTK question", update_button)
-        pointer.click(choice)
+        frame(output / "update-question.png")
+        wait("the native GTK Update button accepting activation", update_visible_question)
         wait("the native question closing", lambda: not helper_running(proc))
         assert archive.read_bytes() == original
         frame(output / "staged.png")
