@@ -54,6 +54,150 @@ Linux desktop integration retains `org.stokaro.arcforge`; stored-password
 service names and internal native-control identifiers are independent of the
 macOS bundle ID.
 
+### Linux development DEB
+
+On a native Ubuntu 24.04 build machine with `dpkg-dev` and the Linux
+[build prerequisites](development.md), run:
+
+```sh
+cargo xtask package
+cargo xtask package-deb
+```
+
+`package-deb` checks the portable bundle against the current source checkout
+and target manifest. It uses Ubuntu's shared-library dependency records and
+adds the runtime-loaded display libraries and desktop tools. It emits the
+development DEB, its checksum, and a record binding it to the input bundle in
+`dist/debian/arcforge_<version>_<architecture>/`. The two GNU targets map to
+Debian's `amd64` and `arm64`. A development version such as `0.1.0-dev` becomes
+`0.1.0~dev-1` so dpkg can upgrade it to the corresponding final release. The
+portable tarballs remain the Linux assets in the tag release.
+
+The package installs the GUI, CLI, and GTK helper together in `/usr/bin`.
+It installs the ZIP launcher and icons under `/usr/share`, and the build
+record, dependency inventory, and documentation under `/usr/share/doc/arcforge`.
+The package keeps the notices and the licenses they link to under
+`/usr/share/arcforge` so they remain available on systems that omit optional
+documentation. The desktop session supplies the portal backend
+and graphics drivers it uses. The package uses the same
+[native file-panel fallback](development.md#linux-native-file-panels-at-runtime)
+as the portable bundle. Package installation and removal let dpkg manage the
+system files and desktop cache triggers. The package has no maintainer
+scripts that write user settings, MIME defaults, or archives.
+
+Use `sudo apt install /absolute/path/to/arcforge_<version>_<architecture>.deb`
+and `sudo apt purge arcforge` on a disposable native system. The
+[lifecycle probe](../scripts/check_linux_deb_install.sh) installs an earlier
+package revision, upgrades it, creates and extracts ZIP, 7z, and TAR with the
+installed CLI and an empty tool search path, then removes the package. The
+earlier revision uses the same application binaries and an additional
+package-owned file to exercise dpkg's upgrade cleanup. The probe checks the
+user's original archive, settings, and file association across the upgrade
+and removal.
+
+| Delivery | Architecture | Runtime exercised | Result |
+|---|---|---|---|
+| DEB | amd64 | Ubuntu 24.04.5 LTS, glibc 2.39 | Container install, upgrade, archive operations, and removal |
+| DEB | arm64 | Ubuntu 24.04.5 LTS, glibc 2.39 | Container install, upgrade, archive operations, and removal |
+| RPM | x86_64 | Fedora 44, glibc 2.43 | Container install, upgrade, archive operations, and removal |
+| RPM | aarch64 | Fedora 44, glibc 2.43 | Container install, upgrade, archive operations, and removal |
+| AppImage | x86_64 | Ubuntu 24.04.5 LTS, glibc 2.39 | Container extraction and launch without FUSE, ZIP/7z/TAR operations |
+| AppImage | aarch64 | Ubuntu 24.04.5 LTS, glibc 2.39 | Container extraction and launch without FUSE, ZIP/7z/TAR operations |
+
+The installation tests used the portable binaries from `d5b92dade`. Ubuntu
+installed libadwaita 1.5.0, libwayland-client 1.22.0, libX11 1.8.7, and
+libxkbcommon 1.6.0. Fedora installed libadwaita 1.9.4, libwayland-client 1.26.0,
+libX11 1.8.13, and libxkbcommon 1.13.1.
+These are observed runtime versions. On Fedora x86_64, the installed RPM
+opened a ZIP with spaces, Unicode, and a leading hyphen in its name through
+the desktop launcher under Xvfb. It also presented a window for the archive
+and submitted a surface buffer to headless Weston 15.0.2 through Wayland.
+Minimum runtime requirements, additional distributions, file panels, and
+installed HiDPI workflows still need their own evidence.
+[Portable build evidence](https://github.com/stokaro/arcforge/actions/runs/49161609078)
+
+### Linux development RPM
+
+On native Fedora 44, install `rpm-build` and use the checkout that supplied the
+portable Linux bundle. Pass that bundle's directory to the packaging command:
+
+```sh
+cargo xtask package-rpm --directory /path/to/portable-bundle
+```
+
+RPM's ELF dependency generator records requirements from the three inspected
+executables. The [spec](../release/linux/arcforge.spec) adds the desktop tools
+and libraries loaded at runtime. The packager verifies that the RPM contains
+the inspected executable bytes. It writes the RPM, checksum, and input build
+record to `dist/rpm/arcforge-<version>-1.<architecture>/`. The user can install
+it with `sudo dnf install /absolute/path/to/arcforge-<version>-1.<architecture>.rpm`.
+The package owns the application, GTK helper, desktop entry, icons, and
+documentation in the system directories. Notices live in
+`/usr/share/licenses/arcforge`. The Linux code, linked dependencies and
+embedded assets carry the terms recorded in the spec and shipped notices.
+
+On the build machine, run the [predecessor builder](../scripts/make_linux_rpm_predecessor.sh)
+with the current RPM and a new output directory. It needs `cpio` and
+`diffutils`. It builds release 0 with the same executable bytes and a retired
+icon. Transfer the two RPMs and their checksums to a disposable native Fedora
+system. Install `diffutils` and `util-linux` there and run the
+[lifecycle probe](../scripts/check_linux_rpm_install.sh) as root with the
+predecessor and current RPM paths, in that order. The probe checks package
+ownership, CLI archive operations, settings, and the user's ZIP default.
+
+### Linux development AppImage
+
+The development AppImage uses the same inspected GNU Linux payload as the
+DEB and RPM. The [runtime builder](../scripts/build_appimage_runtime.sh)
+produces the loader and its relinking kit on native Alpine 3.22 for either
+`x86_64` or `aarch64`. It expects the package versions checked in the script
+and these build tools in a disposable Alpine environment:
+
+```sh
+apk add bash curl git alpine-sdk autoconf automake libtool xz eudev-dev \
+    gettext-dev linux-headers meson zstd-dev zstd-static zlib-dev zlib-static \
+    musl-dev mimalloc-dev ca-certificates binutils tar
+bash scripts/build_appimage_runtime.sh /path/to/new-runtime-kit
+```
+
+On the matching native Ubuntu architecture, use `desktop-file-utils` and
+`squashfs-tools` to assemble and verify the image:
+
+```sh
+cargo xtask package-appimage --appimage-inputs /path/to/runtime-kit \
+    --directory /path/to/portable-bundle
+```
+
+The packager checks the [pinned runtime and kit digests](../release/linux/appimage-runtime-digests.json),
+appends the SquashFS image to the exact loader bytes, and compares the
+extracted filesystem to the staged AppDir. The output under `dist/appimage/`
+contains the executable, its SHA-256, source-build records, and the relinking
+kit. The same kit and visible notices are inside the AppImage under
+`usr/share/arcforge/appimage-runtime/`.
+
+Run the image directly for the desktop app. Pass `--cli` before an ArcForge
+CLI command to use the included CLI. The loader uses FUSE when the host
+provides a suitable mount helper and device. The
+[AppImage probe](../scripts/check_linux_appimage.sh) uses
+`APPIMAGE_EXTRACT_AND_RUN=1` and the explicit `--appimage-extract-and-run`
+option. On both architectures it verifies archive operations without
+programs on PATH, separate extraction directories with mode 0700 for
+concurrent launches, and cleanup after ordinary completion. Both runtime
+kits built byte for byte twice on their native architectures. The FUSE
+mount path remains pending verification.
+
+The host provides glibc, graphics and display libraries, GTK and libadwaita
+for the bundled helper, and any desktop portal backend. The image contains
+the ArcForge desktop entry and icon for environments that integrate AppImages.
+
+On Ubuntu 24.04.5 x86_64 with Xvfb and Openbox, the same image opened a ZIP
+through the bundled GTK chooser without the desktop portal. A staged
+filename change was saved as a new ZIP through that chooser. The extraction
+folder chooser then passed its selected directory to ArcForge, and the
+extracted file matched the original bytes. This replay used GTK 4.14.5 and
+libadwaita 1.5.0 at ordinary X11 scale. AppImage Wayland and HiDPI desktop
+flows still need their own evidence.
+
 ### Free variant
 
 `cargo xtask package --target {aarch64,x86_64}-apple-darwin --variant free` builds

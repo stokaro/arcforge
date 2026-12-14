@@ -19,8 +19,12 @@ pub(crate) struct Directory(pub PathBuf);
 
 impl Directory {
     pub fn new() -> Result<Self> {
+        Self::new_in(&std::env::temp_dir())
+    }
+
+    pub fn new_in(parent: &Path) -> Result<Self> {
         let timestamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
-        let path = std::env::temp_dir().join(format!(
+        let path = parent.join(format!(
             "arcforge-delivery-{}-{timestamp}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)

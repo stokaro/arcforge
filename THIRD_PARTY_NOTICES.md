@@ -272,6 +272,14 @@ ArcForge also embeds unmodified **Open Sans Regular and Semibold, internal Versi
 
 On Linux, the `arcforge-alert-gtk` helper links dynamically against the system's **GTK 4** and **libadwaita** libraries, both **LGPL-2.1-or-later**. The bundles do not contain them: the user's distribution supplies them, and the helper uses only their public interfaces through the MIT-licensed gtk-rs bindings listed in the dependency notices.
 
+The development AppImage uses the MIT-licensed
+[type2-runtime at `dd6cebed`](https://github.com/AppImage/type2-runtime/tree/dd6cebedcbddde9c82f89b011e8e1d40b6e43868).
+The runtime kit includes the upstream source, the libfuse source and its upstream runtime patch,
+ArcForge's [extract-and-run fixes](release/linux/appimage-runtime-fallback.patch),
+the linked library notices, and the objects and instructions for relinking.
+The complete kit accompanies the AppImage and is embedded in its payload.
+[AppImage packaging and toolchain](docs/release.md#linux-development-appimage)
+
 The full selected dependency terms and crate mappings are in [licenses/dependencies.md](licenses/dependencies.md). Original packaged and pinned upstream notices are preserved in [licenses/dependency-source-notices.md](licenses/dependency-source-notices.md), including copyright information absent from generic SPDX templates. These reports cover the active locked graph across all targets and activated workspace features, conservatively including build/development dependencies.
 
 The unmodified `option-ext 0.2.0` transitive dependency retains **MPL-2.0**. Its complete original source archive is included in every binary bundle at `licenses/source/option-ext-0.2.0.crate`, with [source availability and extraction instructions](licenses/source/README.md). The MPL terms apply to that dependency; ArcForge's original source remains MIT.
