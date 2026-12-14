@@ -512,6 +512,10 @@ A successful stage returns to the parent with an undoable replacement.
 When saving was requested during Close, Open or Revert, the parent stays
 on screen for the next decision.
 
+The [native save-back captures](../../screenshots/nested-zip-save-back/README.md)
+show the staged replacement and the separately published parent. An
+independent ZIP reader verified the result on macOS, Windows, and Linux.
+
 ## Not checked
 
 - BetterZip 6.1 was not exercised on a nested archive: the owner's
