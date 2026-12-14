@@ -17,7 +17,8 @@ jobs:
       fail-fast: false
       matrix:
         runner: [macos-26]
-    name: Drop an archive file on TextEdit (${{ matrix.runner }})
+        offer: [eager-and-promise, eager-only]
+    name: Drop an archive file on TextEdit (${{ matrix.runner }}, ${{ matrix.offer }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
     defaults:
@@ -83,6 +84,7 @@ jobs:
           xcrun swiftc -parse-as-library -warnings-as-errors scripts/probe_macos_archive_app_drop.swift -o "$RUNNER_TEMP/replay-arcforge-dock"
           set +e
           export ARCFORGE_DIAG_FINDER_APP=1
+          export ARCFORGE_DIAG_FINDER_URL='${{ matrix.offer }}'
           "$RUNNER_TEMP/replay-arcforge-dock" "$GITHUB_WORKSPACE/target/$TARGET/debug/arcforge" \
             "$output/App Drop.zip" "$original" "$RUNNER_TEMP/replay-textedit" "$receiver" "$output" 2>&1 | tee "$output/replay.log"
           status=${PIPESTATUS[0]}
@@ -92,7 +94,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: arcforge-dock-drop-${{ matrix.runner }}
+          name: arcforge-dock-drop-${{ matrix.runner }}-${{ matrix.offer }}
           path: ${{ runner.temp }}/arcforge-dock-evidence/
           if-no-files-found: warn
           compression-level: 0

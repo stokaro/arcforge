@@ -307,6 +307,17 @@ define_class!(
         #[unsafe(method(draggingSession:endedAtPoint:operation:))]
         fn ended(&self, _: &NSDraggingSession, _: NSPoint, operation: NSDragOperation) {
             self.ivars().ended.set(true);
+            if std::env::var_os("ARCFORGE_DIAG_FINDER_URL").is_some() {
+                let asked = self
+                    .ivars()
+                    .claims
+                    .iter()
+                    .any(|(asked, _)| asked.load(Ordering::Acquire));
+                eprintln!(
+                    "Finder app-icon probe: operation={}, promised name asked={asked}",
+                    operation.bits()
+                );
+            }
             claim_taken_promises(operation, &self.ivars().claims);
             if let Some(done) = self.ivars().done.take() {
                 done(!operation.is_empty());
@@ -426,6 +437,10 @@ impl ArchiveDrag {
             return false;
         };
         let point = view.convertPoint_fromView(window.convertPointFromScreen(mouse), None);
+        // Diagnostic branch only: compare a pre-filled File URL with and
+        // without the file promise for Finder app-icon drops.
+        let diagnostic_mode = std::env::var("ARCFORGE_DIAG_FINDER_URL").unwrap_or_default();
+        let eager_url = matches!(diagnostic_mode.as_str(), "eager-and-promise" | "eager-only");
         let mut items = Vec::with_capacity(promises.len() * 2);
         let mut providers = Vec::with_capacity(promises.len());
         let mut claims = Vec::with_capacity(promises.len());
@@ -486,15 +501,24 @@ impl ArchiveDrag {
             );
             // SAFETY: The drag image is a live NSImage valid as frame contents.
             unsafe { drag.setDraggingFrame_contents(frame, Some(icon.as_ref())) };
-            items.push(drag);
+            if diagnostic_mode != "eager-only" || url_provider.is_none() {
+                items.push(drag);
+            }
             if let Some(url_provider) = url_provider {
                 // Its own item, so an app that reads file URLs finds one; it
                 // has no image of its own, and Finder takes the promise.
                 let url_item = NSPasteboardItem::new();
-                if !url_item.setDataProvider_forTypes(
-                    ProtocolObject::from_ref(&*url_provider),
-                    &NSArray::from_slice(&[file_url_type()]),
-                ) {
+                let registered = if eager_url {
+                    url_provider
+                        .file_url()
+                        .is_some_and(|url| url_item.setString_forType(&url, file_url_type()))
+                } else {
+                    url_item.setDataProvider_forTypes(
+                        ProtocolObject::from_ref(&*url_provider),
+                        &NSArray::from_slice(&[file_url_type()]),
+                    )
+                };
+                if !registered {
                     return false;
                 }
                 let url_drag = NSDraggingItem::initWithPasteboardWriter(
