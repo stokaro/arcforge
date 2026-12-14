@@ -103,7 +103,26 @@ jobs:
           xcrun clang -fobjc-arc -Wall -Wextra -Werror -c "$probe.m" -o "$RUNNER_TEMP/probe-view.o"
           xcrun swiftc -parse-as-library -warnings-as-errors -import-objc-header "$probe.h" \
             "$probe.swift" "$RUNNER_TEMP/probe-view.o" -o "$RUNNER_TEMP/replay-finder-promise"
-          "$RUNNER_TEMP/replay-finder-promise" "$output" 2>&1 | tee "$output/replay.log"
+          receiver="$RUNNER_TEMP/Promise Receiver/File URL Receiver.app"
+          mkdir -p "$receiver/Contents/MacOS"
+          xcrun swiftc -warnings-as-errors scripts/probe_macos_url_receiver.swift -o "$receiver/Contents/MacOS/url-receiver"
+          cat > "$receiver/Contents/Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleIdentifier</key><string>com.stokaro.arcforge.probe.url-receiver</string>
+            <key>CFBundleName</key><string>File URL Receiver</string>
+            <key>CFBundleExecutable</key><string>url-receiver</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleDocumentTypes</key><array><dict>
+              <key>CFBundleTypeRole</key><string>Viewer</string>
+              <key>LSHandlerRank</key><string>Alternate</string>
+              <key>LSItemContentTypes</key><array><string>public.plain-text</string></array>
+            </dict></array>
+          </dict></plist>
+          PLIST
+          /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$receiver"
+          "$RUNNER_TEMP/replay-finder-promise" "$output" "$receiver" 2>&1 | tee "$output/replay.log"
       - name: Upload promise callback evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

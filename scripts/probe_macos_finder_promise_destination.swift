@@ -87,6 +87,51 @@ func capture(_ output: URL, _ name: String) throws {
     try require(command.terminationStatus == 0, "Could not capture the composed desktop")
 }
 
+func finderIcon(in window: AXUIElement, for file: URL) -> CGPoint? {
+    let names = [file.lastPathComponent, file.deletingPathExtension().lastPathComponent]
+    let fileURL = file.resolvingSymlinksInPath()
+    guard let windowFrame = bounds(window) else { return nil }
+    var nodes = attribute(window, "AXChildren") as? [AXUIElement] ?? []
+    for index in 0..<768 {
+        guard index < nodes.count else { break }
+        let node = nodes[index]
+        let labels = ["AXTitle", "AXDescription", "AXValue"].compactMap { attribute(node, $0) as? String }
+        let url = (attribute(node, "AXURL") as? URL)?.resolvingSymlinksInPath()
+        let labeled = labels.contains { label in names.contains { label == $0 || label.hasPrefix($0 + ", ") } }
+        if (url == fileURL || labeled), let frame = bounds(node),
+           frame.width < windowFrame.width / 2, frame.height < windowFrame.height / 2 {
+            let point = CGPoint(x: frame.midX, y: frame.minY + frame.height / 3)
+            if windowFrame.contains(point) { return point }
+        }
+        let children = attribute(node, "AXChildren") as? [AXUIElement] ?? []
+        nodes += children.prefix(max(0, 768 - nodes.count))
+    }
+    return nil
+}
+
+
+func dockItem(_ title: String) -> CGRect? {
+    guard let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first
+    else { return nil }
+    let root = AXUIElementCreateApplication(dock.processIdentifier)
+    for list in attribute(root, "AXChildren") as? [AXUIElement] ?? [] {
+        for item in attribute(list, "AXChildren") as? [AXUIElement] ?? [] {
+            if attribute(item, "AXTitle") as? String == title, let frame = bounds(item) { return frame }
+        }
+    }
+    return nil
+}
+
+/// The Dock grows a new tile from nothing and moves the others aside, so the
+/// frame counts only once it has an icon's size and stays put.
+func settledDockItem(_ title: String) throws -> CGRect {
+    try wait("\(title) did not settle in the Dock") { () -> CGRect? in
+        guard let first = dockItem(title), first.width >= 24, first.height >= 24 else { return nil }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+        return dockItem(title) == first ? first : nil
+    }
+}
+
 private let original = Data("original bytes\n".utf8)
 private let promised = Data("promised bytes\n".utf8)
 private let requestedName = "Guide.txt"
@@ -126,7 +171,11 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
     override func mouseDown(with event: NSEvent) {
         let start = convert(event.locationInWindow, from: nil)
         let icon = NSRect(x: start.x - 16, y: start.y - 16, width: 32, height: 32)
-        if mode != "modern" {
+        if mode == "url-icon", let companion {
+            let item = NSDraggingItem(pasteboardWriter: companion as NSURL)
+            item.setDraggingFrame(icon, contents: NSWorkspace.shared.icon(for: .plainText))
+            beginDraggingSession(with: [item], event: event, source: self)
+        } else if mode != "modern" {
             trace("\(mode) mouse down")
             let started = dragPromisedFiles(ofTypes: ["txt"], from: icon, source: self, slideBack: true, event: event)
             trace("\(mode) drag returned: \(started)")
@@ -192,7 +241,7 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
         let board = session.draggingPasteboard
         let promisedTypes = board.types ?? []
         trace("\(mode) drag started with pasteboard types: \(promisedTypes.map(\.rawValue))")
-        if mode == "hybrid", let companion {
+        if mode.hasPrefix("hybrid"), let companion {
             let count = board.addTypes([.fileURL], owner: nil)
             let wrote = board.setString(companion.absoluteString, forType: .fileURL)
             trace("hybrid URL attached: \(count != 0 && wrote), types: \((board.types ?? []).map(\.rawValue))")
@@ -222,24 +271,27 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
                 withExtendedLifetime(window) { app.run() }
                 return
             }
-            try require(args.count == 2, "Pass an output directory")
+            try require(args.count == 3, "Pass an output directory and the receiver app bundle")
             let env = ProcessInfo.processInfo.environment
             try require(env["GITHUB_ACTIONS"] == "true" && env["RUNNER_ENVIRONMENT"] == "github-hosted",
                         "Use the isolated hosted desktop")
             try require(AXIsProcessTrusted() && CGPreflightPostEventAccess() && CGPreflightScreenCaptureAccess(),
                         "Hosted accessibility, input, or capture is unavailable")
             let output = URL(fileURLWithPath: args[1], isDirectory: true)
-            do {
-                try run(output, mode: "modern")
-                try run(output, mode: "legacy")
-                try run(output, mode: "hybrid")
-                try run(output, mode: "choice-cancel")
-                try run(output, mode: "choice-keep")
-                try run(output, mode: "choice-replace")
-            } catch {
-                try? capture(output, "replay-failed")
-                throw error
+            var failures = [String]()
+            for mode in ["modern", "legacy", "hybrid", "choice-cancel", "choice-keep", "choice-replace"] {
+                do { try run(output, mode: mode) }
+                catch {
+                    failures.append("\(mode): \(error)")
+                    try? capture(output, "\(mode)-failed")
+                }
             }
+            do { try runApp(output, receiver: URL(fileURLWithPath: args[2], isDirectory: true)) }
+            catch {
+                failures.append("App destinations: \(error)")
+                try? capture(output, "app-destinations-failed")
+            }
+            try require(failures.isEmpty, failures.joined(separator: "\n"))
         } catch {
             FileHandle.standardError.write(Data("Finder promise replay: \(error)\n".utf8))
             exit(1)
@@ -411,4 +463,134 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
                     "The original file did not match the choice during the \(mode) probe")
         try capture(output, "\(mode)-after-release")
     }
+    @MainActor private static func runApp(_ output: URL, receiver: URL) throws {
+        let directory = receiver.deletingLastPathComponent()
+        let deliveries = directory.appendingPathComponent("received-urls.json")
+        let editor = Process()
+        editor.executableURL = receiver.appendingPathComponent("Contents/MacOS/url-receiver")
+        try editor.run()
+        defer { if editor.isRunning { editor.terminate(); editor.waitUntilExit() } }
+        let editorAX = AXUIElementCreateApplication(editor.processIdentifier)
+        let editorWindow = try wait("The file URL receiver did not open") { windows(editorAX).first }
+        let screen = CGDisplayBounds(CGMainDisplayID())
+        try place(editorWindow, CGRect(x: screen.minX + screen.width * 0.53, y: screen.minY + 45,
+                                       width: screen.width * 0.46, height: 190))
+
+        func drops() -> [[String: Any]] {
+            (try? Data(contentsOf: deliveries))
+                .flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }?["drops"]
+                as? [[String: Any]] ?? []
+        }
+
+        for mode in ["hybrid-window", "hybrid-dock", "url-icon", "hybrid-icon"] {
+            let source = Process()
+            source.executableURL = Bundle.main.executableURL
+            let companion = output.appendingPathComponent("Companion URL-\(mode).txt")
+            try promised.write(to: companion, options: .withoutOverwriting)
+            let traceFile = output.appendingPathComponent("\(mode)-source.log")
+            try Data().write(to: traceFile, options: .withoutOverwriting)
+            let sourceLog = try FileHandle(forWritingTo: traceFile)
+            defer { try? sourceLog.close() }
+            source.arguments = ["--source", mode, output.appendingPathComponent("Unused destination").path, companion.path]
+            source.standardOutput = sourceLog
+            source.standardError = sourceLog
+            try source.run()
+            var heldAt: CGPoint?
+            defer {
+                if let heldAt { key(53); try? post(.leftMouseUp, heldAt) }
+                if source.isRunning { source.terminate(); source.waitUntilExit() }
+            }
+            let sourceAX = AXUIElementCreateApplication(source.processIdentifier)
+            let sourceWindow = try wait("The \(mode) promise source did not open") {
+                windows(sourceAX).first { attribute($0, "AXTitle") as? String == "Promise source" }
+            }
+            try place(sourceWindow, CGRect(x: screen.minX + 30, y: screen.minY + 45,
+                                           width: screen.width * 0.36, height: 250))
+            let iconCase = mode.hasSuffix("-icon")
+            if iconCase {
+                try require(NSWorkspace.shared.open(directory), "Finder could not open the receiver's folder")
+                let finder = try wait("Finder did not register a process") {
+                    NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first
+                }
+                let finderAX = AXUIElementCreateApplication(finder.processIdentifier)
+                let finderWindow = try wait("Finder did not show the receiver's folder") {
+                    windows(finderAX).first { attribute($0, "AXTitle") as? String == directory.lastPathComponent }
+                }
+                _ = finder.activate()
+                _ = AXUIElementPerformAction(finderWindow, kAXRaiseAction as CFString)
+                _ = try wait("Finder did not activate") {
+                    NSWorkspace.shared.frontmostApplication?.processIdentifier == finder.processIdentifier ? true : nil
+                }
+                key(18, flags: .maskCommand)
+                try place(finderWindow, CGRect(x: screen.minX + screen.width * 0.46, y: screen.minY + screen.height * 0.40,
+                                               width: screen.width * 0.53, height: screen.height * 0.47))
+            }
+            _ = NSRunningApplication(processIdentifier: source.processIdentifier)?.activate()
+            let (start, end) = try wait("The \(mode) endpoints were not exposed") { () -> (CGPoint, CGPoint)? in
+                guard let frame = bounds(sourceWindow),
+                      NSWorkspace.shared.frontmostApplication?.processIdentifier == source.processIdentifier else { return nil }
+                let start = CGPoint(x: frame.midX, y: frame.midY)
+                guard hit(start, owner: source.processIdentifier) else { return nil }
+                let end: CGPoint
+                let owner: pid_t
+                if iconCase {
+                    guard let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first,
+                          let window = windows(AXUIElementCreateApplication(finder.processIdentifier)).first(where: {
+                              attribute($0, "AXTitle") as? String == directory.lastPathComponent
+                          }), let icon = finderIcon(in: window, for: receiver) else { return nil }
+                    end = icon
+                    owner = finder.processIdentifier
+                } else if mode == "hybrid-dock" {
+                    guard let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first,
+                          let tile = dockItem("File URL Receiver"), tile.width >= 24 else { return nil }
+                    RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+                    guard dockItem("File URL Receiver") == tile else { return nil }
+                    end = CGPoint(x: tile.midX, y: tile.midY)
+                    owner = dock.processIdentifier
+                } else {
+                    guard let window = bounds(editorWindow) else { return nil }
+                    end = CGPoint(x: window.midX, y: window.midY)
+                    owner = editor.processIdentifier
+                }
+                return hit(end, owner: owner) ? (start, end) : nil
+            }
+
+            let before = drops().count
+            try post(.mouseMoved, start)
+            try post(.leftMouseDown, start)
+            heldAt = start
+            for step in 1...14 {
+                let fraction = CGFloat(step) / 14
+                let point = CGPoint(x: start.x + (end.x - start.x) * fraction,
+                                    y: start.y + (end.y - start.y) * fraction)
+                try post(.leftMouseDragged, point)
+                heldAt = point
+            }
+            try capture(output, "\(mode)-held")
+            try require(drops().count == before, "The receiver opened the \(mode) URL before release")
+            try post(.leftMouseUp, end)
+            heldAt = nil
+
+            let delivery: [String: Any]?
+            do {
+                delivery = try wait("The \(mode) receiver did not open a file") {
+                    drops().dropFirst(before).first
+                }
+            } catch {
+                if mode == "url-icon" { throw error }
+                trace("\(mode) result: no file opened")
+                try capture(output, "\(mode)-after-release")
+                continue
+            }
+            let expected = mode == "hybrid-window" ? "window" : "open"
+            let files = delivery?["files"] as? [[String: String]] ?? []
+            try require(delivery?["via"] as? String == expected && files.count == 1
+                        && files[0]["text"] == String(decoding: promised, as: UTF8.self)
+                        && URL(fileURLWithPath: files[0]["path"] ?? "").resolvingSymlinksInPath() == companion.resolvingSymlinksInPath(),
+                        "The \(mode) receiver did not read the exact companion file")
+            trace("\(mode) result: receiver opened the exact companion file")
+            try capture(output, "\(mode)-after-release")
+        }
+    }
+
 }
