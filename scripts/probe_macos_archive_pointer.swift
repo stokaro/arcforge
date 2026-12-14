@@ -29,10 +29,10 @@ func descendants(_ root: AXUIElement) -> [AXUIElement] {
     return nodes
 }
 
-func awaitState<T>(_ description: String, _ state: () -> T?) throws -> T {
+func awaitState<T>(_ description: String, _ state: () throws -> T?) throws -> T {
     let deadline = Date().addingTimeInterval(12)
     while Date() < deadline {
-        if let result = state() { return result }
+        if let result = try state() { return result }
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
     }
     throw Failure(description)
@@ -306,16 +306,15 @@ func dropFile(_ file: URL, onto workspace: CGRect, label: String) throws {
     _ = try awaitState("The AppKit drag fixture did not exit after Copy") {
         source.isRunning ? nil : true
     }
-    guard let running = NSRunningApplication(processIdentifier: application.processIdentifier) else {
-        throw Failure("ArcForge exited after the file drop")
-    }
     var nextActivation = Date.distantPast
     var activationRequests: [Bool] = []
     defer { report[label + "_activation_requests"] = activationRequests }
     _ = try awaitState("ArcForge did not regain focus after the file drop") {
+        guard application.isRunning else { throw Failure("ArcForge exited after the file drop") }
         if foreground() { return true }
-        // The drag source can exit before WindowServer finishes switching away from it.
-        if Date() >= nextActivation {
+        // Launch Services can briefly have no application record during focus handoff.
+        if Date() >= nextActivation,
+           let running = NSRunningApplication(processIdentifier: application.processIdentifier) {
             activationRequests.append(running.activate())
             nextActivation = Date().addingTimeInterval(0.5)
         }
