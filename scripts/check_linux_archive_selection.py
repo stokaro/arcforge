@@ -1,0 +1,154 @@
+"""Replay archive selection with native Wayland input on GNOME or Plasma."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+from zipfile import ZipFile, ZipInfo
+
+import pyatspi
+
+from check_wayland_archive_go import keys, wait, walk
+from check_wayland_pane_replay import App, Desktop, ocr
+from check_wayland_window_captions import window_state
+from check_x11_archive_open_scroll import xdotool
+
+
+NAMES = tuple(f"Entry {index:02}.txt" for index in range(1, 9))
+ARCHIVE_NAME = "Archive selection.zip"
+TITLE = f"{ARCHIVE_NAME} — ArcForge"
+PARK = (1430, 450)
+ORIGIN_PROBE = (720, 450)
+POINTER = re.compile(r"wl_pointer[@#]\d+\.enter\(\d+, wl_surface[@#](\d+), (-?[\d.]+), (-?[\d.]+)\)")
+
+
+def row_nodes(accessibility):
+    app = next((node for node in accessibility if node.name == "arcforge"), None)
+    if app is None:
+        return {}
+    return {row.name: row for row in walk(app) if row.getRoleName() == "table row" and row.name in NAMES}
+
+
+def pointer_position(desktop, app, surface, screen_point):
+    # Enter the ArcForge surface anew so Mutter reports the pointer's actual
+    # client position. AT-SPI supplies window-relative bounds under Wayland.
+    desktop.move(PARK)
+    time.sleep(0.35)
+    trace = app.trace.stat().st_size
+    desktop.move(screen_point)
+
+    def entered():
+        with app.trace.open(errors="replace") as stream:
+            stream.seek(trace)
+            moves = POINTER.findall(stream.read())
+        if moves and moves[-1][0] == surface:
+            return tuple(round(float(value)) for value in moves[-1][1:])
+        return None
+
+    return wait(f"pointer entering the archive at {screen_point}", entered)
+
+
+def replay(application, output, source):
+    session = os.environ.get("ARCFORGE_REPLAY_SESSION")
+    if session not in {"gnome", "plasma"} or not os.environ.get("WAYLAND_DISPLAY"):
+        raise SystemExit("Start a disposable GNOME or Plasma session with run_linux_desktop_replay.sh.")
+    output.mkdir()
+    fixture = output / ARCHIVE_NAME
+    with ZipFile(fixture, "x") as archive:
+        for name in NAMES:
+            archive.writestr(ZipInfo(name, (2026, 1, 15, 10, 30, 0)), f"Native selection fixture: {name}\n")
+    original = fixture.read_bytes()
+    with application.open("rb") as file:
+        binary = hashlib.file_digest(file, "sha256").hexdigest()
+    desktop = Desktop(scale=1)
+    report = {"source": source, "binary_sha256": binary, "session": session, "outer_pixels": desktop.size,
+              "fixture_sha256": hashlib.sha256(original).hexdigest(), "checks": [], "status": "failed"}
+    app = App(application, output / "application", desktop, fixture)
+    accessibility = pyatspi.Registry.getDesktop(0)
+
+    def selected():
+        return tuple(sorted(name for name, row in row_nodes(accessibility).items()
+                            if row.getState().contains(pyatspi.STATE_SELECTED)))
+
+    def window():
+        app.alive()
+        return window_state(app.trace).get(TITLE, {})
+
+    def record(label, expected):
+        wait(f"{label}, saw {selected()}, expected {expected}", lambda: selected() == expected)
+        desktop.move(PARK)
+        time.sleep(0.25)
+        assert set(row_nodes(accessibility)) == set(NAMES)
+        assert selected() == expected
+        frame = desktop.frame()
+        filename = f"{len(report['checks']) + 1:02}-{label}.png"
+        frame.save(output / filename)
+        report["checks"].append({"step": label, "selected": selected(), "keyboard_focus": window()["keyboard_focus"],
+                                 "capture": filename})
+        return frame
+
+    try:
+        wait("the archive window to take keyboard focus", lambda: window().get("keyboard_focus"))
+        rows = wait("eight visible accessible archive rows", lambda: found if len(found := row_nodes(accessibility)) == len(NAMES) else None)
+        surface = window()["surface"]
+        anchor = pointer_position(desktop, app, surface, ORIGIN_PROBE)
+        origin = tuple(screen - current for screen, current in zip(ORIGIN_PROBE, anchor))
+        boxes = {name: rows[name].queryComponent().getExtents(pyatspi.WINDOW_COORDS) for name in NAMES}
+        assert all(box.width > 0 and box.height > 0 for box in boxes.values())
+        last = boxes[NAMES[-1]]
+        assert list(sorted(NAMES, key=lambda name: boxes[name].y)) == list(NAMES)
+
+        def screen_for(point):
+            return tuple(value + offset for value, offset in zip(point, origin))
+
+        def click(point, modifier=None):
+            actual = pointer_position(desktop, app, surface, screen_for(point))
+            assert all(abs(expected - observed) <= 1 for expected, observed in zip(point, actual)), (point, actual)
+            if modifier:
+                xdotool("keydown", modifier)
+            try:
+                desktop.button(True)
+                time.sleep(0.08)
+                desktop.button(False)
+            finally:
+                if modifier:
+                    xdotool("keyup", modifier)
+
+        def click_row(index, modifier=None):
+            box = boxes[NAMES[index]]
+            click((box.x + min(60, box.width // 2), box.y + box.height // 2), modifier)
+
+        click_row(0)
+        record("single", NAMES[:1])
+        click_row(3, "Shift_L")
+        record("shift-range", NAMES[:4])
+        click_row(5, "Control_L")
+        record("ctrl-add", (*NAMES[:4], NAMES[5]))
+        click_row(5, "Control_L")
+        record("ctrl-remove", NAMES[:4])
+        keys("ctrl+a")
+        record("select-all", NAMES)
+        click((last.x + min(60, last.width // 2), last.y + 3 * last.height))
+        blank = record("blank-space-deselect", ())
+        visible_text = " ".join(item["text"] for item in ocr(blank)).casefold()
+        report["overview_after_deselection"] = "archive info" in visible_text
+        assert report["overview_after_deselection"], "The Inspector did not return to Archive info"
+        report["wayland"] = app.scale_record()
+        assert fixture.read_bytes() == original
+        report["status"] = "passed"
+    except Exception as error:
+        report["failure"] = str(error)
+        report["last_selection"] = selected()
+        desktop.frame().save(output / "failure.png")
+        raise
+    finally:
+        app.close()
+        (output / "replay.json").write_text(json.dumps(report, indent=2) + "\n")
+
+
+if __name__ == "__main__":
+    replay(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), sys.argv[3])
