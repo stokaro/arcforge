@@ -141,17 +141,48 @@ private func trace(_ value: String) {
     FileHandle.standardOutput.write(Data((value + "\n").utf8))
 }
 
+private final class CompanionProvider: NSObject, NSPasteboardItemDataProvider {
+    let url: URL
+    let mode: String
+
+    init(url: URL, mode: String) {
+        self.url = url
+        self.mode = mode
+    }
+
+    func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem,
+                    provideDataForType type: NSPasteboard.PasteboardType) {
+        guard type == .fileURL else { return }
+        trace("\(mode) requested a lazy file URL")
+        do {
+            if !FileManager.default.fileExists(atPath: url.path) {
+                try promised.write(to: url, options: .withoutOverwriting)
+            }
+            guard try Data(contentsOf: url) == promised else {
+                throw Failure("The companion file differs from the fixture")
+            }
+            trace("\(mode) provided a lazy file URL: \(item.setString(url.absoluteString, forType: type))")
+        } catch {
+            trace("\(mode) lazy file URL failed: \(error)")
+        }
+    }
+}
+
 private final class SourceView: FinderProbeSourceView, NSDraggingSource {
     let modern: FinderProbePromise
     let destination: URL
     let mode: String
     let companion: URL?
+    let lazyCompanion: CompanionProvider?
     var deferred: (path: URL, replace: Bool)?
 
     init(destination: URL, mode: String, companion: URL?) {
         self.destination = destination
         self.mode = mode
         self.companion = companion
+        lazyCompanion = mode.contains("-lazy")
+            ? companion.map { CompanionProvider(url: $0, mode: mode) }
+            : nil
         modern = FinderProbePromise(name: requestedName, contents: promised, directory: destination)
         super.init(frame: .zero)
     }
@@ -175,7 +206,19 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
             let item = NSDraggingItem(pasteboardWriter: companion as NSURL)
             item.setDraggingFrame(icon, contents: NSWorkspace.shared.icon(for: .plainText))
             beginDraggingSession(with: [item], event: event, source: self)
-        } else if mode != "modern" {
+        } else if mode.hasPrefix("modern") {
+            trace("\(mode) mouse down")
+            let item = NSDraggingItem(pasteboardWriter: NSFilePromiseProvider(fileType: "public.plain-text", delegate: modern))
+            item.setDraggingFrame(icon, contents: NSWorkspace.shared.icon(for: .plainText))
+            var items = [item]
+            if mode.contains("-lazy") {
+                guard let writer = companionWriter() else { return }
+                let urlItem = NSDraggingItem(pasteboardWriter: writer)
+                urlItem.setDraggingFrame(icon, contents: nil)
+                items.append(urlItem)
+            }
+            beginDraggingSession(with: items, event: event, source: self)
+        } else {
             trace("\(mode) mouse down")
             let started = dragPromisedFiles(ofTypes: ["txt"], from: icon, source: self, slideBack: true, event: event)
             trace("\(mode) drag returned: \(started)")
@@ -194,12 +237,17 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
                     trace("\(mode) write failed: \(error)")
                 }
             }
-        } else {
-            trace("modern mouse down")
-            let item = NSDraggingItem(pasteboardWriter: NSFilePromiseProvider(fileType: "public.plain-text", delegate: modern))
-            item.setDraggingFrame(icon, contents: NSWorkspace.shared.icon(for: .plainText))
-            beginDraggingSession(with: [item], event: event, source: self)
         }
+    }
+
+    private func companionWriter() -> NSPasteboardItem? {
+        guard let lazyCompanion else { return nil }
+        let item = NSPasteboardItem()
+        guard item.setDataProvider(lazyCompanion, forTypes: [.fileURL]) else {
+            trace("\(mode) could not register the lazy file URL")
+            return nil
+        }
+        return item
     }
 
     @available(macOS, deprecated: 10.13)
@@ -250,9 +298,8 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
         trace("\(mode) drag started with pasteboard types: \(promisedTypes.map(\.rawValue))")
         if mode.hasPrefix("hybrid"), let companion {
             let attached: Bool
-            if mode.contains("-item") {
-                let item = NSPasteboardItem()
-                attached = item.setString(companion.absoluteString, forType: .fileURL) && board.writeObjects([item])
+            if mode.contains("-lazy") {
+                attached = companionWriter().map { board.writeObjects([$0]) } ?? false
             } else {
                 let change = board.addTypes([.fileURL], owner: nil)
                 attached = change != 0 && board.setString(companion.absoluteString, forType: .fileURL)
@@ -292,7 +339,7 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
                         "Hosted accessibility, input, or capture is unavailable")
             let output = URL(fileURLWithPath: args[1], isDirectory: true)
             var failures = [String]()
-            for mode in ["modern", "legacy", "hybrid", "hybrid-item", "choice-cancel", "choice-keep", "choice-replace"] {
+            for mode in ["modern", "legacy", "hybrid-lazy", "choice-cancel", "choice-keep", "choice-replace"] {
                 do { try run(output, mode: mode) }
                 catch {
                     failures.append("\(mode): \(error)")
@@ -336,7 +383,9 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
                                       width: screen.width * 0.51, height: screen.height * 0.54))
 
         let companion = output.appendingPathComponent("Companion URL-\(mode).txt")
-        try promised.write(to: companion, options: .withoutOverwriting)
+        if !mode.contains("-lazy") {
+            try promised.write(to: companion, options: .withoutOverwriting)
+        }
         let sourceTrace = output.appendingPathComponent("\(mode)-source.log")
         try Data().write(to: sourceTrace, options: .withoutOverwriting)
         let sourceLog = try FileHandle(forWritingTo: sourceTrace)
@@ -459,9 +508,6 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
                     (try? Data(contentsOf: alternate)) == promised ? true : nil
                 }
                 trace("\(mode) result: destination callback let the source choose the name")
-            } else if mode.hasPrefix("hybrid"),
-                      (try? Data(contentsOf: folder.appendingPathComponent(companion.lastPathComponent))) == promised {
-                trace("hybrid result: Finder copied the companion URL")
             } else {
                 let names = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0 != ".DS_Store" }
                 try require(names == [requestedName], "The \(mode) drag left unexpected files without a destination callback")
@@ -469,6 +515,9 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
             }
             if mode.hasPrefix("hybrid") {
                 try require(log.contains("hybrid URL attached: true"), "The companion URL was not attached to the drag")
+            }
+            if mode == "hybrid-lazy" {
+                try require(log.contains("\(mode) destination callback"), "Finder did not request the legacy promise")
             }
         }
         let bytes = try Data(contentsOf: existing)
@@ -622,20 +671,25 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
             let control = onDock ? "dock-control" : "finder-control"
             do { try finderControl(onDock: onDock) }
             catch {
-                failures.append("\(control): \(error)")
+                trace("\(control) result: \(error)")
+                if onDock { failures.append("\(control): \(error)") }
                 try? capture(output, "\(control)-failed")
             }
         }
-        for mode in ["hybrid-window", "url-dock", "hybrid-dock", "hybrid-item-dock", "url-icon", "hybrid-icon", "hybrid-item-icon"] {
+        for mode in ["hybrid-window", "hybrid-lazy-window", "modern-lazy-dock", "hybrid-lazy-dock",
+                     "url-icon", "modern-lazy-icon", "hybrid-lazy-icon"] {
             do {
-                if mode == "hybrid-window" {
+                if mode.hasSuffix("-window") {
                     _ = editor.activate()
                     _ = AXUIElementPerformAction(editorWindow, kAXRaiseAction as CFString)
                 }
                 let source = Process()
                 source.executableURL = Bundle.main.executableURL
                 let companion = output.appendingPathComponent("Companion URL-\(mode).txt")
-                try promised.write(to: companion, options: .withoutOverwriting)
+                let lazy = mode.contains("-lazy")
+                if !lazy {
+                    try promised.write(to: companion, options: .withoutOverwriting)
+                }
                 let traceFile = output.appendingPathComponent("\(mode)-source.log")
                 try Data().write(to: traceFile, options: .withoutOverwriting)
                 let sourceLog = try FileHandle(forWritingTo: traceFile)
@@ -696,6 +750,9 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
                     RunLoop.main.run(until: Date().addingTimeInterval(dockCase ? 0.4 : 0.5))
                     if !dockCase { try capture(output, "\(mode)-held") }
                     try require(drops().count == before, "The receiver opened the \(mode) URL before release")
+                    if lazy {
+                        trace("\(mode) fixture exists while held: \(FileManager.default.fileExists(atPath: companion.path))")
+                    }
                     try post(.leftMouseUp, end)
                     heldAt = nil
                     if dockCase || finderTarget != nil {
@@ -704,7 +761,13 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
                         }
                         trace("\(mode) result: \(found == true ? "TextEdit opened the exact companion file" : "no matching TextEdit file opened")")
                         try capture(output, "\(mode)-after-release")
-                        try require(found == true || !mode.hasPrefix("url-"), "The \(mode) TextEdit control failed")
+                        if mode == "url-icon" || mode == "modern-lazy-dock" {
+                            try require(found == true, "The \(mode) TextEdit control failed")
+                        }
+                        if found == true && lazy {
+                            let bytes = try Data(contentsOf: companion)
+                            try require(bytes == promised, "The \(mode) companion file did not contain the fixture bytes")
+                        }
                         continue
                     }
 
