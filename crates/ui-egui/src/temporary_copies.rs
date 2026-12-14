@@ -349,6 +349,7 @@ pub(super) struct TemporaryWork {
     pub(super) editors: EditorWatches,
     /// The recovery root, when not the user's default.
     root: Option<PathBuf>,
+    independent_session: bool,
     session: Option<Result<Arc<Session>, String>>,
     copies: Vec<TemporaryCopy>,
     blocked: Vec<(TemporaryCopy, RemoveFailure)>,
@@ -373,6 +374,7 @@ impl Default for TemporaryWork {
         Self {
             editors: EditorWatches::default(),
             root,
+            independent_session: false,
             session: None,
             copies: Vec::new(),
             blocked: Vec::new(),
@@ -424,12 +426,14 @@ impl TemporaryWork {
         }
         let root = &self.root;
         self.session
-            .get_or_insert_with(|| {
-                match root {
-                    Some(root) => Session::start(root),
-                    None => process_session(),
+            .get_or_insert_with(|| match root {
+                Some(root) => Session::start(root).map_err(|error| error.to_string()),
+                None if self.independent_session => {
+                    arcforge_core::archive::temporary::recovery_root()
+                        .map_err(|error| error.to_string())
+                        .and_then(|root| Session::start(&root).map_err(|error| error.to_string()))
                 }
-                .map_err(|error| error.to_string())
+                None => process_session().map_err(|error| error.to_string()),
             })
             .clone()
     }
@@ -942,6 +946,21 @@ fn recovery_panel(recovery: &Recovery) -> FilePickerRequest {
 }
 
 impl ArchiveWorkspace {
+    /// Desktop documents have separate copy lifetimes even when they share
+    /// a process. Only startup needs to look for copies from earlier runs.
+    pub fn begin_independent_temporary_session(&mut self, context: &egui::Context, recover: bool) {
+        self.temporary.independent_session = true;
+        if recover {
+            self.begin_temporary_session(context);
+        }
+    }
+
+    pub(super) fn resume_after_closed_window(&mut self) {
+        if self.temporary.exit == Exit::Done {
+            self.temporary.exit = Exit::Idle;
+        }
+    }
+
     /// Start this window's session and look for work an earlier session
     /// left, in the background. The desktop calls this once at startup.
     pub fn begin_temporary_session(&mut self, context: &egui::Context) {
@@ -1412,6 +1431,7 @@ impl ArchiveWorkspace {
                 self.temporary.blocked.clear();
             }
             (Prompt::Blocked, _) => {
+                self.window_close_canceled = true;
                 self.temporary.exit = Exit::Idle;
                 self.status = "Quitting was canceled. The temporary copies are kept.".into();
             }
@@ -1770,6 +1790,7 @@ impl ArchiveWorkspace {
     /// cancels quitting.
     fn decide_later(&mut self, question: Question) {
         if question.why == Why::Exit {
+            self.window_close_canceled = true;
             self.temporary.exit = Exit::Idle;
             for later in std::mem::take(&mut self.temporary.questions) {
                 if later.why == Why::Exit {

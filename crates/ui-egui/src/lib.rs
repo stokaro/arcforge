@@ -245,6 +245,8 @@ pub enum WorkspaceCommand {
     MacMetadata,
     CloseArchive,
     CloseWindow,
+    NewWindow,
+    QuitApplication,
     DeleteSelected,
     RenameSelected,
     Undo,
@@ -704,6 +706,11 @@ pub struct ArchiveWorkspace {
     #[cfg(test)]
     edition: arcforge_core::BuildVariant,
     initial_path: Option<PathBuf>,
+    managed_windows: bool,
+    new_window_requested: bool,
+    quit_requested: bool,
+    window_open_request: Option<PathBuf>,
+    window_close_canceled: bool,
     /// Files the operating system asked to open, waiting for Open.
     system_open: Option<system_open::SystemOpen>,
     /// The files a system request left out, named once its first opens.
@@ -1138,6 +1145,7 @@ pub struct ArchiveWorkspace {
     /// file manager.
     show_hidden_files: bool,
     opening_file: Option<bool>,
+    opening_document: Option<(Ticket, PathBuf)>,
     /// Copies handed to other apps, in this window's private session folder.
     temporary: temporary_copies::TemporaryWork,
     /// Changes when another document opens or the document closes, so a
@@ -1251,6 +1259,11 @@ impl ArchiveWorkspace {
     pub fn new(initial_path: Option<PathBuf>) -> Self {
         Self {
             initial_path,
+            managed_windows: false,
+            new_window_requested: false,
+            quit_requested: false,
+            window_open_request: None,
+            window_close_canceled: false,
             system_open: None,
             #[cfg(test)]
             edition: arcforge_core::BuildVariant::Full,
@@ -1551,6 +1564,7 @@ impl ArchiveWorkspace {
             had_focus: true,
             show_hidden_files: false,
             opening_file: None,
+            opening_document: None,
             temporary: temporary_copies::TemporaryWork::default(),
             document_token: 0,
             open_with: None,
@@ -2563,6 +2577,27 @@ impl ArchiveWorkspace {
         self.native_inspector_in_titlebar = integrated;
     }
 
+    /// Hand New Window and application Quit to the desktop window host.
+    pub fn set_managed_windows(&mut self) {
+        self.managed_windows = true;
+    }
+
+    pub fn take_new_window_request(&mut self) -> bool {
+        std::mem::take(&mut self.new_window_requested)
+    }
+
+    pub fn take_window_open_request(&mut self) -> Option<PathBuf> {
+        self.window_open_request.take()
+    }
+
+    pub fn take_quit_request(&mut self) -> bool {
+        std::mem::take(&mut self.quit_requested)
+    }
+
+    pub fn take_window_close_canceled(&mut self) -> bool {
+        std::mem::take(&mut self.window_close_canceled)
+    }
+
     pub fn dispatch_command(&mut self, command: WorkspaceCommand, context: &egui::Context) {
         if !self.offers(&command) {
             return;
@@ -2570,7 +2605,10 @@ impl ArchiveWorkspace {
         self.forms.forget_question();
         // Closing the window withdraws a password prompt; an alert waits for
         // its answer.
-        let under_dialog = if command == WorkspaceCommand::CloseWindow {
+        let under_dialog = if matches!(
+            command,
+            WorkspaceCommand::CloseWindow | WorkspaceCommand::QuitApplication
+        ) {
             self.native_alert_pending()
         } else {
             self.modal_archive_alert_pending()
@@ -2678,7 +2716,15 @@ impl ArchiveWorkspace {
                 context.request_repaint();
             }
             WorkspaceCommand::CloseArchive if !self.native_picker_pending() => self.close(context),
-            WorkspaceCommand::CloseWindow => {
+            WorkspaceCommand::NewWindow if self.managed_windows => {
+                self.new_window_requested = true;
+                context.request_repaint();
+            }
+            WorkspaceCommand::QuitApplication if self.managed_windows => {
+                self.quit_requested = true;
+                context.request_repaint();
+            }
+            WorkspaceCommand::CloseWindow | WorkspaceCommand::QuitApplication => {
                 if !self.hold_window_close() {
                     context.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
@@ -3540,7 +3586,7 @@ impl ArchiveWorkspace {
         self.poll_presets(ui.ctx());
         let focused = ui.input(|input| input.focused);
         if std::mem::replace(&mut self.had_focus, focused) != focused && focused {
-            self.refresh_presets(ui.ctx());
+            self.refresh_shared_settings(ui.ctx());
         }
         self.save_folder_order(ui.ctx());
         self.poll_open_with(ui.ctx());
@@ -3577,7 +3623,7 @@ impl ArchiveWorkspace {
         self.poll_filesystem_favorites();
         self.resume_transition(ui.ctx());
         if let Some(path) = self.initial_path.take() {
-            self.open_from_outside(path, ui.ctx());
+            self.open_routed_from_outside(path, ui.ctx());
         }
         self.service_system_open(ui.ctx());
         let dropped = ui.input_mut(|input| std::mem::take(&mut input.raw.dropped_files));
@@ -3628,7 +3674,12 @@ impl ArchiveWorkspace {
                 (command, egui::Key::T, WorkspaceCommand::TestArchive),
                 // Windows has Alt+F4 for every window.
                 #[cfg(not(windows))]
-                (command, egui::Key::Q, WorkspaceCommand::CloseWindow),
+                (command, egui::Key::Q, WorkspaceCommand::QuitApplication),
+                (
+                    command | egui::Modifiers::ALT,
+                    egui::Key::N,
+                    WorkspaceCommand::NewWindow,
+                ),
                 (
                     egui::Modifiers::NONE,
                     egui::Key::F5,
@@ -4708,6 +4759,16 @@ impl ArchiveWorkspace {
     }
 
     fn open(&mut self, path: PathBuf, context: &egui::Context) {
+        if self.managed_windows {
+            self.window_open_request = Some(path);
+            context.request_repaint();
+        } else {
+            self.open_routed_archive(path, context);
+        }
+    }
+
+    /// Open a file that the desktop has routed to this document window.
+    pub fn open_routed_archive(&mut self, path: PathBuf, context: &egui::Context) {
         if self.edit_pending
             || self.transition.is_some()
             || self.native_open_path_draft().is_some()
@@ -4772,7 +4833,7 @@ impl ArchiveWorkspace {
         };
         self.submit(
             Task::Open {
-                path,
+                path: path.clone(),
                 policy: self.policy.clone(),
                 preferences: self.filename_preferences_path.clone(),
                 how: jobs::OpenAs::Document,
@@ -4786,6 +4847,7 @@ impl ArchiveWorkspace {
             "Reading archive metadata…",
             context,
         );
+        self.opening_document = self.current.map(|ticket| (ticket, path));
     }
 
     /// Reset selection, navigation, scrolling, filters and per-document dialogs for a
@@ -5249,7 +5311,10 @@ impl ArchiveWorkspace {
                 context.request_repaint();
                 return;
             }
-            context.send_viewport_cmd_to(preview_window_id(), egui::ViewportCommand::Focus);
+            context.send_viewport_cmd_to(
+                preview_window_id(context.viewport_id()),
+                egui::ViewportCommand::Focus,
+            );
             return;
         }
         self.preview_window = Some(selection);
@@ -5287,7 +5352,7 @@ impl ArchiveWorkspace {
                     input
                         .raw
                         .viewports
-                        .get(&preview_window_id())
+                        .get(&preview_window_id(context.viewport_id()))
                         .and_then(|viewport| viewport.focused)
                         .unwrap_or(false)
                 }))
@@ -5323,66 +5388,70 @@ impl ArchiveWorkspace {
             .with_transparent(false)
             .with_app_id("org.stokaro.arcforge")
             .with_active(true);
-        let close = context.show_viewport_immediate(preview_window_id(), builder, |ui, class| {
-            keys::drop_modified_activation(ui.ctx(), false);
-            let native = class == egui::ViewportClass::Immediate;
-            if native {
-                accessible_bounds::name_window(ui.ctx(), &title);
-            }
-            let close = (native && ui.input(|input| input.viewport().close_requested()))
-                || ui.input_mut(|input| {
-                    keys::consume(input, egui::Modifiers::NONE, egui::Key::Escape)
-                })
-                || (native && take_preview_space(ui));
-            if close {
+        let close = context.show_viewport_immediate(
+            preview_window_id(context.viewport_id()),
+            builder,
+            |ui, class| {
+                keys::drop_modified_activation(ui.ctx(), false);
+                let native = class == egui::ViewportClass::Immediate;
                 if native {
-                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                    accessible_bounds::name_window(ui.ctx(), &title);
                 }
-                return true;
-            }
-            let mut contents = |ui: &mut egui::Ui| {
-                if let Err(error) = document
-                    .snapshot
-                    .check_entry(EntryAccess::Preview, entry_id)
-                {
-                    self.preview_unavailable(ui, &error, entry_id);
-                } else if self
-                    .preview
-                    .as_ref()
-                    .is_some_and(|p| p.preview.entry_id == entry_id)
-                {
-                    self.preview_view(ui, PreviewDisplay::Window);
-                } else if preview_exceeds_limit(&document.snapshot, entry) {
-                    self.large_preview_controls(ui, entry);
-                } else if self.preview_is_loading(entry_id) {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        ui.weak("Loading preview…");
-                    });
-                } else {
-                    if let Some(error) = &self.error {
-                        ui.colored_label(ui.visuals().error_fg_color, error);
+                let close = (native && ui.input(|input| input.viewport().close_requested()))
+                    || ui.input_mut(|input| {
+                        keys::consume(input, egui::Modifiers::NONE, egui::Key::Escape)
+                    })
+                    || (native && take_preview_space(ui));
+                if close {
+                    if native {
+                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                     }
-                    if ui
-                        .add_enabled(
-                            self.toolbar_state().can_preview,
-                            egui::Button::new("Load preview"),
-                        )
-                        .clicked()
+                    return true;
+                }
+                let mut contents = |ui: &mut egui::Ui| {
+                    if let Err(error) = document
+                        .snapshot
+                        .check_entry(EntryAccess::Preview, entry_id)
                     {
-                        self.preview_requested(ui.ctx());
+                        self.preview_unavailable(ui, &error, entry_id);
+                    } else if self
+                        .preview
+                        .as_ref()
+                        .is_some_and(|p| p.preview.entry_id == entry_id)
+                    {
+                        self.preview_view(ui, PreviewDisplay::Window);
+                    } else if preview_exceeds_limit(&document.snapshot, entry) {
+                        self.large_preview_controls(ui, entry);
+                    } else if self.preview_is_loading(entry_id) {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.weak("Loading preview…");
+                        });
+                    } else {
+                        if let Some(error) = &self.error {
+                            ui.colored_label(ui.visuals().error_fg_color, error);
+                        }
+                        if ui
+                            .add_enabled(
+                                self.toolbar_state().can_preview,
+                                egui::Button::new("Load preview"),
+                            )
+                            .clicked()
+                        {
+                            self.preview_requested(ui.ctx());
+                        }
                     }
+                };
+                if native {
+                    egui::CentralPanel::default().show(ui, contents);
+                    false
+                } else {
+                    let close = ui.button("Close Preview").clicked();
+                    contents(ui);
+                    close
                 }
-            };
-            if native {
-                egui::CentralPanel::default().show(ui, contents);
-                false
-            } else {
-                let close = ui.button("Close Preview").clicked();
-                contents(ui);
-                close
-            }
-        });
+            },
+        );
         if close {
             self.close_preview_window();
             if !context.embed_viewports() {
@@ -14785,6 +14854,7 @@ impl PendingHexCopy {
         let (send, text) = mpsc::channel();
         let cancel = CancellationToken::new();
         let worker_cancel = cancel.clone();
+        let owner = preview_owner(context);
         let context = context.clone();
         std::thread::Builder::new()
             .name("arcforge-preview-copy".into())
@@ -14792,8 +14862,8 @@ impl PendingHexCopy {
                 if let Ok(formatted) = jobs::format_preview_hex(&bytes, &worker_cancel)
                     && send.send(formatted).is_ok()
                 {
-                    context.request_repaint_of(egui::ViewportId::ROOT);
-                    context.request_repaint_of(preview_window_id());
+                    context.request_repaint_of(owner);
+                    context.request_repaint_of(preview_window_id(owner));
                 }
             })
             .ok()?;
@@ -14807,8 +14877,18 @@ impl Drop for PendingHexCopy {
     }
 }
 
-fn preview_window_id() -> egui::ViewportId {
-    egui::ViewportId::from_hash_of("entry-preview")
+fn preview_window_id(owner: egui::ViewportId) -> egui::ViewportId {
+    egui::ViewportId::from_hash_of((owner, "entry-preview"))
+}
+
+fn preview_owner(context: &egui::Context) -> egui::ViewportId {
+    let viewport = context.viewport_id();
+    let parent = context.parent_viewport_id();
+    if viewport == preview_window_id(parent) {
+        parent
+    } else {
+        viewport
+    }
 }
 
 fn take_preview_space(ui: &egui::Ui) -> bool {

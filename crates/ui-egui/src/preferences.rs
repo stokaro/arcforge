@@ -1117,9 +1117,9 @@ impl ArchiveWorkspace {
         }
     }
 
-    /// Read again what the command line may have changed. The window's
-    /// other choices stay as they are.
-    pub(super) fn refresh_presets(&mut self, context: &egui::Context) {
+    /// Refresh the presets, filters and Recents shared with other windows
+    /// and processes when this window gains focus.
+    pub(super) fn refresh_shared_settings(&mut self, context: &egui::Context) {
         if !self.settings_unreadable {
             self.save_setting(Change::Refresh, context);
         }

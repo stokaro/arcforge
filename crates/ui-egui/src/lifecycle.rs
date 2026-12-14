@@ -635,11 +635,17 @@ impl ArchiveWorkspace {
         }
         match decision {
             Decision::Cancel => {
+                if pending.transition == Transition::CloseWindow {
+                    self.window_close_canceled = true;
+                }
                 if let Transition::Open(path) = &pending.transition {
                     self.forget_not_opened(Some(path));
                 }
             }
             Decision::Unavailable => {
+                if pending.transition == Transition::CloseWindow {
+                    self.window_close_canceled = true;
+                }
                 // Without a way to ask, repeating the action is the explicit
                 // choice; otherwise the window could not be closed at all.
                 self.alert_unavailable = Some(self.generation);
@@ -683,6 +689,9 @@ impl ArchiveWorkspace {
             return;
         }
         if self.error.is_some() {
+            if pending.transition == Transition::CloseWindow {
+                self.window_close_canceled = true;
+            }
             let kept = pending.transition.kept();
             self.transition = None;
             self.status = format!(
@@ -712,6 +721,9 @@ impl ArchiveWorkspace {
             return;
         }
         let pending = self.transition.take().expect("checked above");
+        if pending.transition == Transition::CloseWindow {
+            self.window_close_canceled = true;
+        }
         // The save's own error, if any, stays in the error line.
         self.status = format!(
             "The changes were not saved. ArcForge {}.",

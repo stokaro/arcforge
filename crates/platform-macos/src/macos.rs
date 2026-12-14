@@ -25,15 +25,16 @@ use objc2_app_kit::{
     NSToolbarItemGroupControlRepresentation, NSToolbarItemGroupSelectionMode,
     NSToolbarItemIdentifier, NSToolbarItemVisibilityPriorityHigh,
     NSToolbarSidebarTrackingSeparatorItemIdentifier, NSToolbarSpaceItemIdentifier,
-    NSToolbarToggleSidebarItemIdentifier, NSView, NSWindow, NSWindowOrderingMode,
-    NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle, NSWorkspace,
+    NSToolbarToggleSidebarItemIdentifier, NSView, NSWindow, NSWindowDidBecomeKeyNotification,
+    NSWindowOrderingMode, NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
+    NSWorkspace,
 };
 #[cfg(feature = "native-capture")]
 use objc2_app_kit::{NSEventType, NSOpenPanel, NSSavePanel};
 use objc2_foundation::{
     MainThreadMarker, NSArray, NSAttributedString, NSDate, NSDictionary, NSError, NSNotification,
-    NSOSStatusErrorDomain, NSObject, NSObjectProtocol, NSPoint, NSRect, NSRunLoop,
-    NSRunLoopCommonModes, NSSize, NSString, NSTimer,
+    NSNotificationCenter, NSOSStatusErrorDomain, NSObject, NSObjectProtocol, NSPoint, NSRect,
+    NSRunLoop, NSRunLoopCommonModes, NSSize, NSString, NSTimer,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
@@ -468,6 +469,7 @@ enum Action {
     OpenRecentArchive,
     RemoveRecentArchive,
     ClearRecentArchives,
+    NewWindow,
 }
 
 /// The tags of the View > Sort By and View > Columns items for each
@@ -683,6 +685,7 @@ impl Action {
             104 => Self::ConvertArchive,
             105 => Self::HelpCreatingArchives,
             108 => Self::ClearRecentArchives,
+            109 => Self::NewWindow,
             tag if recent_index(tag, OPEN_RECENT_TAG).is_some() => Self::OpenRecentArchive,
             tag if recent_index(tag, REMOVE_RECENT_TAG).is_some() => Self::RemoveRecentArchive,
             tag if preset(tag, CREATE_PRESET_TAG).is_some() => Self::CreatePreset,
@@ -780,6 +783,7 @@ impl Action {
             | Self::Copy
             | Self::Paste
             | Self::Quit
+            | Self::NewWindow
             | Self::IconsOnly
             | Self::IconsAndLabels
             | Self::TextOnly
@@ -851,7 +855,8 @@ impl Action {
             Self::ExportArchiveText => Command::ExportArchiveText,
             Self::ExportViewText => Command::ExportViewText,
             Self::ExportSelectionText => Command::ExportSelectionText,
-            Self::Quit => Command::CloseWindow,
+            Self::Quit => Command::QuitApplication,
+            Self::NewWindow => Command::NewWindow,
             Self::ExtractAll => Command::ExtractAll,
             Self::ExtractSelected => Command::ExtractSelected,
             Self::Test => Command::TestArchive,
@@ -2727,6 +2732,9 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
 
     let file = new_menu(mtm, "File");
     target.add_menu_item(&file, "New Archive…", "n", Action::NewArchive);
+    target
+        .add_menu_item(&file, "New Window", "n", Action::NewWindow)
+        .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Option);
     let title = "New Archive with Preset";
     add_submenu(
         &file,
@@ -3183,6 +3191,65 @@ unsafe fn set_collapsed_without_animation(item: &AnyObject, collapsed: bool) {
 /// A context menu, the point it opens at, and the view the point is in.
 type PendingMenu = (Retained<NSMenu>, NSPoint, Retained<NSView>);
 
+struct DocumentMenus {
+    menu: Retained<NSMenu>,
+    windows: Retained<NSMenu>,
+    help: Retained<NSMenu>,
+}
+
+impl DocumentMenus {
+    fn activate(&self, mtm: MainThreadMarker) {
+        let app = NSApplication::sharedApplication(mtm);
+        if !app
+            .mainMenu()
+            .is_some_and(|item| std::ptr::eq(&*item, &*self.menu))
+        {
+            app.setMainMenu(Some(&self.menu));
+            app.setWindowsMenu(Some(&self.windows));
+            app.setHelpMenu(Some(&self.help));
+        }
+    }
+}
+
+define_class!(
+    // SAFETY: The object owns main-thread AppKit menus and NSObject has no ivar invariants.
+    #[unsafe(super = NSObject)]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = DocumentMenus]
+    struct DocumentMenuObserver;
+
+    impl DocumentMenuObserver {
+        // SAFETY: Only NSWindowDidBecomeKeyNotification is installed for this selector.
+        #[unsafe(method(documentWindowBecameKey:))]
+        fn became_key(&self, _notification: &NSNotification) {
+            self.ivars().activate(self.mtm());
+        }
+    }
+);
+
+impl DocumentMenuObserver {
+    fn for_window(
+        window: &NSWindow,
+        menus: DocumentMenus,
+        mtm: MainThreadMarker,
+    ) -> Retained<Self> {
+        let observer = Self::alloc(mtm).set_ivars(menus);
+        // SAFETY: NSObject's initializer preserves the allocated subclass.
+        let observer: Retained<Self> = unsafe { msg_send![super(observer), init] };
+        // SAFETY: NSWindow sends this notification on the main thread. The
+        // observer has the notification selector above and is removed on drop.
+        unsafe {
+            NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
+                &observer,
+                sel!(documentWindowBecameKey:),
+                Some(NSWindowDidBecomeKeyNotification),
+                Some(window),
+            );
+        }
+        observer
+    }
+}
+
 /// Owns the exact desktop window's native presentation. Main-thread-only by its
 /// retained AppKit objects; construction never dereferences a raw handle.
 pub struct NativeShell {
@@ -3206,7 +3273,7 @@ pub struct NativeShell {
     archive_path: Retained<NSControl>,
     path_items: RefCell<(Vec<String>, Option<String>)>,
     target: Retained<ShellTarget>,
-    main_menu: Retained<NSMenu>,
+    menu_observer: Retained<DocumentMenuObserver>,
     previous_menu: Option<Retained<NSMenu>>,
     previous_windows_menu: Option<Retained<NSMenu>>,
     previous_help_menu: Option<Retained<NSMenu>>,
@@ -3222,6 +3289,15 @@ impl NativeShell {
     pub fn attach<W: HasWindowHandle + ?Sized>(
         window: &W,
         edition: Edition<'_>,
+        wake: impl Fn() + 'static,
+    ) -> Result<Self, AttachError> {
+        Self::attach_document(window, edition, true, wake)
+    }
+
+    pub fn attach_document<W: HasWindowHandle + ?Sized>(
+        window: &W,
+        edition: Edition<'_>,
+        primary: bool,
         wake: impl Fn() + 'static,
     ) -> Result<Self, AttachError> {
         let mtm = MainThreadMarker::new().ok_or(AttachError::NotMainThread)?;
@@ -3534,17 +3610,25 @@ impl NativeShell {
         // the toolbar, so it is restored only once the toolbar is attached;
         // otherwise each launch would add the toolbar's height again.
         // Captures keep the size eframe gave the window.
+        #[cfg(feature = "native-capture")]
+        let _ = primary;
         #[cfg(not(feature = "native-capture"))]
-        {
+        if primary {
             let name = NSString::from_str("ArcForge Main Window");
             window.setFrameUsingName(&name);
             window.setFrameAutosaveName(&name);
         }
 
-        let (main_menu, windows_menu, help_menu) = build_menus(&target);
-        app.setMainMenu(Some(&main_menu));
-        app.setWindowsMenu(Some(&windows_menu));
-        app.setHelpMenu(Some(&help_menu));
+        let (menu, windows, help) = build_menus(&target);
+        let menus = DocumentMenus {
+            menu,
+            windows,
+            help,
+        };
+        if window.isKeyWindow() || previous_menu.is_none() {
+            menus.activate(mtm);
+        }
+        let menu_observer = DocumentMenuObserver::for_window(&window, menus, mtm);
         // The Dock's Quit, logging out and other apps ask as Quit does.
         let quitting = objc2::rc::Weak::from_retained(&target);
         let quitting_window = objc2::rc::Weak::from_retained(&window);
@@ -3565,7 +3649,7 @@ impl NativeShell {
                 #[allow(deprecated, reason = "activate() needs macOS 14")]
                 app.activateIgnoringOtherApps(true);
             }
-            target.enqueue(Command::CloseWindow);
+            target.enqueue(Command::QuitApplication);
             true
         });
         let swipe_monitor = monitor_history_swipes(&window, &target);
@@ -3620,7 +3704,7 @@ impl NativeShell {
             archive_path,
             path_items: RefCell::new((Vec::new(), None)),
             target,
-            main_menu,
+            menu_observer,
             previous_menu,
             previous_windows_menu,
             previous_help_menu,
@@ -4591,7 +4675,7 @@ impl NativeShell {
             || !self.window.isKeyWindow()
             || !app
                 .mainMenu()
-                .is_some_and(|menu| std::ptr::eq(&*menu, &*self.main_menu))
+                .is_some_and(|menu| std::ptr::eq(&*menu, &*self.menu_observer.ivars().menu))
         {
             return Err("pane capture needs the owned key window and its installed menu".into());
         }
@@ -4618,7 +4702,7 @@ impl NativeShell {
                     NSEventType::KeyDown, NSPoint::new(0.0, 0.0), NSEventModifierFlags::Command,
                     0.0, self.window.windowNumber(), None, &key, &key, false, 0x0b,
                 ).ok_or("AppKit did not create the Command-B key event")?;
-                if !self.main_menu.performKeyEquivalent(&event) {
+                if !self.menu_observer.ivars().menu.performKeyEquivalent(&event) {
                     return Err("the installed menu did not match Command-B".into());
                 }
                 Command::ToggleFavorites
@@ -4778,7 +4862,9 @@ impl NativeShell {
 
     #[cfg(feature = "native-capture")]
     fn menu_location(&self, item: &NSMenuItem) -> Option<(Retained<NSMenu>, isize)> {
-        self.main_menu
+        self.menu_observer
+            .ivars()
+            .menu
             .itemArray()
             .into_iter()
             .filter_map(|header| header.submenu())
@@ -4802,7 +4888,7 @@ impl NativeShell {
             .map(|sheet| sheet.windowNumber());
         let menu_owned = app
             .mainMenu()
-            .is_some_and(|menu| std::ptr::eq(&*menu, &*self.main_menu));
+            .is_some_and(|menu| std::ptr::eq(&*menu, &*self.menu_observer.ivars().menu));
         let state = self.target.ivars().state.borrow().clone();
         let queued_before = self.target.ivars().queue.borrow().len();
         let diagnostic = format!(
@@ -5134,6 +5220,9 @@ fn monitor_control_tabs(
 
 impl Drop for NativeShell {
     fn drop(&mut self) {
+        // SAFETY: This observer was registered on the default center for the
+        // retained NSWindow, and is still alive until after this call.
+        unsafe { NSNotificationCenter::defaultCenter().removeObserver(&self.menu_observer) };
         quit_event::unroute(self.quit_route);
         self.close_quick_look();
         for monitor in [self.swipe_monitor.take(), self.tab_monitor.take()]
@@ -5199,7 +5288,7 @@ impl Drop for NativeShell {
         let app = NSApplication::sharedApplication(self.target.mtm());
         if app
             .mainMenu()
-            .is_some_and(|current| std::ptr::eq(&*current, &*self.main_menu))
+            .is_some_and(|current| std::ptr::eq(&*current, &*self.menu_observer.ivars().menu))
         {
             app.setMainMenu(self.previous_menu.as_deref());
             app.setWindowsMenu(self.previous_windows_menu.as_deref());

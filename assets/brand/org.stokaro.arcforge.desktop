@@ -2,7 +2,7 @@
 Type=Application
 Name=ArcForge
 Comment=Browse, preview, and edit archives
-Exec=arcforge -- %f
+Exec=arcforge -- %F
 TryExec=arcforge
 Icon=org.stokaro.arcforge
 Terminal=false

@@ -1083,8 +1083,19 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// Clear a document once the desktop's native close checks succeeded.
+    pub fn release_closed_document(&mut self) {
+        self.close_document();
+        self.resume_after_closed_window();
+    }
+
+    /// Display a desktop open request that could not be routed.
+    pub fn report_window_open_failure(&mut self, reason: &str) {
+        self.error = Some(arcforge_core::archive::escape_display(reason));
+    }
+
     /// True if the viewport must remain open for a result or a user decision.
-    pub(super) fn hold_window_close(&mut self) -> bool {
+    pub fn hold_window_close(&mut self) -> bool {
         // A decision, or the save it chose, is pending. Repeated close events
         // and Quit wait for it instead of asking again or cancelling the save.
         if self.transition.is_some() || self.native_alert_pending() {

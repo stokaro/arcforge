@@ -36,6 +36,12 @@ impl OpenRequestRouter {
         Self { source }
     }
 
+    pub(crate) fn take(&mut self) -> Vec<SystemRequest> {
+        self.source
+            .as_mut()
+            .map_or_else(Vec::new, |source| source.take())
+    }
+
     /// Hand the newest files to the workspace. The window holds one
     /// archive, so an older request of the same frame would only be
     /// replaced; the files none of them found are added up.
@@ -46,10 +52,7 @@ impl OpenRequestRouter {
     /// minimized window out of the Dock, so the router does that, and only
     /// for a request that activated ArcForge.
     pub(crate) fn route(&mut self, workspace: &mut ArchiveWorkspace, context: &egui::Context) {
-        let Some(source) = &mut self.source else {
-            return;
-        };
-        let requests = source.take();
+        let requests = self.take();
         let unresolved = requests.iter().map(|request| request.unresolved).sum();
         let activated = requests.iter().any(|request| request.activated);
         let paths = requests

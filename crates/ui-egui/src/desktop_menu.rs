@@ -133,7 +133,8 @@ fn shortcut(command: &Command) -> Option<KeyboardShortcut> {
         Command::TestArchive => (ctrl, Key::T),
         Command::ShowActivity => (ctrl, Key::J),
         Command::FindCommand => (shift_ctrl, Key::P),
-        Command::CloseWindow if !cfg!(windows) => (ctrl, Key::Q),
+        Command::QuitApplication if !cfg!(windows) => (ctrl, Key::Q),
+        Command::NewWindow => (ctrl | Modifiers::ALT, Key::N),
         Command::RefreshSelectedPlace => (Modifiers::NONE, Key::F5),
         Command::FocusSearch => return Some(SEARCH_ARCHIVE),
         Command::FocusFilesSearch => return Some(SEARCH_FILES),
@@ -1146,6 +1147,9 @@ impl ArchiveWorkspace {
             ),
             submenu("Move Archive To", true, self.move_menu()),
         ];
+        if self.managed_windows {
+            menu.insert(1, action("New Window", true, Command::NewWindow));
+        }
         menu.extend([
             MenuEntry::Separator,
             action("Save", state.can_save || state.can_save_as, Command::Save),
@@ -1278,7 +1282,7 @@ impl ArchiveWorkspace {
             action(
                 if cfg!(windows) { "Exit" } else { "Quit" },
                 true,
-                Command::CloseWindow,
+                Command::QuitApplication,
             ),
         ]);
         menu

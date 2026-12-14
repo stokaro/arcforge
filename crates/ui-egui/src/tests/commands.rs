@@ -76,7 +76,9 @@ commands! {
     C::ZipWriteLimits => C::ZipWriteLimits, IN_A_MENU, WRITERS;
     C::MacMetadata => C::MacMetadata, IN_A_MENU, WRITERS;
     C::CloseArchive => C::CloseArchive, IN_A_MENU, EVERY;
-    C::CloseWindow => C::CloseWindow, IN_A_MENU, EVERY;
+    C::CloseWindow => C::CloseWindow, Some("the native window close request"), EVERY;
+    C::NewWindow => C::NewWindow, IN_A_MENU, EVERY;
+    C::QuitApplication => C::QuitApplication, IN_A_MENU, EVERY;
     C::DeleteSelected => C::DeleteSelected, IN_A_MENU, WRITERS;
     C::RenameSelected => C::RenameSelected, IN_A_MENU, PAID;
     C::Undo => C::Undo, IN_A_MENU, EVERY;
@@ -172,6 +174,7 @@ fn every_command_has_a_menu_item_or_a_reason_for_none() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_managed_windows();
     // Windows and Linux list the remembered passwords only with a store.
     workspace.set_credential_store(RememberedPasswords::new(Arc::new(MemoryStore::new(
         StoreKind::SecretService,
@@ -216,6 +219,7 @@ fn each_edition_has_the_commands_the_table_gives_it() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_managed_windows();
     for &edition in EVERY {
         workspace.edition = edition;
         let found = find_commands(&workspace.desktop_menus());

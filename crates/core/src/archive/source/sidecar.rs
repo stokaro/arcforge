@@ -117,6 +117,12 @@ pub struct FileKey {
 }
 
 impl FileKey {
+    /// Identify the regular file at a native path, following the selected
+    /// link just as opening an archive does. Call on an I/O worker.
+    pub fn at_path(path: &Path) -> Result<Self, ArchiveError> {
+        Self::of(&super::open_regular(path)?)
+    }
+
     /// The identity of an open file.
     pub fn of(file: &std::fs::File) -> Result<Self, ArchiveError> {
         #[cfg(unix)]

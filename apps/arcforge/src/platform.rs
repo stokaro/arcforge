@@ -981,9 +981,13 @@ impl NativeShell {
                         application: workspace.edition().application_name(),
                         offers: &|command| offers(workspace, command),
                     };
-                    arcforge_platform_macos::NativeShell::attach(frame, edition, move || {
-                        repaint.request_repaint()
-                    })
+                    let viewport = context.viewport_id();
+                    arcforge_platform_macos::NativeShell::attach_document(
+                        frame,
+                        edition,
+                        viewport == eframe::egui::ViewportId::ROOT,
+                        move || repaint.request_repaint_of(viewport),
+                    )
                 };
                 match attached {
                     Ok(shell) => {
@@ -2384,6 +2388,8 @@ fn workspace_command(
         Native::MacMetadata => Workspace::MacMetadata,
         Native::CloseArchive => Workspace::CloseArchive,
         Native::CloseWindow => Workspace::CloseWindow,
+        Native::QuitApplication => Workspace::QuitApplication,
+        Native::NewWindow => Workspace::NewWindow,
         Native::DeleteSelected => Workspace::DeleteSelected,
         Native::RenameSelected => Workspace::RenameSelected,
         Native::NewFolder => Workspace::NewFolder,
@@ -2860,7 +2866,8 @@ fn an_alert_reaches_the_macos_shell_with_its_details_and_destructive_action() {
 #[test]
 fn the_menu_bar_has_the_commands_of_the_compiled_edition() {
     use arcforge_core::BuildVariant;
-    let workspace = ArchiveWorkspace::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_managed_windows();
     assert_eq!(workspace.edition(), BuildVariant::CURRENT);
     let left_out: Vec<String> = arcforge_platform_macos::menu_commands()
         .iter()

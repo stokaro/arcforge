@@ -875,6 +875,8 @@ pub enum Command {
     MacMetadata,
     CloseArchive,
     CloseWindow,
+    NewWindow,
+    QuitApplication,
     DeleteSelected,
     RenameSelected,
     NewFolder,

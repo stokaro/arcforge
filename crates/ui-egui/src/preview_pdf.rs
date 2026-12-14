@@ -79,6 +79,7 @@ impl PdfPreview {
         let (outgoing, replies) = mpsc::sync_channel(1);
         let cancel = Arc::new(AtomicBool::new(false));
         let render_cancel = Arc::clone(&cancel);
+        let owner = super::preview_owner(ctx);
         let ctx = ctx.clone();
         std::thread::Builder::new()
             .name("arcforge-pdf-preview".into())
@@ -86,8 +87,8 @@ impl PdfPreview {
                 let _slot = slot;
                 let send = |reply| {
                     let delivered = outgoing.send(reply).is_ok();
-                    ctx.request_repaint_of(egui::ViewportId::ROOT);
-                    ctx.request_repaint_of(super::preview_window_id());
+                    ctx.request_repaint_of(owner);
+                    ctx.request_repaint_of(super::preview_window_id(owner));
                     delivered
                 };
                 match load_pdf(bytes) {

@@ -47,6 +47,7 @@ pub(super) struct NotOpened {
 /// The question before a file that Settings lists as a document opens.
 pub(super) struct DocumentChoice {
     path: PathBuf,
+    routed: bool,
     alert: Option<(NativeAlertFuture, Waker)>,
 }
 
@@ -76,6 +77,49 @@ fn document_alert(path: &Path, appearance: Appearance) -> NativeAlert {
 }
 
 impl ArchiveWorkspace {
+    /// Sources owned or being opened by this workspace, for desktop routing.
+    pub fn archive_window_paths(&self) -> impl Iterator<Item = &Path> {
+        let shown = self
+            .outermost_document()
+            .map(|document| document.source.path());
+        let waiting = self
+            .system_open
+            .as_ref()
+            .and_then(|open| open.paths.first())
+            .map(PathBuf::as_path);
+        let choosing = self
+            .document_choice
+            .as_ref()
+            .map(|choice| choice.path.as_path());
+        let starting = self.initial_path.as_deref();
+        let reading = self.opening_document.as_ref().and_then(|(ticket, path)| {
+            (self.current == Some(*ticket)
+                || self.document.is_none()
+                    && (self.password_pending()
+                        || self.open_failure.is_some()
+                        || self.sidecar_choice.is_some()))
+            .then_some(path.as_path())
+        });
+        let replacing = self
+            .transition
+            .as_ref()
+            .and_then(|pending| match &pending.transition {
+                super::lifecycle::Transition::Open(path) => Some(path.as_path()),
+                _ => None,
+            });
+        [shown, waiting, choosing, starting, reading, replacing]
+            .into_iter()
+            .flatten()
+    }
+
+    /// Report a repeated open recognized by the desktop's native file
+    /// identity even when the request used a different path spelling.
+    pub fn note_repeated_system_open(&self) {
+        if let Some(document) = self.outermost_document() {
+            document.source.note_system_open(document.source.path());
+        }
+    }
+
     /// Open files the operating system asked for, in this window, as if the
     /// first had been chosen in the Open panel. See the module documentation
     /// for the policy. `unresolved` counts the request's files that the
@@ -156,7 +200,7 @@ impl ArchiveWorkspace {
             "arcforge: open request served: opening the first of {} file(s)",
             paths.len() + 1
         );
-        self.open_from_outside(first, context);
+        self.open_routed_from_outside(first, context);
     }
 
     /// Open a file the system or a drop handed over. One that Settings
@@ -164,11 +208,31 @@ impl ArchiveWorkspace {
     /// question; the Open panel and Open as Archive name an archive
     /// themselves and do not ask.
     pub(super) fn open_from_outside(&mut self, path: PathBuf, context: &egui::Context) {
-        if !self.is_document(&path) {
-            return self.open(path, context);
+        self.open_from_outside_with_route(path, false, context);
+    }
+
+    pub(super) fn open_routed_from_outside(&mut self, path: PathBuf, context: &egui::Context) {
+        self.open_from_outside_with_route(path, true, context);
+    }
+
+    fn open_from_outside_with_route(
+        &mut self,
+        path: PathBuf,
+        routed: bool,
+        context: &egui::Context,
+    ) {
+        if self.is_document(&path) {
+            self.document_choice = Some(DocumentChoice {
+                path,
+                routed,
+                alert: None,
+            });
+            context.request_repaint();
+        } else if routed {
+            self.open_routed_archive(path, context);
+        } else {
+            self.open(path, context);
         }
-        self.document_choice = Some(DocumentChoice { path, alert: None });
-        context.request_repaint();
     }
 
     pub(super) fn service_document_choice<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
@@ -202,6 +266,9 @@ impl ArchiveWorkspace {
         };
         context.request_repaint();
         match answer {
+            NativeAlertAnswer::Action(0) if choice.routed => {
+                self.open_routed_archive(choice.path, context)
+            }
             NativeAlertAnswer::Action(0) => self.open(choice.path, context),
             NativeAlertAnswer::Unavailable(reason) => {
                 self.forget_not_opened(Some(&choice.path));

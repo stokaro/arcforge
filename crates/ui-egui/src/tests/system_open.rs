@@ -74,6 +74,24 @@ fn open_path(workspace: &ArchiveWorkspace) -> Option<PathBuf> {
 }
 
 #[test]
+fn a_close_save_warning_vetoes_the_desktops_pending_quit() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.transition = Some(super::lifecycle::PendingTransition::saving_for_test(
+        Transition::CloseWindow,
+    ));
+    workspace.error = Some("The archive was saved with a warning.".into());
+
+    workspace.transition_saved();
+
+    assert!(workspace.take_window_close_canceled());
+    assert!(workspace.transition.is_none());
+    assert_eq!(open_path(&workspace), Some(fixture.path.clone()));
+    assert!(workspace.status.contains("so you can read the warning"));
+}
+
+#[test]
 fn a_system_request_opens_the_file_in_this_window() {
     let fixture = Fixture::new(b"unused.txt");
     let path = archive_named(&fixture, "-Zwölf Ärger 日本 archive.zip");
@@ -90,6 +108,25 @@ fn a_system_request_opens_the_file_in_this_window() {
         workspace
             .portable_window_title()
             .starts_with("-Zwölf Ärger 日本 archive.zip")
+    );
+}
+
+#[test]
+fn a_source_is_reserved_before_its_archive_worker_finishes() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    let (mut workspace, requests, replies) = held_workspace();
+    workspace.open_files_from_system(vec![fixture.path.clone()], 0, &context);
+    assert!(workspace.document.is_none());
+    assert!(workspace.current.is_some());
+    assert_eq!(
+        workspace.archive_window_paths().collect::<Vec<_>>(),
+        [fixture.path.as_path()]
+    );
+    run_held_jobs(&mut workspace, &requests, &replies);
+    assert_eq!(
+        workspace.archive_window_paths().collect::<Vec<_>>(),
+        [fixture.path.as_path()]
     );
 }
 
