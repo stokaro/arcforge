@@ -1,0 +1,62 @@
+name: Replay the ArcForge file drop onto a Plasma launcher
+
+on:
+  push:
+    branches: [probe/540-plasma-launcher]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  native-plasma:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    env:
+      PACKAGE_RUN: "49193978648"
+      PACKAGE_HEAD: 0ec9728f9836ba29971a42beba8b62706b603049
+      PACKAGE_SOURCE: 6cca851b74aa3ff94b1127c0fab243a48774ebef
+      ARCFORGE_REPLAY_SCREEN: 1440x900
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install Plasma and the native test tools
+        run: |
+          sudo apt-get -o Acquire::https::Timeout=45 -o Acquire::Retries=2 update
+          sudo apt-get -o Acquire::https::Timeout=45 -o Acquire::Retries=2 install -y --no-install-recommends \
+            kwin-wayland plasma-workspace plasma-desktop plasma-integration breeze breeze-icon-theme kate \
+            dbus-x11 wayland-utils libegl-mesa0 libgl1-mesa-dri xvfb xdotool imagemagick \
+            python3-pyatspi at-spi2-core tesseract-ocr tesseract-ocr-eng libgtk-4-1 libadwaita-1-0 \
+            xdg-desktop-portal xdg-desktop-portal-kde
+      - name: Verify the exact pull request package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bundle=arcforge-0.1.0-dev-x86_64-unknown-linux-gnu
+          dist="$RUNNER_TEMP/package"
+          mkdir "$dist"
+          test "$(gh run view "$PACKAGE_RUN" -R "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = "$PACKAGE_HEAD"
+          gh run download "$PACKAGE_RUN" -R "$GITHUB_REPOSITORY" -n arcforge-x86_64-unknown-linux-gnu -D "$dist"
+          cd "$dist"
+          sha256sum -c "$bundle.tar.gz.sha256"
+          tar -xzf "$bundle.tar.gz"
+          jq -e --arg source "$PACKAGE_SOURCE" \
+            '.source_commit == $source and .source_dirty == false' "$bundle/BUILD-INFO.json"
+          printf 'TEST_APP=%s\n' "$dist/$bundle/arcforge" >> "$GITHUB_ENV"
+      - name: Drop an archive file onto Kate, edit it and save the archive
+        run: |
+          bash scripts/run_linux_desktop_replay.sh plasma "$TEST_APP" \
+            "$RUNNER_TEMP/plasma-launcher" "$PACKAGE_SOURCE" check_kate_launcher.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: arcforge-plasma-kate-launcher
+          path: |
+            ${{ runner.temp }}/plasma-launcher/*.log
+            ${{ runner.temp }}/plasma-launcher/*.txt
+            ${{ runner.temp }}/plasma-launcher/flow/*.log
+            ${{ runner.temp }}/plasma-launcher/flow/*.png
+            ${{ runner.temp }}/plasma-launcher/flow/*.json
+          retention-days: 14
