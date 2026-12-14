@@ -37,6 +37,22 @@ public static class DropDesktop {
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr wparam, IntPtr lparam);
     [DllImport("user32.dll")] static extern bool IsChild(IntPtr parent, IntPtr window);
     [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr window);
+    [DllImport("user32.dll")] static extern IntPtr GetDlgItem(IntPtr dialog, int id);
+    [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr wparam, IntPtr lparam, uint flags, uint milliseconds, out UIntPtr result);
+
+    public static bool PressFolderMergeYes(IntPtr dialog) {
+        const int idYes = 6;
+        var yes = GetDlgItem(dialog, idYes);
+        if (PressDialogButton(dialog, yes)) return true;
+        // DM_GETDEFID returns the highlighted Yes shown by this shell dialog.
+        const uint dmGetDefId = 0x400;
+        const uint dcHasDefId = 0x534b;
+        var delivered = SendMessageTimeout(dialog, dmGetDefId, IntPtr.Zero, IntPtr.Zero, 2, 1000, out UIntPtr response);
+        ulong result = response.ToUInt64();
+        return delivered != IntPtr.Zero && (result >> 16) == dcHasDefId &&
+            PressDialogButton(dialog, GetDlgItem(dialog, (int)(result & 0xffff)));
+    }
+
 
     public static bool PressDialogButton(IntPtr dialog, IntPtr button) {
         if (button == IntPtr.Zero || !IsChild(dialog, button)) return false;
@@ -132,12 +148,9 @@ function Find-ExplorerConflict([string[]]$Titles) {
 function Press-ExplorerChoice([IntPtr]$Window, [string[]]$Labels) {
     $button = Wait-For 'the Explorer conflict button' {
         $dialog = $automation::FromHandle($Window)
-        $isButton = [System.Windows.Automation.PropertyCondition]::new(
-            $automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
         foreach ($label in $Labels) {
             $name = [System.Windows.Automation.PropertyCondition]::new($automation::NameProperty, $label)
-            $choice = [System.Windows.Automation.AndCondition]::new($name, $isButton)
-            $match = $dialog.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $choice)
+            $match = $dialog.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $name)
             if ($null -ne $match) { return $match }
         }
     }
@@ -347,7 +360,9 @@ try {
                         throw 'Explorer changed the existing file before reviewing the conflict.'
                     }
                     $previous = $question.Handle
-                    Press-ExplorerChoice $previous @('Yes')
+                    if (-not [DropDesktop]::PressFolderMergeYes($previous)) {
+                        Press-ExplorerChoice $previous @('Yes')
+                    }
                     $question = Wait-For 'the next Explorer conflict' {
                         $next = Find-ExplorerConflict ($titles + $folderQuestion)
                         if ($null -ne $next -and $next.Handle -ne $previous) { $next }
