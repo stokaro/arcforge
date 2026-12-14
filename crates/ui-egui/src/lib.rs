@@ -233,6 +233,9 @@ use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 pub type PreviewImageDecoder =
     fn(bytes: &[u8], max_side: u32, cancel: &CancellationToken) -> Option<egui::ColorImage>;
 
+#[cfg(target_os = "macos")]
+type PreviewWindowRegistration = Box<dyn Fn(&egui::Context)>;
+
 struct PendingNativePicker {
     generation: u64,
     purpose: NativePickerPurpose,
@@ -1001,7 +1004,7 @@ pub struct ArchiveWorkspace {
     #[cfg(target_os = "macos")]
     embedded_quick_look: Option<EmbeddedQuickLook>,
     #[cfg(target_os = "macos")]
-    register_native_preview_window: Option<Box<dyn Fn(&egui::Context)>>,
+    register_native_preview_window: Option<PreviewWindowRegistration>,
     #[cfg(target_os = "macos")]
     preview_system_requested: bool,
     #[cfg(target_os = "macos")]
