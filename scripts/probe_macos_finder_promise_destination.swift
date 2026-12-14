@@ -571,7 +571,9 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
             let control = onDock ? "dock-control" : "finder-control"
             let sourceFolder = output.appendingPathComponent(control, isDirectory: true)
             try FileManager.default.createDirectory(at: sourceFolder, withIntermediateDirectories: false)
-            let from = sourceFolder.appendingPathComponent("\(control).txt")
+            // Finder exposes the window's title button in the same AX tree.
+            // Give the file a different basename so it cannot match that button.
+            let from = sourceFolder.appendingPathComponent("Source note for \(control).txt")
             try promised.write(to: from, options: .withoutOverwriting)
             let (finder, window) = try finderWindow()
             key(45, flags: .maskCommand) // Open a second Finder window.
@@ -579,6 +581,11 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
             let finderAX = AXUIElementCreateApplication(finder.processIdentifier)
             let sourceWindow = try wait("Finder did not show the control file's folder") {
                 windows(finderAX).first { attribute($0, "AXTitle") as? String == sourceFolder.lastPathComponent }
+            }
+            defer {
+                if let close = attribute(sourceWindow, "AXCloseButton") {
+                    _ = AXUIElementPerformAction(close as! AXUIElement, kAXPressAction as CFString)
+                }
             }
             try place(sourceWindow, CGRect(x: screen.minX + 8, y: screen.minY + 40, width: 580, height: 390))
             let end: CGPoint
@@ -594,11 +601,6 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
             _ = AXUIElementPerformAction(sourceWindow, kAXRaiseAction as CFString)
             let start = try wait("The on-disk control icon was not exposed") {
                 finderIcon(in: sourceWindow, for: from).flatMap { hit($0, owner: finder.processIdentifier) ? $0 : nil }
-            }
-            defer {
-                if let close = attribute(sourceWindow, "AXCloseButton") {
-                    _ = AXUIElementPerformAction(close as! AXUIElement, kAXPressAction as CFString)
-                }
             }
             trace("\(control) drag starts at \(start) and releases at \(end)")
             var heldAt: CGPoint?
@@ -626,6 +628,10 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
         }
         for mode in ["hybrid-window", "url-dock", "hybrid-dock", "hybrid-item-dock", "url-icon", "hybrid-icon", "hybrid-item-icon"] {
             do {
+                if mode == "hybrid-window" {
+                    _ = editor.activate()
+                    _ = AXUIElementPerformAction(editorWindow, kAXRaiseAction as CFString)
+                }
                 let source = Process()
                 source.executableURL = Bundle.main.executableURL
                 let companion = output.appendingPathComponent("Companion URL-\(mode).txt")
