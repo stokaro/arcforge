@@ -28,3 +28,20 @@ the ZIP, then opened it in the debug ArcForge executable with
 See the [Finder capture](../macos-finder-archive-drop/README.md) for the
 corresponding macOS interaction and [#540](https://github.com/stokaro/arcforge/issues/540)
 for Linux and editor delivery.
+
+## Asynchronous copy completion
+
+The [native replay at `a9aa58c17`](https://github.com/stokaro/arcforge/actions/runs/49364535733)
+passed on [Windows Server 2025 x64](https://github.com/stokaro/arcforge/actions/runs/49364535733/artifacts/16798576433)
+and [Windows 11 Enterprise ARM64](https://github.com/stokaro/arcforge/actions/runs/49364535733/artifacts/16797846098).
+It checked the destination and the cleanup of private staging after three
+copies, Escape before release, and canceling a destination conflict. The
+copied folder held the selected bytes, an empty directory, and the original
+`Zone.Identifier`. The source ZIP and its mark were unchanged. Explorer sent
+a performed Copy result without ending the OLE operation, and ArcForge
+released staging when that result arrived.
+
+The [Notepad replay](https://github.com/stokaro/arcforge/actions/runs/49364543151)
+on the same build preserved the recorded copy opened from an Explorer
+shortcut, saved edits to the archive, and confirmed that copying into the
+folder itself left no watched files. Both Windows architectures passed.
