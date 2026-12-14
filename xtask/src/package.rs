@@ -21,6 +21,9 @@ pub(crate) mod quicklook;
 mod tests;
 pub(crate) mod universal;
 
+pub(crate) const DOLPHIN_SERVICE_MENU: &str =
+    "share/kio/servicemenus/org.stokaro.arcforge.compress.desktop";
+
 pub fn run(root: &Path, options: &Options) -> Result<()> {
     crate::notices::run(root)?;
     let manifest = crate::release::Manifest::load(root)?;
@@ -387,7 +390,7 @@ pub(crate) fn application_icon_files(
             ),
             (
                 "assets/brand/org.stokaro.arcforge.compress.desktop",
-                "share/kio/servicemenus/org.stokaro.arcforge.compress.desktop",
+                DOLPHIN_SERVICE_MENU,
             ),
             (
                 "assets/brand/arcforge.svg",
@@ -503,6 +506,10 @@ pub(crate) fn files(root: &Path) -> Result<Vec<PathBuf>> {
 }
 
 pub(crate) fn mode(path: &Path) -> u32 {
+    // KIO requires execute permission before it will run a service-menu action.
+    if path.ends_with(DOLPHIN_SERVICE_MENU) {
+        return 0o755;
+    }
     if matches!(
         path.file_name().and_then(|name| name.to_str()),
         Some(

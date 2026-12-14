@@ -37,13 +37,17 @@ fn bundles_preserve_names_bytes_permissions_and_repeatable_archives() -> Result<
     fs::write(staging.join("folder/žluťoučký.txt"), b"archive payload")?;
     fs::write(staging.join("arcforge-cli"), b"executable payload")?;
     fs::write(staging.join("empty.txt"), b"")?;
+    let service = staging.join(DOLPHIN_SERVICE_MENU);
+    fs::create_dir_all(service.parent().unwrap())?;
+    fs::write(service, b"[Desktop Entry]\nType=Service\n")?;
+    let service_member = format!("bundle/{DOLPHIN_SERVICE_MENU}");
     let first = directory.0.join("first.zip");
     let second = directory.0.join("second.zip");
     write_zip(&staging, "bundle", &first)?;
     write_zip(&staging, "bundle", &second)?;
     assert_eq!(hash_file(&first)?, hash_file(&second)?);
     let mut zip = zip::ZipArchive::new(File::open(first)?)?;
-    assert_eq!(zip.len(), 3);
+    assert_eq!(zip.len(), 4);
     for index in 0..zip.len() {
         let entry = zip.by_index(index)?;
         assert_eq!(entry.system(), zip::System::Unix);
@@ -67,6 +71,12 @@ fn bundles_preserve_names_bytes_permissions_and_repeatable_archives() -> Result<
             .map(|mode| mode & 0o777),
         Some(0o755)
     );
+    assert_eq!(
+        zip.by_name(&service_member)?
+            .unix_mode()
+            .map(|mode| mode & 0o777),
+        Some(0o755)
+    );
 
     let first = directory.0.join("first.tar.gz");
     let second = directory.0.join("second.tar.gz");
@@ -84,6 +94,7 @@ fn bundles_preserve_names_bytes_permissions_and_repeatable_archives() -> Result<
     }
     assert_eq!(contents["bundle/folder/žluťoučký.txt"].0, "archive payload");
     assert_eq!(contents["bundle/arcforge-cli"].1, 0o755);
+    assert_eq!(contents[&service_member].1, 0o755);
     Ok(())
 }
 

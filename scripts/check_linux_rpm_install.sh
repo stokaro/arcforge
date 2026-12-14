@@ -85,6 +85,8 @@ launcher=/usr/share/applications/org.stokaro.arcforge.desktop
 service=/usr/share/kio/servicemenus/org.stokaro.arcforge.compress.desktop
 desktop-file-validate "$launcher"
 grep -Fx 'Exec=arcforge -- %F' "$launcher"
+test -x "$service"
+test "$(rpm -qf --queryformat '%{NAME}' "$service")" = arcforge
 grep -Fx 'Exec=arcforge --compress -- %F' "$service"
 test -s /usr/share/licenses/arcforge/THIRD_PARTY_NOTICES.md
 rpm -qpl "$package" | grep -Fx /usr/share/doc/arcforge/BUILD-INFO.json

@@ -84,6 +84,8 @@ launcher=/usr/share/applications/org.stokaro.arcforge.desktop
 service=/usr/share/kio/servicemenus/org.stokaro.arcforge.compress.desktop
 desktop-file-validate "$launcher"
 grep -Fx 'Exec=arcforge -- %F' "$launcher"
+test -x "$service"
+test "$(dpkg-query -S "$service")" = "arcforge: $service"
 grep -Fx 'Exec=arcforge --compress -- %F' "$service"
 for icon in scalable/apps/org.stokaro.arcforge.svg symbolic/apps/org.stokaro.arcforge-symbolic.svg; do
     test -s "/usr/share/icons/hicolor/$icon"
