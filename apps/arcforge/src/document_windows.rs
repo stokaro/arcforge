@@ -66,6 +66,8 @@ pub(crate) struct DocumentDesktop {
     root: DesktopApp,
     root_hidden: bool,
     last_focused: ViewportId,
+    #[cfg(windows)]
+    windows_focus: Option<ViewportId>,
     children: BTreeMap<ViewportId, Child>,
     next_child: u64,
     settings: Option<PathBuf>,
@@ -97,6 +99,8 @@ impl DocumentDesktop {
             root,
             root_hidden: false,
             last_focused: ViewportId::ROOT,
+            #[cfg(windows)]
+            windows_focus: None,
             children: BTreeMap::new(),
             next_child: 0,
             settings,
@@ -224,8 +228,16 @@ impl DocumentDesktop {
             child.initially_active = true;
             return;
         }
-        context.send_viewport_cmd_to(id, ViewportCommand::Minimized(false));
-        context.send_viewport_cmd_to(id, ViewportCommand::Focus);
+        #[cfg(windows)]
+        {
+            self.windows_focus = Some(id);
+            context.request_repaint_of(id);
+        }
+        #[cfg(not(windows))]
+        {
+            context.send_viewport_cmd_to(id, ViewportCommand::Minimized(false));
+            context.send_viewport_cmd_to(id, ViewportCommand::Focus);
+        }
     }
 
     fn advance_quit(&mut self, context: &egui::Context) {
@@ -410,6 +422,11 @@ impl eframe::App for DocumentDesktop {
     }
 
     fn logic(&mut self, context: &egui::Context, frame: &mut eframe::Frame) {
+        #[cfg(windows)]
+        if self.windows_focus == Some(context.viewport_id()) {
+            self.windows_focus = None;
+            arcforge_platform_windows::desktop_open::focus_document(&*frame);
+        }
         if context.input(|input| input.viewport().focused == Some(true)) {
             self.last_focused = context.viewport_id();
         }

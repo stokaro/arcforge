@@ -1445,6 +1445,7 @@ Invoke-Check 'open-archive-through-registration' {
     $command = Get-Value "HKCU:\Software\Classes\$progId\shell\open\command" ''
     Assert ($command -match '^"([^"]+)" -- "%1"$') "Unexpected open command: $command"
     $since = Get-Date
+    $archiveHash = (Get-FileHash -LiteralPath $Archive).Hash
     $savedPath = $env:Path
     try {
         $env:Path = $WindowsPath
@@ -1456,10 +1457,23 @@ Invoke-Check 'open-archive-through-registration' {
     $window = Wait-Window $process.Id { $_[3] -like "*$name*" } 60
     Assert ($null -ne $window) "No window shows $name."
     Save-Capture $window[0] '05-open-archive' 'ArcForge opened a non-ASCII archive through its registered open command' -Fit
+    $secondArchive = Join-Path $Output '-Second open café.zip'
+    Copy-Item -LiteralPath $Archive -Destination $secondArchive
+    try {
+        $env:Path = $WindowsPath
+        [ArcForgeShell]::OpenWithProgId($secondArchive, $progId)
+    } finally { $env:Path = $savedPath }
+    $secondName = Split-Path -Leaf $secondArchive
+    $second = Wait-Window $process.Id { $_[3] -like "*$secondName*" } 30
+    Assert ($second -and $second[0] -ne $window[0]) 'The second registered open did not create its own window in the existing process.'
+    Assert (Find-Windows $process.Id | Where-Object { $_[0] -eq $window[0] -and $_[3] -like "*$name*" }) 'The second registered open replaced the first archive.'
+    Save-Capture $second[0] '05b-second-archive' 'The already running ArcForge opened a second archive through the registered ZIP handler' -Fit
+    [ArcForgeWindows]::Close($second[0])
     [ArcForgeWindows]::Close($window[0])
     Assert-Closed $process 'ArcForge did not close.'
+    Assert ((Get-FileHash -LiteralPath $Archive).Hash -eq $archiveHash -and (Get-FileHash -LiteralPath $secondArchive).Hash -eq $archiveHash) 'The registered opens changed archive bytes.'
     Assert-DefaultsKept $Before (Get-Associations) 'Opening an archive' | Out-Null
-    [ordered]@{ method = 'ShellExecuteExW with the ZIP ProgID'; prog_id = $progId; command = $command; title = $window[3] }
+    [ordered]@{ method = 'ShellExecuteExW with the ZIP ProgID'; prog_id = $progId; command = $command; title = $window[3]; second_title = $second[3]; same_process = $true }
 } -KeepInstalled
 
 Invoke-Check 'open-with-dialog' {

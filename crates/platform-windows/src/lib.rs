@@ -14,6 +14,9 @@ mod save_name;
 mod windows;
 
 #[cfg(windows)]
+pub use windows::desktop_open;
+
+#[cfg(windows)]
 pub use windows::{
     ArchiveDrag, DesktopMenuBar, DropCompletion, ExtractionConflictChange,
     ExtractionConflictChoice, ExtractionConflictEvent, ExtractionConflictExit,

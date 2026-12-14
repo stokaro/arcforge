@@ -14,23 +14,40 @@ Set-Content -LiteralPath (Join-Path $settings 'settings.json') -Value `
     '{"appearance":"light","favorites_visible":false,"inspector_visible":false,"window":{"width":880,"height":700}}'
 $north = Join-Path $Output 'North archive.zip'
 $south = Join-Path $Output 'South archive.zip'
-$alias = Join-Path $Output 'Another name.zip'
+$alias = Join-Path $Output '-Ålias archive.zip'
 New-FixtureZip $north ([ordered]@{'North.txt' = "North entry.`n"})
 New-FixtureZip $south ([ordered]@{'South.txt' = "South entry.`n"; 'Index.txt' = "An index.`n"})
 $null = New-Item -ItemType HardLink -Path $alias -Target $north
 $originalNorth = (Get-FileHash -LiteralPath $north).Hash
 $originalSouth = (Get-FileHash -LiteralPath $south).Hash
 
-$start = [Diagnostics.ProcessStartInfo]::new([IO.Path]::GetFullPath($Application))
-$start.UseShellExecute = $false
-$start.Environment['ARCFORGE_PORTABLE_HOME'] = $settings
-foreach ($argument in @('--', $north, $alias, $south)) { $start.ArgumentList.Add($argument) }
-$app = [Diagnostics.Process]::Start($start)
+function Start-ArchiveProcess([string[]]$Paths) {
+    $start = [Diagnostics.ProcessStartInfo]::new([IO.Path]::GetFullPath($Application))
+    $start.UseShellExecute = $false
+    $start.WorkingDirectory = [IO.Path]::GetFullPath($Output)
+    $start.Environment['ARCFORGE_PORTABLE_HOME'] = $settings
+    $start.ArgumentList.Add('--')
+    foreach ($path in $Paths) { $start.ArgumentList.Add($path) }
+    [Diagnostics.Process]::Start($start)
+}
+
+function Send-ArchivePaths([string[]]$Paths) {
+    $sender = Start-ArchiveProcess $Paths
+    try {
+        if (-not $sender.WaitForExit(10000)) { throw 'The second launch kept a separate ArcForge process.' }
+        if ($sender.ExitCode -ne 0) { throw "The second launch exited with code $($sender.ExitCode)." }
+    } finally {
+        if (-not $sender.HasExited) { $sender.Kill(); $null = $sender.WaitForExit(5000) }
+        $sender.Dispose()
+    }
+}
+
+$app = Start-ArchiveProcess @([IO.Path]::GetFullPath($north))
 $report = [ordered]@{
     status = 'failed'
     product = Get-ProductIdentity $Application
     desktop = Get-DesktopIdentity
-    stage = 'Open two archives and a duplicate through a hard link'
+    stage = 'Send a relative hard link and a second archive from another launch'
     steps = [Collections.Generic.List[string]]::new()
 }
 
@@ -50,12 +67,13 @@ try {
         $window = [ArcForgeDesktop]::Find($app.Id, 'North archive.zip', $false)
         if ($window -ne [IntPtr]::Zero -and (Find-Row $window 'North.txt')) { $window }
     } 30
+    Send-ArchivePaths @((Split-Path -Leaf $alias), (Split-Path -Leaf $south))
     $second = Wait-For 'the South archive window and its rows' {
         $window = [ArcForgeDesktop]::Find($app.Id, 'South archive.zip', $false)
         if ($window -ne [IntPtr]::Zero -and (Find-Row $window 'South.txt') -and (Find-Row $window 'Index.txt')) { $window }
     } 30
     $documents = @([ArcForgeDesktop]::Describe($app.Id) | Where-Object { $_ -match '\.zip [—-] ArcForge \|' })
-    if ($first -eq $second -or $documents.Count -ne 2 -or $documents -match 'Another name\.zip') {
+    if ($first -eq $second -or $documents.Count -ne 2 -or $documents -match 'Ålias archive\.zip') {
         throw "The hard link must reuse its archive window. Found: $($documents -join ' / ')"
     }
     $report.steps.Add($report.stage)
@@ -90,6 +108,17 @@ try {
         (Find-Row $second 'South.txt') -and -not (Find-Row $second 'Index.txt')
     }
     Save-Frame $second '02-second-document-filtered'
+    $report.steps.Add($report.stage)
+
+    $report.stage = 'Reopening the hard link raises the existing dirty document'
+    Send-ArchivePaths @((Split-Path -Leaf $alias))
+    $null = Wait-For 'the existing North window to gain focus' {
+        [ArcForgeDesktop]::GetForegroundWindow() -eq $first
+    }
+    if (-not (Find-Row $first 'North revised.txt') -or -not (Find-Row $second 'South.txt') -or (Find-Row $second 'Index.txt')) {
+        throw 'Reopening the hard link lost the staged rename or the other archive search.'
+    }
+    Save-Frame $first '02b-raised-by-second-launch'
     $report.steps.Add($report.stage)
 
     $report.stage = 'Cancel closing a dirty document and then close it after Undo'

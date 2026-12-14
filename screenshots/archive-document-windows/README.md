@@ -38,6 +38,10 @@ ARCFORGE_REPLAY_SCREEN=1920x1080 bash scripts/run_linux_desktop_replay.sh \
 ```
 
 The [Windows driver](../../scripts/check_windows_document_windows.ps1) is
-registered for both Windows architectures. It checks multiple paths in one
-launch. Forwarding independent Windows launches and raising the target
-window from another launch under Wayland remain open.
+registered for both Windows architectures. It checks a second launch with
+relative paths, reopening the dirty archive through a hard link, and retained
+search after closing the first window. The [MSI check](../../scripts/check_windows_msi.ps1)
+sends two separate requests through the installed ZIP handler and requires
+both windows in the same process. Windows captures from these changes are
+pending. Raising the target window from another launch under Wayland remains
+open.

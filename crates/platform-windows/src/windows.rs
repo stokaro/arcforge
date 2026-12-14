@@ -14,6 +14,7 @@ mod outbound_drag;
 pub use outbound_drag::{ArchiveDrag, DropCompletion, PreparedDrop};
 
 mod contrast;
+pub mod desktop_open;
 mod dialog_focus;
 mod dialog_template;
 #[cfg(test)]

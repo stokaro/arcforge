@@ -154,13 +154,13 @@ fn main() -> ExitCode {
             None
         }
     };
-    // Install the AppKit listener before launch events arrive. On Linux a
-    // forwarded launch can exit without loading fonts or starting the UI.
+    // Install the AppKit listener before launch events arrive. A forwarded
+    // launch on Windows or Linux can exit before loading fonts or starting UI.
     let open_requests = match platform::OpenRequestListener::start(settings.as_deref(), &paths) {
         Ok(Some(listener)) => listener,
         Ok(None) => return ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("arcforge: could not send the open request to the running ArcForge: {error}");
+            platform::report_open_request_failure(&error);
             return ExitCode::FAILURE;
         }
     };

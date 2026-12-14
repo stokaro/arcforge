@@ -411,6 +411,7 @@ dependencies = [
  "arcforge-form",
  "arcforge-save-name",
  "raw-window-handle",
+ "sha2 0.10.9",
  "windows",
  "windows-core",
  "windows-sys 0.61.2",

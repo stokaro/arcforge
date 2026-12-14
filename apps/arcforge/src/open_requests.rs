@@ -1,9 +1,9 @@
 //! Files the operating system asks the running desktop to open.
 //!
 //! macOS delivers them as open-documents Apple events, at launch and while
-//! the application runs. Freedesktop launches forward their command-line
-//! paths through the session bus. The native document registry sends each
-//! request to its owning archive workspace.
+//! the application runs. Second launches on Windows and Linux forward their
+//! command-line paths to the existing process. The native document registry
+//! sends each request to its owning archive workspace.
 
 use std::path::PathBuf;
 
