@@ -17,6 +17,40 @@ on macOS 15. The app was built from [`8ac7548a0`](https://github.com/stokaro/arc
 eframe's Metal renderer for the shell and AppKit's Quick Look view for the PDF.
 The binary was linked with the macOS 27.2 SDK.
 
+## PDF above the inline size limit
+
+A Stored ZIP member of 68,158,092 bytes opens to paged Hex. **Open in Quick
+Look** prepares and verifies the whole member with progress and a Stop action
+before displaying the system PDF in the same window. Revisiting Hex and then
+PDF keeps the verified temporary file. The Hex page retains its own partial
+verification status.
+
+| System | System PDF | Paged Hex | Return to PDF |
+| --- | --- | --- | --- |
+| macOS 26.6.2 (25G83), Apple silicon | [PDF](paged-macos-26/01-system-pdf.png) | [Hex](paged-macos-26/02-hex.png) | [PDF again](paged-macos-26/03-return-to-pdf.png) |
+| macOS 15.7.7 (24G720), Apple silicon | [PDF](paged-macos-15/01-system-pdf.png) | [Hex](paged-macos-15/02-hex.png) | [PDF again](paged-macos-15/03-return-to-pdf.png) |
+
+These captures include the AppKit title bar and use the same OS, window size,
+scale, appearance, build command, and SDK as above, with source
+[`018532631`](https://github.com/stokaro/arcforge/tree/01853263138c1eefb5e27f7eb4915dd14f3e208f).
+The replay verified the original bytes and read-only permissions of the
+prepared file, PDF pixels before and after the Hex round trip, cleanup after
+dismissal, and the unchanged ZIP on both systems.
+
+For this replay, add `import re` to the Python snippet above and insert the
+following after reading the PDF bytes and before writing the files. Then run
+`ARCFORGE_VM_REPLAY=1 ./replay --large`.
+
+```python
+padding = b" " * (65 * 1024**2) + b"\n"
+first_object = pdf.index(b"1 0 obj\n")
+pdf = re.sub(rb"(?m)^(\d{10}) 00000 n ",
+             lambda match: b"%010d 00000 n " % (int(match[1]) + len(padding)), pdf)
+pdf = re.sub(rb"(startxref\n)(\d+)",
+             lambda match: match[1] + str(int(match[2]) + len(padding)).encode(), pdf)
+pdf = pdf[:first_object] + padding + pdf[first_object:]
+```
+
 ## Replay
 
 1. Build the developer binary and copy it as `arcforge` to an isolated macOS
