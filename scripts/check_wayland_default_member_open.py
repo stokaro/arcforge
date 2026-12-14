@@ -15,7 +15,7 @@ import pyatspi
 
 from check_linux_archive_selection import ORIGIN_PROBE, pointer_position
 from check_wayland_archive_go import keys, wait, walk
-from check_wayland_pane_replay import App, Desktop
+from check_wayland_pane_replay import App, Desktop, ocr
 from check_wayland_window_captions import window_state
 
 ARCHIVE = "Default handoff.zip"
@@ -211,8 +211,16 @@ def replay(application, output, source):
             return (archive_title not in archive_windows() and record.is_file()
                     and copy.is_file() and copy.read_bytes() == CONTENTS)
 
-        wait("ordinary copy to survive Close Archive", parked_copy)
-        capture("03-archive-closed-copy-retained", parked_copy)
+        def painted_empty_archive():
+            if not parked_copy():
+                return None
+            frame = desktop.frame()
+            words = " ".join(word["text"] for word in ocr(frame)).casefold()
+            return frame if "drop an archive here" in words and "open archive" in words else None
+
+        empty = wait("the empty workspace to paint while the ordinary copy remains on disk", painted_empty_archive)
+        empty.save(output / "03-archive-closed-copy-retained.png")
+        assert parked_copy()
         report["steps"]["copy_retained_after_archive_close"] = True
         keys("ctrl+q")
         assert app.process.wait(timeout=15) == 0, "ArcForge did not quit normally."
