@@ -193,7 +193,9 @@ def replay(application, output, source):
             wait("the current folder selected in the native directory tree", lambda: guarded(lambda: selected_folder(PIN)))
             keys("Right")
             wait("the child folder to appear after expanding the selected folder", lambda: guarded(lambda: folder_row(CHOSEN)))
-            keys("Down")
+            # KDirSelectDialog can select the child as soon as Right expands its parent.
+            if not guarded(lambda: selected_folder(CHOSEN)):
+                keys("Down")
             wait("the requested child selected in the native directory tree", lambda: guarded(lambda: selected_folder(CHOSEN)))
 
         def accept():
