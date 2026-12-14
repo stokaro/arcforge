@@ -37,6 +37,14 @@ the user went to another app and back
 of both changes with `cargo test --lib --no-default-features --features
 accesskit,default_fonts,glow` in a copy of the directory outside the workspace.
 
+The local [`App::uses_app_callbacks`](../../vendor/eframe/src/epi.rs)
+lets an application own state for a deferred native viewport on the main
+thread. During a UI pass, both renderers associate `Frame` with that
+window and send activation tokens back to the window that requested them.
+Input collected while the root is hidden waits for its next UI pass.
+Non-painting logic stays with the root. This is a prerequisite for the
+independent document windows in [#50](https://github.com/stokaro/arcforge/issues/50).
+
 The macOS main window presents with AppKit transactions for the lifetime of
 each Metal surface. This keeps the native sidebar materials and archive
 content in the same transaction. The renderer applies that preference at
