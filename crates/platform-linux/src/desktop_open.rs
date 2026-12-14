@@ -18,14 +18,20 @@ const OBJECT: &str = "/com/stokaro/ArcForge/DesktopOpen";
 const INTERFACE: &str = "com.stokaro.ArcForge.DesktopOpen1";
 const TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_REQUEST_BYTES: usize = 8 * 1024 * 1024;
+const MAX_ACTIVATION_BYTES: usize = 4096;
 const PENDING_REQUESTS: usize = 16;
 
 type Wake = Arc<Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>;
 
+pub struct Request {
+    pub paths: Vec<PathBuf>,
+    pub startup_token: Option<String>,
+}
+
 /// Keep the session-bus name for the lifetime of the desktop window registry.
 pub struct OpenRequests {
     _connection: Connection,
-    incoming: Receiver<Vec<PathBuf>>,
+    incoming: Receiver<Request>,
     wake: Wake,
 }
 
@@ -36,7 +42,7 @@ impl OpenRequests {
         *self.wake.lock().unwrap_or_else(|error| error.into_inner()) = Some(Arc::new(wake));
     }
 
-    pub fn take(&self) -> impl Iterator<Item = Vec<PathBuf>> + '_ {
+    pub fn take(&self) -> impl Iterator<Item = Request> + '_ {
         self.incoming.try_iter().take(PENDING_REQUESTS)
     }
 }
@@ -53,6 +59,10 @@ pub enum Launch {
 /// writer after an ambiguous acknowledgement.
 pub fn listen_or_forward(profile: &Path, paths: &[PathBuf]) -> Result<Launch, String> {
     block_on(start(profile, paths))
+}
+
+fn usable_startup_token(token: &str) -> bool {
+    !token.is_empty() && token.len() <= MAX_ACTIVATION_BYTES && !token.contains('\0')
 }
 
 async fn start(profile: &Path, paths: &[PathBuf]) -> Result<Launch, String> {
@@ -97,12 +107,31 @@ async fn start(profile: &Path, paths: &[PathBuf]) -> Result<Launch, String> {
         }
     };
     if !claim().await? {
-        let arguments = (absolute_path_bytes(paths).map_err(|error| error.to_string())?,);
+        let paths = absolute_path_bytes(paths).map_err(|error| error.to_string())?;
+        // Leave the environment alone on primary startup; winit consumes the
+        // launcher's notification when it creates the initial window.
+        let wayland = variable("WAYLAND_DISPLAY")
+            .or_else(|| variable("WAYLAND_SOCKET"))
+            .is_some();
+        let token_name = if wayland {
+            "XDG_ACTIVATION_TOKEN"
+        } else {
+            "DESKTOP_STARTUP_ID"
+        };
+        let token = std::env::var(token_name)
+            .ok()
+            .filter(|token| usable_startup_token(token));
         let forward = || async {
-            Proxy::new(&connection, name.as_str(), OBJECT, INTERFACE)
-                .await?
-                .call("Open", &arguments)
-                .await
+            let proxy = Proxy::new(&connection, name.as_str(), OBJECT, INTERFACE).await?;
+            if let Some(token) = &token {
+                match proxy.call("OpenWithActivation", &(&paths, token)).await {
+                    // This is a definitive refusal before queueing. It can
+                    // happen when an older build is still running.
+                    Err(error) if unknown_method(&error) => {}
+                    result => return result,
+                }
+            }
+            proxy.call("Open", &(&paths,)).await
         };
         match forward().await {
             Ok(()) => return Ok(Launch::Forwarded),
@@ -122,6 +151,16 @@ async fn start(profile: &Path, paths: &[PathBuf]) -> Result<Launch, String> {
         incoming,
         wake,
     }))
+}
+
+fn unknown_method(error: &zbus::Error) -> bool {
+    match error {
+        zbus::Error::MethodError(name, ..) => {
+            name.as_str() == "org.freedesktop.DBus.Error.UnknownMethod"
+        }
+        zbus::Error::FDO(error) => matches!(error.as_ref(), fdo::Error::UnknownMethod(_)),
+        _ => false,
+    }
 }
 
 fn no_owner(error: &zbus::Error) -> bool {
@@ -169,13 +208,26 @@ fn absolute_path_bytes(paths: &[PathBuf]) -> std::io::Result<Vec<Vec<u8>>> {
 }
 
 struct Inbox {
-    send: SyncSender<Vec<PathBuf>>,
+    send: SyncSender<Request>,
     wake: Wake,
 }
 
 #[zbus::interface(name = "com.stokaro.ArcForge.DesktopOpen1")]
 impl Inbox {
     fn open(&self, arguments: Vec<Vec<u8>>) -> fdo::Result<()> {
+        self.enqueue(arguments, None)
+    }
+
+    fn open_with_activation(&self, arguments: Vec<Vec<u8>>, token: String) -> fdo::Result<()> {
+        if !usable_startup_token(&token) {
+            return Err(fdo::Error::InvalidArgs("Invalid activation token".into()));
+        }
+        self.enqueue(arguments, Some(token))
+    }
+}
+
+impl Inbox {
+    fn enqueue(&self, arguments: Vec<Vec<u8>>, startup_token: Option<String>) -> fdo::Result<()> {
         let mut bytes_remaining = MAX_REQUEST_BYTES;
         let mut paths = Vec::new();
         for argument in arguments {
@@ -191,12 +243,17 @@ impl Inbox {
                 })?;
             paths.push(PathBuf::from(OsString::from_vec(argument)));
         }
-        self.send.try_send(paths).map_err(|error| match error {
-            TrySendError::Full(_) => {
-                fdo::Error::LimitsExceeded("Too many pending open requests".into())
-            }
-            TrySendError::Disconnected(_) => fdo::Error::Failed("ArcForge is closing".into()),
-        })?;
+        self.send
+            .try_send(Request {
+                paths,
+                startup_token,
+            })
+            .map_err(|error| match error {
+                TrySendError::Full(_) => {
+                    fdo::Error::LimitsExceeded("Too many pending open requests".into())
+                }
+                TrySendError::Disconnected(_) => fdo::Error::Failed("ArcForge is closing".into()),
+            })?;
         let wake = self
             .wake
             .lock()
@@ -230,7 +287,38 @@ mod tests {
         assert!(incoming.try_recv().is_err());
         inbox.open(vec![path.to_vec()]).unwrap();
         assert!(inbox.open(vec![path.to_vec()]).is_err());
-        assert_eq!(incoming.try_recv().unwrap()[0].as_os_str().as_bytes(), path);
+        let request = incoming.try_recv().unwrap();
+        assert_eq!(request.paths[0].as_os_str().as_bytes(), path);
+        assert!(request.startup_token.is_none());
+    }
+
+    #[test]
+    fn an_activation_token_is_queued_only_with_its_own_paths() {
+        let (send, incoming) = mpsc::sync_channel(2);
+        let inbox = Inbox {
+            send,
+            wake: Wake::default(),
+        };
+        assert!(
+            inbox
+                .open_with_activation(Vec::new(), "x".repeat(MAX_ACTIVATION_BYTES + 1))
+                .is_err()
+        );
+        assert!(
+            inbox
+                .open_with_activation(Vec::new(), "bad\0token".into())
+                .is_err()
+        );
+        inbox.open(vec![b"/first.zip".to_vec()]).unwrap();
+        inbox
+            .open_with_activation(vec![b"/second.zip".to_vec()], "  opaque token  ".into())
+            .unwrap();
+        let first = incoming.try_recv().unwrap();
+        assert_eq!(first.paths, [PathBuf::from("/first.zip")]);
+        assert!(first.startup_token.is_none());
+        let second = incoming.try_recv().unwrap();
+        assert_eq!(second.paths, [PathBuf::from("/second.zip")]);
+        assert_eq!(second.startup_token.as_deref(), Some("  opaque token  "));
     }
 
     #[test]

@@ -166,6 +166,22 @@ def run(application, output, source):
             capture(output, "01b-reopened-from-desktop")
             passed()
 
+            step("Finish a forwarded X11 startup notification on the existing archive window")
+            activate(second)
+            startup_id = "arcforge-replay_TIME1"
+            subprocess.run([application, "--", alias], env={**env, "DESKTOP_STARTUP_ID": startup_id},
+                           stdout=log, stderr=log, check=True, timeout=10)
+
+            def notified_window():
+                property_value = subprocess.check_output(
+                    ["xprop", "-id", first, "-notype", "_NET_STARTUP_ID"], text=True
+                )
+                return startup_id in property_value and xdotool("getactivewindow") == first
+
+            wait("the original archive window to complete the startup notification", notified_window)
+            assert visible_windows(process.pid) == {first: f"*{TITLE}", second: TITLE}
+            passed()
+
             step("Cancel closing a dirty window while the other document remains open")
             activate(first)
             keys("alt+F4")

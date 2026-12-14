@@ -1,7 +1,7 @@
 # winit source
 
 ArcForge builds `winit` 0.30.13 from the
-[`arcforge/wayland-drag-origin` branch of stokaro/winit](https://github.com/stokaro/winit/tree/arcforge/wayland-drag-origin),
+[`arcforge/document-launch-activation` branch of stokaro/winit](https://github.com/stokaro/winit/tree/arcforge/document-launch-activation),
 a fork of [rust-windowing/winit](https://github.com/rust-windowing/winit).
 The root `Cargo.toml` replaces the crates.io release through
 `[patch.crates-io]` with a pinned commit of that branch.
@@ -9,8 +9,8 @@ The root `Cargo.toml` replaces the crates.io release through
 | Item | Value |
 | --- | --- |
 | Upstream base | tag `v0.30.13`, commit `e9809ef` |
-| Pinned commit | `c06173c27ee171c6ddfc52f8c2ae7616432acf11` |
-| License | Apache-2.0, unchanged ([`LICENSE`](https://github.com/stokaro/winit/blob/arcforge/wayland-drag-origin/LICENSE)) |
+| Pinned commit | `081b92fceb706d173281f8488f537de16d11c7c1` |
+| License | Apache-2.0, unchanged ([`LICENSE`](https://github.com/stokaro/winit/blob/081b92fceb706d173281f8488f537de16d11c7c1/LICENSE)) |
 
 ## Modifications
 
@@ -62,9 +62,14 @@ The root `Cargo.toml` replaces the crates.io release through
    connection to ArcForge's Wayland data source. Releasing the button or
    losing pointer focus clears an unclaimed press. This is a downstream
    addition for the native drag-out workflow ([#62](https://github.com/stokaro/arcforge/issues/62)).
+7. `src/platform/startup_notify.rs` and the Linux Wayland and X11 window
+   implementations let a running window consume the launcher's startup
+   notification ([#50](https://github.com/stokaro/arcforge/issues/50)).
+   Wayland receives an activation request for that window's surface.
+   X11 completes the startup notification for the chosen window.
 
 The dependency set in `Cargo.lock` is otherwise identical to the crates.io
-release. Drop the patch when an upstream release supplies the required input
-and drag behavior and passes
+release. Drop the patch when an upstream release supplies the required input,
+drag, and launch behavior and passes
 `scripts/check_windows_marquee.ps1` and the step "pin folders" of
 `scripts/check_windows_keyboard_workflow.ps1`, which cover item 4.

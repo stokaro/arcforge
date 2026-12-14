@@ -68,6 +68,8 @@ pub(crate) struct DocumentDesktop {
     last_focused: ViewportId,
     #[cfg(windows)]
     windows_focus: Option<ViewportId>,
+    #[cfg(target_os = "linux")]
+    desktop_activation: Option<(ViewportId, String)>,
     children: BTreeMap<ViewportId, Child>,
     next_child: u64,
     settings: Option<PathBuf>,
@@ -92,6 +94,8 @@ impl DocumentDesktop {
                 paths,
                 unresolved: 0,
                 activated: true,
+                #[cfg(target_os = "linux")]
+                startup_token: None,
             }))
             .into_iter()
             .collect();
@@ -101,6 +105,8 @@ impl DocumentDesktop {
             last_focused: ViewportId::ROOT,
             #[cfg(windows)]
             windows_focus: None,
+            #[cfg(target_os = "linux")]
+            desktop_activation: None,
             children: BTreeMap::new(),
             next_child: 0,
             settings,
@@ -240,6 +246,22 @@ impl DocumentDesktop {
         }
     }
 
+    fn activate_from_open(
+        &mut self,
+        id: ViewportId,
+        context: &egui::Context,
+        #[cfg(target_os = "linux")] startup_token: Option<String>,
+    ) {
+        self.activate(id, context);
+        #[cfg(target_os = "linux")]
+        {
+            self.desktop_activation = startup_token.map(|token| (id, token));
+            if self.desktop_activation.is_some() {
+                context.request_repaint_of(id);
+            }
+        }
+    }
+
     fn advance_quit(&mut self, context: &egui::Context) {
         if !self.quitting || !self.closing.is_empty() {
             return;
@@ -349,7 +371,12 @@ impl DocumentDesktop {
                 } else {
                     ViewportId::ROOT
                 };
-                self.activate(id, context);
+                self.activate_from_open(
+                    id,
+                    context,
+                    #[cfg(target_os = "linux")]
+                    request.startup_token,
+                );
             }
             return;
         }
@@ -382,7 +409,12 @@ impl DocumentDesktop {
                 .open_files_from_system(Vec::new(), request.unresolved, context);
         }
         if let Some(id) = activated {
-            self.activate(id, context);
+            self.activate_from_open(
+                id,
+                context,
+                #[cfg(target_os = "linux")]
+                request.startup_token,
+            );
         }
         context.request_repaint_of(ViewportId::ROOT);
     }
@@ -426,6 +458,17 @@ impl eframe::App for DocumentDesktop {
         if self.windows_focus == Some(context.viewport_id()) {
             self.windows_focus = None;
             arcforge_platform_windows::desktop_open::focus_document(&*frame);
+        }
+        #[cfg(target_os = "linux")]
+        if let Some(window) = frame.winit_window()
+            && let Some((_, token)) = self
+                .desktop_activation
+                .take_if(|focus| focus.0 == context.viewport_id())
+        {
+            use winit::platform::startup_notify::WindowExtStartupNotify;
+            use winit::window::ActivationToken;
+
+            let _ = window.apply_activation_token(ActivationToken::from_raw(token));
         }
         if context.input(|input| input.viewport().focused == Some(true)) {
             self.last_focused = context.viewport_id();

@@ -9,3 +9,4 @@ Terminal=false
 Categories=Utility;Archiving;
 MimeType=application/zip;
 StartupWMClass=org.stokaro.arcforge
+StartupNotify=true
