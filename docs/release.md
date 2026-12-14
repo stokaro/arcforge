@@ -999,10 +999,9 @@ source checks took 30.45 minutes, packaging 14.83 minutes, Quick Look
 of keeping the slowest of ten green runs under 45 minutes.
 [Slowest measured job](https://github.com/stokaro/arcforge/actions/runs/49084099168/job/150985788265).
 
-Four unsigned runs with this split passed all six native targets and the
-complete bundle set. The second commit changed only these release notes.
-Both Apple silicon jobs ran for less than 45 minutes in each run, giving
-#816 four of the ten required runs.
+Six unsigned runs with this split passed all six native targets and the
+complete bundle set. Both Apple silicon jobs ran for less than 45 minutes
+in each run, giving #816 six of the ten required runs.
 
 | Commit | Apple silicon source checks | Apple silicon native package | Complete bundle set |
 |---|---:|---:|---|
@@ -1010,6 +1009,8 @@ Both Apple silicon jobs ran for less than 45 minutes in each run, giving
 | `43fd3cb69` | [26:43](https://github.com/stokaro/arcforge/actions/runs/49108533080/job/151063009891) | [35:28](https://github.com/stokaro/arcforge/actions/runs/49108533080/job/151063010025) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49108533080/job/151088324231) |
 | `68b8a60a1` | [24:44](https://github.com/stokaro/arcforge/actions/runs/49134005876/job/151143871069) | [30:02](https://github.com/stokaro/arcforge/actions/runs/49134005876/job/151143871152) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49134005876/job/151173734661) |
 | `7f46cb789` | [25:55](https://github.com/stokaro/arcforge/actions/runs/49139336281/job/151160666949) | [41:15](https://github.com/stokaro/arcforge/actions/runs/49139336281/job/151160667055) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49139336281/job/151191002932) |
+| `b6f83f5cc` | [24:11](https://github.com/stokaro/arcforge/actions/runs/49169333643/job/151256674839) | [28:03](https://github.com/stokaro/arcforge/actions/runs/49169333643/job/151256674894) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49169333643/job/151286968703) |
+| `b6f83f5cc` | [24:56](https://github.com/stokaro/arcforge/actions/runs/49174460508/job/151273065008) | [33:19](https://github.com/stokaro/arcforge/actions/runs/49174460508/job/151273065138) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49174460508/job/151304509756) |
 
 An earlier [candidate run](https://github.com/stokaro/arcforge/actions/runs/49130042219)
 at `68b8a60a1` finished the Apple silicon source and package jobs in 23:32
