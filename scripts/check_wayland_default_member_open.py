@@ -206,14 +206,19 @@ def replay(application, output, source):
         report["steps"]["copy_retained_after_viewer_close"] = True
 
         keys("ctrl+w")
-        def closed():
-            return (archive_title not in archive_windows() and not record.exists()
-                    and not any(temp.rglob(MEMBER)))
 
-        wait("Close Archive to remove the unchanged tracked copy", closed)
-        capture("03-archive-closed-copy-released", closed)
+        def parked_copy():
+            return (archive_title not in archive_windows() and record.is_file()
+                    and copy.is_file() and copy.read_bytes() == CONTENTS)
+
+        wait("ordinary copy to survive Close Archive", parked_copy)
+        capture("03-archive-closed-copy-retained", parked_copy)
+        report["steps"]["copy_retained_after_archive_close"] = True
+        keys("ctrl+q")
+        assert app.process.wait(timeout=15) == 0, "ArcForge did not quit normally."
+        assert not record.exists() and not any(temp.rglob(MEMBER)), "Quit left the unchanged copy on disk."
         assert fixture.read_bytes() == original
-        report["steps"]["released_on_archive_close"] = True
+        report["steps"]["released_on_quit"] = True
         report["archive_unchanged"] = True
         report["wayland"] = app.scale_record()
         report["status"] = "passed"
