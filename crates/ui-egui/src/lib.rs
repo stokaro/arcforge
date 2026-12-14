@@ -11249,7 +11249,7 @@ impl ArchiveWorkspace {
                                                 ui.ctx(),
                                             );
                                         }
-                                        clicked = Some((index, click_modifiers(ui, response.id)));
+                                        clicked = Some((index, click_modifiers(ui, &response)));
                                     }
                                 }
                             },
@@ -13508,16 +13508,34 @@ fn clicked_by_reader(ui: &egui::Ui, id: egui::Id) -> bool {
         && ui.input(|input| input.has_accesskit_action_request(id, egui::accesskit::Action::Click))
 }
 
-/// The modifier keys of a click on the element `id`. A click from an
-/// accessibility client has none: keys that are down then are its own, such as
-/// Control-Option of VoiceOver, and do not ask for a multiple selection (#774).
-fn click_modifiers(ui: &egui::Ui, id: egui::Id) -> egui::Modifiers {
+/// An accessibility click ignores the reader's own keys, such as VoiceOver's
+/// Control-Option (#774). A pointer click uses the modifiers at button release,
+/// because the user can release a modifier before egui processes that frame.
+fn click_modifiers(ui: &egui::Ui, response: &egui::Response) -> egui::Modifiers {
+    let pointer_click = response.clicked_by(egui::PointerButton::Primary);
     ui.input(|input| {
-        if input.has_accesskit_action_request(id, egui::accesskit::Action::Click) {
-            egui::Modifiers::NONE
-        } else {
-            input.modifiers
+        if input.has_accesskit_action_request(response.id, egui::accesskit::Action::Click) {
+            return egui::Modifiers::NONE;
         }
+        if pointer_click {
+            let mut releases = input.events.iter().filter_map(|event| match event {
+                egui::Event::PointerButton {
+                    button,
+                    pressed: false,
+                    modifiers,
+                    ..
+                } => Some((*button, *modifiers)),
+                _ => None,
+            });
+            // The response identifies the clicked widget. With multiple
+            // releases, it does not identify which event produced the click.
+            if let (Some((egui::PointerButton::Primary, modifiers)), None) =
+                (releases.next(), releases.next())
+            {
+                return modifiers;
+            }
+        }
+        input.modifiers
     })
 }
 
