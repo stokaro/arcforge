@@ -12,10 +12,10 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use super::{
     ArchiveCapabilities, ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError,
     ArchiveLimits, ArchivePassword, ArchiveSnapshot, CancellationToken, CommentChoice,
-    DownloadMark, EditReport, EntryId, EntryPreview, EntryPreviewPayload, FilenamePolicy,
-    OpenProgressSink, PasswordStatus, ProviderDescriptor, Publication, Renames, ReviewRewrite,
-    RewriteMetadataPreview, SavedArchive, SkipReason, StreamLimits, StreamProgress, StreamTotals,
-    StreamedEntry, Utf8Conversions, Utf8EntryMetadata, WorkProgressSink,
+    DownloadMark, EditReport, EntryId, EntryPreview, EntryPreviewPayload, EntryPreviewRange,
+    FilenamePolicy, OpenProgressSink, PasswordStatus, ProviderDescriptor, Publication, Renames,
+    ReviewRewrite, RewriteMetadataPreview, SavedArchive, SkipReason, StreamLimits, StreamProgress,
+    StreamTotals, StreamedEntry, Utf8Conversions, Utf8EntryMetadata, WorkProgressSink,
 };
 use crate::{BuildVariant, EditionFeature};
 
@@ -577,6 +577,23 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         Ok((bytes, self.preview_checks_data()))
     }
 
+    /// Whether retained metadata allows a direct range view.
+    fn supports_preview_range(&self, _entry: EntryId) -> bool {
+        false
+    }
+
+    /// Prepare a directly readable entry without decoding or verifying its
+    /// whole payload. `None` means this member requires another preview path.
+    fn open_preview_range(
+        self: Arc<Self>,
+        _entry: EntryId,
+        _policy: &FilenamePolicy,
+        _limits: &ArchiveLimits,
+        _cancel: &CancellationToken,
+    ) -> Result<Option<EntryPreviewRange>, ArchiveError> {
+        Ok(None)
+    }
+
     /// Whether a preview of `entry` keeps to `limits` in the work it does
     /// besides reading the entry: rechecking the archive's metadata, and
     /// decoding the entries a solid entry depends on. The entry's own sizes
@@ -784,6 +801,22 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         _review: Option<&ReviewRewrite<'_>>,
         _progress: &WorkProgressSink,
     ) -> Result<WrittenArchive, ArchiveError> {
+        Err(unavailable(ArchiveCapability::SaveCopy))
+    }
+
+    /// Save a new child archive and return the SHA-256 of the verified
+    /// output, read while its stage is still private.
+    #[allow(clippy::too_many_arguments)]
+    fn save_sealed_copy(
+        &self,
+        _policy: &FilenamePolicy,
+        _edits: ArchiveEdits<'_>,
+        _destination: &Path,
+        _limits: &StreamLimits,
+        _cancel: &CancellationToken,
+        _review: &ReviewRewrite<'_>,
+        _progress: &WorkProgressSink,
+    ) -> Result<(WrittenArchive, [u8; 32]), ArchiveError> {
         Err(unavailable(ArchiveCapability::SaveCopy))
     }
 }
@@ -1397,6 +1430,29 @@ pub fn preview_entry_payload_with_progress(
     })
 }
 
+/// Open a range view of a selected entry. The format's direct-read
+/// adapter checks archive metadata, and the view keeps the backing source
+/// alive for subsequent window requests. The payload's checksum is unread.
+pub fn open_entry_preview_range(
+    snapshot: &ArchiveSnapshot,
+    entry: EntryId,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+) -> Result<Option<EntryPreviewRange>, ArchiveError> {
+    cancel.check()?;
+    snapshot.check_entry(EntryAccess::Preview, entry)?;
+    snapshot.check_backing()?;
+    let range = Arc::clone(&snapshot.session).open_preview_range(
+        entry,
+        &snapshot.policy,
+        limits,
+        cancel,
+    )?;
+    snapshot.check_backing()?;
+    cancel.check()?;
+    Ok(range.map(|range| range.with_origin(snapshot.origin.clone())))
+}
+
 pub fn begin_stream<'a>(
     snapshot: &'a ArchiveSnapshot,
     limits: &StreamLimits,
@@ -1533,6 +1589,31 @@ pub fn save_archive_reviewed_with_progress(
     )
 }
 
+pub(super) fn save_archive_sealed(
+    snapshot: &ArchiveSnapshot,
+    edits: ArchiveEdits<'_>,
+    destination: &Path,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    review: &ReviewRewrite<'_>,
+    progress: &WorkProgressSink,
+) -> Result<(SavedArchive, [u8; 32]), ArchiveError> {
+    super::capabilities::require_editing()?;
+    let (destination, _) =
+        prepare_archive_save(snapshot, edits, SaveTarget::NewFile(destination), cancel)?;
+    let id = snapshot_id()?;
+    let (written, sha256) = snapshot.session.save_sealed_copy(
+        &snapshot.policy,
+        edits,
+        &destination,
+        limits,
+        cancel,
+        review,
+        progress,
+    )?;
+    Ok((finish_archive_save(id, destination, written, edits), sha256))
+}
+
 /// Publish only after the verified stage matches a previous CLI rewrite
 /// review, reporting how far the save has come to `progress`.
 pub fn save_archive_with_review_id(
@@ -1579,7 +1660,7 @@ fn save_archive_impl(
     super::capabilities::require_editing()?;
     let (destination, publication) = prepare_archive_save(snapshot, edits, target, cancel)?;
     let id = snapshot_id()?;
-    let mut saved = snapshot.session.save_copy_reviewed(
+    let written = snapshot.session.save_copy_reviewed(
         &snapshot.policy,
         edits,
         &destination,
@@ -1589,6 +1670,15 @@ fn save_archive_impl(
         review,
         progress,
     )?;
+    Ok(finish_archive_save(id, destination, written, edits))
+}
+
+fn finish_archive_save(
+    id: String,
+    destination: PathBuf,
+    mut saved: WrittenArchive,
+    edits: ArchiveEdits<'_>,
+) -> SavedArchive {
     let snapshot = ArchiveSnapshot::from_parts(
         id,
         destination,
@@ -1606,10 +1696,10 @@ fn save_archive_impl(
             "ArcForge saved the edit but could not update its recovery record. The editor’s copy is kept.".into(),
         );
     }
-    Ok(SavedArchive {
+    SavedArchive {
         report: saved.report,
         snapshot,
-    })
+    }
 }
 
 fn prepare_archive_save(
@@ -1853,6 +1943,13 @@ impl ArchiveSnapshot {
         self.require(access.capability())?;
         self.entry(id).ok_or(ArchiveError::EntryNotFound(id))?;
         self.session.check_entry(access, id)
+    }
+
+    /// Whether a direct, partial preview is available without reading
+    /// any more archive bytes to answer.
+    pub fn supports_preview_range(&self, id: EntryId) -> bool {
+        self.check_entry(EntryAccess::Preview, id).is_ok()
+            && self.session.supports_preview_range(id)
     }
 
     /// Whether a preview of entry `id` under `limits` stays within them for

@@ -47,8 +47,19 @@ mod placement;
 mod portable_cleanup;
 pub mod post_action;
 pub mod preset;
+mod preview_range;
+pub use preview_range::{
+    EntryPreviewPage, EntryPreviewRange, EntryPreviewReader, EntryPreviewWindow,
+    PREVIEW_WINDOW_BYTES, PreviewRangeIntegrity,
+};
+mod preview_spool;
+pub use preview_spool::prepare_entry_preview_range;
+#[cfg(target_os = "macos")]
+pub use preview_spool::{VerifiedPdfFile, prepare_verified_pdf_file};
 mod preview_host;
 mod preview_model;
+#[cfg(test)]
+mod preview_spool_research;
 mod provider;
 #[cfg_attr(arcforge_variant = "unpacker-free", path = "rar/absent.rs")]
 pub mod rar;
@@ -313,6 +324,7 @@ pub struct ArchiveSnapshot {
 struct Origin {
     source: Arc<dyn source::ReadSource>,
     checked: bool,
+    nested_copy_capabilities: Option<ArchiveCapabilities>,
     /// The place in the traversal's count of the handle the provider
     /// reopened, held while any view of the document can use it.
     _held: Option<Arc<source::HeldHandle>>,
@@ -323,6 +335,13 @@ struct Origin {
     /// copy of a split's parts under an open's default limits (#84);
     /// `opened_read` includes them.
     uncharged_read: u64,
+}
+
+fn check_origin(origin: Option<&Origin>) -> Result<(), ArchiveError> {
+    match origin {
+        Some(origin) if origin.checked => origin.source.check_unchanged(),
+        _ => Ok(()),
+    }
 }
 
 impl ArchiveSnapshot {
@@ -391,11 +410,13 @@ impl ArchiveSnapshot {
         origin: Arc<dyn source::ReadSource>,
         checked: bool,
         held: Option<source::HeldHandle>,
+        nested_copy_capabilities: Option<ArchiveCapabilities>,
     ) -> Self {
         self.location = Some(location);
         self.origin = Some(Origin {
             source: origin,
             checked,
+            nested_copy_capabilities,
             _held: held.map(Arc::new),
             opened_read: None,
             uncharged_read: 0,
@@ -449,10 +470,7 @@ impl ArchiveSnapshot {
     /// Fail with `SourceChanged` when a private copy this snapshot reads,
     /// or the file it was copied from, changed since it was opened.
     pub fn check_backing(&self) -> Result<(), ArchiveError> {
-        match &self.origin {
-            Some(origin) if origin.checked => origin.source.check_unchanged(),
-            _ => Ok(()),
-        }
+        check_origin(self.origin.as_ref())
     }
 
     /// The selected file and each archive down to this one, joined by

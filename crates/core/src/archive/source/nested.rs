@@ -1106,9 +1106,19 @@ fn open_interpretation(
         })?;
     let mut capabilities =
         ArchiveCapabilities::new(&provider.descriptor, format).with_disabled(&opened.disabled);
+    let nested_copy_capabilities = (parent.is_some()
+        && saveable
+        && !source.lent()
+        && capabilities.provider == "zip-rs"
+        && capabilities.supports(crate::archive::ArchiveCapability::SaveCopy))
+    .then(|| {
+        capabilities
+            .clone()
+            .save_as_only("An edited child archive must be saved to a new file.".into())
+    });
     let read_only = match &parent {
         Some(parent) => Some(format!(
-            "This archive is inside “{}”. Saving changes back into the enclosing archive is not available yet.",
+            "This archive is inside “{}”. This kind of nested archive is read-only.",
             parent_name(parent)
         )),
         None if source.in_place_set().is_some() => Some(format!(
@@ -1192,6 +1202,7 @@ fn open_interpretation(
             origin.unwrap_or_else(|| Arc::clone(source)),
             checks_origin,
             held,
+            nested_copy_capabilities,
         )
         .with_uncharged_read(uncharged))
 }

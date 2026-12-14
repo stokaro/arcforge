@@ -21,7 +21,7 @@ the model rules are in the [shared preview model](../../docs/native-preview-mode
 | Content types | 24 types of ZIP, 7z, RAR, TAR and its compressed forms, gzip, bzip2, XZ, LZMA, Zstandard, Brotli, lzip, compress and zlib streams, CPIO, XAR, and macOS, RPM and Debian packages; see below |
 | Searchable items | Not supported (`QLSupportsSearchableItems` false) |
 | Minimum system | macOS 11, the app's published minimum and every executable's deployment target ([#58](../../docs/decisions/macos-dmg.md#minimum-macos)) |
-| Entitlements | [App Sandbox and read-only access to files the user selects](ArcForgeQuickLook.entitlements), as Xcode's Quick Look template has, and one temporary exception, `com.apple.security.temporary-exception.sbpl` with `(allow lsopen)`, for Open in ArcForge ([decision](../../docs/decisions/native-preview-hosts.md#open-in-arcforge)). The App Store variant has [no exception](../../release/app-store/ArcForgeQuickLook.entitlements). No network; Quick Look grants read access to the previewed file only, and the extension writes only in its own container |
+| Entitlements | [App Sandbox and read-only access to files the user selects](ArcForgeQuickLook.entitlements), plus one temporary exception, `com.apple.security.temporary-exception.sbpl` with `(allow lsopen)`, for Open in ArcForge ([decision](../../docs/decisions/native-preview-hosts.md#open-in-arcforge)). The App Store variant has [no exception](../../release/app-store/ArcForgeQuickLook.entitlements). The Developer ID extension also reads the Not Archives policy from its [App Group](../../release/developer-id/ArcForgeQuickLook.entitlements). The extension has no network access and writes preferences only in its own container. |
 | Signing | Ad hoc in the development bundle; the Developer ID identity, hardened runtime and a timestamp in the signed bundle |
 | Frameworks | AppKit, Foundation, QuickLookUI, UniformTypeIdentifiers |
 
@@ -33,9 +33,9 @@ load. `cargo xtask verify-package` checks the Info.plist, the architecture,
 `codesign --verify --deep --strict`, the sandbox entitlement, and that the
 `lsopen` exception is the only temporary exception, or that there is none in the
 [App Store variant](../../docs/decisions/build-variants.md).
-`scripts/macos_sign.py sign` signs the extension the same way with the
-Developer ID identity before the app, so notarization covers it; see
-[release](../../docs/release.md#quick-look-extension).
+`scripts/macos_sign.py sign` applies the Developer ID template to the
+extension before signing the app with its matching App Group entitlement.
+Notarization covers both signatures. See [release](../../docs/release.md#quick-look-extension).
 
 ## Content types
 
@@ -95,20 +95,19 @@ preview of it; see Activation.
 
 ## Behavior
 
-`preparePreviewOfFileAtURL:completionHandler:` starts a request on the
-core's `PreviewRequests` and calls the completion handler at once with no
-error. Apple asks for the handler to be called as soon as possible, and the
-view shows its own loading state, so a slow archive shows "Loading Archive
-Contents…" instead of the host's spinner. Failures are shown in the view as
-typed states (damaged, unsupported, encrypted list, changed, too large,
-canceled, unreadable) rather than passed to the handler as an `NSError`,
-which would replace the view with the host's generic file preview and hide
-the reason.
+`preparePreviewOfFileAtURL:completionHandler:` starts a request using the
+core's `PreviewRequests`. Its worker checks the requested file against Not
+Archives before reading any archive bytes. For a listed extension, it replies
+with Cocoa's feature-unsupported error so Finder can present its own preview.
+For other files it returns success immediately after that decision. The view
+then shows “Loading Archive Contents…” while the worker opens the archive.
+Damaged or unreadable archives, encrypted lists, and read limits still show
+their typed explanations in the ArcForge view.
 
-A background thread runs `arcforge_core::archive::load_preview` on the
-file's path under the short background budget. The core drops the open file
-before returning, as Quick Look asks. The result goes to the main queue and
-is applied only if `PreviewTicket::accept` still finds the request current.
+The worker uses `arcforge_core::archive::load_preview` under the short
+background budget. The core drops the open file before returning, as Quick
+Look asks. The result goes to the main queue and is applied only if
+`PreviewTicket::accept` still finds the request current.
 Dropping the controller drops the only strong reference to its
 `PreviewRequests`, which cancels the token; a late result is then dropped.
 
@@ -188,6 +187,25 @@ Sharing settings with the app needs an App Group, whose identifier starts
 with the Developer ID team (`G663WAP3L2`) and which only a team-signed build
 can use. When the signed packages of #98 exist, the app and the extension
 can read one group suite; until then the app does not write these keys.
+
+The Developer ID app publishes its **Not Archives** list to an App Group
+shared with the preview extension. The extension reads the list for each
+new request, before opening the selected file. The shared file contains
+only the normalized list. Ad-hoc builds use the built-in defaults, and a
+portable ArcForge session never publishes its preferences. Finder still
+chooses which extension to invoke from the types each extension declared
+at installation. If ArcForge receives a listed file, it
+declines before decoding. On hosted macOS 15.8.3, a test provider returned
+the same Cocoa error for a ZIP. Finder displayed the same generic ZIP card
+as it did without that provider. This checks Finder's fallback for that
+error.
+[System, accepted, and declined previews](https://github.com/stokaro/arcforge/actions/runs/49128690358/artifacts/16681764890).
+
+A Developer ID package built from `055ba6162` also passed the signed App
+Group replay on macOS 15.8.3 ARM64. After the desktop excluded ZIP, Finder
+showed its system ZIP card and ArcForge still previewed 7z. Restoring ZIP
+brought back the ArcForge preview from the same installed extension.
+[Signed Finder report and captures](https://github.com/stokaro/arcforge/actions/runs/49208565847/artifacts/16715938396).
 
 ## Activation
 

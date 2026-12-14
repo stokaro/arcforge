@@ -19,6 +19,9 @@ mod headers;
 mod io;
 mod package;
 mod payload;
+mod preview_range;
+#[cfg(test)]
+mod preview_range_research;
 mod representation;
 mod rewrite;
 pub(in crate::archive) use file_metadata::{CarriedMark, RewriteFileStamp, copy_download_mark};
@@ -1546,6 +1549,23 @@ impl ArchiveSession for SourceState {
         preview_zip_entry(self, self.record(entry)?, entry, policy, limits, cancel)
     }
 
+    fn supports_preview_range(&self, entry: EntryId) -> bool {
+        preview_range::StoredZipRange::supports(self, entry)
+    }
+
+    fn open_preview_range(
+        self: Arc<Self>,
+        entry: EntryId,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<Option<super::EntryPreviewRange>, ArchiveError> {
+        Ok(
+            preview_range::StoredZipRange::open(self, entry, policy, limits, cancel)?
+                .map(|(range, _)| super::EntryPreviewRange::new(entry, range.size(), range)),
+        )
+    }
+
     fn begin_stream<'a>(
         &'a self,
         policy: &'a FilenamePolicy,
@@ -1684,11 +1704,45 @@ impl ArchiveSession for SourceState {
             cancel,
             review,
             progress,
+            None,
             #[cfg(test)]
             || started.elapsed(),
             #[cfg(test)]
             || {},
         )
+    }
+
+    fn save_sealed_copy(
+        &self,
+        policy: &FilenamePolicy,
+        edits: ArchiveEdits<'_>,
+        destination: &Path,
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+        review: &super::ReviewRewrite<'_>,
+        progress: &super::WorkProgressSink,
+    ) -> Result<(WrittenArchive, [u8; 32]), ArchiveError> {
+        super::capabilities::require_editing()?;
+        let output_sha256 = std::cell::Cell::new([0; 32]);
+        #[cfg(test)]
+        let started = Instant::now();
+        let written = rewrite::rewrite(
+            self,
+            policy,
+            edits,
+            destination,
+            Publication::NewFile,
+            limits,
+            cancel,
+            Some(review),
+            progress,
+            Some(&output_sha256),
+            #[cfg(test)]
+            || started.elapsed(),
+            #[cfg(test)]
+            || {},
+        )?;
+        Ok((written, output_sha256.get()))
     }
 }
 

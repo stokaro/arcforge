@@ -287,7 +287,7 @@ impl ArchiveProvider for StreamProvider {
             disabled: Vec::new(),
             session: Arc::new(StreamSession {
                 path,
-                file: Mutex::new(file),
+                pinned: file,
                 identity,
                 stamp,
                 facts,
@@ -372,25 +372,25 @@ impl Seek for Counted<'_> {
 #[derive(Debug)]
 struct StreamSession {
     path: PathBuf,
-    file: Mutex<File>,
+    /// Keeps the opened source available for stamp checks and metadata.
+    pinned: File,
     identity: Handle,
     stamp: Stamp,
     facts: StreamFacts,
     /// Bytes of the file the open read.
     opened_read: u64,
     /// What the walk over every member's headers found the parts declare
-    /// ([`super::decode::declared_memory`]), once an extraction or a test
-    /// has walked them: `Some(None)` when the walk could not follow the
-    /// stream.
+    /// ([`super::decode::declared_memory`]), cached after the first
+    /// successful walk. `Some(None)` records a walk that could not follow
+    /// the stream.
     declared_memory: Mutex<Option<Option<u64>>>,
 }
 
 impl StreamSession {
     /// The most memory decoding the whole stream takes under `budget`, as
     /// the decoder checks each member, lzip member, XZ block and
-    /// Zstandard frame when it starts: from the walk over every one's
-    /// headers, done once, or, where the walk cannot follow the stream,
-    /// the first member's from the facts.
+    /// Zstandard frame when it starts. Use the cached header walk, or the
+    /// first member's facts where the walk cannot follow the stream.
     fn memory_needed(
         &self,
         budget: &DecodeBudget<'_>,
@@ -410,44 +410,54 @@ impl StreamSession {
         if self.facts.dictionary_window.is_some() {
             return Ok(self.facts.dictionary_window);
         }
-        let mut cached = self
+        let cached = *self
             .declared_memory
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        let declared = match *cached {
-            Some(declared) => declared,
-            None => {
-                let mut file = self.file.lock().unwrap_or_else(PoisonError::into_inner);
-                self.check_unchanged(&file)?;
-                let declared = super::decode::declared_memory(
-                    self.facts.format,
-                    &mut *file,
-                    budget,
-                    bytes_read,
-                    super::XzWindows::Bounded,
-                );
-                self.check_unchanged(&file)?;
-                let declared = declared?;
-                *cached = Some(declared);
-                declared
-            }
-        };
-        Ok(declared)
+        if let Some(declared) = cached {
+            return Ok(declared);
+        }
+        // A cold lookup can read a slow source. Keep that read outside the
+        // cache lock so a retry can do its own checked walk.
+        let mut file = self.open_checked_reader()?;
+        let declared = super::decode::declared_memory(
+            self.facts.format,
+            &mut file,
+            budget,
+            bytes_read,
+            super::XzWindows::Bounded,
+        );
+        self.check_unchanged(&file)?;
+        let declared = declared?;
+        Ok(*self
+            .declared_memory
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_or_insert(declared))
     }
 
-    /// The held file is as it was opened, and the path still names it.
-    /// Whoever moves or deletes the archive by its path afterward gets the
-    /// file that was read.
-    fn check_unchanged(&self, held: &File) -> Result<(), ArchiveError> {
-        let named = open_regular(&self.path).map_err(|_| ArchiveError::SourceChanged)?;
-        if Stamp::of(held)? == self.stamp
-            && Stamp::of(&named)? == self.stamp
-            && Handle::from_file(named).map_err(|_| ArchiveError::SourceChanged)? == self.identity
-        {
-            Ok(())
-        } else {
-            Err(ArchiveError::SourceChanged)
+    /// Each operation needs its own cursor. Duplicating the pinned handle
+    /// would share its seek position, so reopen and check identity before
+    /// the operation reads any bytes.
+    fn open_checked_reader(&self) -> Result<File, ArchiveError> {
+        let file = open_regular(&self.path).map_err(|_| ArchiveError::SourceChanged)?;
+        let identity = file
+            .try_clone()
+            .and_then(Handle::from_file)
+            .map_err(|_| ArchiveError::SourceChanged)?;
+        if Stamp::of(&file)? != self.stamp || identity != self.identity {
+            return Err(ArchiveError::SourceChanged);
         }
+        Ok(file)
+    }
+
+    /// The file the operation read is unchanged, and the path still names
+    /// the source this document opened.
+    fn check_unchanged(&self, held: &File) -> Result<(), ArchiveError> {
+        if Stamp::of(held)? != self.stamp {
+            return Err(ArchiveError::SourceChanged);
+        }
+        self.open_checked_reader().map(drop)
     }
 
     fn entry(&self, id: EntryId) -> Result<(), ArchiveError> {
@@ -476,13 +486,10 @@ impl StreamSession {
             } else {
                 None
             };
-        let mut file = self.file.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Err(error) = self
-            .check_unchanged(&file)
-            .and_then(|()| Ok(file.seek(SeekFrom::Start(0))?))
-        {
-            return (Err(error), layout_bytes);
-        }
+        let mut file = match self.open_checked_reader() {
+            Ok(file) => file,
+            Err(error) => return (Err(error), layout_bytes),
+        };
         let meter = ReadMeter::default();
         let mut counted = Counted {
             inner: &mut file,
@@ -591,11 +598,11 @@ impl ArchiveSession for StreamSession {
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
     ) -> Result<(), ArchiveError> {
-        let mut file = self.file.lock().unwrap_or_else(PoisonError::into_inner);
-        self.check_unchanged(&file)?;
+        cancel.check()?;
+        let mut file = self.open_checked_reader()?;
         let facts = read_facts(
             self.facts.format,
-            &mut *file,
+            &mut file,
             &DecodeBudget {
                 max_output: 0,
                 output_limit: "stream header output bytes",
@@ -681,7 +688,7 @@ impl ArchiveSession for StreamSession {
         cancel: &CancellationToken,
     ) -> Result<ArchiveStream<'a>, ArchiveError> {
         cancel.check()?;
-        self.check_unchanged(&self.file.lock().unwrap_or_else(PoisonError::into_inner))?;
+        self.check_unchanged(&self.pinned)?;
         Ok(Box::new(StreamEntries {
             session: self,
             limits: limits.clone(),
@@ -882,23 +889,15 @@ impl EntryStream for StreamEntries<'_> {
     }
 
     fn download_mark(&self) -> Result<Option<DownloadMark>, ArchiveError> {
-        let file = self
-            .session
-            .file
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        Ok(DownloadMark::read(&file, &self.session.path)?)
+        Ok(DownloadMark::read(
+            &self.session.pinned,
+            &self.session.path,
+        )?)
     }
 
     fn finish(self: Box<Self>) -> Result<StreamTotals, ArchiveError> {
         self.check()?;
-        self.session.check_unchanged(
-            &self
-                .session
-                .file
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner),
-        )?;
+        self.session.check_unchanged(&self.session.pinned)?;
         Ok(self.totals)
     }
 }

@@ -1,6 +1,6 @@
 # Run an existing native GUI check on an isolated hosted Win32 desktop.
 param(
-    [Parameter(Mandatory)][ValidateSet('Capture', 'Marquee', 'ArchiveOpenScroll', 'ArchivePointer', 'KeyboardWorkflow', 'AccessibilityTree', 'NarratorReading', 'DeadKeys', 'InputMethod', 'HeldDivider')][string]$Check,
+    [Parameter(Mandatory)][ValidateSet('Capture', 'Marquee', 'ArchiveOpenScroll', 'ArchivePointer', 'LargePreview', 'KeyboardWorkflow', 'AccessibilityTree', 'NarratorReading', 'DeadKeys', 'InputMethod', 'HeldDivider')][string]$Check,
     [Parameter(Mandatory)][string]$Output,
     [string]$ChildDesktop,
     [string]$RunDirectory
@@ -188,6 +188,12 @@ if ($ChildDesktop) {
                 & python "$PSScriptRoot/generate_archive_pointer_fixture.py" $fixture
                 if ($LASTEXITCODE -ne 0) { throw 'The archive pointer fixture could not be generated.' }
                 & "$PSScriptRoot/check_windows_archive_pointer.ps1" -Application $application -Output $Output -Archive $fixture -ExpectedDesktop $ChildDesktop *> $commandLog
+            }
+            'LargePreview' {
+                $reportFile = 'replay.json'
+                $expectedStatus = 'passed'
+                & "$PSScriptRoot/check_windows_large_preview.ps1" -Application $application -Output $Output `
+                    -Fixtures $env:ARCFORGE_LARGE_PREVIEW_FIXTURES *> $commandLog
             }
             'HeldDivider' {
                 $reportFile = 'divider.json'

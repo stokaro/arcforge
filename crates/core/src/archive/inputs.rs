@@ -56,6 +56,17 @@ pub struct StagedInput {
     // undo history keep the directory alive even after the watch ends.
     private_folder: Option<InputFolder>,
     recovery_save: Option<super::temporary::RecoverySaveMarker>,
+    // Ordinary adds and replacements do not need a binding. Share it
+    // among the staged change, worker snapshots, and undo history.
+    saved_child_parent: Option<Arc<SavedChildParent>>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct SavedChildParent {
+    snapshot: String,
+    revision: String,
+    entry: EntryId,
+    sha256: [u8; 32],
 }
 
 #[derive(Clone, Debug)]
@@ -221,6 +232,7 @@ impl StagedInput {
             stamp,
             private_folder: None,
             recovery_save: None,
+            saved_child_parent: None,
         }
     }
 
@@ -279,6 +291,57 @@ impl StagedInput {
             return Err(ArchiveError::RewriteReviewChanged {
                 stage_warnings: Vec::new(),
             });
+        }
+        Ok(())
+    }
+
+    pub(super) fn from_saved_child(
+        source: PathBuf,
+        parent: &super::ArchiveSnapshot,
+        entry: EntryId,
+        sha256: [u8; 32],
+    ) -> Result<Self, ArchiveError> {
+        let (metadata, stamp) = InputStamp::read_path(&source)?;
+        if !metadata.is_file() || stamp.change_time.is_none() {
+            return Err(ArchiveError::InputUnavailable {
+                path: source.to_string_lossy().into_owned(),
+                reason: "cannot track changes to the saved child".into(),
+            });
+        }
+        let mut input = Self::new(source, &metadata, &TimeZone::UTC, stamp);
+        input.saved_child_parent = Some(Arc::new(SavedChildParent {
+            snapshot: parent.id.clone(),
+            revision: parent.metadata_revision.clone(),
+            entry,
+            sha256,
+        }));
+        Ok(input)
+    }
+
+    pub(super) fn is_saved_child(&self) -> bool {
+        self.saved_child_parent.is_some()
+    }
+
+    pub(super) fn saved_child_sha256(&self) -> Option<&[u8; 32]> {
+        self.saved_child_parent.as_ref().map(|proof| &proof.sha256)
+    }
+
+    pub(super) fn matches_reviewed_file(&self, stamp: InputStamp) -> bool {
+        self.stamp == stamp
+            && (!self.is_saved_child() || self.stamp.change_time == stamp.change_time)
+    }
+
+    pub(super) fn check_replacement_target(
+        &self,
+        parent: &super::ArchiveSnapshot,
+        entry: EntryId,
+    ) -> Result<(), ArchiveError> {
+        if let Some(target) = &self.saved_child_parent
+            && (target.snapshot != parent.id
+                || target.revision != parent.metadata_revision
+                || target.entry != entry)
+        {
+            return Err(ArchiveError::SourceChanged);
         }
         Ok(())
     }

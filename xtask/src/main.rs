@@ -35,6 +35,9 @@ Usage: cargo xtask <command> [options]
   build    Build the workspace with the committed dependency lockfile
   test     Run workspace tests (requires a runnable target)
   package  Build development bundles and SHA-256 checksums (optional macOS signing)
+  package-deb  Build a development DEB from the inspected native Linux bundle
+  package-rpm  Build a development RPM from the inspected native Linux bundle
+  package-appimage  Build a development AppImage from the inspected native Linux bundle
   package-universal  Merge both macOS bundles into the universal one (macOS)
   ci-matrix  Print native target/runner matrix from release/targets.json
   ci-universal-matrix  Print the runners that check the universal macOS bundle
@@ -49,6 +52,10 @@ Usage: cargo xtask <command> [options]
 check/build/test: [--target TARGET] [--release] [--variant VARIANT]
 package: [--target TARGET] [--release] [--sign-macos] [--variant VARIANT]
          (always uses release profile)
+package-deb: [--target TARGET] [--directory BUNDLE_DIR] (default: dist; output: dist/debian)
+package-rpm: [--target TARGET] [--directory BUNDLE_DIR] (default: dist; output: dist/rpm)
+package-appimage: --appimage-inputs DIR [--target TARGET] [--directory BUNDLE_DIR]
+                  (default: dist; output: dist/appimage)
 verify-package: [--target TARGET] [--directory DIR] (default: the variant's folder)
                 [--variant VARIANT] (app-store: inspects the sandboxed app and does not
                                      start it)
@@ -91,6 +98,7 @@ struct Options {
     variant: Option<variant::Variant>,
     release: bool,
     directory: Option<PathBuf>,
+    appimage_inputs: Option<PathBuf>,
     commit: Option<String>,
     zip_write_evidence: Option<PathBuf>,
     sevenz_write_evidence: Option<PathBuf>,
@@ -169,6 +177,9 @@ fn execute() -> Result<()> {
         Some("skills-sync") => skills::sync(&root),
         Some(operation @ ("build" | "test")) => cargo_operation(&root, operation, &options),
         Some("package") => package::run(&root, &options),
+        Some("package-deb") => release::debian::package(&root, &options),
+        Some("package-rpm") => release::rpm::package(&root, &options),
+        Some("package-appimage") => release::appimage::package(&root, &options),
         Some("package-universal") => package::universal::run(&root, &options),
         Some("ci-matrix") => release::matrix(&root),
         Some("ci-universal-matrix") => release::universal_matrix(&root),
@@ -215,6 +226,16 @@ fn parse_options(args: impl Iterator<Item = OsString>) -> Result<Options> {
                     return Err("--directory requires a nonempty path".into());
                 }
                 options.directory = Some(PathBuf::from(path));
+            }
+            Some("--appimage-inputs") => {
+                if options.appimage_inputs.is_some() {
+                    return Err("--appimage-inputs may be supplied only once".into());
+                }
+                let path = args
+                    .next()
+                    .filter(|path| !path.is_empty() && !path.as_encoded_bytes().starts_with(b"--"))
+                    .ok_or("--appimage-inputs requires a directory")?;
+                options.appimage_inputs = Some(PathBuf::from(path));
             }
             Some("--zip-write-evidence") => {
                 if options.zip_write_evidence.is_some() {
@@ -346,6 +367,9 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
             | "build"
             | "test"
             | "package"
+            | "package-deb"
+            | "package-rpm"
+            | "package-appimage"
             | "verify-package"
             | "bench-package"
             | "verify-dmg"
@@ -357,6 +381,9 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
     let supports_directory = matches!(
         command,
         "verify-package"
+            | "package-deb"
+            | "package-rpm"
+            | "package-appimage"
             | "package-universal"
             | "bench-package"
             | "verify-dmg"
@@ -381,6 +408,7 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
         || (options.variant.is_some() && !supports_variant)
         || (options.release && !supports_release)
         || (options.directory.is_some() && !supports_directory)
+        || (options.appimage_inputs.is_some() && command != "package-appimage")
         || (options.commit.is_some() && command != "verify-release")
         || (options.sign_macos
             && !matches!(

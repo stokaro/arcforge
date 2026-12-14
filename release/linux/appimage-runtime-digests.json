@@ -1,0 +1,10 @@
+{
+  "x86_64": {
+    "runtime_sha256": "220a5eb28e4aacd6236534b23a696b4afccbef3f87d7ebc93fcb268143930acf",
+    "relink_kit_sha256": "646c5bb8dc01b1b41af2865e18aa52cc38b8bece571c4c63a5fb2d1577d2089a"
+  },
+  "aarch64": {
+    "runtime_sha256": "53530329e854355e7c2bca9d80364d6828daf42666203a64716af475815c1344",
+    "relink_kit_sha256": "fa608a4fa30af0d4f8f4adbbd4b479eecc9c96350e25887183badedd0459a4b7"
+  }
+}

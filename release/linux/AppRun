@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+
+if [ -z "${APPDIR:-}" ]; then
+    APPDIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+fi
+
+if [ "${1:-}" = --cli ]; then
+    shift
+    exec "$APPDIR/usr/bin/arcforge-cli" "$@"
+fi
+exec "$APPDIR/usr/bin/arcforge" "$@"

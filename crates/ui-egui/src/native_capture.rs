@@ -267,12 +267,15 @@ pub enum Scene {
     /// after a report with bytes copied.
     NestedOpenProgress,
     /// The copy goes on and the archive opens in the same window: the
-    /// title and path name the chain, and Info says where it is and why it
-    /// is read-only.
+    /// title and path name the chain, and Info says where it is.
     NestedArchive,
     /// Back at the child's root returns to the parent's folder with the
     /// entry selected, and Forward would open the child again.
     NestedReturn,
+    /// The edited child was saved separately and staged in its parent.
+    NestedStaged,
+    /// Save As publishes the parent containing the edited child.
+    NestedParentSaved,
     /// A self-extracting RAR, the Field Notes archive after a program, in
     /// the Info tab: it says the archive is self-extracting and where it
     /// starts.
@@ -473,6 +476,8 @@ impl Scene {
         Self::NestedOpenProgress,
         Self::NestedArchive,
         Self::NestedReturn,
+        Self::NestedStaged,
+        Self::NestedParentSaved,
         Self::ConversionReview,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
@@ -599,6 +604,8 @@ impl Scene {
             Self::NestedOpenProgress => "115-nested-open-progress",
             Self::NestedArchive => "116-nested-archive",
             Self::NestedReturn => "117-nested-archive-return",
+            Self::NestedStaged => "130-nested-child-staged",
+            Self::NestedParentSaved => "131-nested-parent-saved",
             Self::ConversionReview => "119-archive-conversion-review",
             Self::SfxArchiveInfo => "80-sfx-archive-info",
             Self::ChangedCopyQuestion => "83-changed-copy-question",
@@ -1394,15 +1401,23 @@ impl ArchiveWorkspace {
         self.capture_pane_widths
     }
 
-    /// Bounds of the visible outline through the demo text selection. Later
-    /// rows can still be receiving file type icons when this fixture opens.
+    /// Bounds of the visible outline through the demo text selection,
+    /// after file type lookup has settled for the compared rows.
     pub fn capture_preview_rows(&self) -> Option<egui::Rect> {
         let (_, first) = self.capture_rows.first()?;
-        let (_, selected) = self
+        let selected = self
             .capture_rows
             .iter()
-            .find(|(path, _)| path == ORIGINAL_ENTRY)?;
-        Some(first.union(*selected).intersect(self.list_rect?))
+            .position(|(path, _)| path == ORIGINAL_ENTRY)?;
+        if self.file_icons.is_some()
+            && self.capture_rows[..=selected]
+                .iter()
+                .any(|(path, _)| self.capture_file_type_icon(path).is_none())
+        {
+            return None;
+        }
+        let (_, last) = self.capture_rows[selected];
+        Some(first.union(last).intersect(self.list_rect?))
     }
 
     /// AppKit points reserved for the native titlebar and toolbar in a
@@ -1976,7 +1991,11 @@ impl ArchiveWorkspace {
                 self.open(saved_copy.with_file_name(DEMO_FIXTURE), context);
                 return Ok(None);
             }
-            Scene::NestedOpenProgress | Scene::NestedArchive | Scene::NestedReturn => {
+            Scene::NestedOpenProgress
+            | Scene::NestedArchive
+            | Scene::NestedReturn
+            | Scene::NestedStaged
+            | Scene::NestedParentSaved => {
                 return self.prepare_nested_capture(scene, context, saved_copy);
             }
             Scene::ListPreparation => return self.prepare_list_capture(context, saved_copy),
@@ -2314,6 +2333,11 @@ impl ArchiveWorkspace {
         };
         if preview.preview.entry_id != entry.id || !preview.preview.crc32_verified {
             return Err("capture preview does not match the CRC-checked selection".into());
+        }
+        if matches!(scene, Scene::Text | Scene::RestoredWorkspace)
+            && self.capture_preview_rows().is_none()
+        {
+            return Ok(None);
         }
         let image_size = match scene {
             Scene::Text
@@ -4364,4 +4388,36 @@ fn open_with_index(menu: &super::ContextMenu) -> Option<usize> {
     menu.entries
         .iter()
         .position(|entry| matches!(entry, super::MenuEntry::Submenu { .. }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preview_row_capture_waits_for_icons_in_its_comparison_region() {
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        workspace.set_native_file_icon_resolver(&context, |_, _| None);
+        let row = |top| egui::Rect::from_min_size(egui::pos2(0.0, top), egui::vec2(180.0, 20.0));
+        let folder = row(0.0);
+        let guide = row(20.0);
+        let later = row(40.0);
+        workspace.capture_rows = vec![
+            ("Documents".into(), folder),
+            (ORIGINAL_ENTRY.into(), guide),
+            ("Photos".into(), later),
+        ];
+        workspace.list_rect = Some(folder.union(later));
+        workspace
+            .capture_icon_rows
+            .push((ORIGINAL_ENTRY.into(), guide, true));
+        assert!(workspace.capture_preview_rows().is_none());
+
+        // A completed lookup with no native artwork uses a stable fallback.
+        workspace
+            .capture_icon_rows
+            .push(("Documents".into(), folder, false));
+        assert_eq!(workspace.capture_preview_rows(), Some(folder.union(guide)));
+    }
 }

@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use arcforge_core::archive::{
-    PreviewLimits, PreviewOutcome, PreviewSource, PreviewTicket, load_preview,
+    PreviewLimits, PreviewOutcome, PreviewSource, PreviewTicket, load_preview_with_exclusions,
 };
 
 /// Longest provider diagnostic shown under a state message, in bytes.
@@ -17,7 +17,16 @@ const SHOWN_DIAGNOSTIC_BYTES: usize = 300;
 /// open file before returning, as Quick Look asks: the outline needs no
 /// file access afterward.
 pub fn load(path: PathBuf, ticket: &PreviewTicket) -> PreviewOutcome {
-    load_preview(PreviewSource::Path(path), ticket, &PreviewLimits::default())
+    #[cfg(target_os = "macos")]
+    let excluded = arcforge_core::settings::preview_policy::not_archives();
+    #[cfg(not(target_os = "macos"))]
+    let excluded = arcforge_core::settings::Settings::default().not_archives();
+    load_preview_with_exclusions(
+        PreviewSource::Path(path),
+        ticket,
+        &PreviewLimits::default(),
+        &excluded,
+    )
 }
 
 /// A provider diagnostic cut for display under a state message.
