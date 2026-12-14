@@ -741,9 +741,7 @@ int wmain(int argc, wchar_t** argv) {
                 SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
                 const auto target = output / L"Explorer Drop Target";
                 const HWND explorer = open_explorer(target);
-                for (unsigned index = 0; index < observations.size(); ++index) {
-                    replay(source, explorer, target, output, index);
-                }
+                replay(source, explorer, target, output, 2);
                 PostMessageW(explorer, WM_CLOSE, 0, 0);
             } catch (const std::exception& failure) {
                 std::cerr << failure.what() << std::endl;
