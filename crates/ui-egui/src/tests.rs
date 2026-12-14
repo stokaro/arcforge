@@ -12168,6 +12168,20 @@ fn embedded_quick_look_detaches_for_hex_and_when_the_selection_changes() {
 #[cfg(target_os = "macos")]
 #[test]
 fn embedded_quick_look_uses_the_verified_pdf_and_keeps_hex_in_the_same_window() {
+    use std::sync::{Condvar, Mutex};
+    use std::time::{Duration, Instant};
+
+    static VALIDATION: (Mutex<(bool, bool)>, Condvar) =
+        (Mutex::new((false, false)), Condvar::new());
+    fn hold_first_validation(_: &std::path::Path, _: usize) -> bool {
+        let (state, changed) = &VALIDATION;
+        let mut state = state.lock().unwrap();
+        state.0 = true;
+        changed.notify_all();
+        let _ = changed.wait_timeout_while(state, Duration::from_secs(5), |state| !state.1);
+        true
+    }
+
     // The test observes the file passed to AppKit. AppKit rendering is tested separately.
     let bytes = b"%PDF-1.6\n%\xff\x00\xfe\n%%EOF\n";
     let fixture = Fixture::new(b"Report.pdf");
@@ -12179,7 +12193,7 @@ fn embedded_quick_look_uses_the_verified_pdf_and_keeps_hex_in_the_same_window() 
     context.set_embed_viewports(false);
 
     let shown = std::rc::Rc::new(std::cell::RefCell::new(None));
-    workspace.set_embedded_quick_look(|_, _| true, {
+    workspace.set_embedded_quick_look(hold_first_validation, {
         let shown = shown.clone();
         move |request| {
             *shown.borrow_mut() = request
@@ -12196,6 +12210,42 @@ fn embedded_quick_look_uses_the_verified_pdf_and_keeps_hex_in_the_same_window() 
         workspace.prepare_quick_look(&context, &document, entry),
         "system PDF mode should prepare the original document"
     );
+    let draw = |workspace: &mut ArchiveWorkspace| {
+        context
+            .run_ui(Default::default(), |ui| {
+                workspace.preview_view(ui, PreviewDisplay::Window);
+            })
+            .textures_delta
+            .clear();
+    };
+    let (state, changed) = &VALIDATION;
+    let (validation, timeout) = changed
+        .wait_timeout_while(state.lock().unwrap(), Duration::from_secs(5), |state| {
+            !state.0
+        })
+        .unwrap();
+    assert!(!timeout.timed_out(), "the PDF is being validated");
+    drop(validation);
+
+    workspace.preview_show_image = false;
+    workspace.preview_hex = true;
+    draw(&mut workspace);
+    assert!(shown.borrow().is_none());
+    workspace.preview_show_image = true;
+    let waits_for_previous_worker = workspace.prepare_quick_look(&context, &document, entry);
+    state.lock().unwrap().1 = true;
+    changed.notify_all();
+    assert!(
+        waits_for_previous_worker,
+        "returning to PDF must retry after the canceled worker"
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while matches!(workspace.quick_look_phase, quick_look::Phase::Deciding)
+        && Instant::now() < deadline
+    {
+        std::thread::sleep(Duration::from_millis(5));
+        assert!(workspace.prepare_quick_look(&context, &document, entry));
+    }
     let quick_look::Phase::Preparing(preparation) = &workspace.quick_look_phase else {
         panic!("system PDF mode prepares a private file on the worker");
     };
@@ -12212,14 +12262,6 @@ fn embedded_quick_look_uses_the_verified_pdf_and_keeps_hex_in_the_same_window() 
         focus: false,
     };
 
-    let draw = |workspace: &mut ArchiveWorkspace| {
-        context
-            .run_ui(Default::default(), |ui| {
-                workspace.preview_view(ui, PreviewDisplay::Window);
-            })
-            .textures_delta
-            .clear();
-    };
     draw(&mut workspace);
     assert_eq!(*shown.borrow(), Some(path.clone()));
     workspace.preview_show_image = false;

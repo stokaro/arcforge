@@ -82,11 +82,16 @@ pub(super) fn eligible(
         && !entry.encrypted
 }
 
+pub(super) enum StartError {
+    Busy,
+    Unavailable,
+}
+
 pub(super) fn start(
     context: &egui::Context,
     content: Content,
     title: String,
-) -> Option<Preparation> {
+) -> Result<Preparation, StartError> {
     let browse_images = matches!(content, Content::Image(_));
     let (name, busy) = if browse_images {
         (IMAGE_NAME, &IMAGE_ENCODER_BUSY)
@@ -94,7 +99,7 @@ pub(super) fn start(
         (PDF_NAME, &PDF_WRITER_BUSY)
     };
     if busy.swap(true, Ordering::Acquire) {
-        return None;
+        return Err(StartError::Busy);
     }
     struct WorkerSlot(&'static AtomicBool);
     impl Drop for WorkerSlot {
@@ -133,8 +138,8 @@ pub(super) fn start(
                 context.request_repaint_of(egui::ViewportId::ROOT);
             }
         })
-        .ok()?;
-    Some(Preparation {
+        .map_err(|_| StartError::Unavailable)?;
+    Ok(Preparation {
         result: receive,
         cancel,
     })

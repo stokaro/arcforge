@@ -5743,10 +5743,18 @@ impl ArchiveWorkspace {
                     self.quick_look_raster(entry.id)
                         .map(|image| quick_look::Content::Image(Arc::clone(image)))
                 });
-                let job = content.and_then(|content| {
+                let job = content.map(|content| {
                     quick_look::start(context, content, bounded_display(&display_basename(entry)))
                 });
-                self.quick_look_phase = job.map_or(Phase::ArcForge, Phase::Preparing);
+                self.quick_look_phase = match job {
+                    Some(Ok(job)) => Phase::Preparing(job),
+                    Some(Err(quick_look::StartError::Busy)) => {
+                        // A canceled native check may still be returning.
+                        context.request_repaint_after(std::time::Duration::from_millis(32));
+                        Phase::Deciding
+                    }
+                    Some(Err(quick_look::StartError::Unavailable)) | None => Phase::ArcForge,
+                };
             }
             Phase::Preparing(job) => match job.result.try_recv() {
                 Ok(Some(file)) => {
