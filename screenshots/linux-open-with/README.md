@@ -30,3 +30,14 @@ Register a desktop entry with `Type=Application`, `MimeType=text/plain;`, and an
 The portal emitted `Response(0)` for that request. The handler received all 226 bytes of the synthetic `README.txt`, and the temporary path still contained those bytes after the handoff. KWin recorded the dialog importing ArcForge’s exported parent and keyboard focus returning to that parent. The source archive remained byte-identical.
 
 The portal parent, completion, and close semantics are described by the [OpenURI](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.OpenURI.html#org-freedesktop-portal-openuri-openfile) and [Request](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Request.html#org-freedesktop-portal-request-close) interfaces.
+
+## Open in the default application on Wayland
+
+[The native replay](https://github.com/stokaro/arcforge/actions/runs/49411930891) used the [Linux x64 bundle from main](https://github.com/stokaro/arcforge/actions/runs/49383728138) at [194b69f10](https://github.com/stokaro/arcforge/commit/194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49). The script checks the bundle checksum and source revision before running [`check_wayland_default_member_open.py`](../../scripts/check_wayland_default_member_open.py) in a disposable desktop profile. The 1600 × 1000 desktop captures include the window controls at 1×. GNOME Shell 46.0 ran on Ubuntu 24.04.5 and Plasma 6.6.7 ran on Ubuntu 26.04.
+
+| Desktop | Command | Focused viewer | Replay |
+| --- | --- | --- | --- |
+| GNOME Wayland | [Open in Default App](default-gnome-wayland/01-default-app-command.png) | [Handoff viewer](default-gnome-wayland/02-focused-default-viewer.png) | [Result](default-gnome-wayland/replay.json) · [CI artifact](https://github.com/stokaro/arcforge/actions/runs/49411930891/artifacts/16818047236) |
+| Plasma Wayland | [Open in Default App](default-plasma-wayland/01-default-app-command.png) | [Handoff viewer](default-plasma-wayland/02-focused-default-viewer.png) | [Result](default-plasma-wayland/replay.json) · [CI artifact](https://github.com/stokaro/arcforge/actions/runs/49411930891/artifacts/16818187579) |
+
+Select `Handoff notes.txt` in the synthetic ZIP and use **Shift+F10**, then **Open in Default App**. On both desktops the registered GTK viewer received the same 38 bytes from the tracked private copy and took keyboard focus. Closing the viewer returned focus to ArcForge. The unchanged copy and its recovery record survived **Close Archive** and were removed on a normal **Quit**. The source ZIP was byte-identical after the replay.

@@ -277,7 +277,7 @@ into `dist-unpacker-free/`. Its root folder has the notices, the documents and
 
 The **Unpacker Free variant macOS ARM64** job packages and tests it on
 pushes to main and on pull requests labeled `ci-screenshots`. Those pull
-requests also capture the installed application's workspace and menus.
+requests also capture the packaged application's workspace and menus.
 
 ### Quick Look extension
 
