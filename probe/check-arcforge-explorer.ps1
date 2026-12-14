@@ -35,6 +35,16 @@ public static class DropDesktop {
     [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
     [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr wparam, IntPtr lparam);
+    [DllImport("user32.dll")] static extern bool IsChild(IntPtr parent, IntPtr window);
+    [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr window);
+
+    public static bool PressDialogButton(IntPtr dialog, IntPtr button) {
+        if (button == IntPtr.Zero || !IsChild(dialog, button)) return false;
+        int id = GetDlgCtrlID(button);
+        // WM_COMMAND with BN_CLICKED and the button's own window handle.
+        return id > 0 && PostMessage(GetAncestor(button, 1), 0x111, new IntPtr(id), button);
+    }
+
 
     public static IntPtr Find(int process, string title, string windowClass) {
         IntPtr found = IntPtr.Zero;
@@ -131,17 +141,15 @@ function Press-ExplorerChoice([IntPtr]$Window, [string[]]$Labels) {
             if ($null -ne $match) { return $match }
         }
     }
-    # The legacy shell dialog exposes buttons without UIA Invoke.
-    $null = [DropDesktop]::SetForegroundWindow($Window)
-    $bounds = $button.Current.BoundingRectangle
-    $buttonX = [int]($bounds.Left + $bounds.Width / 2)
-    $buttonY = [int]($bounds.Top + $bounds.Height / 2)
-    if (-not [DropDesktop]::Hits($Window, $buttonX, $buttonY)) {
-        throw 'The Explorer conflict button is covered.'
+    $invoke = $null
+    if ($button.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$invoke)) {
+        $invoke.Invoke()
+        return
     }
-    $null = [DropDesktop]::SetCursorPos($buttonX, $buttonY)
-    [DropDesktop]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
-    [DropDesktop]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+    # The legacy dialog's Win32 button is visible to UIA without Invoke.
+    if (-not [DropDesktop]::PressDialogButton($Window, [IntPtr]$button.Current.NativeWindowHandle)) {
+        throw 'Explorer did not expose a native button for the conflict choice.'
+    }
 }
 
 function Find-DropPoint([IntPtr]$Window) {
