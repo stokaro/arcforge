@@ -168,6 +168,7 @@ define_class!(
                     unsafe { CStr::from_ptr(url.fileSystemRepresentation().as_ptr()) }.to_bytes();
                 let path = Path::new(std::ffi::OsStr::from_bytes(bytes));
                 if in_temporary_folder(path) {
+                    trace_drop("the promise destination is a system temporary folder");
                     // The Dock: its app opens the copy it read by URL, or,
                     // for a drag that offers apps nothing, no file at all.
                     // A cancel shows no alert.
@@ -521,6 +522,7 @@ impl ArchiveDrag {
                     items.push(url_drag);
                     items.push(drag);
                 } else {
+                    trace_drop("the promise destination is an ordinary folder");
                     items.push(drag);
                     items.push(url_drag);
                 }

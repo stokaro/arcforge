@@ -626,18 +626,23 @@ func settledDockItem(_ title: String) throws -> CGRect {
                 try post(.leftMouseDown, source)
                 try post(.leftMouseUp, source)
             }
-            let target: CGPoint
+            // Use the physical point where the control already opened the
+            // receiver. Finder's accessibility frames can differ when its
+            // window is inactive.
+            try require(hit(controlTarget, owner: finder.processIdentifier),
+                        "Another window is covering the tested Finder app icon")
+            print("Dragging the archive entry onto the same Finder point at \(controlTarget)")
+            _ = try drag(to: controlTarget, cancel: false, frame: "08-held-over-finder-app-icon", hold: 0.5)
+            let delivery: [String: Any]
             do {
-                target = try visibleIcon(receiverBundle)
+                delivery = try wait("The receiver app did not open a file from its icon in Finder") {
+                    deliveries().dropFirst(existingDeliveries).first { $0["via"] as? String == "open" }
+                }
             } catch {
-                try? capture(output, "08b-finder-target-unavailable")
+                let newFiles = try directoryContents().subtracting(existingFiles).sorted()
+                print("Files left next to the app after the archive drop: \(newFiles)")
+                try? capture(output, "09-finder-app-icon-after-refusal")
                 throw error
-            }
-            print("Dragging the archive entry onto the app icon at \(target)")
-            _ = try drag(to: target, cancel: false, frame: "08-held-over-finder-app-icon", hold: 0.5)
-            let delivery = try wait("The receiver app did not open a file from its icon in Finder") { () -> [String: Any]? in
-                let newDeliveries = deliveries().dropFirst(existingDeliveries)
-                return newDeliveries.first { $0["via"] as? String == "open" }
             }
             let files = delivery["files"] as? [[String: String]] ?? []
             try require(deliveries().count == existingDeliveries + 1 && files.count == 1,
