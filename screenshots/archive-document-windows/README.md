@@ -37,13 +37,29 @@ ARCFORGE_REPLAY_SCREEN=1920x1080 bash scripts/run_linux_desktop_replay.sh \
   check_x11_document_windows.py
 ```
 
+The [GNOME Wayland capture](linux-gnome-wayland-x64/document-activation.png)
+shows the original `Northern.zip` window in front after the GTK launcher
+opened its hard link. The probe checks the compositor's keyboard focus and
+the identity of the existing surface, and confirms that both ZIP files are
+byte-for-byte unchanged. It ran on Ubuntu 24.04.5 x64 with GNOME Shell 46,
+in light appearance. The nested 1440 × 900 desktop is shown in its original
+1600 × 1000 capture including the window decorations. The same build also
+completed the X11 startup notification on the existing archive window and
+passed the independent window replay. [Native run](https://github.com/stokaro/arcforge/actions/runs/49267494182) · [Wayland result](linux-gnome-wayland-x64/replay.json).
+
+Run the [Wayland driver](../../scripts/check_wayland_document_activation.py)
+in a disposable GNOME desktop with the shipped desktop entry and GTK 4.
+
+```bash
+bash scripts/run_linux_desktop_replay.sh \
+  gnome /path/to/arcforge /path/to/new-output "$(git rev-parse HEAD)" \
+  check_wayland_document_activation.py
+```
+
 The [Windows driver](../../scripts/check_windows_document_windows.ps1) is
 registered for both Windows architectures. It checks a second launch with
 relative paths, reopening the dirty archive through a hard link, and retained
 search after closing the first window. The [MSI check](../../scripts/check_windows_msi.ps1)
 sends two separate requests through the installed ZIP handler and requires
 both windows in the same process. Windows captures from these changes are
-pending. The X11 replay also checks that a forwarded startup notification
-completes on the existing archive window. A GNOME Wayland probe exercises
-the same window reuse with a compositor-issued activation token. These
-two startup-notification checks are pending on the updated build.
+pending.
