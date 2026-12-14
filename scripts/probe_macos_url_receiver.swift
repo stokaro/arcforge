@@ -8,6 +8,7 @@
 // It records the deliveries in received-urls.json beside its app bundle.
 
 import AppKit
+import UniformTypeIdentifiers
 
 /// Append one delivery to the output: how the files came and what each
 /// held when it arrived.
@@ -75,10 +76,18 @@ final class DropView: NSView, NSDraggingSource {
         let item: NSDraggingItem
         if sourceMode == "file-list" {
             let writer = NSPasteboardItem()
-            let filenames = NSPasteboard.PasteboardType("NSFilenamesPboardType")
+            // Use the same public.data tag mapping observed on the drag
+            // pasteboard when AppKit starts its legacy dragFile control.
+            guard let identifier = UTType(tag: "NSFilenamesPboardType",
+                                          tagClass: UTTagClass(rawValue: "com.apple.nspboard-type"),
+                                          conformingTo: .data)?.identifier else {
+                fatalError("The filename list pasteboard type could not be resolved")
+            }
+            let filenames = NSPasteboard.PasteboardType(identifier)
             let wroteList = writer.setPropertyList([sourceFile], forType: filenames)
             let wroteURL = writer.setString(url.absoluteString ?? "", forType: .fileURL)
-            FileHandle.standardError.write(Data("AppKit file list and URL published: \(wroteList), \(wroteURL)\n".utf8))
+            guard wroteList, wroteURL else { fatalError("The file-list control did not offer both types") }
+            FileHandle.standardError.write(Data("AppKit file list and URL published: \(identifier)\n".utf8))
             item = NSDraggingItem(pasteboardWriter: writer)
         } else {
             item = NSDraggingItem(pasteboardWriter: url)

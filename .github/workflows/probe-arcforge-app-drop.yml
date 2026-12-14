@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   dock-drop:
@@ -17,8 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: [macos-26]
-        offer: [legacy-list]
-    name: Drop an archive file on TextEdit (${{ matrix.runner }}, ${{ matrix.offer }})
+    name: Compare AppKit file drags onto TextEdit in Finder (${{ matrix.runner }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
     defaults:
@@ -26,27 +26,34 @@ jobs:
         shell: bash
     env:
       TARGET: aarch64-apple-darwin
-      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Install pinned Rust toolchain
-        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # Use the qualified #844 binary and vary only the Swift drag controls.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          key: native-gui-${{ matrix.runner }}
-          save-if: false
-      - name: Build ArcForge
-        run: cargo build --locked --target "$TARGET" -p arcforge --features native-capture
-      - name: Drop on an app window and on TextEdit's Dock icon, edit there and update the archive
+          name: arcforge-aarch64-apple-darwin
+          run-id: 49210759968
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/arcforge-app-artifact
+      - name: Drag a ZIP entry and AppKit control files onto the same Finder icon
         run: |
           set -euo pipefail
+          shopt -s nullglob
           output="$RUNNER_TEMP/arcforge-dock-evidence"
           mkdir -p "$output"
           git rev-parse HEAD > "$output/source.txt"
           sw_vers > "$output/macos.txt"
+          zips=("$RUNNER_TEMP"/arcforge-app-artifact/arcforge-*-"$TARGET"*.zip)
+          (( ${#zips[@]} == 1 ))
+          ditto -x -k "${zips[0]}" "$RUNNER_TEMP/arcforge-app-unpacked"
+          bundles=("$RUNNER_TEMP"/arcforge-app-unpacked/arcforge-*-"$TARGET"*)
+          (( ${#bundles[@]} == 1 ))
+          cp "${bundles[0]}/BUILD-INFO.json" "$output/arcforge-build-info.json"
+          binary="${bundles[0]}/ArcForge.app/Contents/MacOS/arcforge"
+          test -x "$binary"
           tag="app-drop-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           original="$(printf 'ZIP acceptance guide.\nReplay %s.\n_' "$tag")"
           original="${original%_}"
@@ -84,8 +91,7 @@ jobs:
           xcrun swiftc -parse-as-library -warnings-as-errors scripts/probe_macos_archive_app_drop.swift -o "$RUNNER_TEMP/replay-arcforge-dock"
           set +e
           export ARCFORGE_DIAG_FINDER_APP=1
-          export ARCFORGE_DIAG_FINDER_URL='${{ matrix.offer }}'
-          "$RUNNER_TEMP/replay-arcforge-dock" "$GITHUB_WORKSPACE/target/$TARGET/debug/arcforge" \
+          "$RUNNER_TEMP/replay-arcforge-dock" "$binary" \
             "$output/App Drop.zip" "$original" "$RUNNER_TEMP/replay-textedit" "$receiver" "$output" 2>&1 | tee "$output/replay.log"
           status=${PIPESTATUS[0]}
           cp "$RUNNER_TEMP/received-urls.json" "$output/" 2>/dev/null || true
@@ -94,7 +100,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: arcforge-dock-drop-${{ matrix.runner }}-${{ matrix.offer }}
+          name: arcforge-finder-app-controls-${{ matrix.runner }}
           path: ${{ runner.temp }}/arcforge-dock-evidence/
           if-no-files-found: warn
           compression-level: 0
