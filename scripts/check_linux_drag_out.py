@@ -5,11 +5,13 @@ Run it as `DRIVER APP OUTPUT SOURCE` through run_linux_desktop_replay.sh x11.
 
 1. A file dragged onto Thunar's folder is copied there with its bytes; the
    archive is unchanged. The cursor over Thunar is the theme's copy cursor.
-2. A folder dragged onto Thunar arrives with its contents.
-3. Escape while the button is held writes nothing: no file in the folder
+2. Thunar asks before replacing a same-name file. Cancel preserves the
+   existing bytes, and Replace copies the archive entry.
+3. A folder dragged onto Thunar arrives with its contents.
+4. Escape while the button is held writes nothing: no file in the folder
    and no new private copy.
-4. A drag that comes back into the same ArcForge window adds nothing.
-5. A file dragged onto Mousepad opens its private copy there. Saving in
+5. A drag that comes back into the same ArcForge window adds nothing.
+6. A file dragged onto Mousepad opens its private copy there. Saving in
    Mousepad asks "Do you want to update “Notes.txt” in “Drag.zip”?"; Update
    stages the change and ArcForge's Save writes it. Quitting keeps the copy
    Mousepad still has open.
@@ -24,6 +26,9 @@ import sys
 import tempfile
 import time
 import zipfile
+
+import pyatspi
+from gi.repository import GLib
 
 import check_linux_file_transfer as base
 from check_linux_file_transfer import Pointer, helper_running, keys, sha256, wait
@@ -79,6 +84,30 @@ def copy_folders():
 
 def payload(record_folder, name):
     return next(Path(record_folder).rglob(name), None)
+
+
+def thunar_conflict_button(name):
+    """Find a visible button owned by Thunar through AT-SPI."""
+    for application in pyatspi.Registry.getDesktop(0):
+        if application.name.casefold() != "thunar":
+            continue
+        pending = list(application)
+        while pending:
+            node = pending.pop()
+            if node is None:
+                continue
+            try:
+                if (
+                    node.getRole() == pyatspi.ROLE_PUSH_BUTTON
+                    and node.name.replace("_", "") == name
+                    and node.getState().contains(pyatspi.STATE_SHOWING)
+                ):
+                    return node
+                pending.extend(node)
+            except GLib.Error:
+                # GTK drops the dialog's accessibility objects as it closes.
+                continue
+    return None
 
 
 class DragOut(base.Replay):
@@ -160,6 +189,33 @@ class DragOut(base.Replay):
         )
         self.frame("x11-file-in-thunar")
         return {"cursor_over_thunar": over_thunar, "bytes": received.read_text()}
+
+    def resolve_thunar_name_conflict(self):
+        destination = self.inbox / "Guide café.txt"
+        previous = b"existing file in the drop folder\n"
+        destination.write_bytes(previous)
+        original = sha256(self.archive)
+
+        def has_bytes(expected):
+            try:
+                return destination.read_bytes() == expected
+            except FileNotFoundError:
+                # Thunar can remove the old file before publishing its replacement.
+                return False
+
+        for choice, expected in (("Cancel", previous), ("Replace", b"guide\n")):
+            self.activate(self.app_window)
+            self.drag("Guide", self.drop_point)
+            button = wait(f"Thunar's {choice} button", lambda: thunar_conflict_button(choice), 20)
+            self.frame(f"x11-name-conflict-{choice.lower()}")
+            assert destination.read_bytes() == previous, "Thunar replaced the existing file before confirmation"
+            assert button.queryAction().doAction(0), f"Could not activate {choice}"
+            wait(f"Thunar to close the {choice} question", lambda: not thunar_conflict_button(choice), 15)
+            wait(f"destination bytes after {choice}", lambda: has_bytes(expected), 15)
+            assert sorted(path.name for path in self.inbox.iterdir()) == [destination.name]
+            assert sha256(self.archive) == original, f"{choice} changed the ZIP"
+        self.frame("x11-name-conflict-replaced")
+        return {"cancel_preserved_existing_bytes": True, "replace_wrote_entry_bytes": True, "zip_unchanged": True}
 
     def copy_folder_to_thunar(self):
         original = sha256(self.archive)
@@ -342,6 +398,7 @@ class DragOut(base.Replay):
             self.step("Thunar and ArcForge side by side", self.open_windows)
             if not self.report["problems"]:
                 self.step("A file dragged to Thunar is copied there", self.copy_file_to_thunar)
+                self.step("Thunar resolves a same-name drop", self.resolve_thunar_name_conflict)
                 self.step("A folder dragged to Thunar arrives whole", self.copy_folder_to_thunar)
                 self.step("Escape during the drag writes nothing", self.escape_writes_nothing)
                 self.step("A drop back on ArcForge adds nothing", self.own_window_refuses)
