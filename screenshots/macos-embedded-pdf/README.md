@@ -74,6 +74,27 @@ To replay, copy the fixture as `Note.rtf` and create `Note.zip` with `Note.rtf`
 at its root. Follow the build and permission instructions below and run
 `ARCFORGE_VM_REPLAY=1 ./replay --rtf`.
 
+## Resize and return focus
+
+The replay reduced the active preview window by 128 × 96 points. It verified
+that the window kept the same identity, the document still rendered, and
+the shared representation controls stayed available. Escape closed the
+preview, removed the private copy, and returned focus to the original archive
+window in all four cases.
+
+| System | Initial size | Resized window | Result |
+| --- | ---: | ---: | --- |
+| macOS 15.7.7 (24G720), Apple silicon | 780 × 568 pt | 652 × 472 pt | PDF and RTF passed |
+| macOS 26.6.2 (25G83), Apple silicon | 780 × 572 pt | 652 × 476 pt | [PDF](resize-macos-26/01-pdf.png) and [RTF](resize-macos-26/02-rtf.png) passed |
+
+The light appearance captures include the AppKit title bar. Both disposable
+VMs ran at 1920 × 1080 and 1×. The
+[free Apple silicon package](https://github.com/stokaro/arcforge/actions/runs/49323775422/artifacts/16776065344)
+was built from `8377de49e`, whose tree matches PR head `44fe40c11`. The two
+fixtures and their expected text are the same as in the earlier tests above.
+The [native desktop workflow](../../.github/workflows/probe-native-image-browser.yml)
+runs both document types on macOS 15 and 26 and retains the replay captures.
+
 ## Replay
 
 1. Build the developer binary and copy it as `arcforge` to an isolated macOS
@@ -100,8 +121,9 @@ at its root. Follow the build and permission instructions below and run
    read-only temporary copy against the fixture, waits for the red page inside
    the ArcForge window, and captures it. It then clicks Hex, checks that the
    same window shows the raw view, and captures that state. It switches back to
-   the PDF, closes the window with Escape, and checks that the private file
-   disappeared and the ZIP's bytes are unchanged.
+   the PDF, shrinks the window, and checks that the document and its controls remain
+   visible. Escape must dismiss the preview, release the private file, and return
+   focus to the archive window. The replay compares the ZIP with its original bytes.
 
 The native AppKit tests also use a [restricted fixture](../../tests/fixtures/embedded-preview-restricted.hex).
 Apple PDFKit generated it from the same PDF with an owner password and an empty

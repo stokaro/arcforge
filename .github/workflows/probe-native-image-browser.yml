@@ -30,6 +30,7 @@ jobs:
           key: image-browser-${{ matrix.image }}
           save-if: false
       - name: Build the native workspace
+        id: macos-build
         run: cargo +1.100.1 build --locked -p arcforge
       - name: Use the native View menu and navigate the marked images
         run: |
@@ -45,6 +46,42 @@ jobs:
           export ARCFORGE_REPLAY_APPLICATION="$GITHUB_WORKSPACE/target/debug/arcforge"
           cd "$output"
           "$RUNNER_TEMP/replay-image-browser" image-browser 2>&1 | tee replay.log
+      - name: Resize the embedded PDF and RTF previews and return focus to the archive
+        if: always() && !cancelled() && steps.macos-build.outcome == 'success'
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/arcforge-embedded-preview"
+          mkdir -p "$output"
+          git rev-parse HEAD > "$output/source.txt"
+          sw_vers > "$output/macos.txt"
+          python3 -B - "$output" <<'PY'
+          import sys
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          output = Path(sys.argv[1])
+          fixtures = Path("tests/fixtures")
+          for mode, name, data in (
+              ("pdf", "Pages.pdf", bytes.fromhex((fixtures / "embedded-preview-page.hex").read_text())),
+              ("rtf", "Note.rtf", (fixtures / "embedded-preview-note.rtf").read_bytes()),
+          ):
+              directory = output / mode
+              directory.mkdir()
+              (directory / name).write_bytes(data)
+              with ZipFile(directory / (Path(name).stem + ".zip"), "w") as archive:
+                  archive.writestr(name, data)
+          PY
+          xcrun swiftc -warnings-as-errors scripts/probe_macos_embedded_pdf.swift -o "$output/replay"
+          export ARCFORGE_VM_REPLAY=1
+          export ARCFORGE_REPLAY_APPLICATION="$GITHUB_WORKSPACE/target/debug/arcforge"
+          pdf_status=0
+          rtf_status=0
+          (cd "$output/pdf" && ARCFORGE_PORTABLE_HOME="$PWD/settings" ../replay 2>&1 | tee replay.log) || pdf_status=$?
+          (cd "$output/rtf" && ARCFORGE_PORTABLE_HOME="$PWD/settings" ../replay --rtf 2>&1 | tee replay.log) || rtf_status=$?
+          if [[ "$pdf_status" != 0 || "$rtf_status" != 0 ]]; then
+            echo "Embedded previews: PDF exit $pdf_status, RTF exit $rtf_status"
+            exit 1
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:
@@ -53,6 +90,9 @@ jobs:
             ${{ runner.temp }}/arcforge-image-browser/*.txt
             ${{ runner.temp }}/arcforge-image-browser/*.log
             ${{ runner.temp }}/arcforge-image-browser/out/
+            ${{ runner.temp }}/arcforge-embedded-preview/*.txt
+            ${{ runner.temp }}/arcforge-embedded-preview/*/replay.log
+            ${{ runner.temp }}/arcforge-embedded-preview/*/out/
           retention-days: 14
 
   x11:

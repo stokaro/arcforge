@@ -36,16 +36,21 @@ func focused(_ app: AXUIElement) -> AXUIElement? {
 
 func title(_ element: AXUIElement) -> String? { attr(element, kAXTitleAttribute) as? String }
 
+func size(_ element: AXUIElement) -> CGSize? {
+    guard let value = attr(element, kAXSizeAttribute), CFGetTypeID(value) == AXValueGetTypeID()
+    else { return nil }
+    var dimensions = CGSize.zero
+    guard AXValueGetValue(unsafeBitCast(value, to: AXValue.self), .cgSize, &dimensions),
+          dimensions.width > 0, dimensions.height > 0 else { return nil }
+    return dimensions
+}
+
 func center(_ element: AXUIElement) -> CGPoint? {
-    guard let pos = attr(element, kAXPositionAttribute), let size = attr(element, kAXSizeAttribute),
-          CFGetTypeID(pos) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID()
+    guard let pos = attr(element, kAXPositionAttribute), CFGetTypeID(pos) == AXValueGetTypeID(),
+          let dimensions = size(element)
     else { return nil }
     var point = CGPoint.zero
-    var dimensions = CGSize.zero
-    guard AXValueGetValue(unsafeBitCast(pos, to: AXValue.self), .cgPoint, &point),
-          AXValueGetValue(unsafeBitCast(size, to: AXValue.self), .cgSize, &dimensions),
-          dimensions.width > 0, dimensions.height > 0
-    else { return nil }
+    guard AXValueGetValue(unsafeBitCast(pos, to: AXValue.self), .cgPoint, &point) else { return nil }
     return CGPoint(x: point.x + dimensions.width / 2, y: point.y + dimensions.height / 2)
 }
 
@@ -173,7 +178,8 @@ func replay() throws {
     _ = FileManager.default.createFile(atPath: log.path, contents: nil)
     let stream = try FileHandle(forWritingTo: log)
     let app = Process()
-    app.executableURL = root.appendingPathComponent("arcforge")
+    let application = ProcessInfo.processInfo.environment["ARCFORGE_REPLAY_APPLICATION"]
+    app.executableURL = application.map { URL(fileURLWithPath: $0) } ?? root.appendingPathComponent("arcforge")
     app.arguments = [archive.path]
     app.environment = ProcessInfo.processInfo.environment.merging(["TMPDIR": scratch.path + "/"]) { _, new in new }
     app.standardOutput = stream
@@ -187,8 +193,11 @@ func replay() throws {
     let desktop = AXUIElementCreateApplication(pid)
     AXUIElementSetMessagingTimeout(desktop, 2)
     _ = NSRunningApplication(processIdentifier: pid)?.activate(options: [.activateAllWindows])
-    let row = try wait("archive row", seconds: 40) {
-        focused(desktop).flatMap { elements($0, named: member).compactMap(center).first }
+    let (row, archiveWindowID) = try wait("archive row", seconds: 40) { () -> (CGPoint, Int)? in
+        guard let window = focused(desktop), let name = title(window),
+              let id = windowID(pid: pid, title: name),
+              let point = elements(window, named: member).compactMap(center).first else { return nil }
+        return (point, id)
     }
     click(row)
     key(49)
@@ -239,12 +248,35 @@ func replay() throws {
               showsDocument(bitmap) else { return nil }
         return true
     }
+
+    guard let preview = focused(desktop), let normalSize = size(preview) else {
+        throw ReplayFailure("could not measure the detached preview window")
+    }
+    var compactSize = CGSize(width: normalSize.width - 128, height: normalSize.height - 96)
+    guard let value = AXValueCreate(.cgSize, &compactSize),
+          AXUIElementSetAttributeValue(preview, kAXSizeAttribute as CFString, value) == .success else {
+        throw ReplayFailure("could not resize the detached preview window")
+    }
+    let resized = try wait("embedded \(representation) and shared controls after resize") { () -> CGSize? in
+        guard let window = focused(desktop), let name = title(window), windowID(pid: pid, title: name) == id,
+              let actualSize = size(window), actualSize.width <= normalSize.width - 80,
+              actualSize.height <= normalSize.height - 48,
+              !elements(window, named: representation).compactMap(center).isEmpty,
+              !elements(window, named: "Hex").compactMap(center).isEmpty,
+              let bitmap = capture(id, to: output.appendingPathComponent("04-after-resize.png")),
+              showsDocument(bitmap) else { return nil }
+        return actualSize
+    }
+    print("Resized the same preview from \(normalSize) to \(resized) points.")
     key(53)
-    let _: Bool = try wait("preview close and release of the document copy") {
-        !visible(id) && files(in: scratch, named: scratchName).isEmpty ? true : nil
+    let _: Bool = try wait("preview close, cleanup, and focus returned to the archive") {
+        guard !visible(id), files(in: scratch, named: scratchName).isEmpty,
+              let owner = focused(desktop), let name = title(owner),
+              windowID(pid: pid, title: name) == archiveWindowID else { return nil }
+        return true
     }
     guard try Data(contentsOf: archive) == sourceArchive else { throw ReplayFailure("the source archive changed") }
-    print("Verified read-only original \(member) bytes, embedded rendering, Hex round trip in the same window, and cleanup.")
+    print("Verified read-only original \(member) bytes, embedded rendering, Hex round trip, resize, cleanup, and restored archive focus.")
 }
 
 do {
