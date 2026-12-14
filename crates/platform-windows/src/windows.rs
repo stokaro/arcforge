@@ -1277,7 +1277,7 @@ pub(super) fn open_with(
 mod default_apps;
 mod notification;
 mod reveal;
-pub(super) use default_apps::open_default_apps;
+pub(super) use default_apps::{desktop_setup, open_default_apps};
 pub(super) use notification::{notifications_unavailable, notify, remove_notifications};
 pub(super) use reveal::reveal;
 

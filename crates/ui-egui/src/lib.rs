@@ -3251,6 +3251,7 @@ impl ArchiveWorkspace {
         self.service_archive_password(parent, context);
         self.service_preset_password(parent, context);
         self.service_test_alert(parent, context);
+        self.service_desktop_setup(parent, context);
         self.service_post_action_alert(parent, context);
         self.service_recovery_alert(parent, context);
         self.service_add_alert(parent, context);
@@ -3772,6 +3773,7 @@ impl ArchiveWorkspace {
             thumbnails.poll(self.document.as_deref(), ui.ctx());
         }
         self.poll_help();
+        self.poll_desktop_setup();
         self.poll_relocation(ui.ctx());
         self.poll_post_actions(ui.ctx());
         // The click that ended the inline editor selects its row once the
@@ -6923,6 +6925,7 @@ impl ArchiveWorkspace {
             || self.memory_prompt_on_screen()
             || self.open_failure_on_screen()
             || self.test_alert_on_screen()
+            || self.desktop_setup_on_screen()
             || self.post_actions.alert_on_screen()
             || self.extraction_native_report_pending()
             || self.recovery_alert_on_screen()

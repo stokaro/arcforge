@@ -325,6 +325,10 @@ impl arcforge_ui_egui::Desktop for Desktop {
         return arcforge_platform_linux::system_name();
     }
 
+    fn desktop_setup_probe(&self) -> Option<fn() -> Vec<String>> {
+        Some(desktop_setup)
+    }
+
     fn trash(
         &self,
         parent: Option<raw_window_handle::RawWindowHandle>,
@@ -354,4 +358,54 @@ impl arcforge_ui_egui::Desktop for Desktop {
     fn post_actions(&self) -> Option<arcforge_ui_egui::SharedPostActionHost> {
         Some(crate::post_actions::host())
     }
+}
+
+#[cfg(any(
+    target_os = "macos",
+    windows,
+    target_os = "linux",
+    target_os = "freebsd"
+))]
+fn desktop_setup() -> Vec<String> {
+    use arcforge_core::archive::post_action::HostFeature;
+    #[cfg(target_os = "macos")]
+    let mut report: Vec<String> = arcforge_platform_macos::desktop_setup()
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    #[cfg(windows)]
+    let mut report: Vec<String> = arcforge_platform_windows::desktop_setup()
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    let mut report = arcforge_platform_linux::applications::arcforge_setup(
+        &arcforge_platform_linux::applications::Environment::current(),
+    );
+    let host = crate::post_actions::host();
+    if host.unavailable(HostFeature::Reveal).is_some() {
+        report.push("Reveal requires a desktop session. You can still browse and use the extraction output path.".into());
+    }
+    let notification = if host.unavailable(HostFeature::Notify).is_none() {
+        "Completion notifications are available to request from the desktop."
+    } else {
+        #[cfg(target_os = "macos")]
+        {
+            if arcforge_platform_macos::own_bundle().is_some() {
+                "Completion notifications are off. Allow ArcForge in System Settings > Notifications."
+            } else {
+                "Completion notifications require the installed ArcForge.app. Open the application bundle."
+            }
+        }
+        #[cfg(windows)]
+        {
+            "Completion notifications need the Windows taskbar. Open ArcForge in a desktop session with Explorer running."
+        }
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        {
+            "The desktop notification service is unavailable. Check that the session and its notification daemon are running."
+        }
+    };
+    report.push(notification.into());
+    report
 }

@@ -2727,6 +2727,7 @@ fn workspace_command(
             arcforge_platform_macos::HelpItem::Notices => HelpItem::Notices,
             arcforge_platform_macos::HelpItem::ReportIssue => HelpItem::ReportIssue,
             arcforge_platform_macos::HelpItem::CopyDiagnostics => HelpItem::CopyDiagnostics,
+            arcforge_platform_macos::HelpItem::DesktopSetup => HelpItem::DesktopSetup,
             arcforge_platform_macos::HelpItem::RevealSettings => HelpItem::RevealSettings,
             arcforge_platform_macos::HelpItem::CreatingArchives => HelpItem::CreatingArchives,
         }),

@@ -158,6 +158,7 @@ The macOS build that GitHub publishes is the [free edition](install-macos.md#wha
 | Help | License and Notices |  |
 | Help | Report an Issue… |  |
 | Help | Copy Diagnostics |  |
+| Help | Desktop Setup… |  |
 | Help | Show Settings File in Finder |  |
 
 <!-- end -->
@@ -282,6 +283,7 @@ The macOS build that GitHub publishes is the [free edition](install-macos.md#wha
 | Help | License and notices |  |
 | Help | Report an issue… |  |
 | Help | Copy diagnostics |  |
+| Help | Desktop setup… |  |
 | Help | Open settings file location |  |
 | Help | Find a command… | Ctrl+Shift+P |
 
@@ -407,6 +409,7 @@ The macOS build that GitHub publishes is the [free edition](install-macos.md#wha
 | Help | License and Notices |  |
 | Help | Report an Issue… |  |
 | Help | Copy Diagnostics |  |
+| Help | Desktop Setup… |  |
 | Help | Show Settings File |  |
 | Help | Find a Command… | Ctrl+Shift+P |
 

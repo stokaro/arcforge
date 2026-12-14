@@ -152,6 +152,12 @@ pub fn open_with(
     }
 }
 
+/// Report the Explorer registrations visible to this Windows user.
+#[cfg(windows)]
+pub fn desktop_setup() -> Vec<&'static str> {
+    windows::desktop_setup()
+}
+
 /// Open the page of Windows' Settings where the user chooses what
 /// `application` opens by default, as it is named in
 /// `Software\RegisteredApplications`. An application that is not installed

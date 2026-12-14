@@ -577,6 +577,12 @@ fn bundle_of(program: &std::path::Path) -> Option<&std::path::Path> {
         .find(|folder| folder.extension().is_some_and(|name| name == "app"))
 }
 
+/// Read ZIP Open With and the Finder Services declaration without changing them.
+#[cfg(target_os = "macos")]
+pub fn desktop_setup() -> Vec<&'static str> {
+    macos::desktop_setup()
+}
+
 /// Make the application bundle at `application` the default for files named
 /// as one of `names`. It needs macOS 12 or later. macOS may ask the user
 /// about each type, so this waits for the answers, off the event loop. After
@@ -1046,6 +1052,7 @@ pub enum HelpItem {
     Notices,
     ReportIssue,
     CopyDiagnostics,
+    DesktopSetup,
     RevealSettings,
     /// Create Archives with ArcForge, in an edition that creates none.
     CreatingArchives,

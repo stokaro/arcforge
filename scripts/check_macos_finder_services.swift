@@ -205,11 +205,28 @@ do {
     _ = try wait("New Archive did not close") {
         button("Review Contents…", in: app) == nil ? true : nil
     }
+    _ = try wait("ArcForge did not regain focus after New Archive closed") {
+        workspace.frontmostApplication?.processIdentifier == process.processIdentifier ? true : nil
+    }
+    let help = try wait("ArcForge did not offer its Help menu") { () -> AXUIElement? in
+        let bar = attribute(app, "AXMenuBar") as! AXUIElement?
+        return bar.flatMap { tree($0).first { role($0) == "AXMenuBarItem" && title($0) == "Help" } }
+    }
+    try click(help)
+    let setup = try wait("Help did not offer Desktop Setup") {
+        tree(help).first { title($0) == "Desktop Setup…" && availableMenuItem($0) }
+    }
+    try click(setup)
+    let closeSetup = try wait("Desktop Setup did not report the packaged Finder Services") {
+        includesText("Finder Services are included.", in: app) ? button("OK", in: app) : nil
+    }
+    try capture("05-desktop-setup")
+    try click(closeSetup)
     guard try Data(contentsOf: archive) == original,
           workspace.urlForApplication(toOpen: archive) == previousDefault else {
         throw Failure("The Finder actions changed the source archive or its default application")
     }
-    print("Finder Services passed: cold Test, warm Extract, warm multi-file Compress.")
+    print("Finder Services passed: cold Test, warm Extract, warm multi-file Compress, and Desktop Setup.")
 } catch {
     try? capture("failed")
     throw error

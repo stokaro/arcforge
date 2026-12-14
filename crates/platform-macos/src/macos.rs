@@ -475,6 +475,7 @@ enum Action {
     ClearRecentArchives,
     NewWindow,
     BrowseImagesFullScreen,
+    HelpDesktopSetup,
 }
 
 /// The tags of the View > Sort By and View > Columns items for each
@@ -692,6 +693,7 @@ impl Action {
             108 => Self::ClearRecentArchives,
             109 => Self::NewWindow,
             110 => Self::BrowseImagesFullScreen,
+            111 => Self::HelpDesktopSetup,
             tag if recent_index(tag, OPEN_RECENT_TAG).is_some() => Self::OpenRecentArchive,
             tag if recent_index(tag, REMOVE_RECENT_TAG).is_some() => Self::RemoveRecentArchive,
             tag if preset(tag, CREATE_PRESET_TAG).is_some() => Self::CreatePreset,
@@ -805,6 +807,7 @@ impl Action {
             | Self::HelpNotices
             | Self::HelpReportIssue
             | Self::HelpDiagnostics
+            | Self::HelpDesktopSetup
             | Self::HelpCreatingArchives => true,
             Self::HelpSettings => state.can_reveal_settings,
             Self::MoveTrash => state.can_trash_archive,
@@ -915,6 +918,7 @@ impl Action {
             Self::HelpNotices => Command::Help(HelpItem::Notices),
             Self::HelpReportIssue => Command::Help(HelpItem::ReportIssue),
             Self::HelpDiagnostics => Command::Help(HelpItem::CopyDiagnostics),
+            Self::HelpDesktopSetup => Command::Help(HelpItem::DesktopSetup),
             Self::HelpSettings => Command::Help(HelpItem::RevealSettings),
             Self::HelpCreatingArchives => Command::Help(HelpItem::CreatingArchives),
             Self::MoveTrash => Command::MoveArchive(MoveItem::Trash),
@@ -3063,6 +3067,7 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     help.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&help, "Report an Issue…", "", Action::HelpReportIssue);
     target.add_menu_item(&help, "Copy Diagnostics", "", Action::HelpDiagnostics);
+    target.add_menu_item(&help, "Desktop Setup…", "", Action::HelpDesktopSetup);
     help.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(
         &help,
@@ -5583,6 +5588,45 @@ pub(crate) fn applications_for(name: &str) -> Result<Vec<crate::Application>, St
             .collect();
         Ok(applications)
     })
+}
+
+pub(crate) fn desktop_setup() -> Vec<&'static str> {
+    use objc2_foundation::NSBundle;
+
+    let Some(bundle) = crate::own_bundle() else {
+        return vec![
+            "Finder integration is unavailable outside ArcForge.app. Open the installed application bundle.",
+        ];
+    };
+    let path = bundle.canonicalize().unwrap_or(bundle);
+    let open_with = match applications_for("Archive.zip") {
+        Ok(applications)
+            if applications.iter().any(|app| {
+                app.path
+                    .canonicalize()
+                    .is_ok_and(|candidate| candidate == path)
+            }) =>
+        {
+            "ZIP Open With offers this copy of ArcForge."
+        }
+        Ok(_) => {
+            "ZIP Open With does not offer this copy. Open ArcForge from Applications to register its bundle."
+        }
+        Err(_) => {
+            "ArcForge could not check ZIP Open With on this version of macOS. Check Finder's Open With menu."
+        }
+    };
+    let finder = objc2::rc::autoreleasepool(|_| {
+        let declared = NSBundle::mainBundle()
+            .objectForInfoDictionaryKey(&NSString::from_str("NSServices"))
+            .is_some();
+        if declared {
+            "Finder Services are included. If hidden, enable them in System Settings > Keyboard > Keyboard Shortcuts > Services."
+        } else {
+            "This bundle does not register Finder Services. Use Open With and the commands in ArcForge."
+        }
+    });
+    vec![open_with, finder]
 }
 
 /// See [`crate::make_default`].

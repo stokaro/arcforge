@@ -6,11 +6,18 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
+use std::task::{Context as TaskContext, Poll, Waker};
+
+use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use arcforge_core::BuildVariant;
 use arcforge_core::settings::Appearance;
 
-use super::ArchiveWorkspace;
+use super::lifecycle::{
+    AlertAction, AlertKind, Dismiss, NativeAlert, NativeAlertAnswer, NativeAlertFuture,
+    present_alert,
+};
+use super::{ArchiveWorkspace, PickerRepaint};
 
 const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 /// The user guide, among the documents every bundle carries.
@@ -31,6 +38,7 @@ pub enum HelpItem {
     Notices,
     ReportIssue,
     CopyDiagnostics,
+    DesktopSetup,
     RevealSettings,
     /// Where ArcForge itself is described, in an edition that creates no
     /// archive (#643). Nothing is bought or counted there.
@@ -40,12 +48,13 @@ pub enum HelpItem {
 impl HelpItem {
     /// The items in menu order; `true` marks the items a separator comes
     /// before.
-    pub const MENU: [(Self, bool); 7] = [
+    pub const MENU: [(Self, bool); 8] = [
         (Self::Documentation, false),
         (Self::ReleaseNotes, true),
         (Self::Notices, false),
         (Self::ReportIssue, true),
         (Self::CopyDiagnostics, false),
+        (Self::DesktopSetup, false),
         (Self::RevealSettings, true),
         (Self::CreatingArchives, true),
     ];
@@ -72,6 +81,8 @@ impl HelpItem {
             Self::ReportIssue => "Report an Issue…",
             Self::CopyDiagnostics if windows => "Copy diagnostics",
             Self::CopyDiagnostics => "Copy Diagnostics",
+            Self::DesktopSetup if windows => "Desktop setup…",
+            Self::DesktopSetup => "Desktop Setup…",
             // Finder's Show in Finder, Explorer's Open file location.
             Self::RevealSettings if cfg!(target_os = "macos") => "Show Settings File in Finder",
             Self::RevealSettings if windows => "Open settings file location",
@@ -91,6 +102,11 @@ pub trait Desktop: Send + Sync {
     /// The operating system's name and version, such as "macOS 26.1",
     /// without the computer's or the user's name.
     fn system(&self) -> String;
+    /// Obtain the read-only installation check to run off the event loop.
+    /// Its report must omit machine names, user names, and paths.
+    fn desktop_setup_probe(&self) -> Option<fn() -> Vec<String>> {
+        None
+    }
     /// Prepare a move to the Trash, or the Recycle Bin on Windows, for the
     /// window a confirmation from the system belongs to. Prepared on the UI
     /// thread and run off it.
@@ -111,6 +127,17 @@ pub(super) struct Help {
     pub(super) desktop: Option<Arc<dyn Desktop>>,
     pub(super) sender: mpsc::Sender<String>,
     results: mpsc::Receiver<String>,
+    setup: Option<Setup>,
+}
+
+enum Setup {
+    Checking(mpsc::Receiver<String>),
+    Ready(String),
+    Showing {
+        report: String,
+        future: NativeAlertFuture,
+        waker: Waker,
+    },
 }
 
 impl Default for Help {
@@ -120,6 +147,7 @@ impl Default for Help {
             desktop: None,
             sender,
             results,
+            setup: None,
         }
     }
 }
@@ -150,6 +178,7 @@ impl ArchiveWorkspace {
     pub fn help_item_enabled(&self, item: HelpItem) -> bool {
         match item {
             HelpItem::RevealSettings => self.help.desktop.is_some() && self.settings_path.is_some(),
+            HelpItem::DesktopSetup => self.help.setup.is_none() && self.help.desktop.is_some(),
             _ => true,
         }
     }
@@ -172,8 +201,115 @@ impl ArchiveWorkspace {
                     "Diagnostics copied to the clipboard. Review them before you share them."
                         .into();
             }
+            HelpItem::DesktopSetup => self.check_desktop_setup(context),
             HelpItem::RevealSettings => self.reveal_settings(context),
             HelpItem::CreatingArchives => self.open_location(Location::Url(online(UNPACKER))),
+        }
+    }
+
+    fn check_desktop_setup(&mut self, context: &egui::Context) {
+        let Some(probe) = self
+            .help
+            .desktop
+            .as_ref()
+            .and_then(|desktop| desktop.desktop_setup_probe())
+        else {
+            return;
+        };
+        let (send, receive) = mpsc::channel();
+        let repaint = context.clone();
+        let start = std::thread::Builder::new()
+            .name("arcforge-desktop-setup".into())
+            .spawn(move || {
+                let _ = send.send(probe().join("\n\n"));
+                repaint.request_repaint();
+            });
+        if start.is_ok() {
+            self.help.setup = Some(Setup::Checking(receive));
+            self.status = "Checking desktop setup…".into();
+        } else {
+            self.status = "Desktop setup could not be checked.".into();
+        }
+    }
+
+    pub(super) fn desktop_setup_on_screen(&self) -> bool {
+        matches!(self.help.setup, Some(Setup::Showing { .. }))
+    }
+
+    pub(super) fn service_desktop_setup<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
+        &mut self,
+        parent: &W,
+        context: &egui::Context,
+    ) {
+        self.poll_desktop_setup();
+        if self.workspace_idle()
+            && matches!(self.help.setup, Some(Setup::Ready(_)))
+            && let Some(Setup::Ready(report)) = self.help.setup.take()
+        {
+            let alert = NativeAlert {
+                question: "Desktop Setup".into(),
+                detail: report.clone(),
+                details: None,
+                actions: vec![AlertAction {
+                    label: "Copy Report".into(),
+                    access_key: 'C',
+                }],
+                loses_data: false,
+                destructive: None,
+                document_close: false,
+                kind: AlertKind::Information,
+                dismiss: Dismiss::Ok,
+                appearance: self.appearance,
+                close_requested: None,
+            };
+            self.status = "Desktop setup checked.".into();
+            if let Some(future) = present_alert(&mut self.native_alerts, alert, parent) {
+                self.help.setup = Some(Setup::Showing {
+                    report,
+                    future,
+                    waker: Waker::from(Arc::new(PickerRepaint(context.clone()))),
+                });
+            } else {
+                self.error = Some(report);
+            }
+        }
+        let Some(Setup::Showing { future, waker, .. }) = &mut self.help.setup else {
+            return;
+        };
+        let Poll::Ready(answer) = future.as_mut().poll(&mut TaskContext::from_waker(waker)) else {
+            return;
+        };
+        if let Some(Setup::Showing { report, .. }) = self.help.setup.take() {
+            match answer {
+                NativeAlertAnswer::Action(0) => {
+                    context.copy_text(report);
+                    self.status = "Desktop setup report copied to the clipboard.".into();
+                }
+                NativeAlertAnswer::Unavailable(_) => self.error = Some(report),
+                _ => {}
+            }
+        }
+    }
+
+    pub(super) fn poll_desktop_setup(&mut self) {
+        let Some(Setup::Checking(receive)) = &self.help.setup else {
+            return;
+        };
+        match receive.try_recv() {
+            Ok(report) => self.help.setup = Some(Setup::Ready(report)),
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.help.setup = None;
+                self.status = "Desktop setup could not be checked.".into();
+            }
+            Err(mpsc::TryRecvError::Empty) => {}
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn desktop_setup_result(&self) -> Option<&str> {
+        match &self.help.setup {
+            Some(Setup::Ready(report)) => Some(report),
+            _ => None,
         }
     }
 
