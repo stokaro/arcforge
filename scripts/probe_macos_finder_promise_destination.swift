@@ -171,7 +171,7 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
     override func mouseDown(with event: NSEvent) {
         let start = convert(event.locationInWindow, from: nil)
         let icon = NSRect(x: start.x - 16, y: start.y - 16, width: 32, height: 32)
-        if mode == "url-icon", let companion {
+        if mode.hasPrefix("url-"), let companion {
             let item = NSDraggingItem(pasteboardWriter: companion as NSURL)
             item.setDraggingFrame(icon, contents: NSWorkspace.shared.icon(for: .plainText))
             beginDraggingSession(with: [item], event: event, source: self)
@@ -234,7 +234,7 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
     }
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
-        context == .withinApplication ? [] : .copy
+        context == .withinApplication ? [] : [.copy, .generic]
     }
 
     func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) {
@@ -466,10 +466,16 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
     @MainActor private static func runApp(_ output: URL, receiver: URL) throws {
         let directory = receiver.deletingLastPathComponent()
         let deliveries = directory.appendingPathComponent("received-urls.json")
-        let editor = Process()
-        editor.executableURL = receiver.appendingPathComponent("Contents/MacOS/url-receiver")
-        try editor.run()
-        defer { if editor.isRunning { editor.terminate(); editor.waitUntilExit() } }
+        let launch = Process()
+        launch.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        launch.arguments = [receiver.path]
+        try launch.run()
+        launch.waitUntilExit()
+        try require(launch.terminationStatus == 0, "Launch Services did not start the URL receiver")
+        let editor = try wait("The file URL receiver did not register a process") {
+            NSRunningApplication.runningApplications(withBundleIdentifier: "com.stokaro.arcforge.probe.url-receiver").first
+        }
+        defer { editor.terminate() }
         let editorAX = AXUIElementCreateApplication(editor.processIdentifier)
         let editorWindow = try wait("The file URL receiver did not open") { windows(editorAX).first }
         _ = NSRunningApplication(processIdentifier: editor.processIdentifier)?.activate()
@@ -487,7 +493,7 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
         }
 
         var failures = [String]()
-        for mode in ["hybrid-window", "hybrid-dock", "url-icon", "hybrid-icon"] {
+        for mode in ["hybrid-window", "url-dock", "hybrid-dock", "url-icon", "hybrid-icon"] {
             do {
                 let source = Process()
                 source.executableURL = Bundle.main.executableURL
@@ -553,7 +559,7 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
                                   }), let icon = finderIcon(in: window, for: receiver) else { return nil }
                             end = icon
                             owner = finder.processIdentifier
-                        } else if mode == "hybrid-dock" {
+                        } else if mode.hasSuffix("-dock") {
                             guard let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first,
                                   let tile = dockItem("File URL Receiver"), tile.width >= 24 else { return nil }
                             RunLoop.main.run(until: Date().addingTimeInterval(0.7))
@@ -590,7 +596,7 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
                             drops().dropFirst(before).first
                         }
                     } catch {
-                        if mode == "url-icon" { throw error }
+                        if mode.hasPrefix("url-") { throw error }
                         trace("\(mode) result: no file opened")
                         try capture(output, "\(mode)-after-release")
                         continue

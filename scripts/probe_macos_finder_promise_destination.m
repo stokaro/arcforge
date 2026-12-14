@@ -4,7 +4,7 @@
 
 // Used only by the deprecated drag source in the standalone Finder probe.
 - (NSDragOperation)draggingSourceOperationMaskForLocal:(BOOL)local {
-    return local ? NSDragOperationNone : NSDragOperationCopy;
+    return local ? NSDragOperationNone : NSDragOperationCopy | NSDragOperationGeneric;
 }
 @end
 

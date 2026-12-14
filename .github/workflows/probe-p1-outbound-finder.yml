@@ -114,10 +114,11 @@ jobs:
             <key>CFBundleName</key><string>File URL Receiver</string>
             <key>CFBundleExecutable</key><string>url-receiver</string>
             <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>1.0</string>
             <key>CFBundleDocumentTypes</key><array><dict>
               <key>CFBundleTypeRole</key><string>Viewer</string>
               <key>LSHandlerRank</key><string>Alternate</string>
-              <key>LSItemContentTypes</key><array><string>public.plain-text</string></array>
+              <key>LSItemContentTypes</key><array><string>public.plain-text</string><string>public.data</string></array>
             </dict></array>
           </dict></plist>
           PLIST
