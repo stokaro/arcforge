@@ -216,16 +216,13 @@ jobs:
     # with the Apple silicon toolchain on the Apple silicon runner and runs
     # its tests and packaged executables under Rosetta 2
     # (release/targets.json); its limit stays until new timings exist.
-    # The Windows legs gained the MSI lifecycle (about 11 minutes) in #659
-    # and took 48 to 59 minutes on 10 December; runs were cancelled at 60
-    # while saving the cache after every step had passed (#692). The packaged
-    # checks add time on both Windows architectures. The Apple silicon leg
-    # keeps 75 minutes while we measure parallel unsigned source checks (#816).
-    # Both Windows architectures can reach cache publication near the
-    # 90-minute mark after native tests and MSI evidence pass (#816).
+    # Both Windows hosts hit the 105-minute limit during the MSI lifecycle
+    # while installation and upgrade scenarios were still succeeding in run
+    # 49347179933. Allow time for the rest of the installer scenarios and the
+    # evidence upload. The Apple silicon leg keeps its 75-minute budget.
     timeout-minutes: >-
       ${{ endsWith(matrix.target, '-apple-darwin') && inputs.sign_macos && 135
-      || endsWith(matrix.target, '-pc-windows-msvc') && 105
+      || endsWith(matrix.target, '-pc-windows-msvc') && 135
       || matrix.target == 'x86_64-apple-darwin' && 90
       || matrix.target == 'aarch64-apple-darwin' && 75 || 60 }}
     strategy:
