@@ -344,7 +344,9 @@ fn shortcut_text(shortcut: &egui::KeyboardShortcut) -> String {
 #[cfg(any(windows, target_os = "linux"))]
 #[test]
 fn commands_document_lists_the_menus_of_this_system() {
-    let rows: String = find_commands(&ArchiveWorkspace::default().desktop_menus())
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_managed_windows();
+    let rows: String = find_commands(&workspace.desktop_menus())
         .iter()
         // These depend on the folders of the computer.
         .filter(|found| {
