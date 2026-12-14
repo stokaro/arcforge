@@ -133,6 +133,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Large JPEG previews](large-jpeg-preview/README.md) | Verified baseline and progressive 48-megapixel JPEGs rendered in the Inspector |
 | [Large PNG and TIFF previews](large-image-preview/README.md) | 48-megapixel PNG and TIFF pictures shown at a reduced size in the Inspector, on macOS 26 and 15, Windows x64 and ARM64, and Plasma Wayland |
 | [Desktop preview size and PDF scrolling](preview-limits/README.md) | Reproduction and test coverage for the 25 MiB boundary, PDF scrolling, and the final lines of a long text preview |
+| [Embedded PDF on macOS](macos-embedded-pdf/README.md) | The system PDF view and original Hex bytes in the same detached window on macOS 26 and 15 |
 | [Native type sizes](native-type-metrics/README.md) | Each platform's body, row and monospace sizes with a text preview, and list text measured against the AppKit, Win32 and GTK lists in light and dark, on macOS 26, Windows and Linux |
 | [Live appearance on Plasma Wayland](plasma-live-appearance/README.md) | Breeze and workspace palette changes in one loaded archive, including the Light override and return to Follow System Style |
 | [Dark appearance](system-appearance/README.md) | The staged-changes window, the unsaved-changes alert and the row menu in the dark appearance on macOS 26, Windows and Linux |

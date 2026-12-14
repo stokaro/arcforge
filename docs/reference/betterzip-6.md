@@ -164,6 +164,7 @@ tab and uses those same bytes. Both tabs explain the size limit for oversized
 files before scheduling a read. On macOS, momentum stops at the scroll limits
 in Files and Inspector, as it does in the outline. The [Inspector evidence](../../screenshots/macos-inspector-preview/README.md) shows the native image preview and records how to replay the Hex fallback.
 The [preview verification notes](../../screenshots/preview-limits/README.md) record the 25 MiB boundary and PDF scrolling checks.
+The [embedded PDF replay](../../screenshots/macos-embedded-pdf/README.md) records Quick Look and original Hex in the same detached ArcForge window on macOS 26 and 15.
 The Information segment includes the selected file's CRC32 controls.
 Deselecting the last entry returns to the archive overview. Clicking the
 open archive in Files brings that overview forward without reopening it.
