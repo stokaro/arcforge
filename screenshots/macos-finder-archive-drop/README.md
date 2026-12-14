@@ -94,12 +94,21 @@ remaining promise did not write. The source ZIP was unchanged.
 
 ## App Store folder access
 
-The [ad hoc signed App Store bundle replay](https://github.com/stokaro/arcforge/actions/runs/49357204124/artifacts/16794616678)
+| macOS | Scene | Native artifact |
+| --- | --- | --- |
+| 15.8.3 (24H241) | [Finder shows the replaced file](09-macos-15-app-store-finder-replaced-file.png) | [App Store replay](https://github.com/stokaro/arcforge/actions/runs/49357204124/artifacts/16794616678) |
+| 26.7.3 (25G342) | [Keep Both after the folder grant](10-macos-26-app-store-finder-keep-both.png) | [App Store replay](https://github.com/stokaro/arcforge/actions/runs/49357204124/artifacts/16794142787) |
+
+The [ad hoc signed App Store bundle replay](https://github.com/stokaro/arcforge/actions/runs/49357204124)
 at `09927799b8916191a32ad4610651840e2ccfe923` opened the synthetic ZIP
-through Launch Services on macOS 15.8.3 (24H241). The replay canceled the
-standard folder grant and checked the original file, allowed the folder
-and accepted the separate replacement confirmation, then tested Keep Both
-and a drop without a name conflict. The ZIP was unchanged. This
-[original 1024 × 768 frame](09-macos-15-app-store-finder-replaced-file.png)
-shows the packaged application and Finder after the reviewed replacement.
-The artifact also contains the native folder panel and its decision frames.
+through Launch Services on both releases. Canceling the folder grant left
+the destination intact. With a grant, the replay accepted the separate
+replacement confirmation, kept both files in a second conflict, and dropped
+a file without a name conflict. The ZIP was unchanged. Both captures are
+original 1024 × 768 whole-display frames from the light 1× desktop with
+native chrome. The artifacts also contain the folder panels and decision frames.
+
+The [follow-up replay](https://github.com/stokaro/arcforge/actions/runs/49358616618)
+passed on both releases at `53860fcf6`. It also exercised Keep Both with the
+first folder grant in a fresh destination and verified that canceling a
+folder-access request preserved the existing destination and source ZIP.
