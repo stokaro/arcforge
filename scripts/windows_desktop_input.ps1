@@ -69,6 +69,8 @@ public static class ArcForgeDesktop
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd, uint command);
     [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, out NativeRect bounds);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out NativeRect bounds);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hwnd);
@@ -436,6 +438,13 @@ public static class ArcForgeDesktop
     {
         var frame = Frame(hwnd);
         return new[] { frame.Left, frame.Top, frame.Right, frame.Bottom };
+    }
+
+    public static bool HasFrameStyle(IntPtr hwnd)
+    {
+        const int styleIndex = -16; // GWL_STYLE
+        const long captionOrResizeBorder = 0x00c40000; // WS_CAPTION | WS_THICKFRAME
+        return (GetWindowLongPtr(hwnd, styleIndex).ToInt64() & captionOrResizeBorder) != 0;
     }
 
     public static int[] ClientSize(IntPtr hwnd)

@@ -27,7 +27,7 @@ function Click-Element([IntPtr]$Window, $Element) {
 function Test-FullScreen([IntPtr]$Window) {
     $screen = [ArcForgeDesktop]::Screen()
     $bounds = [ArcForgeDesktop]::FrameBounds($Window)
-    $bounds[0] -le 2 -and $bounds[1] -le 2 -and
+    -not [ArcForgeDesktop]::HasFrameStyle($Window) -and $bounds[0] -le 2 -and $bounds[1] -le 2 -and
         $bounds[2] -ge ($screen[0] - 2) -and $bounds[3] -ge ($screen[1] - 2)
 }
 
@@ -36,7 +36,7 @@ function Get-ImageCoverage([IntPtr]$Window, [string]$Name, [bool]$Green = $false
     [void][ArcForgeDesktop]::Capture($Window, $app.Id, $file)
     $bitmap = [System.Drawing.Bitmap]::new($file)
     try {
-        $matches = 0
+        $colored = 0
         $samples = 0
         for ($y = [int]($bitmap.Height / 10); $y -lt $bitmap.Height; $y += 16) {
             for ($x = 0; $x -lt $bitmap.Width; $x += 16) {
@@ -44,11 +44,11 @@ function Get-ImageCoverage([IntPtr]$Window, [string]$Name, [bool]$Green = $false
                 $samples++
                 if (($Green -and $pixel.G -gt 122 -and $pixel.R -lt 64 -and $pixel.B -lt 71) -or
                     (-not $Green -and $pixel.R -gt 170 -and $pixel.G -lt 64 -and $pixel.B -lt 64)) {
-                    $matches++
+                    $colored++
                 }
             }
         }
-        return $matches / $samples
+        return $colored / $samples
     } finally { $bitmap.Dispose() }
 }
 
@@ -123,10 +123,12 @@ try {
             -not (Find-Named $preview 'Archive image')
     }
     Send-Chord $app.Id 'Left'
-    $null = Wait-For 'the original green preview again' { (Find-FocusedPreview $green) -eq $preview }
+    $null = Wait-For 'the original green preview still in full screen' {
+        (Find-FocusedPreview $green) -eq $preview -and (Test-FullScreen $preview)
+    }
     Send-Chord $app.Id 'Escape'
     $null = Wait-For 'the same preview leaving full screen' {
-        (Find-FocusedPreview $green) -eq $preview -and -not (Test-FullScreen $preview)
+        (Find-FocusedPreview $green) -eq $preview -and [ArcForgeDesktop]::HasFrameStyle($preview)
     }
     Send-Chord $app.Id 'Escape'
     $null = Wait-For 'the archive to retain focus and the selected image' {
