@@ -78,7 +78,11 @@ def focus_elsewhere(desktop, output, archive_focused):
 def stop_focus_window(helper):
     if helper.poll() is None:
         helper.terminate()
-    helper.wait(timeout=5)
+        try:
+            helper.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            helper.kill()
+            helper.wait(timeout=5)
 
 
 def row_nodes(accessibility):
@@ -122,8 +126,8 @@ def replay(application, output, source):
     desktop = Desktop(scale=1)
     report = {"source": source, "binary_sha256": binary, "session": session, "outer_pixels": desktop.size,
               "fixture_sha256": hashlib.sha256(original).hexdigest(), "checks": [], "status": "failed"}
-    app = App(application, output / "application", desktop, fixture)
-    accessibility = pyatspi.Registry.getDesktop(0)
+    app = None
+    accessibility = None
 
     def selected():
         return tuple(sorted(name for name, row in row_nodes(accessibility).items()
@@ -133,20 +137,32 @@ def replay(application, output, source):
         app.alive()
         return window_state(app.trace).get(TITLE, {})
 
-    def record(label, expected):
+    def record(label, expected, *, focused=True, overview=False):
         wait(f"{label}, saw {selected()}, expected {expected}", lambda: selected() == expected)
         desktop.move(PARK)
         time.sleep(0.25)
+
+        def ready_frame():
+            image = desktop.frame()
+            if overview and "archive info" not in " ".join(item["text"] for item in ocr(image)).casefold():
+                return None
+            return image
+
+        assert window()["keyboard_focus"] is focused
+        frame = wait(f"the Inspector overview in {label}", ready_frame) if overview else desktop.frame()
+        recorded = selected()
+        keyboard_focus = window()["keyboard_focus"]
         assert set(row_nodes(accessibility)) == set(NAMES)
-        assert selected() == expected
-        frame = desktop.frame()
+        assert recorded == expected and keyboard_focus is focused, (label, recorded, keyboard_focus)
         filename = f"{len(report['checks']) + 1:02}-{label}.png"
         frame.save(output / filename)
-        report["checks"].append({"step": label, "selected": selected(), "keyboard_focus": window()["keyboard_focus"],
+        report["checks"].append({"step": label, "selected": recorded, "keyboard_focus": keyboard_focus,
                                  "capture": filename})
         return frame
 
     try:
+        app = App(application, output / "application", desktop, fixture)
+        accessibility = pyatspi.Registry.getDesktop(0)
         wait("the archive window to take keyboard focus", lambda: window().get("keyboard_focus"))
         rows = wait("eight visible accessible archive rows", lambda: found if len(found := row_nodes(accessibility)) == len(NAMES) else None)
         surface = window()["surface"]
@@ -187,8 +203,7 @@ def replay(application, output, source):
         active = record("ctrl-remove", NAMES[:4])
         focus_window = focus_elsewhere(desktop, output, lambda: window()["keyboard_focus"])
         try:
-            inactive = record("inactive-selection", NAMES[:4])
-            assert report["checks"][-1]["keyboard_focus"] is False
+            inactive = record("inactive-selection", NAMES[:4], focused=False)
             points = {}
             for label, name in (("selected", NAMES[0]), ("unselected", NAMES[4])):
                 box = boxes[name]
@@ -206,20 +221,20 @@ def replay(application, output, source):
         keys("ctrl+a")
         record("select-all", NAMES)
         click((last.x + min(60, last.width // 2), last.y + 3 * last.height))
-        blank = record("blank-space-deselect", ())
-        visible_text = " ".join(item["text"] for item in ocr(blank)).casefold()
-        report["overview_after_deselection"] = "archive info" in visible_text
-        assert report["overview_after_deselection"], "The Inspector did not return to Archive info"
+        record("blank-space-deselect", (), overview=True)
+        report["overview_after_deselection"] = True
         report["wayland"] = app.scale_record()
         assert fixture.read_bytes() == original
         report["status"] = "passed"
     except Exception as error:
         report["failure"] = str(error)
-        report["last_selection"] = selected()
+        if accessibility is not None:
+            report["last_selection"] = selected()
         desktop.frame().save(output / "failure.png")
         raise
     finally:
-        app.close()
+        if app is not None:
+            app.close()
         (output / "replay.json").write_text(json.dumps(report, indent=2) + "\n")
 
 

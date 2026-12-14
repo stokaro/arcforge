@@ -51,7 +51,7 @@ $form.Height = 120
     [Diagnostics.Process]::Start($start)
 }
 
-$app = Start-ArchiveProcess $archive
+$app = $null
 $focusProbe = $null
 $report = [ordered]@{
     status = 'failed'
@@ -83,8 +83,13 @@ function Record-Selection([IntPtr]$Window, [string]$Label, [string[]]$Expected =
     if ($keyboardFocus -ne $Focused) { throw "Unexpected window focus while capturing $Label." }
     $filename = '{0:00}-{1}.png' -f ($report.checks.Count + 1), $Label
     $null = [ArcForgeDesktop]::Capture($Window, $app.Id, (Join-Path $Output $filename))
-    $report.checks.Add([ordered]@{ step = $Label; selected = @(Get-SelectedNames $Window)
-        keyboard_focus = $keyboardFocus; capture = $filename })
+    $selected = @(Get-SelectedNames $Window)
+    $stillFocused = [ArcForgeDesktop]::GetForegroundWindow() -eq $Window
+    if (($selected -join '|') -cne ($Expected -join '|') -or $stillFocused -ne $Focused -or
+        @(Get-VisibleNames $Window $names).Count -ne $names.Count) {
+        throw "The window changed selection or focus during $Label capture."
+    }
+    $report.checks.Add([ordered]@{ step = $Label; selected = $selected; keyboard_focus = $stillFocused; capture = $filename })
     $filename
 }
 
@@ -110,6 +115,7 @@ function Read-RowColors([IntPtr]$Window, [string]$File) {
 }
 
 try {
+    $app = Start-ArchiveProcess $archive
     $window = Wait-For 'the archive window and eight visible rows' {
         $handle = [ArcForgeDesktop]::Find($app.Id, 'Archive selection.zip', $false)
         if ($handle -ne [IntPtr]::Zero -and @(Get-VisibleNames $handle $names).Count -eq $names.Count) { $handle }
@@ -147,10 +153,11 @@ try {
     $null = Record-Selection $window 'select-all' $names
     $last = (Find-Row $window $names[-1]).Current.BoundingRectangle
     [ArcForgeDesktop]::ClickAt($window, [int]($last.Left + 60), [int]($last.Top + 3 * $last.Height), $true)
-    $null = Record-Selection $window 'blank-space-deselect'
-    $null = Wait-For 'Archive info to return after clearing the selection' {
-        @(Find-NamesContaining $window 'Archive info') -ccontains 'Archive info'
+    $report.stage = 'blank-space-deselect'
+    $null = Wait-For 'blank space to clear the selection and restore Archive info' {
+        @(Get-SelectedNames $window).Count -eq 0 -and @(Find-NamesContaining $window 'Archive info') -ccontains 'Archive info'
     }
+    $null = Record-Selection $window $report.stage
     if ((Get-FileHash -LiteralPath $archive).Hash -cne $original) { throw 'Selection modified the fixture.' }
     $report.overview_after_deselection = $true
     $report.status = 'passed'
@@ -165,10 +172,9 @@ try {
         if (-not $focusProbe.HasExited) { $focusProbe.Kill(); $null = $focusProbe.WaitForExit(5000) }
         $focusProbe.Dispose()
     }
-    if (-not $app.HasExited) {
-        $app.Kill()
-        $null = $app.WaitForExit(5000)
+    if ($app) {
+        if (-not $app.HasExited) { $app.Kill(); $null = $app.WaitForExit(5000) }
+        $app.Dispose()
     }
-    $app.Dispose()
     $report | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $Output 'replay.json')
 }
