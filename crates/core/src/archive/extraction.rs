@@ -56,11 +56,17 @@ mod links;
 mod spool;
 #[path = "extraction_stage.rs"]
 mod stage;
+
+#[cfg(target_os = "macos")]
+#[path = "extraction_promise_replace.rs"]
+mod promise_replace;
 use metadata::{AppliedMetadata, Restored};
 pub use metadata::{
     ExtractionEntryMetadata, ExtractionMetadataItem, ExtractionMetadataReport,
     ExtractionPermissionsAction, ExtractionTimeAction,
 };
+#[cfg(target_os = "macos")]
+pub use promise_replace::ReviewedPromiseReplacement;
 #[cfg(test)]
 pub(in crate::archive) use spool::decode_passes;
 #[cfg(unix)]
@@ -138,6 +144,15 @@ pub struct ExtractionPlan {
     /// Every output path, files and folders, parents before children.
     #[serde(skip)]
     outputs: Vec<OutputNode>,
+}
+
+impl ExtractionPlan {
+    /// Planned paths, parents before children, with their optional archive entries.
+    pub fn destinations(&self) -> impl Iterator<Item = (&str, bool, Option<EntryId>)> {
+        self.outputs
+            .iter()
+            .map(|output| (output.path.as_str(), output.directory, output.entry))
+    }
 }
 
 /// One file or folder that extraction writes, implicit parents included.
@@ -445,15 +460,17 @@ pub fn plan_extraction(
     )
 }
 
-/// Validate paths and the complete entry selection without reading payloads.
-pub(super) fn plan_conversion_paths(
+/// Validate selected output paths from archive metadata alone. Keep sidecar
+/// entries in this preliminary plan and defer all reads and password checks.
+pub fn plan_extraction_paths(
     snapshot: &ArchiveSnapshot,
+    selection: &ExtractionSelection,
     limits: &ExtractionLimits,
     cancel: &CancellationToken,
 ) -> Result<ExtractionPlan, ArchiveError> {
     prepare_plan(
         snapshot,
-        &ExtractionSelection::All,
+        selection,
         limits,
         cancel,
         Instant::now(),
@@ -463,6 +480,14 @@ pub(super) fn plan_conversion_paths(
             ..Layout::default()
         },
     )
+}
+
+pub(super) fn plan_conversion_paths(
+    snapshot: &ArchiveSnapshot,
+    limits: &ExtractionLimits,
+    cancel: &CancellationToken,
+) -> Result<ExtractionPlan, ArchiveError> {
+    plan_extraction_paths(snapshot, &ExtractionSelection::All, limits, cancel)
 }
 
 /// [`plan_extraction`] with `apple_double` deciding what AppleDouble
@@ -604,24 +629,7 @@ fn export_entry_to(
             };
             free_space::check_needed(free_space::volume_space(&file), size)?;
         }
-        let volume = file.try_clone()?;
-        let copied =
-            stream.copy_entry(entry, &mut SpaceGuard::new(&mut file, volume), &mut |_| {})?;
-        // A check the entry records must have been verified. An entry whose
-        // format records none, such as a Brotli stream, exports unverified,
-        // as extraction writes it.
-        if !copied.crc32_verified && !member.container.checksums.is_empty() {
-            return Err(ArchiveError::Unsupported(
-                "the provider did not verify the entry CRC".into(),
-            ));
-        }
-        if copied.entry_id != entry
-            || recorded_size.is_some_and(|size| size != copied.bytes_written)
-        {
-            return Err(ArchiveError::InvalidArchive(
-                "the exported record did not match the inventory".into(),
-            ));
-        }
+        let copied = copy_export_payload(&mut *stream, member, recorded_size, &mut file)?;
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         if let EntryExportTarget::Mc(host) = &destination {
             use std::io::{Seek as _, SeekFrom};
@@ -694,6 +702,107 @@ fn export_entry_to(
     })();
     finish_replacement_stage(&stage, &target.parent, &file, !moved, warnings);
     result
+}
+
+fn copy_export_payload(
+    stream: &mut dyn EntryStream,
+    member: &ArchiveEntry,
+    recorded_size: Option<u64>,
+    file: &mut File,
+) -> Result<StreamedEntry, ArchiveError> {
+    let volume = file.try_clone()?;
+    let copied = stream.copy_entry(member.id, &mut SpaceGuard::new(file, volume), &mut |_| {})?;
+    // A check the entry records must have been verified. A provider whose
+    // format has no checksum can still export the complete entry.
+    if !copied.crc32_verified && !member.container.checksums.is_empty() {
+        return Err(ArchiveError::Unsupported(
+            "the provider did not verify the entry CRC".into(),
+        ));
+    }
+    if copied.entry_id != member.id
+        || recorded_size.is_some_and(|size| size != copied.bytes_written)
+    {
+        return Err(ArchiveError::InvalidArchive(
+            "the exported record did not match the inventory".into(),
+        ));
+    }
+    Ok(copied)
+}
+
+#[cfg(windows)]
+pub struct VirtualEntryFile {
+    file: File,
+    _folder: super::temporary::PrivateFolder,
+}
+
+#[cfg(windows)]
+impl io::Read for VirtualEntryFile {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.file.read(buffer)
+    }
+}
+
+#[cfg(windows)]
+impl io::Seek for VirtualEntryFile {
+    fn seek(&mut self, position: io::SeekFrom) -> io::Result<u64> {
+        self.file.seek(position)
+    }
+}
+
+/// Check and copy one regular file into a handle whose path is never offered
+/// to an OLE recipient. A byte stream cannot preserve a download mark.
+#[cfg(windows)]
+pub fn export_unmarked_virtual_file(
+    snapshot: &ArchiveSnapshot,
+    entry: EntryId,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+) -> Result<(VirtualEntryFile, u64), ArchiveError> {
+    use cap_std::fs::OpenOptionsExt as _;
+
+    use super::temporary::{Sensitivity, process_session};
+
+    snapshot.check_entry(EntryAccess::Extract, entry)?;
+    let member = snapshot
+        .entry(entry)
+        .ok_or(ArchiveError::EntryNotFound(entry))?;
+    if member.kind != EntryKind::File || member.link.is_some() {
+        return Err(ArchiveError::Unsupported(
+            "a virtual file requires a regular archive entry".into(),
+        ));
+    }
+    let mut stream = begin_stream(snapshot, limits, cancel)?;
+    if stream.download_mark()?.is_some() {
+        return Err(ArchiveError::Unsupported(
+            "the archive's download mark requires a file drop".into(),
+        ));
+    }
+    stream.preflight_entries(&mut std::iter::once(entry))?;
+    let folder = process_session()
+        .map_err(|error| ArchiveError::Io(error.to_string()))?
+        .private_folder("virtual-file", Sensitivity::Sensitive)?;
+    let mut file = folder.dir().open_with(
+        "payload",
+        OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .share_mode(0),
+    )?;
+    let recorded_size = member.recorded_size();
+    if let Some(size) = recorded_size {
+        free_space::check_needed(free_space::volume_space(&file), size)?;
+    }
+    let copied = copy_export_payload(&mut *stream, member, recorded_size, &mut file)?;
+    stream.finish()?;
+    cancel.check()?;
+    Ok((
+        VirtualEntryFile {
+            file,
+            _folder: folder,
+        },
+        copied.bytes_written,
+    ))
 }
 
 fn publish_export(
@@ -1524,7 +1633,8 @@ fn is_device_or_fifo(entry: &ArchiveEntry) -> bool {
     )
 }
 
-pub(super) fn portable_collision_key(path: &str) -> String {
+/// Compare archive output names across filesystems that fold case or normalize Unicode.
+pub fn portable_collision_key(path: &str) -> String {
     // Decomposition leaves ASCII unchanged, and default folding only
     // lowercases its uppercase letters.
     if path.is_ascii() {
@@ -1620,6 +1730,8 @@ struct PromisedRoot<'a> {
     archive_path: &'a str,
     directory: bool,
     name: &'a str,
+    #[cfg(target_os = "macos")]
+    replacement: Option<promise_replace::ReviewedFile>,
 }
 
 /// Extract one accepted native file promise. The recipient names the new
@@ -1632,39 +1744,121 @@ pub fn extract_promised(
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(ExtractionProgress),
 ) -> Result<ExtractionReport, ArchiveError> {
-    let invalid =
-        || ArchiveError::InvalidDestination("the drag destination needs a new filename".into());
-    let name = promise
+    let name = promise_filename(promise.destination)?;
+    let parent = promise
         .destination
-        .file_name()
-        .and_then(|leaf| leaf.to_str())
-        .ok_or_else(invalid)?;
-    let final_component = promise
-        .destination
-        .as_os_str()
-        .as_encoded_bytes()
-        .rsplit(|&byte| byte == b'/' || (cfg!(windows) && byte == b'\\'))
-        .next();
-    if !promise.destination.is_absolute() || final_component != Some(name.as_bytes()) {
-        return Err(invalid());
-    }
-    let parent = promise.destination.parent().ok_or_else(invalid)?;
+        .parent()
+        .ok_or(ArchiveError::DestinationChanged)?;
     let existing = ExistingRoot::open(parent)?;
-    if stage::reserved_name(name) {
-        return Err(invalid());
-    }
-    let options = ExtractionOptions {
-        placement: Placement::ExistingDirectory,
-        preserve_metadata: true,
-        files: ConflictChoice::Stop,
-        folders: ConflictChoice::Stop,
-        ..ExtractionOptions::default()
-    };
     let root = PromisedRoot {
         archive_path: promise.archive_path,
         directory: promise.directory,
         name,
+        #[cfg(target_os = "macos")]
+        replacement: None,
     };
+    extract_promised_in(
+        snapshot,
+        promise,
+        (existing, root),
+        limits,
+        cancel,
+        progress,
+    )
+}
+
+/// Publish one regular entry over the exact existing file the user
+/// reviewed. The destination supplied to the promise must match that review.
+#[cfg(target_os = "macos")]
+pub fn extract_reviewed_promise(
+    snapshot: &ArchiveSnapshot,
+    promise: PromisedExtraction<'_>,
+    reviewed: ReviewedPromiseReplacement,
+    limits: &ExtractionLimits,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(ExtractionProgress),
+) -> Result<ExtractionReport, ArchiveError> {
+    let name = promise_filename(promise.destination)?;
+    if promise.directory
+        || !matches!(promise.entries, [entry]
+        if snapshot.entry(*entry).is_some_and(|entry| entry.kind == EntryKind::File && entry.link.is_none()))
+    {
+        return Err(ArchiveError::InvalidDestination(
+            "a reviewed promise replaces one regular file".into(),
+        ));
+    }
+    let ReviewedPromiseReplacement {
+        root: existing,
+        file,
+    } = reviewed;
+    if promise.destination.parent() != Some(&existing.path) {
+        return Err(ArchiveError::DestinationChanged);
+    }
+    existing.verify()?;
+    file.verify(&existing.dir, name)?;
+    let root = PromisedRoot {
+        archive_path: promise.archive_path,
+        directory: false,
+        name,
+        replacement: Some(file),
+    };
+    extract_promised_in(
+        snapshot,
+        promise,
+        (existing, root),
+        limits,
+        cancel,
+        progress,
+    )
+}
+
+fn promise_filename(destination: &Path) -> Result<&str, ArchiveError> {
+    let invalid =
+        || ArchiveError::InvalidDestination("the drag destination needs a new filename".into());
+    let name = destination
+        .file_name()
+        .and_then(|leaf| leaf.to_str())
+        .ok_or_else(invalid)?;
+    let final_component = destination
+        .as_os_str()
+        .as_encoded_bytes()
+        .rsplit(|&byte| byte == b'/' || (cfg!(windows) && byte == b'\\'))
+        .next();
+    if !destination.is_absolute()
+        || final_component != Some(name.as_bytes())
+        || stage::reserved_name(name)
+    {
+        return Err(invalid());
+    }
+    Ok(name)
+}
+
+fn extract_promised_in(
+    snapshot: &ArchiveSnapshot,
+    promise: PromisedExtraction<'_>,
+    (existing, root): (ExistingRoot, PromisedRoot<'_>),
+    limits: &ExtractionLimits,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(ExtractionProgress),
+) -> Result<ExtractionReport, ArchiveError> {
+    let files = ConflictChoice::Stop;
+    #[cfg(target_os = "macos")]
+    let files = if root.replacement.is_some() {
+        ConflictChoice::Replace
+    } else {
+        files
+    };
+    let options = ExtractionOptions {
+        placement: Placement::ExistingDirectory,
+        preserve_metadata: true,
+        files,
+        folders: ConflictChoice::Stop,
+        ..ExtractionOptions::default()
+    };
+    let parent = promise
+        .destination
+        .parent()
+        .ok_or(ArchiveError::DestinationChanged)?;
     let started = Instant::now();
     progress(checking());
     check_options(&options)?;
@@ -1699,7 +1893,7 @@ pub fn extract_promised(
 
 fn promise_paths(
     plan: &mut ExtractionPlan,
-    root: PromisedRoot<'_>,
+    root: &PromisedRoot<'_>,
     (limits, cancel, started): (&ExtractionLimits, &CancellationToken, Instant),
 ) -> Result<(), ArchiveError> {
     let outside = || {
@@ -2790,8 +2984,14 @@ fn extract_selected<'s>(
 ) -> Result<ExtractionReport, ArchiveError> {
     let layout = Layout::from(options);
     let mut plan = prepare_plan(snapshot, selection, limits, cancel, started, layout)?;
+    #[cfg(target_os = "macos")]
+    let mut reviewed_replacement = None;
     let promised_existing = if let Some((root, existing)) = promised {
-        promise_paths(&mut plan, root, (limits, cancel, started))?;
+        promise_paths(&mut plan, &root, (limits, cancel, started))?;
+        #[cfg(target_os = "macos")]
+        {
+            reviewed_replacement = root.replacement;
+        }
         Some(existing)
     } else {
         None
@@ -3004,6 +3204,10 @@ fn extract_selected<'s>(
         StageHomes::new(&display_root),
         pin_promised_directories,
     );
+    #[cfg(target_os = "macos")]
+    {
+        placer.reviewed_replacement = reviewed_replacement;
+    }
     let mut identity = None;
     let operation = (|| -> Result<(), ArchiveError> {
         let root_dir = root.open(&mut identity)?;
@@ -3470,6 +3674,20 @@ impl<'p> Output<'_, 'p> {
                     if let Some(hook) = self.hook {
                         hook(TestStage::BeforeReplace(entry.entry_id))?;
                     }
+                    #[cfg(target_os = "macos")]
+                    if let Some(reviewed) = &self.placer.reviewed_replacement {
+                        // A stopped Finder extraction must leave the approved
+                        // item in place even if its output already finished decoding.
+                        reviewed.publish(
+                            &directory,
+                            name,
+                            &stage,
+                            &file,
+                            (self.placer.snapshot, self.cancel),
+                            &mut self.report.warnings,
+                        )?;
+                        return Ok((verified, ReplacementOutcome::Published));
+                    }
                     let finished = finish_replace(
                         &directory,
                         (&stage, &file),
@@ -3881,6 +4099,9 @@ struct Placer<'a> {
     new_explicit_directory: Option<(EntryId, Dir)>,
     /// Live handles for a native promise's current directory and its parents.
     promised_directories: Option<HashMap<String, Handle>>,
+    /// The one existing file explicitly approved for a Finder replacement.
+    #[cfg(target_os = "macos")]
+    reviewed_replacement: Option<promise_replace::ReviewedFile>,
     /// Where stages go when a destination folder cannot hold them.
     homes: std::rc::Rc<StageHomes>,
 }
@@ -3950,6 +4171,8 @@ impl<'a> Placer<'a> {
             created: HashSet::new(),
             new_explicit_directory: None,
             promised_directories: pin_promised_directories.then(HashMap::new),
+            #[cfg(target_os = "macos")]
+            reviewed_replacement: None,
         }
     }
 
@@ -4170,8 +4393,19 @@ impl<'a> Placer<'a> {
         time: ModifiedTime,
         readable: bool,
     ) -> Result<FileTarget, ArchiveError> {
+        #[cfg(target_os = "macos")]
+        if let Some(reviewed) = &self.reviewed_replacement {
+            if !parent_actual.is_empty() {
+                return Err(ArchiveError::DestinationChanged);
+            }
+            reviewed.verify(directory, name)?;
+        }
         for _ in 0..3 {
             let Some(existing) = probe(directory, name)? else {
+                #[cfg(target_os = "macos")]
+                if self.reviewed_replacement.is_some() {
+                    return Err(ArchiveError::DestinationChanged);
+                }
                 match create_file_with_read(directory, name, readable) {
                     Ok(file) => {
                         return Ok(FileTarget::Write {
@@ -4194,7 +4428,15 @@ impl<'a> Placer<'a> {
                 Decision::Skip(reason) => Ok(FileTarget::Skip(reason)),
                 Decision::Replace => {
                     let folder = self.homes.absolute(parent_actual);
-                    match ReplacementStage::new(directory, &folder, &self.homes, false) {
+                    #[cfg(target_os = "macos")]
+                    let staged = if self.reviewed_replacement.is_some() {
+                        ReplacementStage::new_reviewed(directory, &folder)
+                    } else {
+                        ReplacementStage::new(directory, &folder, &self.homes, false)
+                    };
+                    #[cfg(not(target_os = "macos"))]
+                    let staged = ReplacementStage::new(directory, &folder, &self.homes, false);
+                    match staged {
                         Ok((stage, file)) => Ok(FileTarget::Write {
                             file,
                             name: name.to_owned(),
@@ -5031,6 +5273,8 @@ fn set_stage_mode(
 struct ReplacementStage {
     #[cfg(unix)]
     scratch: PrivateStage,
+    #[cfg(target_os = "macos")]
+    payload: &'static str,
     #[cfg(not(unix))]
     leaf: String,
     #[cfg(not(unix))]
@@ -5050,10 +5294,7 @@ impl ReplacementStage {
         {
             let scratch =
                 PrivateStage::new(destination, destination_path, ".arcforge-extract-", _homes)?;
-            match create_file_with_read(&scratch.directory, stage::PAYLOAD, true) {
-                Ok(file) => Ok((Self { scratch }, file)),
-                Err(error) => Err(scratch.setup_error(destination, error).into()),
-            }
+            Self::open_payload(scratch, destination, stage::PAYLOAD)
         }
         #[cfg(not(unix))]
         {
@@ -5088,6 +5329,52 @@ impl ReplacementStage {
         }
     }
 
+    #[cfg(unix)]
+    fn open_payload(
+        scratch: PrivateStage,
+        destination: &Dir,
+        payload: &'static str,
+    ) -> Result<(Self, File), StageError> {
+        match create_file_with_read(&scratch.directory, payload, true) {
+            Ok(file) => Ok((
+                Self {
+                    scratch,
+                    #[cfg(target_os = "macos")]
+                    payload,
+                },
+                file,
+            )),
+            Err(error) => Err(scratch.setup_error(destination, error).into()),
+        }
+    }
+
+    /// Keep a potentially displaced original out of temporary session
+    /// folders, whose contents are removed after the process ends.
+    #[cfg(target_os = "macos")]
+    fn new_reviewed(destination: &Dir, path: &Path) -> Result<(Self, File), StageError> {
+        if stage::exposure(destination)?.is_some() {
+            return Err(io::Error::other(ArchiveError::DestinationChanged).into());
+        }
+        let scratch = PrivateStage::create(
+            (destination, path, Holder::Destination),
+            destination,
+            ".arcforge-extract-",
+        )?;
+        Self::open_payload(scratch, destination, stage::REVIEWED_PAYLOAD)
+    }
+
+    #[cfg(unix)]
+    fn payload(&self) -> &'static str {
+        #[cfg(target_os = "macos")]
+        {
+            self.payload
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            stage::PAYLOAD
+        }
+    }
+
     /// The staged copy's path below the extraction root, where `parent` is
     /// the output folder it replaces a file in, or `None` when the stage is
     /// outside the destination, as on Unix.
@@ -5106,7 +5393,7 @@ impl ReplacementStage {
     fn path(&self) -> String {
         #[cfg(unix)]
         {
-            join(&self.scratch.path, stage::PAYLOAD)
+            join(&self.scratch.path, self.payload())
         }
         #[cfg(not(unix))]
         {
@@ -5118,7 +5405,7 @@ impl ReplacementStage {
     fn location<'a>(&'a self, _destination: &'a Dir) -> (&'a Dir, &'a str) {
         #[cfg(unix)]
         {
-            (&self.scratch.directory, stage::PAYLOAD)
+            (&self.scratch.directory, self.payload())
         }
         #[cfg(not(unix))]
         {

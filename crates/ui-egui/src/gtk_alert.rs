@@ -265,53 +265,78 @@ pub fn presenter(parent: impl Fn(AlertParent) -> Option<Parent> + 'static) -> Na
     zenity::warm_up();
     kdialog::warm_up();
     Box::new(move |alert, window| {
-        let gtk = if alert.close_requested.is_some() {
-            installed_helper(HELPER)
-        } else {
-            helper()
-        };
         // Named on the event loop; kept until the alert is answered, so a
         // Wayland handle stays valid for whichever dialog asks.
         let parent = parent(window);
         answer_on_thread(move || {
             let identifier = parent.as_ref().map(|parent| parent.identifier.as_str());
-            if kdialog::on_plasma() {
-                for kde in kde_helpers() {
-                    match ask(&kde, &alert, identifier, Toolkit::Kde) {
-                        Ok(answer) => return answer,
-                        Err(reason) => {
-                            eprintln!("arcforge: {reason}; falling back from the KDE alert")
-                        }
-                    }
-                }
-            }
-            if alert.close_requested.is_some() {
-                return gtk
-                    .as_deref()
-                    .ok_or_else(|| {
-                        "an installed ArcForge alert helper is required for this review".to_owned()
-                    })
-                    .and_then(|helper| ask(helper, &alert, identifier, Toolkit::Gtk))
-                    .unwrap_or_else(NativeAlertAnswer::Unavailable);
-            }
-            match kdialog::ask(&alert, identifier) {
-                Some(Ok(answer)) => return answer,
-                Some(Err(reason)) => eprintln!("arcforge: {reason}; asking with the GTK alert"),
-                None => {}
-            }
-            match gtk
-                .as_deref()
-                .map(|helper| ask(helper, &alert, identifier, Toolkit::Gtk))
-            {
-                Some(Ok(answer)) => answer,
-                Some(Err(reason)) => {
-                    eprintln!("arcforge: {reason}; asking with zenity");
-                    zenity::ask(&alert, identifier)
-                }
-                None => zenity::ask(&alert, identifier),
-            }
+            ask_alert(&alert, identifier)
         })
     })
+}
+
+/// Report a desktop launch failure before this process has an ArcForge window.
+#[cfg(target_os = "linux")]
+pub fn report_launch_failure(question: &str, detail: &str) -> NativeAlertAnswer {
+    ask_alert(
+        &NativeAlert {
+            question: question.into(),
+            detail: detail.into(),
+            details: None,
+            actions: Vec::new(),
+            loses_data: false,
+            destructive: None,
+            document_close: false,
+            kind: AlertKind::Error,
+            dismiss: Dismiss::Ok,
+            appearance: Appearance::System,
+            close_requested: None,
+        },
+        None,
+    )
+}
+
+fn ask_alert(alert: &NativeAlert, identifier: Option<&str>) -> NativeAlertAnswer {
+    let gtk = if alert.close_requested.is_some() {
+        installed_helper(HELPER)
+    } else {
+        helper()
+    };
+    if kdialog::on_plasma() {
+        for kde in kde_helpers() {
+            match ask(&kde, alert, identifier, Toolkit::Kde) {
+                Ok(answer) => return answer,
+                Err(reason) => {
+                    eprintln!("arcforge: {reason}; falling back from the KDE alert")
+                }
+            }
+        }
+    }
+    if alert.close_requested.is_some() {
+        return gtk
+            .as_deref()
+            .ok_or_else(|| {
+                "an installed ArcForge alert helper is required for this review".to_owned()
+            })
+            .and_then(|helper| ask(helper, alert, identifier, Toolkit::Gtk))
+            .unwrap_or_else(NativeAlertAnswer::Unavailable);
+    }
+    match kdialog::ask(alert, identifier) {
+        Some(Ok(answer)) => return answer,
+        Some(Err(reason)) => eprintln!("arcforge: {reason}; asking with the GTK alert"),
+        None => {}
+    }
+    match gtk
+        .as_deref()
+        .map(|helper| ask(helper, alert, identifier, Toolkit::Gtk))
+    {
+        Some(Ok(answer)) => answer,
+        Some(Err(reason)) => {
+            eprintln!("arcforge: {reason}; asking with zenity");
+            zenity::ask(alert, identifier)
+        }
+        None => zenity::ask(alert, identifier),
+    }
 }
 
 /// Keep the exported parent alive while its native editor is on screen.

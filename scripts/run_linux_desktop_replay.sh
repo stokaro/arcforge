@@ -96,6 +96,10 @@ start_ibus() {
 
 case "$session" in
 x11)
+    if ! command -v xprop >/dev/null; then
+        echo 'The X11 replay needs xprop from the x11-utils package.' >&2
+        exit 1
+    fi
     export XDG_CURRENT_DESKTOP=ArcForgeReplay XDG_SESSION_TYPE=x11 GDK_BACKEND=x11 GSETTINGS_BACKEND=memory
     unset WAYLAND_DISPLAY
     mkdir -p "$XDG_CONFIG_HOME/xdg-desktop-portal"
@@ -137,7 +141,7 @@ connection.sync()
     gdbus wait --session --timeout 20 org.freedesktop.portal.Desktop
     enable_accessibility
     [[ ${ARCFORGE_REPLAY_IME:-} == mozc ]] && start_ibus
-    packages+=(openbox xdg-desktop-portal xdg-desktop-portal-gtk)
+    packages+=(openbox x11-utils xdg-desktop-portal xdg-desktop-portal-gtk)
     ;;
 gnome)
     export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=GNOME XDG_SESSION_DESKTOP=gnome GNOME_SHELL_SESSION_MODE=user

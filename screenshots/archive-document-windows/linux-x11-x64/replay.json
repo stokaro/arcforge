@@ -1,0 +1,16 @@
+{
+  "status": "passed",
+  "source_commit": "5368bd4e530979d5cff0523e9c92bf6923a9eda6",
+  "os": "Linux-7.0.0-42-generic-x86_64-with-glibc2.39",
+  "session": "x11",
+  "input": "XTEST and Openbox native close",
+  "steps": [
+    "Two launches route a relative hard link and a second same-named archive to one process",
+    "Stage a rename in the first window without changing the second",
+    "Search in the second window while the first keeps the staged rename",
+    "Open the hard link from the installed desktop entry and focus the original staged archive",
+    "Cancel closing a dirty window while the other document remains open",
+    "Close the first window and keep the second window's search"
+  ],
+  "stage": "Close the first window and keep the second window's search"
+}

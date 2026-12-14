@@ -32,6 +32,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Go folder commands](archive-folder-go/README.md) | Open Folder, Enclosing Folder, and history on macOS, Windows Server, Linux X11, GNOME Wayland, and Plasma Wayland |
 | [Native workspace states](workspace-native-states/README.md) | Matched fresh-start, loaded, staged, saved, changed-on-disk, extraction, recovery, read-only and password states on macOS, Windows, Linux X11, GNOME Wayland, and Plasma Wayland |
 | [Native archive workflow](native-archive-workflow/README.md) | macOS, Windows, GNOME Shell, and Plasma Wayland from the system Open chooser through detached Preview, focus return, and verified Save As cancellation and completion |
+| [Desktop file actions](desktop-file-actions/README.md) | Packaged macOS Finder Services, verified archive test, native extraction chooser, multi-file compression selection, and Desktop Setup |
 | [Rename the open archive on native desktops](archive-file-relocation/README.md) | Native GTK, KDE, and Windows choosers, Escape and focus return, and a byte-identical archive at its new path |
 | [Desktop archive shortcuts](desktop-menu-shortcuts/README.md) | Windows startup access keys, archive shortcuts on Windows and Linux X11, AppKit File → Close Archive, and native dirty-close dialogs and focus on GNOME and Plasma Wayland |
 | [Close archive search](close-archive-search/README.md) | Clear a filter, hide Search, and reopen it with the command strip shown or hidden |
@@ -59,6 +60,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Windows Settings dialog](windows-native-settings/README.md) | Owned Win32 Settings with General and Toolbar pages, keyboard and pointer input, minimum size, and MSAA roles |
 | [Settings accessibility](secondary-window-accessibility/README.md) | Opening and operating the separate Settings window through native accessibility APIs |
 | [General Settings](general-settings/README.md) | CP850 review and Cancel, native Reset, focus restoration, and a separate scrollable command catalog |
+| [Full-screen archive image browsing](fullscreen-image-browsing/README.md) | Fit and filtered navigation on macOS, Windows, and Linux X11 |
 | [Detached Preview on Linux Wayland](wayland-detached-preview/README.md) | Native caption and resizing, AT-SPI Text and Hex actions, byte-checked clipboard, and return to the archive on GNOME and Plasma |
 | [Archive Paste and the system clipboard](archive-paste-clipboard/README.md) | Grouped Cut and Copy, Search focus, stale clipboard refusal, and Undo/Redo on Windows, GNOME, and Plasma |
 | [Open by Path on Linux](linux-open-by-path/README.md) | Owned GTK and Qt/Breeze path prompts on X11, GNOME Shell Wayland, and Plasma Wayland. Cancel and reopen the retained path |
@@ -127,6 +129,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Archive table on macOS](macos-archive-table/README.md) | macOS native-window captures, cross-platform client scenes, and interactive column and path checks |
 | [Compact archive views](archive-views/README.md) | List, Flat List, Columns, and Icons on GNOME and Plasma Wayland, plus native icon name clicks on macOS and Windows |
 | [Owned Linux file picker fallback](linux-owned-file-chooser/README.md) | X11 and Wayland fallback ownership and focus, GTK portal Open, and KDE portal Open, extraction, and Save As |
+| [Independent archive windows](archive-document-windows/README.md) | Same-named archives, reopening through the desktop entry, and retained search on Linux X11 |
 | [Archive images in macOS Quick Look](macos-archive-quick-look/README.md) | System image preview, keyboard dismissal, focus return, and detached text fallback |
 | [Archive preview in the File Explorer preview pane](native-archive-preview/windows/README.md) | ArcForge's preview handler on Windows Server 2025 x64 and Windows 11 ARM64 at 100% and 125% display scale: a ZIP read in place, RAR, 7z, TAR and .tar.gz through the bounded copy, the 256 MiB limit, every message state, rows as tall as Explorer's, dark mode and high contrast |
 | [Inspector preview on macOS](macos-inspector-preview/README.md) | Native macOS window with the PNG preview below the file name, plus the Hex regression |
@@ -137,10 +140,12 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Streaming large previews on Windows and GNOME](native-stream-preview/README.md) | Stop and retry, changing selection or archive source, and verified solid 7z and unknown-length gzip previews |
 | [Large PDFs in macOS Quick Look](macos-large-pdf-quick-look/README.md) | AppKit action, rendered PDF, focus return, and temporary file cleanup on macOS 15 and 26 |
 | [Desktop preview size and PDF scrolling](preview-limits/README.md) | Reproduction and test coverage for the 25 MiB boundary, PDF scrolling, and the final lines of a long text preview |
+| [Embedded PDF on macOS](macos-embedded-pdf/README.md) | The system PDF view and original Hex bytes in the same detached window on macOS 26 and 15 |
 | [Native type sizes](native-type-metrics/README.md) | Each platform's body, row and monospace sizes with a text preview, and list text measured against the AppKit, Win32 and GTK lists in light and dark, on macOS 26, Windows and Linux |
 | [Live appearance on Plasma Wayland](plasma-live-appearance/README.md) | Breeze and workspace palette changes in one loaded archive, including the Light override and return to Follow System Style |
 | [Dark appearance](system-appearance/README.md) | The staged-changes window, the unsaved-changes alert and the row menu in the dark appearance on macOS 26, Windows and Linux |
-| [Copy archive entries to Finder](macos-finder-archive-drop/README.md) | Selected ZIP entries delivered to Finder on macOS 15 and 26, with Escape and repeated-drop evidence |
+| [Copy archive entries to Finder](macos-finder-archive-drop/README.md) | Selected ZIP entries delivered to Finder on macOS 15 and 26, with Escape, Cancel, and Keep Both evidence |
+| [Drop archive entries onto apps](archive-app-drop/README.md) | Recorded copies opened from an app window, TextEdit's Dock icon, Notepad and Mousepad, with the update, quit and before-closing questions on macOS 15 and 26, Windows x64 and ARM64, and Linux X11 |
 | [Copy archive entries on Wayland](wayland-archive-drop/README.md) | A mixed selection delivered to Nautilus and recovery of a Mousepad edit after quitting |
 | [Drop targets while dragging](zip-drag-targets/README.md) | A collapsed folder opened under a held drag with its rows outlined, and the staged move, on macOS 26, Windows and Linux |
 | [New Folder](zip-new-folder/README.md) | A staged new folder with its name editor open and the platform default name on macOS 26, Windows and Linux |

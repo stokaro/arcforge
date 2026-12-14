@@ -2052,6 +2052,16 @@ impl ArchiveWorkspace {
         self.request_transition(super::lifecycle::Transition::NewArchive, context);
     }
 
+    /// Start the ordinary creation review with a file manager's selection.
+    /// The desktop gives this request an empty, idle archive workspace.
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    pub fn new_archive_from_files(&mut self, paths: Vec<PathBuf>, context: &egui::Context) {
+        if !paths.is_empty() && self.document.is_none() && self.workspace_idle() {
+            self.request_new_archive(None, context);
+            self.creation_sources_picked(Some(paths));
+        }
+    }
+
     pub(super) fn begin_new_archive(&mut self) {
         if !self.has(arcforge_core::EditionFeature::Creating) {
             return;
@@ -3509,6 +3519,45 @@ mod tests {
             .position(|format| *format == chosen)
             .unwrap_or_else(|| panic!("the panel does not offer {chosen:?}"));
         workspace.creation_destination_picked(Some(destination), Some(index), context);
+    }
+
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn file_manager_compression_reviews_the_selection_before_writing() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("-One.txt");
+        let directory = folder.path().join("Two files");
+        std::fs::write(&file, b"first").unwrap();
+        std::fs::create_dir(&directory).unwrap();
+        std::fs::write(directory.join("Contents.txt"), b"second").unwrap();
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        workspace.new_archive_from_files(vec![file.clone(), directory.clone()], &context);
+        let creation = workspace.new_archive.as_ref().unwrap();
+        let (alert, _) = creation.offer(workspace.appearance, true).unwrap();
+        assert!(
+            alert.detail.contains("2 items selected"),
+            "{}",
+            alert.detail
+        );
+        assert_eq!(creation.sources, [file.clone(), directory.clone()]);
+        assert!(creation.inputs.is_none());
+
+        choose(&mut workspace, &context, "Review Contents…");
+        finish_job(&mut workspace);
+        let creation = workspace.new_archive.as_ref().unwrap();
+        let (alert, _) = creation.offer(workspace.appearance, true).unwrap();
+        let review = alert.details.as_deref().unwrap();
+        assert!(review.contains("-One.txt"), "{review}");
+        assert!(review.contains("Two files/Contents.txt"), "{review}");
+        workspace.answer_creation_alert(NativeAlertAnswer::Cancel, None, &context);
+        assert!(workspace.new_archive.is_none());
+        assert_eq!(std::fs::read(&file).unwrap(), b"first");
+        assert_eq!(
+            std::fs::read(directory.join("Contents.txt")).unwrap(),
+            b"second"
+        );
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 2);
     }
 
     #[test]

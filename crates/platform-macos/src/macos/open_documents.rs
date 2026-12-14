@@ -2,6 +2,7 @@
 //! `NSWorkspace` (a Quick Look extension's Open button among them) send
 //! instead of passing the files on the command line.
 
+use std::os::unix::ffi::OsStringExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -9,13 +10,17 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use objc2::rc::Retained;
 use objc2::{ClassType, MainThreadOnly, define_class, msg_send, sel};
-use objc2_app_kit::{NSApplication, NSApplicationWillFinishLaunchingNotification};
+use objc2_app_kit::{
+    NSApplication, NSApplicationDidUnhideNotification,
+    NSApplicationWillFinishLaunchingNotification, NSPasteboard, NSPasteboardTypeFileURL,
+};
 use objc2_foundation::{
-    MainThreadMarker, NSAppleEventDescriptor, NSAppleEventManager, NSData, NSNotification,
-    NSNotificationCenter, NSObject, NSObjectProtocol, NSURL, NSURLBookmarkResolutionOptions,
+    MainThreadMarker, NSAppleEventDescriptor, NSAppleEventManager, NSBundle, NSData,
+    NSNotification, NSNotificationCenter, NSObject, NSObjectProtocol, NSString, NSURL,
+    NSURLBookmarkResolutionOptions,
 };
 
-use crate::{ListenError, OpenRequest};
+use crate::{ListenError, OpenIntent, OpenRequest};
 
 /// A four-character code (`AEEventClass`, `AEEventID`, `AEKeyword`,
 /// `DescType`), as the C headers spell it.
@@ -57,6 +62,8 @@ static RESOLVER: Mutex<Option<Sender<Pending>>> = Mutex::new(None);
 enum Item {
     /// A file URL's path, as the sender spelled it.
     Path(PathBuf),
+    /// Finder can put a file ID URL on the Services pasteboard.
+    FileReferenceUrl(String),
     /// A bookmark, alias, FSRef or FSSpec record (its type and data), for
     /// the resolver thread.
     Reference { kind: u32, data: Vec<u8> },
@@ -68,6 +75,7 @@ enum Item {
 #[derive(Debug, Default, Eq, PartialEq)]
 struct Pending {
     items: Vec<Item>,
+    intent: OpenIntent,
     /// ArcForge was active when the event arrived.
     activated: bool,
 }
@@ -95,6 +103,16 @@ define_class!(
         #[unsafe(method(applicationWillFinishLaunching:))]
         fn will_finish_launching(&self, _notification: &NSNotification) {
             self.install_handler();
+            self.install_services_provider();
+        }
+
+        // SAFETY: NSNotificationCenter passes the matching notification.
+        #[unsafe(method(applicationDidUnhide:))]
+        fn did_unhide(&self, _notification: &NSNotification) {
+            let wake = inbox().wake.clone();
+            if let Some(wake) = wake {
+                wake();
+            }
         }
 
         // SAFETY: NSAppleEventManager calls an event handler's selector with
@@ -121,10 +139,37 @@ define_class!(
             if pending.items.is_empty() {
                 return;
             }
-            let resolver = RESOLVER.lock().unwrap_or_else(PoisonError::into_inner);
-            if let Some(resolver) = resolver.as_ref() {
-                // The thread runs for the life of the process.
-                let _ = resolver.send(pending);
+            let _ = enqueue(pending);
+        }
+
+        // SAFETY: AppKit calls the selector declared in NSServices on the
+        // main thread with its pasteboard, user data and optional error slot.
+        #[unsafe(method(archiveFileService:userData:error:))]
+        fn archive_file_service(
+            &self,
+            pasteboard: &NSPasteboard,
+            user_data: Option<&NSString>,
+            error: Option<&mut *mut NSString>,
+        ) {
+            let result = service_request(pasteboard, user_data).and_then(|pending| {
+                enqueue(pending).then_some(()).ok_or("ArcForge could not receive the selected files.")
+            });
+            match result {
+                Ok(()) => {
+                    // This is an explicit Finder command that can open a review
+                    // or chooser. Ordinary background opens never use this path.
+                    let app = NSApplication::sharedApplication(self.mtm());
+                    if app.isHidden() {
+                        app.unhide(None);
+                    }
+                    #[allow(deprecated, reason = "activate() needs macOS 14")]
+                    app.activateIgnoringOtherApps(true);
+                }
+                Err(message) => {
+                    if let Some(error) = error {
+                        *error = Retained::autorelease_ptr(NSString::from_str(message));
+                    }
+                }
             }
         }
     }
@@ -136,6 +181,21 @@ impl OpenDocumentsTarget {
         // SAFETY: NSObject's designated initializer, after the (empty) Rust
         // ivars were set.
         unsafe { msg_send![super(allocated), init] }
+    }
+
+    fn install_services_provider(&self) {
+        if NSBundle::mainBundle()
+            .objectForInfoDictionaryKey(&NSString::from_str("NSServices"))
+            .is_some()
+        {
+            // SAFETY: The bundled NSServices entries name this target's
+            // archiveFileService:userData:error: selector. The listener
+            // retains the target for the process lifetime.
+            unsafe {
+                NSApplication::sharedApplication(self.mtm())
+                    .setServicesProvider(Some(self.as_ref()))
+            };
+        }
     }
 
     /// Replace AppKit's handler for open-documents events with this target.
@@ -192,10 +252,19 @@ pub(crate) fn listen() -> Result<(), ListenError> {
             Some(NSApplicationWillFinishLaunchingNotification),
             None,
         );
+        NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
+            &target,
+            sel!(applicationDidUnhide:),
+            Some(NSApplicationDidUnhideNotification),
+            None,
+        );
     }
     // An application that has already finished launching posts no further
     // launch notification; it receives later events through this handler.
     target.install_handler();
+    if NSApplication::sharedApplication(mtm).isRunning() {
+        target.install_services_provider();
+    }
     // The observer and the event handler hold the target unretained for the
     // rest of the process.
     std::mem::forget(target);
@@ -223,6 +292,10 @@ pub(crate) fn set_waker(wake: Wake) {
     if pending {
         wake();
     }
+}
+
+pub(crate) fn application_is_hidden() -> bool {
+    MainThreadMarker::new().is_some_and(|mtm| NSApplication::sharedApplication(mtm).isHidden())
 }
 
 pub(crate) fn take() -> Vec<OpenRequest> {
@@ -296,15 +369,82 @@ fn read_item(item: &NSAppleEventDescriptor) -> Option<Item> {
 /// file system representation decomposes precomposed names and fails for
 /// bytes that are not UTF-8.
 fn url_path(url: &NSURL) -> Option<PathBuf> {
-    use std::os::unix::ffi::OsStringExt;
-
     if !url.isFileURL() {
         return None;
     }
     let text = url.absoluteURL()?.absoluteString()?.to_string();
+    path_from_file_url(&text)
+}
+
+fn path_from_file_url(text: &str) -> Option<PathBuf> {
     Some(PathBuf::from(std::ffi::OsString::from_vec(
-        crate::file_url::file_url_path(&text)?,
+        crate::file_url::file_url_path(text)?,
     )))
+}
+
+fn enqueue(pending: Pending) -> bool {
+    RESOLVER
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+        .is_some_and(|resolver| resolver.send(pending).is_ok())
+}
+
+fn service_request(
+    pasteboard: &NSPasteboard,
+    user_data: Option<&NSString>,
+) -> Result<Pending, &'static str> {
+    let intent = match user_data.map(ToString::to_string).as_deref() {
+        Some("compress") => OpenIntent::Compress,
+        Some("extract") => OpenIntent::Extract,
+        Some("test") => OpenIntent::Test,
+        _ => return Err("ArcForge did not recognize the Finder action."),
+    };
+    let no_files = "Select files or folders in Finder first.";
+    let selection = pasteboard.pasteboardItems().ok_or(no_files)?;
+    let count = selection.count();
+    if count == 0 {
+        return Err(no_files);
+    }
+    if intent != OpenIntent::Compress && count != 1 {
+        return Err("Select one archive for this Finder action.");
+    }
+
+    // Match the request budget on the other desktop launch paths. Bound
+    // both the number of items copied and the bytes retained by the queue.
+    let mut budget = 8 * 1024 * 1024usize;
+    let too_large = "This Finder selection is too large for ArcForge.";
+    budget = budget.checked_sub(count).ok_or(too_large)?;
+    // SAFETY: AppKit exports the file URL pasteboard type for the process lifetime.
+    let file_url_type = unsafe { NSPasteboardTypeFileURL };
+    let mut items = Vec::new();
+    for item in selection.iter() {
+        let local_file = "Every selected item must be a local file or folder.";
+        let text = item.stringForType(file_url_type).ok_or(local_file)?;
+        if text.length() > budget {
+            return Err(too_large);
+        }
+        let text = text.to_string();
+        budget = budget.checked_sub(text.len()).ok_or(too_large)?;
+        let path = path_from_file_url(&text).ok_or(local_file)?;
+        // Resolving a Finder file ID can touch the file system, so keep its URL
+        // intact until the resolver runs. Ordinary URLs keep the sender's bytes.
+        let item = if path
+            .as_os_str()
+            .as_encoded_bytes()
+            .starts_with(b"/.file/id=")
+        {
+            Item::FileReferenceUrl(text)
+        } else {
+            Item::Path(path)
+        };
+        items.push(item);
+    }
+    Ok(Pending {
+        items,
+        activated: true,
+        intent,
+    })
 }
 
 fn resolve_requests(requests: Receiver<Pending>) {
@@ -327,19 +467,25 @@ fn resolve(pending: Pending) -> OpenRequest {
     let mut paths = Vec::new();
     let mut unresolved = 0;
     for item in pending.items {
-        match item {
-            Item::Path(path) => paths.push(path),
-            Item::Reference { kind, data } => match resolve_reference(kind, &data) {
-                Some(path) => paths.push(path),
-                None => unresolved += 1,
-            },
-            Item::Unresolved => unresolved += 1,
+        let path = match item {
+            Item::Path(path) => Some(path),
+            Item::FileReferenceUrl(text) => NSURL::URLWithString(&NSString::from_str(&text))
+                .filter(|url| url.isFileReferenceURL())
+                .and_then(|url| url.filePathURL())
+                .and_then(|url| canonical_file_url_path(&url)),
+            Item::Reference { kind, data } => resolve_reference(kind, &data),
+            Item::Unresolved => None,
+        };
+        match path {
+            Some(path) => paths.push(path),
+            None => unresolved += 1,
         }
     }
     OpenRequest {
         paths,
         unresolved,
         activated,
+        intent: pending.intent,
     }
 }
 
@@ -368,7 +514,11 @@ fn resolve_reference(kind: u32, data: &[u8]) -> Option<PathBuf> {
         };
         descriptor?.fileURLValue()?
     };
-    let path = url_path(&url)?;
+    canonical_file_url_path(&url)
+}
+
+fn canonical_file_url_path(url: &NSURL) -> Option<PathBuf> {
+    let path = url_path(url)?;
     // Foundation spells a resolved reference decomposed (NFD), even when the
     // name on disk is precomposed, and spells /tmp as /private/tmp, having
     // followed its symbolic links. realpath returns the file system's own
@@ -441,7 +591,107 @@ mod tests {
             paths,
             unresolved,
             activated: false,
+            intent: OpenIntent::OpenArchives,
         }
+    }
+
+    fn pasteboard(urls: &[&str]) -> Retained<NSPasteboard> {
+        use objc2::runtime::ProtocolObject;
+        use objc2_app_kit::{NSPasteboardItem, NSPasteboardWriting};
+        use objc2_foundation::NSArray;
+
+        let board = NSPasteboard::pasteboardWithUniqueName();
+        let items: Vec<Retained<ProtocolObject<dyn NSPasteboardWriting>>> = urls
+            .iter()
+            .map(|url| {
+                let item = NSPasteboardItem::new();
+                // SAFETY: AppKit exports the constant for the process lifetime.
+                let file_url_type = unsafe { NSPasteboardTypeFileURL };
+                assert!(item.setString_forType(&NSString::from_str(url), file_url_type));
+                ProtocolObject::from_retained(item)
+            })
+            .collect();
+        assert!(board.writeObjects(&NSArray::from_retained_slice(&items)));
+        board
+    }
+
+    #[test]
+    fn finder_services_keep_ordered_native_paths_and_reject_partial_selections() {
+        let files = pasteboard(&[
+            "file:///tmp/-a%20b",
+            "file:///tmp/%e6%97%a5",
+            "file:///tmp/%ff",
+        ]);
+        let compress = NSString::from_str("compress");
+        let extract = NSString::from_str("extract");
+        let test = NSString::from_str("test");
+        assert_eq!(
+            resolve(service_request(&files, Some(&compress)).unwrap()),
+            OpenRequest {
+                paths: vec![
+                    path(b"/tmp/-a b"),
+                    path("/tmp/日".as_bytes()),
+                    path(b"/tmp/\xff")
+                ],
+                unresolved: 0,
+                activated: true,
+                intent: OpenIntent::Compress,
+            }
+        );
+        assert!(service_request(&files, Some(&extract)).is_err());
+
+        let mixed = pasteboard(&["file:///tmp/a", "file://elsewhere/tmp/b"]);
+        assert!(service_request(&mixed, Some(&compress)).is_err());
+        let single = pasteboard(&["file:///tmp/one.zip"]);
+        assert_eq!(
+            service_request(&single, Some(&extract)).unwrap().intent,
+            OpenIntent::Extract
+        );
+        assert_eq!(
+            service_request(&single, Some(&test)).unwrap().intent,
+            OpenIntent::Test
+        );
+    }
+
+    #[test]
+    fn finder_services_resolve_file_references_after_receiving_the_selection() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let archive = directory.path().join("-café 日本.zip");
+        std::fs::write(&archive, b"").expect("fixture");
+        let reference = NSURL::from_file_path(&archive)
+            .expect("file URL")
+            .fileReferenceURL()
+            .expect("file reference URL");
+        let text = reference
+            .absoluteString()
+            .expect("absolute URL")
+            .to_string();
+        let board = pasteboard(&[&text]);
+        let test = NSString::from_str("test");
+        let pending = service_request(&board, Some(&test)).expect("accept reference");
+
+        let renamed = archive.with_file_name("-renamed café 日本.zip");
+        std::fs::rename(archive, &renamed).expect("rename before resolving");
+        assert_eq!(
+            resolve(pending),
+            OpenRequest {
+                paths: vec![std::fs::canonicalize(&renamed).expect("canonical path")],
+                unresolved: 0,
+                activated: true,
+                intent: OpenIntent::Test,
+            }
+        );
+        let pending = service_request(&board, Some(&test)).expect("accept reference");
+        std::fs::remove_file(renamed).expect("remove before resolving");
+        assert_eq!(
+            resolve(pending),
+            OpenRequest {
+                paths: Vec::new(),
+                unresolved: 1,
+                activated: true,
+                intent: OpenIntent::Test,
+            }
+        );
     }
 
     /// A bookmark item, as Launch Services sends for Finder and `open -a`.

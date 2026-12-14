@@ -8,7 +8,7 @@ use super::new_archive::platform_case;
 use super::{
     Appearance, ArchiveWorkspace, FilesAction, FilterStart, HelpItem, ListingFormat, ListingScope,
     MenuCommand, MenuEntry, MoveTarget, PresetChoice, PresetMenu, ToolbarState,
-    WorkspaceCommand as Command, appearance, entry_views, native_path, preferences,
+    WorkspaceCommand as Command, appearance, entry_views, preferences,
     preset_use::{EDIT_PRESETS, NO_PRESET},
 };
 
@@ -133,7 +133,8 @@ fn shortcut(command: &Command) -> Option<KeyboardShortcut> {
         Command::TestArchive => (ctrl, Key::T),
         Command::ShowActivity => (ctrl, Key::J),
         Command::FindCommand => (shift_ctrl, Key::P),
-        Command::CloseWindow if !cfg!(windows) => (ctrl, Key::Q),
+        Command::QuitApplication if !cfg!(windows) => (ctrl, Key::Q),
+        Command::NewWindow => (ctrl | Modifiers::ALT, Key::N),
         Command::RefreshSelectedPlace => (Modifiers::NONE, Key::F5),
         Command::FocusSearch => return Some(SEARCH_ARCHIVE),
         Command::FocusFilesSearch => return Some(SEARCH_FILES),
@@ -1067,20 +1068,44 @@ impl ArchiveWorkspace {
     }
 
     fn file_menu(&self, state: &ToolbarState) -> Vec<MenuEntry> {
-        let recent = self
+        let mut recent: Vec<_> = self
             .recent_archives
             .iter()
             .map(|path| {
                 super::row_menu::named_item(
-                    &native_path::bounded(std::path::Path::new(
-                        path.file_name().unwrap_or(path.as_os_str()),
-                    )),
+                    &self.recent_archive_name(path),
                     state.can_open,
                     None,
                     MenuCommand::Files(FilesAction::OpenArchive(path.clone())),
                 )
             })
             .collect();
+        if !recent.is_empty() {
+            let removals = self
+                .recent_archives
+                .iter()
+                .map(|path| {
+                    super::row_menu::named_item(
+                        &self.recent_archive_name(path),
+                        true,
+                        None,
+                        MenuCommand::RecentArchive(super::RecentArchiveChange::Removed(
+                            path.clone(),
+                        )),
+                    )
+                })
+                .collect();
+            recent.extend([
+                MenuEntry::Separator,
+                submenu("Remove from Recents", true, removals),
+                super::row_menu::item(
+                    "Clear Recent Archives",
+                    true,
+                    None,
+                    MenuCommand::RecentArchive(super::RecentArchiveChange::Cleared),
+                ),
+            ]);
+        }
         let export = [
             ("Full Archive", ListingScope::Archive),
             ("Current View", ListingScope::CurrentView),
@@ -1122,6 +1147,9 @@ impl ArchiveWorkspace {
             ),
             submenu("Move Archive To", true, self.move_menu()),
         ];
+        if self.managed_windows {
+            menu.insert(1, action("New Window", true, Command::NewWindow));
+        }
         menu.extend([
             MenuEntry::Separator,
             action("Save", state.can_save || state.can_save_as, Command::Save),
@@ -1254,7 +1282,7 @@ impl ArchiveWorkspace {
             action(
                 if cfg!(windows) { "Exit" } else { "Quit" },
                 true,
-                Command::CloseWindow,
+                Command::QuitApplication,
             ),
         ]);
         menu
@@ -1417,6 +1445,11 @@ pub(super) fn view(state: &ToolbarState) -> Vec<MenuEntry> {
             "Open Preview Window",
             state.can_open_preview_window,
             Command::OpenPreviewWindow,
+        ),
+        action(
+            "Browse Images in Full Screen",
+            state.can_browse_images,
+            Command::BrowseImagesFullScreen,
         ),
         marked(
             "Large List Icons",

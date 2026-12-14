@@ -1340,7 +1340,13 @@ fn aborting_a_save_withdraws_its_dialog_and_a_late_approval_cannot_publish() {
 #[test]
 fn canceling_native_metadata_review_during_close_keeps_the_archive_and_edits() {
     let fixture = Fixture::new(b"unused.txt");
-    let original = stored_zip_records(&[(b"notes.txt", b"old", 0)], Some((1000, 0o100644)));
+    // The replacement writes a new modification time but has no access
+    // time to replace the old one with.
+    let original = stored_zip_records_with_access(
+        &[(b"notes.txt", b"old", 0)],
+        Some((1000, 0o100644)),
+        Some(2000),
+    );
     fs::write(&fixture.path, &original).unwrap();
     let input = fixture.directory.join("notes.txt");
     fs::write(&input, b"replacement").unwrap();
@@ -3413,6 +3419,15 @@ fn stored_zip_records(
     entries: &[(&[u8], &[u8], u16)],
     utc_and_mode: Option<(u32, u32)>,
 ) -> Vec<u8> {
+    stored_zip_records_with_access(entries, utc_and_mode, None)
+}
+
+/// With `access`, each extended timestamp also holds an access time.
+fn stored_zip_records_with_access(
+    entries: &[(&[u8], &[u8], u16)],
+    utc_and_mode: Option<(u32, u32)>,
+    access: Option<u32>,
+) -> Vec<u8> {
     fn u16le(output: &mut Vec<u8>, value: u16) {
         output.extend(value.to_le_bytes());
     }
@@ -3424,9 +3439,12 @@ fn stored_zip_records(
     let mut extra = Vec::new();
     if let Some((seconds, _)) = utc_and_mode {
         u16le(&mut extra, 0x5455);
-        u16le(&mut extra, 5);
-        extra.push(1);
+        u16le(&mut extra, if access.is_some() { 9 } else { 5 });
+        extra.push(if access.is_some() { 3 } else { 1 });
         u32le(&mut extra, seconds);
+        if let Some(access) = access {
+            u32le(&mut extra, access);
+        }
     }
     let extra_size = u16::try_from(extra.len()).expect("small extra field");
     let made_by = if utc_and_mode.is_some() { 0x0314 } else { 20 };
@@ -3511,6 +3529,7 @@ fn preview(entry: EntryId) -> PreparedPreview {
             bytes: Arc::new(b"hi".to_vec()),
             crc32_verified: true,
         },
+        None,
         None,
         &CancellationToken::new(),
     )
@@ -4511,7 +4530,7 @@ fn retry_stalled_paged_preview(path: PathBuf, content: &[u8]) {
 
 #[cfg(target_os = "macos")]
 #[test]
-fn the_preview_window_offers_quick_look_for_a_large_pdf() {
+fn a_large_pdf_keeps_the_same_window_and_verified_file_when_switching_to_hex() {
     use std::io::Write as _;
 
     let fixture = Fixture::new(b"archive.pdf");
@@ -4550,6 +4569,20 @@ fn the_preview_window_offers_quick_look_for_a_large_pdf() {
     let mut workspace = opened_workspace(&fixture, &context);
     workspace.show_inspector = false;
     workspace.native_toolbar_attached = true;
+    let shown = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let native_surface = std::rc::Rc::clone(&shown);
+    workspace.set_embedded_quick_look(
+        |_, _| true,
+        move |request| {
+            let file = match request {
+                EmbeddedQuickLookRequest::Show { file, .. } => Some(Arc::clone(file)),
+                EmbeddedQuickLookRequest::Hide | EmbeddedQuickLookRequest::Release => None,
+            };
+            let visible = file.is_some();
+            *native_surface.borrow_mut() = file;
+            visible
+        },
+    );
     workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
     workspace.open_preview_window(&context);
     finish_job(&mut workspace);
@@ -4588,20 +4621,65 @@ fn the_preview_window_offers_quick_look_for_a_large_pdf() {
     workspace.worker = real_worker;
     workspace.open_pdf_in_quick_look(&context);
     finish_job(&mut workspace);
-    let presentation = workspace
-        .native_quick_look()
-        .expect("verified PDF to hand off");
-    assert!(presentation.from_preview_window);
-    let file = Arc::clone(presentation.file);
+    let window = workspace.preview_window;
+    let document = workspace.document.as_ref().unwrap().clone();
+    let paint = |workspace: &mut ArchiveWorkspace| {
+        context
+            .run_ui(Default::default(), |ui| {
+                workspace.show_range_preview(ui, &document, 0)
+            })
+            .textures_delta
+            .clear();
+    };
+    context.set_embed_viewports(false);
+    paint(&mut workspace);
+    let file = shown
+        .borrow()
+        .as_ref()
+        .expect("PDF inside the preview")
+        .clone();
     let path = file.path().to_owned();
     assert_eq!(path.file_name().unwrap(), "Preview.pdf");
     assert!(path.metadata().unwrap().permissions().readonly());
     assert_eq!(fs::read(&path).unwrap(), payload);
-    workspace.native_quick_look_closed(&context);
     assert!(workspace.native_quick_look().is_none());
-    assert!(workspace.preview_window.is_some());
-    assert!(workspace.range_preview.is_some());
-    assert!(path.exists(), "the native item still owns a lease");
+
+    workspace.preview_show_image = false;
+    workspace.preview_hex = true;
+    paint(&mut workspace);
+    assert!(shown.borrow().is_none(), "Hex has the full content area");
+    assert_eq!(workspace.preview_window, window);
+
+    let page = workspace.range_preview.as_ref().unwrap();
+    let source = Some(Arc::clone(&page.source));
+    let offset = arcforge_core::archive::PREVIEW_WINDOW_BYTES;
+    workspace.load_range_page(Arc::clone(&document), 0, source, offset as u64, &context);
+    finish_job(&mut workspace);
+    let page = workspace.range_preview.as_ref().unwrap();
+    assert_eq!(page.content.window.bytes, payload[offset..offset * 2]);
+
+    let request = workspace.request;
+    workspace.open_pdf_in_quick_look(&context);
+    assert_eq!(
+        workspace.request, request,
+        "switching back should reuse the verified file"
+    );
+    paint(&mut workspace);
+    assert!(
+        shown
+            .borrow()
+            .as_ref()
+            .is_some_and(|shown| Arc::ptr_eq(shown, &file))
+    );
+    assert_eq!(workspace.preview_window, window);
+    workspace.close_preview_window();
+    assert!(workspace.preview_window.is_none());
+    assert!(workspace.range_preview.is_none());
+    assert!(shown.borrow().is_none());
+    assert!(
+        path.exists(),
+        "an outstanding native lease keeps the file alive"
+    );
     drop(file);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
     while path.exists() {
@@ -7952,6 +8030,62 @@ fn compact_application_file_menu_reaches_settings_with_mouse_and_keyboard() {
 }
 
 #[test]
+fn recent_archives_from_two_windows_are_present_on_the_next_launch() {
+    let first = Fixture::new(b"first.txt");
+    let second = Fixture::new(b"second.txt");
+    let settings = first.directory.join("settings.json");
+    let context = egui::Context::default();
+    let mut first_window = ArchiveWorkspace::default();
+    let mut second_window = ArchiveWorkspace::default();
+    first_window.load_settings(settings.clone(), &context);
+    second_window.load_settings(settings.clone(), &context);
+
+    first_window.open(first.path.clone(), &context);
+    finish_job(&mut first_window);
+    first_window.poll_background(&context);
+    drop(first_window);
+
+    second_window.open(second.path.clone(), &context);
+    finish_job(&mut second_window);
+    second_window.poll_background(&context);
+    drop(second_window);
+
+    let mut reopened = ArchiveWorkspace::default();
+    reopened.load_settings(settings, &context);
+    assert_eq!(
+        reopened.recent_archives,
+        [second.path.clone(), first.path.clone()]
+    );
+    assert_ne!(
+        reopened.recent_archive_name(&first.path),
+        reopened.recent_archive_name(&second.path)
+    );
+
+    let settings = first.directory.join("settings.json");
+    reopened.run_menu_command(
+        MenuCommand::RecentArchive(RecentArchiveChange::Removed(first.path.clone())),
+        &context,
+    );
+    drop(reopened);
+
+    let mut after_remove = ArchiveWorkspace::default();
+    after_remove.load_settings(settings.clone(), &context);
+    assert_eq!(
+        after_remove.recent_archives,
+        std::slice::from_ref(&second.path)
+    );
+    after_remove.run_menu_command(
+        MenuCommand::RecentArchive(RecentArchiveChange::Cleared),
+        &context,
+    );
+    drop(after_remove);
+
+    let mut after_clear = ArchiveWorkspace::default();
+    after_clear.load_settings(settings, &context);
+    assert!(after_clear.recent_archives.is_empty());
+}
+
+#[test]
 fn compact_application_recent_submenu_reveals_the_keyboard_target() {
     use egui::{Event, Key, Modifiers};
 
@@ -8012,7 +8146,12 @@ fn compact_application_recent_submenu_reveals_the_keyboard_target() {
     assert!(visible(&opened, "Previous 1.zip"));
     assert!(!visible(&opened, archive_name));
 
-    render(&mut workspace, Some(Key::ArrowUp));
+    // Wrap past Clear Recent Archives and Remove from Recents to the oldest
+    // archive. The keyboard target scrolls into the visible menu.
+    for _ in 0..3 {
+        render(&mut workspace, Some(Key::ArrowUp));
+        render(&mut workspace, None);
+    }
     assert!((0..4).any(|_| visible(&render(&mut workspace, None), archive_name)));
     render(&mut workspace, Some(Key::Enter));
     finish_job(&mut workspace);
@@ -11165,6 +11304,7 @@ fn narrow_preview_keeps_prepared_rows_on_one_line_and_scrolls_horizontally() {
                 crc32_verified: true,
             },
             None,
+            None,
             &CancellationToken::new(),
         )
         .expect("long preview fixture");
@@ -12909,6 +13049,355 @@ fn quick_look_uses_the_rendered_png_and_respects_an_explicit_hex_selection() {
     assert_eq!(fs::read(&fixture.path).unwrap(), original);
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn embedded_quick_look_hides_for_hex_and_releases_when_the_selection_changes() {
+    let fixture = Fixture::new(b"unused.txt");
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgba8(8, 8)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"Pixels.png", png.get_ref()), (b"other.txt", b"Next")]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    context.set_embed_viewports(false);
+
+    let latest = std::rc::Rc::new(std::cell::Cell::new("none"));
+    workspace.set_embedded_quick_look(|_, _| true, {
+        let latest = latest.clone();
+        move |request| {
+            latest.set(match request {
+                EmbeddedQuickLookRequest::Show { .. } => "show",
+                EmbeddedQuickLookRequest::Hide => "hide",
+                EmbeddedQuickLookRequest::Release => "release",
+            });
+            latest.get() == "show"
+        }
+    });
+    let document = workspace.document.clone().unwrap();
+    workspace.open_preview_window(&context);
+    let entry = document.entry(0).unwrap();
+    assert!(workspace.prepare_quick_look(&context, &document, entry));
+    let quick_look::Phase::Preparing(preparation) = &workspace.quick_look_phase else {
+        panic!("system Image mode starts a bounded projection");
+    };
+    let file = preparation
+        .result
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .unwrap()
+        .expect("generated Quick Look PNG");
+    workspace.quick_look_phase = quick_look::Phase::Ready {
+        file: Arc::new(file),
+        focus: false,
+        pdf: false,
+    };
+    let draw = |workspace: &mut ArchiveWorkspace| {
+        context
+            .run_ui(Default::default(), |ui| {
+                workspace.preview_view(ui, PreviewDisplay::Window);
+            })
+            .textures_delta
+            .clear();
+    };
+    draw(&mut workspace);
+    assert_eq!(latest.get(), "show");
+    workspace.preview_show_image = false;
+    workspace.preview_hex = true;
+    draw(&mut workspace);
+    assert_eq!(latest.get(), "hide");
+    assert_eq!(
+        workspace.preview.as_ref().unwrap().preview.bytes.as_slice(),
+        png.get_ref(),
+    );
+
+    workspace.preview_show_image = true;
+    draw(&mut workspace);
+    assert_eq!(latest.get(), "show");
+    workspace.select_row_key(&RowKey::Entry(1), egui::Modifiers::NONE, &context);
+    assert_eq!(
+        latest.get(),
+        "release",
+        "the previous file must disappear before the new preview loads"
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn embedded_quick_look_uses_the_verified_rich_text_and_preserves_its_source() {
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::time::Duration;
+
+    let note = include_bytes!("../../../tests/fixtures/embedded-preview-note.rtf");
+    let original = stored_zip_entries(&[
+        (b"Note.RTF", note.as_slice()),
+        (b"Plain.rtf", b"This is plain text"),
+    ]);
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(&fixture.path, &original).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    context.set_embed_viewports(false);
+
+    let showing = std::rc::Rc::new(std::cell::Cell::new(false));
+    workspace.set_embedded_quick_look(|_, _| true, {
+        let showing = showing.clone();
+        move |request| {
+            let visible = matches!(request, EmbeddedQuickLookRequest::Show { .. });
+            showing.set(visible);
+            visible
+        }
+    });
+    let document = workspace.document.clone().unwrap();
+    workspace.open_preview_window(&context);
+    let entry = document.entry(0).unwrap();
+    assert!(workspace.prepare_quick_look(&context, &document, entry));
+    let quick_look::Phase::Preparing(preparation) = &workspace.quick_look_phase else {
+        panic!("the verified RTF should prepare for the system viewer");
+    };
+    let file = preparation
+        .result
+        .recv_timeout(Duration::from_secs(5))
+        .unwrap()
+        .expect("a private copy of the complete RTF");
+    assert_eq!(file.path().extension().unwrap(), "rtf");
+    assert_eq!(fs::read(file.path()).unwrap(), note.as_slice());
+    assert_eq!(
+        fs::metadata(file.path()).unwrap().permissions().mode() & 0o777,
+        0o400
+    );
+    assert!(!file.browse_images());
+    let private_path = file.path().to_owned();
+    workspace.quick_look_phase = quick_look::Phase::Ready {
+        file: Arc::new(file),
+        focus: false,
+        pdf: false,
+    };
+    let draw = |workspace: &mut ArchiveWorkspace| {
+        context
+            .run_ui(Default::default(), |ui| {
+                workspace.preview_view(ui, PreviewDisplay::Window);
+            })
+            .textures_delta
+            .clear();
+    };
+    draw(&mut workspace);
+    assert!(showing.get(), "show the formatted note first");
+    workspace.preview_show_image = false;
+    workspace.preview_hex = true;
+    draw(&mut workspace);
+    assert!(!showing.get(), "Hex is ArcForge's original-byte view");
+    assert_eq!(
+        workspace.preview.as_ref().unwrap().preview.bytes.as_slice(),
+        note
+    );
+    workspace.preview_show_image = true;
+    draw(&mut workspace);
+    assert!(showing.get(), "return to the same verified file");
+    assert_eq!(fs::read(private_path).unwrap(), note.as_slice());
+
+    workspace.preview_show_image = false;
+    workspace.preview_hex = true;
+    workspace.preview_requested(&context);
+    assert!(workspace.preview_is_loading(0));
+    assert!(
+        workspace.preview.is_none(),
+        "the preview surfaces show refresh progress"
+    );
+    finish_job(&mut workspace);
+    draw(&mut workspace);
+    assert!(
+        !showing.get() && workspace.preview_hex && !workspace.preview_show_image,
+        "refreshing the inspector preserves the detached Hex view"
+    );
+    workspace.close_preview_window();
+    assert!(!showing.get());
+
+    workspace
+        .use_system_viewer
+        .store(false, std::sync::atomic::Ordering::Relaxed);
+    workspace.open_preview_window(&context);
+    assert!(!workspace.prepare_quick_look(&context, &document, entry));
+    draw(&mut workspace);
+    assert!(
+        !showing.get(),
+        "the built-in preference keeps the original-byte view"
+    );
+    workspace.close_preview_window();
+    workspace
+        .use_system_viewer
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+
+    workspace.select_row_key(&RowKey::Entry(1), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    workspace.open_preview_window(&context);
+    assert!(!workspace.prepare_quick_look(&context, &document, document.entry(1).unwrap()));
+    assert!(
+        !showing.get(),
+        "a filename cannot opt plain text into Quick Look"
+    );
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn embedded_quick_look_uses_the_verified_pdf_and_keeps_hex_in_the_same_window() {
+    use std::sync::{Condvar, Mutex};
+    use std::time::{Duration, Instant};
+
+    static VALIDATION: (Mutex<(bool, bool)>, Condvar) =
+        (Mutex::new((false, false)), Condvar::new());
+    fn hold_first_validation(_: &std::path::Path, _: usize) -> bool {
+        let (state, changed) = &VALIDATION;
+        let mut state = state.lock().unwrap();
+        state.0 = true;
+        changed.notify_all();
+        let _ = changed.wait_timeout_while(state, Duration::from_secs(5), |state| !state.1);
+        true
+    }
+
+    // The test observes the file passed to AppKit. AppKit rendering is tested separately.
+    let bytes = b"%PDF-1.6\n%\xff\x00\xfe\n%%EOF\n";
+    let fixture = Fixture::new(b"Report.pdf");
+    fs::write(&fixture.path, stored_zip(b"Report.pdf", bytes)).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    context.set_embed_viewports(false);
+
+    let shown = std::rc::Rc::new(std::cell::RefCell::new(None));
+    workspace.set_embedded_quick_look(hold_first_validation, {
+        let shown = shown.clone();
+        move |request| {
+            let path = match request {
+                EmbeddedQuickLookRequest::Show { file, .. } => Some(file.path().to_owned()),
+                EmbeddedQuickLookRequest::Hide | EmbeddedQuickLookRequest::Release => None,
+            };
+            let visible = path.is_some();
+            *shown.borrow_mut() = path;
+            visible
+        }
+    });
+    let document = workspace.document.clone().unwrap();
+    let entry = document.entry(0).unwrap();
+    workspace.open_preview_window(&context);
+    let window = workspace.preview_window;
+    assert!(
+        workspace.prepare_quick_look(&context, &document, entry),
+        "system PDF mode should prepare the original document"
+    );
+    let draw = |workspace: &mut ArchiveWorkspace| {
+        context
+            .run_ui(Default::default(), |ui| {
+                workspace.preview_view(ui, PreviewDisplay::Window);
+            })
+            .textures_delta
+            .clear();
+    };
+    let (state, changed) = &VALIDATION;
+    let (validation, timeout) = changed
+        .wait_timeout_while(state.lock().unwrap(), Duration::from_secs(5), |state| {
+            !state.0
+        })
+        .unwrap();
+    assert!(!timeout.timed_out(), "the PDF is being validated");
+    drop(validation);
+
+    workspace.preview_show_image = false;
+    workspace.preview_hex = true;
+    draw(&mut workspace);
+    assert!(shown.borrow().is_none());
+    workspace.preview_show_image = true;
+    let waits_for_previous_worker = workspace.prepare_quick_look(&context, &document, entry);
+    state.lock().unwrap().1 = true;
+    changed.notify_all();
+    assert!(
+        waits_for_previous_worker,
+        "returning to PDF must retry after the canceled worker"
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while matches!(workspace.quick_look_phase, quick_look::Phase::Deciding)
+        && Instant::now() < deadline
+    {
+        std::thread::sleep(Duration::from_millis(5));
+        assert!(workspace.prepare_quick_look(&context, &document, entry));
+    }
+    let quick_look::Phase::Preparing(preparation) = &workspace.quick_look_phase else {
+        panic!("system PDF mode prepares a private file on the worker");
+    };
+    let file = preparation
+        .result
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .unwrap()
+        .expect("generated Quick Look PDF");
+    let path = file.path().to_owned();
+    assert_eq!(path.file_name().unwrap(), "Preview.pdf");
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    workspace.quick_look_phase = quick_look::Phase::Ready {
+        file: Arc::new(file),
+        focus: false,
+        pdf: false,
+    };
+
+    draw(&mut workspace);
+    assert_eq!(*shown.borrow(), Some(path.clone()));
+    workspace.preview_show_image = false;
+    workspace.preview_hex = true;
+    draw(&mut workspace);
+    assert!(shown.borrow().is_none());
+    assert_eq!(workspace.preview_window, window);
+    assert_eq!(
+        workspace.preview.as_ref().unwrap().preview.bytes.as_slice(),
+        bytes
+    );
+
+    workspace.preview_show_image = true;
+    draw(&mut workspace);
+    assert_eq!(*shown.borrow(), Some(path));
+    workspace.close_preview_window();
+    assert!(shown.borrow().is_none());
+}
+
+#[test]
+fn a_platform_raster_does_not_replace_the_verified_preview_bytes() {
+    let fixture = Fixture::new(b"photo.png");
+    let mut image = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(2, 2)
+        .write_to(&mut image, image::ImageFormat::Png)
+        .unwrap();
+    let original = image.into_inner();
+    fs::write(&fixture.path, stored_zip(b"photo.png", &original)).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_preview_image_decoder(|_, _, _| {
+        Some(egui::ColorImage::filled([1, 1], egui::Color32::BLUE))
+    });
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    let preview = workspace.preview.as_ref().unwrap();
+    assert!(preview.preview.crc32_verified);
+    assert_eq!(preview.preview.bytes.as_slice(), original);
+    assert_eq!(
+        preview.image.as_ref().unwrap().pixels,
+        [egui::Color32::BLUE]
+    );
+
+    workspace.set_preview_image_decoder(|_, _, _| None);
+    workspace.preview_requested(&context);
+    finish_job(&mut workspace);
+    let preview = workspace.preview.as_ref().unwrap();
+    assert_eq!(preview.preview.bytes.as_slice(), original);
+    assert_eq!(preview.image.as_ref().unwrap().size, [2, 2]);
+}
+
 #[test]
 fn preview_window_reuses_current_payload_and_closes_on_escape_or_deselection() {
     fn key(key: egui::Key, pressed: bool, modifiers: egui::Modifiers) -> egui::Event {
@@ -12962,6 +13451,154 @@ fn preview_window_reuses_current_payload_and_closes_on_escape_or_deselection() {
     workspace.clear_selection();
     native_workspace_frame(&context, &mut workspace, size, 6, vec![]);
     assert!(workspace.preview_window.is_none());
+}
+
+#[test]
+fn arrow_keys_browse_the_visible_images_from_the_preview_window() {
+    let fixture = Fixture::new(b"placeholder.txt");
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgba8(2, 2)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"01.png", png.get_ref()),
+            (b"02.txt", b"Keep ordinary files out of the image sequence."),
+            (b"03.png", png.get_ref()),
+            (b"Other/04.png", png.get_ref()),
+            (b"05.png", png.get_ref()),
+        ]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    let size = egui::vec2(1280.0, 800.0);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.preview.as_ref().unwrap().image.is_some());
+    workspace.open_preview_window(&context);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    assert_eq!(
+        workspace.preview_image_order.as_deref(),
+        Some(&[0, 2, 4][..])
+    );
+    let key = |key| egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        2,
+        vec![key(egui::Key::ArrowRight)],
+    );
+    finish_job(&mut workspace);
+    assert_eq!(workspace.selected, Some(2));
+    assert_eq!(
+        workspace.preview_window_title().as_deref(),
+        Some("03.png — Preview")
+    );
+    assert_eq!(workspace.preview.as_ref().unwrap().preview.entry_id, 2);
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        3,
+        vec![key(egui::Key::ArrowRight)],
+    );
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.selected,
+        Some(4),
+        "the collapsed folder is outside the view"
+    );
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        4,
+        vec![key(egui::Key::ArrowLeft)],
+    );
+    finish_job(&mut workspace);
+    assert_eq!(workspace.selected, Some(2));
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        5,
+        vec![key(egui::Key::ArrowLeft)],
+    );
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.preview_window_title().as_deref(),
+        Some("01.png — Preview")
+    );
+    let document = workspace.document.clone().unwrap();
+    let visible = workspace
+        .rows
+        .iter()
+        .copied()
+        .filter(|row| !row_is(&document, *row, &RowKey::Entry(2)))
+        .collect();
+    workspace.replace_rows(visible, ViewMode::Outline);
+    native_workspace_frame(&context, &mut workspace, size, 6, vec![]);
+    let mut shifted_right = key(egui::Key::ArrowRight);
+    if let egui::Event::Key { modifiers, .. } = &mut shifted_right {
+        *modifiers = egui::Modifiers::SHIFT;
+    }
+    native_workspace_frame(&context, &mut workspace, size, 7, vec![shifted_right]);
+    assert_eq!(
+        workspace.selected,
+        Some(0),
+        "text-selection arrows stay local"
+    );
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        8,
+        vec![key(egui::Key::ArrowRight)],
+    );
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.selected,
+        Some(4),
+        "the new projection drops the hidden next image"
+    );
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        9,
+        vec![key(egui::Key::Escape)],
+    );
+    assert!(workspace.preview_window.is_none());
+    assert_eq!(workspace.selected, Some(4));
+}
+
+#[test]
+fn opening_a_mislabeled_image_full_screen_keeps_its_text_representation() {
+    let fixture = Fixture::new(b"notes.png");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+
+    workspace.dispatch_command(WorkspaceCommand::BrowseImagesFullScreen, &context);
+
+    assert!(workspace.preview_fullscreen_requested);
+    assert!(!workspace.preview_show_image);
+    assert!(!workspace.preview_hex);
+    assert_eq!(
+        workspace.preview.as_ref().unwrap().preview.text(),
+        Some("Fixture preview\n"),
+    );
 }
 
 #[test]

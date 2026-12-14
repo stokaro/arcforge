@@ -41,6 +41,8 @@ pub(crate) struct Association {
     pub prog_id: String,
     pub type_name: String,
     pub extensions: Vec<String>,
+    pub extract: bool,
+    pub test: bool,
 }
 
 /// The type names of formats that are packages of software rather than
@@ -64,14 +66,16 @@ pub(crate) fn associations(formats: &Value) -> Result<Vec<Association>> {
     let mut associations = Vec::new();
     let mut seen = BTreeSet::new();
     for row in rows {
-        let lists = row["operations"].as_array().is_some_and(|operations| {
-            operations.iter().any(|operation| {
-                operation["operation"] == "list"
-                    && operation["status"]
-                        .as_str()
-                        .is_some_and(|status| SHIPPED.contains(&status))
+        let ships = |name| {
+            row["operations"].as_array().is_some_and(|operations| {
+                operations.iter().any(|operation| {
+                    operation["operation"] == name
+                        && operation["status"]
+                            .as_str()
+                            .is_some_and(|status| SHIPPED.contains(&status))
+                })
             })
-        });
+        };
         let extensions: Vec<String> = row["extensions"]
             .as_array()
             .map(|values| {
@@ -81,7 +85,7 @@ pub(crate) fn associations(formats: &Value) -> Result<Vec<Association>> {
                     .collect()
             })
             .unwrap_or_default();
-        if !lists || extensions.is_empty() {
+        if !ships("list") || extensions.is_empty() {
             continue;
         }
         let id = row["id"].as_str().ok_or("format without id")?;
@@ -128,6 +132,8 @@ pub(crate) fn associations(formats: &Value) -> Result<Vec<Association>> {
             prog_id,
             type_name,
             extensions,
+            extract: !id.starts_with("rar") && ships("raw_extract"),
+            test: !id.starts_with("rar") && ships("test"),
         });
     }
     if associations.is_empty() {
@@ -159,6 +165,14 @@ pub(crate) fn associations_source(associations: &[Association]) -> String {
     let mut prog_ids = String::new();
     let mut searches = String::new();
     let mut listed = String::new();
+    let mut explorer_actions = explorer_verb(
+        "AllFilesystemObjects",
+        "Compress",
+        "Compress with ArcForge…",
+        "--compress",
+        &icon,
+        EXECUTABLE,
+    );
     for association in associations {
         let prog_id = &association.prog_id;
         prog_ids.push_str(&format!(
@@ -171,6 +185,27 @@ pub(crate) fn associations_source(associations: &[Association]) -> String {
             association.type_name
         ));
         for extension in &association.extensions {
+            let file_type = format!("SystemFileAssociations\\.{extension}");
+            for (supported, name, label, flag) in [
+                (
+                    association.extract,
+                    "Extract",
+                    "Extract with ArcForge…",
+                    "--extract-archive",
+                ),
+                (
+                    association.test,
+                    "Test",
+                    "Test with ArcForge",
+                    "--test-archive",
+                ),
+            ] {
+                if supported {
+                    explorer_actions.push_str(&explorer_verb(
+                        &file_type, name, label, flag, &icon, EXECUTABLE,
+                    ));
+                }
+            }
             types.push_str(&format!(
                 "          <RegistryValue Key=\"SupportedTypes\" Name=\".{extension}\" Type=\"string\" Value=\"\" />\n"
             ));
@@ -228,12 +263,32 @@ pub(crate) fn associations_source(associations: &[Association]) -> String {
           <RegistryValue Type="string" Value="[INSTALLFOLDER]arcforge.exe" />
         </RegistryKey>
         <!-- A ProgID per format, which Capabilities names for its extensions. -->
-{prog_ids}      </Component>
+{prog_ids}{explorer_actions}      </Component>
       <!-- The program of a type that has none. A second ProgID would take the
            name, the icon and the program from a type that has a default. -->
 {listed}    </ComponentGroup>
   </Fragment>
 </Wix>
+"#
+    )
+}
+
+fn explorer_verb(
+    file_type: &str,
+    name: &str,
+    label: &str,
+    flag: &str,
+    icon: &str,
+    executable: &str,
+) -> String {
+    format!(
+        r#"        <RegistryKey Root="HKMU" Key="Software\Classes\{file_type}\shell\ArcForge.{name}" ForceDeleteOnUninstall="yes">
+          <RegistryValue Type="string" Value="{label}" />
+          <RegistryValue Name="Icon" Type="string" Value="{icon}" />
+          <RegistryValue Name="MultiSelectModel" Type="string" Value="Single" />
+          <RegistryValue Name="NeverDefault" Type="string" Value="" />
+          <RegistryValue Key="command" Type="string" Value="{executable} {flag} -- &quot;%1&quot;" />
+        </RegistryKey>
 "#
     )
 }
@@ -670,11 +725,15 @@ mod tests {
                 prog_id: "ArcForge.zip".into(),
                 type_name: "ZIP archive".into(),
                 extensions: vec!["zip".into()],
+                extract: true,
+                test: true,
             },
             Association {
                 prog_id: "ArcForge.tarustar".into(),
                 type_name: "TAR (USTAR) archive".into(),
                 extensions: vec!["tar".into(), "tgz".into()],
+                extract: true,
+                test: false,
             },
         ]);
         for expected in [
@@ -720,6 +779,54 @@ mod tests {
         assert!(!template.contains("UserChoice"));
     }
 
+    #[test]
+    fn explorer_only_exposes_shipped_archive_operations_and_uses_literal_paths() -> Result<()> {
+        let mut zip = format("zip", "ZIP", &["zip"], "verified");
+        zip["operations"].as_array_mut().unwrap().extend([
+            json!({"operation": "raw_extract", "status": "verified"}),
+            json!({"operation": "test", "status": "verified"}),
+        ]);
+        let mut iso = format("iso", "ISO", &["iso"], "verified");
+        iso["operations"].as_array_mut().unwrap().extend([
+            json!({"operation": "raw_extract", "status": "partial"}),
+            json!({"operation": "test", "status": "planned"}),
+        ]);
+        let formats = associations(&listing(vec![zip, iso]))?;
+        let source = associations_source(&formats);
+        for (key, flag) in [
+            (
+                "AllFilesystemObjects\\shell\\ArcForge.Compress",
+                "--compress",
+            ),
+            (
+                "SystemFileAssociations\\.zip\\shell\\ArcForge.Extract",
+                "--extract-archive",
+            ),
+            (
+                "SystemFileAssociations\\.zip\\shell\\ArcForge.Test",
+                "--test-archive",
+            ),
+            (
+                "SystemFileAssociations\\.iso\\shell\\ArcForge.Extract",
+                "--extract-archive",
+            ),
+        ] {
+            let verb = source
+                .split(&format!("Software\\Classes\\{key}\""))
+                .nth(1)
+                .and_then(|rest| rest.split("</RegistryKey>").next())
+                .expect("installer owns the registered verb");
+            assert!(verb.contains("ForceDeleteOnUninstall=\"yes\""));
+            assert!(verb.contains("Name=\"NeverDefault\""));
+            assert!(verb.contains("Name=\"MultiSelectModel\" Type=\"string\" Value=\"Single\""));
+            assert!(verb.contains(&format!(
+                "&quot;[INSTALLFOLDER]arcforge.exe&quot; {flag} -- &quot;%1&quot;"
+            )));
+        }
+        assert!(!source.contains("SystemFileAssociations\\.iso\\shell\\ArcForge.Test"));
+        Ok(())
+    }
+
     /// Windows drops a class default, with its name and icon, when a second
     /// ProgID appears beside it (#748).
     #[test]
@@ -728,6 +835,8 @@ mod tests {
             prog_id: "ArcForge.compress".into(),
             type_name: "compress compressed file".into(),
             extensions: vec!["Z".into(), "taz".into()],
+            extract: false,
+            test: false,
         }]);
         for (extension, id, upper) in [("Z", "z", "Z"), ("taz", "taz", "TAZ")] {
             for expected in [

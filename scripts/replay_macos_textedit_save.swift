@@ -69,22 +69,28 @@ func replay(_ path: String, _ suffix: String, workspacePID: pid_t) throws -> [St
     _ = editor.activate()
     func editorFocus() -> AXUIElement? {
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == editor.processIdentifier,
-              let focused = element(application, kAXFocusedWindowAttribute), CFEqual(focused, window),
-              documentMatches(focused),
+              let focused = element(application, kAXFocusedWindowAttribute), documentMatches(focused),
               let area = element(application, kAXFocusedUIElementAttribute),
               attribute(area, kAXRoleAttribute) as? String == kAXTextAreaRole else { return nil }
         return area
     }
-    let area = try waitFor("focus on the original text in the handed-off document", deadline: deadline) {
+    _ = try waitFor("focus on the original text in the handed-off document", deadline: deadline) {
         guard let area = editorFocus(), attribute(area, kAXValueAttribute) as? String == original else {
-            return nil as AXUIElement?
+            return nil as Bool?
         }
-        return area
+        return true
     }
 
     func key(_ code: CGKeyCode, flags: CGEventFlags = [], text: String? = nil) throws {
-        guard let focus = editorFocus(), CFEqual(focus, area) else {
-            throw ReplayFailure(description: "TextEdit lost focus on the handed-off document")
+        // TextEdit may replace the accessibility element or briefly move
+        // focus during a keyboard action. Recheck the focused document path
+        // before each event and let TextEdit restore focus to that window.
+        if editorFocus() == nil {
+            _ = AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+            _ = editor.activate()
+            let focusDeadline = min(deadline, ProcessInfo.processInfo.systemUptime + 4)
+            _ = try waitFor("TextEdit focus on the handed-off document before key \(code)",
+                            deadline: focusDeadline, editorFocus)
         }
         for down in [true, false] {
             guard let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down) else {
@@ -105,7 +111,7 @@ func replay(_ path: String, _ suffix: String, workspacePID: pid_t) throws -> [St
         if !line.isEmpty { try key(0, text: String(line)) }
     }
     _ = try waitFor("the inserted text in TextEdit", deadline: deadline) {
-        guard editorFocus() != nil, attribute(area, kAXValueAttribute) as? String == expected else {
+        guard let area = editorFocus(), attribute(area, kAXValueAttribute) as? String == expected else {
             return nil as Bool?
         }
         return true
@@ -121,17 +127,24 @@ func replay(_ path: String, _ suffix: String, workspacePID: pid_t) throws -> [St
     guard after != before else {
         throw ReplayFailure(description: "TextEdit saved in place instead of replacing the handed-off file")
     }
-    guard let close = element(window, kAXCloseButtonAttribute),
-          AXUIElementPerformAction(close, kAXPressAction as CFString) == .success else {
-        throw ReplayFailure(description: "Could not close the saved TextEdit document")
-    }
-    _ = try waitFor("the saved TextEdit document to close", deadline: deadline) {
+    let closeDeadline = ProcessInfo.processInfo.systemUptime + 5
+    var closeAttempted = false
+    var closeRequested = false
+    _ = try waitFor("the saved TextEdit document to close", deadline: closeDeadline) {
         if editor.isTerminated { return true }
         guard let open = attribute(application, kAXWindowsAttribute) as? [AXUIElement] else {
             return nil
         }
-        let stillOpen = open.contains { CFEqual($0, window) || documentMatches($0) }
-        return stillOpen ? nil : true
+        guard let savedWindow = open.first(where: documentMatches) else {
+            return closeAttempted && !open.contains(where: { CFEqual($0, window) }) ? true : nil
+        }
+        // TextEdit can replace the accessibility objects during Save. Read
+        // the close button from the current window for the verified path.
+        if !closeRequested, let close = element(savedWindow, kAXCloseButtonAttribute) {
+            closeAttempted = true
+            closeRequested = AXUIElementPerformAction(close, kAXPressAction as CFString) == .success
+        }
+        return nil
     }
     return [
         "status": "saved",

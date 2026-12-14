@@ -69,6 +69,13 @@ and COM interfaces on the same thread.
   shutdown (not `ENDSESSION_CLOSEAPP`) registers a reason with
   `ShutdownBlockReasonCreate`, posts `WM_CLOSE` and returns `FALSE`; the
   next `WM_ENDSESSION` destroys the reason.
+- `desktop_open.rs` uses a mutex scoped to the Windows session, desktop and
+  settings profile. Its owner holds it until its message-only window has
+  stopped. A later launch verifies the receiving executable, then uses a
+  bounded `WM_COPYDATA` call with native UTF-16 paths. The receiver validates
+  the packet and copies paths into a bounded queue on its own thread. The UI
+  thread routes the request and raises the selected window only through
+  Windows' foreground rules. [Message-only windows](https://learn.microsoft.com/en-us/windows/win32/winmsg/window-features#message-only-windows) · [Data message lifetime](https://learn.microsoft.com/en-us/windows/win32/dataxchg/wm-copydata) · [Foreground permission](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-allowsetforegroundwindow)
 
 - The module makes one call, `TaskDialogIndirect`, with a `TASKDIALOGCONFIG`
   built on the stack. Every string is a NUL-terminated UTF-16 buffer and the

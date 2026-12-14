@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Service
+Name=ArcForge Compression
+MimeType=application/octet-stream;inode/directory;
+TryExec=arcforge
+StartupNotify=true
+StartupWMClass=org.stokaro.arcforge
+Actions=compressWithArcForge;
+X-KDE-Protocol=file
+X-KDE-MinNumberOfUrls=1
+
+[Desktop Action compressWithArcForge]
+Name=Compress with ArcForge…
+Icon=org.stokaro.arcforge
+Exec=arcforge --compress -- %F

@@ -21,6 +21,11 @@ pub(crate) mod quicklook;
 mod tests;
 pub(crate) mod universal;
 
+pub(crate) const DOLPHIN_SERVICE_MENU: &str =
+    "share/kio/servicemenus/org.stokaro.arcforge.compress.desktop";
+pub(crate) const DOLPHIN_ARCHIVE_MENU: &str =
+    "share/kio/servicemenus/org.stokaro.arcforge.archive-actions.desktop";
+
 pub fn run(root: &Path, options: &Options) -> Result<()> {
     crate::notices::run(root)?;
     let manifest = crate::release::Manifest::load(root)?;
@@ -341,10 +346,43 @@ pub(crate) fn macos_bundle_info_plist(variant: Variant, minimum: &str) -> String
         .split_once('-')
         .map_or(version, |(number, _)| number);
     format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>CFBundleIdentifier</key><string>{identifier}</string>\n<key>CFBundleName</key><string>{name}</string>\n<key>CFBundleDisplayName</key><string>{name}</string>\n<key>CFBundleExecutable</key><string>arcforge</string>\n<key>CFBundleIconFile</key><string>{icon}.icns</string>\n<key>CFBundleIconName</key><string>{icon}</string>\n<key>CFBundlePackageType</key><string>APPL</string>\n<key>CFBundleShortVersionString</key><string>{numeric_version}</string>\n<key>CFBundleVersion</key><string>{numeric_version}</string>\n<key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>\n<key>LSMinimumSystemVersion</key><string>{minimum}</string>\n<key>NSHighResolutionCapable</key><true/>\n{}{}</dict></plist>\n",
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>CFBundleIdentifier</key><string>{identifier}</string>\n<key>CFBundleName</key><string>{name}</string>\n<key>CFBundleDisplayName</key><string>{name}</string>\n<key>CFBundleExecutable</key><string>arcforge</string>\n<key>CFBundleIconFile</key><string>{icon}.icns</string>\n<key>CFBundleIconName</key><string>{icon}</string>\n<key>CFBundlePackageType</key><string>APPL</string>\n<key>CFBundleShortVersionString</key><string>{numeric_version}</string>\n<key>CFBundleVersion</key><string>{numeric_version}</string>\n<key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>\n<key>LSMinimumSystemVersion</key><string>{minimum}</string>\n<key>NSHighResolutionCapable</key><true/>\n{}{}{}</dict></plist>\n",
         quicklook::document_types_plist(variant),
-        quicklook::imported_types_plist(variant)
+        quicklook::imported_types_plist(variant),
+        finder_services_plist(variant, name)
     )
+}
+
+/// Finder provides the selected paths on a Services pasteboard. Keep this
+/// registration separate from Open With, which retains its Alternate rank.
+fn finder_services_plist(variant: Variant, application: &str) -> String {
+    if variant.sandboxed() {
+        return String::new();
+    }
+    let archive_types = quicklook::CONTENT_TYPES
+        .into_iter()
+        .filter(|kind| *kind != "com.rarlab.rar-archive")
+        .map(|kind| format!("<string>{kind}</string>"))
+        .collect::<String>();
+    let files_and_folders = "<string>public.data</string><string>public.directory</string>";
+    let services = [
+        ("Compress with ArcForge", "compress", files_and_folders),
+        ("Extract with ArcForge", "extract", &archive_types),
+        ("Test with ArcForge", "test", &archive_types),
+    ]
+    .into_iter()
+    .map(|(title, intent, types)| {
+        format!(
+            "<dict><key>NSMenuItem</key><dict><key>default</key><string>{title}</string></dict>\n\
+             <key>NSMessage</key><string>archiveFileService</string>\n\
+             <key>NSPortName</key><string>{application}</string>\n\
+             <key>NSUserData</key><string>{intent}</string>\n\
+             <key>NSRequiredContext</key><dict><key>NSApplicationIdentifier</key><string>com.apple.finder</string></dict>\n\
+             <key>NSSendFileTypes</key><array>{types}</array></dict>\n"
+        )
+    })
+    .collect::<String>();
+    format!("<key>NSServices</key><array>\n{services}</array>\n")
 }
 
 /// Files installed beside the executable or in its native application bundle.
@@ -384,6 +422,14 @@ pub(crate) fn application_icon_files(
             (
                 "assets/brand/org.stokaro.arcforge.desktop",
                 "share/applications/org.stokaro.arcforge.desktop",
+            ),
+            (
+                "assets/brand/org.stokaro.arcforge.compress.desktop",
+                DOLPHIN_SERVICE_MENU,
+            ),
+            (
+                "assets/brand/org.stokaro.arcforge.archive-actions.desktop",
+                DOLPHIN_ARCHIVE_MENU,
             ),
             (
                 "assets/brand/arcforge.svg",
@@ -499,6 +545,10 @@ pub(crate) fn files(root: &Path) -> Result<Vec<PathBuf>> {
 }
 
 pub(crate) fn mode(path: &Path) -> u32 {
+    // KIO requires execute permission before it will run a service-menu action.
+    if path.ends_with(DOLPHIN_SERVICE_MENU) || path.ends_with(DOLPHIN_ARCHIVE_MENU) {
+        return 0o755;
+    }
     if matches!(
         path.file_name().and_then(|name| name.to_str()),
         Some(

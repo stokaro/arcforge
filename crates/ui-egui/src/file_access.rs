@@ -16,6 +16,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::task::{Context as TaskContext, Poll, Waker};
 
 use arcforge_core::access::{Access, Use};
+use arcforge_core::archive::CancellationToken;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use super::file_picker::{
@@ -114,6 +115,7 @@ pub(super) struct Waiting {
     /// The one in question is first.
     needs: VecDeque<Need>,
     then: Then,
+    cancel: Option<CancellationToken>,
     step: Step,
 }
 
@@ -137,6 +139,7 @@ enum Outcome {
     Wait,
     Allowed,
     Canceled,
+    Abandoned,
     Refused,
     Failed(String),
 }
@@ -164,7 +167,7 @@ impl ArchiveWorkspace {
         then: impl FnOnce(&mut Self, bool, &egui::Context) + 'static,
     ) {
         if self.access.is_sandboxed() {
-            self.ask_access(needs, then);
+            self.ask_access(needs, None, then);
             context.request_repaint();
         } else {
             then(self, true, context);
@@ -176,12 +179,14 @@ impl ArchiveWorkspace {
     pub(super) fn ask_access(
         &mut self,
         needs: impl IntoIterator<Item = Need>,
+        cancel: Option<CancellationToken>,
         then: impl FnOnce(&mut Self, bool, &egui::Context) + 'static,
     ) {
         self.file_access = Some(Waiting {
             generation: self.generation,
             needs: needs.into_iter().collect(),
             then: Box::new(then),
+            cancel,
             step: Step::Look { answered: false },
         });
         if let Some(context) = &self.repaint {
@@ -228,6 +233,7 @@ impl ArchiveWorkspace {
                 Outcome::Canceled => {
                     self.status = format!("Canceled. ArcForge was not allowed to use “{name}”.");
                 }
+                Outcome::Abandoned => {}
                 Outcome::Refused => {
                     self.error = Some(format!(
                         "ArcForge still cannot use “{name}”. Try again and choose it in the panel, or check its permissions in Finder."
@@ -250,6 +256,17 @@ impl ArchiveWorkspace {
         };
         let repaint = || Waker::from(Arc::new(PickerRepaint(context.clone())));
         loop {
+            let canceled = || {
+                waiting
+                    .cancel
+                    .as_ref()
+                    .is_some_and(CancellationToken::is_cancelled)
+            };
+            // A visible system sheet can finish through its normal Cancel
+            // action. A queued request must never open after its job stopped.
+            if canceled() && !matches!(waiting.step, Step::Asking { .. }) {
+                return Outcome::Abandoned;
+            }
             match &mut waiting.step {
                 &mut Step::Look { answered } => {
                     let (sender, allowed) = mpsc::sync_channel(1);
@@ -305,6 +322,7 @@ impl ArchiveWorkspace {
                 Step::Asking { future, waker } => {
                     match future.as_mut().poll(&mut TaskContext::from_waker(waker)) {
                         Poll::Pending => return Outcome::Wait,
+                        Poll::Ready(_) if canceled() => return Outcome::Abandoned,
                         Poll::Ready(Err(reason)) => return Outcome::Failed(reason),
                         Poll::Ready(Ok(picked)) => {
                             let Some(chosen) =

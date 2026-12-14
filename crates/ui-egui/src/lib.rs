@@ -48,14 +48,14 @@ mod listing;
 mod marquee;
 mod memory_prompt;
 mod moving;
-#[cfg(target_os = "macos")]
-pub use moving::outbound::ArchiveDragRequest;
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
-pub use moving::outbound::ArchiveDragWork;
+pub use moving::outbound::{AppCopies, ArchiveDragWork, PlannedAppCopies};
+#[cfg(target_os = "macos")]
+pub use moving::outbound::{ArchiveDragEnded, ArchiveDragRequest, MacPromiseDelivery};
 #[cfg(target_os = "linux")]
-pub use moving::outbound::{WaylandArchiveDragRequest, WaylandArchiveFiles};
+pub use moving::outbound::{DropFeedback, LinuxArchiveDragRequest};
 #[cfg(windows)]
-pub use moving::outbound::{WindowsArchiveDragRequest, WindowsArchiveDrop};
+pub use moving::outbound::{WindowsArchiveDragRequest, WindowsArchiveDrop, WindowsVirtualFile};
 mod native_path;
 mod native_stops;
 mod nested;
@@ -72,12 +72,56 @@ mod post_actions;
 mod preferences;
 mod preset_use;
 mod preview_image;
+mod preview_image_view;
 mod preview_pdf;
 mod preview_syntax;
 #[cfg(target_os = "macos")]
 mod quick_look;
 #[cfg(target_os = "macos")]
 pub use quick_look::{QuickLookFile, QuickLookPresentation};
+
+/// The presentation of the native surface in a detached preview window.
+#[cfg(target_os = "macos")]
+pub enum EmbeddedQuickLookRequest<'a> {
+    Show {
+        context: &'a egui::Context,
+        file: &'a Arc<QuickLookFile>,
+        bounds: egui::Rect,
+    },
+    /// Keep a ready view while a different representation is visible.
+    Hide,
+    /// Drop the view before the file lease ends.
+    Release,
+}
+
+#[cfg(target_os = "macos")]
+type UpdateEmbeddedQuickLook = dyn FnMut(EmbeddedQuickLookRequest<'_>) -> bool;
+
+#[cfg(target_os = "macos")]
+struct EmbeddedQuickLook {
+    allows_pdf: fn(&Path, usize) -> bool,
+    update: Box<UpdateEmbeddedQuickLook>,
+}
+
+#[cfg(target_os = "macos")]
+impl EmbeddedQuickLook {
+    fn show(&mut self, ui: &mut egui::Ui, file: &Arc<QuickLookFile>) -> bool {
+        let bounds = ui.available_rect_before_wrap().intersect(ui.clip_rect());
+        if !bounds.is_positive() {
+            (self.update)(EmbeddedQuickLookRequest::Hide);
+            return true;
+        }
+        if !(self.update)(EmbeddedQuickLookRequest::Show {
+            context: ui.ctx(),
+            file,
+            bounds,
+        }) {
+            return false;
+        }
+        ui.allocate_rect(bounds, egui::Sense::hover());
+        true
+    }
+}
 mod pane_focus;
 mod queue;
 mod range_preview;
@@ -92,6 +136,7 @@ mod side_pane;
 mod status_announcement;
 mod system_clipboard;
 mod system_open;
+pub use system_open::ArchiveFileAction;
 mod tab_strip;
 mod temporary_copies;
 mod testing;
@@ -104,8 +149,8 @@ mod desktop_toolbar;
 
 use appearance::ContrastScroll as _;
 pub use appearance::SystemContrast;
-use arcforge_core::settings::DesktopToolbar;
 pub use arcforge_core::settings::{Appearance, FavoritePlace, PaneSizes, Settings, WindowSize};
+use arcforge_core::settings::{DesktopToolbar, RecentArchiveChange};
 pub use columns::Column;
 pub use extract_into::ExtractionPolicy;
 pub use extraction_conflicts::{
@@ -190,6 +235,14 @@ pub use native_stops::NativeControl;
 use nested::{KeptLevel, level_label};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
+/// Optional platform decoder for the archive worker. It returns a bounded
+/// image in the texture's color space, or leaves the input to the built-in decoder.
+pub type PreviewImageDecoder =
+    fn(bytes: &[u8], max_side: u32, cancel: &CancellationToken) -> Option<egui::ColorImage>;
+
+#[cfg(target_os = "macos")]
+type PreviewWindowRegistration = Box<dyn Fn(&egui::Context)>;
+
 struct PendingNativePicker {
     generation: u64,
     purpose: NativePickerPurpose,
@@ -246,6 +299,8 @@ pub enum WorkspaceCommand {
     MacMetadata,
     CloseArchive,
     CloseWindow,
+    NewWindow,
+    QuitApplication,
     DeleteSelected,
     RenameSelected,
     Undo,
@@ -284,6 +339,7 @@ pub enum WorkspaceCommand {
     RebuildVolumes,
     PreviewSelected,
     OpenPreviewWindow,
+    BrowseImagesFullScreen,
     SelectAllPreview,
     CopyPreview,
     ViewOutline,
@@ -404,6 +460,7 @@ pub struct ToolbarState {
     pub can_rebuild_volumes: bool,
     pub can_preview: bool,
     pub can_open_preview_window: bool,
+    pub can_browse_images: bool,
     pub can_select_all: bool,
     pub can_clear_selection: bool,
     pub can_select_by_filter: bool,
@@ -698,6 +755,7 @@ struct PendingPreview {
     origin: PreviewOrigin,
     kind: PreviewReadKind,
     progress: Option<arcforge_core::archive::OpenProgress>,
+    show_hex_after_refresh: Option<bool>,
 }
 
 pub struct NativeWorkspaceColors {
@@ -723,14 +781,25 @@ struct ColumnResize {
     changed: bool,
 }
 
+enum WindowOpenRequest {
+    Queued(PathBuf),
+    Routing(PathBuf),
+}
+
 pub struct ArchiveWorkspace {
     /// Which edition of the app this is, for a test; `has` and `offers`
     /// read it. Outside the tests it is the one that was compiled.
     #[cfg(test)]
     edition: arcforge_core::BuildVariant,
     initial_path: Option<PathBuf>,
+    managed_windows: bool,
+    new_window_requested: bool,
+    quit_requested: bool,
+    window_open_request: Option<WindowOpenRequest>,
+    window_close_canceled: bool,
     /// Files the operating system asked to open, waiting for Open.
     system_open: Option<system_open::SystemOpen>,
+    file_manager_action: Option<system_open::PendingFileAction>,
     /// The files a system request left out, named once its first opens.
     not_opened: Option<system_open::NotOpened>,
     worker: Option<Worker>,
@@ -856,6 +925,7 @@ pub struct ArchiveWorkspace {
     /// another, and the child Forward opens again (#54).
     levels: Levels<KeptLevel>,
     recent_archives: Vec<PathBuf>,
+    pending_recent_archive: Option<PathBuf>,
     favorites_query: String,
     files_search_focus_pending: bool,
     pane_focus_requested: Option<pane_focus::Pane>,
@@ -945,6 +1015,12 @@ pub struct ArchiveWorkspace {
     native_preview_control: Option<egui::Rect>,
     #[cfg(target_os = "macos")]
     quick_look_phase: quick_look::Phase,
+    #[cfg(target_os = "macos")]
+    embedded_quick_look: Option<EmbeddedQuickLook>,
+    #[cfg(target_os = "macos")]
+    register_native_preview_window: Option<PreviewWindowRegistration>,
+    #[cfg(target_os = "macos")]
+    preview_system_requested: bool,
     #[cfg(target_os = "macos")]
     quick_look_anchor: Option<(EntryId, egui::Rect)>,
     #[cfg(target_os = "macos")]
@@ -1144,6 +1220,8 @@ pub struct ArchiveWorkspace {
     /// The settings file as this window knows it, with every change it made
     /// since.
     stored: arcforge_core::settings::Settings,
+    #[cfg(target_os = "macos")]
+    use_system_viewer: Arc<std::sync::atomic::AtomicBool>,
     /// The saved presets (#48), as `stored` has them.
     presets: arcforge_core::settings::saved::SavedList<arcforge_core::archive::preset::Preset>,
     preset_work: forms::PresetWork,
@@ -1164,6 +1242,7 @@ pub struct ArchiveWorkspace {
     /// file manager.
     show_hidden_files: bool,
     opening_file: Option<bool>,
+    opening_document: Option<(Ticket, PathBuf)>,
     /// Copies handed to other apps, in this window's private session folder.
     temporary: temporary_copies::TemporaryWork,
     /// Changes when another document opens or the document closes, so a
@@ -1224,11 +1303,15 @@ pub struct ArchiveWorkspace {
     /// The running save, so a wrong password can ask again and repeat it.
     save_request: Option<(Ticket, jobs::SaveDestination, Option<std::time::Duration>)>,
     preview_window: Option<(u64, EntryId)>,
+    preview_image_order: Option<Vec<EntryId>>,
+    preview_image_view: preview_image_view::ImageView,
+    preview_fullscreen_requested: bool,
     preview_all_text_selected: bool,
     preview_select_all_requested: bool,
     preview_copy_requested: bool,
     preview_hex_copy: Option<PendingHexCopy>,
     pdf_preview: Option<Result<preview_pdf::PdfPreview, String>>,
+    preview_image_decoder: Option<PreviewImageDecoder>,
     preview_texture: Option<egui::TextureHandle>,
     preview_show_image: bool,
     preview_hex: bool,
@@ -1279,7 +1362,13 @@ impl ArchiveWorkspace {
     pub fn new(initial_path: Option<PathBuf>) -> Self {
         Self {
             initial_path,
+            managed_windows: false,
+            new_window_requested: false,
+            quit_requested: false,
+            window_open_request: None,
+            window_close_canceled: false,
             system_open: None,
+            file_manager_action: None,
             #[cfg(test)]
             edition: arcforge_core::BuildVariant::Full,
             not_opened: None,
@@ -1365,6 +1454,7 @@ impl ArchiveWorkspace {
             nested_opening: None,
             last_document_token: 0,
             recent_archives: Vec::new(),
+            pending_recent_archive: None,
             favorites_query: String::new(),
             files_search_focus_pending: false,
             pane_focus_requested: None,
@@ -1435,6 +1525,12 @@ impl ArchiveWorkspace {
             native_preview_control: None,
             #[cfg(target_os = "macos")]
             quick_look_phase: quick_look::Phase::default(),
+            #[cfg(target_os = "macos")]
+            embedded_quick_look: None,
+            #[cfg(target_os = "macos")]
+            register_native_preview_window: None,
+            #[cfg(target_os = "macos")]
+            preview_system_requested: false,
             #[cfg(target_os = "macos")]
             quick_look_anchor: None,
             #[cfg(target_os = "macos")]
@@ -1571,6 +1667,8 @@ impl ArchiveWorkspace {
             settings_path: None,
             settings_saver: None,
             stored: arcforge_core::settings::Settings::default(),
+            #[cfg(target_os = "macos")]
+            use_system_viewer: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             presets: Settings::default().presets(),
             preset_work: forms::PresetWork::default(),
             next_preset: None,
@@ -1580,6 +1678,7 @@ impl ArchiveWorkspace {
             had_focus: true,
             show_hidden_files: false,
             opening_file: None,
+            opening_document: None,
             temporary: temporary_copies::TemporaryWork::default(),
             document_token: 0,
             open_with: None,
@@ -1609,11 +1708,15 @@ impl ArchiveWorkspace {
             preview_automatic: false,
             save_request: None,
             preview_window: None,
+            preview_image_order: None,
+            preview_image_view: preview_image_view::ImageView::default(),
+            preview_fullscreen_requested: false,
             preview_all_text_selected: false,
             preview_select_all_requested: false,
             preview_copy_requested: false,
             preview_hex_copy: None,
             pdf_preview: None,
+            preview_image_decoder: None,
             preview_texture: None,
             preview_show_image: false,
             preview_hex: false,
@@ -1659,6 +1762,8 @@ impl ArchiveWorkspace {
     /// interface pass runs it again; the second run finds nothing new.
     pub fn poll_background(&mut self, context: &egui::Context) {
         self.poll();
+        self.service_file_manager_action(context);
+        self.save_opened_recent_archive(context);
         self.poll_transfers(context);
     }
 
@@ -1692,6 +1797,8 @@ impl ArchiveWorkspace {
                 .selected
                 .and_then(|id| self.document.as_ref()?.entry(id))
                 .is_some_and(|entry| !entry.is_directory);
+        let can_open_preview_window =
+            can_preview && self.archive_selection_count() == 1 && self.selected_folder.is_none();
         let dirty = self.has_unsaved_changes();
         ToolbarState {
             title: self.document.as_ref().map_or_else(
@@ -1771,9 +1878,8 @@ impl ArchiveWorkspace {
             can_repair: self.can_use_recovery(ready, |data| data.record),
             can_rebuild_volumes: self.can_use_recovery(ready, |data| data.volume_set),
             can_preview,
-            can_open_preview_window: can_preview
-                && self.archive_selection_count() == 1
-                && self.selected_folder.is_none(),
+            can_open_preview_window,
+            can_browse_images: can_open_preview_window && self.selected_is_preview_image(),
             can_select_all: has_archive && !self.blocks_selection && idle,
             can_clear_selection: self.selection_count() != 0 && !self.blocks_selection && idle,
             can_select_by_filter: has_archive && self.can_open_settings(),
@@ -1971,7 +2077,7 @@ impl ArchiveWorkspace {
             return;
         }
         let need = Need::read_folder(&path, "show the archives in it");
-        self.ask_access([need], move |workspace, allowed, _| {
+        self.ask_access([need], None, move |workspace, allowed, _| {
             if allowed {
                 workspace.refresh_place(path);
             } else if workspace.expanded_places.remove(&path) {
@@ -2596,6 +2702,56 @@ impl ArchiveWorkspace {
         self.native_inspector_in_titlebar = integrated;
     }
 
+    /// Hand New Window and application Quit to the desktop window host.
+    pub fn set_managed_windows(&mut self) {
+        self.managed_windows = true;
+    }
+
+    pub fn take_new_window_request(&mut self) -> bool {
+        std::mem::take(&mut self.new_window_requested)
+    }
+
+    pub fn take_window_open_request(&mut self) -> Option<PathBuf> {
+        let Some(WindowOpenRequest::Queued(path)) = self
+            .window_open_request
+            .take_if(|request| matches!(request, WindowOpenRequest::Queued(_)))
+        else {
+            return None;
+        };
+        self.window_open_request = Some(WindowOpenRequest::Routing(path.clone()));
+        Some(path)
+    }
+
+    /// Finish the exact request before opening its archive or focusing another owner.
+    pub fn finish_window_open_request(&mut self, path: &Path) -> bool {
+        self.window_open_request
+            .take_if(
+                |request| matches!(request, WindowOpenRequest::Routing(source) if source == path),
+            )
+            .is_some()
+    }
+
+    pub fn is_routing_window_open(&self, path: &Path) -> bool {
+        matches!(&self.window_open_request, Some(WindowOpenRequest::Routing(source)) if source == path)
+    }
+
+    fn waiting_for_window_open(&self, path: &Path) -> bool {
+        match &self.window_open_request {
+            Some(WindowOpenRequest::Queued(source) | WindowOpenRequest::Routing(source)) => {
+                source == path
+            }
+            None => false,
+        }
+    }
+
+    pub fn take_quit_request(&mut self) -> bool {
+        std::mem::take(&mut self.quit_requested)
+    }
+
+    pub fn take_window_close_canceled(&mut self) -> bool {
+        std::mem::take(&mut self.window_close_canceled)
+    }
+
     pub fn dispatch_command(&mut self, command: WorkspaceCommand, context: &egui::Context) {
         if !self.offers(&command) {
             return;
@@ -2603,7 +2759,10 @@ impl ArchiveWorkspace {
         self.forms.forget_question();
         // Closing the window withdraws a password prompt; an alert waits for
         // its answer.
-        let under_dialog = if command == WorkspaceCommand::CloseWindow {
+        let under_dialog = if matches!(
+            command,
+            WorkspaceCommand::CloseWindow | WorkspaceCommand::QuitApplication
+        ) {
             self.native_alert_pending()
         } else {
             self.modal_archive_alert_pending()
@@ -2711,7 +2870,15 @@ impl ArchiveWorkspace {
                 context.request_repaint();
             }
             WorkspaceCommand::CloseArchive if !self.native_picker_pending() => self.close(context),
-            WorkspaceCommand::CloseWindow => {
+            WorkspaceCommand::NewWindow if self.managed_windows => {
+                self.new_window_requested = true;
+                context.request_repaint();
+            }
+            WorkspaceCommand::QuitApplication if self.managed_windows => {
+                self.quit_requested = true;
+                context.request_repaint();
+            }
+            WorkspaceCommand::CloseWindow | WorkspaceCommand::QuitApplication => {
                 if !self.hold_window_close() {
                     context.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
@@ -2796,6 +2963,20 @@ impl ArchiveWorkspace {
                 self.preview_requested(context);
             }
             WorkspaceCommand::OpenPreviewWindow => self.open_preview_window(context),
+            WorkspaceCommand::BrowseImagesFullScreen if self.toolbar_state().can_browse_images => {
+                self.open_preview_window(context);
+                #[cfg(target_os = "macos")]
+                {
+                    self.preview_system_requested = false;
+                    self.quick_look_phase = quick_look::Phase::ArcForge;
+                }
+                self.preview_show_image = self
+                    .preview
+                    .as_ref()
+                    .is_some_and(|preview| preview.image.is_some());
+                self.preview_fullscreen_requested = true;
+                context.request_repaint();
+            }
             WorkspaceCommand::SelectAllPreview if self.preview_window.is_some() => {
                 self.select_all_in_preview(context)
             }
@@ -3065,6 +3246,8 @@ impl ArchiveWorkspace {
         self.service_transition_alert(parent, context);
         self.service_shell_failure(parent, context);
         self.service_drop_choice(parent, context);
+        #[cfg(target_os = "macos")]
+        self.service_finder_drop_conflict(parent, context);
         self.service_document_choice(parent, context);
         self.service_memory_prompt(parent, context);
         self.service_save_review(parent, context);
@@ -3076,6 +3259,7 @@ impl ArchiveWorkspace {
         self.service_archive_password(parent, context);
         self.service_preset_password(parent, context);
         self.service_test_alert(parent, context);
+        self.service_desktop_setup(parent, context);
         self.service_post_action_alert(parent, context);
         self.service_recovery_alert(parent, context);
         self.service_add_alert(parent, context);
@@ -3530,6 +3714,16 @@ impl ArchiveWorkspace {
     pub fn show(&mut self, ui: &mut egui::Ui) {
         #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
         self.update_archive_drag();
+        // X11 gives the key to this window while the button is held, so
+        // Escape cancels the drag here, before it writes anything.
+        #[cfg(target_os = "linux")]
+        if let Some(cursor) = self.archive_drag_cursor() {
+            ui.ctx().set_cursor_icon(cursor);
+            if ui.input_mut(|input| keys::consume(input, egui::Modifiers::NONE, egui::Key::Escape))
+            {
+                self.cancel_pending_archive_drags();
+            }
+        }
         self.native_archive_path_bounds = None;
         self.native_files_controls = None;
         self.native_preview_control = None;
@@ -3568,13 +3762,15 @@ impl ArchiveWorkspace {
         }
         let native_titlebar = self.reserve_native_titlebar(ui);
         self.poll();
+        self.service_file_manager_action(ui.ctx());
+        self.save_opened_recent_archive(ui.ctx());
         self.poll_transfers(ui.ctx());
         self.report_clipboard_failures(ui.ctx());
         self.poll_settings();
         self.poll_presets(ui.ctx());
         let focused = ui.input(|input| input.focused);
         if std::mem::replace(&mut self.had_focus, focused) != focused && focused {
-            self.refresh_presets(ui.ctx());
+            self.refresh_shared_settings(ui.ctx());
         }
         self.save_folder_order(ui.ctx());
         self.poll_open_with(ui.ctx());
@@ -3585,6 +3781,7 @@ impl ArchiveWorkspace {
             thumbnails.poll(self.document.as_deref(), ui.ctx());
         }
         self.poll_help();
+        self.poll_desktop_setup();
         self.poll_relocation(ui.ctx());
         self.poll_post_actions(ui.ctx());
         // The click that ended the inline editor selects its row once the
@@ -3611,7 +3808,7 @@ impl ArchiveWorkspace {
         self.poll_filesystem_favorites();
         self.resume_transition(ui.ctx());
         if let Some(path) = self.initial_path.take() {
-            self.open_from_outside(path, ui.ctx());
+            self.open_routed_from_outside(path, ui.ctx());
         }
         self.service_system_open(ui.ctx());
         let dropped = ui.input_mut(|input| std::mem::take(&mut input.raw.dropped_files));
@@ -3632,6 +3829,14 @@ impl ArchiveWorkspace {
                 .send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
         keys::drop_modified_activation(ui.ctx(), self.filename_review.open);
+        let embedded_preview_direction = if ui.ctx().embed_viewports()
+            && self.preview_window.is_some()
+            && self.preview_image_order.is_some()
+        {
+            preview_image_view::take_direction(ui.ctx())
+        } else {
+            None
+        };
         if self.can_open_archive()
             && ui.input_mut(|input| keys::consume(input, egui::Modifiers::COMMAND, egui::Key::O))
         {
@@ -3662,7 +3867,12 @@ impl ArchiveWorkspace {
                 (command, egui::Key::T, WorkspaceCommand::TestArchive),
                 // Windows has Alt+F4 for every window.
                 #[cfg(not(windows))]
-                (command, egui::Key::Q, WorkspaceCommand::CloseWindow),
+                (command, egui::Key::Q, WorkspaceCommand::QuitApplication),
+                (
+                    command | egui::Modifiers::ALT,
+                    egui::Key::N,
+                    WorkspaceCommand::NewWindow,
+                ),
                 (
                     egui::Modifiers::NONE,
                     egui::Key::F5,
@@ -4023,7 +4233,7 @@ impl ArchiveWorkspace {
         self.open_path_window(ui.ctx());
         self.extraction_window(ui.ctx());
         self.show_form_windows(ui.ctx());
-        self.show_preview_window(ui.ctx());
+        self.show_preview_window(ui.ctx(), embedded_preview_direction);
         desktop_menu::finish_menu_keyboard_focus(ui.ctx());
     }
 
@@ -4357,6 +4567,7 @@ impl ArchiveWorkspace {
                     }
                     self.describe_recovered();
                     self.opened_with_password();
+                    self.opened_for_file_manager(reply.ticket);
                 }
             },
             Ok(Completed::OpenFailed(failed)) => {
@@ -4433,7 +4644,13 @@ impl ArchiveWorkspace {
                 nested: false,
             }) => {
                 let moved = self.report_saved_transfers();
+                let before = self.document.clone();
                 self.apply_save(report, &path, view);
+                if let Some((before, saved)) = before.zip(self.document.clone()) {
+                    self.temporary
+                        .editors
+                        .follow_save(self.document_token, &before, &saved);
+                }
                 if let Some(moved) = moved {
                     self.status = format!("{} {moved}", self.status);
                 }
@@ -4473,11 +4690,20 @@ impl ArchiveWorkspace {
             }
             Ok(Completed::Preview(preview)) => {
                 if self.selected == Some(preview.preview.entry_id) {
-                    self.preview_hex = preview.text_rows.is_none();
-                    self.preview_show_image = preview.pdf || preview.image.is_some();
+                    let raw_refresh = self
+                        .preview_request
+                        .filter(|pending| pending.ticket == reply.ticket)
+                        .and_then(|pending| pending.show_hex_after_refresh);
+                    self.preview_hex = raw_refresh.unwrap_or(false) || preview.text_rows.is_none();
+                    self.preview_show_image =
+                        raw_refresh.is_none() && (preview.pdf || preview.image.is_some());
                     self.preview_texture = None;
                     self.status = preview_status(&preview.preview);
                     self.preview = Some(preview);
+                    #[cfg(target_os = "macos")]
+                    if raw_refresh.is_none() {
+                        self.select_formatted_document_preview();
+                    }
                 }
             }
             Ok(Completed::PreviewPage(mut page)) => {
@@ -4536,6 +4762,7 @@ impl ArchiveWorkspace {
                         focus: false,
                         pdf: true,
                     };
+                    self.preview_show_image = true;
                 }
             }
             Ok(Completed::OpenedFile(copy, application)) => {
@@ -4677,6 +4904,13 @@ impl ArchiveWorkspace {
                         .is_some_and(|preview| preview.ticket == reply.ticket)
                 {
                     page.error = Some(native_path::archive_error(&error));
+                    #[cfg(target_os = "macos")]
+                    if self
+                        .preview_request
+                        .is_some_and(|preview| matches!(preview.kind, PreviewReadKind::SystemPdf))
+                    {
+                        self.preview_show_image = false;
+                    }
                 }
                 if let Some(document) = &self.document {
                     self.policy = document.snapshot.policy.clone();
@@ -4715,12 +4949,10 @@ impl ArchiveWorkspace {
         self.selected_folder = None;
         self.keyboard_row = None;
         let path = document.snapshot.path().to_path_buf();
-        // An archive opened from a temporary copy is not a place to return
-        // to, and its name may come from an encrypted archive.
-        if !arcforge_core::archive::temporary::in_recovery_root(&path) {
-            self.recent_archives.retain(|recent| recent != &path);
-            self.recent_archives.insert(0, path);
-            self.recent_archives.truncate(12);
+        // The worker has checked the original and resolved source paths.
+        if document.remember_source {
+            RecentArchiveChange::Opened(path.clone()).apply(&mut self.recent_archives);
+            self.pending_recent_archive = Some(path);
         }
         self.status = view_status(
             rows.len(),
@@ -4837,6 +5069,16 @@ impl ArchiveWorkspace {
     }
 
     fn open(&mut self, path: PathBuf, context: &egui::Context) {
+        if self.managed_windows {
+            self.window_open_request = Some(WindowOpenRequest::Queued(path));
+            context.request_repaint();
+        } else {
+            self.open_routed_archive(path, context);
+        }
+    }
+
+    /// Open a file that the desktop has routed to this document window.
+    pub fn open_routed_archive(&mut self, path: PathBuf, context: &egui::Context) {
         if self.edit_pending
             || self.transition.is_some()
             || self.native_open_path_draft().is_some()
@@ -4850,6 +5092,7 @@ impl ArchiveWorkspace {
         // Recent) is a later choice than a request still waiting. A system
         // request reaches this point after it has been taken.
         self.system_open = None;
+        self.file_manager_action = None;
         self.request_transition(Transition::Open(path), context);
     }
 
@@ -4901,7 +5144,7 @@ impl ArchiveWorkspace {
         };
         self.submit(
             Task::Open {
-                path,
+                path: path.clone(),
                 policy: self.policy.clone(),
                 preferences: self.filename_preferences_path.clone(),
                 how: jobs::OpenAs::Document,
@@ -4915,6 +5158,7 @@ impl ArchiveWorkspace {
             "Reading archive metadata…",
             context,
         );
+        self.opening_document = self.current.map(|ticket| (ticket, path));
     }
 
     /// Reset selection, navigation, scrolling, filters and per-document dialogs for a
@@ -4986,6 +5230,8 @@ impl ArchiveWorkspace {
             return;
         }
         self.end_document();
+        self.window_open_request = None;
+        self.file_manager_action = None;
         self.native_picker_request = None;
         self.forget_password_prompt();
         self.document = None;
@@ -5072,7 +5318,7 @@ impl ArchiveWorkspace {
 
     fn cancel(&mut self) {
         #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
-        if self.archive_drag_writing() {
+        if self.archive_drag_writing() || self.can_stop_archive_drag() {
             // Closing the window may already have canceled the drag. It
             // remains active until the native writer returns.
             self.cancel_pending_archive_drags();
@@ -5277,6 +5523,16 @@ impl ArchiveWorkspace {
     }
 
     fn clear_preview(&mut self) {
+        #[cfg(target_os = "macos")]
+        {
+            self.release_embedded_quick_look();
+            self.quick_look_phase = if self.preview_system_requested {
+                quick_look::Phase::Deciding
+            } else {
+                quick_look::Phase::ArcForge
+            };
+        }
+        self.preview_image_view = preview_image_view::ImageView::default();
         self.range_preview = None;
         self.pdf_preview = None;
         self.preview_hex_copy = None;
@@ -5320,6 +5576,10 @@ impl ArchiveWorkspace {
         self.load_preview(PreviewOrigin::Inspector, context);
     }
 
+    pub fn set_preview_image_decoder(&mut self, decoder: PreviewImageDecoder) {
+        self.preview_image_decoder = Some(decoder);
+    }
+
     fn load_preview(&mut self, origin: PreviewOrigin, context: &egui::Context) {
         let load = match origin {
             PreviewOrigin::Selection => jobs::PreviewLoad::Automatic,
@@ -5357,17 +5617,29 @@ impl ArchiveWorkspace {
         {
             return;
         }
+        let show_hex_after_refresh = (origin == PreviewOrigin::Inspector
+            && self.preview_window == Some((self.generation, entry))
+            && !self.preview_show_image
+            && self
+                .preview
+                .as_ref()
+                .is_some_and(|preview| preview.preview.entry_id == entry))
+        .then_some(self.preview_hex);
         self.clear_preview();
         self.submit_preview_read(
             Task::Preview {
                 document,
                 entry,
                 load,
+                image_decoder: self.preview_image_decoder,
             },
             entry,
             origin,
             context,
         );
+        if let Some(pending) = &mut self.preview_request {
+            pending.show_hex_after_refresh = show_hex_after_refresh;
+        }
     }
 
     fn load_range_page(
@@ -5385,12 +5657,12 @@ impl ArchiveWorkspace {
         {
             return;
         }
-        #[cfg(target_os = "macos")]
-        {
-            self.quick_look_phase = quick_look::Phase::ArcForge;
-        }
         if source.is_none() {
             self.clear_preview();
+            #[cfg(target_os = "macos")]
+            {
+                self.quick_look_phase = quick_look::Phase::ArcForge;
+            }
         } else if let Some(page) = &mut self.range_preview {
             page.error = None;
         }
@@ -5432,6 +5704,7 @@ impl ArchiveWorkspace {
                     origin,
                     kind,
                     progress: None,
+                    show_hex_after_refresh: None,
                 });
     }
 
@@ -5454,14 +5727,26 @@ impl ArchiveWorkspace {
             .is_some_and(|preview| self.current == Some(preview.ticket) && preview.entry == entry)
     }
 
+    #[cfg(target_os = "macos")]
+    fn preparing_system_pdf(&self) -> bool {
+        self.preview_request.is_some_and(|preview| {
+            self.current == Some(preview.ticket)
+                && matches!(preview.kind, PreviewReadKind::SystemPdf)
+        })
+    }
+
     fn stop_preview_read(&mut self) -> bool {
-        if self.preview_automatic
-            || !self
-                .preview_request
-                .is_some_and(|preview| self.current == Some(preview.ticket))
-            || !self.cancel_preview_request()
-        {
+        if self.preview_automatic {
             return false;
+        }
+        #[cfg(target_os = "macos")]
+        let canceled_pdf = self.preparing_system_pdf();
+        if !self.cancel_preview_request() {
+            return false;
+        }
+        #[cfg(target_os = "macos")]
+        if canceled_pdf {
+            self.preview_show_image = false;
         }
         self.status = "Preview canceled.".into();
         true
@@ -5522,18 +5807,32 @@ impl ArchiveWorkspace {
         let selection = (self.generation, entry);
         if self.preview_window == Some(selection) {
             #[cfg(target_os = "macos")]
-            if let quick_look::Phase::Ready { focus, .. } = &mut self.quick_look_phase {
+            if self.embedded_quick_look.is_none()
+                && let quick_look::Phase::Ready { focus, .. } = &mut self.quick_look_phase
+            {
                 *focus = true;
                 context.request_repaint();
                 return;
             }
-            context.send_viewport_cmd_to(preview_window_id(), egui::ViewportCommand::Focus);
+            context.send_viewport_cmd_to(
+                preview_window_id(context.viewport_id()),
+                egui::ViewportCommand::Focus,
+            );
             return;
         }
         self.preview_window = Some(selection);
+        self.preview_image_order = None;
+        self.preview_image_view = preview_image_view::ImageView::default();
+        self.preview_fullscreen_requested = false;
         #[cfg(target_os = "macos")]
         {
-            self.quick_look_phase = quick_look::Phase::default();
+            self.preview_system_requested = self.use_system_viewer_for_previews();
+            self.quick_look_phase = if self.preview_system_requested {
+                quick_look::Phase::Deciding
+            } else {
+                quick_look::Phase::ArcForge
+            };
+            self.select_formatted_document_preview();
         }
         self.preview_all_text_selected = false;
         self.preview_select_all_requested = false;
@@ -5558,10 +5857,15 @@ impl ArchiveWorkspace {
             self.stop_preview_read();
         }
         self.preview_window = None;
+        self.preview_image_order = None;
+        self.preview_image_view = preview_image_view::ImageView::default();
+        self.preview_fullscreen_requested = false;
         self.clear_range_preview();
         self.preview_hex_copy = None;
         #[cfg(target_os = "macos")]
         {
+            self.release_embedded_quick_look();
+            self.preview_system_requested = false;
             self.quick_look_phase = quick_look::Phase::default();
         }
     }
@@ -5573,19 +5877,61 @@ impl ArchiveWorkspace {
     }
 
     fn preview_window_focused(&self, context: &egui::Context) -> bool {
-        self.preview_window.is_some()
-            && (context.embed_viewports()
-                || context.input(|input| {
-                    input
-                        .raw
-                        .viewports
-                        .get(&preview_window_id())
-                        .and_then(|viewport| viewport.focused)
-                        .unwrap_or(false)
-                }))
+        if self.preview_window.is_none() {
+            return false;
+        }
+        if context.embed_viewports() {
+            return true;
+        }
+        // Both viewport_id and input lock the context. A worker waiting to
+        // repaint can block a nested read while the first read is still held.
+        let preview = preview_window_id(context.viewport_id());
+        context.input(|input| {
+            input
+                .raw
+                .viewports
+                .get(&preview)
+                .and_then(|viewport| viewport.focused)
+                .unwrap_or(false)
+        })
     }
 
-    fn show_preview_window(&mut self, context: &egui::Context) {
+    fn selected_is_preview_image(&self) -> bool {
+        self.selected.is_some_and(|id| {
+            self.preview
+                .as_ref()
+                .is_some_and(|preview| preview.preview.entry_id == id && preview.image.is_some())
+                || self
+                    .document
+                    .as_ref()
+                    .and_then(|document| document.entry(id))
+                    .is_some_and(|entry| preview_image::has_image_name(&entry.name.display))
+        })
+    }
+
+    fn preview_images_in_view(
+        &self,
+        document: &PreparedDocument,
+        current: EntryId,
+    ) -> Vec<EntryId> {
+        self.rows
+            .iter()
+            .filter_map(|row| {
+                if row.folder.is_some() {
+                    return None;
+                }
+                let entry = document.snapshot.entries.get(row.entry?)?;
+                (entry.id == current || preview_image::has_image_name(&entry.name.display))
+                    .then_some(entry.id)
+            })
+            .collect()
+    }
+
+    fn show_preview_window(
+        &mut self,
+        context: &egui::Context,
+        embedded_direction: Option<preview_image_view::Direction>,
+    ) {
         #[cfg(target_os = "macos")]
         {
             self.native_pdf_preview_control = None;
@@ -5608,9 +5954,25 @@ impl ArchiveWorkspace {
             return;
         };
         #[cfg(target_os = "macos")]
-        if self.prepare_quick_look(context, &document, entry) {
+        if self.prepare_quick_look(context, &document, entry) && self.embedded_quick_look.is_none()
+        {
             return;
         }
+        if self.preview_image_order.is_none() && self.selected_is_preview_image() {
+            self.preview_image_order = Some(self.preview_images_in_view(&document, entry_id));
+        }
+        let (previous_image, next_image) = self
+            .preview_image_order
+            .as_ref()
+            .and_then(|images| {
+                let index = images.iter().position(|id| *id == entry_id)?;
+                Some((
+                    index.checked_sub(1).map(|previous| images[previous]),
+                    images.get(index + 1).copied(),
+                ))
+            })
+            .unwrap_or_default();
+        let mut navigate_to = None;
         let title = self.preview_window_title().expect("selected preview entry");
         let builder = egui::ViewportBuilder::default()
             .with_title(&title)
@@ -5619,69 +5981,146 @@ impl ArchiveWorkspace {
             .with_transparent(false)
             .with_app_id("org.stokaro.arcforge")
             .with_active(true);
-        let close = context.show_viewport_immediate(preview_window_id(), builder, |ui, class| {
-            keys::drop_modified_activation(ui.ctx(), false);
-            let native = class == egui::ViewportClass::Immediate;
-            if native {
-                accessible_bounds::name_window(ui.ctx(), &title);
-            }
-            let close = (native && ui.input(|input| input.viewport().close_requested()))
-                || ui.input_mut(|input| {
-                    keys::consume(input, egui::Modifiers::NONE, egui::Key::Escape)
-                })
-                || (native && take_preview_space(ui));
-            if close {
+        let close = context.show_viewport_immediate(
+            preview_window_id(context.viewport_id()),
+            builder,
+            |ui, class| {
+                keys::drop_modified_activation(ui.ctx(), false);
+                let native = class == egui::ViewportClass::Immediate;
                 if native {
-                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
-                }
-                return true;
-            }
-            let mut contents = |ui: &mut egui::Ui| {
-                if let Err(error) = document
-                    .snapshot
-                    .check_entry(EntryAccess::Preview, entry_id)
-                {
-                    self.preview_unavailable(ui, &error, entry_id);
-                } else if self.range_preview.is_some() {
-                    self.show_range_preview(ui, &document, entry_id);
-                } else if self
-                    .preview
-                    .as_ref()
-                    .is_some_and(|p| p.preview.entry_id == entry_id)
-                {
-                    self.preview_view(ui, PreviewDisplay::Window);
-                } else if preview_exceeds_limit(&document.snapshot, entry) {
-                    self.large_preview_controls(ui, entry, PreviewOrigin::Window);
-                } else if self.preview_is_loading(entry_id) {
-                    self.show_preview_loading(ui);
-                } else {
-                    if let Some(error) = &self.error {
-                        ui.colored_label(ui.visuals().error_fg_color, error);
+                    accessible_bounds::name_window(ui.ctx(), &title);
+                    #[cfg(target_os = "macos")]
+                    if let Some(register) = &self.register_native_preview_window {
+                        register(ui.ctx());
                     }
-                    if ui
-                        .add_enabled(
-                            self.toolbar_state().can_preview,
-                            egui::Button::new("Load preview"),
-                        )
-                        .clicked()
+                    if std::mem::take(&mut self.preview_fullscreen_requested) {
+                        ui.ctx()
+                            .send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
+                    }
+                }
+                let escape = ui.input_mut(|input| {
+                    keys::consume(input, egui::Modifiers::NONE, egui::Key::Escape)
+                });
+                let fullscreen =
+                    native && ui.input(|input| input.viewport().fullscreen == Some(true));
+                if escape && fullscreen {
+                    ui.ctx()
+                        .send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+                    return false;
+                }
+                let close = (native && ui.input(|input| input.viewport().close_requested()))
+                    || escape
+                    || (native && take_preview_space(ui));
+                if close {
+                    if native {
+                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                    return true;
+                }
+                let mut contents = |ui: &mut egui::Ui| {
+                    if self.preview_image_order.is_some() {
+                        use preview_image_view::Direction;
+                        let direction = embedded_direction
+                            .or_else(|| preview_image_view::take_direction(ui.ctx()));
+                        ui.horizontal(|ui| {
+                            if previous_image.is_some() || next_image.is_some() {
+                                let previous_clicked = ui
+                                    .add_enabled(
+                                        previous_image.is_some(),
+                                        egui::Button::new("Previous Image"),
+                                    )
+                                    .clicked();
+                                let next_clicked = ui
+                                    .add_enabled(
+                                        next_image.is_some(),
+                                        egui::Button::new("Next Image"),
+                                    )
+                                    .clicked();
+                                if previous_clicked
+                                    || matches!(direction, Some(Direction::Previous))
+                                {
+                                    navigate_to = previous_image;
+                                } else if next_clicked || matches!(direction, Some(Direction::Next))
+                                {
+                                    navigate_to = next_image;
+                                }
+                            }
+                            if native && !cfg!(target_os = "macos") {
+                                let button = if fullscreen {
+                                    "Exit Full Screen"
+                                } else {
+                                    "Full Screen"
+                                };
+                                if ui.button(button).clicked() {
+                                    ui.ctx()
+                                        .send_viewport_cmd(egui::ViewportCommand::Fullscreen(
+                                            !fullscreen,
+                                        ));
+                                }
+                            }
+                        });
+                    }
+                    if let Err(error) = document
+                        .snapshot
+                        .check_entry(EntryAccess::Preview, entry_id)
                     {
-                        self.load_preview(PreviewOrigin::Window, ui.ctx());
+                        self.preview_unavailable(ui, &error, entry_id);
+                    } else if self.range_preview.is_some() {
+                        self.show_range_preview(ui, &document, entry_id);
+                    } else if self
+                        .preview
+                        .as_ref()
+                        .is_some_and(|p| p.preview.entry_id == entry_id)
+                    {
+                        self.preview_view(ui, PreviewDisplay::Window);
+                    } else if preview_exceeds_limit(&document.snapshot, entry) {
+                        self.large_preview_controls(ui, entry, PreviewOrigin::Window);
+                    } else if self.preview_is_loading(entry_id) {
+                        self.show_preview_loading(ui);
+                    } else {
+                        if let Some(error) = &self.error {
+                            ui.colored_label(ui.visuals().error_fg_color, error);
+                        }
+                        if ui
+                            .add_enabled(
+                                self.toolbar_state().can_preview,
+                                egui::Button::new("Load preview"),
+                            )
+                            .clicked()
+                        {
+                            self.load_preview(PreviewOrigin::Window, ui.ctx());
+                        }
                     }
+                };
+                if native {
+                    egui::CentralPanel::default().show(ui, contents);
+                    false
+                } else {
+                    let close = ui.button("Close Preview").clicked();
+                    contents(ui);
+                    close
                 }
-            };
-            if native {
-                egui::CentralPanel::default().show(ui, contents);
-                false
-            } else {
-                let close = ui.button("Close Preview").clicked();
-                contents(ui);
-                close
-            }
-        });
+            },
+        );
         if close {
             self.close_preview_window();
             if !context.embed_viewports() {
                 context.send_viewport_cmd(egui::ViewportCommand::Focus);
+            }
+        } else if let Some(next) = navigate_to
+            && let Some(index) = self
+                .rows
+                .iter()
+                .position(|row| row_is(&document, *row, &RowKey::Entry(next)))
+        {
+            self.select_row(index, egui::Modifiers::NONE);
+            if self.selected == Some(next) {
+                self.keyboard_row = None;
+                self.preview_all_text_selected = false;
+                self.preview_copy_requested = false;
+                self.preview_window = Some((generation, next));
+                self.load_preview(PreviewOrigin::Window, context);
+                context.request_repaint();
             }
         }
     }
@@ -5705,16 +6144,76 @@ impl ArchiveWorkspace {
         if loading {
             self.show_preview_loading(ui);
         }
+        let Some(page) = &self.range_preview else {
+            return;
+        };
+        let visual = page.raster.is_some().then_some("Image");
         #[cfg(target_os = "macos")]
-        if self.native_toolbar_attached
-            && self.range_preview.as_ref().is_some_and(|page| page.pdf)
+        let visual = if self.embedded_quick_look.is_some()
+            && page.pdf
             && document.snapshot.supports_quick_look_pdf(entry)
         {
-            self.native_pdf_preview_control = Some(!loading && self.toolbar_state().can_preview);
+            let preparing = self.preparing_system_pdf();
+            let ready = matches!(
+                self.quick_look_phase,
+                quick_look::Phase::Ready { pdf: true, .. }
+            );
+            let enabled = !loading && self.toolbar_state().can_preview;
+            if self.native_toolbar_attached {
+                self.native_pdf_preview_control = Some(enabled);
+            } else if !ready
+                && ui
+                    .add_enabled(enabled, egui::Button::new("Load PDF"))
+                    .clicked()
+            {
+                self.load_quick_look_pdf(document, entry, ui.ctx());
+            }
+            (ready || preparing).then_some("PDF").or(visual)
+        } else {
+            visual
+        };
+        let requested_image = range_preview::Page::show_tabs(
+            ui,
+            visual,
+            &mut self.preview_show_image,
+            &mut self.preview_hex,
+        );
+        #[cfg(target_os = "macos")]
+        {
+            if self.preview_show_image {
+                if let quick_look::Phase::Ready {
+                    file, pdf: true, ..
+                } = &self.quick_look_phase
+                    && let Some(host) = &mut self.embedded_quick_look
+                {
+                    ui.small("Data verified");
+                    if host.show(ui, file) {
+                        self.preview_all_text_selected = false;
+                        self.preview_select_all_requested = false;
+                        self.preview_copy_requested = false;
+                        return;
+                    }
+                    self.preview_show_image = false;
+                    self.native_quick_look_unavailable(ui.ctx());
+                }
+            } else if self.preparing_system_pdf() {
+                self.stop_preview_read();
+            }
+            if let Some(host) = &mut self.embedded_quick_look {
+                (host.update)(
+                    if matches!(self.quick_look_phase, quick_look::Phase::Ready { .. }) {
+                        EmbeddedQuickLookRequest::Hide
+                    } else {
+                        EmbeddedQuickLookRequest::Release
+                    },
+                );
+            }
+            if self.preparing_system_pdf() {
+                return;
+            }
         }
         if let Some(page) = &self.range_preview {
-            let requested_image =
-                page.show_header(ui, &mut self.preview_show_image, &mut self.preview_hex);
+            page.show_status(ui);
             if self.preview_show_image
                 && let Some(raster) = page.raster
             {
@@ -5835,14 +6334,18 @@ impl ArchiveWorkspace {
         {
             return;
         }
-        if let quick_look::Phase::Ready {
-            pdf: true, focus, ..
-        } = &mut self.quick_look_phase
-        {
-            *focus = true;
+        let Some(host) = &self.embedded_quick_look else {
+            return;
+        };
+        if matches!(
+            self.quick_look_phase,
+            quick_look::Phase::Ready { pdf: true, .. }
+        ) {
+            self.preview_show_image = true;
             context.request_repaint();
             return;
         }
+        let allows_preview = host.allows_pdf;
         let Some(member) = document.entry(entry) else {
             return;
         };
@@ -5856,11 +6359,27 @@ impl ArchiveWorkspace {
                 document: Arc::clone(document),
                 source,
                 title: bounded_display(&display_basename(member)),
+                allows_preview,
             },
             entry,
             PreviewOrigin::Window,
             context,
         );
+        self.preview_show_image = self.preparing_system_pdf();
+    }
+
+    #[cfg(target_os = "macos")]
+    fn select_formatted_document_preview(&mut self) {
+        if self.preview_system_requested
+            && self.embedded_quick_look.is_some()
+            && let Some((_, entry)) = self.preview_window
+            && self
+                .preview
+                .as_ref()
+                .is_some_and(|preview| preview.preview.entry_id == entry && preview.rich_text)
+        {
+            self.preview_show_image = true;
+        }
     }
 
     #[cfg(target_os = "macos")]
@@ -5872,14 +6391,16 @@ impl ArchiveWorkspace {
     ) -> bool {
         use quick_look::Phase;
 
-        if !self.native_toolbar_attached || context.embed_viewports() {
+        if context.embed_viewports()
+            || (!self.native_toolbar_attached && self.embedded_quick_look.is_none())
+        {
             return false;
         }
         match &self.quick_look_phase {
             Phase::Deciding => {
-                // Quick Look gets a file of the image: never one decrypted
-                // from an encrypted archive, nor from inside one (#54).
-                if document.snapshot.inside_encrypted_layer()
+                // Use the worker's resolved-path check for recovery copies
+                // and archives opened inside encrypted layers (#54).
+                if !document.remember_source
                     || !quick_look::eligible(&document.properties, entry, document.snapshot.path())
                 {
                     #[cfg(feature = "native-capture")]
@@ -5888,34 +6409,61 @@ impl ArchiveWorkspace {
                     return false;
                 }
                 if self.preview_is_loading(entry.id)
-                    && image::ImageFormat::from_path(&entry.name.display)
-                        .is_ok_and(|format| format.reading_enabled())
+                    && (self.embedded_quick_look.is_some()
+                        || image::ImageFormat::from_path(&entry.name.display)
+                            .is_ok_and(|format| format.reading_enabled()))
                 {
                     return true;
                 }
-                let image = self.quick_look_raster(entry.id);
-                #[cfg(feature = "native-capture")]
-                eprintln!("arcforge quick look: raster available {}", image.is_some());
-                let job = image.and_then(|image| {
-                    quick_look::start(
-                        context,
-                        Arc::clone(image),
-                        bounded_display(&display_basename(entry)),
-                    )
+                if !self.preview_show_image && self.preview.is_some() {
+                    // Switching from Hex or Text can still start the system viewer.
+                    return false;
+                }
+                let document_content = self.embedded_quick_look.as_ref().and_then(|host| {
+                    let preview = self.preview.as_ref()?;
+                    if preview.preview.entry_id != entry.id || !preview.preview.crc32_verified {
+                        return None;
+                    }
+                    let bytes = &preview.preview.bytes;
+                    if preview.pdf {
+                        Some(quick_look::Content::Pdf {
+                            bytes: Arc::clone(bytes),
+                            allows_preview: host.allows_pdf,
+                        })
+                    } else if preview.rich_text {
+                        Some(quick_look::Content::RichText(Arc::clone(bytes)))
+                    } else {
+                        None
+                    }
                 });
-                self.quick_look_phase = job.map_or(Phase::ArcForge, Phase::Encoding);
+                let content = document_content.or_else(|| {
+                    self.quick_look_raster(entry.id)
+                        .map(|image| quick_look::Content::Image(Arc::clone(image)))
+                });
+                let job = content.map(|content| {
+                    quick_look::start(context, content, bounded_display(&display_basename(entry)))
+                });
+                self.quick_look_phase = match job {
+                    Some(Ok(job)) => Phase::Preparing(job),
+                    Some(Err(quick_look::StartError::Busy)) => {
+                        // A canceled native check may still be returning.
+                        context.request_repaint_after(std::time::Duration::from_millis(32));
+                        Phase::Deciding
+                    }
+                    Some(Err(quick_look::StartError::Unavailable)) | None => Phase::ArcForge,
+                };
             }
-            Phase::Encoding(job) => match job.try_recv() {
-                Ok(Some(image)) => {
+            Phase::Preparing(job) => match job.result.try_recv() {
+                Ok(Some(file)) => {
                     self.quick_look_phase = Phase::Ready {
-                        file: Arc::new(image),
+                        file: Arc::new(file),
                         focus: false,
                         pdf: false,
                     };
                 }
                 Ok(None) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     #[cfg(feature = "native-capture")]
-                    eprintln!("arcforge quick look: raster encoding failed");
+                    eprintln!("arcforge quick look: file preparation failed");
                     self.quick_look_phase = Phase::ArcForge;
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => (),
@@ -5939,9 +6487,39 @@ impl ArchiveWorkspace {
         })
     }
 
+    /// Register the actual native preview viewport with its document shell.
+    #[cfg(target_os = "macos")]
+    pub fn set_native_preview_window(&mut self, register: impl Fn(&egui::Context) + 'static) {
+        self.register_native_preview_window = Some(Box::new(register));
+    }
+
+    /// Install a native surface for visual representations in detached previews.
+    /// A release request closes the surface before the file lease is dropped.
+    #[cfg(target_os = "macos")]
+    pub fn set_embedded_quick_look(
+        &mut self,
+        allows_pdf: fn(&Path, usize) -> bool,
+        update: impl FnMut(EmbeddedQuickLookRequest<'_>) -> bool + 'static,
+    ) {
+        self.embedded_quick_look = Some(EmbeddedQuickLook {
+            allows_pdf,
+            update: Box::new(update),
+        });
+    }
+
+    #[cfg(target_os = "macos")]
+    fn release_embedded_quick_look(&mut self) {
+        if let Some(host) = &mut self.embedded_quick_look {
+            (host.update)(EmbeddedQuickLookRequest::Release);
+        }
+    }
+
     /// The current Quick Look image and its visible archive-row icon.
     #[cfg(target_os = "macos")]
     pub fn native_quick_look(&mut self) -> Option<QuickLookPresentation<'_>> {
+        if self.embedded_quick_look.is_some() {
+            return None;
+        }
         let (_, entry) = self.preview_window?;
         let quick_look::Phase::Ready { file, focus, pdf } = &mut self.quick_look_phase else {
             return None;
@@ -6335,6 +6913,10 @@ impl ArchiveWorkspace {
     /// file opened from outside withdraws, it keeps the document and the
     /// window as they are.
     fn native_alert_pending(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        if self.finder_drop_alert_open() {
+            return true;
+        }
         #[cfg(feature = "native-capture")]
         if self.native_capture_alert {
             return true;
@@ -6363,6 +6945,7 @@ impl ArchiveWorkspace {
             || self.memory_prompt_on_screen()
             || self.open_failure_on_screen()
             || self.test_alert_on_screen()
+            || self.desktop_setup_on_screen()
             || self.post_actions.alert_on_screen()
             || self.extraction_native_report_pending()
             || self.recovery_alert_on_screen()
@@ -7150,6 +7733,7 @@ impl ArchiveWorkspace {
             .map(|document| self.keyboard_row_and_parents(document))
             .unwrap_or_default();
         self.rows = rows;
+        self.preview_image_order = None;
         self.keep_visible_selection();
         self.keyboard_row = None;
         if let Some(document) = document {
@@ -7950,6 +8534,31 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// The native paths and display names of the recent documents menu.
+    pub fn recent_archive_items(&self) -> impl Iterator<Item = (PathBuf, String)> + '_ {
+        self.recent_archives
+            .iter()
+            .map(|path| (path.clone(), self.recent_archive_name(path)))
+    }
+
+    /// Run a recent documents menu action from the native shell.
+    pub fn open_recent_archive(&mut self, path: PathBuf, context: &egui::Context) {
+        if self.can_open_archive() && self.recent_archives.contains(&path) {
+            self.open_files_archive(path, context);
+        }
+    }
+
+    fn recent_archive_name(&self, path: &Path) -> String {
+        if self
+            .recent_archives
+            .iter()
+            .any(|recent| recent != path && recent.file_name() == path.file_name())
+        {
+            return native_path::bounded(path);
+        }
+        native_path::bounded(Path::new(path.file_name().unwrap_or(path.as_os_str())))
+    }
+
     fn archive_menu(&mut self, ui: &mut egui::Ui, compact: bool) {
         let idle = self.workspace_idle();
         if compact
@@ -7977,9 +8586,7 @@ impl ArchiveWorkspace {
             ui.menu_button("Open Recent", |ui| {
                 let mut open = None;
                 for path in &self.recent_archives {
-                    let name = native_path::bounded(Path::new(
-                        path.file_name().unwrap_or(path.as_os_str()),
-                    ));
+                    let name = self.recent_archive_name(path);
                     if ui
                         .button(name)
                         .on_hover_text(native_path::display(path))
@@ -7991,6 +8598,30 @@ impl ArchiveWorkspace {
                 }
                 if let Some(path) = open {
                     self.open(path, ui.ctx());
+                }
+                ui.separator();
+                let mut change = None;
+                ui.menu_button(new_archive::platform_case("Remove from Recents"), |ui| {
+                    for path in &self.recent_archives {
+                        if ui
+                            .button(self.recent_archive_name(path))
+                            .on_hover_text(native_path::display(path))
+                            .clicked()
+                        {
+                            change = Some(RecentArchiveChange::Removed(path.clone()));
+                            ui.close();
+                        }
+                    }
+                });
+                if ui
+                    .button(new_archive::platform_case("Clear Recent Archives"))
+                    .clicked()
+                {
+                    change = Some(RecentArchiveChange::Cleared);
+                    ui.close();
+                }
+                if let Some(change) = change {
+                    self.change_recent_archives(change, ui.ctx());
                 }
             });
         });
@@ -11913,18 +12544,33 @@ impl ArchiveWorkspace {
         let pane_scroller = (cfg!(target_os = "macos") && !window)
             .then_some(self.native_pane_scrollbars_always_visible);
         let switchable = matches!(display, PreviewDisplay::Switchable | PreviewDisplay::Window);
+        let visual = if preview.pdf {
+            Some("PDF")
+        } else if preview.image.is_some() {
+            Some("Image")
+        } else {
+            None
+        };
+        #[cfg(target_os = "macos")]
+        let visual = if window
+            && preview.rich_text
+            && self.embedded_quick_look.is_some()
+            && !ui.ctx().embed_viewports()
+            && !matches!(self.quick_look_phase, quick_look::Phase::ArcForge)
+        {
+            Some("Formatted")
+        } else {
+            visual
+        };
         if window && ui.input(|input| input.pointer.any_pressed()) {
             self.preview_all_text_selected = false;
             self.preview_hex_copy = None;
         }
         if switchable {
             ui.horizontal_wrapped(|ui| {
-                if (preview.pdf || preview.image.is_some())
+                if let Some(label) = visual
                     && ui
-                        .selectable_label(
-                            self.preview_show_image,
-                            if preview.pdf { "PDF" } else { "Image" },
-                        )
+                        .selectable_label(self.preview_show_image, label)
                         .clicked()
                 {
                     self.preview_show_image = true;
@@ -11932,7 +12578,7 @@ impl ArchiveWorkspace {
                 if preview.text_rows.is_some()
                     && ui
                         .selectable_label(
-                            !self.preview_show_image && !self.preview_hex,
+                            !(visual.is_some() && self.preview_show_image) && !self.preview_hex,
                             "Text (UTF-8)",
                         )
                         .clicked()
@@ -11941,16 +12587,35 @@ impl ArchiveWorkspace {
                     self.preview_hex = false;
                 }
                 if ui
-                    .selectable_label(!self.preview_show_image && self.preview_hex, "Hex")
+                    .selectable_label(
+                        !(visual.is_some() && self.preview_show_image) && self.preview_hex,
+                        "Hex",
+                    )
                     .clicked()
                 {
                     self.preview_show_image = false;
                     self.preview_hex = true;
                 }
+                #[cfg(target_os = "macos")]
+                if window
+                    && self.preview_show_image
+                    && preview.pdf
+                    && self.embedded_quick_look.is_some()
+                    && matches!(
+                        self.quick_look_phase,
+                        quick_look::Phase::Preparing(_) | quick_look::Phase::Ready { .. }
+                    )
+                    && ui.small_button("Use Built-In Viewer").clicked()
+                {
+                    self.preview_system_requested = false;
+                    self.quick_look_phase = quick_look::Phase::ArcForge;
+                }
             });
         }
         let show_image = match display {
-            PreviewDisplay::Switchable | PreviewDisplay::Window => self.preview_show_image,
+            PreviewDisplay::Switchable | PreviewDisplay::Window => {
+                visual.is_some() && self.preview_show_image
+            }
             PreviewDisplay::ImageOrText => preview.pdf || preview.image.is_some(),
             PreviewDisplay::Hex => false,
         };
@@ -12009,6 +12674,37 @@ impl ArchiveWorkspace {
                 }
             }
         }
+        #[cfg(target_os = "macos")]
+        if window && let Some(host) = &mut self.embedded_quick_look {
+            if show_image && !ui.ctx().embed_viewports() {
+                match &self.quick_look_phase {
+                    quick_look::Phase::Ready { file, .. } => {
+                        if host.show(ui, file) {
+                            return;
+                        }
+                        self.quick_look_phase = quick_look::Phase::ArcForge;
+                        ui.ctx().request_repaint();
+                    }
+                    quick_look::Phase::Deciding | quick_look::Phase::Preparing(_) => {
+                        (host.update)(EmbeddedQuickLookRequest::Release);
+                        ui.weak("Preparing Quick Look…");
+                        return;
+                    }
+                    quick_look::Phase::ArcForge => {}
+                }
+            } else if matches!(self.quick_look_phase, quick_look::Phase::Preparing(_)) {
+                // Leaving the visual tab cancels an unfinished copy. When
+                // returning to it, reuse the verified bytes already in memory.
+                self.quick_look_phase = quick_look::Phase::Deciding;
+            }
+            (host.update)(
+                if matches!(self.quick_look_phase, quick_look::Phase::Ready { .. }) {
+                    EmbeddedQuickLookRequest::Hide
+                } else {
+                    EmbeddedQuickLookRequest::Release
+                },
+            );
+        }
         if show_image && preview.pdf {
             if self.pdf_preview.is_none() {
                 match preview_pdf::PdfPreview::start(Arc::clone(&preview.preview.bytes), ui.ctx()) {
@@ -12025,6 +12721,7 @@ impl ArchiveWorkspace {
                         ui,
                         ("pdf-preview", preview.preview.entry_id, window),
                         pane_scroller,
+                        window,
                     );
                 }
                 Some(Err(error)) => {
@@ -12053,6 +12750,10 @@ impl ArchiveWorkspace {
             ui.colored_label(ui.visuals().warn_fg_color, error);
         }
         if show_image && let Some(texture) = &self.preview_texture {
+            if window {
+                self.preview_image_view.show(ui, texture);
+                return;
+            }
             show_preview_texture(ui, texture, display == PreviewDisplay::ImageOrText);
             return;
         }
@@ -15284,6 +15985,7 @@ impl PendingHexCopy {
         let (send, text) = mpsc::channel();
         let cancel = CancellationToken::new();
         let worker_cancel = cancel.clone();
+        let owner = preview_owner(context);
         let context = context.clone();
         std::thread::Builder::new()
             .name("arcforge-preview-copy".into())
@@ -15291,8 +15993,8 @@ impl PendingHexCopy {
                 if let Ok(formatted) = jobs::format_preview_hex(&bytes, &worker_cancel)
                     && send.send(formatted).is_ok()
                 {
-                    context.request_repaint_of(egui::ViewportId::ROOT);
-                    context.request_repaint_of(preview_window_id());
+                    context.request_repaint_of(owner);
+                    context.request_repaint_of(preview_window_id(owner));
                 }
             })
             .ok()?;
@@ -15306,8 +16008,18 @@ impl Drop for PendingHexCopy {
     }
 }
 
-fn preview_window_id() -> egui::ViewportId {
-    egui::ViewportId::from_hash_of("entry-preview")
+fn preview_window_id(owner: egui::ViewportId) -> egui::ViewportId {
+    egui::ViewportId::from_hash_of((owner, "entry-preview"))
+}
+
+fn preview_owner(context: &egui::Context) -> egui::ViewportId {
+    let viewport = context.viewport_id();
+    let parent = context.parent_viewport_id();
+    if viewport == preview_window_id(parent) {
+        parent
+    } else {
+        viewport
+    }
 }
 
 fn take_preview_space(ui: &egui::Ui) -> bool {

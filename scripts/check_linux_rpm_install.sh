@@ -82,12 +82,22 @@ for program in arcforge arcforge-cli arcforge-alert-gtk; do
     test "$(rpm -qf --queryformat '%{NAME}' "/usr/bin/$program")" = arcforge
 done
 launcher=/usr/share/applications/org.stokaro.arcforge.desktop
+service=/usr/share/kio/servicemenus/org.stokaro.arcforge.compress.desktop
+archive_actions=/usr/share/kio/servicemenus/org.stokaro.arcforge.archive-actions.desktop
 desktop-file-validate "$launcher"
-grep -Fx 'Exec=arcforge -- %f' "$launcher"
-grep -Fx 'MimeType=application/zip;' "$launcher"
+grep -Fx 'Exec=arcforge -- %F' "$launcher"
+test -x "$service"
+test "$(rpm -qf --queryformat '%{NAME}' "$service")" = arcforge
+grep -Fx 'Exec=arcforge --compress -- %F' "$service"
+test -x "$archive_actions"
+test "$(rpm -qf --queryformat '%{NAME}' "$archive_actions")" = arcforge
+grep -Fx 'Exec=arcforge --extract-archive -- %f' "$archive_actions"
+grep -Fx 'Exec=arcforge --test-archive -- %f' "$archive_actions"
 test -s /usr/share/licenses/arcforge/THIRD_PARTY_NOTICES.md
 rpm -qpl "$package" | grep -Fx /usr/share/doc/arcforge/BUILD-INFO.json
-as_user gio mime application/zip | grep -Fx $'\torg.stokaro.arcforge.desktop'
+for mime in application/zip application/x-7z-compressed application/x-compressed-tar; do
+    as_user gio mime "$mime" | grep -Fx $'\torg.stokaro.arcforge.desktop'
+done
 check_file_association
 sed -n '/^PRETTY_NAME=/p' /etc/os-release
 rpm -q arcforge
@@ -112,7 +122,7 @@ as_user bash -es <<'ARCHIVE_SMOKE'
 ARCHIVE_SMOKE
 
 dnf -y --setopt=clean_requirements_on_remove=False remove arcforge
-for path in /usr/bin/{arcforge,arcforge-cli,arcforge-alert-gtk} "$launcher" \
+for path in /usr/bin/{arcforge,arcforge-cli,arcforge-alert-gtk} "$launcher" "$service" "$archive_actions" \
     /usr/share/icons/hicolor/{scalable/apps/org.stokaro.arcforge.svg,symbolic/apps/org.stokaro.arcforge-symbolic.svg} \
     /usr/share/{licenses,doc}/arcforge; do
     test ! -e "$path"
@@ -120,4 +130,10 @@ done
 test "$original" = "$(user_tree)"
 test "$existing_archive" = "$(sha256sum "$scratch/user/existing.zip")"
 check_file_association
+for mime in application/zip application/x-7z-compressed application/x-compressed-tar; do
+    if as_user gio mime "$mime" | grep -Fx $'\torg.stokaro.arcforge.desktop' >/dev/null; then
+        echo "ArcForge is still registered for $mime after removal" >&2
+        exit 1
+    fi
+done
 printf 'Verified ArcForge RPM install, upgrade, ZIP/7z/TAR operations, and removal on %s\n' "$architecture"

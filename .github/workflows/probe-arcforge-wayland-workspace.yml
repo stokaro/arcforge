@@ -5,7 +5,7 @@ on:
     - cron: '52 4 * * 1'
   workflow_dispatch:
   push:
-    branches: [p1/zip-outbound-release-integration]
+    branches: [p1/zip-outbound-release-integration, feat/540-remaining]
 
 permissions:
   contents: read
@@ -73,7 +73,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev \
             libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri libgtk-4-dev libadwaita-1-dev \
-            xvfb xauth xdotool sway nautilus mousepad grim at-spi2-core python3-pyatspi
+            xvfb xauth xdotool sway nautilus thunar mousepad grim at-spi2-core python3-pyatspi
           rustup toolchain install 1.100.1 --profile minimal
       - name: Build ArcForge with the locked Winit dependency
         run: |
@@ -82,7 +82,7 @@ jobs:
           cargo +1.100.1 metadata --locked --format-version 1 | jq -er '
             .packages[] | select(.name == "winit") | .source | split("#")[1]
           ' > "$RUNNER_TEMP/arcforge-wayland/winit-source.txt"
-          test "$(cat "$RUNNER_TEMP/arcforge-wayland/winit-source.txt")" = c06173c27ee171c6ddfc52f8c2ae7616432acf11
+          test "$(cat "$RUNNER_TEMP/arcforge-wayland/winit-source.txt")" = 081b92fceb706d173281f8488f537de16d11c7c1
           cargo +1.100.1 build --locked -p arcforge
           cargo +1.100.1 test --locked -p arcforge-ui-egui --lib archive_drag
           cargo +1.100.1 build --locked -p arcforge --features native-capture
@@ -96,6 +96,14 @@ jobs:
           dbus-run-session -- xvfb-run -a -s '-screen 0 1280x850x24' \
             bash probe/check-arcforge-wayland-drop.sh "$GITHUB_WORKSPACE/target/debug/arcforge" \
             "$RUNNER_TEMP/arcforge-wayland/replay" | tee "$RUNNER_TEMP/arcforge-wayland/replay.txt"
+      - name: Copy a file to Thunar, which asks for the list during motion, twice with a canceled drag between
+        if: always() && hashFiles('target/debug/arcforge') != ''
+        run: |
+          set -o pipefail
+          dpkg-query -W thunar >> "$RUNNER_TEMP/arcforge-wayland/versions.txt"
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1280x850x24' \
+            bash probe/check-arcforge-wayland-drop.sh "$GITHUB_WORKSPACE/target/debug/arcforge" \
+            "$RUNNER_TEMP/arcforge-wayland/thunar" thunar | tee "$RUNNER_TEMP/arcforge-wayland/thunar.txt"
       - name: Copy a selected directory to Nautilus twice with a canceled drag between
         if: always() && hashFiles('target/debug/arcforge') != ''
         run: |
@@ -145,6 +153,9 @@ jobs:
             ${{ runner.temp }}/arcforge-wayland/replay/*.txt
             ${{ runner.temp }}/arcforge-wayland/replay/*.png
             ${{ runner.temp }}/arcforge-wayland/replay/layout.json
+            ${{ runner.temp }}/arcforge-wayland/thunar/*.log
+            ${{ runner.temp }}/arcforge-wayland/thunar/*.png
+            ${{ runner.temp }}/arcforge-wayland/thunar/layout.json
             ${{ runner.temp }}/arcforge-wayland/directory/*.log
             ${{ runner.temp }}/arcforge-wayland/directory/*.png
             ${{ runner.temp }}/arcforge-wayland/directory/layout.json

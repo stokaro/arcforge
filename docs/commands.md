@@ -30,9 +30,11 @@ The macOS build that GitHub publishes is the [free edition](install-macos.md#wha
 | ArcForge | Show All |  |
 | ArcForge | Quit ArcForge | Command-Q |
 | File | New Archive… | Command-N |
+| File | New Window | Option-Command-N |
 | File › New Archive with Preset | Edit Presets… |  |
 | File | Open… | Command-O |
 | File | Open by Path… |  |
+| File › Open Recent | Clear Recent Archives |  |
 | File | Open As… |  |
 | File | Quick Look | Command-Y |
 | File | Close Archive | Command-W |
@@ -89,6 +91,7 @@ The macOS build that GitHub publishes is the [free edition](install-macos.md#wha
 | View | as Icons | Command-4 |
 | View | as Flat List | Command-5 |
 | View | Preview Selected |  |
+| View | Browse Images in Full Screen |  |
 | View | Folders First |  |
 | View › Sort By | Archive Order |  |
 | View › Sort By | Name |  |
@@ -155,6 +158,7 @@ The macOS build that GitHub publishes is the [free edition](install-macos.md#wha
 | Help | License and Notices |  |
 | Help | Report an Issue… |  |
 | Help | Copy Diagnostics |  |
+| Help | Desktop Setup… |  |
 | Help | Show Settings File in Finder |  |
 
 <!-- end -->
@@ -166,6 +170,7 @@ The macOS build that GitHub publishes is the [free edition](install-macos.md#wha
 | Menu | Command | Shortcut |
 | --- | --- | --- |
 | File | New archive… | Ctrl+N |
+| File | New window | Ctrl+Alt+N |
 | File › New archive with preset | Edit presets… |  |
 | File | Open archive… | Ctrl+O |
 | File | Open by path… |  |
@@ -227,6 +232,7 @@ The macOS build that GitHub publishes is the [free edition](install-macos.md#wha
 | View | Icons | Ctrl+4 |
 | View | Preview selected |  |
 | View | Open preview window | Space |
+| View | Browse images in full screen |  |
 | View | Large list icons |  |
 | View | Folders first |  |
 | View › Sort by | Archive order |  |
@@ -277,6 +283,7 @@ The macOS build that GitHub publishes is the [free edition](install-macos.md#wha
 | Help | License and notices |  |
 | Help | Report an issue… |  |
 | Help | Copy diagnostics |  |
+| Help | Desktop setup… |  |
 | Help | Open settings file location |  |
 | Help | Find a command… | Ctrl+Shift+P |
 
@@ -289,6 +296,7 @@ The macOS build that GitHub publishes is the [free edition](install-macos.md#wha
 | Menu | Command | Shortcut |
 | --- | --- | --- |
 | File | New Archive… | Ctrl+N |
+| File | New Window | Ctrl+Alt+N |
 | File › New Archive with Preset | Edit Presets… |  |
 | File | Open Archive… | Ctrl+O |
 | File | Open by Path… |  |
@@ -350,6 +358,7 @@ The macOS build that GitHub publishes is the [free edition](install-macos.md#wha
 | View | Icons | Ctrl+4 |
 | View | Preview Selected |  |
 | View | Open Preview Window | Space |
+| View | Browse Images in Full Screen |  |
 | View | Large List Icons |  |
 | View | Folders First |  |
 | View › Sort By | Archive Order |  |
@@ -400,6 +409,7 @@ The macOS build that GitHub publishes is the [free edition](install-macos.md#wha
 | Help | License and Notices |  |
 | Help | Report an Issue… |  |
 | Help | Copy Diagnostics |  |
+| Help | Desktop Setup… |  |
 | Help | Show Settings File |  |
 | Help | Find a Command… | Ctrl+Shift+P |
 

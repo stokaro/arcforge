@@ -12,6 +12,7 @@ mod alert_replay;
 mod applications;
 #[cfg(feature = "native-capture")]
 mod capture;
+mod document_windows;
 mod file_clipboard;
 #[cfg(target_os = "macos")]
 mod folder_access;
@@ -43,7 +44,9 @@ mod windows_extraction;
 enum Startup {
     Help,
     Version,
-    Desktop(Option<PathBuf>),
+    Desktop(Vec<PathBuf>),
+    #[cfg(any(windows, target_os = "linux"))]
+    FileManager(open_requests::Intent, Vec<PathBuf>),
     #[cfg(feature = "native-capture")]
     Capture(capture::Options),
     #[cfg(feature = "native-capture")]
@@ -92,19 +95,51 @@ fn parse_args(args: Vec<OsString>) -> Result<Startup, &'static str> {
                 archive: archive.into(),
             }))
         }
-        [] => Ok(Startup::Desktop(None)),
+        #[cfg(any(windows, target_os = "linux"))]
+        [flag, args @ ..]
+            if ["--compress", "--extract-archive", "--test-archive"]
+                .iter()
+                .any(|option| flag == *option) =>
+        {
+            use open_requests::Intent;
+            let intent = if flag == "--compress" {
+                Intent::Compress
+            } else if flag == "--extract-archive" {
+                Intent::Extract
+            } else {
+                Intent::Test
+            };
+            let [separator, paths @ ..] = args else {
+                return Err("file manager actions require -- before the selected paths");
+            };
+            if separator != "--" || paths.iter().any(|path| path.is_empty()) {
+                return Err("file manager actions require -- before nonempty selected paths");
+            }
+            intent.validate_count(paths.len())?;
+            Ok(Startup::FileManager(
+                intent,
+                paths.iter().map(PathBuf::from).collect(),
+            ))
+        }
         [arg] if arg == "--help" || arg == "-h" => Ok(Startup::Help),
         [arg] if arg == "--version" || arg == "-V" => Ok(Startup::Version),
-        [arg] if arg == "--" => Ok(Startup::Desktop(None)),
-        [separator, path] if separator == "--" && !path.is_empty() => {
-            Ok(Startup::Desktop(Some(PathBuf::from(path))))
+        args => {
+            let (literal, paths) = match args {
+                [separator, paths @ ..] if separator == "--" => (true, paths),
+                paths => (false, paths),
+            };
+            if paths.iter().any(|path| path.is_empty()) {
+                return Err("archive path must not be empty");
+            }
+            if !literal
+                && paths
+                    .iter()
+                    .any(|path| path.as_encoded_bytes().starts_with(b"-"))
+            {
+                return Err("unknown option; use -- before a path beginning with '-'");
+            }
+            Ok(Startup::Desktop(paths.iter().map(PathBuf::from).collect()))
         }
-        [path] if path.is_empty() => Err("archive path must not be empty"),
-        [path] if path.as_encoded_bytes().starts_with(b"-") => {
-            Err("unknown option; use -- before a path beginning with '-'")
-        }
-        [path] => Ok(Startup::Desktop(Some(PathBuf::from(path)))),
-        _ => Err("expected at most one archive path"),
     }
 }
 
@@ -117,7 +152,7 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let path = match startup {
+    let startup_request = match startup {
         #[cfg(feature = "native-capture")]
         Startup::Capture(options) => return capture::run(options),
         #[cfg(feature = "native-capture")]
@@ -133,15 +168,28 @@ fn main() -> ExitCode {
         Startup::Help => {
             attach_command_line_console();
             println!(
-                "Usage: arcforge [ARCHIVE]\n       arcforge -- PATH\n       arcforge --help | --version\n\nLaunch the ArcForge desktop with an optional ZIP path.\nDouble-click a file to open it in the default app. ZIP browsing, previews, and extraction are available.\nSingle-disk ZIP and ZIP64 support staged edits with Save and Save As. Use arcforge-cli for command discovery.\nPaths may also be entered in the window or dropped into the workspace."
+                "Usage: arcforge [ARCHIVE ...]\n       arcforge -- PATH [PATH ...]\n       arcforge --help | --version\n\nLaunch the ArcForge desktop with zero or more archive paths.\nDouble-click a file to open it in the default app. ZIP browsing, previews, and extraction are available.\nSingle-disk ZIP and ZIP64 support staged edits with Save and Save As. Use arcforge-cli for command discovery.\nPaths may also be entered in the window or dropped into the workspace."
+            );
+            #[cfg(any(windows, target_os = "linux"))]
+            println!(
+                "\nUse arcforge --compress -- PATH [PATH ...] to review selected files in New Archive.\nUse arcforge --extract-archive -- ARCHIVE to choose an extraction destination\nor arcforge --test-archive -- ARCHIVE to check the archive."
             );
             return ExitCode::SUCCESS;
         }
-        Startup::Desktop(path) => path,
+        Startup::Desktop(paths) => open_requests::SystemRequest {
+            paths,
+            activated: true,
+            ..Default::default()
+        },
+        #[cfg(any(windows, target_os = "linux"))]
+        Startup::FileManager(intent, paths) => open_requests::SystemRequest {
+            paths,
+            activated: true,
+            intent,
+            ..Default::default()
+        },
     };
 
-    // Read a bounded set of system font files before the UI event loop starts.
-    arcforge_ui_egui::typography::prepare();
     let settings = match arcforge_ui_egui::settings_path() {
         Ok(settings) => settings,
         Err(error) => {
@@ -149,6 +197,19 @@ fn main() -> ExitCode {
             None
         }
     };
+    // Install the AppKit listener before launch events arrive. A forwarded
+    // launch on Windows or Linux can exit before loading fonts or starting UI.
+    let open_requests =
+        match platform::OpenRequestListener::start(settings.as_deref(), &startup_request) {
+            Ok(Some(listener)) => listener,
+            Ok(None) => return ExitCode::SUCCESS,
+            Err(error) => {
+                platform::report_open_request_failure(&error, &startup_request);
+                return ExitCode::FAILURE;
+            }
+        };
+    // Read a bounded set of system font files before the UI event loop starts.
+    arcforge_ui_egui::typography::prepare();
     // The window has to be created at its size, so the size is read before
     // the rest of the settings.
     #[cfg(not(target_os = "macos"))]
@@ -160,38 +221,23 @@ fn main() -> ExitCode {
     #[cfg(target_os = "macos")]
     let restored = None;
     let options = platform::native_options(restored);
-    // Before the event loop: on macOS the files ArcForge was launched to open
-    // arrive while it finishes launching, not on the command line.
-    let open_requests = platform::OpenRequestListener::start();
     match eframe::run_native(
         "ArcForge",
         options,
         Box::new(move |creation| {
-            let mut workspace = desktop_workspace(path);
-            #[cfg(target_os = "macos")]
-            folder_access::install(&mut workspace, settings.as_deref());
-            // A few bytes, read once before the window first draws, so it
-            // opens in the saved appearance and layout.
-            if let Some(settings) = settings {
-                workspace.load_settings(settings, &creation.egui_ctx);
-            }
-            let files = file_clipboard::support();
-            platform::install_clipboard(&creation.egui_ctx, files.is_available());
-            platform::install_alerts(&mut workspace);
-            platform::install_credentials(&mut workspace);
-            workspace.set_file_clipboard(files);
-            platform::install_file_icons(&mut workspace, &creation.egui_ctx);
-            // A private folder for copies opened in other apps, and the
-            // offer to recover what a session that ended unexpectedly left.
-            workspace.begin_temporary_session(&creation.egui_ctx);
-            Ok(Box::new(DesktopApp {
+            let workspace =
+                configured_workspace(None, settings.as_deref(), &creation.egui_ctx, true);
+            let root = DesktopApp {
                 workspace,
                 window_size: window_size::WindowSizeKeeper::new(restored),
-                open_requests: open_requests.connect(&creation.egui_ctx),
-                #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-                wayland_drops: wayland_drop::WaylandDrops::install(creation),
                 ..Default::default()
-            }))
+            };
+            Ok(Box::new(document_windows::DocumentDesktop::new(
+                root,
+                settings,
+                open_requests.connect(&creation.egui_ctx),
+                startup_request,
+            )))
         }),
     ) {
         Ok(()) => ExitCode::SUCCESS,
@@ -224,6 +270,41 @@ fn desktop_workspace(path: Option<PathBuf>) -> ArchiveWorkspace {
         );
         workspace
     };
+    workspace
+}
+
+fn configured_workspace(
+    path: Option<PathBuf>,
+    settings: Option<&std::path::Path>,
+    context: &eframe::egui::Context,
+    recover: bool,
+) -> ArchiveWorkspace {
+    let mut workspace = desktop_workspace(path);
+    #[cfg(target_os = "macos")]
+    folder_access::install(&mut workspace, settings);
+    if let Some(settings) = settings {
+        workspace.load_settings(settings.to_owned(), context);
+    }
+    let files = file_clipboard::support();
+    platform::install_clipboard(context, files.is_available());
+    platform::install_alerts(&mut workspace);
+    platform::install_credentials(&mut workspace);
+    workspace.set_file_clipboard(files);
+    platform::install_file_icons(&mut workspace, context);
+    #[cfg(target_os = "macos")]
+    workspace.set_preview_image_decoder(|bytes, max_side, cancel| {
+        let (size, rgba) =
+            arcforge_platform_macos::decode_preview_thumbnail(bytes, max_side, || {
+                cancel.is_cancelled()
+            })?;
+        Some(eframe::egui::ColorImage::from_rgba_premultiplied(
+            size, &rgba,
+        ))
+    });
+    #[cfg(target_os = "macos")]
+    platform::install_embedded_quick_look(&mut workspace);
+    workspace.set_managed_windows();
+    workspace.begin_independent_temporary_session(context, recover);
     workspace
 }
 
@@ -442,30 +523,99 @@ mod tests {
     }
 
     #[test]
-    fn startup_arguments_are_strict_and_allow_one_native_path() {
-        assert_eq!(parse_args(vec![]), Ok(Startup::Desktop(None)));
+    fn startup_arguments_are_strict_and_keep_all_native_paths() {
+        assert_eq!(parse_args(vec![]), Ok(Startup::Desktop(Vec::new())));
         assert_eq!(parse_args(arguments(&["--help"])), Ok(Startup::Help));
         assert_eq!(parse_args(arguments(&["-h"])), Ok(Startup::Help));
         assert_eq!(parse_args(arguments(&["--version"])), Ok(Startup::Version));
         assert_eq!(parse_args(arguments(&["-V"])), Ok(Startup::Version));
         assert_eq!(
             parse_args(arguments(&["test archive.zip"])),
-            Ok(Startup::Desktop(Some("test archive.zip".into())))
+            Ok(Startup::Desktop(vec!["test archive.zip".into()]))
         );
         assert_eq!(
             parse_args(arguments(&["--", "-archive.zip"])),
-            Ok(Startup::Desktop(Some("-archive.zip".into())))
+            Ok(Startup::Desktop(vec!["-archive.zip".into()]))
         );
-        assert_eq!(parse_args(arguments(&["--"])), Ok(Startup::Desktop(None)));
+        assert_eq!(
+            parse_args(arguments(&["--"])),
+            Ok(Startup::Desktop(Vec::new()))
+        );
+        assert_eq!(
+            parse_args(arguments(&["first.zip", "second.zip"])),
+            Ok(Startup::Desktop(vec![
+                "first.zip".into(),
+                "second.zip".into()
+            ]))
+        );
+        assert_eq!(
+            parse_args(arguments(&["--", "-first.zip", "-second.zip"])),
+            Ok(Startup::Desktop(vec![
+                "-first.zip".into(),
+                "-second.zip".into()
+            ]))
+        );
         for invalid in [
             vec![""],
             vec!["--", ""],
             vec!["--unknown"],
-            vec!["first.zip", "second.zip"],
             vec!["--help", "archive.zip"],
-            vec!["--", "first.zip", "second.zip"],
         ] {
             assert!(parse_args(arguments(&invalid)).is_err(), "{invalid:?}");
+        }
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn file_manager_actions_require_explicit_intents_and_preserve_native_inputs() {
+        use open_requests::Intent;
+        #[cfg(target_os = "linux")]
+        use std::os::unix::ffi::OsStringExt;
+        #[cfg(windows)]
+        use std::os::windows::ffi::OsStringExt;
+
+        let mut args = arguments(&["--compress", "--", "-Selection"]);
+        #[cfg(target_os = "linux")]
+        let native = OsString::from_vec(b"folder \xff.txt".to_vec());
+        #[cfg(windows)]
+        let native = OsString::from_wide(&[b'a' as u16, 0xd800]);
+        args.push(native.clone());
+        assert_eq!(
+            parse_args(args),
+            Ok(Startup::FileManager(
+                Intent::Compress,
+                vec!["-Selection".into(), native.into()]
+            ))
+        );
+        assert_eq!(
+            parse_args(arguments(&["--", "--compress"])),
+            Ok(Startup::Desktop(vec!["--compress".into()]))
+        );
+        for invalid in [
+            vec!["--compress"],
+            vec!["--compress", "file"],
+            vec!["--compress", "--"],
+            vec!["--compress", "--", ""],
+        ] {
+            assert!(parse_args(arguments(&invalid)).is_err(), "{invalid:?}");
+        }
+        for (flag, intent) in [
+            ("--extract-archive", Intent::Extract),
+            ("--test-archive", Intent::Test),
+        ] {
+            assert_eq!(
+                parse_args(arguments(&[flag, "--", "-Archive 日本語.zip"])),
+                Ok(Startup::FileManager(
+                    intent,
+                    vec!["-Archive 日本語.zip".into()]
+                ))
+            );
+            assert!(parse_args(arguments(&[flag, "--"])).is_err());
+            assert!(parse_args(arguments(&[flag, "--", "first.zip", "second.zip"])).is_err());
+            assert_eq!(
+                parse_args(arguments(&["--", flag])),
+                Ok(Startup::Desktop(vec![flag.into()]))
+            );
         }
     }
 
@@ -549,7 +699,7 @@ mod tests {
         let path = OsString::from_vec(b"archive-\xff.zip".to_vec());
         assert_eq!(
             parse_args(vec![path.clone()]),
-            Ok(Startup::Desktop(Some(PathBuf::from(path))))
+            Ok(Startup::Desktop(vec![PathBuf::from(path)]))
         );
     }
 }

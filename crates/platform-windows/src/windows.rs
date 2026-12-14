@@ -11,9 +11,10 @@
 //! `TaskDialogIndirect` does not retain them after it returns.
 
 mod outbound_drag;
-pub use outbound_drag::{ArchiveDrag, DropCompletion, PreparedDrop};
+pub use outbound_drag::{ArchiveDrag, DropCompletion, PreparedDrop, VirtualContent, VirtualFile};
 
 mod contrast;
+pub mod desktop_open;
 mod dialog_focus;
 mod dialog_template;
 #[cfg(test)]
@@ -1276,7 +1277,7 @@ pub(super) fn open_with(
 mod default_apps;
 mod notification;
 mod reveal;
-pub(super) use default_apps::open_default_apps;
+pub(super) use default_apps::{desktop_setup, open_default_apps};
 pub(super) use notification::{notifications_unavailable, notify, remove_notifications};
 pub(super) use reveal::reveal;
 

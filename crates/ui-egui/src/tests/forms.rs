@@ -138,6 +138,73 @@ fn every_choice_in_settings_is_saved_and_comes_back_after_a_restart() {
     crate::display::choose(SizeUnits::default(), false);
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn the_preview_viewer_choice_is_saved_and_used_by_the_next_preview() {
+    const LABEL: &str = "Use system viewer for previews";
+    use crate::quick_look::Phase;
+
+    let fixture = Fixture::new(b"photo.png");
+    let mut image = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(2, 2)
+        .write_to(&mut image, image::ImageFormat::Png)
+        .unwrap();
+    fs::write(&fixture.path, stored_zip(b"photo.png", image.get_ref())).unwrap();
+    let settings = fixture.path.with_file_name("settings.json");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_form_host(FormHost::Modeless);
+    workspace.load_settings(settings.clone(), &context);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    workspace.open_preview_window(&context);
+    assert!(matches!(workspace.quick_look_phase, Phase::Deciding));
+
+    let mut second = opened_workspace(&fixture, &context);
+    second.load_settings(settings.clone(), &context);
+    second.share_preview_viewer_with(&workspace);
+    second.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut second);
+
+    workspace.dispatch_command(WorkspaceCommand::OpenSettings, &context);
+    assert_eq!(
+        row(&mut workspace, LABEL, &context).control,
+        Control::Toggle(true)
+    );
+    // A second document must use the live choice even while the settings file is locked.
+    let (locked, lock_ready) = std::sync::mpsc::channel();
+    let (unlock, worker_can_finish) = std::sync::mpsc::channel();
+    let locked_path = settings.clone();
+    let worker = std::thread::spawn(move || {
+        arcforge_core::settings::update(&locked_path, |_| {
+            locked.send(()).unwrap();
+            let _ = worker_can_finish.recv();
+        })
+        .unwrap();
+    });
+    lock_ready
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .unwrap();
+    toggle(&mut workspace, LABEL, false, &context);
+    assert!(matches!(workspace.quick_look_phase, Phase::Deciding));
+    second.open_preview_window(&context);
+    assert!(matches!(second.quick_look_phase, Phase::ArcForge));
+    workspace.close_preview_window();
+    workspace.open_preview_window(&context);
+    assert!(matches!(workspace.quick_look_phase, Phase::ArcForge));
+    unlock.send(()).unwrap();
+    worker.join().unwrap();
+    drop(workspace);
+
+    let mut reopened = hosted(FormHost::Modeless);
+    reopened.load_settings(settings, &context);
+    reopened.dispatch_command(WorkspaceCommand::OpenSettings, &context);
+    assert_eq!(
+        row(&mut reopened, LABEL, &context).control,
+        Control::Toggle(false)
+    );
+}
+
 #[test]
 fn settings_from_a_newer_version_show_that_changes_last_until_quit() {
     let fixture = Fixture::new(b"unused.txt");

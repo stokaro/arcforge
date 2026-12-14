@@ -7,6 +7,8 @@
 //! are written on a thread of their own, so the UI never waits for the disk.
 
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "macos")]
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::task::{Context as TaskContext, Poll, Waker};
 use std::time::{Duration, Instant};
@@ -47,6 +49,8 @@ pub(super) const SAVE_ON_EXIT: Duration = if cfg!(test) {
 pub(super) enum Change {
     Appearance(Appearance),
     ShowHiddenFiles(bool),
+    #[cfg(target_os = "macos")]
+    UseSystemViewerForPreviews(bool),
     Panes {
         favorites: bool,
         inspector: bool,
@@ -64,6 +68,7 @@ pub(super) enum Change {
     AppleDouble(AppleDoubleChoice),
     Window(WindowSize),
     Favorites(Vec<FavoritePlace>),
+    RecentArchive(super::RecentArchiveChange),
     PaneSizes(PaneSizes),
     DesktopToolbar(DesktopToolbar),
     DesktopToolbarVisible(bool),
@@ -192,6 +197,10 @@ impl Change {
         match self {
             Self::Appearance(appearance) => settings.set_appearance(*appearance),
             Self::ShowHiddenFiles(show) => settings.set_show_hidden_files(*show),
+            #[cfg(target_os = "macos")]
+            Self::UseSystemViewerForPreviews(use_system) => {
+                settings.set_use_system_viewer_for_previews(*use_system);
+            }
             Self::Panes {
                 favorites,
                 inspector,
@@ -216,6 +225,7 @@ impl Change {
             Self::AppleDouble(choice) => settings.set_apple_double(*choice),
             Self::Window(size) => settings.set_window_size(*size),
             Self::Favorites(places) => settings.set_favorite_places(places),
+            Self::RecentArchive(change) => settings.update_recent_archives(change),
             Self::PaneSizes(sizes) => settings.set_pane_sizes(*sizes),
             Self::DesktopToolbar(layout) => settings.set_desktop_toolbar(*layout),
             Self::DesktopToolbarVisible(visible) => settings.set_desktop_toolbar_visible(*visible),
@@ -237,10 +247,20 @@ impl Change {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    fn changes_preview_viewer(&self) -> bool {
+        matches!(
+            self,
+            Self::UseSystemViewerForPreviews(_) | Self::ResetOwned(_)
+        )
+    }
+
     fn name(&self) -> &'static str {
         match self {
             Self::Appearance(_) => "appearance",
             Self::ShowHiddenFiles(_) => "hidden files choice",
+            #[cfg(target_os = "macos")]
+            Self::UseSystemViewerForPreviews(_) => "preview viewer choice",
             Self::Panes { .. } => "pane layout",
             Self::ListView(_) => "list view",
             Self::LargeListIcons(_) => "list icon size",
@@ -250,6 +270,7 @@ impl Change {
             Self::AppleDouble(_) => "choice for macOS metadata in archives",
             Self::Window(_) => "window size",
             Self::Favorites(_) => "Favorites",
+            Self::RecentArchive(_) => "recent archives",
             Self::PaneSizes(_) => "pane sizes",
             Self::DesktopToolbar(_) => "toolbar layout",
             Self::DesktopToolbarVisible(_) => "toolbar visibility",
@@ -305,6 +326,7 @@ impl SettingsSaver {
         path: PathBuf,
         context: egui::Context,
         credentials: Option<RememberedPasswords>,
+        #[cfg(target_os = "macos")] use_system_viewer: Arc<AtomicBool>,
     ) -> Result<Self, String> {
         let (changes, pending) = mpsc::channel::<Change>();
         let (reply, results) = mpsc::channel();
@@ -343,6 +365,15 @@ impl SettingsSaver {
                             }
                             for change in &batch {
                                 change.apply(settings);
+                            }
+                            #[cfg(target_os = "macos")]
+                            if batch.iter().any(Change::changes_preview_viewer) {
+                                // Windows can acquire the file lock in a different order than
+                                // their edits. Save the current choice inside that lock.
+                                let use_system = use_system_viewer.load(Ordering::Relaxed);
+                                if use_system != settings.use_system_viewer_for_previews() {
+                                    settings.set_use_system_viewer_for_previews(use_system);
+                                }
                             }
                         })
                         .map_err(|error| {
@@ -472,6 +503,17 @@ impl Drop for SettingsSaver {
             }
         }
     }
+}
+
+/// Check a recent source on the worker, including aliases into recovery.
+pub(super) fn remember_recent_path(path: &std::path::Path) -> bool {
+    use arcforge_core::archive::temporary::in_recovery_root;
+
+    path.is_absolute()
+        && !in_recovery_root(path)
+        && path
+            .canonicalize()
+            .is_ok_and(|resolved| !in_recovery_root(&resolved))
 }
 
 /// The settings file in the user's configuration folder, or in the explicit
@@ -990,6 +1032,18 @@ impl ArchiveWorkspace {
         self.status = "ArcForge settings were reset.".into();
     }
 
+    #[cfg(target_os = "macos")]
+    pub fn use_system_viewer_for_previews(&self) -> bool {
+        self.use_system_viewer.load(Ordering::Relaxed)
+    }
+
+    /// Use the same live preview preference as another document window.
+    /// Call after loading the new window's settings and before it opens a preview.
+    #[cfg(target_os = "macos")]
+    pub fn share_preview_viewer_with(&mut self, other: &Self) {
+        self.use_system_viewer = Arc::clone(&other.use_system_viewer);
+    }
+
     pub fn hidden_files_shown(&self) -> bool {
         self.show_hidden_files
     }
@@ -1076,6 +1130,9 @@ impl ArchiveWorkspace {
             Ok(settings) => {
                 newer_version = settings.uses_newer_schema();
                 self.stored = settings.clone();
+                #[cfg(target_os = "macos")]
+                self.use_system_viewer
+                    .store(settings.use_system_viewer_for_previews(), Ordering::Relaxed);
                 self.presets = settings.presets();
                 self.desktop_toolbar_layout = settings.desktop_toolbar();
                 self.show_desktop_toolbar = settings.desktop_toolbar_visible();
@@ -1092,6 +1149,7 @@ impl ArchiveWorkspace {
                 self.show_sidebar = settings.favorites_visible();
                 self.show_inspector = settings.inspector_visible();
                 self.favorite_places = settings.favorite_places();
+                self.recent_archives = settings.recent_archives();
                 self.saved_filters = settings.saved();
                 if let Some(sizes) = settings.pane_sizes() {
                     self.sidebar_width = sizes.favorites;
@@ -1138,9 +1196,9 @@ impl ArchiveWorkspace {
         }
     }
 
-    /// Read again what the command line may have changed. The window's
-    /// other choices stay as they are.
-    pub(super) fn refresh_presets(&mut self, context: &egui::Context) {
+    /// Refresh the presets, filters and Recents shared with other windows
+    /// and processes when this window gains focus.
+    pub(super) fn refresh_shared_settings(&mut self, context: &egui::Context) {
         if !self.settings_unreadable {
             self.save_setting(Change::Refresh, context);
         }
@@ -1149,6 +1207,14 @@ impl ArchiveWorkspace {
     /// Queue `change` for the settings file, when there is one.
     pub(super) fn save_setting(&mut self, change: Change, context: &egui::Context) {
         change.apply(&mut self.stored);
+        #[cfg(target_os = "macos")]
+        if change.changes_preview_viewer() {
+            self.use_system_viewer.store(
+                self.stored.use_system_viewer_for_previews(),
+                Ordering::Relaxed,
+            );
+            context.request_repaint_of(egui::ViewportId::ROOT);
+        }
         if self.settings_from_newer_version {
             return;
         }
@@ -1156,7 +1222,13 @@ impl ArchiveWorkspace {
             return;
         };
         if self.settings_saver.is_none() {
-            match SettingsSaver::start(path, context.clone(), self.credentials.clone()) {
+            match SettingsSaver::start(
+                path,
+                context.clone(),
+                self.credentials.clone(),
+                #[cfg(target_os = "macos")]
+                Arc::clone(&self.use_system_viewer),
+            ) {
                 Ok(saver) => self.settings_saver = Some(saver),
                 Err(error) => {
                     self.status = format!("The {} could not be saved: {error}", change.name());
@@ -1218,6 +1290,7 @@ impl ArchiveWorkspace {
 
     /// Save layout changes not saved yet, before quitting.
     pub fn save_layout(&mut self, context: &egui::Context) {
+        self.save_opened_recent_archive(context);
         self.save_pane_changes(context);
         self.save_folder_order(context);
         if self.sidebar_width > 0.0 && self.inspector_width > 0.0 {
@@ -1248,6 +1321,7 @@ impl ArchiveWorkspace {
                     if saver.waiting == 0 && !newer_version {
                         self.presets = settings.presets();
                         self.saved_filters = settings.saved();
+                        self.recent_archives = settings.recent_archives();
                         self.stored = settings;
                     }
                 }
@@ -1270,6 +1344,25 @@ impl ArchiveWorkspace {
 
     fn note_newer_settings(&mut self) {
         self.settings_from_newer_version = true;
+    }
+
+    pub(super) fn save_opened_recent_archive(&mut self, context: &egui::Context) {
+        if let Some(path) = self.pending_recent_archive.take() {
+            self.save_setting(
+                Change::RecentArchive(super::RecentArchiveChange::Opened(path)),
+                context,
+            );
+        }
+    }
+
+    pub fn change_recent_archives(
+        &mut self,
+        change: super::RecentArchiveChange,
+        context: &egui::Context,
+    ) {
+        self.save_opened_recent_archive(context);
+        change.apply(&mut self.recent_archives);
+        self.save_setting(Change::RecentArchive(change), context);
     }
 
     fn clear_forgotten_preset_passwords(&mut self, forgotten: &[CredentialId]) {

@@ -118,6 +118,66 @@ fn copy_of(session: &Arc<Session>, snapshot: &ArchiveSnapshot, entry: u64) -> Te
 }
 
 #[test]
+fn a_reserved_copy_and_folder_are_written_where_they_were_planned_and_not_before() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    zip_with(&archive, &[("Docs/notes café.txt", b"original")]);
+    let snapshot = open(&archive);
+    let session = Session::start(&scratch.root()).unwrap();
+    let cancel = CancellationToken::new();
+    let origin = CopyOrigin {
+        document: 7,
+        generation: 3,
+    };
+
+    let file = session.reserve();
+    let folder = session.reserve();
+    let planned = session
+        .planned_copy(&file, &snapshot, 0, &cancel, |_| Ok(()))
+        .unwrap();
+    let planned_folder = session.planned_folder(&folder);
+    assert!(planned.starts_with(session.path()));
+    assert!(planned.ends_with("Docs/notes café.txt"));
+    assert_ne!(planned.parent(), Some(planned_folder.as_path()));
+    // Planning wrote nothing: the session folder holds only its own files.
+    let mut names = fs::read_dir(session.path())
+        .unwrap()
+        .map(|item| item.unwrap().file_name().into_string().unwrap())
+        .collect::<Vec<_>>();
+    names.sort();
+    assert_eq!(names, [MARKER_FILE, LOCK_FILE]);
+
+    // A copy made without a reservation takes a number of its own.
+    let other = copy_of(&session, &snapshot, 0);
+    assert_ne!(other.path(), planned);
+    let (copy, _) = session
+        .copy_entry_in(
+            file,
+            &snapshot,
+            0,
+            CopyOptions {
+                origin,
+                ..CopyOptions::default()
+            },
+            &cancel,
+            |_| Ok(()),
+        )
+        .unwrap();
+    assert_eq!(copy.path(), planned);
+    assert_eq!(fs::read(&planned).unwrap(), b"original");
+    let made = session
+        .private_folder_in(folder, "archive-drop", Sensitivity::Sensitive)
+        .unwrap();
+    assert_eq!(made.path(), planned_folder);
+
+    // The check refuses before a path is given out.
+    let refused = session.planned_copy(&session.reserve(), &snapshot, 0, &cancel, |_| {
+        Err(ArchiveError::Unsupported("no".into()))
+    });
+    assert!(matches!(refused, Err(ArchiveError::Unsupported(_))));
+}
+
+#[test]
 fn an_editor_replacing_the_file_with_identical_bytes_has_no_edit_to_import() {
     let scratch = Scratch::new();
     let archive = scratch.0.join("notes.zip");
@@ -960,6 +1020,41 @@ fn a_handed_off_tree_survives_quit_and_the_next_recovery_scan() {
     assert_eq!(scan.cleared, 0);
     assert_eq!(next.clear_abandoned_work(), 0);
     assert_eq!(fs::read(payload).unwrap(), b"held by the receiver");
+}
+
+#[test]
+fn a_published_tree_survives_quit_if_its_handoff_marker_fails() {
+    let scratch = Scratch::new();
+    let session = Session::start(&scratch.root()).unwrap();
+    let folder = session
+        .private_folder("archive-drop", Sensitivity::Sensitive)
+        .unwrap();
+    let payload = folder.path().join("notes.txt");
+    fs::write(&payload, b"already given to the receiver").unwrap();
+    fs::create_dir(folder.path().join("handed-off")).unwrap();
+
+    assert!(folder.retain_published().is_err());
+    assert!(!session.end());
+    drop(session);
+    assert_eq!(fs::read(payload).unwrap(), b"already given to the receiver");
+}
+
+#[test]
+fn a_prepared_drag_copy_has_grace_on_disk_but_can_be_removed_after_a_folder_copy() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    zip_with(&archive, &[("notes.txt", b"original")]);
+    let snapshot = open(&archive);
+    let session = Session::start(&scratch.root()).unwrap();
+    let mut copy = copy_of(&session, &snapshot, 0);
+    let path = copy.path().to_owned();
+
+    copy.prepare_drag_handoff(&snapshot).unwrap();
+    let record_path = path.parent().unwrap().parent().unwrap().join(RECORD_FILE);
+    let record: CopyRecord = serde_json::from_slice(&fs::read(record_path).unwrap()).unwrap();
+    assert!(record.dragged_out_at.is_some());
+    drop(copy);
+    assert!(!path.exists());
 }
 
 fn age_dragged_copy(path: &Path) {

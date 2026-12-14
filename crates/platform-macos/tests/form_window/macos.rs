@@ -9,6 +9,7 @@ mod forms;
 mod menus;
 mod pages;
 mod pictures;
+mod quick_look;
 mod tables;
 
 pub(crate) type Test = (&'static str, fn(MainThreadMarker));
@@ -29,7 +30,12 @@ pub(crate) fn main() {
     let filter = std::env::args().skip(1).find(|word| !word.starts_with('-'));
     let mut failed = 0;
     let mut passed = 0;
-    for (name, test) in pages::TESTS.iter().chain(tables::TESTS).chain(menus::TESTS) {
+    for (name, test) in pages::TESTS
+        .iter()
+        .chain(tables::TESTS)
+        .chain(menus::TESTS)
+        .chain(quick_look::TESTS)
+    {
         if filter.as_ref().is_some_and(|filter| !name.contains(filter)) {
             continue;
         }

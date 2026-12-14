@@ -11,6 +11,7 @@ use crate::{Desktop, HelpItem};
 #[derive(Default)]
 struct FakeDesktop {
     revealed: Mutex<Vec<PathBuf>>,
+    setup_probe: Option<fn() -> Vec<String>>,
 }
 
 impl Desktop for FakeDesktop {
@@ -21,6 +22,10 @@ impl Desktop for FakeDesktop {
 
     fn system(&self) -> String {
         "TestOS 1.2".into()
+    }
+
+    fn desktop_setup_probe(&self) -> Option<fn() -> Vec<String>> {
+        self.setup_probe
     }
 
     fn trash(&self, _: Option<raw_window_handle::RawWindowHandle>) -> crate::TrashFile {
@@ -89,6 +94,45 @@ fn diagnostics_name_versions_and_changed_settings_but_no_paths_or_names() {
 }
 
 #[test]
+fn desktop_setup_checks_the_platform_off_the_event_loop() {
+    fn setup() -> Vec<String> {
+        vec!["ZIP Open With is unavailable. Reinstall the desktop package.".into()]
+    }
+
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_desktop(std::sync::Arc::new(FakeDesktop {
+        setup_probe: Some(setup),
+        ..Default::default()
+    }));
+    workspace.dispatch_command(WorkspaceCommand::Help(HelpItem::DesktopSetup), &context);
+    assert!(workspace.status.contains("Checking desktop setup"));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while workspace.desktop_setup_result().is_none() && Instant::now() < deadline {
+        workspace.poll_desktop_setup();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        workspace.desktop_setup_result(),
+        Some("ZIP Open With is unavailable. Reinstall the desktop package.")
+    );
+
+    workspace.set_native_alerts(Box::new(|alert, _| {
+        assert_eq!(alert.question, "Desktop Setup");
+        assert_eq!(alert.actions[0].label, "Copy Report");
+        Box::pin(std::future::ready(NativeAlertAnswer::Action(0)))
+    }));
+    let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+        workspace.service_desktop_setup(&NoNativeParent, ui.ctx());
+    });
+    output.textures_delta.clear();
+    assert!(output.platform_output.commands.iter().any(|command| {
+        matches!(command, egui::OutputCommand::CopyText(report)
+            if report == "ZIP Open With is unavailable. Reinstall the desktop package.")
+    }));
+}
+
+#[test]
 fn the_settings_file_is_shown_or_its_folder_until_a_setting_is_saved() {
     let fixture = Fixture::new(b"unused.txt");
     let settings = fixture.directory.join("ArcForge").join("settings.json");
@@ -129,14 +173,17 @@ fn every_help_item_has_a_title_and_the_menu_separates_its_groups() {
         .iter()
         .map(|(item, _)| item.title())
         .collect();
-    assert_eq!(titles.len(), 7);
+    assert_eq!(titles.len(), 8);
     assert!(titles.iter().all(|title| !title.is_empty()));
     assert!(titles[3].ends_with('…'), "Report an Issue asks for more");
     let separated: Vec<bool> = HelpItem::MENU
         .iter()
         .map(|(_, separated)| *separated)
         .collect();
-    assert_eq!(separated, [false, true, false, true, false, true, true]);
+    assert_eq!(
+        separated,
+        [false, true, false, true, false, false, true, true]
+    );
 }
 
 /// A shell attach that fails, as `apps/arcforge` reports one on macOS (#664):

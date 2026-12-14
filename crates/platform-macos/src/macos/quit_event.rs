@@ -10,6 +10,7 @@
 //! questions; without it, the event terminates as before.
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 
 use objc2::rc::Retained;
 use objc2::{MainThreadOnly, define_class, msg_send, sel};
@@ -26,9 +27,8 @@ const QUIT_APPLICATION: u32 = u32::from_be_bytes(*b"quit");
 type Quit = Box<dyn Fn() -> bool>;
 
 thread_local! {
-    /// Takes a quit request; `true` when it did. Set while the shell is
-    /// attached.
-    static QUIT: RefCell<Option<Quit>> = const { RefCell::new(None) };
+    /// Live windows that can handle an application quit request, newest first.
+    static QUIT: RefCell<BTreeMap<u64, Quit>> = const { RefCell::new(BTreeMap::new()) };
     static INSTALLED: Cell<bool> = const { Cell::new(false) };
     /// The latest route; an older shell's drop leaves a newer one in place.
     static LATEST: Cell<u64> = const { Cell::new(0) };
@@ -57,7 +57,7 @@ define_class!(
         fn quit(&self, _event: &NSAppleEventDescriptor, _reply: &NSAppleEventDescriptor) {
             // The handler may enqueue into the shell; it does not reenter
             // this slot.
-            let taken = QUIT.with(|quit| quit.borrow().as_ref().is_some_and(|quit| quit()));
+            let taken = QUIT.with(|quit| quit.borrow().values().rev().any(|quit| quit()));
             if !taken {
                 NSApplication::sharedApplication(self.mtm()).terminate(None);
             }
@@ -69,9 +69,9 @@ define_class!(
 /// AppKit's, which it installs while the application finishes launching,
 /// before any window exists; the shell attaches later.
 pub(super) fn route(mtm: MainThreadMarker, quit: impl Fn() -> bool + 'static) -> Route {
-    QUIT.with(|slot| *slot.borrow_mut() = Some(Box::new(quit)));
     let route = Route(LATEST.get() + 1);
     LATEST.set(route.0);
+    QUIT.with(|slot| slot.borrow_mut().insert(route.0, Box::new(quit)));
     if INSTALLED.replace(true) {
         return route;
     }
@@ -98,10 +98,7 @@ pub(super) fn route(mtm: MainThreadMarker, quit: impl Fn() -> bool + 'static) ->
     route
 }
 
-/// Quit events terminate the application again, as AppKit's handler did,
-/// unless a later [`route`] replaced this one.
+/// Drop this window's route. Other windows can still handle Quit.
 pub(super) fn unroute(route: Route) {
-    if LATEST.get() == route.0 {
-        QUIT.with(|slot| slot.borrow_mut().take());
-    }
+    QUIT.with(|slot| slot.borrow_mut().remove(&route.0));
 }

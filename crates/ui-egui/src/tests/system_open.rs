@@ -74,6 +74,24 @@ fn open_path(workspace: &ArchiveWorkspace) -> Option<PathBuf> {
 }
 
 #[test]
+fn a_close_save_warning_vetoes_the_desktops_pending_quit() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.transition = Some(super::lifecycle::PendingTransition::saving_for_test(
+        Transition::CloseWindow,
+    ));
+    workspace.error = Some("The archive was saved with a warning.".into());
+
+    workspace.transition_saved();
+
+    assert!(workspace.take_window_close_canceled());
+    assert!(workspace.transition.is_none());
+    assert_eq!(open_path(&workspace), Some(fixture.path.clone()));
+    assert!(workspace.status.contains("so you can read the warning"));
+}
+
+#[test]
 fn a_system_request_opens_the_file_in_this_window() {
     let fixture = Fixture::new(b"unused.txt");
     let path = archive_named(&fixture, "-Zwölf Ärger 日本 archive.zip");
@@ -90,6 +108,110 @@ fn a_system_request_opens_the_file_in_this_window() {
         workspace
             .portable_window_title()
             .starts_with("-Zwölf Ärger 日本 archive.zip")
+    );
+}
+
+#[test]
+fn a_file_manager_test_checks_the_archive_it_opened() {
+    let fixture = Fixture::new(b"unused.txt");
+    let path = archive_named(&fixture, "-Selected 日本語.zip");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    let original = fs::read(&path).unwrap();
+
+    workspace.open_for_file_manager(path.clone(), crate::ArchiveFileAction::Test, &context);
+    finish_job(&mut workspace);
+    workspace.poll_background(&context);
+    finish_job(&mut workspace);
+
+    assert_eq!(open_path(&workspace), Some(path.clone()));
+    assert!(matches!(
+        workspace.test_verdict(0),
+        Some(arcforge_core::archive::EntryVerdict::Verified { .. })
+    ));
+    assert_eq!(fs::read(path).unwrap(), original);
+}
+
+#[test]
+fn a_canceled_file_manager_open_does_not_test_a_later_archive() {
+    let fixture = Fixture::new(b"unused.txt");
+    let selected = archive_named(&fixture, "Selected.zip");
+    let later = archive_named(&fixture, "Later.zip");
+    let context = egui::Context::default();
+    let (mut workspace, requests, replies) = held_workspace();
+
+    workspace.open_for_file_manager(selected, crate::ArchiveFileAction::Test, &context);
+    workspace.dispatch_command(WorkspaceCommand::CancelOperation, &context);
+    workspace.open_routed_archive(later.clone(), &context);
+    run_held_jobs(&mut workspace, &requests, &replies);
+    workspace.poll_background(&context);
+
+    assert_eq!(open_path(&workspace), Some(later));
+    assert!(workspace.test_verdict(0).is_none());
+    assert!(workspace.toolbar_state().can_test);
+}
+
+#[test]
+fn file_manager_extract_waits_for_a_destination() {
+    let fixture = Fixture::new(b"unused.txt");
+    let path = archive_named(&fixture, "-Selected.zip");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    let original = fs::read(&path).unwrap();
+    let before = fs::read_dir(&fixture.directory).unwrap().count();
+
+    workspace.open_for_file_manager(path.clone(), crate::ArchiveFileAction::Extract, &context);
+    finish_job(&mut workspace);
+    workspace.poll_background(&context);
+
+    assert!(matches!(
+        workspace.native_picker_request,
+        Some(NativePickerPurpose::ExtractionParent {
+            scope: ExtractionScope::All,
+            ..
+        })
+    ));
+    assert_eq!(fs::read(path).unwrap(), original);
+    assert_eq!(fs::read_dir(&fixture.directory).unwrap().count(), before);
+}
+
+#[test]
+fn a_file_manager_test_joins_the_normal_open_of_the_same_archive() {
+    let fixture = Fixture::new(b"unused.txt");
+    let path = archive_named(&fixture, "Already opening.zip");
+    let context = egui::Context::default();
+    let (mut workspace, requests, replies) = held_workspace();
+
+    workspace.open_files_from_system(vec![path.clone()], 0, &context);
+    workspace.file_manager_action_on_owned_archive(&path, crate::ArchiveFileAction::Test, &context);
+    assert!(workspace.error.is_none());
+    run_held_jobs(&mut workspace, &requests, &replies);
+    workspace.poll_background(&context);
+    finish_job(&mut workspace);
+
+    assert_eq!(open_path(&workspace), Some(path));
+    assert!(matches!(
+        workspace.test_verdict(0),
+        Some(arcforge_core::archive::EntryVerdict::Verified { .. })
+    ));
+}
+
+#[test]
+fn a_source_is_reserved_before_its_archive_worker_finishes() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    let (mut workspace, requests, replies) = held_workspace();
+    workspace.open_files_from_system(vec![fixture.path.clone()], 0, &context);
+    assert!(workspace.document.is_none());
+    assert!(workspace.current.is_some());
+    assert_eq!(
+        workspace.archive_window_paths().collect::<Vec<_>>(),
+        [fixture.path.as_path()]
+    );
+    run_held_jobs(&mut workspace, &requests, &replies);
+    assert_eq!(
+        workspace.archive_window_paths().collect::<Vec<_>>(),
+        [fixture.path.as_path()]
     );
 }
 
@@ -119,9 +241,30 @@ fn a_system_request_starts_without_a_frame_while_the_window_is_hidden() {
 }
 
 #[test]
-fn a_system_request_asks_before_replacing_staged_edits() {
+fn a_duplicate_system_open_keeps_selection_and_staged_edits() {
     let fixture = Fixture::new(b"guide.txt");
-    let incoming = archive_named(&fixture, "incoming archive.zip");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.edit(EditAction::Comment("An unsaved note".into()), &context);
+    finish_job(&mut workspace);
+    workspace.dispatch_command(WorkspaceCommand::SelectAll, &context);
+    let selection = workspace.selected_entries.clone();
+    assert!(!selection.is_empty());
+
+    workspace.open_files_from_system(vec![fixture.path.clone()], 0, &context);
+
+    assert_eq!(asked(&workspace), None, "there is no document replacement");
+    assert_eq!(workspace.selected_entries, selection);
+    assert!(workspace.has_staged_edits());
+    assert_eq!(open_path(&workspace), Some(fixture.path.clone()));
+}
+
+#[test]
+fn a_different_archive_with_the_same_name_asks_before_replacing_staged_edits() {
+    let fixture = Fixture::new(b"guide.txt");
+    let other = Fixture::new(b"different.txt");
+    let incoming = other.path.clone();
+    assert_eq!(fixture.path.file_name(), incoming.file_name());
     let original = fs::read(&fixture.path).unwrap();
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
@@ -293,6 +436,7 @@ fn the_message_names_three_files_and_counts_the_rest() {
         Some("Did not open “b.zip”. This window shows one archive at a time.")
     );
 
+    workspace.close(&context);
     workspace.open_files_from_system(paths, 0, &context);
     frame(&mut workspace, &context);
     finish_job(&mut workspace);
@@ -397,7 +541,7 @@ fn files_that_were_not_found_are_reported_and_a_waiting_request_stays() {
 }
 
 #[test]
-fn files_that_were_not_found_are_named_with_the_others_once_the_first_opens() {
+fn missing_files_are_reported_when_a_batch_reuses_the_shown_archive() {
     let fixture = Fixture::new(b"unused.txt");
     let first = archive_named(&fixture, "first.zip");
     let second = archive_named(&fixture, "second.zip");
@@ -417,9 +561,7 @@ fn files_that_were_not_found_are_named_with_the_others_once_the_first_opens() {
     assert_eq!(open_path(&workspace), Some(second));
     assert_eq!(
         workspace.error.as_deref(),
-        Some(
-            "Did not open “first.zip”. This window shows one archive at a time. 3 files could not be found."
-        )
+        Some("3 files could not be found.")
     );
 }
 
@@ -446,10 +588,8 @@ fn record_open(path: &Path) {
     assert!(status.success());
 }
 
-/// macOS records each open it sends in the file. A request that names the
-/// archive the window shows, long after it opened, leaves it usable when
-/// the user keeps it, here by canceling to keep staged edits: that record
-/// is no change of the archive, so a test still reads it.
+/// macOS records each open it sends in the file. An open request for the
+/// shown archive leaves the staged edits and permits subsequent reads.
 #[cfg(target_os = "macos")]
 #[test]
 fn a_system_request_for_the_shown_archive_keeps_it_usable_when_kept() {
@@ -460,12 +600,7 @@ fn a_system_request_for_the_shown_archive_keeps_it_usable_when_kept() {
     workspace.open_files_from_system(vec![fixture.path.clone()], 0, &context);
     record_open(&fixture.path);
     frame(&mut workspace, &context);
-    assert_eq!(
-        asked(&workspace),
-        Some((Transition::Open(fixture.path.clone()), Prompt::SaveChanges))
-    );
-    workspace.answer_transition(Decision::Cancel, &context);
-    frame(&mut workspace, &context);
+    assert_eq!(asked(&workspace), None);
     workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
     finish_job(&mut workspace);
     assert!(!workspace.source_changed, "{}", workspace.status);

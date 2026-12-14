@@ -4,9 +4,10 @@
 //! of a seat only to the data device a client created last, which is the
 //! clipboard's. The local copy of the clipboard crate under
 //! `vendor/smithay-clipboard` reports the drags of files; this hands those
-//! over the main window to egui as winit hands over drops on X11, so a drop
+//! over their archive window to egui as winit hands over drops on X11, so a drop
 //! goes through the same review as Add.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -14,7 +15,7 @@ use eframe::egui;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use smithay_clipboard::drag::FileDrag;
 
-/// The drag over the main window and the files dropped on it, shared with
+/// The drag over an archive window and the files dropped on it, shared with
 /// the clipboard's thread.
 #[derive(Clone, Default)]
 pub(crate) struct WaylandDrops(Arc<Mutex<Drops>>);
@@ -26,25 +27,7 @@ struct Drops {
 }
 
 impl WaylandDrops {
-    /// Take the files dragged onto the main window from now on. A window of
-    /// X11 gets them from winit instead.
-    pub(crate) fn install(creation: &eframe::CreationContext<'_>) -> Self {
-        let drops = Self::default();
-        let Some(window) = wayland_surface(creation) else {
-            return drops;
-        };
-        let shared = drops.clone();
-        let context = creation.egui_ctx.clone();
-        smithay_clipboard::drag::set_file_drop_handler(move |event| {
-            let taken = shared.apply(window, event);
-            context.request_repaint();
-            taken
-        });
-        drops
-    }
-
-    /// Record the event; `true` when it concerns the main window. Other
-    /// windows, such as a detached preview, take no files.
+    /// Record the event if it concerns this archive window.
     fn apply(&self, window: usize, event: FileDrag) -> bool {
         let mut drops = self
             .0
@@ -109,12 +92,89 @@ impl egui::DroppedFile for DroppedPath {
     }
 }
 
-/// The address of the main window's `wl_surface` proxy, as the clipboard's
+/// The address of the window's `wl_surface` proxy, as the clipboard's
 /// thread sees it.
-fn wayland_surface(creation: &eframe::CreationContext<'_>) -> Option<usize> {
-    match creation.window_handle().ok()?.as_raw() {
+fn wayland_surface(owner: &impl HasWindowHandle) -> Option<usize> {
+    match owner.window_handle().ok()?.as_raw() {
         RawWindowHandle::Wayland(handle) => Some(handle.surface.as_ptr() as usize),
         _ => None,
+    }
+}
+
+struct DropTarget {
+    viewport: egui::ViewportId,
+    drops: WaylandDrops,
+}
+
+/// The clipboard has one data device. Route by wl_surface, exactly as
+/// winit routes a drop to the native window that owns it on X11.
+#[derive(Default)]
+pub(crate) struct WaylandDropTargets {
+    targets: Arc<Mutex<HashMap<usize, DropTarget>>>,
+    listening: bool,
+}
+
+impl WaylandDropTargets {
+    pub(crate) fn associate(
+        &mut self,
+        frame: &eframe::Frame,
+        context: &egui::Context,
+        drops: &WaylandDrops,
+    ) {
+        let Some(surface) = wayland_surface(frame) else {
+            return;
+        };
+        let viewport = context.viewport_id();
+        {
+            let mut targets = self
+                .targets
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            targets.retain(|&id, target| id == surface || target.viewport != viewport);
+            targets.entry(surface).or_insert_with(|| DropTarget {
+                viewport,
+                drops: drops.clone(),
+            });
+        }
+        if !self.listening {
+            self.listening = true;
+            let targets = self.targets.clone();
+            let context = context.clone();
+            smithay_clipboard::drag::set_file_drop_handler(move |event| {
+                let Some(viewport) = Self::dispatch(&targets, event) else {
+                    return false;
+                };
+                context.request_repaint_of(viewport);
+                true
+            });
+        }
+    }
+
+    pub(crate) fn forget(&mut self, viewport: egui::ViewportId) {
+        self.targets
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .retain(|_, target| target.viewport != viewport);
+    }
+
+    fn dispatch(
+        targets: &Mutex<HashMap<usize, DropTarget>>,
+        event: FileDrag,
+    ) -> Option<egui::ViewportId> {
+        let surface = match &event {
+            FileDrag::Entered { surface }
+            | FileDrag::Hovered { surface, .. }
+            | FileDrag::Left { surface }
+            | FileDrag::Dropped { surface, .. } => *surface,
+        };
+        let (viewport, drops) = {
+            let targets = targets
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let target = targets.get(&surface)?;
+            (target.viewport, target.drops.clone())
+        };
+        drops.apply(surface, event).then_some(viewport)
     }
 }
 
@@ -124,6 +184,43 @@ mod tests {
 
     fn paths(names: &[&str]) -> Vec<PathBuf> {
         names.iter().map(PathBuf::from).collect()
+    }
+
+    #[test]
+    fn a_drop_goes_to_the_document_that_owns_its_surface() {
+        let root = WaylandDrops::default();
+        let child = WaylandDrops::default();
+        let child_id = egui::ViewportId::from_hash_of("child");
+        let targets = Mutex::new(HashMap::from([
+            (
+                7,
+                DropTarget {
+                    viewport: egui::ViewportId::ROOT,
+                    drops: root.clone(),
+                },
+            ),
+            (
+                8,
+                DropTarget {
+                    viewport: child_id,
+                    drops: child.clone(),
+                },
+            ),
+        ]));
+        let event = FileDrag::Dropped {
+            surface: 8,
+            paths: paths(&["/child.zip"]),
+        };
+        assert_eq!(
+            WaylandDropTargets::dispatch(&targets, event),
+            Some(child_id)
+        );
+        let mut input = egui::RawInput::default();
+        root.feed_input(&mut input);
+        assert!(input.dropped_files.is_empty());
+        child.feed_input(&mut input);
+        assert_eq!(input.dropped_files.len(), 1);
+        assert_eq!(input.dropped_files[0].path(), Path::new("/child.zip"));
     }
 
     #[test]

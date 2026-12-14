@@ -1,0 +1,877 @@
+//! The native archive windows of one desktop process.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+
+use arcforge_core::archive::source::FileKey;
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+use arcforge_ui_egui::ArchiveFileAction;
+use eframe::egui::{self, ViewportCommand, ViewportId};
+
+use crate::open_requests::{OpenRequestRouter, SystemRequest};
+use crate::{DesktopApp, configured_workspace, platform};
+
+struct Child {
+    window: DesktopApp,
+    initially_active: bool,
+    viewport_requested: bool,
+    pending_open: Option<PathBuf>,
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    pending_file_actions: Vec<(PathBuf, ArchiveFileAction)>,
+}
+
+enum DocumentRequest {
+    System(SystemRequest),
+    InWindow { path: PathBuf, target: ViewportId },
+}
+
+impl DocumentRequest {
+    fn paths(&self) -> &[PathBuf] {
+        match self {
+            #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+            Self::System(request) if request.intent == crate::open_requests::Intent::Compress => {
+                &[]
+            }
+            Self::System(request) => &request.paths,
+            Self::InWindow { path, .. } => std::slice::from_ref(path),
+        }
+    }
+}
+
+/// The source paths are resolved together before reserving windows, so two
+/// names for one archive in the same request cannot both open it for editing.
+struct ResolvedRequests {
+    requests: Vec<DocumentRequest>,
+    keys: HashMap<PathBuf, Option<FileKey>>,
+}
+
+struct Routing {
+    incoming: Receiver<ResolvedRequests>,
+    in_window: Vec<(ViewportId, PathBuf)>,
+}
+
+impl ResolvedRequests {
+    fn resolve(requests: Vec<DocumentRequest>, paths: Vec<PathBuf>) -> Self {
+        let mut keys = HashMap::new();
+        for path in paths.into_iter().chain(
+            requests
+                .iter()
+                .flat_map(|request| request.paths().iter().cloned()),
+        ) {
+            keys.entry(path)
+                .or_insert_with_key(|path| FileKey::at_path(path).ok());
+        }
+        Self { requests, keys }
+    }
+
+    fn same_source(&self, first: &Path, second: &Path) -> bool {
+        first == second
+            || self
+                .keys
+                .get(first)
+                .and_then(Option::as_ref)
+                .is_some_and(|key| self.keys.get(second).and_then(Option::as_ref) == Some(key))
+    }
+}
+
+pub(crate) struct DocumentDesktop {
+    root: DesktopApp,
+    root_hidden: bool,
+    last_focused: ViewportId,
+    #[cfg(windows)]
+    windows_focus: Option<ViewportId>,
+    #[cfg(target_os = "linux")]
+    desktop_activation: Option<(ViewportId, String)>,
+    children: BTreeMap<ViewportId, Child>,
+    next_child: u64,
+    settings: Option<PathBuf>,
+    source: OpenRequestRouter,
+    queued: Vec<DocumentRequest>,
+    resolving: Option<Routing>,
+    closing: BTreeSet<ViewportId>,
+    quitting: bool,
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    wayland_targets: crate::wayland_drop::WaylandDropTargets,
+}
+
+impl DocumentDesktop {
+    pub(crate) fn new(
+        root: DesktopApp,
+        settings: Option<PathBuf>,
+        source: OpenRequestRouter,
+        startup: SystemRequest,
+    ) -> Self {
+        let queued = (!startup.paths.is_empty())
+            .then_some(DocumentRequest::System(startup))
+            .into_iter()
+            .collect();
+        Self {
+            root,
+            root_hidden: false,
+            last_focused: ViewportId::ROOT,
+            #[cfg(windows)]
+            windows_focus: None,
+            #[cfg(target_os = "linux")]
+            desktop_activation: None,
+            children: BTreeMap::new(),
+            next_child: 0,
+            settings,
+            source,
+            queued,
+            resolving: None,
+            closing: BTreeSet::new(),
+            quitting: false,
+            #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+            wayland_targets: Default::default(),
+        }
+    }
+
+    fn route(&mut self, context: &egui::Context) {
+        if let Some(resolving) = &self.resolving {
+            match resolving.incoming.try_recv() {
+                Ok(mut resolved) => {
+                    self.resolving = None;
+                    if self
+                        .owned_paths()
+                        .any(|path| !resolved.keys.contains_key(path))
+                    {
+                        resolved.requests.append(&mut self.queued);
+                        self.queued = resolved.requests;
+                    } else {
+                        for request in std::mem::take(&mut resolved.requests) {
+                            match request {
+                                DocumentRequest::System(request) => {
+                                    self.open_request(request, &resolved, context)
+                                }
+                                DocumentRequest::InWindow { path, target } => {
+                                    self.open_in_window(path, target, &resolved, context)
+                                }
+                            }
+                        }
+                    }
+                }
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Disconnected) => {
+                    let stopped = self
+                        .resolving
+                        .take()
+                        .expect("a routing worker disconnected");
+                    self.fail_routing(stopped.in_window, "The archive routing worker stopped.");
+                }
+            }
+        }
+        // Let the transport keep its backpressure while a filesystem lookup
+        // is pending or waiting to be restarted after a window change.
+        if self.queued.is_empty() {
+            self.queued
+                .extend(self.source.take().into_iter().map(DocumentRequest::System));
+        }
+        if self.queued.is_empty() {
+            return;
+        }
+        let requests = std::mem::take(&mut self.queued);
+        let in_window = requests
+            .iter()
+            .filter_map(|request| {
+                if let DocumentRequest::InWindow { path, target } = request {
+                    Some((*target, path.clone()))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let paths = self.owned_paths().map(Path::to_path_buf).collect();
+        let (send, receive) = mpsc::channel();
+        let repaint = context.clone();
+        match std::thread::Builder::new()
+            .name("archive window routing".into())
+            .spawn(move || {
+                let resolved = ResolvedRequests::resolve(requests, paths);
+                let _ = send.send(resolved);
+                repaint.request_repaint_of(ViewportId::ROOT);
+            }) {
+            Ok(_) => {
+                self.resolving = Some(Routing {
+                    incoming: receive,
+                    in_window,
+                })
+            }
+            Err(error) => self.fail_routing(
+                in_window,
+                &format!("Could not start archive routing: {error}"),
+            ),
+        }
+    }
+
+    fn fail_routing(&mut self, requests: Vec<(ViewportId, PathBuf)>, reason: &str) {
+        self.root.workspace.report_window_open_failure(reason);
+        for (target, path) in requests {
+            if let Some(workspace) = self.workspace_mut(target)
+                && workspace.finish_window_open_request(&path)
+            {
+                workspace.report_window_open_failure(reason);
+            }
+        }
+    }
+
+    fn workspace_mut(&mut self, id: ViewportId) -> Option<&mut arcforge_ui_egui::ArchiveWorkspace> {
+        if id == ViewportId::ROOT {
+            Some(&mut self.root.workspace)
+        } else {
+            self.children
+                .get_mut(&id)
+                .map(|child| &mut child.window.workspace)
+        }
+    }
+
+    fn owned_paths(&self) -> impl Iterator<Item = &Path> {
+        self.root
+            .workspace
+            .archive_window_paths()
+            .chain(self.children.values().flat_map(|child| {
+                child
+                    .pending_open
+                    .as_deref()
+                    .filter(|path| child.window.workspace.is_routing_window_open(path))
+                    .into_iter()
+                    .chain(child.window.workspace.archive_window_paths())
+            }))
+    }
+
+    fn new_child(&mut self, path: Option<PathBuf>, context: &egui::Context) -> ViewportId {
+        self.next_child += 1;
+        let id = ViewportId::from_hash_of(("archive document", self.next_child));
+        let mut window = DesktopApp {
+            workspace: configured_workspace(None, self.settings.as_deref(), context, false),
+            ..Default::default()
+        };
+        #[cfg(target_os = "macos")]
+        window
+            .workspace
+            .share_preview_viewer_with(&self.root.workspace);
+        if let Some(path) = path {
+            window
+                .workspace
+                .open_files_from_system(vec![path], 0, context);
+        }
+        self.children.insert(
+            id,
+            Child {
+                window,
+                initially_active: false,
+                viewport_requested: false,
+                pending_open: None,
+                #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+                pending_file_actions: Vec::new(),
+            },
+        );
+        context.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::RequestPaintWhileHidden);
+        id
+    }
+
+    fn activate(&mut self, id: ViewportId, context: &egui::Context) {
+        if id == ViewportId::ROOT && self.root_hidden {
+            self.root_hidden = false;
+            context.send_viewport_cmd_to(id, ViewportCommand::Visible(true));
+        }
+        if let Some(child) = self.children.get_mut(&id)
+            && !child.viewport_requested
+        {
+            child.initially_active = true;
+            return;
+        }
+        #[cfg(windows)]
+        {
+            self.windows_focus = Some(id);
+            context.request_repaint_of(id);
+        }
+        #[cfg(not(windows))]
+        {
+            context.send_viewport_cmd_to(id, ViewportCommand::Minimized(false));
+            context.send_viewport_cmd_to(id, ViewportCommand::Focus);
+        }
+    }
+
+    fn activate_from_open(
+        &mut self,
+        id: ViewportId,
+        context: &egui::Context,
+        #[cfg(target_os = "linux")] startup_token: Option<String>,
+    ) {
+        self.activate(id, context);
+        #[cfg(target_os = "linux")]
+        if let Some(token) = startup_token {
+            self.desktop_activation = Some((id, token));
+            context.request_repaint_of(id);
+        }
+    }
+
+    fn advance_quit(&mut self, context: &egui::Context) {
+        if !self.quitting || !self.closing.is_empty() {
+            return;
+        }
+        let id = self
+            .children
+            .keys()
+            .next()
+            .copied()
+            .unwrap_or(ViewportId::ROOT);
+        self.activate(id, context);
+        self.closing.insert(id);
+        context.send_viewport_cmd_to(id, ViewportCommand::Close);
+        context.request_repaint_of(id);
+    }
+
+    fn finish_root_close(&mut self, context: &egui::Context) {
+        let root = ViewportId::ROOT;
+        if !self.closing.contains(&root) {
+            return;
+        }
+        if self.children.is_empty() {
+            // The workspace handles a new native event. If it held the
+            // window for a modal result, finish that same request later.
+            if !context.input(|input| input.viewport().close_requested())
+                && !self.root.workspace.hold_window_close()
+            {
+                self.closing.remove(&root);
+                context.send_viewport_cmd(ViewportCommand::Close);
+            }
+            return;
+        }
+        context.send_viewport_cmd(ViewportCommand::CancelClose);
+        if !self.root.workspace.hold_window_close() {
+            self.root.workspace.save_layout(context);
+            self.root.workspace.release_closed_document();
+            self.closing.remove(&root);
+            self.root_hidden = true;
+            context.send_viewport_cmd(ViewportCommand::Visible(false));
+            self.advance_quit(context);
+        }
+    }
+
+    fn observe_window_requests(&mut self, id: ViewportId, context: &egui::Context) {
+        let window = if id == ViewportId::ROOT {
+            &mut self.root
+        } else if let Some(child) = self.children.get_mut(&id) {
+            &mut child.window
+        } else {
+            return;
+        };
+        if window.workspace.take_window_close_canceled() {
+            self.closing.remove(&id);
+            self.quitting = false;
+        }
+        let quit = window.workspace.take_quit_request();
+        let new = window.workspace.take_new_window_request();
+        if let Some(path) = window.workspace.take_window_open_request() {
+            self.queued
+                .push(DocumentRequest::InWindow { path, target: id });
+            context.request_repaint_of(ViewportId::ROOT);
+        }
+        if quit {
+            self.quitting = true;
+            self.advance_quit(context);
+        } else if new && !self.quitting {
+            let new = self.new_child(None, context);
+            self.activate(new, context);
+            context.request_repaint_of(ViewportId::ROOT);
+        }
+    }
+
+    fn window_holding(
+        &self,
+        path: &Path,
+        resolved: &ResolvedRequests,
+    ) -> Option<(ViewportId, &DesktopApp)> {
+        let matches = |window: &DesktopApp| {
+            window
+                .workspace
+                .archive_window_paths()
+                .any(|other| resolved.same_source(path, other))
+        };
+        if matches(&self.root) {
+            return Some((ViewportId::ROOT, &self.root));
+        }
+        self.children
+            .iter()
+            .find(|(_, child)| {
+                child.pending_open.as_deref().is_some_and(|other| {
+                    child.window.workspace.is_routing_window_open(other)
+                        && resolved.same_source(path, other)
+                }) || matches(&child.window)
+            })
+            .map(|(&id, child)| (id, &child.window))
+    }
+
+    fn open_in_window(
+        &mut self,
+        path: PathBuf,
+        target: ViewportId,
+        resolved: &ResolvedRequests,
+        context: &egui::Context,
+    ) {
+        if let Some((id, _)) = self.window_holding(&path, resolved) {
+            if let Some(workspace) = self.workspace_mut(target)
+                && workspace.finish_window_open_request(&path)
+            {
+                if id != target {
+                    workspace.keep_recovery_for_other_archive_window(&path);
+                }
+                self.activate(id, context);
+            }
+            return;
+        }
+        if target == ViewportId::ROOT && !self.root_hidden {
+            if self.root.workspace.finish_window_open_request(&path) {
+                self.root.workspace.open_routed_archive(path, context);
+            }
+        } else if let Some(child) = self.children.get_mut(&target)
+            && child.window.workspace.is_routing_window_open(&path)
+        {
+            child.pending_open = Some(path);
+            context.request_repaint_of(target);
+        }
+    }
+
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    fn compress_request(&mut self, request: SystemRequest, context: &egui::Context) {
+        let id = if !self.root_hidden
+            && self.root.workspace.archive_window_paths().next().is_none()
+            && self.root.workspace.toolbar_state().can_open
+        {
+            self.root
+                .workspace
+                .new_archive_from_files(request.paths, context);
+            ViewportId::ROOT
+        } else {
+            let id = self.new_child(None, context);
+            if let Some(child) = self.children.get_mut(&id) {
+                child
+                    .window
+                    .workspace
+                    .new_archive_from_files(request.paths, context);
+            }
+            id
+        };
+        if request.activated {
+            self.activate_from_open(
+                id,
+                context,
+                #[cfg(target_os = "linux")]
+                request.startup_token,
+            );
+        }
+        context.request_repaint_of(ViewportId::ROOT);
+    }
+
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    fn archive_action_request(
+        &mut self,
+        mut request: SystemRequest,
+        action: ArchiveFileAction,
+        resolved: &ResolvedRequests,
+        context: &egui::Context,
+    ) {
+        let Some(path) = request.paths.pop() else {
+            return;
+        };
+        let existing = self.window_holding(&path, resolved).map(|(id, window)| {
+            let owned = window
+                .workspace
+                .archive_window_paths()
+                .find(|other| resolved.same_source(&path, other))
+                .or_else(|| {
+                    self.children
+                        .get(&id)
+                        .and_then(|child| child.pending_open.as_deref())
+                        .filter(|other| {
+                            window.workspace.is_routing_window_open(other)
+                                && resolved.same_source(&path, other)
+                        })
+                })
+                .unwrap_or(&path);
+            (id, owned.to_path_buf())
+        });
+        let id = match existing {
+            Some((ViewportId::ROOT, owned)) => {
+                self.root
+                    .workspace
+                    .file_manager_action_on_owned_archive(&owned, action, context);
+                ViewportId::ROOT
+            }
+            Some((id, owned)) => {
+                if let Some(child) = self.children.get_mut(&id) {
+                    // Dispatch in the child's viewport so its native chooser
+                    // belongs to the archive. The workspace handles busy requests.
+                    child.pending_file_actions.push((owned, action));
+                }
+                id
+            }
+            None if !self.root_hidden
+                && self.root.workspace.archive_window_paths().next().is_none()
+                && self.root.workspace.toolbar_state().can_open =>
+            {
+                self.root
+                    .workspace
+                    .open_for_file_manager(path, action, context);
+                ViewportId::ROOT
+            }
+            None => {
+                let id = self.new_child(None, context);
+                if let Some(child) = self.children.get_mut(&id) {
+                    child
+                        .window
+                        .workspace
+                        .open_for_file_manager(path, action, context);
+                }
+                id
+            }
+        };
+        if request.activated {
+            self.activate_from_open(
+                id,
+                context,
+                #[cfg(target_os = "linux")]
+                request.startup_token,
+            );
+        }
+        context.request_repaint_of(ViewportId::ROOT);
+    }
+
+    fn open_request(
+        &mut self,
+        request: SystemRequest,
+        resolved: &ResolvedRequests,
+        context: &egui::Context,
+    ) {
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+        let request = {
+            use crate::open_requests::Intent;
+            match request.intent {
+                Intent::Compress | Intent::Extract | Intent::Test if request.unresolved != 0 => {
+                    // Report the missing selection through the existing open error.
+                    SystemRequest {
+                        paths: Vec::new(),
+                        ..request
+                    }
+                }
+                Intent::Compress => {
+                    self.compress_request(request, context);
+                    return;
+                }
+                Intent::Extract | Intent::Test => {
+                    let action = if request.intent == Intent::Extract {
+                        ArchiveFileAction::Extract
+                    } else {
+                        ArchiveFileAction::Test
+                    };
+                    self.archive_action_request(request, action, resolved, context);
+                    return;
+                }
+                Intent::OpenArchives => request,
+            }
+        };
+        if request.paths.is_empty() && request.unresolved == 0 {
+            if request.activated {
+                let id = if self.children.contains_key(&self.last_focused) {
+                    self.last_focused
+                } else if self.root_hidden {
+                    self.children
+                        .keys()
+                        .next()
+                        .copied()
+                        .unwrap_or(ViewportId::ROOT)
+                } else {
+                    ViewportId::ROOT
+                };
+                self.activate_from_open(
+                    id,
+                    context,
+                    #[cfg(target_os = "linux")]
+                    request.startup_token,
+                );
+            }
+            return;
+        }
+        let mut activated = None;
+        for path in request.paths {
+            let id = if let Some((id, window)) = self.window_holding(&path, resolved) {
+                window.workspace.note_repeated_system_open();
+                id
+            } else if (!self.root_hidden || request.activated)
+                && self.root.workspace.archive_window_paths().next().is_none()
+                && self.root.workspace.toolbar_state().can_open
+            {
+                self.root
+                    .workspace
+                    .open_files_from_system(vec![path], 0, context);
+                ViewportId::ROOT
+            } else {
+                self.new_child(Some(path), context)
+            };
+            if request.activated {
+                activated = Some(id);
+            }
+        }
+        if request.unresolved > 0 {
+            if request.activated && activated.is_none() {
+                activated = Some(ViewportId::ROOT);
+            }
+            self.root
+                .workspace
+                .open_files_from_system(Vec::new(), request.unresolved, context);
+        }
+        if let Some(id) = activated {
+            self.activate_from_open(
+                id,
+                context,
+                #[cfg(target_os = "linux")]
+                request.startup_token,
+            );
+        }
+        context.request_repaint_of(ViewportId::ROOT);
+    }
+
+    fn show_children(&mut self, context: &egui::Context) {
+        #[cfg(target_os = "macos")]
+        let application_hidden = arcforge_platform_macos::application_is_hidden();
+        for (&id, child) in &mut self.children {
+            // Ordering a newly created window front unhides the whole app,
+            // even with Winit's inactive creation flag. Keep existing
+            // viewports registered while AppKit hides their native windows.
+            #[cfg(target_os = "macos")]
+            if application_hidden && !child.viewport_requested {
+                continue;
+            }
+            // Eframe recreates an existing native window when the builder's
+            // activation flag changes. Later requests use a focus command.
+            child.viewport_requested = true;
+            context.show_viewport_deferred(
+                id,
+                platform::native_options(None)
+                    .viewport
+                    .with_title("ArcForge")
+                    .with_active(child.initially_active),
+                |_, _| {},
+            );
+        }
+    }
+}
+
+impl eframe::App for DocumentDesktop {
+    fn uses_app_callbacks(&self, id: ViewportId) -> bool {
+        self.children.contains_key(&id)
+    }
+
+    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
+        self.root.clear_color(visuals)
+    }
+
+    fn raw_input_hook(&mut self, context: &egui::Context, input: &mut egui::RawInput) {
+        if let Some(child) = self.children.get_mut(&input.viewport_id) {
+            child.window.raw_input_hook(context, input);
+        } else {
+            self.root.raw_input_hook(context, input);
+        }
+    }
+
+    fn logic(&mut self, context: &egui::Context, frame: &mut eframe::Frame) {
+        #[cfg(windows)]
+        if self.windows_focus == Some(context.viewport_id()) {
+            self.windows_focus = None;
+            arcforge_platform_windows::desktop_open::focus_document(&*frame);
+        }
+        if context.input(|input| input.viewport().focused == Some(true)) {
+            self.last_focused = context.viewport_id();
+        }
+        if context.viewport_id() == ViewportId::ROOT {
+            #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+            self.wayland_targets
+                .associate(frame, context, &self.root.wayland_drops);
+            self.route(context);
+        }
+        // A routed file-manager action may start a picker in the same frame.
+        // Consume its activation before the owning workspace runs its logic.
+        #[cfg(target_os = "linux")]
+        if let Some(window) = frame.winit_window()
+            && let Some((_, token)) = self
+                .desktop_activation
+                .take_if(|focus| focus.0 == context.viewport_id())
+        {
+            use raw_window_handle::HasWindowHandle;
+            use winit::platform::startup_notify::WindowExtStartupNotify;
+            use winit::window::ActivationToken;
+
+            if let Ok(handle) = window.window_handle() {
+                arcforge_platform_linux::focus_x11_from_startup_id(handle.as_raw(), &token);
+            }
+            let _ = window.apply_activation_token(ActivationToken::from_raw(token));
+        }
+        if context.viewport_id() == ViewportId::ROOT {
+            self.root.logic(context, frame);
+            #[cfg(target_os = "macos")]
+            if self
+                .children
+                .values()
+                .any(|child| !child.viewport_requested)
+            {
+                if arcforge_platform_macos::application_is_hidden() {
+                    // Finish any opens offscreen, with no native window to
+                    // unhide the application or present a question yet.
+                    for child in self
+                        .children
+                        .values_mut()
+                        .filter(|child| !child.viewport_requested)
+                    {
+                        child.window.workspace.poll_background(context);
+                    }
+                } else {
+                    // The root may itself be retired. Run its UI pass so it
+                    // can register new windows after AppKit's unhide event.
+                    context.send_viewport_cmd(ViewportCommand::RequestPaintWhileHidden);
+                }
+            }
+            // Some existing workers wake the root; let the owning window
+            // consume its own result in its next full UI pass.
+            for id in self.children.keys().copied() {
+                context.request_repaint_of(id);
+            }
+        } else if let Some(child) = self.children.get_mut(&context.viewport_id()) {
+            #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+            self.wayland_targets
+                .associate(frame, context, &child.window.wayland_drops);
+            if let Some(path) = child.pending_open.take()
+                && child.window.workspace.finish_window_open_request(&path)
+            {
+                child.window.workspace.open_routed_archive(path, context);
+            }
+            #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+            for (path, action) in std::mem::take(&mut child.pending_file_actions) {
+                child
+                    .window
+                    .workspace
+                    .file_manager_action_on_owned_archive(&path, action, context);
+            }
+            child.window.logic(context, frame);
+        }
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        let context = ui.ctx().clone();
+        let id = context.viewport_id();
+        // A save can finish in logic with a warning that has to stay visible.
+        // Clear its canceled close before checking whether the window is idle.
+        let canceled = if id == ViewportId::ROOT {
+            self.root.workspace.take_window_close_canceled()
+        } else {
+            self.children
+                .get_mut(&id)
+                .is_some_and(|child| child.window.workspace.take_window_close_canceled())
+        };
+        if canceled {
+            self.closing.remove(&id);
+            self.quitting = false;
+            context.send_viewport_cmd(ViewportCommand::CancelClose);
+            ui.input_mut(|input| {
+                if let Some(viewport) = input.raw.viewports.get_mut(&id) {
+                    viewport
+                        .events
+                        .retain(|event| *event != egui::ViewportEvent::Close);
+                }
+            });
+        }
+        let native_close = ui.input(|input| input.viewport().close_requested());
+        if native_close {
+            self.closing.insert(id);
+        }
+        if id == ViewportId::ROOT {
+            self.finish_root_close(&context);
+            if !self.root_hidden {
+                self.root.ui(ui, frame);
+            }
+            self.observe_window_requests(id, &context);
+            self.show_children(&context);
+            return;
+        }
+        if let Some(child) = self.children.get_mut(&id) {
+            if self.closing.contains(&id) && !child.window.workspace.hold_window_close() {
+                child.window.workspace.save_layout(&context);
+                self.children.remove(&id);
+                #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+                self.wayland_targets.forget(id);
+                self.closing.remove(&id);
+                if self.root_hidden && self.children.is_empty() {
+                    context.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Close);
+                } else {
+                    self.advance_quit(&context);
+                }
+                context.request_repaint_of(ViewportId::ROOT);
+            } else {
+                child.window.ui(ui, frame);
+                self.observe_window_requests(id, &context);
+            }
+        }
+    }
+
+    fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
+        for child in self.children.values_mut() {
+            child
+                .window
+                .workspace
+                .save_layout(&egui::Context::default());
+        }
+        self.root.on_exit(gl);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_deferred_close_resumes_for_the_last_archive_window() {
+        let mut desktop = DocumentDesktop::new(
+            DesktopApp::default(),
+            None,
+            OpenRequestRouter::default(),
+            SystemRequest::default(),
+        );
+        let context = egui::Context::default();
+        // The previous frame intercepted Close while a native question was
+        // up. The next frame has no Close event and the workspace is ready.
+        desktop.closing.insert(ViewportId::ROOT);
+        let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+            desktop.finish_root_close(ui.ctx());
+        });
+        output.textures_delta.clear();
+        assert!(
+            output.viewport_output[&ViewportId::ROOT]
+                .commands
+                .contains(&ViewportCommand::Close)
+        );
+        assert!(desktop.closing.is_empty());
+        assert!(!desktop.root_hidden);
+    }
+
+    #[test]
+    fn equal_names_are_distinct_but_two_links_to_one_archive_share_a_window() {
+        let root =
+            std::env::temp_dir().join(format!("arcforge-window-identity-{}", std::process::id()));
+        let child = root.join("child");
+        std::fs::create_dir_all(&child).unwrap();
+        let first = root.join("same.zip");
+        let second = child.join("same.zip");
+        let link = root.join("alias.zip");
+        std::fs::write(&first, b"first").unwrap();
+        std::fs::write(&second, b"second").unwrap();
+        std::fs::hard_link(&first, &link).unwrap();
+        let resolved = ResolvedRequests::resolve(
+            Vec::new(),
+            vec![first.clone(), second.clone(), link.clone()],
+        );
+        assert!(!resolved.same_source(&first, &second));
+        assert!(resolved.same_source(&first, &link));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+}

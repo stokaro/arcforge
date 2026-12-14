@@ -26,15 +26,16 @@ use objc2_app_kit::{
     NSToolbarItemGroupControlRepresentation, NSToolbarItemGroupSelectionMode,
     NSToolbarItemIdentifier, NSToolbarItemVisibilityPriorityHigh,
     NSToolbarSidebarTrackingSeparatorItemIdentifier, NSToolbarSpaceItemIdentifier,
-    NSToolbarToggleSidebarItemIdentifier, NSView, NSWindow, NSWindowOrderingMode,
-    NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle, NSWorkspace,
+    NSToolbarToggleSidebarItemIdentifier, NSView, NSWindow, NSWindowDidBecomeKeyNotification,
+    NSWindowOrderingMode, NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
+    NSWorkspace,
 };
 #[cfg(feature = "native-capture")]
 use objc2_app_kit::{NSEventType, NSOpenPanel, NSSavePanel};
 use objc2_foundation::{
     MainThreadMarker, NSArray, NSAttributedString, NSDate, NSDictionary, NSError, NSNotification,
-    NSOSStatusErrorDomain, NSObject, NSObjectProtocol, NSPoint, NSRect, NSRunLoop,
-    NSRunLoopCommonModes, NSSize, NSString, NSTimer,
+    NSNotificationCenter, NSOSStatusErrorDomain, NSObject, NSObjectProtocol, NSPoint, NSRect,
+    NSRunLoop, NSRunLoopCommonModes, NSSize, NSString, NSTimer,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
@@ -54,12 +55,15 @@ mod extraction_progress;
 mod file_icons;
 mod filename_review;
 mod form;
+mod image_io;
 mod notification;
 pub(crate) mod open_documents;
 mod open_path;
 mod outbound_drag;
 mod password;
+pub use image_io::decode_preview_thumbnail;
 mod quick_look;
+pub use quick_look::{EmbeddedQuickLook, permits_pdf_preview};
 mod quit_event;
 mod save_panel;
 mod sidebar_surface;
@@ -72,7 +76,7 @@ pub use file_icons::{
 };
 pub use form::FormWindow;
 pub use notification::{notifications_unavailable, notify};
-pub use outbound_drag::{ArchiveDrag, FilePromise};
+pub use outbound_drag::{ArchiveDrag, FilePromise, PromiseDelivery};
 pub use password::ask_password;
 pub use save_panel::save_panel;
 
@@ -466,6 +470,12 @@ enum Action {
     ArchivePassword,
     ConvertArchive,
     HelpCreatingArchives,
+    OpenRecentArchive,
+    RemoveRecentArchive,
+    ClearRecentArchives,
+    NewWindow,
+    BrowseImagesFullScreen,
+    HelpDesktopSetup,
 }
 
 /// The tags of the View > Sort By and View > Columns items for each
@@ -479,6 +489,14 @@ const MOVE_PLACE_TAG: isize = 1300;
 const MOVE_PLACES: usize = 100;
 const CREATE_PRESET_TAG: isize = 1400;
 const EXTRACT_PRESET_TAG: isize = 1600;
+const OPEN_RECENT_TAG: isize = 1800;
+const REMOVE_RECENT_TAG: isize = 1900;
+const RECENT_TAG_COUNT: usize = 100;
+
+fn recent_index(tag: isize, base: isize) -> Option<usize> {
+    let index = usize::try_from(tag.checked_sub(base)?).ok()?;
+    (index < RECENT_TAG_COUNT).then_some(index)
+}
 /// The settings keep 100 presets at most.
 const PRESETS: usize = 100;
 
@@ -538,8 +556,8 @@ impl PresetList {
 }
 
 impl Action {
-    /// The command of a column or Inspector page item, which its tag names.
-    fn tagged_command(self, tag: isize) -> Option<Command> {
+    /// The command of a menu item with a tag for a particular choice.
+    fn tagged_command(self, tag: isize, state: &State) -> Option<Command> {
         match self {
             Self::SortColumn => Some(Command::SortBy(Some(column_index(tag, SORT_COLUMN_TAG)?))),
             Self::ToggleColumn => {
@@ -549,6 +567,20 @@ impl Action {
             Self::MovePlace => Some(Command::MoveArchive(MoveItem::Added(move_place(tag)?))),
             Self::CreatePreset => Some(Command::NewArchiveWith(preset(tag, CREATE_PRESET_TAG)?)),
             Self::ExtractPreset => Some(Command::ExtractWith(preset(tag, EXTRACT_PRESET_TAG)?)),
+            Self::OpenRecentArchive => Some(Command::OpenRecentArchive(
+                state
+                    .recent_archives
+                    .get(recent_index(tag, OPEN_RECENT_TAG)?)?
+                    .0
+                    .clone(),
+            )),
+            Self::RemoveRecentArchive => Some(Command::RemoveRecentArchive(
+                state
+                    .recent_archives
+                    .get(recent_index(tag, REMOVE_RECENT_TAG)?)?
+                    .0
+                    .clone(),
+            )),
             _ => None,
         }
     }
@@ -658,6 +690,12 @@ impl Action {
             103 => Self::ArchivePassword,
             104 => Self::ConvertArchive,
             105 => Self::HelpCreatingArchives,
+            108 => Self::ClearRecentArchives,
+            109 => Self::NewWindow,
+            110 => Self::BrowseImagesFullScreen,
+            111 => Self::HelpDesktopSetup,
+            tag if recent_index(tag, OPEN_RECENT_TAG).is_some() => Self::OpenRecentArchive,
+            tag if recent_index(tag, REMOVE_RECENT_TAG).is_some() => Self::RemoveRecentArchive,
             tag if preset(tag, CREATE_PRESET_TAG).is_some() => Self::CreatePreset,
             tag if preset(tag, EXTRACT_PRESET_TAG).is_some() => Self::ExtractPreset,
             tag if move_place(tag).is_some() => Self::MovePlace,
@@ -675,6 +713,10 @@ impl Action {
             // Windows of their own, which a running task does not block.
             Self::Settings | Self::Activity | Self::EditPlaces | Self::EditPresets => true,
             Self::OpenByPath => state.can_open_by_path,
+            Self::OpenRecentArchive => state.can_open,
+            Self::RemoveRecentArchive | Self::ClearRecentArchives => {
+                !state.recent_archives.is_empty()
+            }
             Self::ZipWriteLimits => state.can_choose_write_limits,
             Self::MacMetadata => state.can_choose_mac_metadata,
             Self::Close => state.can_close,
@@ -716,6 +758,7 @@ impl Action {
                 state.can_export_listing_selection
             }
             Self::Preview => state.can_preview,
+            Self::BrowseImagesFullScreen => state.can_browse_images,
             Self::QuickLook => state.can_quick_look,
             Self::Outline | Self::Flat | Self::Columns | Self::EntryIcons | Self::FlatList => {
                 state.can_change_view
@@ -749,6 +792,7 @@ impl Action {
             | Self::Copy
             | Self::Paste
             | Self::Quit
+            | Self::NewWindow
             | Self::IconsOnly
             | Self::IconsAndLabels
             | Self::TextOnly
@@ -763,6 +807,7 @@ impl Action {
             | Self::HelpNotices
             | Self::HelpReportIssue
             | Self::HelpDiagnostics
+            | Self::HelpDesktopSetup
             | Self::HelpCreatingArchives => true,
             Self::HelpSettings => state.can_reveal_settings,
             Self::MoveTrash => state.can_trash_archive,
@@ -785,6 +830,8 @@ impl Action {
             Self::RefreshFiles => Command::RefreshSelectedPlace,
             Self::Open => Command::OpenArchive,
             Self::OpenByPath => Command::OpenByPath,
+            Self::ClearRecentArchives => Command::ClearRecentArchives,
+            Self::OpenRecentArchive | Self::RemoveRecentArchive => return None,
             Self::Settings => Command::OpenSettings,
             Self::ZipWriteLimits => Command::ZipWriteLimits,
             Self::MacMetadata => Command::MacMetadata,
@@ -818,13 +865,15 @@ impl Action {
             Self::ExportArchiveText => Command::ExportArchiveText,
             Self::ExportViewText => Command::ExportViewText,
             Self::ExportSelectionText => Command::ExportSelectionText,
-            Self::Quit => Command::CloseWindow,
+            Self::Quit => Command::QuitApplication,
+            Self::NewWindow => Command::NewWindow,
             Self::ExtractAll => Command::ExtractAll,
             Self::ExtractSelected => Command::ExtractSelected,
             Self::Test => Command::TestArchive,
             Self::RepairArchive => Command::RepairArchive,
             Self::RebuildVolumes => Command::RebuildVolumes,
             Self::Preview => Command::PreviewSelected,
+            Self::BrowseImagesFullScreen => Command::BrowseImagesFullScreen,
             Self::QuickLook => Command::OpenPreviewWindow,
             Self::Outline => Command::ViewOutline,
             Self::Flat => Command::ViewFlat,
@@ -869,6 +918,7 @@ impl Action {
             Self::HelpNotices => Command::Help(HelpItem::Notices),
             Self::HelpReportIssue => Command::Help(HelpItem::ReportIssue),
             Self::HelpDiagnostics => Command::Help(HelpItem::CopyDiagnostics),
+            Self::HelpDesktopSetup => Command::Help(HelpItem::DesktopSetup),
             Self::HelpSettings => Command::Help(HelpItem::RevealSettings),
             Self::HelpCreatingArchives => Command::Help(HelpItem::CreatingArchives),
             Self::MoveTrash => Command::MoveArchive(MoveItem::Trash),
@@ -903,7 +953,7 @@ impl Action {
 struct TargetIvars {
     queue: RefCell<VecDeque<Command>>,
     state: RefCell<State>,
-    preview_window_title: RefCell<Option<String>>,
+    preview_window: RefCell<Option<Weak<NSWindow>>>,
     wake: Box<dyn Fn()>,
     toolbar: OnceCell<Retained<NSToolbar>>,
     /// The semantic split view tracked by AppKit's standard sidebar toolbar
@@ -918,6 +968,7 @@ struct TargetIvars {
     menu_items: RefCell<Vec<(Action, Retained<NSMenuItem>)>>,
     /// The submenus of the File menu that list the saved presets.
     preset_menus: RefCell<Vec<(PresetList, Retained<NSMenu>)>>,
+    recent_menu: OnceCell<Retained<NSMenu>>,
     /// Whether new menu items are kept in `menu_items` for state updates.
     /// Items built for the customization sheet's palette are not: the sheet
     /// builds a fresh set each time it opens.
@@ -1164,13 +1215,21 @@ define_class!(
             {
                 return;
             }
-            if matches!(action, Action::SelectAll | Action::DeselectAll | Action::Copy | Action::Cut | Action::Paste)
-                && self.ivars().preview_window_title.borrow().as_ref().is_some_and(|title| {
-                    NSApplication::sharedApplication(self.mtm()).keyWindow()
-                        .is_some_and(|window| window.title().to_string() == *title)
-                })
+            if matches!(action, Action::Close | Action::SelectAll | Action::DeselectAll | Action::Copy | Action::Cut | Action::Paste)
+                && let Some(window) = NSApplication::sharedApplication(self.mtm()).keyWindow()
+                && self.owns_preview_window(&window)
             {
+                if matches!(action, Action::SelectAll | Action::Copy)
+                    && quick_look::embedded_preview_has_focus(&window)
+                    && let Some(selector) = action.edit_selector()
+                {
+                    let app = NSApplication::sharedApplication(self.mtm());
+                    // SAFETY: Only standard one-sender text-editing selectors.
+                    unsafe { app.sendAction_to_from(selector, None, Some(sender)) };
+                    return;
+                }
                 match action {
+                    Action::Close => window.performClose(Some(sender)),
                     Action::SelectAll => self.enqueue(Command::SelectAllPreview),
                     Action::Copy => self.enqueue(Command::CopyPreview),
                     _ => {}
@@ -1192,7 +1251,8 @@ define_class!(
                 // NSWindow can claim Undo and Redo even when the list is
                 // focused and its undo manager has no archive operations.
             }
-            if let Some(command) = action.tagged_command(sender.tag()) {
+            let tagged = action.tagged_command(sender.tag(), &self.ivars().state.borrow());
+            if let Some(command) = tagged {
                 if self.action_enabled(action, &self.ivars().state.borrow()) {
                     self.enqueue(command);
                 }
@@ -1312,7 +1372,7 @@ define_class!(
         // SAFETY: Installed only on the PDF preview window's button.
         #[unsafe(method(openPdfInQuickLook:))]
         fn open_pdf_in_quick_look(&self, sender: &NSButton) {
-            if sender.window().is_some_and(|window| window.isKeyWindow()) {
+            if sender.window().is_some_and(|window| window.isKeyWindow() && self.owns_preview_window(&window)) {
                 self.enqueue(Command::OpenPdfInQuickLook);
             }
         }
@@ -1563,7 +1623,7 @@ impl ShellTarget {
         let allocated = Self::alloc(mtm).set_ivars(TargetIvars {
             queue: RefCell::new(VecDeque::new()),
             state: RefCell::new(State::default()),
-            preview_window_title: RefCell::new(None),
+            preview_window: RefCell::new(None),
             wake: Box::new(wake),
             toolbar: OnceCell::new(),
             split_view: OnceCell::new(),
@@ -1575,6 +1635,7 @@ impl ShellTarget {
             open_path: RefCell::new(None),
             menu_items: RefCell::new(Vec::new()),
             preset_menus: RefCell::new(Vec::new()),
+            recent_menu: OnceCell::new(),
             register_items: Cell::new(true),
             edition: edition.name.map(str::to_owned),
             application: edition.application.to_owned(),
@@ -2011,6 +2072,38 @@ impl ShellTarget {
         for (list, menu) in self.ivars().preset_menus.borrow().iter() {
             self.list_presets(menu, *list, state);
         }
+    }
+
+    fn update_recent_menu(&self, menu: &NSMenu, state: &State) {
+        self.ivars().menu_items.borrow_mut().retain(|(action, _)| {
+            !matches!(
+                action,
+                Action::OpenRecentArchive
+                    | Action::RemoveRecentArchive
+                    | Action::ClearRecentArchives
+            )
+        });
+        for item in menu.itemArray() {
+            menu.removeItem(&item);
+        }
+        if !state.recent_archives.is_empty() {
+            let remove = new_menu(self.mtm(), "Remove from Recents");
+            let names = state.recent_archives.iter().take(RECENT_TAG_COUNT);
+            for ((_, title), index) in names.zip(0..) {
+                let item = self.add_menu_item(menu, title, "", Action::OpenRecentArchive);
+                item.setTag(OPEN_RECENT_TAG + index);
+                let item = self.add_menu_item(&remove, title, "", Action::RemoveRecentArchive);
+                item.setTag(REMOVE_RECENT_TAG + index);
+            }
+            menu.addItem(&NSMenuItem::separatorItem(self.mtm()));
+            add_submenu(menu, "Remove from Recents", &remove, self.mtm());
+        }
+        self.add_menu_item(
+            menu,
+            "Clear Recent Archives",
+            "",
+            Action::ClearRecentArchives,
+        );
     }
 
     /// List the folders the user added below Downloads (#67). The menu
@@ -2535,7 +2628,9 @@ pub(crate) fn preset_menu_items(
     menus.extend(toolbar_menus(&toolbar, Action::ExtractAll));
     let command = |tag| {
         let action = Action::from_tag(tag)?;
-        action.tagged_command(tag).or_else(|| action.command())
+        action
+            .tagged_command(tag, &target.ivars().state.borrow())
+            .or_else(|| action.command())
     };
     Ok(menus
         .iter()
@@ -2665,6 +2760,9 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
 
     let file = new_menu(mtm, "File");
     target.add_menu_item(&file, "New Archive…", "n", Action::NewArchive);
+    target
+        .add_menu_item(&file, "New Window", "n", Action::NewWindow)
+        .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Option);
     let title = "New Archive with Preset";
     add_submenu(
         &file,
@@ -2674,6 +2772,12 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     );
     target.add_menu_item(&file, "Open…", "o", Action::Open);
     target.add_menu_item(&file, "Open by Path…", "", Action::OpenByPath);
+    let recent = target
+        .ivars()
+        .recent_menu
+        .get_or_init(|| new_menu(mtm, "Open Recent"));
+    target.update_recent_menu(recent, &target.ivars().state.borrow());
+    add_submenu(&file, "Open Recent", recent, mtm);
     // The other ways to read a file whose Info lists "Can also open as".
     target.add_menu_item(&file, "Open As…", "", Action::OpenAs);
     // Finder's File menu has it with the same key.
@@ -2822,6 +2926,12 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     target.add_menu_item(&view, "as Icons", "4", Action::EntryIcons);
     target.add_menu_item(&view, "as Flat List", "5", Action::FlatList);
     target.add_menu_item(&view, "Preview Selected", "", Action::Preview);
+    target.add_menu_item(
+        &view,
+        "Browse Images in Full Screen",
+        "",
+        Action::BrowseImagesFullScreen,
+    );
     target.add_menu_item(&view, "Folders First", "", Action::FoldersFirst);
     // The column headers are not in the key view loop, as NSTableView's
     // are not, so the keyboard sorts and picks columns here (#703).
@@ -2957,6 +3067,7 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     help.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&help, "Report an Issue…", "", Action::HelpReportIssue);
     target.add_menu_item(&help, "Copy Diagnostics", "", Action::HelpDiagnostics);
+    target.add_menu_item(&help, "Desktop Setup…", "", Action::HelpDesktopSetup);
     help.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(
         &help,
@@ -3115,6 +3226,117 @@ unsafe fn set_collapsed_without_animation(item: &AnyObject, collapsed: bool) {
 /// A context menu, the point it opens at, and the view the point is in.
 type PendingMenu = (Retained<NSMenu>, NSPoint, Retained<NSView>);
 
+struct DocumentMenus {
+    menu: Retained<NSMenu>,
+    windows: Retained<NSMenu>,
+    help: Retained<NSMenu>,
+}
+
+impl DocumentMenus {
+    fn activate(&self, mtm: MainThreadMarker) {
+        let app = NSApplication::sharedApplication(mtm);
+        if !app
+            .mainMenu()
+            .is_some_and(|item| std::ptr::eq(&*item, &*self.menu))
+        {
+            app.setMainMenu(Some(&self.menu));
+            app.setWindowsMenu(Some(&self.windows));
+            app.setHelpMenu(Some(&self.help));
+        }
+    }
+}
+
+define_class!(
+    // SAFETY: The object owns main-thread AppKit menus and NSObject has no ivar invariants.
+    #[unsafe(super = NSObject)]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = DocumentMenus]
+    struct DocumentMenuObserver;
+
+    impl DocumentMenuObserver {
+        // SAFETY: Only NSWindowDidBecomeKeyNotification is installed for this selector.
+        #[unsafe(method(documentWindowBecameKey:))]
+        fn became_key(&self, _notification: &NSNotification) {
+            self.ivars().activate(self.mtm());
+        }
+    }
+);
+
+impl DocumentMenuObserver {
+    fn for_window(
+        window: &NSWindow,
+        menus: DocumentMenus,
+        mtm: MainThreadMarker,
+    ) -> Retained<Self> {
+        let observer = Self::alloc(mtm).set_ivars(menus);
+        // SAFETY: NSObject's initializer preserves the allocated subclass.
+        let observer: Retained<Self> = unsafe { msg_send![super(observer), init] };
+        observer.observe_window(window);
+        observer
+    }
+
+    fn observe_window(&self, window: &NSWindow) {
+        // SAFETY: NSWindow sends this notification on the main thread. The
+        // observer has the notification selector above and is removed on drop.
+        unsafe {
+            NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
+                self,
+                sel!(documentWindowBecameKey:),
+                Some(NSWindowDidBecomeKeyNotification),
+                Some(window),
+            );
+        }
+    }
+
+    fn stop_observing_window(&self, window: &NSWindow) {
+        // SAFETY: Remove only this window's registration, on the AppKit thread.
+        unsafe {
+            NSNotificationCenter::defaultCenter().removeObserver_name_object(
+                self,
+                Some(NSWindowDidBecomeKeyNotification),
+                Some(window),
+            );
+        }
+    }
+}
+
+impl ShellTarget {
+    fn owns_preview_window(&self, window: &NSWindow) -> bool {
+        self.ivars()
+            .preview_window
+            .borrow()
+            .as_ref()
+            .and_then(Weak::load)
+            .is_some_and(|registered| std::ptr::eq(&*registered, window))
+    }
+
+    fn bind_preview_window(&self, window: Option<&NSWindow>, menu: &DocumentMenuObserver) {
+        let old = self
+            .ivars()
+            .preview_window
+            .borrow()
+            .as_ref()
+            .and_then(Weak::load);
+        if match (&old, window) {
+            (Some(old), Some(window)) => std::ptr::eq(&**old, window),
+            (None, None) => true,
+            _ => false,
+        } {
+            return;
+        }
+        if let Some(old) = &old {
+            menu.stop_observing_window(old);
+        }
+        *self.ivars().preview_window.borrow_mut() = window.map(Weak::new);
+        if let Some(window) = window {
+            menu.observe_window(window);
+            if window.isKeyWindow() {
+                menu.ivars().activate(self.mtm());
+            }
+        }
+    }
+}
+
 /// Owns the exact desktop window's native presentation. Main-thread-only by its
 /// retained AppKit objects; construction never dereferences a raw handle.
 pub struct NativeShell {
@@ -3141,7 +3363,7 @@ pub struct NativeShell {
     archive_path: Retained<NSControl>,
     path_items: RefCell<(Vec<String>, Option<String>)>,
     target: Retained<ShellTarget>,
-    main_menu: Retained<NSMenu>,
+    menu_observer: Retained<DocumentMenuObserver>,
     previous_menu: Option<Retained<NSMenu>>,
     previous_windows_menu: Option<Retained<NSMenu>>,
     previous_help_menu: Option<Retained<NSMenu>>,
@@ -3157,6 +3379,15 @@ impl NativeShell {
     pub fn attach<W: HasWindowHandle + ?Sized>(
         window: &W,
         edition: Edition<'_>,
+        wake: impl Fn() + 'static,
+    ) -> Result<Self, AttachError> {
+        Self::attach_document(window, edition, true, wake)
+    }
+
+    pub fn attach_document<W: HasWindowHandle + ?Sized>(
+        window: &W,
+        edition: Edition<'_>,
+        primary: bool,
         wake: impl Fn() + 'static,
     ) -> Result<Self, AttachError> {
         let mtm = MainThreadMarker::new().ok_or(AttachError::NotMainThread)?;
@@ -3494,17 +3725,25 @@ impl NativeShell {
         // the toolbar, so it is restored only once the toolbar is attached;
         // otherwise each launch would add the toolbar's height again.
         // Captures keep the size eframe gave the window.
+        #[cfg(feature = "native-capture")]
+        let _ = primary;
         #[cfg(not(feature = "native-capture"))]
-        {
+        if primary {
             let name = NSString::from_str("ArcForge Main Window");
             window.setFrameUsingName(&name);
             window.setFrameAutosaveName(&name);
         }
 
-        let (main_menu, windows_menu, help_menu) = build_menus(&target);
-        app.setMainMenu(Some(&main_menu));
-        app.setWindowsMenu(Some(&windows_menu));
-        app.setHelpMenu(Some(&help_menu));
+        let (menu, windows, help) = build_menus(&target);
+        let menus = DocumentMenus {
+            menu,
+            windows,
+            help,
+        };
+        if window.isKeyWindow() || previous_menu.is_none() {
+            menus.activate(mtm);
+        }
+        let menu_observer = DocumentMenuObserver::for_window(&window, menus, mtm);
         // The Dock's Quit, logging out and other apps ask as Quit does.
         let quitting = objc2::rc::Weak::from_retained(&target);
         let quitting_window = objc2::rc::Weak::from_retained(&window);
@@ -3525,7 +3764,7 @@ impl NativeShell {
                 #[allow(deprecated, reason = "activate() needs macOS 14")]
                 app.activateIgnoringOtherApps(true);
             }
-            target.enqueue(Command::CloseWindow);
+            target.enqueue(Command::QuitApplication);
             true
         });
         let swipe_monitor = monitor_history_swipes(&window, &target);
@@ -3583,7 +3822,7 @@ impl NativeShell {
             archive_path,
             path_items: RefCell::new((Vec::new(), None)),
             target,
-            main_menu,
+            menu_observer,
             previous_menu,
             previous_windows_menu,
             previous_help_menu,
@@ -3818,9 +4057,8 @@ impl NativeShell {
 
     fn key_preview_window(&self) -> Option<Retained<NSWindow>> {
         let app = NSApplication::sharedApplication(self.window.mtm());
-        let owner = self.pdf_quick_look_window.borrow().as_ref()?.load()?;
         app.keyWindow()
-            .filter(|window| app.isActive() && std::ptr::eq(&**window, &*owner))
+            .filter(|window| app.isActive() && self.target.owns_preview_window(window))
     }
 
     /// Keep the transition aligned with the current row through scrolling.
@@ -3839,24 +4077,36 @@ impl NativeShell {
         drop(preview);
     }
 
-    pub fn update_preview_window_title(&self, title: Option<String>) {
-        *self.target.ivars().preview_window_title.borrow_mut() = title;
+    /// Bind the native preview window to this shell's menu and PDF action.
+    pub fn preview_window_registration(
+        &self,
+    ) -> impl Fn(raw_window_handle::WindowHandle<'_>) + use<> {
+        let target = Weak::new(&*self.target);
+        let menu = Weak::new(&*self.menu_observer);
+        move |handle| {
+            if let Some(target) = target.load()
+                && let Some(menu) = menu.load()
+                && let Some(window) = quick_look::content_view(&handle).and_then(NSView::window)
+            {
+                target.bind_preview_window(Some(&window), &menu);
+            }
+        }
+    }
+
+    pub fn clear_preview_window(&self) {
+        self.target.bind_preview_window(None, &self.menu_observer);
     }
 
     /// Keep the system viewer action in the separate preview's AppKit title bar.
     pub fn update_pdf_preview_control(&self, enabled: Option<bool>) {
-        let title = self.target.ivars().preview_window_title.borrow();
-        let preview = enabled.zip(title.as_ref()).and_then(|(enabled, title)| {
-            let app = NSApplication::sharedApplication(self.window.mtm());
-            app.windows()
-                .iter()
-                .find(|window| {
-                    !std::ptr::eq(&**window, &*self.window)
-                        && window.isVisible()
-                        && window.title().to_string() == *title
-                })
-                .map(|window| (window, enabled))
-        });
+        let window = self
+            .target
+            .ivars()
+            .preview_window
+            .borrow()
+            .as_ref()
+            .and_then(Weak::load);
+        let preview = window.zip(enabled);
         let Some((window, enabled)) = preview else {
             self.remove_pdf_preview_control();
             return;
@@ -4239,6 +4489,11 @@ impl NativeShell {
 
     pub fn update(&self, state: &State, pane_widths: [f64; 2]) {
         let before = self.target.ivars().state.replace(state.clone());
+        if before.recent_archives != state.recent_archives
+            && let Some(menu) = self.target.ivars().recent_menu.get()
+        {
+            self.target.update_recent_menu(menu, state);
+        }
         if before.move_places != state.move_places
             || before.can_move_archive != state.can_move_archive
         {
@@ -4373,6 +4628,18 @@ impl NativeShell {
                     } else {
                         "Show Inspector"
                     }))
+                }
+                Action::QuickLook
+                    if before.use_system_viewer_for_previews
+                        != state.use_system_viewer_for_previews =>
+                {
+                    item.setTitle(&NSString::from_str(
+                        if state.use_system_viewer_for_previews {
+                            "Quick Look"
+                        } else {
+                            "Open Preview Window"
+                        },
+                    ))
                 }
                 Action::ToggleToolbar => {
                     item.setTitle(&NSString::from_str(if self.toolbar.isVisible() {
@@ -4618,7 +4885,7 @@ impl NativeShell {
             || !self.window.isKeyWindow()
             || !app
                 .mainMenu()
-                .is_some_and(|menu| std::ptr::eq(&*menu, &*self.main_menu))
+                .is_some_and(|menu| std::ptr::eq(&*menu, &*self.menu_observer.ivars().menu))
         {
             return Err("pane capture needs the owned key window and its installed menu".into());
         }
@@ -4645,7 +4912,7 @@ impl NativeShell {
                     NSEventType::KeyDown, NSPoint::new(0.0, 0.0), NSEventModifierFlags::Command,
                     0.0, self.window.windowNumber(), None, &key, &key, false, 0x0b,
                 ).ok_or("AppKit did not create the Command-B key event")?;
-                if !self.main_menu.performKeyEquivalent(&event) {
+                if !self.menu_observer.ivars().menu.performKeyEquivalent(&event) {
                     return Err("the installed menu did not match Command-B".into());
                 }
                 Command::ToggleFavorites
@@ -4805,7 +5072,9 @@ impl NativeShell {
 
     #[cfg(feature = "native-capture")]
     fn menu_location(&self, item: &NSMenuItem) -> Option<(Retained<NSMenu>, isize)> {
-        self.main_menu
+        self.menu_observer
+            .ivars()
+            .menu
             .itemArray()
             .into_iter()
             .filter_map(|header| header.submenu())
@@ -4829,7 +5098,7 @@ impl NativeShell {
             .map(|sheet| sheet.windowNumber());
         let menu_owned = app
             .mainMenu()
-            .is_some_and(|menu| std::ptr::eq(&*menu, &*self.main_menu));
+            .is_some_and(|menu| std::ptr::eq(&*menu, &*self.menu_observer.ivars().menu));
         let state = self.target.ivars().state.borrow().clone();
         let queued_before = self.target.ivars().queue.borrow().len();
         let diagnostic = format!(
@@ -5161,6 +5430,9 @@ fn monitor_control_tabs(
 
 impl Drop for NativeShell {
     fn drop(&mut self) {
+        // SAFETY: This observer was registered on the default center for the
+        // retained NSWindow, and is still alive until after this call.
+        unsafe { NSNotificationCenter::defaultCenter().removeObserver(&self.menu_observer) };
         quit_event::unroute(self.quit_route);
         self.close_quick_look();
         for monitor in [self.swipe_monitor.take(), self.tab_monitor.take()]
@@ -5227,7 +5499,7 @@ impl Drop for NativeShell {
         let app = NSApplication::sharedApplication(self.target.mtm());
         if app
             .mainMenu()
-            .is_some_and(|current| std::ptr::eq(&*current, &*self.main_menu))
+            .is_some_and(|current| std::ptr::eq(&*current, &*self.menu_observer.ivars().menu))
         {
             app.setMainMenu(self.previous_menu.as_deref());
             app.setWindowsMenu(self.previous_windows_menu.as_deref());
@@ -5316,6 +5588,45 @@ pub(crate) fn applications_for(name: &str) -> Result<Vec<crate::Application>, St
             .collect();
         Ok(applications)
     })
+}
+
+pub(crate) fn desktop_setup() -> Vec<&'static str> {
+    use objc2_foundation::NSBundle;
+
+    let Some(bundle) = crate::own_bundle() else {
+        return vec![
+            "Finder integration is unavailable outside ArcForge.app. Open the installed application bundle.",
+        ];
+    };
+    let path = bundle.canonicalize().unwrap_or(bundle);
+    let open_with = match applications_for("Archive.zip") {
+        Ok(applications)
+            if applications.iter().any(|app| {
+                app.path
+                    .canonicalize()
+                    .is_ok_and(|candidate| candidate == path)
+            }) =>
+        {
+            "ZIP Open With offers this copy of ArcForge."
+        }
+        Ok(_) => {
+            "ZIP Open With does not offer this copy. Open ArcForge from Applications to register its bundle."
+        }
+        Err(_) => {
+            "ArcForge could not check ZIP Open With on this version of macOS. Check Finder's Open With menu."
+        }
+    };
+    let finder = objc2::rc::autoreleasepool(|_| {
+        let declared = NSBundle::mainBundle()
+            .objectForInfoDictionaryKey(&NSString::from_str("NSServices"))
+            .is_some();
+        if declared {
+            "Finder Services are included. If hidden, enable them in System Settings > Keyboard > Keyboard Shortcuts > Services."
+        } else {
+            "This bundle does not register Finder Services. Use Open With and the commands in ArcForge."
+        }
+    });
+    vec![open_with, finder]
 }
 
 /// See [`crate::make_default`].
@@ -5486,8 +5797,43 @@ mod tests {
     }
 
     #[test]
+    fn native_recent_actions_use_the_selected_path_not_its_display_name() {
+        let first = std::env::temp_dir().join("first/notes.zip");
+        let second = std::env::temp_dir().join("second/notes.zip");
+        let state = State {
+            recent_archives: vec![
+                (first.clone(), "notes.zip".into()),
+                (second.clone(), "notes.zip".into()),
+            ],
+            ..State::default()
+        };
+        let command = |tag| {
+            Action::from_tag(tag).and_then(|action| {
+                action
+                    .tagged_command(tag, &state)
+                    .or_else(|| action.command())
+            })
+        };
+        assert_eq!(
+            command(OPEN_RECENT_TAG + 1),
+            Some(Command::OpenRecentArchive(second))
+        );
+        assert_eq!(
+            command(REMOVE_RECENT_TAG),
+            Some(Command::RemoveRecentArchive(first))
+        );
+        assert_eq!(command(OPEN_RECENT_TAG + 2), None);
+        assert_eq!(
+            command(Action::ClearRecentArchives as isize),
+            Some(Command::ClearRecentArchives)
+        );
+    }
+
+    #[test]
     fn tagged_menu_items_name_their_column_or_inspector_page() {
-        let command = |tag| Action::from_tag(tag).and_then(|action| action.tagged_command(tag));
+        let state = State::default();
+        let command =
+            |tag| Action::from_tag(tag).and_then(|action| action.tagged_command(tag, &state));
         let columns = isize::try_from(crate::ARCHIVE_COLUMNS.len()).unwrap();
         assert_eq!(command(SORT_COLUMN_TAG + 2), Some(Command::SortBy(Some(2))));
         assert_eq!(command(SORT_COLUMN_TAG + columns), None);

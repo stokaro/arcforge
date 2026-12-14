@@ -562,6 +562,27 @@ fn another_archive_takes_precedence_over_the_question() {
 }
 
 #[test]
+fn a_canceled_access_request_does_not_open_a_picker() {
+    let fixture = Fixture::new(b"entry.txt");
+    let context = egui::Context::default();
+    let (mut workspace, _) = opened(&fixture, &context);
+    let cancel = CancellationToken::new();
+    let (answer, received) = std::sync::mpsc::channel();
+    workspace.ask_access(
+        [crate::file_access::Need::change_folder(
+            &fixture.directory,
+            "extract the dropped files",
+        )],
+        Some(cancel.clone()),
+        move |_, allowed, _| answer.send(allowed).unwrap(),
+    );
+    cancel.cancel();
+    settle(&mut workspace, &context);
+    assert!(!received.try_recv().unwrap());
+    assert_eq!(asked(), []);
+}
+
+#[test]
 fn the_other_editions_ask_nothing_and_start_at_once() {
     let fixture = Fixture::new(b"notes.txt");
     let context = egui::Context::default();

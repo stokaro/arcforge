@@ -735,7 +735,7 @@ impl GlowWinitRunning<'_> {
         let mut frame_timer = crate::stopwatch::Stopwatch::new();
         frame_timer.start();
 
-        let (raw_input, viewport_ui_cb, is_visible, show_ui) = {
+        let (raw_input, viewport_ui_cb, window, is_visible, show_ui) = {
             let mut glutin = self.glutin.borrow_mut();
             let egui_ctx = glutin.egui_ctx.clone();
             let Some(viewport) = glutin.viewports.get_mut(&viewport_id) else {
@@ -759,6 +759,7 @@ impl GlowWinitRunning<'_> {
             };
             let mut raw_input = egui_winit.take_egui_input(window);
             let viewport_ui_cb = viewport.viewport_ui_cb.clone();
+            let window = Arc::clone(window);
 
             let show_ui = mode == PassMode::Full
                 && (is_visible
@@ -773,15 +774,14 @@ impl GlowWinitRunning<'_> {
                 .map(|(id, viewport)| (*id, viewport.info.clone()))
                 .collect();
 
-            (raw_input, viewport_ui_cb, is_visible, show_ui)
+            (raw_input, viewport_ui_cb, window, is_visible, show_ui)
         };
 
         if !show_ui {
             // Nothing will be shown, so we run no egui pass at all.
             // That way all ui state is left untouched, and is still there
             // when this viewport becomes visible again.
-            let is_root_viewport = viewport_ui_cb.is_none();
-            if is_root_viewport {
+            if viewport_id == ViewportId::ROOT {
                 // The app logic keeps ticking, so it can e.g. ask to be shown again:
                 let egui::LogicOutput {
                     platform_output,
@@ -880,9 +880,12 @@ impl GlowWinitRunning<'_> {
         // The update function, which could call immediate viewports,
         // so make sure we don't hold any locks here required by the immediate viewports rendeer.
 
-        let full_output =
-            self.integration
-                .update(self.app.as_mut(), viewport_ui_cb.as_deref(), raw_input);
+        let full_output = self.integration.update(
+            self.app.as_mut(),
+            viewport_ui_cb.as_deref(),
+            raw_input,
+            window,
+        );
 
         // ------------------------------------------------------------
 
@@ -1093,12 +1096,16 @@ impl GlowWinitRunning<'_> {
             // to take, and repaint: a token is short-lived and single-use, so an
             // idle app must not have to wait for an unrelated event to notice it.
             winit::event::WindowEvent::ActivationTokenDone { token, .. } => {
-                self.integration.frame.activation_token = Some(token.clone().into_raw());
                 if let Some(viewport_id) = viewport_id {
+                    self.integration
+                        .frame
+                        .activation_tokens
+                        .insert(window_id, token.clone().into_raw());
                     self.integration.egui_ctx.request_repaint_of(viewport_id);
-                } else {
-                    self.integration.egui_ctx.request_repaint();
                 }
+            }
+            winit::event::WindowEvent::Destroyed => {
+                self.integration.frame.activation_tokens.remove(&window_id);
             }
 
             winit::event::WindowEvent::Resized(physical_size) => {
@@ -1882,6 +1889,15 @@ fn render_immediate_viewport(
         pixels_per_point,
         viewport_output,
     } = egui_ctx.run_ui(input, |ui| {
+        #[cfg(target_os = "macos")]
+        let _window_scope = super::macos::ImmediateWindowScope::enter(
+            viewport_id,
+            glutin
+                .borrow()
+                .viewports
+                .get(&viewport_id)
+                .and_then(|viewport| viewport.window.clone()),
+        );
         viewport_ui_cb(ui);
     });
 

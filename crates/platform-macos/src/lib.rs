@@ -14,24 +14,31 @@ mod file_url;
 #[cfg(all(target_os = "macos", feature = "native-capture"))]
 pub use macos::PaneCaptureInput;
 #[cfg(target_os = "macos")]
-pub use macos::ask_password;
-#[cfg(target_os = "macos")]
 pub use macos::save_panel;
 #[cfg(target_os = "macos")]
 pub use macos::{
-    ArchiveDrag, FilePromise, FormWindow, NativeShell, discard_marked_text, disclosure_icons,
-    file_path_icon, file_type_icon, folder_with_subfolders_icon, generic_file_icon,
-    persistent_scrollbars, reduce_motion, review_inputs, show_alert, supports_native_shell,
-    title_bar_height,
+    ArchiveDrag, EmbeddedQuickLook, FilePromise, FormWindow, NativeShell, PromiseDelivery,
+    discard_marked_text, disclosure_icons, file_path_icon, file_type_icon,
+    folder_with_subfolders_icon, generic_file_icon, permits_pdf_preview, persistent_scrollbars,
+    reduce_motion, review_inputs, show_alert, supports_native_shell, title_bar_height,
 };
 #[cfg(target_os = "macos")]
 pub use macos::{ScopedAccess, ask_access, create_bookmark, start_bookmark};
+#[cfg(target_os = "macos")]
+pub use macos::{ask_password, decode_preview_thumbnail};
 
-/// One request from the system to open files in ArcForge: an
-/// open-documents Apple event from Finder's Open and Open With, the Dock,
-/// `open -a`, or `NSWorkspace` (a Quick Look extension's Open button).
-/// macOS sends these instead of command-line arguments, both to launch the
-/// application and while it runs.
+/// The operation selected in Finder or another supported system entry point.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum OpenIntent {
+    #[default]
+    OpenArchives,
+    Compress,
+    Extract,
+    Test,
+}
+
+/// An open-documents Apple event or a Finder service request. macOS sends
+/// these instead of command-line arguments at launch and while the app runs.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct OpenRequest {
     /// The files in the order the event lists them, as native paths.
@@ -42,8 +49,17 @@ pub struct OpenRequest {
     /// ArcForge was active when the event arrived: the sender brought it to
     /// the front, as Finder, the Dock and a plain `open -a` do. A
     /// background open (`open -g`, `NSWorkspace` with `activates` off)
-    /// leaves it where it was.
+    /// leaves it where it was. Explicit Finder services also activate it.
     pub activated: bool,
+    /// What the user asked ArcForge to do with these paths.
+    pub intent: OpenIntent,
+}
+
+/// Whether the desktop application is hidden. Query on the main thread
+/// before creating native document windows for background open requests.
+#[cfg(target_os = "macos")]
+pub fn application_is_hidden() -> bool {
+    macos::open_documents::application_is_hidden()
 }
 
 /// Receives [`OpenRequest`]s for the whole life of the process.
@@ -70,9 +86,9 @@ impl OpenRequests {
         })
     }
 
-    /// Run `wake` after each request arrives, and now if one is waiting, so
-    /// an idle or background event loop draws the next frame. It runs on
-    /// the thread that resolves the files.
+    /// Wake the desktop after an open request resolves or AppKit unhides the
+    /// application. The callback can run on the resolver or the main thread.
+    /// Registering it also wakes the desktop if an open request is waiting.
     pub fn set_waker(&self, wake: impl Fn() + Send + Sync + 'static) {
         macos::open_documents::set_waker(std::sync::Arc::new(wake));
     }
@@ -561,6 +577,12 @@ fn bundle_of(program: &std::path::Path) -> Option<&std::path::Path> {
         .find(|folder| folder.extension().is_some_and(|name| name == "app"))
 }
 
+/// Read ZIP Open With and the Finder Services declaration without changing them.
+#[cfg(target_os = "macos")]
+pub fn desktop_setup() -> Vec<&'static str> {
+    macos::desktop_setup()
+}
+
 /// Make the application bundle at `application` the default for files named
 /// as one of `names`. It needs macOS 12 or later. macOS may ask the user
 /// about each type, so this waits for the answers, off the event loop. After
@@ -852,6 +874,9 @@ pub enum Command {
     NewArchive,
     OpenArchive,
     OpenByPath,
+    OpenRecentArchive(std::path::PathBuf),
+    RemoveRecentArchive(std::path::PathBuf),
+    ClearRecentArchives,
     ConvertArchive,
     /// File > Open As…: open the archive file another way (#53).
     OpenAs,
@@ -872,6 +897,8 @@ pub enum Command {
     MacMetadata,
     CloseArchive,
     CloseWindow,
+    NewWindow,
+    QuitApplication,
     DeleteSelected,
     RenameSelected,
     NewFolder,
@@ -929,6 +956,7 @@ pub enum Command {
     ViewIcons,
     ViewFlatList,
     OpenPreviewWindow,
+    BrowseImagesFullScreen,
     OpenPdfInQuickLook,
     SelectAllPreview,
     CopyPreview,
@@ -1024,6 +1052,7 @@ pub enum HelpItem {
     Notices,
     ReportIssue,
     CopyDiagnostics,
+    DesktopSetup,
     RevealSettings,
     /// Create Archives with ArcForge, in an edition that creates none.
     CreatingArchives,
@@ -1143,6 +1172,7 @@ pub struct State {
     pub can_export_listing_selection: bool,
     pub can_open: bool,
     pub can_open_by_path: bool,
+    pub recent_archives: Vec<(std::path::PathBuf, String)>,
     pub can_choose_write_limits: bool,
     pub can_choose_mac_metadata: bool,
     pub can_close: bool,
@@ -1152,8 +1182,10 @@ pub struct State {
     pub can_repair: bool,
     pub can_rebuild_volumes: bool,
     pub can_preview: bool,
-    /// One file is selected, so Quick Look can show it.
+    pub can_browse_images: bool,
+    /// Whether the preview command can open the selected file.
     pub can_quick_look: bool,
+    pub use_system_viewer_for_previews: bool,
     pub can_select_all: bool,
     pub can_clear_selection: bool,
     pub can_select_by_filter: bool,
@@ -1253,6 +1285,7 @@ impl Default for State {
             can_export_listing_selection: false,
             can_open: true,
             can_open_by_path: true,
+            recent_archives: Vec::new(),
             can_choose_write_limits: true,
             can_choose_mac_metadata: true,
             can_close: false,
@@ -1262,7 +1295,9 @@ impl Default for State {
             can_repair: false,
             can_rebuild_volumes: false,
             can_preview: false,
+            can_browse_images: false,
             can_quick_look: false,
+            use_system_viewer_for_previews: true,
             can_select_all: false,
             can_clear_selection: false,
             can_select_by_filter: false,

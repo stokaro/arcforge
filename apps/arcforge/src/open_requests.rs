@@ -1,14 +1,21 @@
 //! Files the operating system asks the running desktop to open.
 //!
 //! macOS delivers them as open-documents Apple events, at launch and while
-//! the application runs; Windows and Linux pass a startup path on the
-//! command line instead. Each request goes to the window's one workspace,
-//! which opens it as Open… would (see `ArchiveWorkspace::open_files_from_system`).
+//! the application runs. Second launches on Windows and Linux forward their
+//! command-line paths to the existing process. The native document registry
+//! sends each request to its owning archive workspace.
 
 use std::path::PathBuf;
 
 use arcforge_ui_egui::ArchiveWorkspace;
 use eframe::egui;
+
+#[cfg(target_os = "linux")]
+pub(crate) use arcforge_platform_linux::desktop_open::Intent;
+#[cfg(target_os = "macos")]
+pub(crate) use arcforge_platform_macos::OpenIntent as Intent;
+#[cfg(windows)]
+pub(crate) use arcforge_platform_windows::desktop_open::Intent;
 
 /// One request from the system.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -19,8 +26,12 @@ pub(crate) struct SystemRequest {
     pub(crate) unresolved: usize,
     /// The sender brought ArcForge to the front.
     pub(crate) activated: bool,
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    pub(crate) intent: Intent,
+    /// A launcher-provided token still to be used on the chosen Linux window.
+    #[cfg(target_os = "linux")]
+    pub(crate) startup_token: Option<String>,
 }
-
 /// A source of open requests, oldest first.
 pub(crate) trait OpenRequestSource {
     fn take(&mut self) -> Vec<SystemRequest>;
@@ -36,6 +47,12 @@ impl OpenRequestRouter {
         Self { source }
     }
 
+    pub(crate) fn take(&mut self) -> Vec<SystemRequest> {
+        self.source
+            .as_mut()
+            .map_or_else(Vec::new, |source| source.take())
+    }
+
     /// Hand the newest files to the workspace. The window holds one
     /// archive, so an older request of the same frame would only be
     /// replaced; the files none of them found are added up.
@@ -46,10 +63,12 @@ impl OpenRequestRouter {
     /// minimized window out of the Dock, so the router does that, and only
     /// for a request that activated ArcForge.
     pub(crate) fn route(&mut self, workspace: &mut ArchiveWorkspace, context: &egui::Context) {
-        let Some(source) = &mut self.source else {
-            return;
-        };
-        let requests = source.take();
+        let requests = self.take();
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+        let requests: Vec<_> = requests
+            .into_iter()
+            .filter(|request| request.intent == Intent::OpenArchives)
+            .collect();
         let unresolved = requests.iter().map(|request| request.unresolved).sum();
         let activated = requests.iter().any(|request| request.activated);
         let paths = requests
@@ -91,6 +110,10 @@ mod tests {
                 paths: paths.iter().map(|path| path.to_path_buf()).collect(),
                 unresolved,
                 activated,
+                #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+                intent: Intent::OpenArchives,
+                #[cfg(target_os = "linux")]
+                startup_token: None,
             });
         }
     }

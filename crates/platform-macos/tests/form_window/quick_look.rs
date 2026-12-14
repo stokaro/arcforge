@@ -1,0 +1,162 @@
+use arcforge_platform_macos::{Edition, EmbeddedQuickLook, NativeShell, permits_pdf_preview};
+use objc2::MainThreadMarker;
+use objc2_app_kit::{
+    NSAppearanceNameAqua, NSApplication, NSWindow, NSWindowDidBecomeKeyNotification,
+};
+use objc2_foundation::{NSNotificationCenter, NSPoint, NSRect, NSSize, NSString};
+use raw_window_handle::{HandleError, HasWindowHandle, WindowHandle};
+
+use super::{Test, pictures};
+
+pub(crate) const TESTS: &[Test] = &[
+    (
+        "embedded_quick_look_stays_in_its_viewport_and_detaches",
+        stays_in_its_viewport_and_detaches,
+    ),
+    (
+        "embedded_quick_look_rejects_encrypted_or_oversized_pdf_documents",
+        rejects_encrypted_or_oversized_pdf_documents,
+    ),
+    (
+        "embedded_quick_look_keeps_same_named_preview_controls_with_their_owners",
+        keeps_same_named_preview_controls_with_their_owners,
+    ),
+];
+
+struct Owner<'a>(&'a NSWindow);
+
+impl HasWindowHandle for Owner<'_> {
+    fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+        // SAFETY: The caller's retained NSWindow owns this test content view.
+        Ok(unsafe { WindowHandle::borrow_raw(pictures::handle(self.0)) })
+    }
+}
+
+fn keeps_same_named_preview_controls_with_their_owners(mtm: MainThreadMarker) {
+    // SAFETY: AppKit provides these immutable names on the main thread.
+    let appearance = unsafe { NSAppearanceNameAqua };
+    let roots = [
+        pictures::owner(mtm, appearance),
+        pictures::owner(mtm, appearance),
+    ];
+    let previews = [
+        pictures::owner(mtm, appearance),
+        pictures::owner(mtm, appearance),
+    ];
+    let shells = roots.each_ref().map(|root| {
+        NativeShell::attach_document(&Owner(root), Edition::default(), false, || {}).unwrap()
+    });
+    let app = NSApplication::sharedApplication(mtm);
+    let center = NSNotificationCenter::defaultCenter();
+    let became_key = |window: &NSWindow| {
+        // SAFETY: The notification has the documented NSWindow sender.
+        unsafe {
+            center.postNotificationName_object(NSWindowDidBecomeKeyNotification, Some(window))
+        };
+        app.mainMenu().unwrap()
+    };
+    let menus = roots.each_ref().map(|root| became_key(root));
+    assert_ne!(&*menus[0] as *const _, &*menus[1] as *const _);
+    for (preview, shell) in previews.iter().zip(&shells) {
+        preview.setTitle(&NSString::from_str("Report.pdf — Preview"));
+        shell.preview_window_registration()(Owner(preview).window_handle().unwrap());
+        shell.update_pdf_preview_control(Some(true));
+    }
+    for (preview, menu) in previews.iter().zip(&menus) {
+        assert_eq!(preview.titlebarAccessoryViewControllers().count(), 1);
+        assert!(std::ptr::eq(&*became_key(preview), &**menu));
+    }
+
+    shells[0].clear_preview_window();
+    shells[0].update_pdf_preview_control(None);
+    assert_eq!(previews[0].titlebarAccessoryViewControllers().count(), 0);
+    assert_eq!(previews[1].titlebarAccessoryViewControllers().count(), 1);
+    became_key(&roots[1]);
+    assert!(std::ptr::eq(&*became_key(&previews[0]), &*menus[1]));
+}
+
+fn rejects_encrypted_or_oversized_pdf_documents(_: MainThreadMarker) {
+    let directory = tempfile::tempdir().unwrap();
+    let pdf = directory.path().join("Pages.pdf");
+    let write = |fixture: &str| {
+        let bytes: Vec<u8> = fixture
+            .split_ascii_whitespace()
+            .map(|pair| u8::from_str_radix(pair, 16).unwrap())
+            .collect();
+        std::fs::write(&pdf, bytes).unwrap();
+    };
+    write(include_str!(
+        "../../../../tests/fixtures/embedded-preview-page.hex"
+    ));
+    assert!(permits_pdf_preview(&pdf, 1));
+    assert!(!permits_pdf_preview(&pdf, 0));
+
+    // This PDF has an owner password and opens with an empty user password.
+    // Testing for an unlocked document alone would admit it.
+    write(include_str!(
+        "../../../../tests/fixtures/embedded-preview-restricted.hex"
+    ));
+    assert!(!permits_pdf_preview(&pdf, 1));
+
+    std::fs::write(&pdf, b"%PDF-1.6").unwrap();
+    assert!(!permits_pdf_preview(&pdf, 1));
+}
+
+fn stays_in_its_viewport_and_detaches(mtm: MainThreadMarker) {
+    // SAFETY: AppKit provides this immutable appearance name.
+    let appearance = unsafe { NSAppearanceNameAqua };
+    let window = pictures::owner(mtm, appearance);
+    let sibling = pictures::owner(mtm, appearance);
+    let content = window.contentView().unwrap();
+    // SAFETY: Both owners and their unchanged content views live through the test.
+    let handle = unsafe { WindowHandle::borrow_raw(pictures::handle(&window)) };
+    let sibling_handle = unsafe { WindowHandle::borrow_raw(pictures::handle(&sibling)) };
+    let directory = tempfile::tempdir().unwrap();
+    let image = directory.path().join("Preview.png");
+    std::fs::write(
+        &image,
+        include_bytes!("../../../../vendor/eframe/data/icon.png"),
+    )
+    .unwrap();
+    let initial_count = content.subviews().count();
+
+    let preview = EmbeddedQuickLook::attach(
+        handle,
+        &image,
+        "Sample.png",
+        [10.0, 30.0, 160.0, 85.0],
+        true,
+        std::sync::Arc::new(()),
+    )
+    .expect("AppKit embeds Quick Look for the supported image");
+    let subviews = content.subviews();
+    assert_eq!(subviews.count(), initial_count + 1);
+    let view = subviews.objectAtIndex(initial_count);
+    assert_eq!(
+        view.frame(),
+        rect(10.0, content.bounds().size.height - 115.0, 160.0, 85.0)
+    );
+
+    preview.hide();
+    assert!(view.isHidden());
+    assert_eq!(content.subviews().count(), initial_count + 1);
+
+    let larger = [12.0, 46.0, 300.0, 130.0];
+    assert!(!preview.place(sibling_handle, larger));
+    assert!(!preview.place(handle, [0.0, 0.0, 0.0, 130.0]));
+    assert!(preview.place(handle, larger));
+    assert!(!view.isHidden());
+    assert_eq!(content.subviews().count(), initial_count + 1);
+    assert_eq!(
+        view.frame(),
+        rect(12.0, content.bounds().size.height - 176.0, 300.0, 130.0)
+    );
+
+    drop(preview);
+    assert_eq!(content.subviews().count(), initial_count);
+    assert!(image.is_file(), "the calling session owns the preview file");
+}
+
+fn rect(x: f64, y: f64, width: f64, height: f64) -> NSRect {
+    NSRect::new(NSPoint::new(x, y), NSSize::new(width, height))
+}

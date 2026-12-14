@@ -542,8 +542,8 @@ def capture(arguments):
             cancellation = session.stage_changes(window, observed)
         elif arguments.update_archive:
             cancellation = session.activate_alert_action(
-                window, observed, "Update the archive with changes to “Guide.txt”?",
-                "action-0:suggested:_Update Archive", "u", "GTK Update Archive", default="action-0")
+                window, observed, "Do you want to update “Guide.txt” in “workspace-editor-source.zip”?",
+                "action-0:suggested:_Update", "u", "GTK Update", default="action-0")
         elif arguments.extract_with_metadata:
             cancellation = session.activate_alert_action(
                 window, observed, "Review Extraction Metadata",

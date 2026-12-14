@@ -1,0 +1,389 @@
+// Verify embedded document previews and the viewer setting on a disposable macOS desktop.
+import AppKit
+import ApplicationServices
+import Darwin
+import Foundation
+
+struct ReplayFailure: LocalizedError {
+    var errorDescription: String?
+    init(_ reason: String) { errorDescription = reason }
+}
+
+func attr(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+    var result: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(element, name as CFString, &result) == .success else { return nil }
+    return result
+}
+
+func elements(_ root: AXUIElement, named name: String, role: String? = nil, depth: Int = 0) -> [AXUIElement] {
+    guard depth < 30 else { return [] }
+    let labels = [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute]
+        .compactMap { attr(root, $0) as? String }
+    var matches: [AXUIElement] = []
+    let matchesName = labels.contains { $0 == name || (role == kAXRowRole && $0.hasPrefix(name + ", ")) }
+    if matchesName && (role == nil || attr(root, kAXRoleAttribute) as? String == role) {
+        matches.append(root)
+    }
+    for item in attr(root, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
+        matches.append(contentsOf: elements(item, named: name, role: role, depth: depth + 1))
+    }
+    return matches
+}
+
+func focused(_ app: AXUIElement) -> AXUIElement? {
+    guard let value = attr(app, kAXFocusedWindowAttribute), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+    return unsafeBitCast(value, to: AXUIElement.self)
+}
+
+func title(_ element: AXUIElement) -> String? { attr(element, kAXTitleAttribute) as? String }
+
+func size(_ element: AXUIElement) -> CGSize? {
+    guard let value = attr(element, kAXSizeAttribute), CFGetTypeID(value) == AXValueGetTypeID()
+    else { return nil }
+    var dimensions = CGSize.zero
+    guard AXValueGetValue(unsafeBitCast(value, to: AXValue.self), .cgSize, &dimensions),
+          dimensions.width > 0, dimensions.height > 0 else { return nil }
+    return dimensions
+}
+
+func center(_ element: AXUIElement) -> CGPoint? {
+    guard let pos = attr(element, kAXPositionAttribute), CFGetTypeID(pos) == AXValueGetTypeID(),
+          let dimensions = size(element)
+    else { return nil }
+    var point = CGPoint.zero
+    guard AXValueGetValue(unsafeBitCast(pos, to: AXValue.self), .cgPoint, &point) else { return nil }
+    return CGPoint(x: point.x + dimensions.width / 2, y: point.y + dimensions.height / 2)
+}
+
+func wait<T>(_ label: String, seconds: TimeInterval = 30, _ probe: () -> T?) throws -> T {
+    let end = Date().addingTimeInterval(seconds)
+    repeat {
+        if let value = probe() { return value }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+    } while Date() < end
+    throw ReplayFailure("timed out waiting for \(label)")
+}
+
+func click(_ point: CGPoint) {
+    for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
+        let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)
+        if type != .mouseMoved { event?.setIntegerValueField(.mouseEventClickState, value: 1) }
+        event?.post(tap: .cghidEventTap)
+        Thread.sleep(forTimeInterval: 0.04)
+    }
+}
+
+func key(_ code: CGKeyCode, flags: CGEventFlags = []) {
+    for down in [true, false] {
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)
+        event?.flags = flags
+        event?.post(tap: .cghidEventTap)
+    }
+}
+
+func capture(_ window: Int, to path: URL) -> NSBitmapImageRep? {
+    let command = Process()
+    command.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+    command.arguments = ["-x", "-o", "-l", String(window), path.path]
+    command.standardOutput = FileHandle.nullDevice
+    command.standardError = FileHandle.nullDevice
+    do {
+        try command.run()
+        command.waitUntilExit()
+    } catch { return nil }
+    guard command.terminationStatus == 0, let data = try? Data(contentsOf: path) else { return nil }
+    return NSBitmapImageRep(data: data)
+}
+
+func showsRedPage(_ image: NSBitmapImageRep) -> Bool {
+    // Sample the central page area, excluding the thumbnail column and title bar.
+    var red = 0
+    var samples = 0
+    for y in stride(from: image.pixelsHigh / 4, to: image.pixelsHigh * 3 / 4, by: 16) {
+        for x in stride(from: image.pixelsWide / 4, to: image.pixelsWide * 3 / 4, by: 16) {
+            samples += 1
+            guard let color = image.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
+            if color.redComponent > 0.70 && color.greenComponent < 0.25 && color.blueComponent < 0.25 {
+                red += 1
+            }
+        }
+    }
+    return samples > 0 && red * 3 > samples
+}
+
+func visibleWindows() -> [[String: Any]] {
+    let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+    return CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] ?? []
+}
+
+func visible(_ id: Int) -> Bool {
+    visibleWindows().contains { ($0[kCGWindowNumber as String] as? NSNumber)?.intValue == id }
+}
+
+func windowID(pid: Int32, title: String) -> Int? {
+    visibleWindows().first {
+        ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid
+            && $0[kCGWindowName as String] as? String == title
+    }.flatMap { ($0[kCGWindowNumber as String] as? NSNumber)?.intValue }
+}
+
+func showsFormattedNote(_ image: NSBitmapImageRep) -> Bool {
+    // The rich text fixture paints a large red heading. The source and Hex
+    // representations contain its bytes but have no red heading.
+    var red = 0
+    for y in stride(from: 40, to: image.pixelsHigh, by: 3) {
+        for x in stride(from: 8, to: image.pixelsWide, by: 3) {
+            guard let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+            if color.redComponent > 0.42 && color.redComponent > color.greenComponent * 1.65
+                && color.redComponent > color.blueComponent * 1.4 {
+                red += 1
+            }
+        }
+    }
+    return red > 100
+}
+
+func files(in root: URL, named filename: String) -> [URL] {
+    let names = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)
+    var results: [URL] = []
+    while let path = names?.nextObject() as? URL {
+        if path.lastPathComponent == filename { results.append(path) }
+    }
+    return results
+}
+
+
+func replay() throws {
+    guard ProcessInfo.processInfo.environment["ARCFORGE_VM_REPLAY"] == "1",
+          AXIsProcessTrusted(), CGPreflightPostEventAccess(), CGPreflightScreenCaptureAccess()
+    else { throw ReplayFailure("requires the disposable VM and its input and capture grants") }
+    let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+    let output = root.appendingPathComponent("out")
+    let scratch = root.appendingPathComponent("scratch")
+    for folder in [output, scratch] {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    }
+    let display = CGMainDisplayID()
+    guard let mode = CGDisplayCopyDisplayMode(display) else { throw ReplayFailure("no display mode") }
+    print("Display: \(mode.width) × \(mode.height) pt, \(mode.pixelWidth) × \(mode.pixelHeight) px")
+    let arguments = CommandLine.arguments.dropFirst()
+    let large = arguments.contains("--large")
+    let richText = arguments.contains("--rtf")
+    let changeViewerSetting = arguments.contains("--viewer-setting")
+    let expectBuiltIn = arguments.contains("--built-in")
+    guard arguments.count <= 1 else { throw ReplayFailure("choose one replay mode") }
+    let archive = root.appendingPathComponent(richText ? "Note.zip" : "Pages.zip")
+    let member = richText ? "Note.rtf" : "Pages.pdf"
+    let scratchName = richText ? "Preview.rtf" : "Preview.pdf"
+    let representation = richText ? "Formatted" : "PDF"
+    let renderedFrame = richText ? "01-formatted-note.png" : "01-system-pdf.png"
+    let returnFrame = richText ? "03-return-to-note.png" : "03-return-to-pdf.png"
+    let showsDocument = richText ? showsFormattedNote : showsRedPage
+    let original = try Data(contentsOf: root.appendingPathComponent(member))
+    let sourceArchive = try Data(contentsOf: archive)
+    let log = output.appendingPathComponent("app.log")
+    _ = FileManager.default.createFile(atPath: log.path, contents: nil)
+    let stream = try FileHandle(forWritingTo: log)
+    let app = Process()
+    let application = ProcessInfo.processInfo.environment["ARCFORGE_REPLAY_APPLICATION"]
+    app.executableURL = application.map { URL(fileURLWithPath: $0) } ?? root.appendingPathComponent("arcforge")
+    app.arguments = [archive.path]
+    app.environment = ProcessInfo.processInfo.environment.merging(["TMPDIR": scratch.path + "/"]) { _, new in new }
+    app.standardOutput = stream
+    app.standardError = stream
+    try app.run()
+    defer {
+        if app.isRunning { app.terminate(); app.waitUntilExit() }
+        try? stream.close()
+    }
+    let pid = app.processIdentifier
+    let desktop = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(desktop, 2)
+    _ = NSRunningApplication(processIdentifier: pid)?.activate(options: [.activateAllWindows])
+    func openPreview() throws -> Int {
+        let (row, archiveWindowID) = try wait("archive row", seconds: 40) { () -> (CGPoint, Int)? in
+            guard let window = focused(desktop), let name = title(window),
+                  let id = windowID(pid: pid, title: name),
+                  let row = elements(window, named: member, role: kAXRowRole).first,
+                  let point = elements(row, named: member, role: kAXStaticTextRole).compactMap(center).first ?? center(row)
+            else { return nil }
+            return (point, id)
+        }
+        click(row)
+        let _: Bool = try wait("selection in the archive list") {
+            guard let window = focused(desktop),
+                  let selected = elements(window, named: member, role: kAXRowRole).first,
+                  (attr(selected, kAXSelectedAttribute) as? NSNumber)?.boolValue == true else { return nil }
+            return true
+        }
+        key(49)
+        return archiveWindowID
+    }
+    func closePreview(_ id: Int, archiveWindowID: Int) throws {
+        key(53)
+        let _: Bool = try wait("preview close, cleanup, and focus returned to the archive") {
+            guard !visible(id), files(in: scratch, named: scratchName).isEmpty,
+                  let owner = focused(desktop), let name = title(owner),
+                  windowID(pid: pid, title: name) == archiveWindowID else { return nil }
+            return true
+        }
+    }
+    func checkBuiltInPDF(archiveWindowID: Int) throws {
+        let id: Int
+        do {
+            id = try wait("built-in PDF in the ArcForge preview window") { () -> Int? in
+                guard let window = focused(desktop), let name = title(window), name.contains(member),
+                      let id = windowID(pid: pid, title: name), id != archiveWindowID,
+                      !elements(window, named: "PDF").isEmpty, !elements(window, named: "Hex").isEmpty,
+                      elements(window, named: "Use Built-In Viewer").isEmpty,
+                      files(in: scratch, named: scratchName).isEmpty,
+                      let bitmap = capture(id, to: output.appendingPathComponent("06-built-in-pdf.png")),
+                      showsRedPage(bitmap) else { return nil }
+                return id
+            }
+        } catch {
+            for name in visibleWindows().compactMap({ window -> String? in
+                guard (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid else { return nil }
+                return window[kCGWindowName as String] as? String
+            }) {
+                if let id = windowID(pid: pid, title: name) {
+                    _ = capture(id, to: output.appendingPathComponent("failed-window-\(id).png"))
+                }
+            }
+            let current = focused(desktop)
+            print("Built-in preview failure, focused window: \(current.flatMap(title) ?? "none")")
+            print("System fallback control present: \(current.map { !elements($0, named: "Use Built-In Viewer").isEmpty } ?? false)")
+            print("Private preview file count: \(files(in: scratch, named: scratchName).count)")
+            throw error
+        }
+        try closePreview(id, archiveWindowID: archiveWindowID)
+    }
+
+    let archiveWindowID = try openPreview()
+    if expectBuiltIn {
+        try checkBuiltInPDF(archiveWindowID: archiveWindowID)
+        guard try Data(contentsOf: archive) == sourceArchive else { throw ReplayFailure("the source archive changed") }
+        print("The next launch used the saved built-in viewer setting.")
+        return
+    }
+    if large {
+        let open = try wait("Open in Quick Look in the paged preview") {
+            focused(desktop).flatMap {
+                elements($0, named: "Open in Quick Look", role: kAXButtonRole)
+                    .compactMap(center).first
+            }
+        }
+        click(open)
+    }
+    let id = try wait("detached preview with the system control") { () -> Int? in
+        let control = large || richText ? representation : "Use Built-In Viewer"
+        guard let window = focused(desktop), let name = title(window), name.contains(member),
+              !elements(window, named: control).isEmpty
+        else { return nil }
+        return windowID(pid: pid, title: name)
+    }
+    let path = try wait("private copy of the complete verified document") { () -> URL? in
+        files(in: scratch, named: scratchName).first { (try? Data(contentsOf: $0)) == original }
+    }
+    let permissions = try FileManager.default.attributesOfItem(atPath: path.path)[.posixPermissions] as? NSNumber
+    guard permissions?.intValue == 0o400 else { throw ReplayFailure("document copy is writable") }
+    let _: Bool = try wait("document rendered inside the ArcForge preview") {
+        guard let bitmap = capture(id, to: output.appendingPathComponent(renderedFrame)),
+              showsDocument(bitmap) else { return nil }
+        return true
+    }
+    for pass in 1...3 {
+        let hex = try wait("Hex representation") {
+            focused(desktop).flatMap { elements($0, named: "Hex").compactMap(center).first }
+        }
+        click(hex)
+        let _: Bool = try wait("Hex in the same window on pass \(pass)") {
+            guard let owner = focused(desktop), let name = title(owner), windowID(pid: pid, title: name) == id,
+                  elements(owner, named: "Use Built-In Viewer").isEmpty,
+                  let bitmap = capture(id, to: output.appendingPathComponent("02-hex.png")),
+                  !showsDocument(bitmap) else { return nil }
+            return true
+        }
+        guard try Data(contentsOf: path) == original else { throw ReplayFailure("the verified copy changed") }
+        let documentControl = try wait("\(representation) representation") {
+            focused(desktop).flatMap { elements($0, named: representation).compactMap(center).first }
+        }
+        click(documentControl)
+        let _: Bool = try wait("return to \(representation) in the same window on pass \(pass)") {
+            guard let bitmap = capture(id, to: output.appendingPathComponent(returnFrame)),
+                  showsDocument(bitmap) else { return nil }
+            return true
+        }
+    }
+
+    guard let preview = focused(desktop), let normalSize = size(preview) else {
+        throw ReplayFailure("could not measure the detached preview window")
+    }
+    var compactSize = CGSize(width: normalSize.width - 128, height: normalSize.height - 96)
+    guard let value = AXValueCreate(.cgSize, &compactSize),
+          AXUIElementSetAttributeValue(preview, kAXSizeAttribute as CFString, value) == .success else {
+        throw ReplayFailure("could not resize the detached preview window")
+    }
+    let resized = try wait("embedded \(representation) and shared controls after resize") { () -> CGSize? in
+        guard let window = focused(desktop), let name = title(window), windowID(pid: pid, title: name) == id,
+              let actualSize = size(window), actualSize.width <= normalSize.width - 80,
+              actualSize.height <= normalSize.height - 48,
+              !elements(window, named: representation).compactMap(center).isEmpty,
+              !elements(window, named: "Hex").compactMap(center).isEmpty,
+              let bitmap = capture(id, to: output.appendingPathComponent("04-after-resize.png")),
+              showsDocument(bitmap) else { return nil }
+        return actualSize
+    }
+    print("Resized the same preview from \(normalSize) to \(resized) points.")
+    try closePreview(id, archiveWindowID: archiveWindowID)
+    guard try Data(contentsOf: archive) == sourceArchive else { throw ReplayFailure("the source archive changed") }
+    print("Verified read-only original \(member) bytes, embedded rendering, Hex round trip, resize, cleanup, and restored archive focus.")
+
+    if changeViewerSetting {
+        let viewerLabel = "Use system viewer for previews"
+        func viewerSwitch(in window: AXUIElement) -> AXUIElement? {
+            elements(window, named: viewerLabel).first { (attr($0, kAXValueAttribute) as? NSNumber) != nil }
+        }
+        key(43, flags: .maskCommand)
+        let toggle = try wait("the enabled native system viewer switch") { () -> AXUIElement? in
+            guard let window = focused(desktop), let control = viewerSwitch(in: window),
+                  (attr(control, kAXValueAttribute) as? NSNumber)?.intValue == 1 else { return nil }
+            return control
+        }
+        guard let point = center(toggle) else { throw ReplayFailure("the viewer switch was not visible") }
+        click(point)
+        let settingsWindowID = try wait("the disabled native system viewer switch") { () -> Int? in
+            guard let window = focused(desktop), let name = title(window),
+                  let id = windowID(pid: pid, title: name), let control = viewerSwitch(in: window),
+                  (attr(control, kAXValueAttribute) as? NSNumber)?.intValue == 0 else { return nil }
+            return id
+        }
+        // Let the switch finish its AppKit animation before saving the frame.
+        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        guard capture(settingsWindowID, to: output.appendingPathComponent("05-viewer-setting.png")) != nil else {
+            throw ReplayFailure("could not capture the viewer setting")
+        }
+        key(13, flags: .maskCommand)
+        let _: Bool = try wait("Settings closed and returned to the selected archive entry") {
+            guard let owner = focused(desktop), let name = title(owner),
+                  windowID(pid: pid, title: name) == archiveWindowID,
+                  let selected = elements(owner, named: member, role: kAXRowRole).first,
+                  (attr(selected, kAXSelectedAttribute) as? NSNumber)?.boolValue == true else { return nil }
+            return true
+        }
+        key(16, flags: .maskCommand) // File > Quick Look.
+        try checkBuiltInPDF(archiveWindowID: archiveWindowID)
+        guard try Data(contentsOf: archive) == sourceArchive else { throw ReplayFailure("the source archive changed") }
+        print("Disabling the native switch changed the next preview in the same process.")
+        key(12, flags: .maskCommand)
+        let _: Bool = try wait("ArcForge quit after saving the setting") { app.isRunning ? nil : true }
+        guard app.terminationStatus == 0 else { throw ReplayFailure("ArcForge did not exit cleanly") }
+    }
+}
+
+do {
+    try replay()
+} catch {
+    fputs("\(error.localizedDescription)\n", stderr)
+    exit(1)
+}

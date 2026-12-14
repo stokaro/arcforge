@@ -231,6 +231,13 @@ public static class ArcForgeShell
         int result = AssocQueryStringW(0, kind, extension, kind == 1 ? "open" : null, value, ref size);
         return result == 0 ? value.ToString() : string.Format("<0x{0:x8}>", result);
     }
+
+    public static string DefaultCommand(string extension) {
+        uint size = 2048;
+        var value = new StringBuilder((int)size);
+        int result = AssocQueryStringW(0, 1, extension, null, value, ref size);
+        return result == 0 ? value.ToString() : string.Format("<0x{0:x8}>", result);
+    }
 }
 '@
 Add-Type -TypeDefinition $ShellSource
@@ -362,6 +369,7 @@ public static class ArcForgeWindows
     [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
     [DllImport("user32.dll")] static extern IntPtr SendMessageW(IntPtr window, uint message, IntPtr wparam, IntPtr lparam);
     [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr window, uint message, IntPtr wparam, IntPtr lparam);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window, uint relationship);
     [StructLayout(LayoutKind.Sequential)] struct Rect { public int Left, Top, Right, Bottom; }
 
     // Visible top-level windows: handle, process ID, class and title.
@@ -554,6 +562,7 @@ public static class ArcForgeWindows
     }
 
     public static void Close(IntPtr window) { PostMessageW(window, 0x0010, IntPtr.Zero, IntPtr.Zero); }
+    public static IntPtr Owner(IntPtr window) { return GetWindow(window, 4); }
 
     public static bool HasVisibleChild(IntPtr window, string className) {
         IntPtr child = FindWindowExW(window, IntPtr.Zero, className, null);
@@ -794,6 +803,9 @@ function Invoke-NewShell([string]$Script, [string[]]$Arguments) {
     Assert ($LASTEXITCODE -eq 0) "Asking the shell in a new process failed: $json"
     $json | ConvertFrom-Json -AsHashtable
 }
+function Get-EffectiveDefaultCommand([string]$Extension) {
+    Invoke-NewShell '[ArcForgeShell]::DefaultCommand($args[0]) | ConvertTo-Json -Compress' @($Extension)
+}
 function Get-Associations {
     $state = [ordered]@{}
     $shown = Invoke-NewShell @'
@@ -920,9 +932,24 @@ function Get-Previews {
     }
     $state
 }
-function Compare-Previews($Before, [string]$Stage) {
+function Compare-Previews($Before, [string]$Stage, [switch]$UserFileActionsInstalled) {
     $after = Get-Previews
-    $changes = @($Before.Keys | Where-Object { $Before[$_] -ne $after[$_] } | ForEach-Object { "$_ '$($Before[$_])' -> '$($after[$_])'" })
+    $changes = @(foreach ($key in $Before.Keys) {
+        if ($Before[$key] -eq $after[$key]) { continue }
+        if ($UserFileActionsInstalled -and $key.StartsWith('user .') -and
+            $Before[$key] -eq '|False|False|False' -and $after[$key] -eq '|False|False|True') {
+            # Extract and Test are installed independently of ExplorerPreview.
+            # They may create the extension key, but never its shellex subtree.
+            $parent = "$($Hives['user'])\Software\Classes\SystemFileAssociations\$($key.Substring(5))"
+            $children = @(Get-ChildItem -LiteralPath $parent)
+            if ($children.Count -eq 1 -and $children[0].PSChildName -eq 'shell' -and
+                @(Get-ValueNames $parent).Count -eq 0 -and
+                (Test-Path -LiteralPath "$parent\shell\ArcForge.Extract\command")) {
+                continue
+            }
+        }
+        "$key '$($Before[$key])' -> '$($after[$key])'"
+    })
     Assert ($changes.Count -eq 0) "$Stage changed the preview associations: $($changes -join '; ')"
 }
 function Get-Handler([string]$Hive, [string]$Extension) {
@@ -1012,6 +1039,17 @@ $WindowsPath = $env:SystemRoot
 function Start-WithWindowsPath([hashtable]$Start) {
     $saved = $env:Path
     try { $env:Path = $WindowsPath; Start-Process @Start } finally { $env:Path = $saved }
+}
+function Invoke-ExplorerAction([string]$Path, [string]$Label) {
+    $application = New-Object -ComObject Shell.Application
+    $folder = $application.NameSpace([IO.Path]::GetDirectoryName($Path))
+    Assert ($null -ne $folder) 'Explorer could not open the fixture folder.'
+    $item = $folder.ParseName([IO.Path]::GetFileName($Path))
+    Assert ($null -ne $item) 'Explorer did not find the selected fixture.'
+    $verbs = @($item.Verbs())
+    $match = @($verbs | Where-Object { ([string]$_.Name).Replace('&', '').TrimEnd([char[]]'… .') -eq $Label })
+    Assert ($match.Count -eq 1) "Expected Explorer to provide $Label once. Found: $(($verbs | ForEach-Object { $_.Name }) -join '; ')"
+    $match[0].DoIt()
 }
 function Invoke-Cli([string]$Folder, [string[]]$Arguments) {
     $cli = Join-Path $Folder 'arcforge-cli.exe'
@@ -1209,6 +1247,8 @@ $script:Restored = $false
 try {
 # How every type opened before the run, the state the end must return to.
 $Baseline = Get-Associations
+$UnknownType = '.arcforge-unregistered-fixture'
+$UnknownDefault = Get-EffectiveDefaultCommand $UnknownType
 Save-Json $Baseline 'associations-before.json'
 # The reference of the checks once the competitor is set up.
 $Before = $Baseline
@@ -1445,6 +1485,7 @@ Invoke-Check 'open-archive-through-registration' {
     $command = Get-Value "HKCU:\Software\Classes\$progId\shell\open\command" ''
     Assert ($command -match '^"([^"]+)" -- "%1"$') "Unexpected open command: $command"
     $since = Get-Date
+    $archiveHash = (Get-FileHash -LiteralPath $Archive).Hash
     $savedPath = $env:Path
     try {
         $env:Path = $WindowsPath
@@ -1456,10 +1497,54 @@ Invoke-Check 'open-archive-through-registration' {
     $window = Wait-Window $process.Id { $_[3] -like "*$name*" } 60
     Assert ($null -ne $window) "No window shows $name."
     Save-Capture $window[0] '05-open-archive' 'ArcForge opened a non-ASCII archive through its registered open command' -Fit
+    $secondArchive = Join-Path $Output '-Second open café.zip'
+    Copy-Item -LiteralPath $Archive -Destination $secondArchive
+    try {
+        $env:Path = $WindowsPath
+        [ArcForgeShell]::OpenWithProgId($secondArchive, $progId)
+    } finally { $env:Path = $savedPath }
+    $secondName = Split-Path -Leaf $secondArchive
+    $second = Wait-Window $process.Id { $_[3] -like "*$secondName*" } 30
+    Assert ($second -and $second[0] -ne $window[0]) 'The second registered open did not create its own window in the existing process.'
+    Assert (Find-Windows $process.Id | Where-Object { $_[0] -eq $window[0] -and $_[3] -like "*$name*" }) 'The second registered open replaced the first archive.'
+    Save-Capture $second[0] '05b-second-archive' 'The already running ArcForge opened a second archive through the registered ZIP handler' -Fit
+
+    Assert ((Get-EffectiveDefaultCommand $UnknownType) -eq $UnknownDefault) 'Compression became the default command for an unregistered type.'
+    Invoke-ExplorerAction $secondArchive 'Test with ArcForge'
+    $expectedTest = 'Tested {0}{1}{2}: the entry is intact.' -f [char]0x201c, $secondName, [char]0x201d
+    $tested = Wait-Window $process.Id {
+        $_[0] -eq $second[0] -and [ArcForgeWindows]::Texts($_[0]) -contains $expectedTest
+    } 30
+    Assert ($null -ne $tested) 'The Explorer Test action did not report a verified archive in the owning window.'
+    Save-Capture $second[0] '05c-explorer-test' 'File Explorer tested the selected archive in its existing ArcForge window' -Fit
+
+    Invoke-ExplorerAction $secondArchive 'Extract with ArcForge'
+    $folderPicker = Wait-Window $process.Id {
+        $_[3] -eq 'Choose a folder for extraction' -and [ArcForgeWindows]::Owner($_[0]) -eq $second[0]
+    } 30
+    Assert ($null -ne $folderPicker) 'The Explorer Extract action did not open the native folder picker.'
+    Save-Capture $folderPicker[0] '05d-explorer-extract' 'File Explorer opened the ArcForge destination picker' -Fit
+    [ArcForgeWindows]::Close($folderPicker[0])
+
+    $sampleHash = (Get-FileHash -LiteralPath $Sample).Hash
+    Invoke-ExplorerAction $Sample 'Compress with ArcForge'
+    $compressionDialog = Wait-Window $process.Id {
+        $_[2] -eq '#32770' -and @([ArcForgeWindows]::Texts($_[0]) | Where-Object { $_ -like '*1 item selected*' }).Count -gt 0
+    } 30
+    Assert ($null -ne $compressionDialog) 'The Explorer Compress action did not start New Archive with the selected file.'
+    Save-Capture $compressionDialog[0] '05e-explorer-compress' 'File Explorer opened New Archive with one selected file' -Fit
+    [ArcForgeWindows]::Close($compressionDialog[0])
+    $untitled = Wait-Window $process.Id { $_[3] -eq 'ArcForge' -and $_[2] -ne '#32770' } 10
+    Assert ($null -ne $untitled) 'Closing New Archive should leave its separate workspace open.'
+    [ArcForgeWindows]::Close($untitled[0])
+    Assert ((Get-FileHash -LiteralPath $Sample).Hash -eq $sampleHash) 'Canceling compression changed the selected file.'
+
+    [ArcForgeWindows]::Close($second[0])
     [ArcForgeWindows]::Close($window[0])
     Assert-Closed $process 'ArcForge did not close.'
+    Assert ((Get-FileHash -LiteralPath $Archive).Hash -eq $archiveHash -and (Get-FileHash -LiteralPath $secondArchive).Hash -eq $archiveHash) 'The registered opens changed archive bytes.'
     Assert-DefaultsKept $Before (Get-Associations) 'Opening an archive' | Out-Null
-    [ordered]@{ method = 'ShellExecuteExW with the ZIP ProgID'; prog_id = $progId; command = $command; title = $window[3] }
+    [ordered]@{ method = 'ShellExecuteExW with the ZIP ProgID and Explorer item verbs'; prog_id = $progId; command = $command; title = $window[3]; second_title = $second[3]; same_process = $true; explorer_actions = @('Compress', 'Extract', 'Test') }
 } -KeepInstalled
 
 Invoke-Check 'open-with-dialog' {
@@ -1561,7 +1646,7 @@ Invoke-Check 'explorer-preview-on-and-off' {
             Assert ($previews.missing.Count -eq 0 -and $previews.wrong.Count -eq 0) "$Name left previews incomplete: $($previews.missing + $previews.wrong -join '; ')"
         } else {
             Assert ($previews.present.Count -eq 0) "$Name left preview registrations: $($previews.present -join '; ')"
-            Compare-Previews $PreviewsBefore $Name
+            Compare-Previews $PreviewsBefore $Name -UserFileActionsInstalled
         }
         Assert (Test-Path -LiteralPath (Join-Path $UserPrograms 'arcforge_preview.dll')) "$Name removed the library."
     }

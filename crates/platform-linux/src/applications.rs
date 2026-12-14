@@ -439,18 +439,37 @@ fn parse_entry(path: &Path, text: &str, environment: &Environment) -> Option<Ent
 }
 
 fn executable_exists(program: &str, environment: &Environment) -> bool {
+    let executable =
+        |path: &Path| fs::metadata(path).is_ok_and(|metadata| executable_file(&metadata));
     let program = Path::new(program);
     if program.is_absolute() {
-        return program.is_file();
+        return executable(program);
     }
     environment.path.as_ref().is_some_and(|path| {
-        std::env::split_paths(path).any(|folder| folder.join(program).is_file())
+        std::env::split_paths(path).any(|folder| executable(&folder.join(program)))
     })
 }
 
-/// `key` in the locale's language, with the Desktop Entry Specification's
-/// fallbacks: `lang_COUNTRY@MODIFIER`, `lang_COUNTRY`, `lang@MODIFIER`,
-/// `lang`, then the untranslated value.
+fn executable_file(metadata: &fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    metadata.is_file()
+}
+
+fn service_authorized(metadata: &fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        metadata.is_file() && (metadata.uid() == 0 || executable_file(metadata))
+    }
+    #[cfg(not(unix))]
+    executable_file(metadata)
+}
+
 fn localized(section: &Section, key: &str, locale: Option<&str>) -> Option<String> {
     let find = |name: &str| {
         section
@@ -596,6 +615,111 @@ pub fn applications_for(name: &str, environment: &Environment) -> Result<Vec<App
         .collect())
 }
 
+/// Read ArcForge's registrations in the current XDG environment. The
+/// diagnostic identifies missing and unusable entries without disclosing paths.
+pub fn arcforge_setup(environment: &Environment) -> Vec<String> {
+    let installed = environment
+        .data_dirs
+        .iter()
+        .map(|directory| directory.join("applications/org.stokaro.arcforge.desktop"))
+        .find(|entry| entry.is_file());
+    let offered = installed.as_ref().is_some_and(|entry| {
+        applications_for("Archive.zip", environment)
+            .is_ok_and(|applications| applications.iter().any(|app| &app.desktop_file == entry))
+    });
+    let association = if offered {
+        "ZIP Open With offers ArcForge."
+    } else if installed.is_some() {
+        "ZIP Open With is unavailable. Check that arcforge is on PATH and enable its desktop association."
+    } else {
+        "ArcForge's desktop entry is missing. Install the DEB or RPM package, or install the bundled desktop entry under an XDG data directory."
+    };
+    let mut report = vec![association.to_owned()];
+    if environment
+        .desktops
+        .iter()
+        .any(|name| name == "kde" || name == "plasma")
+    {
+        for (label, menu, action) in [
+            (
+                "Compress",
+                "org.stokaro.arcforge.compress.desktop",
+                "compressWithArcForge",
+            ),
+            (
+                "Extract",
+                "org.stokaro.arcforge.archive-actions.desktop",
+                "extractWithArcForge",
+            ),
+            (
+                "Test",
+                "org.stokaro.arcforge.archive-actions.desktop",
+                "testWithArcForge",
+            ),
+        ] {
+            let item = format!("Dolphin {label}");
+            let menu = environment
+                .data_dirs
+                .iter()
+                .map(|dir| dir.join("kio/servicemenus").join(menu))
+                .find_map(|path| fs::metadata(&path).ok().map(|metadata| (path, metadata)));
+            let status = match menu {
+                None => "is missing. Install the ArcForge desktop package.",
+                Some((_, metadata)) if !service_authorized(&metadata) => {
+                    "cannot run. Mark its service file executable or reinstall the package."
+                }
+                Some((path, _)) if !has_dolphin_action(&path, action) => {
+                    "has an invalid service definition. Repair the ArcForge desktop package."
+                }
+                Some(_) if dolphin_action_disabled(environment, action) => {
+                    "is disabled. Enable it in Dolphin's context-menu settings."
+                }
+                Some(_) => "is installed.",
+            };
+            report.push(format!("{item} {status}"));
+        }
+    }
+    report
+}
+
+fn has_dolphin_action(path: &Path, action: &str) -> bool {
+    let Some(text) = read_text(path) else {
+        return false;
+    };
+    let config = key_file(&text);
+    config.get("Desktop Entry").is_some_and(|entry| {
+        entry
+            .iter()
+            .any(|(key, value)| key == "Type" && value == "Service")
+            && entry.iter().any(|(key, value)| {
+                key == "Actions" && list_value(value).any(|name| name == action)
+            })
+    }) && config
+        .get(&format!("Desktop Action {action}"))
+        .is_some_and(|entry| {
+            ["Name", "Exec"].into_iter().all(|required| {
+                entry
+                    .iter()
+                    .any(|(key, value)| key == required && !value.is_empty())
+            })
+        })
+}
+
+fn dolphin_action_disabled(environment: &Environment, action: &str) -> bool {
+    environment
+        .config_dirs
+        .iter()
+        .find_map(|dir| {
+            let config = key_file(&read_text(&dir.join("kservicemenurc"))?);
+            config
+                .get("Show")?
+                .iter()
+                .find(|(key, _)| key == action)
+                .map(|(_, value)| value.eq_ignore_ascii_case("false"))
+        })
+        .unwrap_or_default()
+}
+
 /// Make the installed application with the desktop entry `id` the default
 /// for files named as one of `names`. `gio mime` also adds the association
 /// for a type the entry does not claim; without it `xdg-mime` asks the
@@ -698,6 +822,38 @@ mod tests {
             locale: Some("de_DE.UTF-8".into()),
             path: None,
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn arcforge_setup_distinguishes_missing_disabled_and_offered_actions() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let (home, system, config) = (Folder::new(), Folder::new(), Folder::new());
+        let mut environment = environment(&home, &system, &config);
+        environment.desktops = vec!["kde".into()];
+        let setup = || arcforge_setup(&environment).join("\n");
+        assert!(setup().contains("Dolphin Compress is missing."));
+        assert!(setup().contains("ArcForge's desktop entry is missing."));
+        system.write("mime/globs2", "50:application/zip:*.zip\n");
+        let entry = "applications/org.stokaro.arcforge.desktop";
+        system.write(entry, &desktop("ArcForge", "application/zip;", ""));
+        home.write(entry, "[Desktop Entry]\nHidden=true\n");
+        assert!(setup().contains("ZIP Open With is unavailable."));
+        fs::remove_file(home.0.join(entry)).unwrap();
+        assert!(setup().contains("ZIP Open With offers ArcForge."));
+
+        let menu = "kio/servicemenus/org.stokaro.arcforge.compress.desktop";
+        system.write(menu, "[Desktop Entry]\nType=Service\n");
+        fs::set_permissions(system.0.join(menu), fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(setup().contains("Dolphin Compress has an invalid service definition."));
+        system.write(menu, "[Desktop Entry]\nType=Service\nActions=compressWithArcForge;\n[Desktop Action compressWithArcForge]\nName=Compress with ArcForge\nExec=arcforge --compress -- %F\n");
+        config.write("kservicemenurc", "[Show]\ncompressWithArcForge=false\n");
+        assert!(setup().contains("Dolphin Compress is disabled."));
+        config.write("kservicemenurc", "[Show]\ncompressWithArcForge=true\n");
+        let report = setup();
+        assert!(report.contains("Dolphin Compress is installed."));
+        assert!(!report.contains(&*system.0.to_string_lossy()));
     }
 
     #[test]

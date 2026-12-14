@@ -37,13 +37,19 @@ fn bundles_preserve_names_bytes_permissions_and_repeatable_archives() -> Result<
     fs::write(staging.join("folder/žluťoučký.txt"), b"archive payload")?;
     fs::write(staging.join("arcforge-cli"), b"executable payload")?;
     fs::write(staging.join("empty.txt"), b"")?;
+    let service_menus = [DOLPHIN_SERVICE_MENU, DOLPHIN_ARCHIVE_MENU];
+    for service in service_menus {
+        let destination = staging.join(service);
+        fs::create_dir_all(destination.parent().unwrap())?;
+        fs::write(destination, b"[Desktop Entry]\nType=Service\n")?;
+    }
     let first = directory.0.join("first.zip");
     let second = directory.0.join("second.zip");
     write_zip(&staging, "bundle", &first)?;
     write_zip(&staging, "bundle", &second)?;
     assert_eq!(hash_file(&first)?, hash_file(&second)?);
     let mut zip = zip::ZipArchive::new(File::open(first)?)?;
-    assert_eq!(zip.len(), 3);
+    assert_eq!(zip.len(), 5);
     for index in 0..zip.len() {
         let entry = zip.by_index(index)?;
         assert_eq!(entry.system(), zip::System::Unix);
@@ -67,6 +73,14 @@ fn bundles_preserve_names_bytes_permissions_and_repeatable_archives() -> Result<
             .map(|mode| mode & 0o777),
         Some(0o755)
     );
+    for service in service_menus {
+        assert_eq!(
+            zip.by_name(&format!("bundle/{service}"))?
+                .unix_mode()
+                .map(|mode| mode & 0o777),
+            Some(0o755)
+        );
+    }
 
     let first = directory.0.join("first.tar.gz");
     let second = directory.0.join("second.tar.gz");
@@ -84,6 +98,9 @@ fn bundles_preserve_names_bytes_permissions_and_repeatable_archives() -> Result<
     }
     assert_eq!(contents["bundle/folder/žluťoučký.txt"].0, "archive payload");
     assert_eq!(contents["bundle/arcforge-cli"].1, 0o755);
+    for service in service_menus {
+        assert_eq!(contents[&format!("bundle/{service}")].1, 0o755);
+    }
     Ok(())
 }
 
@@ -549,4 +566,35 @@ fn linux_executables_load_only_the_documented_runtime() -> Result<()> {
         "{error}"
     );
     Ok(())
+}
+
+#[test]
+fn the_direct_download_registers_only_arcforge_finder_actions() {
+    for variant in [Variant::Full, Variant::Free] {
+        let plist = macos_bundle_info_plist(variant, "11.0");
+        let (_, services) = plist
+            .split_once("<key>NSServices</key>")
+            .expect("Finder services");
+        for (title, token) in [
+            ("Compress with ArcForge", "compress"),
+            ("Extract with ArcForge", "extract"),
+            ("Test with ArcForge", "test"),
+        ] {
+            assert!(services.contains(title), "{title}");
+            assert!(services.contains(&format!("<key>NSUserData</key><string>{token}</string>")));
+        }
+        assert_eq!(
+            services
+                .matches("<string>com.apple.finder</string>")
+                .count(),
+            3
+        );
+        assert!(services.contains("<string>public.directory</string>"));
+        assert!(services.contains("<string>public.zip-archive</string>"));
+        assert!(!services.contains("<string>com.rarlab.rar-archive</string>"));
+        assert!(plist.contains("<key>LSHandlerRank</key><string>Alternate</string>"));
+    }
+    for variant in [Variant::AppStore, Variant::UnpackerFree] {
+        assert!(!macos_bundle_info_plist(variant, "11.0").contains("<key>NSServices</key>"));
+    }
 }

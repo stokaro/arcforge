@@ -185,6 +185,15 @@ fn folder_items(
 }
 
 impl ArchiveWorkspace {
+    /// The original document even while a nested archive is in view.
+    pub(super) fn outermost_document(&self) -> Option<&PreparedDocument> {
+        self.levels
+            .outer()
+            .first()
+            .map(|outer| outer.kept.document.as_ref())
+            .or(self.document.as_deref())
+    }
+
     pub(super) fn nested_save_parent(&self) -> Option<NestedSaveParent> {
         let outer = self.levels.outer().last()?;
         let kept = &outer.kept;

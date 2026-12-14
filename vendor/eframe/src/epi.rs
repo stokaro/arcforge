@@ -280,6 +280,14 @@ pub trait App {
     ///
     /// This function does not return a value. Any changes to the input should be made directly to `_raw_input`.
     fn raw_input_hook(&mut self, _ctx: &egui::Context, _raw_input: &mut egui::RawInput) {}
+
+    /// During a UI pass, run `logic` and `ui` for this deferred native
+    /// viewport instead of calling its deferred UI closure. The callbacks
+    /// receive that window in `Frame` and its viewport ID in the context.
+    /// Only the root runs `logic` without a UI pass.
+    fn uses_app_callbacks(&self, _viewport: egui::ViewportId) -> bool {
+        false
+    }
 }
 
 /// Options controlling the behavior of a native window.
@@ -735,10 +743,10 @@ pub struct Frame {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) raw_display_handle: Result<RawDisplayHandle, HandleError>,
 
-    /// The activation token the windowing system last handed us, waiting to be
-    /// taken by the app. See [`Frame::request_activation_token`].
+    /// The latest activation token delivered to each live native window.
+    /// See [`Frame::request_activation_token`].
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) activation_token: Option<String>,
+    pub(crate) activation_tokens: std::collections::HashMap<winit::window::WindowId, String>,
 }
 
 // Implementing `Clone` would violate the guarantees of `HasWindowHandle` and `HasDisplayHandle`.
@@ -780,7 +788,7 @@ impl Frame {
             #[cfg(not(target_arch = "wasm32"))]
             window: None,
             #[cfg(not(target_arch = "wasm32"))]
-            activation_token: None,
+            activation_tokens: Default::default(),
             storage: None,
             #[cfg(feature = "wgpu_no_default_features")]
             wgpu_render_state: None,
@@ -904,7 +912,7 @@ impl Frame {
     /// with it right away rather than storing it.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn take_activation_token(&mut self) -> Option<String> {
-        self.activation_token.take()
+        self.activation_tokens.remove(&self.window.as_ref()?.id())
     }
 
     /// A reference to the underlying [`glow`] (OpenGL) context.

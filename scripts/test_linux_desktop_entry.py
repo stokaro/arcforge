@@ -1,19 +1,31 @@
 """Verify the shipped Linux launcher with GIO in an isolated XDG profile."""
 
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
 import signal
 import subprocess
+from tarfile import TarInfo, open as tar_open
 import tempfile
 import time
 import unittest
 from zipfile import ZipFile
 
 
-LAUNCHER = Path(__file__).resolve().parents[1] / "assets/brand/org.stokaro.arcforge.desktop"
+ROOT = Path(__file__).resolve().parents[1]
+LAUNCHER = ROOT / "assets/brand/org.stokaro.arcforge.desktop"
 DEFAULT_NAME = "org.stokaro.arcforge.TestArchiveHandler.desktop"
+ARCHIVE_TYPES = (
+    "application/zip",
+    "application/x-7z-compressed",
+    "application/x-tar",
+    "application/x-compressed-tar",
+    "application/x-bzip-compressed-tar",
+    "application/x-xz-compressed-tar",
+    "application/x-zstd-compressed-tar",
+)
 NATIVE_APP = os.environ.get("ARCFORGE_ZIP_ASSOCIATION_APP")
 
 
@@ -31,13 +43,22 @@ class DesktopEntryTests(unittest.TestCase):
         self.launcher.write_bytes(LAUNCHER.read_bytes())
         (applications / DEFAULT_NAME).write_text(
             "[Desktop Entry]\nType=Application\nName=Test Archive Handler\n"
-            "Exec=/usr/bin/true %f\nMimeType=application/zip;\n"
+            "Exec=/usr/bin/true %f\nMimeType=" + ";".join(ARCHIVE_TYPES) + ";\n"
         )
         self.defaults = config / "mimeapps.list"
-        self.defaults.write_text(f"[Default Applications]\napplication/zip={DEFAULT_NAME};\n")
+        self.defaults.write_text(
+            "[Default Applications]\n"
+            + "".join(f"{mime}={DEFAULT_NAME};\n" for mime in ARCHIVE_TYPES)
+        )
         self.archive = root / "-Field Notes 日本語.zip"
         with ZipFile(self.archive, "w") as archive:
             archive.writestr("Guide.txt", "ArcForge desktop launcher fixture\n")
+        self.tarball = root / "-Field Notes 日本語.tar.gz"
+        contents = b"ArcForge desktop launcher fixture\n"
+        with tar_open(self.tarball, "w:gz") as archive:
+            member = TarInfo("Guide.txt")
+            member.size = len(contents)
+            archive.addfile(member, io.BytesIO(contents))
         self.executable = binary_dir / "arcforge"
         self.executable.write_text(
             "#!/bin/sh\n"
@@ -61,10 +82,28 @@ class DesktopEntryTests(unittest.TestCase):
     def command(self, *args):
         return subprocess.check_output(args, env=self.environment, encoding="utf-8", timeout=10)
 
-    def test_zip_lists_arcforge_and_preserves_the_explicit_default(self):
-        listing = self.command("gio", "mime", "application/zip").splitlines()
-        self.assertIn(DEFAULT_NAME, listing[0], listing)
-        self.assertIn(LAUNCHER.name, [line.strip() for line in listing[1:]], listing)
+    def test_arcforge_is_offered_without_replacing_the_explicit_default(self):
+        previous_defaults = self.defaults.read_bytes()
+        for mime in ARCHIVE_TYPES:
+            with self.subTest(mime=mime):
+                listing = self.command("gio", "mime", mime).splitlines()
+                self.assertIn(DEFAULT_NAME, listing[0], listing)
+                self.assertIn(LAUNCHER.name, [line.strip() for line in listing[1:]], listing)
+        self.assertEqual(self.defaults.read_bytes(), previous_defaults)
+
+    def test_removing_the_launcher_withdraws_only_arcforge(self):
+        for mime in ("application/zip", "application/x-compressed-tar"):
+            listing = self.command("gio", "mime", mime).splitlines()
+            self.assertIn(LAUNCHER.name, [line.strip() for line in listing[1:]], listing)
+        original_defaults = self.defaults.read_bytes()
+        self.launcher.unlink()
+        self.command("update-desktop-database", self.launcher.parent)
+        for mime in ARCHIVE_TYPES:
+            with self.subTest(mime=mime):
+                listing = self.command("gio", "mime", mime)
+                self.assertIn(DEFAULT_NAME, listing.splitlines()[0], listing)
+                self.assertNotIn(LAUNCHER.name, listing)
+        self.assertEqual(self.defaults.read_bytes(), original_defaults)
 
     @unittest.skipUnless(NATIVE_APP, "requires the isolated native X11 capture session")
     def test_default_handler_opens_the_archive_in_arcforge(self):
@@ -78,39 +117,19 @@ class DesktopEntryTests(unittest.TestCase):
         system_data = Path(self.environment["XDG_DATA_DIRS"])
         system_data.mkdir()
         (system_data / "mime").symlink_to("/usr/share/mime", target_is_directory=True)
-        portable = root / "portable"
-        portable.mkdir()
-        self.environment.update(
-            LC_ALL="C.UTF-8", ARCFORGE_PORTABLE_HOME=str(portable), WINIT_UNIX_BACKEND="x11"
-        )
+        self.environment.update(LC_ALL="C.UTF-8", WINIT_UNIX_BACKEND="x11")
+        seven_zip = root / "-Field Notes 日本語.7z"
+        seven_zip.write_bytes(bytes.fromhex((ROOT / "tests/fixtures/7zip-26.06-stored.hex").read_text()))
 
-        original_archive = self.archive.read_bytes()
-        original_defaults = self.defaults.read_bytes()
-        self.assertTrue(self.command("gio", "mime", "application/zip").splitlines()[0].endswith(DEFAULT_NAME))
-        try:
-            self.command("gio", "mime", "application/zip", self.launcher.name)
-            default = self.command("gio", "mime", "application/zip").splitlines()[0]
-            self.assertTrue(default.endswith(self.launcher.name), default)
-            with report.with_suffix(".log").open("xb") as log:
-                # The actual desktop entry launches the app. A new process group
-                # owns the launcher and its child even if the window never opens.
-                launch = subprocess.Popen(
-                    ["gio", "open", self.archive], env=self.environment, start_new_session=True,
-                    stdout=log, stderr=subprocess.STDOUT,
-                )
-                try:
-                    title = self.wait_for_open_archive(application, launch.pid)
-                finally:
-                    try:
-                        os.killpg(launch.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                    launch.wait(timeout=5)
-        finally:
-            self.defaults.write_bytes(original_defaults)
+        with report.with_suffix(".log").open("xb") as log:
+            zip_title = self.open_with_default(application, self.archive, "application/zip", log)
+            seven_zip_title = self.open_with_default(
+                application, seven_zip, "application/x-7z-compressed", log,
+            )
+            tar_title = self.open_with_default(
+                application, self.tarball, "application/x-compressed-tar", log,
+            )
 
-        self.assertTrue(self.command("gio", "mime", "application/zip").splitlines()[0].endswith(DEFAULT_NAME))
-        self.assertEqual(self.archive.read_bytes(), original_archive)
         with report.open("x", encoding="utf-8") as evidence:
             json.dump({
                 "status": "passed",
@@ -120,14 +139,50 @@ class DesktopEntryTests(unittest.TestCase):
                 "active_default": self.launcher.name,
                 "restored_default": DEFAULT_NAME,
                 "launch_command": "gio open",
-                "window_title": title,
+                "window_title": zip_title,
+                "seven_zip_window_title": seven_zip_title,
+                "tar_window_title": tar_title,
                 "literal_native_argument_verified": True,
-                "archive_sha256": hashlib.sha256(original_archive).hexdigest(),
+                "archive_sha256": hashlib.sha256(self.archive.read_bytes()).hexdigest(),
             }, evidence, indent=2)
             evidence.write("\n")
 
-    def wait_for_open_archive(self, application, process_group):
-        expected_title = f"{self.archive.name} — ArcForge"
+    def open_with_default(self, application, archive, mime, log):
+        # ZIP and 7z deliberately share a display stem, but each cold launch
+        # needs its own profile so it cannot forward to a previous process.
+        portable = archive.with_name(f"{archive.name}.portable")
+        portable.mkdir()
+        self.environment["ARCFORGE_PORTABLE_HOME"] = str(portable)
+        original_archive = archive.read_bytes()
+        original_defaults = self.defaults.read_bytes()
+        self.assertTrue(self.command("gio", "mime", mime).splitlines()[0].endswith(DEFAULT_NAME))
+        try:
+            self.command("gio", "mime", mime, self.launcher.name)
+            default = self.command("gio", "mime", mime).splitlines()[0]
+            self.assertTrue(default.endswith(self.launcher.name), default)
+            # Keep each launch in its own process group so it can be cleaned
+            # up even when the archive window fails to appear.
+            launch = subprocess.Popen(
+                ["gio", "open", archive], env=self.environment, start_new_session=True,
+                stdout=log, stderr=subprocess.STDOUT,
+            )
+            try:
+                title = self.wait_for_open_archive(application, archive, launch.pid)
+            finally:
+                try:
+                    os.killpg(launch.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                launch.wait(timeout=5)
+        finally:
+            self.defaults.write_bytes(original_defaults)
+
+        self.assertTrue(self.command("gio", "mime", mime).splitlines()[0].endswith(DEFAULT_NAME))
+        self.assertEqual(archive.read_bytes(), original_archive)
+        return title
+
+    def wait_for_open_archive(self, application, archive, process_group):
+        expected_title = f"{archive.name} — ArcForge"
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
             # Leave GIO unreaped until cleanup so its process group ID cannot be reused.
@@ -153,21 +208,27 @@ class DesktopEntryTests(unittest.TestCase):
                     process = Path("/proc") / str(pid)
                     self.assertTrue((process / "exe").samefile(application))
                     arguments = (process / "cmdline").read_bytes().split(b"\0")
-                    self.assertEqual(arguments[1:], [b"--", os.fsencode(self.archive), b""])
+                    self.assertEqual(arguments[1:], [b"--", os.fsencode(archive), b""])
                     return title
                 except (ProcessLookupError, FileNotFoundError, subprocess.CalledProcessError):
                     # X11 window and process properties can disappear together.
                     continue
             time.sleep(0.05)
-        self.fail(f"GIO did not open {self.archive.name!r} in the expected ArcForge window")
+        self.fail(f"GIO did not open {archive.name!r} in the expected ArcForge window")
 
-    def test_open_with_ends_options_and_passes_one_complete_native_path(self):
+    def test_open_with_keeps_multiple_native_paths_and_ends_options(self):
         original_defaults = self.defaults.read_bytes()
-        self.command("gio", "launch", self.launcher, self.archive)
+        raw_path = self.archive.parent / os.fsdecode(b"raw-\xfe.tar.gz")
+        raw_path.write_bytes(self.tarball.read_bytes())
+        archives = [self.archive, self.tarball, raw_path]
+        self.command("gio", "launch", self.launcher, *archives)
         deadline = time.monotonic() + 5
         while not self.record.is_file() and time.monotonic() < deadline:
             time.sleep(0.02)
-        self.assertEqual(self.record.read_bytes(), b"--\0" + os.fsencode(self.archive) + b"\0")
+        self.assertEqual(
+            self.record.read_bytes().split(b"\0"),
+            [b"--", *(os.fsencode(archive) for archive in archives), b""],
+        )
         self.assertEqual(self.defaults.read_bytes(), original_defaults)
 
 

@@ -8,6 +8,7 @@ mod filters;
 mod presets;
 #[cfg(any(target_os = "macos", test))]
 pub mod preview_policy;
+mod recent;
 pub mod saved;
 
 use std::collections::BTreeMap;
@@ -20,6 +21,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value};
 
 pub use presets::{ImportedPreset, NameInUse};
+pub use recent::RecentArchiveChange;
 
 use crate::activity::{ActivityRetention, Lock};
 use crate::archive::{AppleDoubleChoice, StreamLimits};
@@ -37,6 +39,7 @@ const SETTINGS_FILE: &str = "settings.json";
 
 const APPEARANCE: &str = "appearance";
 const SHOW_HIDDEN_FILES: &str = "show_hidden_files";
+const USE_SYSTEM_VIEWER_FOR_PREVIEWS: &str = "use_system_viewer_for_previews";
 const FAVORITES_VISIBLE: &str = "favorites_visible";
 const INSPECTOR_VISIBLE: &str = "inspector_visible";
 const LIST_VIEW: &str = "list_view";
@@ -612,6 +615,16 @@ impl Settings {
             .insert(SHOW_HIDDEN_FILES.into(), Value::from(show));
     }
 
+    /// Whether macOS prefers the system viewer for eligible previews.
+    pub fn use_system_viewer_for_previews(&self) -> bool {
+        self.flag(USE_SYSTEM_VIEWER_FOR_PREVIEWS, true)
+    }
+
+    pub fn set_use_system_viewer_for_previews(&mut self, use_system: bool) {
+        self.values
+            .insert(USE_SYSTEM_VIEWER_FOR_PREVIEWS.into(), use_system.into());
+    }
+
     /// Whether the Favorites pane is shown. Shown by default.
     pub fn favorites_visible(&self) -> bool {
         self.flag(FAVORITES_VISIBLE, true)
@@ -941,6 +954,8 @@ impl Settings {
     /// The same in `edition`, which shares the settings with the other
     /// editions: what it does not show stays too.
     pub fn reset_owned_in(&mut self, edition: BuildVariant) {
+        #[cfg(target_os = "macos")]
+        self.values.remove(USE_SYSTEM_VIEWER_FOR_PREVIEWS);
         if edition.has(EditionFeature::Automation) {
             for key in [
                 <crate::archive::FilterRules as saved::SavedValue>::KEY,
@@ -1061,7 +1076,8 @@ impl Settings {
     /// replaces the old one in a single rename, so a reader never sees a
     /// partial file. A settings file that links elsewhere, as dotfile
     /// managers set up, is replaced where it points, and keeps its
-    /// permissions on Unix. A newer schema is never written or replaced.
+    /// permissions on Unix, except that a file containing recent archives
+    /// is readable only by its owner. A newer schema is never replaced.
     pub fn save(&self, path: &Path) -> Result<(), SettingsError> {
         self.check_writable()?;
         let (path, _lock) = locked_settings_path(path);
@@ -1086,25 +1102,51 @@ impl Settings {
             .filter(|parent| !parent.as_os_str().is_empty())
             .ok_or_else(|| SettingsError::Io("the settings path has no folder".into()))?;
         fs::create_dir_all(parent).map_err(|error| SettingsError::Io(error.to_string()))?;
-        replace_file(path, parent, &bytes)
+        replace_settings_file(
+            path,
+            parent,
+            &bytes,
+            values.contains_key(recent::RECENT_ARCHIVES),
+        )
     }
 }
 
 /// Put `bytes` at `path`, in the folder `parent`. The complete file replaces
 /// the old one in a single rename.
 pub(crate) fn replace_file(path: &Path, parent: &Path, bytes: &[u8]) -> Result<(), SettingsError> {
+    replace_settings_file(path, parent, bytes, false)
+}
+
+fn replace_settings_file(
+    path: &Path,
+    parent: &Path,
+    bytes: &[u8],
+    owner_only: bool,
+) -> Result<(), SettingsError> {
     let staged = Staged::new(parent)?;
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    if owner_only {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    #[cfg(not(unix))]
+    let _ = owner_only;
+    let mut file = options
         .open(&staged.path)
         .map_err(|error| SettingsError::Io(error.to_string()))?;
+    #[cfg(target_os = "macos")]
+    if owner_only {
+        arcforge_platform_fs::clear_staging_acl(&file)
+            .map_err(|error| SettingsError::Io(error.to_string()))?;
+    }
     file.write_all(bytes)
         .and_then(|()| crate::durable::sync_all(&file))
         .map_err(|error| SettingsError::Io(error.to_string()))?;
     drop(file);
     #[cfg(unix)]
-    if let Ok(existing) = fs::metadata(path) {
+    if !owner_only && let Ok(existing) = fs::metadata(path) {
         fs::set_permissions(&staged.path, existing.permissions())
             .map_err(|error| SettingsError::Io(error.to_string()))?;
     }
@@ -1394,6 +1436,27 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn settings_with_recent_paths_stay_private_across_saves() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let directory = Folder::new();
+        let file = directory.0.join("settings.json");
+        std::fs::write(&file, b"{}").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+        update(&file, |settings| {
+            settings.update_recent_archives(&RecentArchiveChange::Opened(
+                directory.0.join("private.zip"),
+            ));
+        })
+        .unwrap();
+        let mode = || std::fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(), 0o600);
+        update(&file, |settings| settings.set_show_hidden_files(true)).unwrap();
+        assert_eq!(mode(), 0o600);
     }
 
     #[test]

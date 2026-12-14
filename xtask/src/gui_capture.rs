@@ -3718,8 +3718,8 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
         )
         .into());
     }
-    if scene == "110-editor-update" && alert["default_button"] != "Update Archive" {
-        return Err("the editor sheet must default to Update Archive".into());
+    if scene == "110-editor-update" && alert["default_button"] != "Update" {
+        return Err("the editor sheet must default to Update".into());
     }
     if scene == "122-editor-add-review" && alert["default_button"] != "Stage Changes" {
         return Err("the editor Add review must default to Stage Changes".into());
@@ -5329,12 +5329,13 @@ fn validate_editor_update(value: &Value) -> Result<()> {
         && value["snapshot_id"]
             .as_str()
             .is_some_and(|id| !id.is_empty())
-        && update["question"] == "Update the archive with changes to “Guide.txt”?"
-        && update["detail"].as_str().is_some_and(|detail| {
-            detail.ends_with("ArcForge stages this change for your next archive save.")
-        })
-        && update["actions"] == json!(["Update Archive", "Stop Watching", "Ignore Once"])
-        && update["default_button"] == "Update Archive"
+        && update["question"]
+            == "Do you want to update “Guide.txt” in “workspace-editor-source.zip”?"
+        && update["detail"]
+            .as_str()
+            .is_some_and(|detail| detail.ends_with("Not Now asks again after the next change."))
+        && update["actions"] == json!(["Update", "Stop Watching", "Not Now"])
+        && update["default_button"] == "Update"
         && update["kind"] == "question"
     {
         Ok(())
@@ -8835,10 +8836,10 @@ mod tests {
             "archive_open": true,
             "snapshot_id": "original",
             "editor_update": {
-                "question": "Update the archive with changes to “Guide.txt”?",
-                "detail": "ArcForge stages this change for your next archive save.",
-                "actions": ["Update Archive", "Stop Watching", "Ignore Once"],
-                "default_button": "Update Archive",
+                "question": "Do you want to update “Guide.txt” in “workspace-editor-source.zip”?",
+                "detail": "Not Now asks again after the next change.",
+                "actions": ["Update", "Stop Watching", "Not Now"],
+                "default_button": "Update",
                 "kind": "question",
             }
         });
@@ -8848,14 +8849,14 @@ mod tests {
         assert!(validate_alert_state(&wrong, scene).is_err());
         assert!(
             validate_sheet_buttons(
-                &json!({"default_button": "Update Archive", "answer": "button 0"}),
+                &json!({"default_button": "Update", "answer": "button 0"}),
                 scene
             )
             .is_ok()
         );
         assert!(
             validate_sheet_buttons(
-                &json!({"default_button": "Update Archive", "answer": "button 1"}),
+                &json!({"default_button": "Update", "answer": "button 1"}),
                 scene
             )
             .is_err()

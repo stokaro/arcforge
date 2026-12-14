@@ -63,6 +63,8 @@ impl WorkspaceCommand {
             | Self::ResetWorkspaceSettings
             | Self::CloseArchive
             | Self::CloseWindow
+            | Self::NewWindow
+            | Self::QuitApplication
             | Self::ReopenArchive
             | Self::FilenameEncoding
             | Self::ExportListing { .. }
@@ -71,6 +73,7 @@ impl WorkspaceCommand {
             | Self::TestArchive
             | Self::PreviewSelected
             | Self::OpenPreviewWindow
+            | Self::BrowseImagesFullScreen
             | Self::SelectAllPreview
             | Self::CopyPreview
             | Self::ViewOutline
@@ -157,6 +160,7 @@ impl MenuCommand {
             | Self::ChooseExtractionConflict { .. }
             | Self::ChooseInForm { .. }
             | Self::Files(_)
+            | Self::RecentArchive(_)
             | Self::AppleDouble(_) => None,
         }
     }
@@ -293,6 +297,9 @@ impl ArchiveWorkspace {
     /// Whether this edition has `command`. A shell asks before it makes a
     /// menu item or a toolbar button for it.
     pub fn offers(&self, command: &WorkspaceCommand) -> bool {
+        if *command == WorkspaceCommand::NewWindow && !self.managed_windows {
+            return false;
+        }
         command.offered_in(self.edition())
     }
 

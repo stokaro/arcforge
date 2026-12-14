@@ -69,6 +69,8 @@ public static class ArcForgeDesktop
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd, uint command);
     [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, out NativeRect bounds);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out NativeRect bounds);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hwnd);
@@ -263,6 +265,7 @@ public static class ArcForgeDesktop
 
     [DllImport("user32.dll", SetLastError = true)] static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flag);
 
     static void Button(uint flags)
     {
@@ -276,10 +279,15 @@ public static class ArcForgeDesktop
     }
 
     // Click the primary button at a screen point that the window must own.
-    public static void ClickAt(IntPtr hwnd, int x, int y)
+    public static void ClickAt(IntPtr hwnd, int x, int y) { ClickAt(hwnd, x, y, false); }
+
+    public static void ClickAt(IntPtr hwnd, int x, int y, bool allowChild)
     {
         MovePointer(x, y);
-        if (GetForegroundWindow() != hwnd || WindowFromPoint(new Point(x, y)) != hwnd)
+        var target = WindowFromPoint(new Point(x, y));
+        const uint root = 2; // GA_ROOT excludes other top-level owned windows.
+        if (GetForegroundWindow() != hwnd ||
+            (target != hwnd && (!allowChild || GetAncestor(target, root) != hwnd)))
             throw new InvalidOperationException("The window is not in the foreground under the pointer.");
         Button(0x0002);
         try { Thread.Sleep(45); }
@@ -430,6 +438,13 @@ public static class ArcForgeDesktop
     {
         var frame = Frame(hwnd);
         return new[] { frame.Left, frame.Top, frame.Right, frame.Bottom };
+    }
+
+    public static bool HasFrameStyle(IntPtr hwnd)
+    {
+        const int styleIndex = -16; // GWL_STYLE
+        const long captionOrResizeBorder = 0x00c40000; // WS_CAPTION | WS_THICKFRAME
+        return (GetWindowLongPtr(hwnd, styleIndex).ToInt64() & captionOrResizeBorder) != 0;
     }
 
     public static int[] ClientSize(IntPtr hwnd)
@@ -950,12 +965,20 @@ function Find-Typed([IntPtr]$Window, [string]$Name, [System.Windows.Automation.C
             [System.Windows.Automation.PropertyCondition]::new($automation::ControlTypeProperty, $Type)))
 }
 
-# Names of the on-screen elements whose name contains $Text.
+# Names of the on-screen elements whose name contains $Text. An element can
+# have no name, or go away while the list is read.
 function Find-NamesContaining([IntPtr]$Window, [string]$Text) {
     @((Get-Root $Window).FindAll([System.Windows.Automation.TreeScope]::Descendants,
-            [System.Windows.Automation.Condition]::TrueCondition) | Where-Object {
-        -not $_.Current.IsOffscreen -and $_.Current.Name.Contains($Text, [StringComparison]::OrdinalIgnoreCase)
-    } | ForEach-Object { $_.Current.Name })
+            [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object {
+        try {
+            $name = $_.Current.Name
+            if ($name -and -not $_.Current.IsOffscreen -and
+                $name.Contains($Text, [StringComparison]::OrdinalIgnoreCase)) {
+                $name
+            }
+        } catch [System.Windows.Automation.ElementNotAvailableException] {
+        }
+    })
 }
 
 # A row that scrolled out of view keeps a line of one point at the edge (#738).

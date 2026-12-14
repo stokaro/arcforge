@@ -32,6 +32,24 @@ Rust buffer. The macOS calls of the core and the command-line program are in
   bitmap, restores its thread's previous graphics context, then copies the bytes
   while the native bitmap is retained. The renderer receives only owned bytes.
   [NSWorkspace icon lookup](https://developer.apple.com/documentation/appkit/nsworkspace/icon(for:))
+- Image I/O decodes checked JPEG and PNG payloads on the preview worker. The
+  adapter validates the detected type, image status and pixel dimensions before
+  requesting an orientation-corrected thumbnail. An owned `CFData` stays live
+  through thumbnail creation. The bounded bitmap context borrows an initialized
+  Rust buffer, draws in sRGB and is released before returning premultiplied RGBA.
+  The adapter checks for cancellation between native operations, and the worker
+  checks again before trying the portable decoder.
+
+- Detached system previews use the public QuickLookUI `QLPreviewView` as a child
+  of the AppKit view borrowed from eframe. The adapter owns the child and its
+  preview item on the main thread. The desktop workspace keeps the local file
+  alive through `close` and detachment. Its AppKit event monitor holds a weak
+  reference to the child and is unregistered during teardown. The PDF preparation
+  worker inspects a private file with Core Graphics before creating a preview
+  item. It requires an unencrypted document with a nonzero page count within
+  ArcForge's current preview limit.
+  [QuickLookUI preview view](https://developer.apple.com/documentation/quicklookui/qlpreviewview) ·
+  [Core Graphics PDF document](https://developer.apple.com/documentation/coregraphics/cgpdfdocument)
 
 - The custom class subclasses `NSObject`, has no custom `Drop`, and is
   `MainThreadOnly`. Its toolbar delegate methods have the exact signatures in

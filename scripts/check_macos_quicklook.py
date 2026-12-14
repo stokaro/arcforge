@@ -892,13 +892,22 @@ def open_problems(step: dict, bundle_id: str) -> list:
     return problems
 
 
+def wait_for_panel_archives(pid: int, archives: list[Path], timeout: float):
+    want = {open_documents.identity(path) for path in archives}
+    names = ", ".join(path.name for path in archives)
+    open_documents.wait_steadily(
+        f"ArcForge to hold the requested archives open ({names})",
+        lambda: want <= open_documents.open_files(pid), open_documents.HOLD_SECONDS, timeout,
+    )
+
+
 def open_from_panel(
-    step: str, path: Path, replaced: list, pid: int | None, installed: Path,
+    step: str, path: Path, previously_open: list[Path], pid: int | None, installed: Path,
     helper: Path | None, output: Path, options,
 ) -> tuple:
     """Preview `path` in Finder, click Open in ArcForge with a real mouse
-    event and check that ArcForge holds that file open, matched by device
-    and inode, for two seconds and has let go of `replaced`. With no `pid`
+    event and check that ArcForge holds it and the previous archives open,
+    matched by device and inode, for two seconds. With no `pid`
     ArcForge must start (a cold open); with one, that process must take
     the file (a warm open). Then bring Finder back and press Escape, and
     record whether the panel stayed on screen at each moment."""
@@ -906,6 +915,7 @@ def open_from_panel(
     bundle_id = open_documents.bundle_identifier(installed)
     stem = f"open-in-arcforge-{step}"
     record = {"step": step, "launch": "warm" if pid else "cold", "fixture": path.name}
+    archives = [*previously_open, path]
     since = now_for_log()
     panel = None
     try:
@@ -933,16 +943,8 @@ def open_from_panel(
                 "ArcForge to start", lambda: open_documents.executable_processes(executable), options.timeout,
             )[0]
         record["pid"] = pid
-        want = open_documents.identity(path)
-        gone = [open_documents.identity(old) for old in replaced]
-
-        def opened():
-            held = open_documents.open_files(pid)
-            return want in held and not any(old in held for old in gone)
-
-        open_documents.wait_steadily(
-            f"ArcForge to keep {path.name} open", opened, open_documents.HOLD_SECONDS, options.timeout,
-        )
+        wait_for_panel_archives(pid, archives, options.timeout)
+        record["held_fixtures"] = [archive.name for archive in archives]
         record["seconds_to_open"] = round(time.monotonic() - clicked - open_documents.HOLD_SECONDS, 2)
         if open_documents.executable_processes(executable) != [pid]:
             raise open_documents.CheckFailed("a second ArcForge process started")
@@ -975,8 +977,9 @@ def open_from_panel(
         }
         if pid is not None and open_documents.process_exists(pid):
             record["diagnosis"]["descriptors"] = descriptors(pid)
+            held = open_documents.open_files(pid)
             record["diagnosis"]["held_fixtures"] = sorted(
-                old.name for old in [path, *replaced] if open_documents.identity(old) in open_documents.open_files(pid)
+                archive.name for archive in archives if open_documents.identity(archive) in held
             )
             record["diagnosis"]["application"] = open_documents.running_application(
                 pid, "JSON.stringify({active: app.active, hidden: app.hidden, finishedLaunching: app.finishedLaunching})",
@@ -1015,7 +1018,8 @@ def open_in_arcforge(installed: Path, fixtures: Path, scratch: Path, output: Pat
     """Click Open in ArcForge in Finder's Quick Look panel twice: on a ZIP
     while ArcForge is not running, then on a gzip TAR, which ArcForge
     reads through a private copy of the decompressed TAR, while it runs
-    with the ZIP open. The installed ArcForge must declare no URL scheme.
+    with the ZIP open. Both archives must remain open in that process.
+    The installed ArcForge must declare no URL scheme.
     ArcForge is asked to quit as the Dock's Quit does. Launch Services
     starts it with the system's environment, so it uses the account's
     settings folder; the check removes that folder if this check created

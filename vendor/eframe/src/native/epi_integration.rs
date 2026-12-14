@@ -185,7 +185,7 @@ pub struct EpiIntegration {
 
     /// Input that we have received, but not yet given to egui,
     /// because we haven't run any pass since (see [`Self::update_logic_only`]).
-    pending_raw_input: egui::RawInput,
+    pending_root_input: egui::RawInput,
 
     pending_full_output: egui::FullOutput,
 
@@ -243,7 +243,7 @@ impl EpiIntegration {
             window: Some(Arc::clone(window)),
             raw_display_handle: window.display_handle().map(|h| h.as_raw()),
             raw_window_handle: window.window_handle().map(|h| h.as_raw()),
-            activation_token: None,
+            activation_tokens: Default::default(),
         };
 
         let icon = native_options
@@ -282,7 +282,7 @@ impl EpiIntegration {
         Self {
             frame,
             last_auto_save: Instant::now(),
-            pending_raw_input: Default::default(),
+            pending_root_input: Default::default(),
             pending_full_output: Default::default(),
             close: false,
             can_drag_window: false,
@@ -353,10 +353,23 @@ impl EpiIntegration {
         self.app_icon_setter.update();
     }
 
+    /// Give an app callback the native handles for the window it serves.
+    fn set_frame_window(&mut self, window: Option<Arc<winit::window::Window>>) {
+        self.frame.raw_window_handle = window.as_ref().map_or_else(
+            || Err(raw_window_handle::HandleError::Unavailable),
+            |window| window.window_handle().map(|handle| handle.as_raw()),
+        );
+        self.frame.raw_display_handle = window.as_ref().map_or_else(
+            || Err(raw_window_handle::HandleError::Unavailable),
+            |window| window.display_handle().map(|handle| handle.as_raw()),
+        );
+        self.frame.window = window;
+    }
+
     /// Run user code - this can create immediate viewports, so hold no locks over this!
     ///
-    /// If `viewport_ui_cb` is None, we are in the root viewport and will call
-    /// [`crate::App::logic`] and [`crate::App::ui`].
+    /// Run the app callbacks for the root and app-managed child viewports.
+    /// Ordinary child viewports keep their own UI callback.
     ///
     /// Only call this when the ui will actually be shown;
     /// use [`Self::update_logic_only`] otherwise.
@@ -365,12 +378,16 @@ impl EpiIntegration {
         app: &mut dyn epi::App,
         viewport_ui_cb: Option<&DeferredViewportUiCallback>,
         raw_input: egui::RawInput,
+        window: Arc<winit::window::Window>,
     ) -> egui::FullOutput {
         let raw_input = self.prepare_raw_input(app, raw_input);
 
+        let viewport_id = raw_input.viewport_id;
         let close_requested = raw_input.viewport().close_requested();
-
-        let is_root_viewport = viewport_ui_cb.is_none();
+        let is_root_viewport = viewport_id == ViewportId::ROOT;
+        let viewport_ui_cb = viewport_ui_cb.filter(|_| !app.uses_app_callbacks(viewport_id));
+        let parent = self.frame.window.clone();
+        self.set_frame_window(Some(window));
 
         let full_output = self.egui_ctx.run_ui(raw_input, |ui| {
             if let Some(viewport_ui_cb) = viewport_ui_cb {
@@ -389,6 +406,7 @@ impl EpiIntegration {
             }
         });
 
+        self.set_frame_window(parent);
         if is_root_viewport && close_requested {
             let canceled = full_output.viewport_output[&ViewportId::ROOT]
                 .commands
@@ -406,7 +424,7 @@ impl EpiIntegration {
     /// No egui pass is run, so all ui state is left untouched:
     /// the app will find everything where it left it once the window is visible again.
     ///
-    /// Only call this for the root viewport: only it has [`crate::App::logic`].
+    /// Only the root can run [`crate::App::logic`] outside an egui UI pass.
     pub fn update_logic_only(
         &mut self,
         app: &mut dyn epi::App,
@@ -416,13 +434,14 @@ impl EpiIntegration {
 
         let close_requested = raw_input.viewport().close_requested();
 
+        debug_assert_eq!(raw_input.viewport_id, ViewportId::ROOT);
         let logic_output = self.egui_ctx.run_logic(&raw_input, |ctx| {
             profiling::scope!("App::logic");
             app.logic(ctx, &mut self.frame);
         });
 
-        // No pass consumed the input, so save it for the next one:
-        self.pending_raw_input = raw_input;
+        // No pass consumed the input. Preserve it for the next root UI pass.
+        self.pending_root_input = raw_input;
 
         if close_requested {
             let canceled = logic_output
@@ -441,8 +460,7 @@ impl EpiIntegration {
         app: &mut dyn epi::App,
         new_input: egui::RawInput,
     ) -> egui::RawInput {
-        let mut raw_input = core::mem::take(&mut self.pending_raw_input);
-        raw_input.append(new_input); // The new input wins where they overlap
+        let mut raw_input = merge_pending_root_input(&mut self.pending_root_input, new_input);
 
         raw_input.time = Some(self.beginning.elapsed().as_secs_f64());
 
@@ -577,11 +595,49 @@ pub fn load_egui_memory(_storage: Option<&dyn epi::Storage>) -> Option<egui::Mem
     None
 }
 
+// A deferred child can draw while its parent is hidden. Input queued by
+// the root's logic-only pass belongs to the root even when the child draws first.
+fn merge_pending_root_input(pending: &mut egui::RawInput, new: egui::RawInput) -> egui::RawInput {
+    if new.viewport_id != ViewportId::ROOT {
+        return new;
+    }
+    let mut input = core::mem::take(pending);
+    input.append(new);
+    input
+}
+
 #[cfg(test)]
 mod tests {
     use winit::event::WindowEvent;
 
-    use super::focus_event;
+    use super::{focus_event, merge_pending_root_input};
+
+    #[test]
+    fn root_input_is_not_consumed_by_a_deferred_child() {
+        let root_event = egui::Event::Text("root".into());
+        let child_event = egui::Event::Text("child".into());
+        let mut pending = egui::RawInput {
+            events: vec![root_event.clone()],
+            ..Default::default()
+        };
+        let child = egui::ViewportId::from_hash_of("child");
+        let output = merge_pending_root_input(
+            &mut pending,
+            egui::RawInput {
+                viewport_id: child,
+                events: vec![child_event.clone()],
+                ..Default::default()
+            },
+        );
+        assert_eq!(output.viewport_id, child);
+        assert_eq!(output.events, [child_event]);
+        assert_eq!(pending.events, [root_event.clone()]);
+
+        let output = merge_pending_root_input(&mut pending, egui::RawInput::default());
+        assert_eq!(output.viewport_id, egui::ViewportId::ROOT);
+        assert_eq!(output.events, [root_event]);
+        assert!(pending.events.is_empty());
+    }
 
     #[test]
     #[cfg(target_os = "macos")]

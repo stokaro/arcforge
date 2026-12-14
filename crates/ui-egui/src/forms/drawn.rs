@@ -39,14 +39,15 @@ impl Outcome {
     }
 }
 
-pub(in crate::forms) fn viewport(window: FormWindow) -> egui::ViewportId {
-    egui::ViewportId::from_hash_of(match window {
+pub(in crate::forms) fn viewport(owner: egui::ViewportId, window: FormWindow) -> egui::ViewportId {
+    let label = match window {
         FormWindow::Settings => "arcforge-settings",
         FormWindow::Activity => "arcforge-activity",
         FormWindow::Commands => "arcforge-commands",
         FormWindow::Filter => "arcforge-filter",
         FormWindow::Preset => "arcforge-preset",
-    })
+    };
+    egui::ViewportId::from_hash_of((owner, label))
 }
 
 fn sizes(window: FormWindow) -> ([f32; 2], [f32; 2]) {
@@ -66,8 +67,9 @@ impl ArchiveWorkspace {
             return;
         }
         self.reopen_forms(context);
+        let owner = context.viewport_id();
         for window in FormWindow::ALL {
-            let id = viewport(window);
+            let id = viewport(owner, window);
             let activate = std::mem::take(&mut self.forms.activate[window as usize]);
             let Some(form) = self.form(window, context) else {
                 self.close_drawn_menu_in(id);
@@ -115,10 +117,8 @@ impl ArchiveWorkspace {
                         end_edits(ui.ctx(), window, &form, &mut outcome);
                         outcome.events.push(FormEvent::Closed);
                         ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
-                        ui.ctx().send_viewport_cmd_to(
-                            egui::ViewportId::ROOT,
-                            egui::ViewportCommand::Focus,
-                        );
+                        ui.ctx()
+                            .send_viewport_cmd_to(owner, egui::ViewportCommand::Focus);
                         return;
                     }
                     egui::CentralPanel::default().show(ui, |ui| {
@@ -1054,5 +1054,6 @@ fn list_keys(
 }
 
 fn is_commands(ui: &egui::Ui) -> bool {
-    ui.ctx().viewport_id() == viewport(FormWindow::Commands) || ui.ctx().embed_viewports()
+    ui.ctx().viewport_id() == viewport(ui.ctx().parent_viewport_id(), FormWindow::Commands)
+        || ui.ctx().embed_viewports()
 }

@@ -1,0 +1,233 @@
+// Exercise the packaged Finder Services through Finder's own menu.
+// Run on the isolated native CI desktop, with Accessibility and input access.
+
+import AppKit
+import ApplicationServices
+import Foundation
+
+struct Failure: Error, CustomStringConvertible {
+    let description: String
+    init(_ description: String) { self.description = description }
+}
+
+func wait<T>(_ message: String, timeout: TimeInterval = 20, _ read: () -> T?) throws -> T {
+    let deadline = Date().addingTimeInterval(timeout)
+    repeat {
+        if let value = read() { return value }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+    } while Date() < deadline
+    throw Failure(message)
+}
+
+func attribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
+    var value: CFTypeRef?
+    return AXUIElementCopyAttributeValue(element, key as CFString, &value) == .success ? value : nil
+}
+
+func tree(_ root: AXUIElement) -> [AXUIElement] {
+    var nodes = [root]
+    var offset = 0
+    while offset < nodes.count && nodes.count < 1500 {
+        nodes += attribute(nodes[offset], "AXChildren") as? [AXUIElement] ?? []
+        offset += 1
+    }
+    return nodes
+}
+
+func title(_ element: AXUIElement) -> String { attribute(element, "AXTitle") as? String ?? "" }
+func role(_ element: AXUIElement) -> String { attribute(element, "AXRole") as? String ?? "" }
+
+func point(_ element: AXUIElement) -> CGPoint? {
+    guard let origin = attribute(element, "AXPosition"), let size = attribute(element, "AXSize"),
+          CFGetTypeID(origin) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID()
+    else { return nil }
+    var position = CGPoint.zero
+    var dimensions = CGSize.zero
+    guard AXValueGetValue(origin as! AXValue, .cgPoint, &position),
+          AXValueGetValue(size as! AXValue, .cgSize, &dimensions),
+          dimensions.width > 0, dimensions.height > 0 else { return nil }
+    return CGPoint(x: position.x + dimensions.width / 2, y: position.y + dimensions.height / 2)
+}
+
+func mouse(_ type: CGEventType, _ at: CGPoint) {
+    CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: at, mouseButton: .left)?
+        .post(tap: .cghidEventTap)
+}
+
+func click(_ element: AXUIElement) throws {
+    guard let target = point(element) else { throw Failure("No visible position for \(title(element))") }
+    for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] { mouse(type, target) }
+}
+
+func run(_ tool: String, _ arguments: [String]) throws {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: tool)
+    process.arguments = arguments
+    try process.run()
+    process.waitUntilExit()
+    guard process.terminationStatus == 0 else { throw Failure("\(tool) failed") }
+}
+
+let environment = ProcessInfo.processInfo.environment
+guard environment["GITHUB_ACTIONS"] == "true", environment["RUNNER_ENVIRONMENT"] == "github-hosted",
+      AXIsProcessTrusted(), CGPreflightPostEventAccess(), CGPreflightScreenCaptureAccess(),
+      CommandLine.arguments.count == 3 else {
+    throw Failure("Pass ArcForge.app and a new output directory on an isolated hosted desktop with native input and capture.")
+}
+let bundle = URL(fileURLWithPath: CommandLine.arguments[1]).resolvingSymlinksInPath()
+let output = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
+let manager = FileManager.default
+try manager.createDirectory(at: output, withIntermediateDirectories: true)
+let files = output.appendingPathComponent("Selection", isDirectory: true)
+try manager.createDirectory(at: files, withIntermediateDirectories: true)
+let archive = files.appendingPathComponent("-Finder café 日本.zip")
+let second = files.appendingPathComponent("Second Finder file.txt")
+let first = files.appendingPathComponent("-First Finder file.txt")
+try Data("Finder service fixture\n".utf8).write(to: first)
+try Data("A second selected file\n".utf8).write(to: second)
+try run("/usr/bin/zip", ["-q", "-j", archive.path, first.path])
+let original = try Data(contentsOf: archive)
+let workspace = NSWorkspace.shared
+let previousDefault = workspace.urlForApplication(toOpen: archive)
+let registrar = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+let bundleID = Bundle(url: bundle)?.bundleIdentifier ?? "com.stokaro.arcforge"
+func running() -> NSRunningApplication? {
+    NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+        .first { $0.bundleURL?.resolvingSymlinksInPath().path == bundle.path }
+}
+func capture(_ name: String) throws {
+    try run("/usr/sbin/screencapture", ["-x", output.appendingPathComponent("\(name).png").path])
+}
+func finderServices(_ selection: [URL], _ action: String) throws -> (AXUIElement, AXUIElement) {
+    workspace.activateFileViewerSelecting(selection)
+    let finder = try wait("Finder did not activate for \(action)") {
+        let front = workspace.frontmostApplication
+        return front?.bundleIdentifier == "com.apple.finder" ? front : nil
+    }
+    let app = AXUIElementCreateApplication(finder.processIdentifier)
+    AXUIElementSetMessagingTimeout(app, 1)
+    _ = try wait("Finder did not select the fixture files for \(action)") { () -> Bool? in
+        let windows = attribute(app, "AXWindows") as? [AXUIElement] ?? []
+        guard let window = windows.first(where: { title($0) == files.lastPathComponent }) else { return nil }
+        let nodes = tree(window)
+        let selected = nodes.filter { (attribute($0, "AXSelected") as? NSNumber)?.boolValue == true }
+            + nodes.flatMap {
+                (attribute($0, "AXSelectedRows") as? [AXUIElement] ?? [])
+                    + (attribute($0, "AXSelectedChildren") as? [AXUIElement] ?? [])
+            }
+        let selectionNodes = selected.flatMap(tree)
+        return selection.allSatisfy { file in
+            selectionNodes.contains { node in
+                if let url = attribute(node, "AXURL") as? URL { return url.path == file.path }
+                let names = [file.lastPathComponent, file.deletingPathExtension().lastPathComponent]
+                let labels = ["AXTitle", "AXDescription", "AXValue"].compactMap { attribute(node, $0) as? String }
+                return labels.contains { label in names.contains { label == $0 || label.hasPrefix($0 + ", ") } }
+            }
+        } ? true : nil
+    }
+    let bar = try wait("Finder did not provide its menu bar") {
+        attribute(app, "AXMenuBar") as! AXUIElement?
+    }
+    let menu = try wait("Finder application menu is missing") {
+        tree(bar).first { role($0) == "AXMenuBarItem" && title($0) == "Finder" }
+    }
+    try click(menu)
+    let services = try wait("Finder's Services submenu is missing") {
+        tree(menu).first { role($0) == "AXMenuItem" && title($0) == "Services" && point($0) != nil }
+    }
+    if let target = point(services) { mouse(.mouseMoved, target) }
+    let command = try wait("Finder did not offer \(action)") {
+        tree(services).first { title($0) == action && availableMenuItem($0) }
+    }
+    return (services, command)
+}
+func availableMenuItem(_ item: AXUIElement) -> Bool {
+    role(item) == "AXMenuItem" && point(item) != nil
+        && (attribute(item, "AXEnabled") as? NSNumber)?.boolValue == true
+}
+func button(_ titleText: String, in root: AXUIElement) -> AXUIElement? {
+    tree(root).first { role($0) == "AXButton" && title($0) == titleText && point($0) != nil }
+}
+func includesText(_ needle: String, in root: AXUIElement) -> Bool {
+    tree(root).contains {
+        title($0).contains(needle) || (attribute($0, "AXValue") as? String)?.contains(needle) == true
+    }
+}
+
+guard running() == nil else { throw Failure("Test must start with the packaged application closed") }
+try run(registrar, ["-f", bundle.path])
+defer {
+    if let app = running() {
+        _ = app.terminate()
+        if (try? wait("ArcForge did not quit after the replay", timeout: 5, {
+            app.isTerminated ? true : nil
+        })) == nil {
+            _ = app.forceTerminate()
+            _ = try? wait("ArcForge did not terminate", timeout: 5) { app.isTerminated ? true : nil }
+        }
+    }
+    try? run(registrar, ["-u", bundle.path])
+}
+NSUpdateDynamicServices()
+do {
+    let (_, test) = try finderServices([archive], "Test with ArcForge")
+    try capture("01-finder-archive-services")
+    try click(test)
+    let process = try wait("The Finder service did not launch the packaged ArcForge") { running() }
+    let app = AXUIElementCreateApplication(process.processIdentifier)
+    let verified = "The entry in “\(archive.lastPathComponent)” is intact."
+    let closeTest = try wait("The cold Finder command did not verify the selected archive") {
+        includesText(verified, in: app) ? button("OK", in: app) : nil
+    }
+    try capture("02-finder-test-result")
+    try click(closeTest)
+
+    let (_, extract) = try finderServices([archive], "Extract with ArcForge")
+    try click(extract)
+    let cancelExtract = try wait("The warm Extract command did not present a destination chooser") {
+        includesText("Choose a folder for extraction", in: app) ? button("Cancel", in: app) : nil
+    }
+    try capture("03-finder-extract-destination")
+    try click(cancelExtract)
+
+    let (services, compress) = try finderServices([first, second], "Compress with ArcForge")
+    guard !tree(services).contains(where: {
+        ["Extract with ArcForge", "Test with ArcForge"].contains(title($0)) && availableMenuItem($0)
+    })
+    else { throw Failure("Finder offered an archive action for plain text files") }
+    try click(compress)
+    _ = try wait("The warm Compress command did not show both selected files") {
+        includesText("2 items selected.", in: app) ? button("Review Contents…", in: app) : nil
+    }
+    try capture("04-finder-compress-selection")
+    let cancelCompress = try wait("New Archive did not offer Cancel") { button("Cancel", in: app) }
+    try click(cancelCompress)
+    _ = try wait("New Archive did not close") {
+        button("Review Contents…", in: app) == nil ? true : nil
+    }
+    _ = try wait("ArcForge did not regain focus after New Archive closed") {
+        workspace.frontmostApplication?.processIdentifier == process.processIdentifier ? true : nil
+    }
+    let help = try wait("ArcForge did not offer its Help menu") { () -> AXUIElement? in
+        let bar = attribute(app, "AXMenuBar") as! AXUIElement?
+        return bar.flatMap { tree($0).first { role($0) == "AXMenuBarItem" && title($0) == "Help" } }
+    }
+    try click(help)
+    let setup = try wait("Help did not offer Desktop Setup") {
+        tree(help).first { title($0) == "Desktop Setup…" && availableMenuItem($0) }
+    }
+    try click(setup)
+    let closeSetup = try wait("Desktop Setup did not report the packaged Finder Services") {
+        includesText("Finder Services are included.", in: app) ? button("OK", in: app) : nil
+    }
+    try capture("05-desktop-setup")
+    try click(closeSetup)
+    guard try Data(contentsOf: archive) == original,
+          workspace.urlForApplication(toOpen: archive) == previousDefault else {
+        throw Failure("The Finder actions changed the source archive or its default application")
+    }
+    print("Finder Services passed: cold Test, warm Extract, warm multi-file Compress, and Desktop Setup.")
+} catch {
+    try? capture("failed")
+    throw error
+}

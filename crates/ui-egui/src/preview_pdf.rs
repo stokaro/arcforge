@@ -66,6 +66,7 @@ pub(super) struct PdfPreview {
     cancel: Arc<AtomicBool>,
     layout: Option<Result<DocumentLayout, String>>,
     pending: bool,
+    window_scroll_offset: f32,
     pages: VecDeque<(usize, Result<egui::TextureHandle, String>)>,
 }
 
@@ -79,6 +80,7 @@ impl PdfPreview {
         let (outgoing, replies) = mpsc::sync_channel(1);
         let cancel = Arc::new(AtomicBool::new(false));
         let render_cancel = Arc::clone(&cancel);
+        let owner = super::preview_owner(ctx);
         let ctx = ctx.clone();
         std::thread::Builder::new()
             .name("arcforge-pdf-preview".into())
@@ -86,8 +88,8 @@ impl PdfPreview {
                 let _slot = slot;
                 let send = |reply| {
                     let delivered = outgoing.send(reply).is_ok();
-                    ctx.request_repaint_of(egui::ViewportId::ROOT);
-                    ctx.request_repaint_of(super::preview_window_id());
+                    ctx.request_repaint_of(owner);
+                    ctx.request_repaint_of(super::preview_window_id(owner));
                     delivered
                 };
                 match load_pdf(bytes) {
@@ -121,6 +123,7 @@ impl PdfPreview {
             cancel,
             layout: None,
             pending: false,
+            window_scroll_offset: 0.0,
             pages: VecDeque::new(),
         }))
     }
@@ -130,6 +133,7 @@ impl PdfPreview {
         ui: &mut egui::Ui,
         id: impl egui::AsIdSalt,
         pane_scroller: Option<bool>,
+        window: bool,
     ) {
         while let Ok(reply) = self.replies.try_recv() {
             match reply {
@@ -164,6 +168,7 @@ impl PdfPreview {
             }
         };
         let count = layout.pages;
+        let aspect = layout.first_page_aspect;
         let height = ui.available_height().max(48.0);
         ui.scope(|ui| {
             let content_style = if let Some(always_visible) = pane_scroller {
@@ -179,99 +184,120 @@ impl PdfPreview {
                 None
             };
             let fit_width = (ui.available_width() - ui.spacing().scroll.allocated_width()).max(1.0);
-            let image_height = (fit_width * layout.first_page_aspect).clamp(48.0, MAX_SIDE);
+            let image_height = (fit_width * aspect).clamp(48.0, MAX_SIDE);
             let label_height = if count > 1 {
                 ui.text_style_height(&egui::TextStyle::Body) + ui.spacing().item_spacing.y
             } else {
                 0.0
             };
             let page_height = image_height + label_height;
-            egui::ScrollArea::vertical()
+            let mut scroll = egui::ScrollArea::vertical()
                 .id_salt(id)
                 .auto_shrink([false, false])
-                .max_height(height)
-                .show_rows_contrasted(ui, page_height, count, |ui, range| {
-                    if let Some(style) = content_style {
-                        ui.set_style(style);
+                .max_height(height);
+            if window {
+                // Match the row pitch of show_rows, including the space between pages.
+                let pitch = page_height + ui.spacing().item_spacing.y;
+                if let Some(offset) = self.page_key_offset(ui, pitch, count) {
+                    scroll = scroll.vertical_scroll_offset(offset);
+                }
+            }
+            let output = scroll.show_rows_contrasted(ui, page_height, count, |ui, range| {
+                if let Some(style) = content_style {
+                    ui.set_style(style);
+                }
+                let font = egui::TextStyle::Body.resolve(ui.style());
+                for index in range {
+                    let (row, _) = ui.allocate_exact_size(
+                        egui::vec2(ui.available_width(), page_height),
+                        egui::Sense::hover(),
+                    );
+                    if !ui.is_rect_visible(row) {
+                        continue;
                     }
-                    let font = egui::TextStyle::Body.resolve(ui.style());
-                    for index in range {
-                        let (row, _) = ui.allocate_exact_size(
-                            egui::vec2(ui.available_width(), page_height),
-                            egui::Sense::hover(),
+                    if count > 1 {
+                        ui.painter().text(
+                            egui::pos2(row.center().x, row.top()),
+                            egui::Align2::CENTER_TOP,
+                            format!("Page {} of {count}", index + 1),
+                            font.clone(),
+                            ui.visuals().weak_text_color(),
                         );
-                        if !ui.is_rect_visible(row) {
-                            continue;
+                    }
+                    let image_rect =
+                        egui::Rect::from_min_max(row.min + egui::vec2(0.0, label_height), row.max);
+                    let found = self.pages.iter().position(|(page, _)| *page == index);
+                    let cached = found.and_then(|position| self.pages.remove(position));
+                    match cached.as_ref().map(|(_, result)| result) {
+                        Some(Ok(texture)) => {
+                            let extent = texture.size_vec2();
+                            let scale =
+                                (image_rect.width() / extent.x).min(image_rect.height() / extent.y);
+                            let rect =
+                                egui::Rect::from_center_size(image_rect.center(), extent * scale);
+                            egui::Image::new((texture.id(), rect.size())).paint_at(ui, rect);
                         }
-                        if count > 1 {
+                        Some(Err(error)) => {
+                            let visible = image_rect.intersect(ui.clip_rect());
+                            if visible.is_positive() {
+                                let color = ui.visuals().warn_fg_color;
+                                let galley = ui.painter().layout(
+                                    error.clone(),
+                                    font.clone(),
+                                    color,
+                                    (visible.width() - 12.0).max(1.0),
+                                );
+                                ui.painter().galley(
+                                    visible.center() - galley.size() * 0.5,
+                                    galley,
+                                    color,
+                                );
+                            }
+                        }
+                        None => {
+                            let mut status = "Loading page…";
+                            if !self.pending {
+                                match self.requests.try_send(index) {
+                                    Ok(()) => self.pending = true,
+                                    Err(mpsc::TrySendError::Disconnected(_)) => {
+                                        status = "The PDF renderer stopped.";
+                                    }
+                                    Err(mpsc::TrySendError::Full(_)) => {}
+                                }
+                            }
                             ui.painter().text(
-                                egui::pos2(row.center().x, row.top()),
-                                egui::Align2::CENTER_TOP,
-                                format!("Page {} of {count}", index + 1),
+                                image_rect.intersect(ui.clip_rect()).center(),
+                                egui::Align2::CENTER_CENTER,
+                                status,
                                 font.clone(),
                                 ui.visuals().weak_text_color(),
                             );
                         }
-                        let image_rect = egui::Rect::from_min_max(
-                            row.min + egui::vec2(0.0, label_height),
-                            row.max,
-                        );
-                        let found = self.pages.iter().position(|(page, _)| *page == index);
-                        let cached = found.and_then(|position| self.pages.remove(position));
-                        match cached.as_ref().map(|(_, result)| result) {
-                            Some(Ok(texture)) => {
-                                let extent = texture.size_vec2();
-                                let scale = (image_rect.width() / extent.x)
-                                    .min(image_rect.height() / extent.y);
-                                let rect = egui::Rect::from_center_size(
-                                    image_rect.center(),
-                                    extent * scale,
-                                );
-                                egui::Image::new((texture.id(), rect.size())).paint_at(ui, rect);
-                            }
-                            Some(Err(error)) => {
-                                let visible = image_rect.intersect(ui.clip_rect());
-                                if visible.is_positive() {
-                                    let color = ui.visuals().warn_fg_color;
-                                    let galley = ui.painter().layout(
-                                        error.clone(),
-                                        font.clone(),
-                                        color,
-                                        (visible.width() - 12.0).max(1.0),
-                                    );
-                                    ui.painter().galley(
-                                        visible.center() - galley.size() * 0.5,
-                                        galley,
-                                        color,
-                                    );
-                                }
-                            }
-                            None => {
-                                let mut status = "Loading page…";
-                                if !self.pending {
-                                    match self.requests.try_send(index) {
-                                        Ok(()) => self.pending = true,
-                                        Err(mpsc::TrySendError::Disconnected(_)) => {
-                                            status = "The PDF renderer stopped.";
-                                        }
-                                        Err(mpsc::TrySendError::Full(_)) => {}
-                                    }
-                                }
-                                ui.painter().text(
-                                    image_rect.intersect(ui.clip_rect()).center(),
-                                    egui::Align2::CENTER_CENTER,
-                                    status,
-                                    font.clone(),
-                                    ui.visuals().weak_text_color(),
-                                );
-                            }
-                        }
-                        if let Some(page) = cached {
-                            self.pages.push_back(page);
-                        }
                     }
-                });
+                    if let Some(page) = cached {
+                        self.pages.push_back(page);
+                    }
+                }
+            });
+            if window {
+                self.window_scroll_offset = output.state.clamped_offset().y;
+            }
         });
+    }
+
+    fn page_key_offset(&self, ui: &egui::Ui, pitch: f32, count: usize) -> Option<f32> {
+        // Allow subpixel roundoff when the viewport is aligned with a page.
+        let page = ((self.window_scroll_offset + 0.25) / pitch) as usize;
+        let pressed =
+            |key| ui.input_mut(|input| super::keys::consume(input, egui::Modifiers::NONE, key));
+        let target = if pressed(egui::Key::PageDown) {
+            (page + 1).min(count)
+        } else if pressed(egui::Key::PageUp) {
+            page.saturating_sub(1)
+        } else {
+            return None;
+        };
+        Some(target as f32 * pitch)
     }
 }
 
@@ -636,7 +662,7 @@ mod tests {
     }
 
     #[test]
-    fn scrolling_the_pdf_viewport_reaches_the_fourth_page() {
+    fn the_pdf_viewport_supports_keyboard_navigation_and_scrolling() {
         let context = egui::Context::default();
         let mut pdf = PdfPreview::start(four_page_pdf(), &context)
             .expect("start the test renderer")
@@ -655,7 +681,8 @@ mod tests {
                     ..Default::default()
                 },
                 |ui| {
-                    egui::CentralPanel::default().show(ui, |ui| pdf.show(ui, "test-pdf", None));
+                    egui::CentralPanel::default()
+                        .show(ui, |ui| pdf.show(ui, "test-pdf", None, true));
                 },
             );
             output.textures_delta.clear();
@@ -680,6 +707,24 @@ mod tests {
             assert!(Instant::now() < deadline, "first PDF page never settled");
             std::thread::sleep(Duration::from_millis(5));
         }
+        let press = |key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let next = render(&mut pdf, vec![press(egui::Key::PageDown)]);
+        assert!(
+            on_screen(&next, "Page 2 of 4"),
+            "Page Down did not advance to the second page"
+        );
+        let previous = render(&mut pdf, vec![press(egui::Key::PageUp)]);
+        assert!(
+            on_screen(&previous, "Page 1 of 4"),
+            "Page Up did not return to the first page"
+        );
+
         let wheel = |delta, phase| egui::Event::MouseWheel {
             unit: egui::MouseWheelUnit::Point,
             delta: egui::vec2(0.0, delta),

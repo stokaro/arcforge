@@ -10,7 +10,7 @@ use cap_std::fs::Dir;
 use serde::{Deserialize, Serialize};
 
 use super::copy::Sensitivity;
-use super::session::{Session, SessionError, write_atomic};
+use super::session::{Reserved, Session, SessionError, write_atomic};
 use super::{RECORD_FORMAT, now_ms};
 
 pub(super) const FOLDER_PREFIX: &str = "work-";
@@ -111,6 +111,21 @@ impl Session {
         purpose: &str,
         sensitivity: Sensitivity,
     ) -> io::Result<PrivateFolder> {
+        self.private_folder_in(self.reserve(), purpose, sensitivity)
+    }
+
+    /// Where [`Session::private_folder_in`] creates the folder of `reserved`.
+    pub fn planned_folder(&self, reserved: &Reserved) -> PathBuf {
+        self.path().join(format!("{FOLDER_PREFIX}{}", reserved.0))
+    }
+
+    /// [`Session::private_folder`] at the path a reservation named.
+    pub fn private_folder_in(
+        self: &Arc<Self>,
+        reserved: Reserved,
+        purpose: &str,
+        sensitivity: Sensitivity,
+    ) -> io::Result<PrivateFolder> {
         if purpose.is_empty()
             || purpose.len() > 32
             || !purpose
@@ -122,7 +137,7 @@ impl Session {
                 "a private folder's purpose is a short lowercase word",
             ));
         }
-        let name = format!("{FOLDER_PREFIX}{}", self.next_number());
+        let name = format!("{FOLDER_PREFIX}{}", reserved.0);
         let (parent, dir) = self.create_folder(&name)?;
         let record = FolderRecord {
             format: RECORD_FORMAT,
@@ -176,6 +191,16 @@ impl PrivateFolder {
         write_atomic(self.dir(), HANDED_OFF, b"1\n")?;
         drop(self.dir.take());
         Ok(())
+    }
+
+    /// Retain a tree a receiver already received, even if its retention
+    /// marker cannot be written. Report that error without deleting the tree.
+    pub fn retain_published(mut self) -> io::Result<()> {
+        let saved = write_atomic(self.dir(), HANDED_OFF, b"1\n");
+        // Even without a marker, leave the tree for recovery. The session
+        // must not retry removal when it ends.
+        drop(self.dir.take());
+        saved
     }
 }
 

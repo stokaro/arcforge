@@ -74,8 +74,12 @@ Debian's `amd64` and `arm64`. A development version such as `0.1.0-dev` becomes
 portable tarballs remain the Linux assets in the tag release.
 
 The package installs the GUI, CLI, and GTK helper together in `/usr/bin`.
-It installs the ZIP launcher and icons under `/usr/share`, and the build
+It installs the desktop launcher and icons under `/usr/share`, and the build
 record, dependency inventory, and documentation under `/usr/share/doc/arcforge`.
+The DEB and RPM offer ArcForge in **Open With** for ZIP, 7z, TAR, and TAR
+compressed with gzip, bzip2, XZ, or Zstandard. The entry sends all selected
+local paths together. The AppImage carries the same desktop entry for tools
+that integrate AppImages with the desktop.
 The package keeps the notices and the licenses they link to under
 `/usr/share/arcforge` so they remain available on systems that omit optional
 documentation. The desktop session supplies the portal backend
@@ -381,11 +385,31 @@ An installation can put the executable on `PATH` and install the contents of
 `share/` under an XDG data directory such as `~/.local/share`. The portable
 archive does not install these files on extraction.
 
-The installed Linux desktop entry lists ArcForge as an **Open With** choice
-for ZIP archives. It passes one local path to ArcForge after the option
-separator. Installing the entry registers the capability and leaves the
-user's default handler preference in place.
+The installed Linux desktop entry offers ArcForge in **Open With** for ZIP,
+7z, TAR, and supported compressed TAR types. The file manager passes the
+selected local paths together after the option separator. Installing the
+entry keeps the user's existing default handler preference.
 [Freedesktop desktop entry specification](https://specifications.freedesktop.org/desktop-entry/latest/exec-variables.html)
+
+On KDE Dolphin, the DEB and RPM install **Compress with ArcForge…** for
+local files and folders. The selected paths go into the normal **New
+Archive** dialog of the running ArcForge. The dialog lets you review the
+inputs and choose where to save, or confirm a destination supplied by the
+default preset. For a single local ZIP, 7z, TAR, or supported compressed TAR,
+the packages also install **Extract with ArcForge…** and **Test with ArcForge**.
+The installed service entries are removed on uninstall. Dolphin lets you
+disable these actions in its context-menu settings. A custom XDG install can
+put the service entries from `share/kio/servicemenus/` in the corresponding
+user directory and mark them executable.
+[Dolphin service menus](https://develop.kde.org/docs/apps/dolphin/service-menus/)
+
+The direct-download macOS bundles register three native Finder **Services**
+commands in their application bundle. Finder hands ArcForge the selected
+local file URLs. The commands can be enabled or disabled under
+**System Settings > Keyboard > Keyboard Shortcuts > Services**. The app
+bundle owns the registrations and removing it removes the commands. The
+Mac App Store bundles continue to use Open With and the in-app commands.
+[AppKit service registration](https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/SysServices/Articles/properties.html)
 
 macOS uses [Thaw (D7)](../assets/brand/macos/ArcForge.icon/Assets/ArcForge-Thaw.png)
 as the source for the asset catalog and ICNS bundle icon displayed by Finder.
@@ -715,6 +739,16 @@ default or the user's choice. A type that Windows or another program opens
 by default keeps that program, its name and its icon, and Open with offers
 ArcForge beside it. A type without a default, such as `.lz`, opens in
 ArcForge.
+
+The MSI also installs File Explorer actions for a single selected item.
+**Compress with ArcForge…** opens the normal creation review for a file or
+folder. **Extract with ArcForge…** and **Test with ArcForge** appear for
+non-RAR archive types with those shipped operations. They use the normal destination
+review and archive test. On Windows 11 the actions appear under **Show more
+options**. The actions are registered separately from default programs and
+are removed with the MSI.
+[Windows Application Registration](https://learn.microsoft.com/en-us/windows/win32/shell/app-registration)
+
 Uninstallation removes every file, key, value and shortcut it added;
 settings in `%APPDATA%\ArcForge` and user archives stay, and those types
 open as before. The ZIP stays the portable mode and registers nothing.

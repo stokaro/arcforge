@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Application, [Parameter(Mandatory)][string]$Output)
+param([Parameter(Mandatory)][string]$Application, [Parameter(Mandatory)][string]$Output, [switch]$VirtualFiles)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if (-not $IsWindows -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:GITHUB_ACTIONS -ne 'true' -or -not [Environment]::UserInteractive) {
@@ -105,9 +105,43 @@ function Capture-Desktop([string]$Path) {
 function Test-StagedDrop {
     foreach ($record in Get-ChildItem -LiteralPath $private.FullName -Recurse -Filter work.json -File -ErrorAction SilentlyContinue) {
         $contents = Get-Content -LiteralPath $record.FullName -Raw -ErrorAction SilentlyContinue
-        if ($contents -match '"purpose"\s*:\s*"archive-drop"') { return $true }
+        if ($contents -match '"purpose"\s*:\s*"(?:archive-drop|virtual-file)"') { return $true }
     }
     return $false
+}
+
+function Find-ExplorerConflict([string[]]$Titles) {
+    foreach ($title in $Titles) {
+        $dialog = [DropDesktop]::Find(0, $title, '')
+        if ($dialog -ne [IntPtr]::Zero) {
+            return [pscustomobject]@{ Handle = $dialog; Title = $title }
+        }
+    }
+}
+
+function Press-ExplorerChoice([IntPtr]$Window, [string[]]$Labels) {
+    $button = Wait-For 'the Explorer conflict button' {
+        $dialog = $automation::FromHandle($Window)
+        $isButton = [System.Windows.Automation.PropertyCondition]::new(
+            $automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
+        foreach ($label in $Labels) {
+            $name = [System.Windows.Automation.PropertyCondition]::new($automation::NameProperty, $label)
+            $choice = [System.Windows.Automation.AndCondition]::new($name, $isButton)
+            $match = $dialog.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $choice)
+            if ($null -ne $match) { return $match }
+        }
+    }
+    # The legacy shell dialog exposes buttons without UIA Invoke.
+    $null = [DropDesktop]::SetForegroundWindow($Window)
+    $bounds = $button.Current.BoundingRectangle
+    $buttonX = [int]($bounds.Left + $bounds.Width / 2)
+    $buttonY = [int]($bounds.Top + $bounds.Height / 2)
+    if (-not [DropDesktop]::Hits($Window, $buttonX, $buttonY)) {
+        throw 'The Explorer conflict button is covered.'
+    }
+    $null = [DropDesktop]::SetCursorPos($buttonX, $buttonY)
+    [DropDesktop]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+    [DropDesktop]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
 }
 
 function Find-DropPoint([IntPtr]$Window) {
@@ -142,7 +176,9 @@ try {
         $stream.Write($bytes, 0, $bytes.Length)
     } finally { $stream.Dispose() }
 } finally { $zip.Dispose() }
-Set-Content -LiteralPath $archive -Stream Zone.Identifier -Value $zone -NoNewline
+if (-not $VirtualFiles) {
+    Set-Content -LiteralPath $archive -Stream Zone.Identifier -Value $zone -NoNewline
+}
 $original = (Get-FileHash -LiteralPath $archive).Hash
 $start = [Diagnostics.ProcessStartInfo]::new((Resolve-Path -LiteralPath $Application).Path)
 $start.UseShellExecute = $false
@@ -178,7 +214,16 @@ try {
     $null = [DropDesktop]::SetWindowPos($source, $topmost, 0, 40, [int]($width * .71), ($height - 110), 0x50)
     $automation = [System.Windows.Automation.AutomationElement]
     $contents = [System.Windows.Automation.PropertyCondition]::new($automation::NameProperty, 'Archive contents')
-    for ($trial = 1; $trial -le 3; $trial++) {
+    $file = Join-Path $destination.FullName $path
+    $empty = Join-Path $destination.FullName 'Bundle Notes/Empty'
+    $existing = "Original destination file`n"
+    for ($trial = 1; $trial -le 5; $trial++) {
+        $conflict = $trial -ge 4
+        if ($conflict) {
+            $null = [IO.Directory]::CreateDirectory((Split-Path -Parent $file))
+            $null = [IO.Directory]::CreateDirectory($empty)
+            [IO.File]::WriteAllText($file, $existing)
+        }
         $null = [DropDesktop]::SetForegroundWindow($source)
         $row = Wait-For 'the source archive folder row' {
             $list = $automation::FromHandle($source).FindFirst([System.Windows.Automation.TreeScope]::Descendants, $contents)
@@ -261,8 +306,12 @@ try {
                 Start-Sleep -Milliseconds 250
                 if (-not [DropDesktop]::Hits($explorer, $dropX, $dropY)) { throw 'The covered Explorer file area did not stay exposed.' }
             }
-            if ((Get-ChildItem -LiteralPath $destination.FullName -Force) -or
-                (Test-StagedDrop)) {
+            $destinationChanged = if ($conflict) {
+                [IO.File]::ReadAllText($file) -cne $existing
+            } else {
+                [bool](Get-ChildItem -LiteralPath $destination.FullName -Force)
+            }
+            if ($destinationChanged -or (Test-StagedDrop)) {
                 throw 'The held gesture wrote a file before release.'
             }
             if ($trial -eq 2) {
@@ -272,6 +321,47 @@ try {
                 Start-Sleep -Milliseconds 320
             }
         } finally { [DropDesktop]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
+        if ($conflict) {
+            try {
+                $titles = @('Replace or Skip Files', 'Confirm File Replace', 'Copy File')
+                $folderQuestion = 'Confirm Folder Replace'
+                $question = Wait-For 'Explorer to ask about the existing destination' {
+                    Find-ExplorerConflict ($titles + $folderQuestion)
+                }
+                $merges = 0
+                while ($question.Title -eq $folderQuestion) {
+                    # A folder drop can confirm the root and existing child
+                    # folders before asking about the same-named file.
+                    $merges++
+                    if ($merges -gt 3) { throw 'Explorer repeated the folder confirmation.' }
+                    Capture-Desktop (Join-Path $Output "explorer-folder-conflict-$trial-$merges.png")
+                    if ([IO.File]::ReadAllText($file) -cne $existing) {
+                        throw 'Explorer changed the existing file before reviewing the conflict.'
+                    }
+                    $previous = $question.Handle
+                    Press-ExplorerChoice $previous @('Yes')
+                    $question = Wait-For 'the next Explorer conflict' {
+                        $next = Find-ExplorerConflict ($titles + $folderQuestion)
+                        if ($null -ne $next -and $next.Handle -ne $previous) { $next }
+                    }
+                }
+                Capture-Desktop (Join-Path $Output "explorer-conflict-$trial.png")
+                if ([IO.File]::ReadAllText($file) -cne $existing) {
+                    throw 'Explorer changed the existing file before a decision.'
+                }
+                if ($trial -eq 4) {
+                    $null = [DropDesktop]::PostMessage($question.Handle, 16, [IntPtr]::Zero, [IntPtr]::Zero)
+                } else {
+                    Press-ExplorerChoice $question.Handle @('Replace the file in the destination', 'Copy and Replace', 'Yes')
+                }
+                $null = Wait-For 'Explorer to dismiss the conflict question' {
+                    [DropDesktop]::Find(0, $question.Title, '') -eq [IntPtr]::Zero
+                }
+            } catch {
+                Capture-Desktop (Join-Path $Output "explorer-conflict-failed-$trial.png")
+                throw
+            }
+        }
         if ($trial -eq 2) {
             Start-Sleep -Milliseconds 550
             if ((Get-ChildItem -LiteralPath $destination.FullName -Force) -or
@@ -279,30 +369,43 @@ try {
                 throw 'Escape left output or private staging.'
             }
             Write-Output 'Verified cancellation without staging or destination output.'
+        } elseif ($trial -eq 4) {
+            $null = Wait-For 'cleanup of private staging after canceling the conflict' { -not (Test-StagedDrop) }
+            if ([IO.File]::ReadAllText($file) -cne $existing) { throw 'Cancel changed the preexisting file.' }
+            Move-Item -LiteralPath (Join-Path $destination.FullName $rootName) -Destination (Join-Path $Output "Copy $trial")
+            Write-Output 'Verified that canceling the Explorer conflict preserved the preexisting file.'
         } else {
-            $file = Join-Path $destination.FullName $path
-            $empty = Join-Path $destination.FullName 'Bundle Notes/Empty'
             try {
-                $null = Wait-For 'the real Explorer copy' { (Test-Path -LiteralPath $file) -and (Test-Path -LiteralPath $empty -PathType Container) }
+                $null = Wait-For 'the real Explorer copy' {
+                    try {
+                        [IO.File]::ReadAllText($file) -ceq $payload -and
+                            (Test-Path -LiteralPath $empty -PathType Container)
+                    } catch { $false }
+                }
             } catch {
                 Get-ChildItem -LiteralPath $destination.FullName -Recurse -Force |
                     ForEach-Object { 'Destination contains ' + [IO.Path]::GetRelativePath($destination.FullName, $_.FullName) }
                 Capture-Desktop (Join-Path $Output "explorer-failed-$trial.png")
                 throw
             }
-            if ([IO.File]::ReadAllText($file) -cne $payload -or
-                (Get-Content -LiteralPath $file -Stream Zone.Identifier -Raw) -cne $zone) {
-                throw 'Explorer did not preserve the expected bytes and download mark.'
+            if ([IO.File]::ReadAllText($file) -cne $payload) {
+                throw 'Explorer did not preserve the expected bytes.'
+            }
+            if (-not $VirtualFiles -and (Get-Content -LiteralPath $file -Stream Zone.Identifier -Raw) -cne $zone) {
+                throw 'Explorer did not preserve the download mark.'
             }
             if (Get-ChildItem -LiteralPath $empty -Force) { throw 'The empty directory received unexpected contents.' }
             Capture-Desktop (Join-Path $Output "explorer-copy-$trial.png")
             Move-Item -LiteralPath (Join-Path $destination.FullName $rootName) -Destination (Join-Path $Output "Copy $trial")
             $null = Wait-For 'cleanup of private drop staging' { -not (Test-StagedDrop) }
-            Write-Output "Verified copy $trial, including the empty folder, exact Zone.Identifier, and staging cleanup."
+            Write-Output "Verified copy $trial, including the empty folder and staging cleanup."
+            if (-not $VirtualFiles) { Write-Output 'Verified the exact Zone.Identifier.' }
         }
-        if ((Get-FileHash -LiteralPath $archive).Hash -cne $original -or
-            (Get-Content -LiteralPath $archive -Stream Zone.Identifier -Raw) -cne $zone) {
-            throw 'The source archive bytes or download mark changed.'
+        if ((Get-FileHash -LiteralPath $archive).Hash -cne $original) {
+            throw 'The source archive bytes changed.'
+        }
+        if (-not $VirtualFiles -and (Get-Content -LiteralPath $archive -Stream Zone.Identifier -Raw) -cne $zone) {
+            throw 'The source archive download mark changed.'
         }
         if ($process.HasExited) { throw "ArcForge exited with $($process.ExitCode)." }
     }
@@ -316,4 +419,10 @@ try {
         $diagnostics | ForEach-Object { $_.GetAwaiter().GetResult() } |
             Tee-Object -FilePath (Join-Path $Output 'application.log')
     }
+}
+
+$log = Get-Content -LiteralPath (Join-Path $Output 'application.log') -Raw
+$streamed = $log -match 'archive drop: streamed a virtual file at index'
+if ($streamed -ne $VirtualFiles.IsPresent) {
+    throw 'Explorer did not use the expected transfer format.'
 }

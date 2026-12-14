@@ -320,7 +320,7 @@ pub(super) enum Decision {
 
 impl Transition {
     /// What ArcForge did instead of the transition, for status messages.
-    fn kept(&self) -> &'static str {
+    pub(super) fn kept(&self) -> &'static str {
         match self {
             Self::NewArchive => "kept the archive open",
             Self::Open(_) => "did not open the other archive",
@@ -561,7 +561,7 @@ impl ArchiveWorkspace {
     /// transition waits for its decision or save, further requests (repeated
     /// close events, a second Open) are ignored.
     pub(super) fn request_transition(&mut self, transition: Transition, context: &egui::Context) {
-        if self.transition.is_some() {
+        if self.transition.is_some() || self.ask_before_closing(&transition) {
             return;
         }
         if self.has_unsaved_changes() {
@@ -635,11 +635,17 @@ impl ArchiveWorkspace {
         }
         match decision {
             Decision::Cancel => {
+                if pending.transition == Transition::CloseWindow {
+                    self.window_close_canceled = true;
+                }
                 if let Transition::Open(path) = &pending.transition {
                     self.forget_not_opened(Some(path));
                 }
             }
             Decision::Unavailable => {
+                if pending.transition == Transition::CloseWindow {
+                    self.window_close_canceled = true;
+                }
                 // Without a way to ask, repeating the action is the explicit
                 // choice; otherwise the window could not be closed at all.
                 self.alert_unavailable = Some(self.generation);
@@ -683,6 +689,9 @@ impl ArchiveWorkspace {
             return;
         }
         if self.error.is_some() {
+            if pending.transition == Transition::CloseWindow {
+                self.window_close_canceled = true;
+            }
             let kept = pending.transition.kept();
             self.transition = None;
             self.status = format!(
@@ -712,6 +721,9 @@ impl ArchiveWorkspace {
             return;
         }
         let pending = self.transition.take().expect("checked above");
+        if pending.transition == Transition::CloseWindow {
+            self.window_close_canceled = true;
+        }
         // The save's own error, if any, stays in the error line.
         self.status = format!(
             "The changes were not saved. ArcForge {}.",

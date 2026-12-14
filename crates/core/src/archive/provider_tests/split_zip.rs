@@ -29,6 +29,22 @@ fn scan(path: &Path) -> Result<ArchiveSnapshot, ArchiveError> {
     )
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn a_reviewed_finder_replacement_cannot_replace_a_split_zip_volume() {
+    let folder = sets();
+    let snapshot = open_with_limits(
+        &folder.directory.join("Field.zip"),
+        &ArchiveLimits::default(),
+    )
+    .unwrap();
+    let part = folder.directory.join("Field.z01");
+    assert!(matches!(
+        ReviewedPromiseReplacement::review(&snapshot, &part),
+        Err(ArchiveError::InvalidDestination(_))
+    ));
+}
+
 /// The files of the sets in `tests/fixtures/split-zip-sets.hex`, written
 /// into `folder`: each is its name, then its bytes as raw DEFLATE in
 /// hexadecimal (`scripts/generate_split_zip_fixture.py`).

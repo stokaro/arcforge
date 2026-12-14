@@ -86,6 +86,43 @@ fn a_move_to_another_folder_reopens_the_archive_there_and_keeps_it_recent() {
     assert_eq!(workspace.status, "Moved fixture.zip to Archive Folder.");
 }
 
+#[cfg(unix)]
+#[test]
+fn moving_to_an_alias_of_a_recovery_folder_forgets_the_recent_archive() {
+    use arcforge_core::archive::temporary::{Sensitivity, process_session};
+
+    let fixture = Fixture::new(b"entry.txt");
+    let folder = process_session()
+        .unwrap()
+        .private_folder("test", Sensitivity::Ordinary)
+        .unwrap();
+    let alias = fixture.directory.join("alias");
+    std::os::unix::fs::symlink(folder.path(), &alias).unwrap();
+    let settings = fixture.directory.join("settings.json");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.load_settings(settings.clone(), &context);
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.poll_background(&context);
+    assert_eq!(
+        workspace.recent_archives,
+        std::slice::from_ref(&fixture.path)
+    );
+
+    workspace.move_into(alias.clone(), &context);
+    finish_relocation(&mut workspace, &context);
+    assert_eq!(document_path(&workspace), Some(alias.join("fixture.zip")));
+    assert!(workspace.recent_archives.is_empty());
+    drop(workspace);
+    assert!(
+        Settings::load(&settings)
+            .unwrap()
+            .recent_archives()
+            .is_empty()
+    );
+}
+
 #[test]
 fn staged_edits_are_asked_about_and_dont_save_renames_the_original() {
     let fixture = Fixture::new(b"unused.txt");

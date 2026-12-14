@@ -70,6 +70,56 @@ fn the_x11_input_method_spot_is_below_the_cursor() {
     );
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) fn install_embedded_quick_look(workspace: &mut ArchiveWorkspace) {
+    use arcforge_platform_macos::{EmbeddedQuickLook, permits_pdf_preview};
+    use arcforge_ui_egui::{EmbeddedQuickLookRequest, QuickLookFile};
+    use std::sync::Arc;
+
+    // Drop the view before the file it may still be reading.
+    let mut surface: Option<(EmbeddedQuickLook, Arc<QuickLookFile>)> = None;
+    workspace.set_embedded_quick_look(permits_pdf_preview, move |request| {
+        let (context, file, bounds) = match request {
+            EmbeddedQuickLookRequest::Show {
+                context,
+                file,
+                bounds,
+            } => (context, file, bounds),
+            EmbeddedQuickLookRequest::Hide => {
+                if let Some((view, _)) = &surface {
+                    view.hide();
+                }
+                return false;
+            }
+            EmbeddedQuickLookRequest::Release => {
+                surface = None;
+                return false;
+            }
+        };
+        let bounds = [bounds.left(), bounds.top(), bounds.width(), bounds.height()]
+            .map(|point| f64::from(point * context.zoom_factor()));
+        eframe::with_immediate_window_handle(context.viewport_id(), |window| {
+            if surface.as_ref().is_some_and(|(view, active_file)| {
+                Arc::ptr_eq(active_file, file) && view.place(window, bounds)
+            }) {
+                return true;
+            }
+            drop(surface.take());
+            surface = EmbeddedQuickLook::attach(
+                window,
+                file.path(),
+                file.title(),
+                bounds,
+                file.browse_images(),
+                file.clone(),
+            )
+            .map(|view| (view, Arc::clone(file)));
+            surface.is_some()
+        })
+        .unwrap_or(false)
+    });
+}
+
 pub(crate) fn install_file_icons(
     workspace: &mut ArchiveWorkspace,
     context: &eframe::egui::Context,
@@ -148,6 +198,41 @@ pub(crate) fn report_startup_failure(report: &crate::startup_failure::Report) {
     }
     #[cfg(not(windows))]
     let _ = report;
+}
+
+pub(crate) fn report_open_request_failure(
+    error: &str,
+    _request: &crate::open_requests::SystemRequest,
+) {
+    eprintln!("arcforge: could not deliver the desktop request: {error}");
+    #[cfg(target_os = "linux")]
+    if _request.intent != arcforge_platform_linux::desktop_open::Intent::OpenArchives
+        && let arcforge_ui_egui::NativeAlertAnswer::Unavailable(reason) =
+            arcforge_ui_egui::gtk_alert::report_launch_failure(
+                "Could not start the file manager action in ArcForge.",
+                error,
+            )
+    {
+        eprintln!("arcforge: the file manager action dialog failed: {reason}");
+    }
+    #[cfg(windows)]
+    {
+        let alert = arcforge_platform_windows::Alert {
+            caption: "ArcForge".into(),
+            instruction: if _request.intent == crate::open_requests::Intent::OpenArchives {
+                "Could not open the request in ArcForge.".into()
+            } else {
+                "Could not start the File Explorer action in ArcForge.".into()
+            },
+            content: error.into(),
+            details: None,
+            buttons: Vec::new(),
+            cancel: "Close".into(),
+            default_button: None,
+            icon: arcforge_platform_windows::AlertIcon::Error,
+        };
+        let _ = arcforge_platform_windows::show_report(&alert);
+    }
 }
 
 /// Ask document questions with ArcForge's own platform dialog: an AppKit
@@ -728,6 +813,8 @@ pub(crate) struct NativeShell {
     archive_drag: Option<arcforge_platform_windows::ArchiveDrag>,
     #[cfg(target_os = "linux")]
     wayland_archive_drag: Option<arcforge_platform_linux::wayland_drag::ArchiveDrag>,
+    #[cfg(target_os = "linux")]
+    x11_archive_drag: Option<arcforge_platform_linux::x11_drag::ArchiveDrag>,
     // The native panel closes before its URL is released during teardown.
     #[cfg(target_os = "macos")]
     quick_look_file: Option<std::sync::Arc<arcforge_ui_egui::QuickLookFile>>,
@@ -897,11 +984,14 @@ impl NativeShell {
         #[cfg(target_os = "linux")]
         {
             use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-            workspace.set_native_archive_drag_attached(
-                frame
-                    .window_handle()
-                    .is_ok_and(|handle| matches!(handle.as_raw(), RawWindowHandle::Wayland(_))),
-            );
+            workspace.set_native_archive_drag_attached(frame.window_handle().is_ok_and(|handle| {
+                matches!(
+                    handle.as_raw(),
+                    RawWindowHandle::Wayland(_)
+                        | RawWindowHandle::Xlib(_)
+                        | RawWindowHandle::Xcb(_)
+                )
+            }));
         }
         #[cfg(target_os = "macos")]
         {
@@ -981,12 +1071,20 @@ impl NativeShell {
                         application: workspace.edition().application_name(),
                         offers: &|command| offers(workspace, command),
                     };
-                    arcforge_platform_macos::NativeShell::attach(frame, edition, move || {
-                        repaint.request_repaint()
-                    })
+                    let viewport = context.viewport_id();
+                    arcforge_platform_macos::NativeShell::attach_document(
+                        frame,
+                        edition,
+                        viewport == eframe::egui::ViewportId::ROOT,
+                        move || repaint.request_repaint_of(viewport),
+                    )
                 };
                 match attached {
                     Ok(shell) => {
+                        let register = shell.preview_window_registration();
+                        workspace.set_native_preview_window(move |context| {
+                            eframe::with_immediate_window_handle(context.viewport_id(), &register);
+                        });
                         self.inner = Some(shell);
                         workspace.set_native_toolbar_attached(true);
                         workspace.set_native_filename_review_attached(true);
@@ -1089,6 +1187,21 @@ impl NativeShell {
                         }
                         arcforge_platform_macos::Command::ContextMenuChoice(choice) => {
                             workspace.answer_context_menu(choice, context);
+                        }
+                        arcforge_platform_macos::Command::OpenRecentArchive(path) => {
+                            workspace.open_recent_archive(path, context);
+                        }
+                        arcforge_platform_macos::Command::RemoveRecentArchive(path) => {
+                            workspace.change_recent_archives(
+                                arcforge_core::settings::RecentArchiveChange::Removed(path),
+                                context,
+                            );
+                        }
+                        arcforge_platform_macos::Command::ClearRecentArchives => {
+                            workspace.change_recent_archives(
+                                arcforge_core::settings::RecentArchiveChange::Cleared,
+                                context,
+                            );
                         }
                         arcforge_platform_macos::Command::OpenPathAnswered { draft, accepted } => {
                             workspace.answer_native_open_path(draft.into(), accepted, context);
@@ -1384,18 +1497,30 @@ impl NativeShell {
             let _ = frame;
             if let Some(drag) = &mut self.archive_drag
                 && drag.has_outside_drag()
-                && let Some((items, work)) = workspace.prepare_native_archive_drag(context)
+                && let Some((items, ended, work)) = workspace.prepare_native_archive_drag(context)
             {
                 let items = items
                     .into_iter()
-                    .map(|item| arcforge_platform_macos::FilePromise {
-                        name: item.name,
-                        directory: item.directory,
-                        write: item.write,
+                    .map(|item| {
+                        use arcforge_platform_macos::PromiseDelivery;
+                        use arcforge_ui_egui::MacPromiseDelivery;
+
+                        arcforge_platform_macos::FilePromise {
+                            name: item.name,
+                            directory: item.directory,
+                            write: std::sync::Arc::new(move |path, renamed| {
+                                (item.write)(path, renamed).map(|result| match result {
+                                    MacPromiseDelivery::Written => PromiseDelivery::Written,
+                                    MacPromiseDelivery::Cancelled => PromiseDelivery::Cancelled,
+                                })
+                            }),
+                            open: item.open,
+                            claimed: item.claimed,
+                        }
                     })
                     .collect();
                 let repaint = context.clone();
-                if drag.start(items, move || repaint.request_repaint()) {
+                if drag.start(items, move || repaint.request_repaint(), ended) {
                     workspace.native_archive_drag_started(work, context);
                     self.native_tracking_took_release = true;
                 }
@@ -1429,7 +1554,9 @@ impl NativeShell {
                     [rect.left(), rect.top(), rect.width(), rect.height()]
                         .map(|point| f64::from(point * zoom))
                 };
-                shell.update_preview_window_title(workspace.preview_window_title());
+                if workspace.preview_window_title().is_none() {
+                    shell.clear_preview_window();
+                }
                 shell.update_pdf_preview_control(workspace.native_pdf_preview_control());
                 if let Some(preview) = workspace.native_quick_look() {
                     let file = preview.file;
@@ -1474,7 +1601,7 @@ impl NativeShell {
                     .native_side_pane_widths()
                     .map(|width| f64::from(width * zoom));
                 shell.update(
-                    &native_state(state, zoom, context.text_edit_focused()),
+                    &native_state(state, workspace, zoom, context.text_edit_focused()),
                     pane_widths,
                 );
                 workspace.enter_native_control(context, |control| {
@@ -1495,22 +1622,98 @@ impl NativeShell {
             }
         }
         #[cfg(windows)]
+        if let Some(drag) = &self.archive_drag {
+            drag.poll_transfer();
+        }
+        #[cfg(windows)]
         if let Some(drag) = &self.archive_drag
             && workspace.has_native_archive_drag_payload(context)
         {
-            use arcforge_platform_windows::{DropCompletion, PreparedDrop};
+            use arcforge_platform_windows::{
+                DropCompletion, PreparedDrop, VirtualContent, VirtualFile,
+            };
             if drag.wants_outside_drag()
                 && let Some((request, work)) = workspace.prepare_windows_archive_drag(context)
             {
                 let arcforge_ui_egui::WindowsArchiveDragRequest {
+                    describe,
                     stage,
+                    open,
+                    explorer_copies,
                     cancel,
+                    stopped,
+                    writing,
                     complete,
                 } = request;
                 let repaint = context.clone();
+                // One receiver takes the drop, so only one side runs `open`.
+                let open = std::sync::Arc::new(std::sync::Mutex::new(Some(open)));
+                let for_app = std::sync::Arc::clone(&open);
+                fn take<T>(slot: &std::sync::Mutex<Option<T>>) -> Result<T, String> {
+                    slot.lock()
+                        .ok()
+                        .and_then(|mut slot| slot.take())
+                        .ok_or_else(|| "The dropped files were already written".to_owned())
+                }
                 if drag.queue(
-                    move || stage().map(|drop| PreparedDrop::new(drop.paths, drop.staging)),
-                    cancel,
+                    (
+                        move || {
+                            if !explorer_copies {
+                                return stage().map(|drop| {
+                                    PreparedDrop::staged(drop.paths, move || {
+                                        drop.staging
+                                            .retain_published()
+                                            .map_err(|error| error.to_string())
+                                    })
+                                });
+                            }
+                            // Explorer may start an app with these paths; the
+                            // copies are recorded then and removed otherwise.
+                            let mut copies = take(&open)?(true)?;
+                            copies.prepare_explorer_handoff()?;
+                            Ok(PreparedDrop::unless_copied(
+                                copies.paths().to_vec(),
+                                move || copies.hand_off_published(),
+                            ))
+                        },
+                        move || {
+                            describe().map(|files| {
+                                files
+                                    .into_iter()
+                                    .map(|file| {
+                                        let contents = file.contents.map(|load| {
+                                            let adapted: std::sync::Arc<
+                                                dyn Fn() -> Result<VirtualContent, String>
+                                                    + Send
+                                                    + Sync,
+                                            > = std::sync::Arc::new(move || {
+                                                load().map(|(reader, length)| {
+                                                    VirtualContent::new(reader, length)
+                                                })
+                                            });
+                                            adapted
+                                        });
+                                        VirtualFile {
+                                            name: file.name,
+                                            size: file.size,
+                                            modified_utc: file.modified_utc,
+                                            contents,
+                                        }
+                                    })
+                                    .collect()
+                            })
+                        },
+                    ),
+                    // Recorded before the app gets the paths, so that the
+                    // copies stay and are watched.
+                    move || {
+                        let copies = take(&for_app)?(false)?;
+                        let prepared = PreparedDrop::kept(copies.paths().to_vec())?;
+                        copies.hand_off()?;
+                        Ok(prepared)
+                    },
+                    (cancel, stopped),
+                    writing,
                     move || repaint.has_requested_repaint(),
                     move |result| {
                         complete(match result {
@@ -1528,7 +1731,7 @@ impl NativeShell {
             }
         }
         #[cfg(target_os = "linux")]
-        self.start_wayland_archive_drag(workspace, context, frame);
+        self.start_linux_archive_drag(workspace, context, frame);
         #[cfg(windows)]
         self.present_windows_open_path(workspace, context, frame);
         #[cfg(windows)]
@@ -1614,24 +1817,17 @@ impl NativeShell {
         }
     }
 
+    /// Start a native drag once the pointer leaves the window with the
+    /// button held: the gesture inside the window moves entries.
     #[cfg(target_os = "linux")]
-    fn start_wayland_archive_drag(
+    fn start_linux_archive_drag(
         &mut self,
         workspace: &mut ArchiveWorkspace,
         context: &eframe::egui::Context,
         frame: &eframe::Frame,
     ) {
-        use arcforge_platform_linux::wayland_drag::{ArchiveDrag, Origin, PreparedFiles, Request};
-        use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
-        use winit::platform::wayland::WindowExtWayland;
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-        let Ok(display) = frame.display_handle() else {
-            return;
-        };
-        let RawDisplayHandle::Wayland(display) = display.as_raw() else {
-            return;
-        };
-        let display = display.display.as_ptr() as usize;
         let outside = context.input(|input| {
             input.pointer.primary_down()
                 && input
@@ -1642,7 +1838,104 @@ impl NativeShell {
         if !outside {
             return;
         }
-        let Some((request, work)) = workspace.prepare_wayland_archive_drag(context) else {
+        let window = match frame.window_handle().map(|handle| handle.as_raw()) {
+            Ok(RawWindowHandle::Xlib(handle)) => u32::try_from(handle.window).ok(),
+            Ok(RawWindowHandle::Xcb(handle)) => Some(handle.window.get()),
+            _ => None,
+        };
+        match window {
+            Some(window) => self.start_x11_archive_drag(workspace, context, window),
+            None => self.start_wayland_archive_drag(workspace, context, frame),
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn start_x11_archive_drag(
+        &mut self,
+        workspace: &mut ArchiveWorkspace,
+        context: &eframe::egui::Context,
+        window: u32,
+    ) {
+        use arcforge_platform_linux::x11_drag::{
+            ArchiveDrag, Feedback, PlannedFiles, PreparedFiles, Request,
+        };
+        use arcforge_ui_egui::DropFeedback;
+
+        let Some((request, work)) = workspace.prepare_linux_archive_drag(context) else {
+            return;
+        };
+        if self.x11_archive_drag.is_none() {
+            match ArchiveDrag::spawn() {
+                Ok(worker) => self.x11_archive_drag = Some(worker),
+                Err(error) => {
+                    (request.complete)(Err(error.to_string()));
+                    return;
+                }
+            }
+        }
+        // X11 names the paths during motion and writes them after the
+        // release, so it never writes early.
+        let arcforge_ui_egui::LinuxArchiveDragRequest {
+            plan,
+            canceled,
+            feedback,
+            complete,
+            early: _,
+        } = request;
+        let worker = self.x11_archive_drag.as_ref().unwrap();
+        if worker.start(Request {
+            window,
+            plan: Box::new(move || {
+                plan().map(|planned| {
+                    let write = planned.write;
+                    PlannedFiles {
+                        paths: planned.paths,
+                        write: Box::new(move || {
+                            write().map(|files| PreparedFiles {
+                                paths: files.paths().to_vec(),
+                                hand_off: Box::new(move |_| files.hand_off()),
+                            })
+                        }),
+                    }
+                })
+            }),
+            canceled,
+            feedback: Box::new(move |shown| {
+                feedback(match shown {
+                    Feedback::Copy => DropFeedback::Copy,
+                    Feedback::Refused => DropFeedback::Refused,
+                    Feedback::Ended => DropFeedback::Ended,
+                });
+            }),
+            complete,
+        }) {
+            workspace.native_archive_drag_started(work, context);
+        } else {
+            self.x11_archive_drag = None;
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn start_wayland_archive_drag(
+        &mut self,
+        workspace: &mut ArchiveWorkspace,
+        context: &eframe::egui::Context,
+        frame: &eframe::Frame,
+    ) {
+        use arcforge_platform_linux::wayland_drag::{
+            ArchiveDrag, FileListDelivery, Origin, PreparedFiles, Request,
+        };
+        use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
+        use winit::platform::wayland::WindowExtWayland;
+
+        let Ok(display) = frame.display_handle() else {
+            return;
+        };
+        let RawDisplayHandle::Wayland(display) = display.as_raw() else {
+            return;
+        };
+        let display = display.display.as_ptr() as usize;
+        let Some((request, work)) = workspace.prepare_linux_archive_drag(context) else {
             return;
         };
         let Some(origin) = frame
@@ -1663,11 +1956,17 @@ impl NativeShell {
                 }
             };
         }
-        let arcforge_ui_egui::WaylandArchiveDragRequest {
-            prepare,
+        // The compositor draws the drag's feedback.
+        let arcforge_ui_egui::LinuxArchiveDragRequest {
+            plan,
             canceled,
+            feedback: _,
             complete,
+            early,
         } = request;
+        // Receivers can ask for the file list during motion. The worker
+        // answers that request before release when `early` allows.
+        let prepare = move || plan().and_then(|planned| (planned.write)());
         let worker = self.wayland_archive_drag.as_ref().unwrap();
         let trace = cfg!(feature = "native-capture")
             && std::env::var_os("ARCFORGE_PROBE_WAYLAND_DRAG").is_some();
@@ -1678,13 +1977,17 @@ impl NativeShell {
             },
             prepare: Box::new(move || {
                 prepare().map(|files| PreparedFiles {
-                    paths: files.paths,
-                    hand_off: files.hand_off,
+                    paths: files.paths().to_vec(),
+                    hand_off: Box::new(move |delivery| match delivery {
+                        FileListDelivery::Unsent => files.hand_off(),
+                        FileListDelivery::Sent => files.hand_off_published(),
+                    }),
                 })
             }),
             canceled,
             complete,
             trace,
+            early,
         }) {
             if trace {
                 eprintln!(
@@ -2355,6 +2658,9 @@ fn workspace_command(
     use arcforge_ui_egui::{Column, FilterStart, HelpItem, WorkspaceCommand as Workspace};
     Some(match command {
         Native::ContextMenuChoice(_)
+        | Native::OpenRecentArchive(_)
+        | Native::RemoveRecentArchive(_)
+        | Native::ClearRecentArchives
         | Native::OpenPdfInQuickLook
         | Native::OpenPathAnswered { .. }
         | Native::FilenameReview(_)
@@ -2378,6 +2684,8 @@ fn workspace_command(
         Native::MacMetadata => Workspace::MacMetadata,
         Native::CloseArchive => Workspace::CloseArchive,
         Native::CloseWindow => Workspace::CloseWindow,
+        Native::QuitApplication => Workspace::QuitApplication,
+        Native::NewWindow => Workspace::NewWindow,
         Native::DeleteSelected => Workspace::DeleteSelected,
         Native::RenameSelected => Workspace::RenameSelected,
         Native::NewFolder => Workspace::NewFolder,
@@ -2432,6 +2740,7 @@ fn workspace_command(
         Native::ViewIcons => Workspace::ViewIcons,
         Native::ViewFlatList => Workspace::ViewFlatList,
         Native::OpenPreviewWindow => Workspace::OpenPreviewWindow,
+        Native::BrowseImagesFullScreen => Workspace::BrowseImagesFullScreen,
         Native::SelectAllPreview => Workspace::SelectAllPreview,
         Native::CopyPreview => Workspace::CopyPreview,
         Native::ToggleLargeListIcons => Workspace::ToggleLargeListIcons,
@@ -2481,6 +2790,7 @@ fn workspace_command(
             arcforge_platform_macos::HelpItem::Notices => HelpItem::Notices,
             arcforge_platform_macos::HelpItem::ReportIssue => HelpItem::ReportIssue,
             arcforge_platform_macos::HelpItem::CopyDiagnostics => HelpItem::CopyDiagnostics,
+            arcforge_platform_macos::HelpItem::DesktopSetup => HelpItem::DesktopSetup,
             arcforge_platform_macos::HelpItem::RevealSettings => HelpItem::RevealSettings,
             arcforge_platform_macos::HelpItem::CreatingArchives => HelpItem::CreatingArchives,
         }),
@@ -2573,6 +2883,7 @@ fn egui_to_native_points(points: u16, zoom: f32) -> u16 {
 #[cfg(target_os = "macos")]
 fn native_state(
     state: arcforge_ui_egui::ToolbarState,
+    workspace: &ArchiveWorkspace,
     zoom: f32,
     text_edit_focused: bool,
 ) -> arcforge_platform_macos::State {
@@ -2601,6 +2912,7 @@ fn native_state(
         can_export_listing_selection: state.can_export_listing_selection,
         can_open: state.can_open,
         can_open_by_path: state.can_open_by_path,
+        recent_archives: workspace.recent_archive_items().collect(),
         can_choose_write_limits: state.can_choose_write_limits,
         can_choose_mac_metadata: state.can_choose_mac_metadata,
         can_close: state.can_close,
@@ -2610,7 +2922,9 @@ fn native_state(
         can_repair: state.can_repair,
         can_rebuild_volumes: state.can_rebuild_volumes,
         can_preview: state.can_preview,
+        can_browse_images: state.can_browse_images,
         can_quick_look: state.can_open_preview_window,
+        use_system_viewer_for_previews: workspace.use_system_viewer_for_previews(),
         can_select_all: state.can_select_all,
         can_clear_selection: state.can_clear_selection,
         can_select_by_filter: state.can_select_by_filter,
@@ -2682,21 +2996,29 @@ fn preset_titles(menu: arcforge_ui_egui::PresetMenu) -> arcforge_platform_macos:
     }
 }
 
-/// Receives the files the system asks ArcForge to open. On macOS these are
-/// open-documents Apple events, which must be listened for before the event
-/// loop starts: the one that launched the application arrives while AppKit
-/// finishes launching, before the first frame. Windows and Linux pass the
-/// startup path on the command line and deliver nothing here.
+#[cfg(target_os = "linux")]
+use arcforge_platform_linux::desktop_open;
+#[cfg(windows)]
+use arcforge_platform_windows::desktop_open;
+
+/// Receives the files the system asks ArcForge to open. AppKit sends Apple
+/// events before the first frame and on later opens. A second Windows or
+/// Linux launch sends its command-line paths to the existing desktop.
 #[derive(Default)]
 pub(crate) struct OpenRequestListener {
     #[cfg(target_os = "macos")]
     requests: Option<arcforge_platform_macos::OpenRequests>,
+    #[cfg(any(windows, target_os = "linux"))]
+    requests: Option<desktop_open::OpenRequests>,
 }
 
 impl OpenRequestListener {
-    pub(crate) fn start() -> Self {
+    pub(crate) fn start(
+        _settings: Option<&std::path::Path>,
+        _request: &crate::open_requests::SystemRequest,
+    ) -> Result<Option<Self>, String> {
         #[cfg(target_os = "macos")]
-        match arcforge_platform_macos::OpenRequests::listen() {
+        let listener = match arcforge_platform_macos::OpenRequests::listen() {
             Ok(requests) => Self {
                 requests: Some(requests),
             },
@@ -2704,9 +3026,32 @@ impl OpenRequestListener {
                 eprintln!("arcforge: files opened from Finder will not reach ArcForge: {error}");
                 Self::default()
             }
-        }
-        #[cfg(not(target_os = "macos"))]
-        Self::default()
+        };
+        #[cfg(any(windows, target_os = "linux"))]
+        let listener = {
+            use desktop_open::{Launch, listen_or_forward};
+            match _settings.and_then(std::path::Path::parent) {
+                Some(profile) => {
+                    #[cfg(windows)]
+                    let launch = listen_or_forward(profile, &_request.paths, _request.intent)
+                        .map_err(|error| error.to_string());
+                    #[cfg(target_os = "linux")]
+                    let launch = listen_or_forward(profile, &_request.paths, _request.intent);
+                    match launch? {
+                        Launch::Primary(requests) => Self {
+                            requests: Some(requests),
+                        },
+                        Launch::Forwarded => return Ok(None),
+                        #[cfg(target_os = "linux")]
+                        Launch::BusUnavailable => Self::default(),
+                    }
+                }
+                None => Self::default(),
+            }
+        };
+        #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+        let listener = Self::default();
+        Ok(Some(listener))
     }
 
     /// Route requests to the window drawn by `context`, waking it when one
@@ -2718,13 +3063,52 @@ impl OpenRequestListener {
         #[cfg(target_os = "macos")]
         if let Some(requests) = self.requests {
             let repaint = context.clone();
-            requests.set_waker(move || repaint.request_repaint());
+            requests.set_waker(move || repaint.request_repaint_of(eframe::egui::ViewportId::ROOT));
             return crate::open_requests::OpenRequestRouter::new(Some(Box::new(MacOpenRequests(
                 requests,
             ))));
         }
+        #[cfg(any(windows, target_os = "linux"))]
+        if let Some(requests) = self.requests {
+            let repaint = context.clone();
+            requests.set_waker(move || repaint.request_repaint_of(eframe::egui::ViewportId::ROOT));
+            return crate::open_requests::OpenRequestRouter::new(Some(Box::new(
+                DesktopOpenRequests(requests),
+            )));
+        }
         let _ = context;
         crate::open_requests::OpenRequestRouter::new(None)
+    }
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+struct DesktopOpenRequests(desktop_open::OpenRequests);
+
+#[cfg(any(windows, target_os = "linux"))]
+impl crate::open_requests::OpenRequestSource for DesktopOpenRequests {
+    fn take(&mut self) -> Vec<crate::open_requests::SystemRequest> {
+        #[cfg(windows)]
+        let requests = self
+            .0
+            .take()
+            .map(|request| crate::open_requests::SystemRequest {
+                paths: request.paths,
+                unresolved: 0,
+                activated: request.activated,
+                intent: request.intent,
+            });
+        #[cfg(target_os = "linux")]
+        let requests = self
+            .0
+            .take()
+            .map(|request| crate::open_requests::SystemRequest {
+                paths: request.paths,
+                unresolved: 0,
+                activated: true,
+                intent: request.intent,
+                startup_token: request.startup_token,
+            });
+        requests.collect()
     }
 }
 
@@ -2741,6 +3125,7 @@ impl crate::open_requests::OpenRequestSource for MacOpenRequests {
                 paths: request.paths,
                 unresolved: request.unresolved,
                 activated: request.activated,
+                intent: request.intent,
             })
             .collect()
     }
@@ -2852,7 +3237,8 @@ fn an_alert_reaches_the_macos_shell_with_its_details_and_destructive_action() {
 #[test]
 fn the_menu_bar_has_the_commands_of_the_compiled_edition() {
     use arcforge_core::BuildVariant;
-    let workspace = ArchiveWorkspace::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_managed_windows();
     assert_eq!(workspace.edition(), BuildVariant::CURRENT);
     let left_out: Vec<String> = arcforge_platform_macos::menu_commands()
         .iter()

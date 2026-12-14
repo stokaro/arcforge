@@ -4,8 +4,13 @@ on:
   schedule:
     - cron: '13 4 * * 1'
   workflow_dispatch:
+    inputs:
+      app_store:
+        description: Exercise the packaged App Store edition and its native folder grant
+        type: boolean
+        default: false
   push:
-    branches: [p1/zip-outbound-release-integration]
+    branches: [p1/zip-outbound-release-integration, feat/540-follow-up]
 
 permissions:
   contents: read
@@ -19,7 +24,7 @@ jobs:
         runner: [macos-15, macos-26]
     name: Drop archive selections in Finder (${{ matrix.runner }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 35
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
@@ -33,13 +38,26 @@ jobs:
           persist-credentials: false
       - name: Install pinned Rust toolchain
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - name: Select the AppKit toolbar SDK for macOS packages
+        if: inputs.app_store
+        run: |
+          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          printf 'DEVELOPER_DIR=%s\nSDKROOT=%s\n' "$DEVELOPER_DIR" "$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: native-gui-${{ matrix.runner }}
+          key: ${{ inputs.app_store && 'macos-app-store' || format('native-gui-{0}', matrix.runner) }}
           save-if: false
       - name: Build ArcForge
+        if: "!inputs.app_store"
         run: cargo build --locked --target "$TARGET" -p arcforge --features native-capture
+      - name: Package and verify the App Store edition
+        if: inputs.app_store
+        run: |
+          cargo xtask package --target "$TARGET" --variant app-store
+          cargo xtask verify-package --target "$TARGET" --variant app-store
       - name: Exercise real outbound file and directory drops
+        env:
+          APP_STORE_EDITION: ${{ inputs.app_store }}
         run: |
           set -euo pipefail
           output="$RUNNER_TEMP/arcforge-finder-evidence"
@@ -47,6 +65,19 @@ jobs:
           git rev-parse HEAD > "$output/source.txt"
           sw_vers > "$output/macos.txt"
           binary="$GITHUB_WORKSPACE/target/$TARGET/debug/arcforge"
+          launch="$binary"
+          if [[ "$APP_STORE_EDITION" == true ]]; then
+            bundles=(dist-app-store/*.zip)
+            test "${#bundles[@]}" -eq 1
+            ditto -x -k "${bundles[0]}" "$RUNNER_TEMP/arcforge-app-store-unpacked"
+            apps=("$RUNNER_TEMP"/arcforge-app-store-unpacked/*/ArcForge.app)
+            test "${#apps[@]}" -eq 1
+            test -d "${apps[0]}"
+            launch="${apps[0]}"
+            binary="$launch/Contents/MacOS/arcforge"
+            codesign --display --entitlements - --xml "$launch" > "$output/sandbox-entitlements.plist"
+            test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$output/sandbox-entitlements.plist")" = true
+          fi
           shasum -a 256 < "$binary" > "$output/binary-sha256.txt"
           python3 - "$output/ArchiveDrop.zip" <<'PY'
           import sys
@@ -59,12 +90,17 @@ jobs:
               archive.writestr('Unused.txt', 'outside the selection\n')
           PY
           xcrun swiftc -parse-as-library -warnings-as-errors scripts/probe_macos_archive_outbound_drop.swift -o "$RUNNER_TEMP/replay-arcforge-finder"
-          "$RUNNER_TEMP/replay-arcforge-finder" "$binary" "$output/ArchiveDrop.zip" "$output" 2>&1 | tee "$output/replay.log"
+          "$RUNNER_TEMP/replay-arcforge-finder" "$launch" "$output/ArchiveDrop.zip" "$output" 2>&1 | tee "$output/replay.log"
+          if [[ "$APP_STORE_EDITION" == true ]]; then
+            fresh="$output/keep-both"
+            mkdir "$fresh"
+            "$RUNNER_TEMP/replay-arcforge-finder" "$launch" "$output/ArchiveDrop.zip" "$fresh" --sandbox-keep-both 2>&1 | tee "$fresh/replay.log"
+          fi
       - name: Upload the replay evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: arcforge-finder-drop-${{ matrix.runner }}
+          name: arcforge-finder-drop-${{ matrix.runner }}${{ inputs.app_store && '-app-store' || '' }}
           path: ${{ runner.temp }}/arcforge-finder-evidence/
           if-no-files-found: warn
           compression-level: 0

@@ -1483,6 +1483,159 @@ fn a_promised_file_cannot_overwrite_the_receivers_existing_file() {
     }
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn a_reviewed_finder_replacement_writes_the_existing_name() {
+    let fixture = Fixture::new(&[Entry::file("Archive/Guide.txt", b"archive")]);
+    let snapshot = fixture.snapshot();
+    let source = fs::read(fixture.archive()).unwrap();
+    let destination = fixture.0.join("Guide.txt");
+    fs::write(&destination, b"existing").unwrap();
+    let reviewed = ReviewedPromiseReplacement::review(&snapshot, &destination).unwrap();
+    let report = extract_reviewed_promise(
+        &snapshot,
+        PromisedExtraction {
+            archive_path: "Archive/Guide.txt",
+            directory: false,
+            entries: &[snapshot.entries[0].id],
+            destination: &destination,
+        },
+        reviewed,
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed);
+    assert_eq!(report.replaced[0].path, "Guide.txt");
+    assert_eq!(fs::read(destination).unwrap(), b"archive");
+    assert_eq!(fs::read(fixture.archive()).unwrap(), source);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_reviewed_finder_replacement_stops_if_the_destination_changed() {
+    for during_copy in [false, true] {
+        let fixture = Fixture::new(&[Entry::file("Guide.txt", b"archive")]);
+        let snapshot = fixture.snapshot();
+        let source = fs::read(fixture.archive()).unwrap();
+        let destination = fixture.0.join("Guide.txt");
+        let later = fixture.0.join("Later.txt");
+        fs::write(&destination, b"existing").unwrap();
+        fs::write(&later, b"changed").unwrap();
+        let reviewed = ReviewedPromiseReplacement::review(&snapshot, &destination).unwrap();
+        if !during_copy {
+            fs::rename(&later, &destination).unwrap();
+        }
+        let mut changed = false;
+        let result = extract_reviewed_promise(
+            &snapshot,
+            PromisedExtraction {
+                archive_path: "Guide.txt",
+                directory: false,
+                entries: &[snapshot.entries[0].id],
+                destination: &destination,
+            },
+            reviewed,
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |progress| {
+                if during_copy && !changed && progress.bytes_written > 0 {
+                    fs::rename(&later, &destination).unwrap();
+                    changed = true;
+                }
+            },
+        );
+        if during_copy {
+            assert!(changed);
+            let report = result.unwrap();
+            assert_eq!(report.status, ExtractionStatus::Failed);
+            assert!(matches!(
+                report.error,
+                Some(ArchiveError::DestinationChanged)
+            ));
+        } else {
+            assert!(matches!(result, Err(ArchiveError::DestinationChanged)));
+        }
+        assert_eq!(fs::read(destination).unwrap(), b"changed");
+        assert_eq!(fs::read(fixture.archive()).unwrap(), source);
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_reviewed_finder_replacement_rejects_links_and_the_source_archive() {
+    let fixture = Fixture::new(&[Entry::file("Guide.txt", b"archive")]);
+    let snapshot = fixture.snapshot();
+    let source = fixture.archive();
+    let target = fixture.0.join("Guide.txt");
+    let alias = fixture.0.join("Alias.txt");
+    std::os::unix::fs::symlink(&source, &target).unwrap();
+    fs::hard_link(&source, &alias).unwrap();
+    for path in [&target, &alias, &source] {
+        assert!(ReviewedPromiseReplacement::review(&snapshot, path).is_err());
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_reviewed_finder_replacement_preserves_the_original_when_stopped() {
+    let fixture = Fixture::new(&[Entry::file("Guide.txt", b"archive")]);
+    let snapshot = fixture.snapshot();
+    let destination = fixture.0.join("Guide.txt");
+    fs::write(&destination, b"existing").unwrap();
+    let reviewed = ReviewedPromiseReplacement::review(&snapshot, &destination).unwrap();
+    let cancel = CancellationToken::new();
+    let report = extract_reviewed_promise(
+        &snapshot,
+        PromisedExtraction {
+            archive_path: "Guide.txt",
+            directory: false,
+            entries: &[snapshot.entries[0].id],
+            destination: &destination,
+        },
+        reviewed,
+        &ExtractionLimits::default(),
+        &cancel,
+        &mut |progress| {
+            if progress.bytes_written > 0 {
+                cancel.cancel();
+            }
+        },
+    )
+    .unwrap();
+    assert_eq!(report.status, ExtractionStatus::Cancelled);
+    assert_eq!(fs::read(destination).unwrap(), b"existing");
+    assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 2);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_reviewed_finder_replacement_stage_can_hold_the_original_after_interruption() {
+    let fixture = Fixture::empty();
+    let folder = ExistingRoot::open(&fixture.0).unwrap();
+    let (review, file) = ReplacementStage::new_reviewed(&folder.dir, &fixture.0).unwrap();
+    let (normal, normal_file) =
+        ReplacementStage::new(&folder.dir, &fixture.0, &StageHomes::new(&fixture.0), false)
+            .unwrap();
+    let recovery = review.path();
+    // Model an interrupted exchange with the original already in the
+    // private stage. The next extraction sees both unlocked stages.
+    folder.dir.write("Guide.txt", b"original").unwrap();
+    let (scratch, staged) = review.location(&folder.dir);
+    rustix::fs::renameat_with(
+        scratch,
+        staged,
+        &folder.dir,
+        "Guide.txt",
+        rustix::fs::RenameFlags::EXCHANGE,
+    )
+    .unwrap();
+    drop((file, normal_file, review, normal));
+    assert_eq!(stage::sweep(&folder.dir), 1);
+    assert_eq!(fs::read(recovery).unwrap(), b"original");
+}
+
 #[test]
 fn a_promised_folder_rejects_unrelated_entries_and_cancellation_before_writing() {
     let fixture = Fixture::new(&[

@@ -14,15 +14,18 @@ mod save_name;
 mod windows;
 
 #[cfg(windows)]
+pub use windows::desktop_open;
+
+#[cfg(windows)]
 pub use windows::{
     ArchiveDrag, DesktopMenuBar, DropCompletion, ExtractionConflictChange,
     ExtractionConflictChoice, ExtractionConflictEvent, ExtractionConflictExit,
     ExtractionConflictForm, ExtractionConflictRow, ExtractionConflictUpdate, ExtractionForm,
     ExtractionFormChange, ExtractionFormEvent, ExtractionFormExit, ExtractionPolicyControl,
     ExtractionProgressEvent, ExtractionProgressForm, FormWindow, PreparedDrop, SessionEnd,
-    TitleBar, TitleBarMetrics, attach_command_line_console, file_type_icon, open_path,
-    reduce_motion, show_extraction_conflicts, show_extraction_form, show_extraction_progress,
-    system_contrast_colors,
+    TitleBar, TitleBarMetrics, VirtualContent, VirtualFile, attach_command_line_console,
+    file_type_icon, open_path, reduce_motion, show_extraction_conflicts, show_extraction_form,
+    show_extraction_progress, system_contrast_colors,
 };
 
 /// Text in the path entry when the native dialog closes.
@@ -147,6 +150,12 @@ pub fn open_with(
         let _ = (file, listed_for, application);
         Err("Open with is only on Windows".into())
     }
+}
+
+/// Report the Explorer registrations visible to this Windows user.
+#[cfg(windows)]
+pub fn desktop_setup() -> Vec<&'static str> {
+    windows::desktop_setup()
 }
 
 /// Open the page of Windows' Settings where the user chooses what

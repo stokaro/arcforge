@@ -395,24 +395,48 @@ python3 -B scripts/probe_raster_preview.py --test-binary "$raster_test" \
 
 ## Desktop Quick Look for large PDFs
 
-On macOS, the paged preview offers **Open in Quick Look** when the original
-bytes identify a PDF in an ordinary ZIP or ZIP64 archive. It prepares the
-original file on the archive worker. The action is an AppKit button in the
-detached window's title bar. **Stop** cancels preparation and leaves the
-Text and Hex pages open. ArcForge uses a fixed read-only file name in its
-private scratch folder. It hands off a file URL only after the provider's
-complete CRC check, source revalidation, and PDF signature check. It can reuse
-a matching verified copy already prepared for the byte pages.
+On macOS, the paged preview offers **Open in Quick Look** for an eligible ZIP
+or ZIP64 PDF. The worker streams the member into a private, read-only file and
+checks the complete CRC. A previously verified copy of the same archive
+revision and entry can be reused. Core Graphics then checks that the PDF itself
+is unencrypted and fits the existing page limit. The embedded Quick Look view
+holds the file while AppKit uses it.
 
-The system panel takes control from the focused preview window. If the
-preparation finishes in the background, the file is held until the preview
-window is active again. The AppKit item retains the file lease while Quick Look uses it. The last lease
-releases scratch space off the UI thread, and closing the panel leaves the
-Text and Hex window available. Protected archive entries and entries from
-recovery copies remain in ArcForge's existing preview paths. The built-in
-PDF renderer continues to use its whole-entry path.
-[Native replay and captures](../../screenshots/macos-large-pdf-quick-look/README.md).
+The preview window keeps its Text and Hex pages. The user can switch between
+those pages and the PDF without reopening the archive or materializing the
+file a second time. Switching away stops unfinished PDF preparation. Once
+Quick Look has a document, Text and Hex hide the native view and return its
+keyboard focus to the preview window. Returning to the document reveals the
+same view. Closing the preview or replacing its entry releases the view,
+then its file. The built-in PDF renderer uses the whole-entry path.
+[Embedded PDF replay](../../screenshots/macos-embedded-pdf/README.md).
+[Earlier separate-panel replay](../../screenshots/macos-large-pdf-quick-look/README.md).
 [Quick Look item URL](https://developer.apple.com/documentation/quicklookui/qlpreviewitem/previewitemurl).
+
+### Packaged macOS preview size
+
+Both CI runs built the free ad hoc signed `0.1.0-dev` release for Apple silicon
+with the same Rust toolchain, release profile, and support target manifest.
+The baseline is `26a337951`, and the preview branch snapshot is `26d1c78a8`.
+[Baseline package](https://github.com/stokaro/arcforge/actions/runs/49239427561/artifacts/16728904232).
+[Preview package](https://github.com/stokaro/arcforge/actions/runs/49249843924/artifacts/16734636195).
+
+| File | Baseline (bytes) | Preview branch (bytes) | Change (bytes) |
+| --- | ---: | ---: | ---: |
+| ArcForge executable in the ZIP | 46,595,904 | 46,841,488 | +245,584 |
+| Release ZIP | 110,219,594 | 110,469,912 | +250,318 |
+| Release DMG | 40,277,318 | 40,226,195 | −51,123 |
+
+Verify the two packages against their bundled `.sha256` files with
+`shasum -a 256 -c` from each download directory. Use `stat -f %z` for the
+ZIP and DMG and `ZipInfo.file_size` from Python's `zipfile` for
+`ArcForge.app/Contents/MacOS/arcforge` inside the ZIP. The executable grew by
+0.53%. These figures measure the whole branch, including its other changes.
+
+The packaged workspace dependency inventory adds `objc2-image-io` 0.3.2 and
+removes no dependency. Image I/O handles eligible JPEG and PNG previews on
+macOS. The portable decoder still handles other raster formats, system
+decoder failures, and raster previews on Windows and Linux.
 
 ## PDF positional read experiment
 

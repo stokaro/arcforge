@@ -693,7 +693,7 @@ impl WgpuWinitRunning<'_> {
         let mut frame_timer = crate::stopwatch::Stopwatch::new();
         frame_timer.start();
 
-        let (viewport_ui_cb, raw_input, is_visible, show_ui) = {
+        let (viewport_ui_cb, raw_input, window, is_visible, show_ui) = {
             profiling::scope!("Prepare");
             let mut shared_lock = shared.borrow_mut();
 
@@ -754,6 +754,7 @@ impl WgpuWinitRunning<'_> {
                 return Ok(EventResult::Wait);
             };
             let mut raw_input = egui_winit.take_egui_input(window);
+            let window = Arc::clone(window);
 
             let show_ui = mode == PassMode::Full
                 && (is_visible || is_viewport_or_descendant_visible(viewports, viewport_id));
@@ -766,15 +767,14 @@ impl WgpuWinitRunning<'_> {
                 .map(|(id, viewport)| (*id, viewport.info.clone()))
                 .collect();
 
-            (viewport_ui_cb, raw_input, is_visible, show_ui)
+            (viewport_ui_cb, raw_input, window, is_visible, show_ui)
         };
 
         if !show_ui {
             // Nothing will be shown, so we run no egui pass at all.
             // That way all ui state is left untouched, and is still there
             // when this viewport becomes visible again.
-            let is_root_viewport = viewport_ui_cb.is_none();
-            if is_root_viewport {
+            if viewport_id == ViewportId::ROOT {
                 // The app logic keeps ticking, so it can e.g. ask to be shown again:
                 let egui::LogicOutput {
                     platform_output,
@@ -826,7 +826,8 @@ impl WgpuWinitRunning<'_> {
 
         // Runs the update, which could call immediate viewports,
         // so make sure we hold no locks here!
-        let full_output = integration.update(app.as_mut(), viewport_ui_cb.as_deref(), raw_input);
+        let full_output =
+            integration.update(app.as_mut(), viewport_ui_cb.as_deref(), raw_input, window);
 
         // ------------------------------------------------------------
 
@@ -1055,12 +1056,16 @@ impl WgpuWinitRunning<'_> {
             // to take, and repaint: a token is short-lived and single-use, so an
             // idle app must not have to wait for an unrelated event to notice it.
             winit::event::WindowEvent::ActivationTokenDone { token, .. } => {
-                integration.frame.activation_token = Some(token.clone().into_raw());
                 if let Some(viewport_id) = viewport_id {
+                    integration
+                        .frame
+                        .activation_tokens
+                        .insert(window_id, token.clone().into_raw());
                     integration.egui_ctx.request_repaint_of(viewport_id);
-                } else {
-                    integration.egui_ctx.request_repaint();
                 }
+            }
+            winit::event::WindowEvent::Destroyed => {
+                integration.frame.activation_tokens.remove(&window_id);
             }
 
             winit::event::WindowEvent::Resized(physical_size) => {
@@ -1369,6 +1374,15 @@ fn render_immediate_viewport(
         pixels_per_point,
         viewport_output,
     } = egui_ctx.run_ui(input, |ui| {
+        #[cfg(target_os = "macos")]
+        let _window_scope = super::macos::ImmediateWindowScope::enter(
+            ids.this,
+            shared
+                .borrow()
+                .viewports
+                .get(&ids.this)
+                .and_then(|viewport| viewport.window.clone()),
+        );
         viewport_ui_cb(ui);
     });
 

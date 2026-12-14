@@ -167,6 +167,7 @@ impl FolderTotals {
 pub(super) struct PreparedDocument {
     pub source: Arc<ArchiveSnapshot>,
     pub snapshot: Arc<ArchiveSnapshot>,
+    pub remember_source: bool,
     pub edits: EditHistory,
     pub renamed_count: usize,
     pub unresolved_names: usize,
@@ -335,6 +336,9 @@ impl PreparedDocument {
         progress: &OpenProgressSink,
     ) -> Result<Self, ArchiveError> {
         let snapshot = project_names(&source, edits.changes(), cancel)?;
+        let remember_source = !source.names_encrypted()
+            && !source.inside_encrypted_layer()
+            && super::preferences::remember_recent_path(source.path());
         // Index the AppleDouble names here, on the worker: the Kind column
         // and the inspector ask on the interface thread, and the index of
         // a projection with staged names is its own.
@@ -566,6 +570,7 @@ impl PreparedDocument {
             metadata_samples: MetadataSamples::default(),
             agreed_memory: AtomicU64::new(0),
             grants: OnceLock::new(),
+            remember_source,
         };
         if !cfg!(target_os = "macos") && document.outline.len() > AUTO_SIZE_SAMPLE_ROWS {
             document.metadata_samples =
@@ -1075,6 +1080,8 @@ pub(super) struct PreparedPreview {
     pub syntax_rows: Vec<Vec<super::preview_syntax::Span>>,
     pub image: Option<Arc<egui::ColorImage>>,
     pub pdf: bool,
+    #[cfg(target_os = "macos")]
+    pub rich_text: bool,
     pub image_error: Option<String>,
 }
 
@@ -1082,11 +1089,16 @@ impl PreparedPreview {
     pub(super) fn new(
         preview: EntryPreviewPayload,
         name: Option<&str>,
+        image_decoder: Option<super::PreviewImageDecoder>,
         cancel: &CancellationToken,
     ) -> Result<Self, ArchiveError> {
         check_cancel(cancel)?;
         let pdf = super::preview_pdf::recognizes(&preview.bytes);
-        let decoded = super::preview_image::decode(&preview.bytes, name, cancel);
+        #[cfg(target_os = "macos")]
+        let rich_text = preview.crc32_verified
+            && name
+                .is_some_and(|name| super::quick_look::recognizes_rich_text(name, &preview.bytes));
+        let decoded = super::preview_image::decode(&preview.bytes, name, image_decoder, cancel);
         let (image, image_error) = match decoded {
             Some(Ok(image)) => (Some(Arc::new(image)), None),
             Some(Err(error)) => (None, Some(error)),
@@ -1115,6 +1127,8 @@ impl PreparedPreview {
             syntax_rows,
             image,
             pdf,
+            #[cfg(target_os = "macos")]
+            rich_text,
             image_error,
         })
     }
@@ -1323,6 +1337,7 @@ pub(super) enum Task {
         document: Arc<PreparedDocument>,
         entry: EntryId,
         load: PreviewLoad,
+        image_decoder: Option<super::PreviewImageDecoder>,
     },
     PreviewPage {
         document: Arc<PreparedDocument>,
@@ -1340,6 +1355,7 @@ pub(super) enum Task {
         document: Arc<PreparedDocument>,
         source: Arc<arcforge_core::archive::EntryPreviewRange>,
         title: String,
+        allows_preview: fn(&Path, usize) -> bool,
     },
     OpenFile {
         document: Arc<PreparedDocument>,
@@ -2859,6 +2875,7 @@ pub(super) fn execute(
             document,
             entry,
             load,
+            image_decoder,
         } => {
             let mut limits = load.limits();
             let sink = match load {
@@ -2878,7 +2895,8 @@ pub(super) fn execute(
             let name = document
                 .entry(*entry)
                 .map(|entry| entry.name.display.as_str());
-            PreparedPreview::new(preview, name, &request.cancel).map(Completed::Preview)
+            PreparedPreview::new(preview, name, *image_decoder, &request.cancel)
+                .map(Completed::Preview)
         }
         Task::PreviewPage {
             document,
@@ -2946,6 +2964,7 @@ pub(super) fn execute(
             document,
             source,
             title,
+            allows_preview,
         } => {
             let limits = StreamLimits {
                 decoder_memory: document.decoder_memory(),
@@ -2958,6 +2977,15 @@ pub(super) fn execute(
                 &request.cancel,
                 &preview_progress(progress, None),
             )?;
+            check_cancel(&request.cancel)?;
+            if !allows_preview(
+                file.path(),
+                hayro::hayro_syntax::page::MAX_PREVIEW_PAGE_COUNT,
+            ) {
+                return Err(ArchiveError::Unsupported(
+                    "Quick Look needs an unencrypted PDF with a supported page count.".into(),
+                ));
+            }
             check_cancel(&request.cancel)?;
             Ok(Completed::PreviewSystemPdf {
                 source: Arc::clone(source),
@@ -3916,7 +3944,7 @@ mod tests {
         };
         let cancel = CancellationToken::new();
         let prepared =
-            PreparedPreview::new(preview.clone(), None, &cancel).expect("prepared preview");
+            PreparedPreview::new(preview.clone(), None, None, &cancel).expect("prepared preview");
         let rows = prepared.text_rows.as_ref().expect("text rows");
         assert_eq!(rows.len(), 30_001);
         assert_eq!(
@@ -3927,7 +3955,7 @@ mod tests {
         assert_eq!(prepared.preview.bytes, preview.bytes);
         cancel.cancel();
         assert!(matches!(
-            PreparedPreview::new(preview, None, &cancel),
+            PreparedPreview::new(preview, None, None, &cancel),
             Err(ArchiveError::Cancelled)
         ));
     }

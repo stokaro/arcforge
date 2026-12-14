@@ -17,10 +17,17 @@ pub(super) struct Page {
 }
 
 impl Page {
-    pub fn show_header(&self, ui: &mut egui::Ui, image: &mut bool, hex: &mut bool) -> bool {
+    pub fn show_tabs(
+        ui: &mut egui::Ui,
+        visual: Option<&str>,
+        image: &mut bool,
+        hex: &mut bool,
+    ) -> bool {
         let mut requested_image = false;
         ui.horizontal(|ui| {
-            if self.raster.is_some() && ui.selectable_label(*image, "Image").clicked() {
+            if let Some(label) = visual
+                && ui.selectable_label(*image, label).clicked()
+            {
                 requested_image = true;
                 *image = true;
             }
@@ -36,6 +43,10 @@ impl Page {
                 *hex = true;
             }
         });
+        requested_image
+    }
+
+    pub fn show_status(&self, ui: &mut egui::Ui) {
         ui.small(match self.source.integrity() {
             PreviewRangeIntegrity::Partial => "Partial preview · Checksum unchecked",
             PreviewRangeIntegrity::CompleteUnverified => "Data not verified",
@@ -44,7 +55,6 @@ impl Page {
         if let Some(error) = &self.error {
             ui.colored_label(ui.visuals().error_fg_color, error);
         }
-        requested_image
     }
 
     pub fn show_bytes(

@@ -75,6 +75,7 @@ On 2026-11-29 the owner installed BetterZip 6.1 (build 261028.1, from its About 
 | Toolbar Move | Moves the opened archive file: Trash, places enabled for Move, Edit Places… | Implemented: Move to Trash, Documents, Desktop and Downloads, the folders the user added, Other Folder… through the native panel, and Edit Places…, which opens Settings > Places; File > Rename… and Move To… on macOS; File > Move Archive To with the same items on Windows and Linux. The system Trash keeps Put Back, and a move across volumes is verified before the original goes. | #141, #67 |
 | Moving items | Drag and drop inside the archive, undo name "Move Items", refusal "You can't move an item into one of its subfolders!"; a collapsed folder opens under a held drag after about a second; an insertion line between rows, indented to the destination level | Implemented: drag onto folder rows or the path bar with a count badge, plus Cut and Paste as a keyboard path; one Undo step; folders inside a dragged folder do not accept the drop, so the refusal rarely appears. In the outline every row and the empty space take the drop, collapsed folders spring open after 0.7 seconds, and the list scrolls at its edges. ArcForge follows Finder here and outlines the destination group instead of drawing BetterZip's insertion line, because its rows are sorted by column and have no manual order. [Native capture](../../screenshots/zip-move-entries/README.md), [drag targets](../../screenshots/zip-drag-targets/README.md) | #32, #151, #154 |
 | Copying items | Copy, Cut and Paste stay disabled in the archive list | Copy and Paste and an Option or Ctrl drag duplicate items inside the archive with the platform's copy names; copying to other applications follows #55 | #160 |
+| Drag from an archive into a Finder folder | Finder chooses an available name for each file promise. | ArcForge keeps the native naming behavior for Keep Both and shows a separate destructive confirmation for each approved replacement. Cancel stops the remaining extraction. [Finder workflow](../zip-browser.md#staged-editing-save-and-save-as) | #540 |
 | Staged-change markers | A small badge on the icon of each item with a pending change (moved, new folder) | A marker per kind of change with a tooltip naming the previous path, a lighter marker on collapsed folders, and a filter to changed rows | #161 |
 | Context menus | Row menu: New Folder, Add to Archive…, Extract Selected…, Delete, Rename, View, Open With ▸; the same menu on the empty area with row commands disabled | A separate empty-area menu for the open folder, and a row menu with Open With, New Folder and the inspector item, all from the shared command model | #162, #163 |
 | Add from disk | The Add toolbar action and File menu source picker use the selected archive folder. Finder drops can also add files and folders. [BetterZip Add workflow](https://macitbetter.com/library/betterzip/docs/add/) | ArcForge follows the selected-folder convention for the picker and shows the review in a native dialog, including synchronization scope and skipped items. The commands share the CLI plan and one undo step. The platform presents the picker and confirmation. | #33 |
@@ -164,6 +165,7 @@ tab and uses those same bytes. Both tabs explain the size limit for oversized
 files before scheduling a read. On macOS, momentum stops at the scroll limits
 in Files and Inspector, as it does in the outline. The [Inspector evidence](../../screenshots/macos-inspector-preview/README.md) shows the native image preview and records how to replay the Hex fallback.
 The [preview verification notes](../../screenshots/preview-limits/README.md) record the 25 MiB boundary and PDF scrolling checks.
+The [embedded PDF replay](../../screenshots/macos-embedded-pdf/README.md) records Quick Look and original Hex in the same detached ArcForge window on macOS 26 and 15.
 The Information segment includes the selected file's CRC32 controls.
 Deselecting the last entry returns to the archive overview. Clicking the
 open archive in Files brings that overview forward without reopening it.
@@ -318,6 +320,11 @@ same page list at the left, owned by the archive window, as a dialog of a
 desktop program is. Linux draws a separate modeless window, because the winit
 window has no toolkit; its layout follows the settings of GNOME and KDE, with
 the list of pages at the left.
+
+On macOS, General holds the preview viewer choice because it applies across
+document windows. A new preview uses the current choice. An open preview keeps
+its viewer and position. The File menu keeps Command-Y and names the viewer
+chosen in Settings (#542).
 
 The macOS toolbar keeps AppKit's own Customize Toolbar, so macOS has no
 Toolbar page.

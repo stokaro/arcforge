@@ -1,0 +1,199 @@
+name: Browse archive images in native full screen
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [p2/native-fullscreen-acceptance]
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [macos-15, macos-26]
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: image-browser-${{ matrix.image }}
+          save-if: false
+      - name: Build the native workspace
+        id: macos-build
+        run: cargo +1.100.1 build --locked -p arcforge
+      - name: Use the native View menu and navigate the marked images
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/arcforge-image-browser"
+          mkdir -p "$output/settings"
+          git rev-parse HEAD > "$output/source.txt"
+          sw_vers > "$output/macos.txt"
+          printf '%s\n' '{"appearance":"light","favorites_visible":false,"inspector_visible":false}' > "$output/settings/settings.json"
+          python3 -B scripts/generate_image_browser_fixture.py "$output/Image Browser.zip"
+          xcrun swiftc -warnings-as-errors scripts/probe_macos_large_preview.swift -o "$RUNNER_TEMP/replay-image-browser"
+          export ARCFORGE_PORTABLE_HOME="$output/settings"
+          export ARCFORGE_REPLAY_APPLICATION="$GITHUB_WORKSPACE/target/debug/arcforge"
+          cd "$output"
+          "$RUNNER_TEMP/replay-image-browser" image-browser 2>&1 | tee replay.log
+      - name: Verify the embedded PDF and RTF previews and the viewer setting
+        if: always() && !cancelled() && steps.macos-build.outcome == 'success'
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/arcforge-embedded-preview"
+          mkdir -p "$output"
+          git rev-parse HEAD > "$output/source.txt"
+          sw_vers > "$output/macos.txt"
+          python3 -B - "$output" <<'PY'
+          import sys
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          output = Path(sys.argv[1])
+          fixtures = Path("tests/fixtures")
+          pdf = bytes.fromhex((fixtures / "embedded-preview-page.hex").read_text())
+          for mode, name, data in (
+              ("pdf", "Pages.pdf", pdf),
+              ("pdf-relaunch", "Pages.pdf", pdf),
+              ("rtf", "Note.rtf", (fixtures / "embedded-preview-note.rtf").read_bytes()),
+          ):
+              directory = output / mode
+              directory.mkdir()
+              (directory / name).write_bytes(data)
+              with ZipFile(directory / (Path(name).stem + ".zip"), "w") as archive:
+                  archive.writestr(name, data)
+          PY
+          xcrun swiftc -warnings-as-errors scripts/probe_macos_embedded_pdf.swift -o "$output/replay"
+          export ARCFORGE_VM_REPLAY=1
+          export ARCFORGE_REPLAY_APPLICATION="$GITHUB_WORKSPACE/target/debug/arcforge"
+          pdf_status=0
+          rtf_status=0
+          (cd "$output/pdf" && ARCFORGE_PORTABLE_HOME="$output/pdf/settings" ../replay --viewer-setting 2>&1 | tee replay.log) || pdf_status=$?
+          if [[ "$pdf_status" == 0 ]]; then
+            (cd "$output/pdf-relaunch" && ARCFORGE_PORTABLE_HOME="$output/pdf/settings" ../replay --built-in 2>&1 | tee replay.log) || pdf_status=$?
+          fi
+          (cd "$output/rtf" && ARCFORGE_PORTABLE_HOME="$PWD/settings" ../replay --rtf 2>&1 | tee replay.log) || rtf_status=$?
+          if [[ "$pdf_status" != 0 || "$rtf_status" != 0 ]]; then
+            echo "Embedded previews: PDF exit $pdf_status, RTF exit $rtf_status"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: arcforge-image-browser-${{ matrix.image }}
+          path: |
+            ${{ runner.temp }}/arcforge-image-browser/*.txt
+            ${{ runner.temp }}/arcforge-image-browser/*.log
+            ${{ runner.temp }}/arcforge-image-browser/out/
+            ${{ runner.temp }}/arcforge-embedded-preview/*.txt
+            ${{ runner.temp }}/arcforge-embedded-preview/*/replay.log
+            ${{ runner.temp }}/arcforge-embedded-preview/*/out/
+          retention-days: 14
+
+  x11:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install build and replay packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libx11-dev libxrandr-dev libxi-dev \
+            libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri libadwaita-1-dev dbus-x11 \
+            xdg-desktop-portal-gtk xvfb xauth xdotool x11-utils openbox imagemagick \
+            tesseract-ocr python3-pyatspi python3-xlib at-spi2-core
+          rustup toolchain install 1.100.1 --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+      - name: Build the native workspace
+        run: cargo +1.100.1 build --locked -p arcforge -p arcforge-alert-gtk
+      - name: Open with Space and navigate the full-screen preview
+        run: |
+          bash scripts/run_linux_desktop_replay.sh x11 "$GITHUB_WORKSPACE/target/debug/arcforge" \
+            "$RUNNER_TEMP/arcforge-image-browser" "$GITHUB_SHA" check_x11_image_browser.py
+      - name: Verify that both independent archive windows can close
+        env:
+          ARCFORGE_REPLAY_SCREEN: 1920x1080
+        run: |
+          bash scripts/run_linux_desktop_replay.sh x11 "$GITHUB_WORKSPACE/target/debug/arcforge" \
+            "$RUNNER_TEMP/arcforge-document-windows" "$GITHUB_SHA" check_x11_document_windows.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: arcforge-image-browser-x11
+          path: |
+            ${{ runner.temp }}/arcforge-image-browser/*.log
+            ${{ runner.temp }}/arcforge-image-browser/*.txt
+            ${{ runner.temp }}/arcforge-image-browser/flow/*.log
+            ${{ runner.temp }}/arcforge-image-browser/flow/*.json
+            ${{ runner.temp }}/arcforge-image-browser/flow/*.png
+            ${{ runner.temp }}/arcforge-document-windows/*.log
+            ${{ runner.temp }}/arcforge-document-windows/*.txt
+            ${{ runner.temp }}/arcforge-document-windows/flow/*.log
+            ${{ runner.temp }}/arcforge-document-windows/flow/*.json
+            ${{ runner.temp }}/arcforge-document-windows/flow/*.png
+          retention-days: 14
+
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      TARGET: ${{ matrix.target }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal --target $env:TARGET
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ env.TARGET }}
+          save-if: false
+      - name: Build the native workspace
+        run: cargo +1.100.1 build --locked -p arcforge --target $env:TARGET
+      - name: Prepare the native GUI renderer
+        id: renderer
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Open with Space and navigate the full-screen preview
+        run: ./scripts/run_windows_native_desktop.ps1 -Check ImageBrowser -Output "$env:RUNNER_TEMP/arcforge-image-browser"
+      - name: Verify that both independent archive windows can close
+        if: always() && !cancelled() && steps.renderer.outcome == 'success'
+        run: ./scripts/run_windows_native_desktop.ps1 -Check DocumentWindows -Output "$env:RUNNER_TEMP/arcforge-document-windows"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: arcforge-image-browser-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/arcforge-image-browser/
+            ${{ runner.temp }}/arcforge-document-windows/
+          retention-days: 14

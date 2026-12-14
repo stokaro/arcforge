@@ -2,10 +2,11 @@
 Type=Application
 Name=ArcForge
 Comment=Browse, preview, and edit archives
-Exec=arcforge -- %f
+Exec=arcforge -- %F
 TryExec=arcforge
 Icon=org.stokaro.arcforge
 Terminal=false
 Categories=Utility;Archiving;
-MimeType=application/zip;
+MimeType=application/zip;application/x-7z-compressed;application/x-tar;application/x-compressed-tar;application/x-bzip-compressed-tar;application/x-xz-compressed-tar;application/x-zstd-compressed-tar;
 StartupWMClass=org.stokaro.arcforge
+StartupNotify=true

@@ -9,10 +9,10 @@ launch, when the event arrives before the first frame) and then while it
 runs (warm). A plain `open -a` must bring ArcForge to the front from
 another application; `open -g` must leave that application in front,
 with ArcForge's window visible and with it hidden and not drawn. An open
-document keeps its archive file open, so the check
-reads the application's own state with `lsof`: the descriptor of the
-expected file, matched by device and inode, held for two seconds, and none
-of the file it replaced.
+document keeps its archive file open, so the check reads the application's
+own state with `lsof`. Each expected device and inode must stay open for
+two seconds. An open archive remains open when another arrives. The check
+also counts visible document windows after a batch and a hard-link alias.
 
 With --protected-folders, one file is opened from a new folder in
 ~/Downloads, which macOS protects: an application may read it there only
@@ -63,7 +63,7 @@ LSREGISTER = Path(
 # Names that a command line would split, take for an option, or that differ
 # between Foundation's decomposed spelling and the precomposed bytes on disk.
 FOLDER = "open documents Ärger"
-NAMES = ["with space.zip", "-leading hyphen.zip", "Zwölf café 日本.zip"]
+NAMES = ["with space.zip", "-leading hyphen.zip", "Zwölf café 日本.zip", "opened while hidden.zip", "batch.zip"]
 
 
 # How long a document must stay open to count as opened.
@@ -452,6 +452,8 @@ def main():
         path = fixtures / name
         path.write_bytes(data)
         archives.append(path)
+    alias = fixtures / "alias.zip"
+    os.link(archives[0], alias)
     identifier = bundle_identifier(app)
     build_info = app / "Contents/Resources/BUILD-INFO.json"
     evidence = {
@@ -507,10 +509,9 @@ def main():
                 raise CheckFailed(f"open returned {result.returncode}: {result.stderr.strip()}")
             return command, started
 
-        def expect_open(step, paths, expected, replaced, cold=False, background=False, front=None):
-            """Open `paths` and wait until ArcForge holds `expected` and has
-            let go of `replaced`. `front` is the application that must stay
-            frontmost for a background open."""
+        def expect_open(step, paths, expected, cold=False, background=False, front=None):
+            """Wait for the exact expected set of open fixtures. `front`
+            remains frontmost during a background open."""
             nonlocal pid
             logged = len(request_log(log))
             # Launch Services records when it opened a file in an extended
@@ -522,22 +523,15 @@ def main():
                 pid = wait_for("ArcForge to start", lambda: executable_processes(executable), args.timeout)[0]
             elif executable_processes(executable) != [pid]:
                 raise CheckFailed("the running ArcForge did not receive the event")
-            want = identity(expected)
-            gone = [identity(path) for path in replaced]
+            want = {identity(path) for path in expected}
+            known = {identity(path) for path in archives + ([protected] if protected else [])}
 
             def opened():
-                held = open_files(pid)
-                return want in held and not any(old in held for old in gone)
+                return open_files(pid) & known == want
 
-            wait_steadily(f"ArcForge to keep {expected.name} open", opened, HOLD_SECONDS, args.timeout)
+            wait_steadily("ArcForge to hold the expected archives", opened, HOLD_SECONDS, args.timeout)
             if executable_processes(executable) != [pid]:
                 raise CheckFailed("a second ArcForge process started")
-            others_held = sorted(
-                path.name for path in archives + ([protected] if protected else [])
-                if path != expected and identity(path) in open_files(pid)
-            )
-            if others_held:
-                raise CheckFailed(f"files that should not be open are open: {others_held}")
             seconds = round(time.monotonic() - started - HOLD_SECONDS, 2)
             active = running_application(pid, "app.active")
             hidden = running_application(pid, "app.hidden")
@@ -547,7 +541,7 @@ def main():
                 "launch": "cold" if cold else "warm",
                 "command": command,
                 "pid": pid,
-                "opened": expected.name,
+                "opened": [path.name for path in expected],
                 "hidden": hidden,
                 "active": active,
                 "frontmost": front_now[1] if front_now else None,
@@ -579,39 +573,56 @@ def main():
                     return candidate
             raise CheckFailed(f"no other application came to the front (tried pids {candidates})")
 
-        expect_open("cold launch with a name containing spaces", [archives[0]], archives[0], [], cold=True)
-        other = another_application_in_front()
+        def document_windows():
+            windows = window_list(pid)
+            if not isinstance(windows, list):
+                raise CheckFailed(f"could not observe document windows: {windows}")
+            return [item for item in windows if item["pid"] == pid and item["onscreen"] and item["layer"] == 0]
+
+        expect_open("cold launch with a name containing spaces", [archives[0]], archives[:1], cold=True)
+        another_application_in_front()
         expect_open(
             "warm open of a name with a leading hyphen from behind another application",
-            [archives[1]], archives[1], [archives[0]],
+            [archives[1]], archives[:2],
         )
         other = another_application_in_front()
         expect_open(
             "background open of a precomposed non-ASCII name with the window visible",
-            [archives[2]], archives[2], [archives[1]], background=True, front=other,
+            [archives[2]], archives[:3], background=True, front=other,
         )
-        # A hidden window is not drawn: the request is served by eframe's
-        # logic pass alone, and a background open keeps it hidden.
         hide_application(pid, args.timeout)
         if expect_open(
-            "background open while hidden", [archives[0]], archives[0], [archives[2]], background=True,
+            "background open of a new archive while hidden", [archives[3]], archives[:4], background=True,
         ) != "true":
             raise CheckFailed("a background open showed the hidden ArcForge")
-        # Of several files the first opens; the window holds one archive. A
-        # plain open shows the hidden application again.
+        if document_windows():
+            raise CheckFailed("a background open made an ArcForge document visible while hidden")
+        if not bring_to_front(pid, args.timeout):
+            raise CheckFailed("ArcForge did not return to the front")
+        wait_steadily("all four archive windows after unhiding without opening another file",
+                      lambda: len(document_windows()) == 4, HOLD_SECONDS, args.timeout)
+        record({"step": "show ArcForge without an open request", "windows": 4})
+        hide_application(pid, args.timeout)
         if expect_open(
-            "warm open of several files", [archives[2], archives[0]], archives[2], [archives[0]],
+            "warm batch with a new archive, an open archive, and a hard link to an open archive",
+            [archives[4], archives[2], alias], archives,
         ) != "false":
             raise CheckFailed("a plain open -a left ArcForge hidden")
+
+        count = len(archives)
+        wait_steadily(f"exactly {count} visible native document windows", lambda: len(document_windows()) == count,
+                      HOLD_SECONDS, args.timeout)
+        record({"step": "a hard link and a repeated path reuse their document windows", "windows": count})
+
         if args.protected_folders:
             protected_folder = Path.home() / "Downloads" / f"arcforge-open-documents-check-{os.getpid()}"
             protected_folder.mkdir(parents=True)
             protected = protected_folder / "in Downloads.zip"
             protected.write_bytes(data)
-            other = another_application_in_front()
+            another_application_in_front()
             expect_open(
                 "warm open of a file in the protected Downloads folder",
-                [protected], protected, [archives[2]],
+                [protected], [*archives, protected],
             )
 
         outcome = quit_application(pid, args.timeout)
@@ -619,7 +630,7 @@ def main():
         if not outcome.startswith("quit"):
             raise CheckFailed(f"ArcForge did not quit: {outcome}")
         pid = None
-        for path in archives:
+        for path in [*archives, alias]:
             if path.read_bytes() != data:
                 raise CheckFailed(f"{path.name} changed")
         evidence["result"] = "passed"

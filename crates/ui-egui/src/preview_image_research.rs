@@ -101,7 +101,7 @@ fn measure_raster_preview() {
             assert_eq!(payload.bytes.len() as u64, member_bytes);
             phases.push(phase("acquire", started));
             let started = Instant::now();
-            let rendered = decode(&payload.bytes, Some(&member.name.display), &cancel)
+            let rendered = decode(&payload.bytes, Some(&member.name.display), None, &cancel)
                 .unwrap()
                 .unwrap();
             phases.push(phase("render", started));

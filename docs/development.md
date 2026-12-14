@@ -273,9 +273,10 @@ front, which a plain `open -a` must bring ArcForge in front of; a
 precomposed non-ASCII name in a folder with one, sent with `open -g`, which
 must leave the other application in front; another `open -g` while
 ArcForge is hidden, when eframe runs only the application's logic pass and
-ArcForge must stay hidden; and two files at once, of which the first opens
-and which shows ArcForge again. The other application is the one in front
-when the check starts, or Finder, and gets the front back at the end.
+ArcForge must stay hidden; and a batch that contains a new archive, an open
+archive and a hard link to an open archive. Distinct archives stay open in
+separate windows and an activating request shows ArcForge again. The check
+restores the application that was in front when it started, or Finder.
 Restoring a minimized window is covered by unit tests only, since
 minimizing another application's window needs accessibility permission.
 `--protected-folders` adds a file in a new folder in `~/Downloads`, which
@@ -283,12 +284,12 @@ macOS protects; ArcForge may read it only because Launch Services opened it
 on the user's behalf. Pass it on a CI runner, never on a desktop where a
 consent prompt would appear.
 
-An open document keeps its archive open, so the check reads the
-application's state with `lsof`: the expected file, matched by device and
-inode, must stay open for two seconds, and the file it replaced must be
-closed. One sample is not enough, since AppKit holds a launch document's
-file for a moment even in a build that never opens it. ArcForge runs with its own settings and temporary folders inside the
-directory, is asked to quit as the Dock's Quit does, and the bundle is
+An open document keeps its archive open. The check uses `lsof` to confirm
+that the expected set of files, matched by device and inode, stays open
+for two seconds. AppKit briefly holds a launch document's file while
+delivering it, so a single sample cannot confirm that ArcForge opened it.
+ArcForge uses settings and temporary folders inside the test directory.
+The check requests the same quit as the Dock, and the bundle is
 unregistered from Launch Services afterwards. `evidence.json` records the
 macOS version, the package and executable hashes, the bundle's build
 information, the exact `open` commands, each step's time and the

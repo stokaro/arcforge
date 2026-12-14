@@ -487,9 +487,9 @@ fn capture_checked(
     }
     if update_archive {
         let expected = if cfg!(windows) {
-            "TaskDialog Update Archive"
+            "TaskDialog Update"
         } else {
-            "GTK Update Archive"
+            "GTK Update"
         };
         if report["cancellation"]["method"] != expected {
             return Err("the observer did not approve the native editor update".into());

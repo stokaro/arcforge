@@ -216,16 +216,13 @@ jobs:
     # with the Apple silicon toolchain on the Apple silicon runner and runs
     # its tests and packaged executables under Rosetta 2
     # (release/targets.json); its limit stays until new timings exist.
-    # The Windows legs gained the MSI lifecycle (about 11 minutes) in #659
-    # and took 48 to 59 minutes on 10 December; runs were cancelled at 60
-    # while saving the cache after every step had passed (#692). The packaged
-    # checks add time on both Windows architectures. The Apple silicon leg
-    # keeps 75 minutes while we measure parallel unsigned source checks (#816).
-    # Both Windows architectures can reach cache publication near the
-    # 90-minute mark after native tests and MSI evidence pass (#816).
+    # Both Windows hosts hit the 105-minute limit during the MSI lifecycle
+    # while installation and upgrade scenarios were still succeeding in run
+    # 49347179933. Allow time for the rest of the installer scenarios and the
+    # evidence upload. The Apple silicon leg keeps its 75-minute budget.
     timeout-minutes: >-
       ${{ endsWith(matrix.target, '-apple-darwin') && inputs.sign_macos && 135
-      || endsWith(matrix.target, '-pc-windows-msvc') && 105
+      || endsWith(matrix.target, '-pc-windows-msvc') && 135
       || matrix.target == 'x86_64-apple-darwin' && 90
       || matrix.target == 'aarch64-apple-darwin' && 75 || 60 }}
     strategy:
@@ -291,7 +288,7 @@ jobs:
         run: sudo apt-get install -y libglib2.0-bin desktop-file-utils shared-mime-info
       - name: Install Linux native capture display
         if: runner.os == 'Linux' && env.CI_SCREENSHOTS == 'true'
-        run: sudo apt-get install -y xvfb xauth libgl1-mesa-dri libxkbcommon-x11-0 dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk zenity openbox python3-xlib python3-pil xdotool python3-gi gir1.2-gtk-4.0 fonts-noto-cjk at-spi2-core python3-pyatspi mousepad
+        run: sudo apt-get install -y xvfb xauth x11-utils libgl1-mesa-dri libxkbcommon-x11-0 dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk zenity openbox python3-xlib python3-pil xdotool python3-gi gir1.2-gtk-4.0 fonts-noto-cjk at-spi2-core python3-pyatspi imagemagick mousepad
       # Its x86_64 tests and packaged executables run under Rosetta 2;
       # xtask accepts that pair and records it in the native evidence.
       - name: Install Rosetta 2 for the x86_64 macOS leg
@@ -548,6 +545,14 @@ jobs:
           ARCFORGE_CAPTURE_ACCESSIBILITY: "1"
           ARCFORGE_CAPTURE_DISPLAY: "Xvfb X11; Openbox; GTK XDG FileChooser portal; Mesa software OpenGL"
         run: bash scripts/run_linux_gui_capture.sh --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/$TARGET"
+      - name: Verify independent archive windows on Linux X11
+        if: runner.os == 'Linux' && env.CI_SCREENSHOTS == 'true'
+        env:
+          ARCFORGE_REPLAY_SCREEN: 1920x1080
+        run: |
+          bash scripts/run_linux_desktop_replay.sh x11 "$GITHUB_WORKSPACE/target/$TARGET/debug/arcforge" \
+            "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/$TARGET/document-windows" \
+            "$GITHUB_SHA" check_x11_document_windows.py
       # The native input and MSI checks below start the window with this
       # driver too, so it is prepared without the captures as well.
       - name: Prepare pinned Windows software OpenGL for native capture
@@ -587,6 +592,10 @@ jobs:
         env:
           SOURCE: ${{ github.sha }}
         run: ./scripts/run_windows_native_desktop.ps1 -Check ArchivePointer -Output "$env:RUNNER_TEMP/arcforge-native-marquee-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT/$env:TARGET/archive-pointer"
+      - name: Verify independent archive windows on Win32
+        if: runner.os == 'Windows' && runner.environment == 'github-hosted' && env.CI_SCREENSHOTS == 'true'
+        shell: pwsh
+        run: ./scripts/run_windows_native_desktop.ps1 -Check DocumentWindows -Output "$env:RUNNER_TEMP/arcforge-native-marquee-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT/$env:TARGET/document-windows"
       # File Explorer runs on the default desktop only, so the hosted ARM64
       # runner, whose checks use their own desktop, skips it (#55).
       - name: Copy and paste files between ArcForge, File Explorer and a second window
@@ -631,6 +640,13 @@ jobs:
       - name: Open archives in the macOS bundle as Finder does, cold and warm
         if: runner.os == 'macOS'
         run: python3 -B scripts/check_macos_open_documents.py --protected-folders --screenshot-on-failure --target "$TARGET" --packages "$DIST" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/$TARGET/open-documents"
+      - name: Run archive actions from the packaged Finder Services menu
+        if: runner.os == 'macOS' && runner.environment == 'github-hosted' && env.CI_SCREENSHOTS == 'true'
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/$TARGET"
+          swiftc -warnings-as-errors scripts/check_macos_finder_services.swift -o "$RUNNER_TEMP/finder-services-check"
+          "$RUNNER_TEMP/finder-services-check" "$evidence"/open-documents/bundle/*/ArcForge.app "$evidence/finder-services"
       # With the bundle that the step above unpacked.
       - name: Compare the toolbar's overflow menu with its hidden buttons
         if: runner.os == 'macOS'
