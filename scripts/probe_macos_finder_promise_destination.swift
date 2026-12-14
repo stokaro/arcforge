@@ -183,7 +183,8 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
         lazyCompanion = mode.contains("-lazy")
             ? companion.map { CompanionProvider(url: $0, mode: mode) }
             : nil
-        modern = FinderProbePromise(name: requestedName, contents: promised, directory: destination)
+        modern = FinderProbePromise(name: requestedName, contents: promised, directory: destination,
+                                    askAboutConflict: mode.hasPrefix("modern-choice-"))
         super.init(frame: .zero)
     }
 
@@ -336,7 +337,7 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
                 withExtendedLifetime(window) { app.run() }
                 return
             }
-            try require(args.count == 3 || (args.count == 4 && args[3] == "--url-conflict"),
+            try require(args.count == 3 || (args.count == 4 && ["--url-conflict", "--modern-conflict"].contains(args[3])),
                         "Pass an output directory and the receiver app bundle")
             let env = ProcessInfo.processInfo.environment
             try require(env["GITHUB_ACTIONS"] == "true" && env["RUNNER_ENVIRONMENT"] == "github-hosted",
@@ -345,9 +346,11 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
                         "Hosted accessibility, input, or capture is unavailable")
             let output = URL(fileURLWithPath: args[1], isDirectory: true)
             var failures = [String]()
-            let urlConflictOnly = args.count == 4
-            let modes = urlConflictOnly ? ["url-lazy-cancel", "url-lazy-keep", "url-lazy-replace"]
-                : ["modern", "legacy", "hybrid-lazy", "choice-cancel", "choice-keep", "choice-replace"]
+            let modes = switch args.count == 4 ? args[3] : "" {
+            case "--url-conflict": ["url-lazy-cancel", "url-lazy-keep", "url-lazy-replace"]
+            case "--modern-conflict": ["modern", "modern-choice-stop", "modern-choice-keep", "modern-choice-replace"]
+            default: ["modern", "legacy", "hybrid-lazy", "choice-cancel", "choice-keep", "choice-replace"]
+            }
             for mode in modes {
                 do { try run(output, mode: mode) }
                 catch {
@@ -355,7 +358,7 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
                     try? capture(output, "\(mode)-failed")
                 }
             }
-            if !urlConflictOnly {
+            if args.count == 3 {
                 do { try runApp(output, receiver: URL(fileURLWithPath: args[2], isDirectory: true)) }
                 catch {
                     failures.append("App destinations: \(error)")
@@ -470,6 +473,12 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
             return
         }
 
+        if mode.hasPrefix("modern-choice-") {
+            try verifyModernConflict(output, mode: mode, finder: finderAX, finderWindow: finderWindow,
+                                     source: sourceAX, destination: folder, existing: existing, sourceTrace: sourceTrace)
+            return
+        }
+
         let chosen: String? = switch mode {
         case "choice-cancel": "Cancel"
         case "choice-keep": "Keep Both"
@@ -552,6 +561,91 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
         try require(bytes == (mode == "choice-replace" ? promised : original),
                     "The original file did not match the choice during the \(mode) probe")
         try capture(output, "\(mode)-after-release")
+    }
+
+    @MainActor private static func verifyModernConflict(
+        _ output: URL, mode: String, finder: AXUIElement, finderWindow: AXUIElement,
+        source: AXUIElement, destination: URL, existing: URL, sourceTrace: URL
+    ) throws {
+        let choice = switch mode {
+        case "modern-choice-stop": "Stop"
+        case "modern-choice-keep": "Keep Both"
+        default: "Replace"
+        }
+        let keepsBoth = choice == "Keep Both"
+        let replaces = choice == "Replace"
+        let numberedName = "Guide 2.txt"
+        var answered = false
+        defer { if !answered { key(53) } }
+        let button = try wait("The modern promise did not show the source's native conflict question") {
+            findButton(choice, in: source)
+        }
+        let atQuestion = try FileManager.default.contentsOfDirectory(atPath: destination.path)
+            .filter { $0 != ".DS_Store" }.sorted()
+        let numbered = destination.appendingPathComponent(numberedName)
+        if atQuestion.contains(numberedName) {
+            let placeholder = try Data(contentsOf: numbered)
+            trace("\(mode) Finder reserved the assigned name with \(placeholder.count) bytes")
+            try require(placeholder != promised, "The promised bytes appeared before the question was answered")
+        }
+        try require(atQuestion.allSatisfy { $0 == requestedName || $0 == numberedName }
+                    && Data(contentsOf: existing) == original,
+                    "The original fixture changed before the modern question was answered")
+        try capture(output, "\(mode)-question")
+        try require(AXUIElementPerformAction(button, kAXPressAction as CFString) == .success,
+                    "Could not invoke the modern conflict action")
+        answered = true
+        _ = try wait("The modern promise did not complete") {
+            guard let log = try? String(contentsOf: sourceTrace, encoding: .utf8),
+                  log.contains("modern destination: \(numberedName)"),
+                  log.contains("modern completion: \(keepsBoth ? "wrote assigned name" : "canceled assigned name")"),
+                  !replaces || log.contains("Replace, fixture written: yes") else { return nil as Bool? }
+            return true
+        }
+        // Finder settles its file promise asynchronously after the completion handler returns.
+        // Observe the destination for a Finder sheet or separate error window before checking bytes.
+        let until = Date().addingTimeInterval(2)
+        repeat {
+            let sheets = (attribute(finderWindow, "AXChildren") as? [AXUIElement] ?? [])
+                .filter { attribute($0, "AXRole") as? String == "AXSheet" }
+            let alerts = windows(finder).filter {
+                let subrole = attribute($0, "AXSubrole") as? String
+                return subrole == "AXDialog" || subrole == "AXSystemDialog"
+            }
+            if !sheets.isEmpty || !alerts.isEmpty {
+                try capture(output, "\(mode)-finder-alert")
+                key(53)
+                throw Failure("Finder showed an alert after the modern promise completed")
+            }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.08))
+        } while Date() < until
+
+        let after = try FileManager.default.contentsOfDirectory(atPath: destination.path)
+            .filter { $0 != ".DS_Store" }.sorted()
+        let expected = keepsBoth ? [requestedName, numberedName].sorted() : [requestedName]
+        try require(after == expected, "Finder left unexpected destination names: \(after)")
+        try require(try Data(contentsOf: existing) == (replaces ? promised : original),
+                    "The original fixture did not match the modern conflict choice")
+        if keepsBoth {
+            try require(try Data(contentsOf: numbered) == promised, "The assigned name did not contain the promised bytes")
+        }
+        try capture(output, "\(mode)-after-release")
+        trace("\(mode) passed: \(choice), correct destination bytes, and no Finder alert")
+    }
+
+    private static func findButton(_ title: String, in application: AXUIElement) -> AXUIElement? {
+        var nodes = windows(application)
+        for index in 0..<384 {
+            guard index < nodes.count else { break }
+            let node = nodes[index]
+            if attribute(node, "AXRole") as? String == "AXButton",
+               attribute(node, "AXTitle") as? String == title {
+                return node
+            }
+            let children = attribute(node, "AXChildren") as? [AXUIElement] ?? []
+            nodes += children.prefix(max(0, 384 - nodes.count))
+        }
+        return nil
     }
 
     @MainActor private static func verifyFinderURLConflict(
