@@ -748,6 +748,7 @@ struct PendingPreview {
     origin: PreviewOrigin,
     kind: PreviewReadKind,
     progress: Option<arcforge_core::archive::OpenProgress>,
+    show_hex_after_refresh: Option<bool>,
 }
 
 pub struct NativeWorkspaceColors {
@@ -4623,21 +4624,18 @@ impl ArchiveWorkspace {
             }
             Ok(Completed::Preview(preview)) => {
                 if self.selected == Some(preview.preview.entry_id) {
-                    let keep_representation = self
-                        .preview_window
-                        .is_some_and(|(_, entry)| entry == preview.preview.entry_id)
-                        && self.preview.as_ref().is_some_and(|previous| {
-                            previous.preview.entry_id == preview.preview.entry_id
-                        });
-                    if !keep_representation {
-                        self.preview_hex = preview.text_rows.is_none();
-                        self.preview_show_image = preview.pdf || preview.image.is_some();
-                    }
+                    let raw_refresh = self
+                        .preview_request
+                        .filter(|pending| pending.ticket == reply.ticket)
+                        .and_then(|pending| pending.show_hex_after_refresh);
+                    self.preview_hex = raw_refresh.unwrap_or(false) || preview.text_rows.is_none();
+                    self.preview_show_image =
+                        raw_refresh.is_none() && (preview.pdf || preview.image.is_some());
                     self.preview_texture = None;
                     self.status = preview_status(&preview.preview);
                     self.preview = Some(preview);
                     #[cfg(target_os = "macos")]
-                    if !keep_representation {
+                    if raw_refresh.is_none() {
                         self.select_formatted_document_preview();
                     }
                 }
@@ -5550,15 +5548,15 @@ impl ArchiveWorkspace {
         {
             return;
         }
-        let refreshing_open_preview = origin == PreviewOrigin::Inspector
+        let show_hex_after_refresh = (origin == PreviewOrigin::Inspector
             && self.preview_window == Some((self.generation, entry))
+            && !self.preview_show_image
             && self
                 .preview
                 .as_ref()
-                .is_some_and(|preview| preview.preview.entry_id == entry);
-        if !refreshing_open_preview {
-            self.clear_preview();
-        }
+                .is_some_and(|preview| preview.preview.entry_id == entry))
+        .then_some(self.preview_hex);
+        self.clear_preview();
         self.submit_preview_read(
             Task::Preview {
                 document,
@@ -5570,6 +5568,9 @@ impl ArchiveWorkspace {
             origin,
             context,
         );
+        if let Some(pending) = &mut self.preview_request {
+            pending.show_hex_after_refresh = show_hex_after_refresh;
+        }
     }
 
     fn load_range_page(
@@ -5634,6 +5635,7 @@ impl ArchiveWorkspace {
                     origin,
                     kind,
                     progress: None,
+                    show_hex_after_refresh: None,
                 });
     }
 

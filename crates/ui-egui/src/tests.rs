@@ -13165,13 +13165,6 @@ fn embedded_quick_look_uses_the_verified_rich_text_and_preserves_its_source() {
     workspace.preview_hex = true;
     draw(&mut workspace);
     assert!(!showing.get(), "Hex is ArcForge's original-byte view");
-    workspace.preview_requested(&context);
-    finish_job(&mut workspace);
-    draw(&mut workspace);
-    assert!(
-        !showing.get(),
-        "refreshing the inspector preserves the detached Hex view"
-    );
     assert_eq!(
         workspace.preview.as_ref().unwrap().preview.bytes.as_slice(),
         note
@@ -13180,6 +13173,21 @@ fn embedded_quick_look_uses_the_verified_rich_text_and_preserves_its_source() {
     draw(&mut workspace);
     assert!(showing.get(), "return to the same verified file");
     assert_eq!(fs::read(private_path).unwrap(), note.as_slice());
+
+    workspace.preview_show_image = false;
+    workspace.preview_hex = true;
+    workspace.preview_requested(&context);
+    assert!(workspace.preview_is_loading(0));
+    assert!(
+        workspace.preview.is_none(),
+        "the preview surfaces show refresh progress"
+    );
+    finish_job(&mut workspace);
+    draw(&mut workspace);
+    assert!(
+        !showing.get() && workspace.preview_hex && !workspace.preview_show_image,
+        "refreshing the inspector preserves the detached Hex view"
+    );
     workspace.close_preview_window();
     assert!(!showing.get());
 

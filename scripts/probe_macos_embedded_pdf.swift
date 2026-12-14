@@ -124,8 +124,9 @@ func showsFormattedNote(_ image: NSBitmapImageRep) -> Bool {
     var red = 0
     for y in stride(from: 40, to: image.pixelsHigh, by: 3) {
         for x in stride(from: 8, to: image.pixelsWide, by: 3) {
-            guard let color = image.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
-            if color.redComponent > 0.57 && color.greenComponent < 0.24 && color.blueComponent < 0.35 {
+            guard let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+            if color.redComponent > 0.42 && color.redComponent > color.greenComponent * 1.65
+                && color.redComponent > color.blueComponent * 1.4 {
                 red += 1
             }
         }
