@@ -118,17 +118,41 @@ pub(super) fn removed_extra_fields(before: &[u8], after: &[u8]) -> Result<Vec<u1
     for field in extra_fields(after)? {
         *output_counts.entry(field).or_default() += 1;
     }
-    let mut removed = Vec::new();
+    let mut unmatched = Vec::new();
     for field in extra_fields(before)? {
         let id = u16_at(field, 0);
         if !matches!(rewritable_extra(id), Some(RewritableExtra::Structure)) {
             match output_counts.get_mut(field) {
                 Some(count) if *count != 0 => *count -= 1,
-                _ => removed.push(id),
+                _ => unmatched.push(field),
             }
         }
     }
+    // A replacement writes an extended timestamp of its own. Its new
+    // modification time takes the place of an old field that held only a
+    // modification time, so nothing of the old field is lost.
+    let mut new_times = output_counts
+        .iter()
+        .filter(|(field, _)| modification_time(field).is_some())
+        .map(|(_, count)| *count)
+        .sum::<usize>();
+    let mut removed = Vec::with_capacity(unmatched.len());
+    for field in unmatched {
+        if new_times != 0 && modification_time(field) == Some(true) {
+            new_times -= 1;
+        } else {
+            removed.push(u16_at(field, 0));
+        }
+    }
     Ok(removed)
+}
+
+/// For an extended timestamp (0x5455) with a modification time, whether
+/// that time is all the field holds. Only the local field can hold the
+/// access and creation times its flags announce.
+fn modification_time(field: &[u8]) -> Option<bool> {
+    let data = field.get(4..)?;
+    (u16_at(field, 0) == 0x5455 && data.len() >= 5 && data[0] & 1 != 0).then_some(data.len() == 5)
 }
 
 pub(super) fn length(bytes: &[u8], field: &str) -> Result<(), ArchiveError> {
@@ -462,6 +486,39 @@ mod tests {
             central_extra: extra,
             comment,
         }
+    }
+
+    fn extended_time(flags: u8, times: &[u32]) -> Vec<u8> {
+        let mut bytes = 0x5455_u16.to_le_bytes().to_vec();
+        bytes.extend_from_slice(&u16::try_from(1 + 4 * times.len()).unwrap().to_le_bytes());
+        bytes.push(flags);
+        for time in times {
+            bytes.extend_from_slice(&time.to_le_bytes());
+        }
+        bytes
+    }
+
+    #[test]
+    fn a_new_modification_time_takes_the_place_of_the_old_one() {
+        let old = extended_time(1, &[1_000]);
+        let new = extended_time(1, &[2_000]);
+        assert_eq!(removed_extra_fields(&old, &new).unwrap(), Vec::<u16>::new());
+        // Info-ZIP's central field has the flags of the local one but only
+        // the modification time.
+        assert_eq!(
+            removed_extra_fields(&extended_time(3, &[1_000]), &new).unwrap(),
+            Vec::<u16>::new()
+        );
+        // An access time has no new value in the replacement.
+        assert_eq!(
+            removed_extra_fields(&extended_time(3, &[1_000, 1_500]), &new).unwrap(),
+            [0x5455]
+        );
+        // A replacement without a time of its own drops the old one.
+        assert_eq!(removed_extra_fields(&old, &[]).unwrap(), [0x5455]);
+        // One new time stands in for one old time.
+        let both = [old.clone(), extended_time(1, &[1_200])].concat();
+        assert_eq!(removed_extra_fields(&both, &new).unwrap(), [0x5455]);
     }
 
     #[test]

@@ -60,8 +60,8 @@ mod transfer;
 #[cfg(all(test, target_os = "macos"))]
 pub(in crate::archive) use copy::copy_into_place;
 pub use copy::{
-    CopyOrigin, CopyState, EditorCopy, EditorVersion, Released, RemoveFailure, Sensitivity,
-    TemporaryCopy, Unkept, Unremoved, record_editor_save,
+    CopyOptions, CopyOrigin, CopyState, EditorCopy, EditorVersion, Released, RemoveFailure,
+    Sensitivity, TemporaryCopy, Unkept, Unremoved, record_editor_save,
 };
 pub use folder::{PrivateFolder, end_process_session, process_session, use_process_root};
 pub(in crate::archive) use save::journal_session;
@@ -73,7 +73,7 @@ pub use scan::{
     AbandonedSession, FoundCopy, FoundState, Recovered, RecoveredEditorEdit, RecoveryScan,
     ScanLimits, StaleSpools,
 };
-pub use session::{Session, SessionError, in_recovery_root, plain_path, recovery_root};
+pub use session::{Reserved, Session, SessionError, in_recovery_root, plain_path, recovery_root};
 pub use transfer::{
     Imported, ImportedTicket, Moved, Outgoing, Ticket, TicketState, clipboard_key, import,
 };

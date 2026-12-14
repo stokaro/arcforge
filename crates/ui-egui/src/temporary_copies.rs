@@ -31,7 +31,7 @@ use super::file_picker::{FilePickerFuture, FilePickerMode, FilePickerRequest, Pi
 use super::jobs::{PreparedDocument, Ticket};
 use super::lifecycle::{
     AlertAction, AlertKind, AlertParent, Dismiss, NativeAlert, NativeAlertAnswer,
-    NativeAlertFuture, present_alert,
+    NativeAlertFuture, Transition, present_alert,
 };
 use super::{ArchiveWorkspace, PickerRepaint, archive_label, counted};
 
@@ -63,6 +63,19 @@ enum Concern {
 struct Question {
     why: Why,
     copies: Vec<(TemporaryCopy, Concern)>,
+    /// When quitting: the changed copy whose edit the archive can take
+    /// now, offered as Update in Archive.
+    update: Option<usize>,
+}
+
+/// A document transition that waits for an answer about edits in other
+/// apps that the archive does not have yet.
+struct BeforeClose {
+    transition: Transition,
+    paths: Vec<PathBuf>,
+    /// How the question names each copy: a decrypted one without its name.
+    names: Vec<String>,
+    archive: String,
 }
 
 /// What a session that ended unexpectedly left: its copies worth keeping,
@@ -307,6 +320,7 @@ fn run(job: Job) -> Reply {
 enum Prompt {
     Editor(Box<EditorOffer>),
     Question(Question),
+    BeforeClose(BeforeClose),
     /// Copies another app still holds, when ArcForge quits.
     Blocked,
     Recovery(Recovery),
@@ -361,6 +375,10 @@ pub(super) struct TemporaryWork {
     opening_for_update: Option<RecoveryUpdate>,
     opening_for_editor: Option<EditorReopen>,
     applying_recovery_update: Option<(Ticket, RecoveryUpdate)>,
+    before_close: Option<BeforeClose>,
+    /// Don't Update was chosen for this document generation: its next
+    /// transition goes on without asking again.
+    close_without_update: Option<u64>,
     on_screen: Option<OnScreen>,
     exit: Exit,
     repaint: Option<egui::Context>,
@@ -386,6 +404,8 @@ impl Default for TemporaryWork {
             opening_for_update: None,
             opening_for_editor: None,
             applying_recovery_update: None,
+            before_close: None,
+            close_without_update: None,
             on_screen: None,
             exit: Exit::Idle,
             repaint: None,
@@ -499,6 +519,15 @@ fn copy_label(copy: &TemporaryCopy) -> String {
         Sensitivity::Sensitive => {
             format!("a decrypted file from “{}”", archive_label(copy.source()))
         }
+    }
+}
+
+/// A copy as a sentence that also names its archive calls it: a decrypted
+/// file without its name, which an alert's text could disclose.
+fn label_in_archive(copy: &TemporaryCopy) -> String {
+    match copy.sensitivity() {
+        Sensitivity::Ordinary => format!("“{}”", archive_label(copy.path())),
+        Sensitivity::Sensitive => "a decrypted file".to_owned(),
     }
 }
 
@@ -632,20 +661,36 @@ impl Question {
         } else {
             " Keep moves them to a folder you choose; the archives are not changed."
         });
+        let mut actions = vec![
+            AlertAction {
+                label: "Keep…".into(),
+                access_key: 'K',
+            },
+            AlertAction {
+                label: "Delete".into(),
+                access_key: 'D',
+            },
+        ];
+        if let Some((copy, _)) = self.update.and_then(|index| self.copies.get(index)) {
+            let _ = write!(
+                detail,
+                "\n\nUpdate in Archive cancels quitting and stages {} in “{}”. Save the archive to apply it.",
+                label_in_archive(copy),
+                archive_label(copy.source())
+            );
+            if self.copies.len() > 1 {
+                detail.push_str(" ArcForge then asks about the other changed files.");
+            }
+            actions.push(AlertAction {
+                label: "Update in Archive".into(),
+                access_key: 'U',
+            });
+        }
         NativeAlert {
             question,
             detail,
             details: None,
-            actions: vec![
-                AlertAction {
-                    label: "Keep…".into(),
-                    access_key: 'K',
-                },
-                AlertAction {
-                    label: "Delete".into(),
-                    access_key: 'D',
-                },
-            ],
+            actions,
             loses_data: false,
             destructive: Some(1),
             document_close: false,
@@ -689,6 +734,47 @@ impl Question {
                 formats: None,
                 access: None,
             },
+        }
+    }
+}
+
+impl BeforeClose {
+    fn alert(&self, appearance: arcforge_core::settings::Appearance) -> NativeAlert {
+        let archive = &self.archive;
+        let (question, detail) = match self.names.as_slice() {
+            [name] => (
+                format!("Do you want to update {name} in “{archive}” before closing it?"),
+                "It was changed in another app, and the archive does not have the change yet. Update in Archive keeps the archive open and stages the change; save the archive to apply it. Don't Update goes on without it.".to_owned(),
+            ),
+            names => (
+                format!(
+                    "Do you want to update {} in “{archive}” before closing it?",
+                    counted(names.len() as u64, "changed file", "changed files")
+                ),
+                "They were changed in another app, and the archive does not have the changes yet. Update in Archive keeps the archive open and asks about each file. Don't Update goes on without them.".to_owned(),
+            ),
+        };
+        NativeAlert {
+            question,
+            detail,
+            details: None,
+            actions: vec![
+                AlertAction {
+                    label: "Update in Archive".into(),
+                    access_key: 'U',
+                },
+                AlertAction {
+                    label: "Don't Update".into(),
+                    access_key: 'D',
+                },
+            ],
+            loses_data: false,
+            destructive: None,
+            document_close: false,
+            kind: AlertKind::Warning,
+            dismiss: Dismiss::Cancel,
+            appearance,
+            close_requested: None,
         }
     }
 }
@@ -1215,6 +1301,7 @@ impl ArchiveWorkspace {
             self.temporary.questions.push_back(Question {
                 why,
                 copies: handled.ask,
+                update: None,
             });
         }
         if let Some((copy, reason)) = handled.failed.first()
@@ -1249,6 +1336,7 @@ impl ArchiveWorkspace {
                     .into_iter()
                     .map(|(copy, concern, _)| (copy, concern))
                     .collect(),
+                update: None,
             });
         }
     }
@@ -1290,8 +1378,12 @@ impl ArchiveWorkspace {
         if work.opening_for_editor.is_some() {
             return;
         }
-        let prompt = if let Some(question) = work.questions.pop_front() {
-            Prompt::Question(question)
+        let prompt = if work.exit == Exit::Idle
+            && let Some(before) = work.before_close.take()
+        {
+            Prompt::BeforeClose(before)
+        } else if let Some(question) = work.questions.pop_front() {
+            Prompt::Question(self.with_update(question))
         } else if work.exit == Exit::Releasing && work.running == 0 && !work.blocked.is_empty() {
             Prompt::Blocked
         } else if work.exit == Exit::Idle
@@ -1321,6 +1413,7 @@ impl ArchiveWorkspace {
         let alert = match &prompt {
             Prompt::Editor(offer) => offer.alert(self.appearance),
             Prompt::Question(question) => question.alert(self.appearance),
+            Prompt::BeforeClose(before) => before.alert(self.appearance),
             Prompt::Blocked => blocked_alert(&self.temporary.blocked, self.appearance),
             Prompt::Recovery(recovery) => recovery_alert(recovery, self.appearance),
         };
@@ -1397,7 +1490,9 @@ impl ArchiveWorkspace {
                 let request = match &prompt {
                     Prompt::Question(question) => question.panel(),
                     Prompt::Recovery(recovery) => recovery_panel(recovery),
-                    Prompt::Editor(_) | Prompt::Blocked => unreachable!("Prompt has no panel"),
+                    Prompt::Editor(_) | Prompt::BeforeClose(_) | Prompt::Blocked => {
+                        unreachable!("Prompt has no panel")
+                    }
                 };
                 self.show_temporary_panel(prompt, request, parent, context);
             }
@@ -1410,6 +1505,19 @@ impl ArchiveWorkspace {
                     "Stopped watching the edited file. Its temporary copy is kept.".into();
             }
             (Prompt::Editor(_), _) => {}
+            (Prompt::Question(question), NativeAlertAnswer::Action(2))
+                if question.update.is_some() =>
+            {
+                self.update_instead_of_quitting(question, parent, context);
+            }
+            (Prompt::BeforeClose(before), NativeAlertAnswer::Action(0)) => {
+                self.update_before_closing(before, parent, context);
+            }
+            (Prompt::BeforeClose(before), NativeAlertAnswer::Action(1)) => {
+                self.temporary.close_without_update = Some(self.generation);
+                self.request_transition(before.transition, context);
+            }
+            (Prompt::BeforeClose(before), _) => self.keep_open_for_update(&before.transition),
             (Prompt::Question(question), NativeAlertAnswer::Action(_)) => {
                 let copies = question.copies.into_iter().map(|(copy, _)| copy).collect();
                 self.temporary.spawn(Job::Remove(question.why, copies));
@@ -1612,7 +1720,10 @@ impl ArchiveWorkspace {
         };
         if offer.problem.is_some() {
             let request = FilePickerRequest {
-                title: "Save Edited Copy".into(),
+                title: match copy.sensitivity() {
+                    Sensitivity::Ordinary => format!("Keep “{}”", archive_label(copy.path())),
+                    Sensitivity::Sensitive => "Keep Decrypted File".into(),
+                },
                 directory: copy.source().parent().map(Path::to_path_buf),
                 mode: FilePickerMode::Save {
                     name: copy
@@ -1752,7 +1863,7 @@ impl ArchiveWorkspace {
                 match prompt {
                     Prompt::Question(question) => self.decide_later(question),
                     Prompt::Recovery(recovery) => drop(recovery),
-                    Prompt::Blocked | Prompt::Editor(_) => {}
+                    Prompt::Blocked | Prompt::Editor(_) | Prompt::BeforeClose(_) => {}
                 }
                 return;
             }
@@ -1781,13 +1892,161 @@ impl ArchiveWorkspace {
                 self.temporary.spawn(Job::Recover(recovery, folder));
             }
             (Prompt::Recovery(recovery), None) => self.temporary.recovery = Some(recovery),
-            (Prompt::Blocked | Prompt::Editor(_), _) => {}
+            (Prompt::Blocked | Prompt::Editor(_) | Prompt::BeforeClose(_), _) => {}
         }
         context.request_repaint();
     }
 
     /// Cancel on a question: keep the copies for now. When quitting, this
     /// cancels quitting.
+    /// Before a transition ends the document: ask about edits made in
+    /// other apps that the document could still stage, and that would be
+    /// left behind. True when the transition waits for the answer.
+    pub(super) fn ask_before_closing(&mut self, transition: &Transition) -> bool {
+        // Quitting asks about changed copies with its own question.
+        if !matches!(
+            transition,
+            Transition::NewArchive | Transition::Open(_) | Transition::CloseArchive
+        ) || self.document.is_none()
+            || self.temporary.exit != Exit::Idle
+        {
+            return false;
+        }
+        if self.temporary.before_close.is_some() {
+            return true;
+        }
+        if self.temporary.close_without_update.take() == Some(self.generation) {
+            return false;
+        }
+        let paths = self.temporary.editors.undecided(
+            self.document_token,
+            self.document.as_deref(),
+            self.source_changed,
+        );
+        let copies = paths
+            .iter()
+            .filter_map(|path| {
+                self.temporary
+                    .copies
+                    .iter()
+                    .find(|copy| copy.path() == path)
+            })
+            .collect::<Vec<_>>();
+        let Some(first) = copies.first() else {
+            return false;
+        };
+        let names = copies.iter().map(|copy| label_in_archive(copy)).collect();
+        let archive = archive_label(first.source());
+        self.temporary.before_close = Some(BeforeClose {
+            transition: transition.clone(),
+            paths,
+            names,
+            archive,
+        });
+        if let Some(context) = &self.temporary.repaint {
+            context.request_repaint();
+        }
+        true
+    }
+
+    fn keep_open_for_update(&mut self, transition: &Transition) {
+        if let Transition::Open(path) = transition {
+            self.forget_not_opened(Some(path));
+        }
+        self.status = format!("ArcForge {}.", transition.kept());
+    }
+
+    /// Update in Archive before a close: stage the one changed file, or
+    /// ask about each of several, and keep the document.
+    fn update_before_closing<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
+        &mut self,
+        before: BeforeClose,
+        parent: &W,
+        context: &egui::Context,
+    ) {
+        self.keep_open_for_update(&before.transition);
+        if let [path] = before.paths.as_slice() {
+            self.stage_accepted(path, parent, context);
+        } else {
+            for path in &before.paths {
+                self.temporary.editors.review_again(path);
+            }
+        }
+    }
+
+    /// Update in Archive when quitting: quitting stops, every copy stays
+    /// watched, and the chosen edit is staged.
+    fn update_instead_of_quitting<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
+        &mut self,
+        question: Question,
+        parent: &W,
+        context: &egui::Context,
+    ) {
+        let index = question.update.expect("an update was offered");
+        let chosen = question.copies[index].0.path().to_owned();
+        let others = question
+            .copies
+            .iter()
+            .filter(|(copy, concern)| *concern == Concern::Changed && copy.path() != chosen)
+            .map(|(copy, _)| copy.path().to_owned())
+            .collect::<Vec<_>>();
+        self.decide_later(question);
+        for path in &others {
+            self.temporary.editors.review_again(path);
+        }
+        self.stage_accepted(&chosen, parent, context);
+    }
+
+    fn stage_accepted<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
+        &mut self,
+        path: &Path,
+        parent: &W,
+        context: &egui::Context,
+    ) {
+        let document = self.document.clone();
+        let work = &mut self.temporary;
+        let offer = work
+            .copies
+            .iter()
+            .find(|copy| copy.path() == path)
+            .and_then(|copy| {
+                work.editors.accepted_offer(
+                    copy,
+                    self.document_token,
+                    document.as_deref(),
+                    self.source_changed,
+                )
+            });
+        match offer {
+            Some(offer) => self.confirm_editor_offer(offer, parent, context),
+            None => {
+                self.error = Some(
+                    "ArcForge could not stage the edited file. It asks about it again after its next change."
+                        .into(),
+                );
+            }
+        }
+    }
+
+    /// The quit question offers Update in Archive for the first changed
+    /// copy whose edit can be staged now.
+    fn with_update(&self, mut question: Question) -> Question {
+        question.update = (question.why == Why::Exit)
+            .then(|| {
+                question.copies.iter().position(|(copy, concern)| {
+                    *concern == Concern::Changed
+                        && self.temporary.editors.can_update(
+                            copy.path(),
+                            self.document_token,
+                            self.document.as_deref(),
+                            self.source_changed,
+                        )
+                })
+            })
+            .flatten();
+        question
+    }
+
     fn decide_later(&mut self, question: Question) {
         if question.why == Why::Exit {
             self.window_close_canceled = true;
@@ -1845,6 +2104,15 @@ impl ArchiveWorkspace {
                 self.error = Some(
                     "ArcForge could not ask about the changed temporary copies, so it keeps them until it quits.".into(),
                 );
+            }
+            Prompt::BeforeClose(before) => {
+                // Repeating the action closes without asking, as for the
+                // unsaved-changes alert.
+                self.temporary.close_without_update = Some(self.generation);
+                self.error = Some(format!(
+                    "ArcForge could not ask about the changes made in another app, so it {}. Repeat the action to go on without them.",
+                    before.transition.kept()
+                ));
             }
             Prompt::Blocked => self.temporary.blocked.clear(),
             Prompt::Recovery(recovery) => {
@@ -1907,6 +2175,11 @@ impl TemporaryWork {
                 alert: question.alert(appearance),
                 recovery: false,
                 copies: question.copies.len(),
+            },
+            Prompt::BeforeClose(before) => ShownAlert {
+                alert: before.alert(appearance),
+                recovery: false,
+                copies: before.paths.len(),
             },
             Prompt::Blocked => ShownAlert {
                 alert: blocked_alert(&self.blocked, appearance),

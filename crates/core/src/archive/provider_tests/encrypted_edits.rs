@@ -253,13 +253,29 @@ fn a_new_password_encrypts_every_file() {
                 .any(|entry| entry.is_directory && entry.encrypted)
         );
         if let Some(old) = old {
-            assert!(matches!(
-                open_with(&destination, old).unwrap_err(),
-                ArchiveError::WrongPassword {
+            match open_with(&destination, old) {
+                Err(ArchiveError::WrongPassword {
                     evidence: PasswordEvidence::CheckValue,
                     ..
+                }) => {}
+                Ok(unverified) => {
+                    // The preliminary AES password check can match by chance.
+                    // A complete read must reject the old password for every file.
+                    for (path, _, _) in &contents {
+                        let error = read(&unverified, id(&unverified, path))
+                            .expect_err("the previous password opened a rewritten entry");
+                        assert!(
+                            matches!(
+                                error,
+                                ArchiveError::WrongPassword { .. }
+                                    | ArchiveError::InvalidArchive(_)
+                            ),
+                            "{name} {path}: {error}"
+                        );
+                    }
                 }
-            ));
+                Err(error) => panic!("{name}: {error}"),
+            }
         }
     }
 }

@@ -6,8 +6,10 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-#[cfg(target_os = "linux")]
-use arcforge_core::archive::temporary::{CopyOrigin, Sensitivity, TemporaryCopy};
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+use arcforge_core::archive::temporary::{
+    CopyOptions, CopyOrigin, PrivateFolder, Sensitivity, Session, TemporaryCopy,
+};
 use arcforge_core::archive::{
     ArchiveCapability, CancellationToken, EntryId, EntryKind, ExtractionProgress, NameState,
 };
@@ -15,6 +17,9 @@ use arcforge_core::archive::{
 use arcforge_core::archive::{
     ArchiveError, ExtractionLimits, ExtractionStatus, PromisedExtraction, extract_promised,
 };
+
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+use arcforge_core::archive::ArchiveLimits;
 
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 use super::folder_key;
@@ -26,12 +31,48 @@ use crate::{ArchiveWorkspace, RowKey, native_path};
 #[cfg(target_os = "macos")]
 type PromiseWriter = Arc<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
 
+/// Write a recovery-folder copy for an app that reads the file URL, once,
+/// and give its path.
+#[cfg(target_os = "macos")]
+type AppOpener = Arc<dyn Fn() -> Result<std::path::PathBuf, String> + Send + Sync>;
+
 #[cfg(target_os = "macos")]
 pub struct ArchiveDragRequest {
     pub name: String,
     pub directory: bool,
+    /// Finder's file promise: extract into the destination it names.
     pub write: PromiseWriter,
+    /// An app or the Dock reads a file URL instead. `None` when the drag
+    /// offers apps nothing: it holds a folder, or more than
+    /// [`APP_DRAG_LIMIT`] bytes.
+    pub open: Option<AppOpener>,
+    /// Told as the drag ends that Finder took the promise, whatever read
+    /// the file URL while the button was held. The Dock, which asks for the
+    /// promise too but gets the file URL, does not tell it.
+    pub claimed: PromiseClaim,
 }
+
+#[cfg(target_os = "macos")]
+pub type PromiseClaim = Arc<dyn Fn() + Send + Sync>;
+
+/// The most a drag writes for a receiver that asks while the pointer is only
+/// passing over it. On macOS, AppKit asks for a file URL on the main thread
+/// and waits for the answer, and Finder and the Dock ask during the hold,
+/// so the copy is written then, with the window waiting and no Stop. A
+/// larger selection, or one with a folder, goes only to Finder, which takes
+/// the promise and extracts with progress and Stop. On Wayland, a GTK 3
+/// receiver such as Thunar asks for the file list during motion and refuses
+/// the drop until it has it, while the compositor delivers the drop without
+/// waiting for the source; such a selection is written when it asks. On
+/// Windows, File Explorer can give the paths to an app through a shortcut or
+/// a program in its window, so such a selection goes to Explorer as copies
+/// that can stay.
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+pub const APP_DRAG_LIMIT: u64 = 128 * 1024 * 1024;
+
+/// What ends a macOS drag: whether the receiver took it.
+#[cfg(target_os = "macos")]
+pub type ArchiveDragEnded = Box<dyn FnOnce(bool)>;
 
 #[cfg(windows)]
 pub struct WindowsArchiveDrop {
@@ -41,22 +82,69 @@ pub struct WindowsArchiveDrop {
 
 #[cfg(windows)]
 pub struct WindowsArchiveDragRequest {
+    /// Explorer copies a private staging folder that goes after the drop.
     pub stage: Box<dyn FnOnce() -> Result<WindowsArchiveDrop, String> + Send>,
+    /// An app gets recovery-folder copies that stay and are watched.
+    /// Ask to preserve archived metadata when Explorer may copy the files.
+    pub open: Box<dyn FnOnce(bool) -> Result<AppCopies, String> + Send>,
+    /// Whether Explorer gets `open`'s copies instead of the staging: files
+    /// within [`APP_DRAG_LIMIT`] that may be opened by an app. Explorer can give the paths to an app
+    /// through a shortcut or a program in its window, and then the copies
+    /// stay and are watched; they go when Explorer reports that it copied
+    /// them.
+    pub explorer_copies: bool,
     pub cancel: Box<dyn Fn()>,
     pub complete: Box<dyn FnOnce(Result<bool, String>)>,
 }
 
-#[cfg(target_os = "linux")]
-pub struct WaylandArchiveFiles {
-    pub paths: Vec<std::path::PathBuf>,
-    pub hand_off: Box<dyn FnOnce() -> Result<(), String> + Send>,
+/// Recovery-folder copies written for an app that takes the dragged
+/// files, as Open in Default App writes them.
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+pub struct AppCopies {
+    paths: Vec<std::path::PathBuf>,
+    copies: Vec<TemporaryCopy>,
+    staging: Option<PrivateFolder>,
+    warnings: Vec<String>,
+    document: Arc<PreparedDocument>,
+    progress: Arc<Mutex<Progress>>,
+    repaint: egui::Context,
 }
 
+/// The paths of copies for an app, named before anything is written,
+/// and the work that writes them there.
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+pub struct PlannedAppCopies {
+    pub paths: Vec<std::path::PathBuf>,
+    /// Write the files at `paths`. Only a drop calls it.
+    pub write: Box<dyn FnOnce() -> Result<AppCopies, String> + Send>,
+}
+
+/// A drag to another Linux client, over Wayland or X11.
 #[cfg(target_os = "linux")]
-pub struct WaylandArchiveDragRequest {
-    pub prepare: Box<dyn FnOnce() -> Result<WaylandArchiveFiles, String> + Send>,
+pub struct LinuxArchiveDragRequest {
+    /// Name the paths without writing: an X11 file manager such as Thunar
+    /// asks for the list while the button is held, and refuses the drop
+    /// until it has one.
+    pub plan: Box<dyn FnOnce() -> Result<PlannedAppCopies, String> + Send>,
     pub canceled: Box<dyn Fn() -> bool + Send>,
+    /// What the cursor shows. X11 has no drag image or cursor of its own,
+    /// so the source sets the window's cursor; a Wayland compositor draws
+    /// its own and never calls this.
+    pub feedback: Box<dyn Fn(DropFeedback) + Send>,
     pub complete: Box<dyn FnOnce(Result<bool, String>) + Send>,
+    /// Whether the files may be written before the drop, for a Wayland
+    /// receiver that asks for the list while the pointer is over it: only
+    /// files within [`APP_DRAG_LIMIT`], as a macOS drag offers apps.
+    pub early: bool,
+}
+
+/// Whether the window under the pointer takes the dragged files.
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DropFeedback {
+    Copy,
+    Refused,
+    Ended,
 }
 
 pub struct ArchiveDragWork {
@@ -70,10 +158,32 @@ struct Progress {
     current: Option<ExtractionProgress>,
     failed: bool,
     results: Vec<PromiseOutcome>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     handed_off: Vec<TemporaryCopy>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     handoff_warnings: Vec<String>,
+    /// An app, not a file manager, received copies.
+    #[cfg(any(target_os = "macos", windows))]
+    to_app: bool,
+    /// Copies an app read while the button was held, kept until the drag
+    /// ends: the drop may still go elsewhere.
+    #[cfg(target_os = "macos")]
+    pending: Vec<AppCopies>,
+    /// Finder took a promised file, told just before the drag ends. The
+    /// write itself does not tell: the Dock's write may come first.
+    #[cfg(target_os = "macos")]
+    promised: bool,
+    /// Why a file URL read during the drag could not be written. Reported
+    /// only if the drop went to an app: Finder may still take the promise.
+    #[cfg(target_os = "macos")]
+    open_errors: Vec<String>,
+    /// Once AppKit ends the drag, only an app that took the drop may read a
+    /// late file URL. None means the drag is still in progress.
+    #[cfg(target_os = "macos")]
+    ended_in_app: Option<bool>,
+    /// The cursor an X11 drag asks for while the button is held.
+    #[cfg(target_os = "linux")]
+    cursor: Option<egui::CursorIcon>,
 }
 
 struct PromiseOutcome {
@@ -83,6 +193,7 @@ struct PromiseOutcome {
     mark: arcforge_core::archive::DownloadMarkOutcome,
 }
 
+#[derive(Clone)]
 struct Selection {
     #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     path: String,
@@ -165,74 +276,266 @@ impl ArchiveWorkspace {
 
     #[cfg(target_os = "macos")]
     pub fn prepare_native_archive_drag(
-        &self,
+        &mut self,
         context: &egui::Context,
-    ) -> Option<(Vec<ArchiveDragRequest>, ArchiveDragWork)> {
+    ) -> Option<(Vec<ArchiveDragRequest>, ArchiveDragEnded, ArchiveDragWork)> {
         let selections = self.drag_selection(context)?;
-        let document = self.document.as_ref()?;
+        let document = Arc::clone(self.document.as_ref()?);
+        let session = self.temporary.session();
+        let origin = CopyOrigin {
+            document: self.document_token,
+            generation: self.generation,
+        };
         let work = ArchiveDragWork::new();
+        let for_apps = offers_apps(&document, &selections);
         let mut promises = Vec::with_capacity(selections.len());
         for (name, selection) in selections {
             let directory = selection.directory;
-            let document = Arc::clone(document);
-            let repaint = context.clone();
-            let cancel = work.cancel.clone();
-            let state = work.state.clone();
+            let open = for_apps.then(|| {
+                self.app_opener(AppCopyPlan {
+                    document: Arc::clone(&document),
+                    selections: vec![(name.clone(), selection.clone())],
+                    // A session that could not start fails the read.
+                    session: match &session {
+                        Ok(session) => Arc::clone(session),
+                        Err(error) => {
+                            let error = error.clone();
+                            return Arc::new(move || Err(error.clone())) as AppOpener;
+                        }
+                    },
+                    copy_options: CopyOptions {
+                        origin,
+                        ..CopyOptions::default()
+                    },
+                    cancel: work.cancel.clone(),
+                    progress: work.state.clone(),
+                    repaint: context.clone(),
+                })
+            });
             promises.push(ArchiveDragRequest {
                 name,
                 directory,
-                write: Arc::new(move |destination| {
-                    let update = |change: &mut dyn FnMut(&mut Progress)| {
-                        if let Ok(mut state) = state.lock() {
-                            change(&mut state);
-                        }
-                        repaint.request_repaint();
-                    };
-                    if cancel.is_cancelled() {
-                        return Err(native_path::archive_error(&ArchiveError::Cancelled));
-                    }
-                    update(&mut |progress| {
-                        progress.writing = true;
-                        progress.current = None;
-                    });
-                    let result = write_promise(
-                        &document,
-                        &selection,
-                        destination,
-                        &cancel,
-                        &mut |current| {
-                            update(&mut |progress| progress.current = Some(current.clone()));
-                        },
-                    );
-                    let outcome = match result {
-                        Ok(outcome) => outcome,
-                        Err(error) => PromiseOutcome {
-                            delivery: Err(error),
-                            warning: None,
-                        },
-                    };
-                    let delivery = outcome.delivery.clone();
-                    if let Ok(mut progress) = state.lock() {
-                        progress.writing = false;
-                        progress.current = None;
-                        progress.results.push(outcome);
-                    }
-                    repaint.request_repaint();
-                    delivery
-                }),
+                write: self.promise_writer(&document, selection, &work, context),
+                open,
+                claimed: promise_claim(&work),
             });
         }
-        Some((promises, work))
+        let state = work.state.clone();
+        let repaint = context.clone();
+        let ended: ArchiveDragEnded = Box::new(move |accepted| {
+            let Ok(mut progress) = state.lock() else {
+                return;
+            };
+            let pending = std::mem::take(&mut progress.pending);
+            let open_errors = std::mem::take(&mut progress.open_errors);
+            // Finder took a promise: an app did not get the copies it read
+            // while the button was held.
+            let to_app = accepted && !progress.promised;
+            progress.ended_in_app = Some(to_app);
+            if to_app && !open_errors.is_empty() {
+                progress.results.push(PromiseOutcome {
+                    delivery: Err(open_errors.join("\n")),
+                    warning: None,
+                });
+            }
+            drop(progress);
+            let handed = !pending.is_empty() && to_app;
+            let mut errors = Vec::new();
+            for copies in pending {
+                if to_app {
+                    errors.extend(copies.hand_off_published().err());
+                } else {
+                    copies.withdraw();
+                }
+            }
+            if let Ok(mut progress) = state.lock()
+                && handed
+            {
+                let warnings = std::mem::take(&mut progress.handoff_warnings);
+                progress.results.push(PromiseOutcome {
+                    delivery: if errors.is_empty() {
+                        Ok(())
+                    } else {
+                        Err(errors.join("\n"))
+                    },
+                    warning: (!warnings.is_empty()).then(|| warnings.join("\n")),
+                });
+            }
+            repaint.request_repaint();
+        });
+        Some((promises, ended, work))
+    }
+
+    /// The file URL an app or the Dock reads: write the copies once, keep
+    /// them until the drag ends, and give the same path to every read.
+    #[cfg(target_os = "macos")]
+    fn app_opener(&self, plan: AppCopyPlan) -> AppOpener {
+        let state = plan.progress.clone();
+        let repaint = plan.repaint.clone();
+        let plan = Mutex::new(Some(plan));
+        let opened = Mutex::new(None::<Result<std::path::PathBuf, String>>);
+        Arc::new(move || {
+            let mut opened = opened
+                .lock()
+                .map_err(|_| "The dropped file could not be written".to_owned())?;
+            if state
+                .lock()
+                .map_err(|_| "The workspace could not register the dropped files")?
+                .ended_in_app
+                == Some(false)
+            {
+                return Err(native_path::archive_error(&ArchiveError::Cancelled));
+            }
+            if let Some(result) = opened.as_ref() {
+                return result.clone();
+            }
+            let plan = plan.lock().ok().and_then(|mut plan| plan.take());
+            let result = plan
+                .ok_or_else(|| "The dropped file could not be written".to_owned())
+                .and_then(AppCopyPlan::write)
+                .and_then(|copies| {
+                    let path = copies
+                        .paths()
+                        .first()
+                        .cloned()
+                        .ok_or("The drag has no file to give.")?;
+                    let mut progress = state
+                        .lock()
+                        .map_err(|_| "The workspace could not register the dropped files")?;
+                    match progress.ended_in_app {
+                        None => progress.pending.push(copies),
+                        Some(true) => {
+                            drop(progress);
+                            copies.hand_off()?;
+                        }
+                        Some(false) => {
+                            drop(progress);
+                            copies.withdraw();
+                            return Err(native_path::archive_error(&ArchiveError::Cancelled));
+                        }
+                    }
+                    Ok(path)
+                });
+            if let Ok(mut progress) = state.lock() {
+                progress.writing = false;
+                progress.current = None;
+                match (&result, progress.ended_in_app) {
+                    (Ok(_), Some(true)) => {
+                        let warnings = std::mem::take(&mut progress.handoff_warnings);
+                        progress.results.push(PromiseOutcome {
+                            delivery: Ok(()),
+                            warning: (!warnings.is_empty()).then(|| warnings.join("\n")),
+                        });
+                    }
+                    (Err(error), Some(true)) => progress.results.push(PromiseOutcome {
+                        delivery: Err(error.clone()),
+                        warning: None,
+                    }),
+                    (Err(error), None) => progress.open_errors.push(error.clone()),
+                    _ => {}
+                }
+            }
+            repaint.request_repaint();
+            *opened = Some(result.clone());
+            result
+        })
+    }
+
+    /// Finder's promise: extract the selection into the destination it
+    /// names.
+    #[cfg(target_os = "macos")]
+    fn promise_writer(
+        &self,
+        document: &Arc<PreparedDocument>,
+        selection: Selection,
+        work: &ArchiveDragWork,
+        context: &egui::Context,
+    ) -> PromiseWriter {
+        let document = Arc::clone(document);
+        let repaint = context.clone();
+        let cancel = work.cancel.clone();
+        let state = work.state.clone();
+        Arc::new(move |destination| {
+            let update = |change: &mut dyn FnMut(&mut Progress)| {
+                if let Ok(mut state) = state.lock() {
+                    change(&mut state);
+                }
+                repaint.request_repaint();
+            };
+            if cancel.is_cancelled() {
+                return Err(native_path::archive_error(&ArchiveError::Cancelled));
+            }
+            update(&mut |progress| {
+                progress.writing = true;
+                progress.current = None;
+            });
+            let result = write_promise(
+                &document,
+                &selection,
+                destination,
+                &cancel,
+                &mut |current| {
+                    update(&mut |progress| progress.current = Some(current.clone()));
+                },
+            );
+            let outcome = match result {
+                Ok(outcome) => outcome,
+                Err(error) => PromiseOutcome {
+                    delivery: Err(error),
+                    warning: None,
+                },
+            };
+            let delivery = outcome.delivery.clone();
+            if let Ok(mut progress) = state.lock() {
+                progress.writing = false;
+                progress.current = None;
+                progress.results.push(outcome);
+            }
+            repaint.request_repaint();
+            delivery
+        })
     }
 
     #[cfg(windows)]
     pub fn prepare_windows_archive_drag(
-        &self,
+        &mut self,
         context: &egui::Context,
     ) -> Option<(WindowsArchiveDragRequest, ArchiveDragWork)> {
         let selections = self.drag_selection(context)?;
         let document = Arc::clone(self.document.as_ref()?);
+        let session = self.temporary.session();
+        let origin = CopyOrigin {
+            document: self.document_token,
+            generation: self.generation,
+        };
         let work = ArchiveDragWork::new();
+        let explorer_copies = offers_apps(&document, &selections)
+            && selections
+                .iter()
+                .all(|(name, _)| !crate::open_file::opens_as_program(Path::new(name)));
+        let copies = (
+            Arc::clone(&document),
+            selections.clone(),
+            work.cancel.clone(),
+            work.state.clone(),
+            context.clone(),
+        );
+        let open = move |preserve_metadata| {
+            let (document, selections, cancel, progress, repaint) = copies;
+            AppCopyPlan {
+                document,
+                selections,
+                session: session?,
+                copy_options: CopyOptions {
+                    origin,
+                    preserve_metadata,
+                },
+                cancel,
+                progress,
+                repaint,
+            }
+            .write()
+        };
         let stop = work.cancel.clone();
         let cancel = work.cancel.clone();
         let stopped = work.cancel.clone();
@@ -265,11 +568,12 @@ impl ArchiveWorkspace {
                 state.writing = false;
                 state.current = None;
                 if !matches!(result, Ok(false)) && !stopped.is_cancelled() {
-                    let warning = notices
+                    let mut items = notices
                         .lock()
-                        .ok()
-                        .filter(|items| !items.is_empty())
-                        .map(|items| items.join("\n"));
+                        .map(|items| items.clone())
+                        .unwrap_or_default();
+                    items.append(&mut state.handoff_warnings);
+                    let warning = (!items.is_empty()).then(|| items.join("\n"));
                     state.results.push(PromiseOutcome {
                         delivery: result.map(|_| ()),
                         warning,
@@ -282,6 +586,8 @@ impl ArchiveWorkspace {
         Some((
             WindowsArchiveDragRequest {
                 stage: Box::new(stage),
+                open: Box::new(open),
+                explorer_copies,
                 cancel: Box::new(move || stop.cancel()),
                 complete: Box::new(complete),
             },
@@ -290,10 +596,10 @@ impl ArchiveWorkspace {
     }
 
     #[cfg(target_os = "linux")]
-    pub fn prepare_wayland_archive_drag(
+    pub fn prepare_linux_archive_drag(
         &mut self,
         context: &egui::Context,
-    ) -> Option<(WaylandArchiveDragRequest, ArchiveDragWork)> {
+    ) -> Option<(LinuxArchiveDragRequest, ArchiveDragWork)> {
         let selections = self.drag_selection(context)?;
         let document = Arc::clone(self.document.as_ref()?);
         let session = self.temporary.session().ok()?;
@@ -302,98 +608,35 @@ impl ArchiveWorkspace {
             generation: self.generation,
         };
         let work = ArchiveDragWork::new();
-        let cancel_write = work.cancel.clone();
         let checks = work.cancel.clone();
-        let progress = work.state.clone();
         let results = work.state.clone();
-        let repaint = context.clone();
+        let pointing = work.state.clone();
         let finished = context.clone();
-        let prepare = move || {
-            if let Ok(mut state) = progress.lock() {
-                state.writing = true;
+        let cursor_repaint = context.clone();
+        let feedback = move |feedback: DropFeedback| {
+            if let Ok(mut state) = pointing.lock() {
+                state.cursor = match feedback {
+                    DropFeedback::Copy => Some(egui::CursorIcon::Copy),
+                    DropFeedback::Refused => Some(egui::CursorIcon::NoDrop),
+                    DropFeedback::Ended => None,
+                };
             }
-            repaint.request_repaint();
-            let staging = selections
-                .iter()
-                .any(|(_, selection)| selection.directory)
-                .then(|| session.private_folder("archive-drop", Sensitivity::Sensitive))
-                .transpose()
-                .map_err(|error| error.to_string())?;
-            let mut paths = Vec::with_capacity(selections.len());
-            let mut copies = Vec::new();
-            let mut warnings = Vec::new();
-            for (index, (name, selection)) in selections.iter().enumerate() {
-                if cancel_write.is_cancelled() {
-                    return Err(native_path::archive_error(&ArchiveError::Cancelled));
-                }
-                if selection.directory {
-                    let staging = staging
-                        .as_ref()
-                        .expect("directory selections have a staging folder");
-                    let slot = index.to_string();
-                    staging
-                        .dir()
-                        .create_dir(&slot)
-                        .map_err(|error| error.to_string())?;
-                    let path = staging.path().join(slot).join(name);
-                    let outcome = write_promise(
-                        &document,
-                        selection,
-                        &path,
-                        &cancel_write,
-                        &mut |current| {
-                            if let Ok(mut state) = progress.lock() {
-                                state.current = Some(current);
-                            }
-                            repaint.request_repaint();
-                        },
-                    )?;
-                    outcome.delivery?;
-                    warnings.extend(outcome.warning);
-                    paths.push(path);
-                } else {
-                    let entry = selection
-                        .entry
-                        .ok_or("A selected file has no archive entry.")?;
-                    let copy = crate::open_file::prepare(
-                        &session,
-                        &document.snapshot,
-                        entry,
-                        origin,
-                        &cancel_write,
-                    )
-                    .map_err(|error| drop_error(&error))?;
-                    paths.push(copy.path().to_owned());
-                    copies.push(copy);
-                }
-            }
-            Ok(WaylandArchiveFiles {
-                paths,
-                hand_off: Box::new(move || {
-                    let mut copies = copies;
-                    let recorded = copies
-                        .iter_mut()
-                        .try_for_each(|copy| copy.mark_dragged_out(&document.snapshot));
-                    let retained = match (recorded, staging) {
-                        (Ok(()), Some(staging)) => staging.keep_after_handoff(),
-                        (result, _) => result,
-                    };
-                    if let Err(error) = retained {
-                        for copy in copies {
-                            let _ = copy.remove();
-                        }
-                        return Err(format!("The temporary copy could not be recorded: {error}"));
-                    }
-                    let mut state = progress.lock().map_err(|_| {
-                        "The workspace could not register the dropped files".to_owned()
-                    })?;
-                    state.handed_off.extend(copies);
-                    state.handoff_warnings = warnings;
-                    repaint.request_repaint();
-                    Ok(())
-                }),
-            })
+            cursor_repaint.request_repaint();
         };
+        let early = offers_apps(&document, &selections);
+        let copies = AppCopyPlan {
+            document,
+            selections,
+            session,
+            copy_options: CopyOptions {
+                origin,
+                ..CopyOptions::default()
+            },
+            cancel: work.cancel.clone(),
+            progress: work.state.clone(),
+            repaint: context.clone(),
+        };
+        let plan = move || copies.plan();
         let complete = move |result: Result<bool, String>| {
             if let Ok(mut state) = results.lock() {
                 state.writing = false;
@@ -409,10 +652,12 @@ impl ArchiveWorkspace {
             finished.request_repaint();
         };
         Some((
-            WaylandArchiveDragRequest {
-                prepare: Box::new(prepare),
+            LinuxArchiveDragRequest {
+                plan: Box::new(plan),
                 canceled: Box::new(move || checks.is_cancelled()),
+                feedback: Box::new(feedback),
                 complete: Box::new(complete),
+                early,
             },
             work,
         ))
@@ -422,6 +667,14 @@ impl ArchiveWorkspace {
         egui::DragAndDrop::clear_payload(context);
         context.stop_dragging();
         self.archive_drags.push(work);
+    }
+
+    /// The cursor an X11 drag asks for, while the button is held.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn archive_drag_cursor(&self) -> Option<egui::CursorIcon> {
+        self.archive_drags
+            .iter()
+            .find_map(|work| work.state.lock().ok().and_then(|state| state.cursor))
     }
 
     pub(crate) fn archive_drag_writing(&self) -> bool {
@@ -454,15 +707,21 @@ impl ArchiveWorkspace {
             let Ok(mut progress) = work.state.lock() else {
                 continue;
             };
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
             for copy in std::mem::take(&mut progress.handed_off) {
                 self.temporary.adopt(copy, true);
             }
             for outcome in std::mem::take(&mut progress.results) {
                 let error = outcome.delivery.err();
                 progress.failed |= error.is_some();
+                #[cfg(any(target_os = "macos", windows))]
+                let to_app = progress.to_app;
+                #[cfg(target_os = "linux")]
+                let to_app = false;
                 self.status = if progress.failed {
                     "One or more dropped items could not be extracted".into()
+                } else if to_app {
+                    "Gave the dropped items to the app".into()
                 } else {
                     if cfg!(windows) {
                         "Copied to File Explorer"
@@ -516,6 +775,52 @@ impl ArchiveWorkspace {
     }
 }
 
+/// Whether a drag offers apps and the Dock its files: only files whose
+/// size the archive records and that hold at most [`APP_DRAG_LIMIT`] bytes
+/// together. A link, whose data is another entry's, is left out, and so is
+/// a file whose reading decodes more than that first, as the files before
+/// it in a solid archive or a compressed TAR.
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+fn offers_apps(document: &PreparedDocument, selections: &[(String, Selection)]) -> bool {
+    let limits = ArchiveLimits {
+        max_preview_bytes: APP_DRAG_LIMIT,
+        ..ArchiveLimits::default()
+    };
+    within_app_limit(selections.iter().map(|(_, selection)| {
+        let id = selection.entry.filter(|_| !selection.directory)?;
+        document
+            .entry(id)
+            .filter(|entry| entry.kind == EntryKind::File && entry.link.is_none())
+            .filter(|_| document.snapshot.preview_within(id, &limits))
+            .and_then(|entry| entry.recorded_size())
+    }))
+}
+
+/// Whether every item is a file, given as `Some(size)`, and the files hold
+/// at most [`APP_DRAG_LIMIT`] bytes together.
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+pub(crate) fn within_app_limit(sizes: impl IntoIterator<Item = Option<u64>>) -> bool {
+    let mut total = 0_u64;
+    sizes.into_iter().all(|size| {
+        size.is_some_and(|size| {
+            total = total.saturating_add(size);
+            total <= APP_DRAG_LIMIT
+        })
+    })
+}
+
+/// Record that Finder took a promised file, told on the main thread just
+/// before the drag's end decides where its copies go.
+#[cfg(target_os = "macos")]
+fn promise_claim(work: &ArchiveDragWork) -> PromiseClaim {
+    let state = work.state.clone();
+    Arc::new(move || {
+        if let Ok(mut progress) = state.lock() {
+            progress.promised = true;
+        }
+    })
+}
+
 impl ArchiveDragWork {
     fn new() -> Self {
         Self {
@@ -526,6 +831,238 @@ impl ArchiveDragWork {
 
     fn writing(&self) -> bool {
         self.state.lock().is_ok_and(|state| state.writing)
+    }
+}
+
+/// What a drag to another app needs to write recovery-folder copies.
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+struct AppCopyPlan {
+    document: Arc<PreparedDocument>,
+    selections: Vec<(String, Selection)>,
+    session: Arc<Session>,
+    copy_options: CopyOptions,
+    cancel: CancellationToken,
+    progress: Arc<Mutex<Progress>>,
+    repaint: egui::Context,
+}
+
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+impl AppCopyPlan {
+    /// Name the paths without writing anything. Folders go to one private
+    /// folder, each in a numbered slot; files to copies of their own.
+    fn plan(self) -> Result<PlannedAppCopies, String> {
+        let Self {
+            document,
+            selections,
+            session,
+            copy_options,
+            cancel,
+            progress,
+            repaint,
+        } = self;
+        let staging = selections
+            .iter()
+            .any(|(_, selection)| selection.directory)
+            .then(|| session.reserve());
+        let mut paths = Vec::with_capacity(selections.len());
+        let mut files = Vec::new();
+        for (index, (name, selection)) in selections.iter().enumerate() {
+            // A colon can turn a Windows leaf into an alternate stream.
+            if cfg!(windows) && name.contains(':') {
+                return Err("The selected name cannot be given to another app.".into());
+            }
+            if selection.directory {
+                let staging = staging
+                    .as_ref()
+                    .expect("directory selections have a staging folder");
+                paths.push(
+                    session
+                        .planned_folder(staging)
+                        .join(index.to_string())
+                        .join(name),
+                );
+            } else {
+                let entry = selection
+                    .entry
+                    .ok_or("A selected file has no archive entry.")?;
+                let reserved = session.reserve();
+                paths.push(
+                    crate::open_file::planned(
+                        &session,
+                        &reserved,
+                        &document.snapshot,
+                        entry,
+                        &cancel,
+                    )
+                    .map_err(|error| drop_error(&error))?,
+                );
+                files.push((reserved, entry));
+            }
+        }
+        let planned = paths.clone();
+        let write = move || {
+            if let Ok(mut state) = progress.lock() {
+                state.writing = true;
+            }
+            repaint.request_repaint();
+            let staging = staging
+                .map(|reserved| {
+                    session.private_folder_in(reserved, "archive-drop", Sensitivity::Sensitive)
+                })
+                .transpose()
+                .map_err(|error| error.to_string())?;
+            let mut files = files.into_iter();
+            let mut paths = Vec::with_capacity(selections.len());
+            let mut copies: Vec<TemporaryCopy> = Vec::new();
+            let mut warnings = Vec::new();
+            for (index, (name, selection)) in selections.iter().enumerate() {
+                if cancel.is_cancelled() {
+                    for copy in copies {
+                        let _ = copy.remove();
+                    }
+                    return Err(native_path::archive_error(&ArchiveError::Cancelled));
+                }
+                if selection.directory {
+                    let staging = staging
+                        .as_ref()
+                        .expect("directory selections have a staging folder");
+                    let slot = index.to_string();
+                    staging
+                        .dir()
+                        .create_dir(&slot)
+                        .map_err(|error| error.to_string())?;
+                    let path = staging.path().join(slot).join(name);
+                    let outcome =
+                        write_promise(&document, selection, &path, &cancel, &mut |current| {
+                            if let Ok(mut state) = progress.lock() {
+                                state.current = Some(current);
+                            }
+                            repaint.request_repaint();
+                        })?;
+                    outcome.delivery?;
+                    warnings.extend(outcome.warning);
+                    paths.push(path);
+                } else {
+                    let (reserved, entry) = files
+                        .next()
+                        .expect("every selected file has a reserved copy");
+                    let copy = crate::open_file::prepare_in(
+                        &session,
+                        reserved,
+                        &document.snapshot,
+                        entry,
+                        copy_options,
+                        &cancel,
+                    )
+                    .map_err(|error| drop_error(&error))?;
+                    paths.push(copy.path().to_owned());
+                    copies.push(copy);
+                }
+            }
+            // A receiver may already hold the planned list.
+            if paths != planned {
+                for copy in copies {
+                    let _ = copy.remove();
+                }
+                return Err("The dropped files were not written where they were promised.".into());
+            }
+            Ok(AppCopies {
+                paths,
+                copies,
+                staging,
+                warnings,
+                document,
+                progress,
+                repaint,
+            })
+        };
+        Ok(PlannedAppCopies {
+            paths,
+            write: Box::new(write),
+        })
+    }
+
+    /// Write the copies now: the receiver is waiting for them.
+    #[cfg(any(target_os = "macos", windows))]
+    fn write(self) -> Result<AppCopies, String> {
+        (self.plan()?.write)()
+    }
+}
+
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+impl AppCopies {
+    pub fn paths(&self) -> &[std::path::PathBuf] {
+        &self.paths
+    }
+
+    /// Record the copies as handed to another app, so that they stay in
+    /// the recovery folder and are watched.
+    pub fn hand_off(self) -> Result<(), String> {
+        self.record_handoff(false)
+    }
+
+    /// Record an accepted drop whose files were already shared. The
+    /// receiver may have opened or edited them before it accepted the drop.
+    pub fn hand_off_published(self) -> Result<(), String> {
+        self.record_handoff(true)
+    }
+
+    fn record_handoff(self, already_published: bool) -> Result<(), String> {
+        let Self {
+            mut copies,
+            staging,
+            warnings,
+            document,
+            progress,
+            repaint,
+            ..
+        } = self;
+        let mut recorded = Ok(());
+        for copy in &mut copies {
+            if already_published {
+                copy.mark_handed_off();
+            }
+            if let Err(error) = copy.mark_dragged_out(&document.snapshot) {
+                if recorded.is_ok() {
+                    recorded = Err(error);
+                }
+                if !already_published {
+                    break;
+                }
+            }
+        }
+        let retained = match (recorded, staging) {
+            (Ok(()), Some(staging)) => staging.keep_after_handoff(),
+            (result, _) => result,
+        };
+        if let Err(error) = retained {
+            if !already_published {
+                for copy in copies {
+                    let _ = copy.remove();
+                }
+            }
+            return Err(format!("The temporary copy could not be recorded: {error}"));
+        }
+        let mut state = progress
+            .lock()
+            .map_err(|_| "The workspace could not register the dropped files".to_owned())?;
+        state.handed_off.extend(copies);
+        state.handoff_warnings.extend(warnings);
+        #[cfg(any(target_os = "macos", windows))]
+        {
+            state.to_app = true;
+        }
+        repaint.request_repaint();
+        Ok(())
+    }
+
+    /// Remove copies that no app received. The private folder of dragged
+    /// folders goes with its handle.
+    #[cfg(target_os = "macos")]
+    fn withdraw(self) {
+        for copy in self.copies {
+            let _ = copy.remove();
+        }
     }
 }
 

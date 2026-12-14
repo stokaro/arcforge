@@ -29,6 +29,8 @@ mod trash;
 #[cfg(target_os = "linux")]
 pub mod wayland_drag;
 mod window;
+#[cfg(target_os = "linux")]
+pub mod x11_drag;
 
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub use notification::{notifications_unavailable, notify};

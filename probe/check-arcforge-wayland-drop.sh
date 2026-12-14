@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# Drive the actual ArcForge workspace and the same Nautilus folder three times.
+# Drive the actual ArcForge workspace and the same Nautilus (GTK 4) or Thunar
+# (GTK 3) folder three times.
 set -euo pipefail
 
 application=$1
 output=$2
 mode=${3:-nautilus}
-[[ "$mode" == editor || "$mode" == restart || "$mode" == closed || "$mode" == nautilus || "$mode" == directory || "$mode" == mixed ]]
+[[ "$mode" == editor || "$mode" == restart || "$mode" == closed || "$mode" == nautilus || "$mode" == thunar || "$mode" == directory || "$mode" == mixed ]]
+receiver_name=Nautilus
+if [[ "$mode" == thunar ]]; then receiver_name=Thunar; fi
 mkdir -p "$output"
 output=$(realpath "$output")
 export XDG_RUNTIME_DIR="$output/runtime" TMPDIR="$output/private"
@@ -94,6 +97,8 @@ receiver_log="$output/receiver-protocol.log"
 if [[ "$mode" == editor || "$mode" == restart || "$mode" == closed ]]; then
     target_title='Mousepad'
     WAYLAND_DEBUG=client mousepad > "$output/receiver.log" 2> "$receiver_log" &
+elif [[ "$mode" == thunar ]]; then
+    WAYLAND_DEBUG=client thunar "$destination" > "$output/receiver.log" 2> "$receiver_log" &
 else
     WAYLAND_DEBUG=client nautilus --new-window "$destination" \
         > "$output/receiver.log" 2> "$receiver_log" &
@@ -116,6 +121,11 @@ swaymsg -t get_tree -r > "$output/layout.json"
 
 private_copies() {
     find "$TMPDIR" -type d \( -name 'copy-*' -o -name 'work-*' \) -print | wc -l
+}
+private_copy_matches() {
+    local expected=$1
+    [[ $(private_copies) -eq "$expected" ]] &&
+        [[ $(find "$TMPDIR" -type f -name "$filename" -exec cmp -s "$output/fixture.txt" {} \; -print | wc -l) -eq "$expected" ]]
 }
 fixture_point() {
     awk -v row="$1" 'index($0, "wayland archive drag: fixture row " row "\t") {
@@ -273,11 +283,23 @@ for scene in "${scenes[@]}"; do
         "$src_line" 'wayland archive drag: offer '
     wait_for 'the receiver accepting the offered URI format' fresh_lines "$receiver_log" \
         "$dst_line" 'wl_data_offer[@#][0-9]+\.accept\([^)]*"text/uri-list"\)'
-    [[ $(private_copies) -eq "$existing" && ! -e "$destination/$filename" && ! -e "$destination/$standalone" ]]
-    printf '%s: hovered over the receiver without creating another private copy\n' "$scene"
+    # Thunar requires the list during hover. Nautilus can prefetch the list
+    # too, so use the receiver's request to distinguish its two paths.
+    if [[ "$mode" == thunar ]] || { [[ "$mode" == nautilus ]] &&
+        fresh_lines "$receiver_log" "$dst_line" 'wl_data_offer[@#][0-9]+\.receive\("text/uri-list"'; }; then
+        wait_for "the exact private copy for $receiver_name's hover request" private_copy_matches "$((existing + 1))"
+        printf '%s: %s requested the list during hover and ArcForge prepared the exact private copy\n' "$scene" "$receiver_name"
+    else
+        if [[ $(private_copies) -ne "$existing" ]]; then
+            printf '%s: unexpected private copy during hover over %s\n' "$scene" "$receiver_name" >&2
+            exit 1
+        fi
+        printf '%s: hovered over the receiver without creating another private copy\n' "$scene"
+    fi
+    [[ ! -e "$destination/$filename" && ! -e "$destination/$standalone" ]]
     if [[ "$scene" == canceled ]]; then
         xdotool mousemove --sync "$gap_x" "$drop_y"
-        wait_for 'the pointer leaving Nautilus' fresh_lines "$receiver_log" \
+        wait_for "the pointer leaving $receiver_name" fresh_lines "$receiver_log" \
             "$dst_line" 'wl_data_device[@#][0-9]+\.leave\('
     fi
     xdotool mouseup 1
@@ -330,7 +352,10 @@ for scene in "${scenes[@]}"; do
             start_again after-save "$archive"
             wait_for 'the subsequent scan finding no recovery copies to offer' grep -Fqs \
                 'wayland archive drag: startup scan found 0 recoverable copies' "$output/after-save.log"
-            ! accessibility_node "" name 'Recover…'
+            if accessibility_node "" name 'Recover…'; then
+                printf 'Startup offered another recovery for the saved edit\n' >&2
+                exit 1
+            fi
             grep -Fxq 'Changed after ArcForge quit.' "$private_file"
             quit_arcforge
             swaymsg '[app_id="(?i).*mousepad"] focus' >/dev/null
@@ -351,15 +376,15 @@ for scene in "${scenes[@]}"; do
         xdotool type --clearmodifiers 'Changed by Mousepad.'
         xdotool key --clearmodifiers ctrl+s
         wait_for 'Mousepad writing the edit into the private file' grep -Fxqs 'Changed by Mousepad.' "$private_file"
-        wait_for 'ArcForge asking to import the settled editor save' accessibility_node "" name "Update Archive"
+        wait_for 'ArcForge asking to import the settled editor save' accessibility_node "" name "Update"
         grim "$output/editor-update.png"
-        accessibility_node "" click "Update Archive"
+        accessibility_node "" click "Update"
         wait_for 'the archive showing a staged replacement' bounds "*$archive_title" >/dev/null
         cmp "$output/original-archive.zip" "$archive"
         if [[ "$scene" == closed ]]; then
             kill -0 "$source_pid"
             grim "$output/reopened-editor-update.png"
-            printf 'closed: Update Archive reopened the original ZIP in the running process before Save\n'
+            printf 'closed: Update reopened the original ZIP in the running process before Save\n'
         fi
         printf '%s: Mousepad opened the exact archive bytes and the real save staged a replacement\n' "$scene"
         swaymsg '[title=".*Archive Drag[.]zip.*"] focus' >/dev/null
@@ -373,7 +398,10 @@ for scene in "${scenes[@]}"; do
             start_again after-live-save "$archive"
             wait_for 'startup finishing with no duplicate recovery' grep -Fqs \
                 'wayland archive drag: startup scan found 0 recoverable copies' "$output/after-live-save.log"
-            ! accessibility_node "" name 'Recover…'
+            if accessibility_node "" name 'Recover…'; then
+                printf 'Startup offered another recovery for the saved edit\n' >&2
+                exit 1
+            fi
             grep -Fxq 'Changed by Mousepad.' "$private_file"
             quit_arcforge
 
@@ -393,14 +421,17 @@ for scene in "${scenes[@]}"; do
     elif [[ "$scene" == canceled ]]; then
         wait_for 'the compositor cancelling the transfer' fresh_lines "$output/arcforge-protocol.log" \
             "$src_line" 'wayland archive drag: finished Ok\(false\)'
-        [[ $(private_copies) -eq "$existing" && ! -e "$destination/$filename" && ! -e "$destination/$standalone" ]]
-        printf '%s: cancellation wrote neither staging nor destination output\n' "$scene"
+        # A copy written for an early list goes when the drag is canceled.
+        copies_back() { [[ $(private_copies) -eq "$existing" ]]; }
+        wait_for 'the canceled drag removing its copies' copies_back
+        [[ ! -e "$destination/$filename" && ! -e "$destination/$standalone" ]]
+        printf '%s: cancellation left no new private copy or destination output\n' "$scene"
     else
         if [[ "$folder_drag" == true ]]; then
-            wait_for 'the exact directory tree in Nautilus' directory_matches "$destination/$filename"
+            wait_for "the exact directory tree in $receiver_name" directory_matches "$destination/$filename"
             [[ ! -e "$destination/Unselected" ]]
         else
-            wait_for 'the exact file bytes in Nautilus' cmp -s "$output/fixture.txt" "$destination/$filename"
+            wait_for "the exact file bytes in $receiver_name" cmp -s "$output/fixture.txt" "$destination/$filename"
         fi
         if [[ "$mode" == mixed ]]; then
             wait_for 'the separately selected file bytes in Nautilus' cmp -s "$output/fixture.txt" "$destination/$standalone"
@@ -410,7 +441,10 @@ for scene in "${scenes[@]}"; do
             "$src_line" 'wayland archive drag: finished Ok\(true\)'
         ((matches += copies_per_drop))
         [[ $(private_copies) -eq "$matches" ]]
-        wait_for 'Nautilus showing the copied file' accessibility_node nautilus name "$filename"
+        # Thunar's icon view exposes no item names to accessibility.
+        if [[ "$mode" != thunar ]]; then
+            wait_for 'Nautilus showing the copied file' accessibility_node nautilus name "$filename"
+        fi
         grim "$output/$scene.png"
         if [[ "$folder_drag" == true ]]; then
             mv "$destination/$filename" "$output/$scene-directory"

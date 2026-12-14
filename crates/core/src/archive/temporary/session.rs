@@ -403,9 +403,11 @@ impl Session {
         self.next_copy.fetch_add(1, Ordering::Relaxed)
     }
 
-    /// Reserve the name of a new copy folder.
-    pub(super) fn next_copy_name(&self) -> String {
-        format!("{COPY_PREFIX}{}", self.next_number())
+    /// Take the number of a folder this session will create, so that the
+    /// folder's path can be given out before anything is written: an X11
+    /// receiver asks for a drag's file list while the button is still held.
+    pub fn reserve(&self) -> Reserved {
+        Reserved(self.next_number())
     }
 
     /// Remember a copy folder that could not be removed, to try again
@@ -417,6 +419,11 @@ impl Session {
             .push(name);
     }
 }
+
+/// A folder number of a session that nothing has used yet. Dropping it
+/// unused leaves a gap in the numbers and nothing on disk.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Reserved(pub(super) u64);
 
 impl Drop for Session {
     fn drop(&mut self) {
