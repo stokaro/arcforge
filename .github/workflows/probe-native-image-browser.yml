@@ -123,11 +123,17 @@ jobs:
         with:
           save-if: false
       - name: Build the native workspace
-        run: cargo +1.100.1 build --locked -p arcforge
+        run: cargo +1.100.1 build --locked -p arcforge -p arcforge-alert-gtk
       - name: Open with Space and navigate the full-screen preview
         run: |
           bash scripts/run_linux_desktop_replay.sh x11 "$GITHUB_WORKSPACE/target/debug/arcforge" \
             "$RUNNER_TEMP/arcforge-image-browser" "$GITHUB_SHA" check_x11_image_browser.py
+      - name: Verify that both independent archive windows can close
+        env:
+          ARCFORGE_REPLAY_SCREEN: 1920x1080
+        run: |
+          bash scripts/run_linux_desktop_replay.sh x11 "$GITHUB_WORKSPACE/target/debug/arcforge" \
+            "$RUNNER_TEMP/arcforge-document-windows" "$GITHUB_SHA" check_x11_document_windows.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:
@@ -138,6 +144,11 @@ jobs:
             ${{ runner.temp }}/arcforge-image-browser/flow/*.log
             ${{ runner.temp }}/arcforge-image-browser/flow/*.json
             ${{ runner.temp }}/arcforge-image-browser/flow/*.png
+            ${{ runner.temp }}/arcforge-document-windows/*.log
+            ${{ runner.temp }}/arcforge-document-windows/*.txt
+            ${{ runner.temp }}/arcforge-document-windows/flow/*.log
+            ${{ runner.temp }}/arcforge-document-windows/flow/*.json
+            ${{ runner.temp }}/arcforge-document-windows/flow/*.png
           retention-days: 14
 
   windows:

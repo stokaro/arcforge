@@ -11,6 +11,7 @@ import sys
 import zipfile
 
 import pyatspi
+from gi.repository import GLib
 
 from check_wayland_archive_go import editor_values, keys, wait, walk
 from check_wayland_window_captions import capture
@@ -48,6 +49,24 @@ def visible_windows(pid):
             # A window can disappear between enumeration and the title query.
             continue
     return result
+
+
+def native_control(desktop, helper_pid, text, role=None):
+    if helper_pid is None:
+        return None
+    try:
+        app = next((candidate for candidate in desktop if candidate.get_process_id() == helper_pid), None)
+        if app is None:
+            return None
+        return next((node for node in walk(app)
+                     if text in node.name and (role is None or node.getRoleName() == role)
+                     and node.getState().contains(pyatspi.STATE_SHOWING)), None)
+    except GLib.Error as error:
+        # GTK can replace the confirmation helper with the review helper
+        # after enumeration. The caller polls for the new live helper.
+        if error.domain != "atspi_error" or error.message != "The application no longer exists":
+            raise
+        return None
 
 
 def run(application, output, source):
@@ -207,27 +226,20 @@ def run(application, output, source):
 
             compression_window = wait("the separate compression workspace", compression_workspace)
 
-            def native_control(text, role=None):
+            def compression_control(text, role=None):
                 helper = active_helper(process, "arcforge-alert-gtk")
-                if helper is None:
-                    return None
-                app = next((candidate for candidate in desktop if candidate.get_process_id() == helper), None)
-                if app is None:
-                    return None
-                return next((node for node in walk(app)
-                             if text in node.name and (role is None or node.getRoleName() == role)
-                             and node.getState().contains(pyatspi.STATE_SHOWING)), None)
+                return native_control(desktop, helper, text, role)
 
             await_chooser(process, compression_window)
-            wait("the two selected inputs in the creation question", lambda: native_control("2 items selected"))
-            review = wait("the Review Contents action", lambda: native_control("Review Contents", "push button"))
+            wait("the two selected inputs in the creation question", lambda: compression_control("2 items selected"))
+            review = wait("the Review Contents action", lambda: compression_control("Review Contents", "push button"))
             assert review.queryAction().doAction(0)
-            wait("the selected option-like Unicode file", lambda: native_control(note.name))
-            wait("the member of the selected directory", lambda: native_control(member.name))
+            wait("the selected option-like Unicode file", lambda: compression_control(note.name))
+            wait("the member of the selected directory", lambda: compression_control(member.name))
             await_chooser(process, compression_window)
             capture(output, "01c-file-manager-compression-review")
             keys("Escape")
-            wait("the compression review to close", lambda: native_control(member.name) is None)
+            wait("the compression review to close", lambda: compression_control(member.name) is None)
             activate(compression_window)
             keys("alt+F4")
             wait("only the original archive windows after canceling compression", lambda: (
