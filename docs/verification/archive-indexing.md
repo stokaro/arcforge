@@ -29,4 +29,45 @@ python3 -B scripts/generate_archive_index_fixture.py 'Index 100000.zip'
 ```
 
 This records the command-line baseline for [#66](https://github.com/stokaro/arcforge/issues/66).
-Interactive indexing, search, cancellation, and frame-latency acceptance remains open.
+The Linux workspace measurements below cover the interactive path separately.
+
+## Linux Wayland workspace benchmark
+
+The native observer uses the same deterministic ZIP as the CLI baseline.
+It checks the full entry count and a visible file after launch. It then
+focuses Search and enters three distinct exact filenames, observes a single
+matching row after each query, and clicks the previously unselected result.
+All three queries must lead to the expected native selection. It also checks
+that the archive stays byte-identical.
+
+The measurement is wall time seen by the external observer. The fixture and
+executable were read for hashing before launch. Open includes isolated profile
+setup, process startup, and observation of the completed accessibility tree.
+The input samples include XTEST and accessibility query overhead. The 25 ms
+poll sleep is added after unsuccessful checks. Linux `VmHWM` covers the GUI
+process through startup and all three search and selection cycles. These
+figures characterize a warm-cache desktop interaction baseline. The staged
+indexing and cancellation acceptance remains open.
+
+The [native run](https://github.com/stokaro/arcforge/actions/runs/49422460006)
+used the checksum-verified Linux x64 package from the same main revision.
+Both hosted guests reported 4 available logical CPUs on an AMD EPYC 9V74 host.
+The [original captures and raw reports](../../screenshots/archive-index-responsiveness/README.md)
+record the desktop, runner image, package hash, and exact timings.
+
+| Desktop | Open until count and rows | Search focus | Query until result | Click until selected | GUI peak RSS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| GNOME Shell 46.0, Ubuntu 24.04.5 | 1.920 s | 169–204 ms | 211–319 ms | 133–235 ms | 289 MiB |
+| Plasma 6.6.7, Ubuntu 26.04.1 | 1.508 s | 120–135 ms | 157–165 ms | 80–250 ms | 295 MiB |
+
+Use a new output directory in a disposable GNOME or Plasma session.
+
+```sh
+bash scripts/run_linux_desktop_replay.sh gnome "$ARCFORGE_APP" \
+    "$NEW_OUTPUT" 194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49 check_wayland_large_index.py
+```
+
+The observed search and selection latencies include the observer and input
+pipeline. Hosted CPU load and per-run sampling can vary, so these runs
+establish baseline observations. Timing regression thresholds and per-frame
+measurements remain open.
