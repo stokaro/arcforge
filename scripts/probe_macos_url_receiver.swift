@@ -37,10 +37,41 @@ final class Delegate: NSObject, NSApplicationDelegate {
     }
 }
 
+final class DragFile: NSObject, NSPasteboardItemDataProvider, NSFilePromiseProviderDelegate {
+    let url: URL
+
+    init(_ url: URL) {
+        self.url = url
+    }
+
+    func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
+        let wrote = item.setString(url.absoluteString, forType: type)
+        FileHandle.standardError.write(Data("AppKit requested the lazy URL: \(wrote)\n".utf8))
+    }
+
+    func filePromiseProvider(_ provider: NSFilePromiseProvider, fileNameForType type: String) -> String {
+        FileHandle.standardError.write(Data("AppKit requested the promised name\n".utf8))
+        return url.lastPathComponent
+    }
+
+    func filePromiseProvider(_ provider: NSFilePromiseProvider, writePromiseTo destination: URL,
+                             completionHandler: @escaping @Sendable ((any Error)?) -> Void) {
+        var coordinationError: NSError?
+        var copyError: (any Error)?
+        NSFileCoordinator().coordinate(writingItemAt: destination, error: &coordinationError) { coordinated in
+            do { try FileManager.default.copyItem(at: url, to: coordinated) }
+            catch { copyError = error }
+        }
+        FileHandle.standardError.write(Data("AppKit requested the file promise write\n".utf8))
+        completionHandler(coordinationError ?? copyError)
+    }
+}
+
 final class DropView: NSView, NSDraggingSource {
     private let output: URL
     private let sourceFile: String?
     private let sourceMode: String?
+    private var dragFileProvider: DragFile?
     private var received = 0
 
     init(frame: NSRect, output: URL, sourceFile: String?, sourceMode: String?) {
@@ -72,9 +103,19 @@ final class DropView: NSView, NSDraggingSource {
             startLegacyDrag(sourceFile, from: icon, event: event)
             return
         }
-        let url = NSURL(fileURLWithPath: sourceFile)
+        let url = URL(fileURLWithPath: sourceFile)
+        let providesLazyURL = sourceMode == "lazy" || sourceMode == "lazy-with-promise"
+        let offersPromise = sourceMode == "url-with-promise" || sourceMode == "lazy-with-promise"
+        let provider = DragFile(url)
+        dragFileProvider = provider
         let item: NSDraggingItem
-        if sourceMode == "file-list" {
+        if providesLazyURL {
+            let writer = NSPasteboardItem()
+            guard writer.setDataProvider(provider, forTypes: [.fileURL]) else {
+                fatalError("The lazy URL was not offered")
+            }
+            item = NSDraggingItem(pasteboardWriter: writer)
+        } else if sourceMode == "file-list" {
             let writer = NSPasteboardItem()
             // Use the same public.data tag mapping observed on the drag
             // pasteboard when AppKit starts its legacy dragFile control.
@@ -85,15 +126,23 @@ final class DropView: NSView, NSDraggingSource {
             }
             let filenames = NSPasteboard.PasteboardType(identifier)
             let wroteList = writer.setPropertyList([sourceFile], forType: filenames)
-            let wroteURL = writer.setString(url.absoluteString ?? "", forType: .fileURL)
+            let wroteURL = writer.setString(url.absoluteString, forType: .fileURL)
             guard wroteList, wroteURL else { fatalError("The file-list control did not offer both types") }
             FileHandle.standardError.write(Data("AppKit file list and URL published: \(identifier)\n".utf8))
             item = NSDraggingItem(pasteboardWriter: writer)
         } else {
-            item = NSDraggingItem(pasteboardWriter: url)
+            item = NSDraggingItem(pasteboardWriter: url as NSURL)
         }
-        item.setDraggingFrame(icon, contents: NSWorkspace.shared.icon(forFile: sourceFile))
-        beginDraggingSession(with: [item], event: event, source: self)
+        let image = NSWorkspace.shared.icon(forFile: sourceFile)
+        item.setDraggingFrame(icon, contents: offersPromise ? nil : image)
+        if offersPromise {
+            let writer = NSFilePromiseProvider(fileType: UTType.plainText.identifier, delegate: provider)
+            let promise = NSDraggingItem(pasteboardWriter: writer)
+            promise.setDraggingFrame(icon, contents: image)
+            beginDraggingSession(with: [promise, item], event: event, source: self)
+        } else {
+            beginDraggingSession(with: [item], event: event, source: self)
+        }
     }
 
     @available(macOS, deprecated: 10.7)
@@ -104,7 +153,7 @@ final class DropView: NSView, NSDraggingSource {
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
         guard context == .outsideApplication else { return [] }
-        return sourceMode == "all-operations" ? .every : [.copy, .generic]
+        return [.copy, .generic]
     }
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {

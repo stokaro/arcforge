@@ -514,7 +514,7 @@ func settledDockItem(_ title: String) throws -> CGRect {
                 try capture(output, "diag-after-\(mode)")
                 return opened != nil
             }
-            for mode in ["copy-generic", "all-operations", "file-list"] {
+            for mode in ["copy-generic", "lazy", "url-with-promise", "lazy-with-promise", "file-list"] {
                 _ = try replayFileSource(mode)
             }
             try require(try replayFileSource("legacy"), "Finder did not open the legacy AppKit file control")
