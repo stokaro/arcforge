@@ -86,7 +86,7 @@ def check_appearance(application, output, desktop, accessibility, fixture, appea
         colors = {label: {"active": active.getpixel(point), "inactive": inactive.getpixel(point)}
                   for label, point in points.items()}
         assert colors["unselected"]["active"] == colors["unselected"]["inactive"], colors
-        assert colors["selected"]["active"] != colors["selected"]["inactive"], colors
+        assert colors["selected"]["inactive"] != colors["unselected"]["inactive"], colors
 
         stop_focus_window(helper)
         helper = None
