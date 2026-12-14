@@ -170,6 +170,7 @@ private final class CompanionProvider: NSObject, NSPasteboardItemDataProvider {
 
 private final class SourceView: FinderProbeSourceView, NSDraggingSource {
     let modern: FinderProbePromise
+    let modernSibling: FinderProbePromise?
     let destination: URL
     let mode: String
     let companion: URL?
@@ -183,8 +184,15 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
         lazyCompanion = mode.contains("-lazy")
             ? companion.map { CompanionProvider(url: $0, mode: mode) }
             : nil
+        let promises = OperationQueue()
+        promises.maxConcurrentOperationCount = 1
         modern = FinderProbePromise(name: requestedName, contents: promised, directory: destination,
-                                    askAboutConflict: mode.hasPrefix("modern-choice-"))
+                                    askAboutConflict: mode.hasPrefix("modern-choice-"),
+                                    queue: promises, cancelQuietly: false)
+        modernSibling = mode == "modern-choice-batch-stop"
+            ? FinderProbePromise(name: "Other.txt", contents: promised, directory: destination,
+                                 askAboutConflict: false, queue: promises, cancelQuietly: true)
+            : nil
         super.init(frame: .zero)
     }
 
@@ -217,6 +225,13 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
             let item = NSDraggingItem(pasteboardWriter: NSFilePromiseProvider(fileType: "public.plain-text", delegate: modern))
             item.setDraggingFrame(icon, contents: NSWorkspace.shared.icon(for: .plainText))
             var items = [item]
+            if let modernSibling {
+                let sibling = NSDraggingItem(pasteboardWriter: NSFilePromiseProvider(
+                    fileType: "public.plain-text", delegate: modernSibling
+                ))
+                sibling.setDraggingFrame(icon.offsetBy(dx: 4, dy: -4), contents: NSWorkspace.shared.icon(for: .plainText))
+                items.append(sibling)
+            }
             if mode.contains("-lazy") {
                 guard let writer = companionWriter() else { return }
                 let urlItem = NSDraggingItem(pasteboardWriter: writer)
@@ -348,7 +363,8 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
             var failures = [String]()
             let modes = switch args.count == 4 ? args[3] : "" {
             case "--url-conflict": ["url-lazy-cancel", "url-lazy-keep", "url-lazy-replace"]
-            case "--modern-conflict": ["modern", "modern-choice-stop", "modern-choice-keep", "modern-choice-replace"]
+            case "--modern-conflict":
+                ["modern", "modern-choice-stop", "modern-choice-keep", "modern-choice-replace", "modern-choice-batch-stop"]
             default: ["modern", "legacy", "hybrid-lazy", "choice-cancel", "choice-keep", "choice-replace"]
             }
             for mode in modes {
@@ -568,7 +584,7 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
         source: AXUIElement, destination: URL, existing: URL, sourceTrace: URL
     ) throws {
         let choice = switch mode {
-        case "modern-choice-stop": "Stop"
+        case "modern-choice-stop", "modern-choice-batch-stop": "Stop"
         case "modern-choice-keep": "Keep Both"
         default: "Replace"
         }
@@ -624,6 +640,11 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
             .filter { $0 != ".DS_Store" }.sorted()
         let expected = keepsBoth ? [requestedName, numberedName].sorted() : [requestedName]
         try require(after == expected, "Finder left unexpected destination names: \(after)")
+        if mode == "modern-choice-batch-stop" {
+            let log = try String(contentsOf: sourceTrace, encoding: .utf8)
+            try require(log.contains("modern batch sibling canceled: Other.txt"),
+                        "Finder did not request the second promise after Stop")
+        }
         try require(try Data(contentsOf: existing) == (replaces ? promised : original),
                     "The original fixture did not match the modern conflict choice")
         if keepsBoth {

@@ -13,16 +13,21 @@
     NSData *_contents;
     NSURL *_directory;
     BOOL _askAboutConflict;
+    BOOL _cancelQuietly;
+    NSOperationQueue *_queue;
 }
 
 - (instancetype)initWithName:(NSString *)name contents:(NSData *)contents
-                       directory:(NSURL *)directory askAboutConflict:(BOOL)askAboutConflict {
+                       directory:(NSURL *)directory askAboutConflict:(BOOL)askAboutConflict
+                         queue:(NSOperationQueue *)queue cancelQuietly:(BOOL)cancelQuietly {
     self = [super init];
     if (self) {
         _name = [name copy];
         _contents = [contents copy];
         _directory = [directory URLByResolvingSymlinksInPath];
         _askAboutConflict = askAboutConflict;
+        _cancelQuietly = cancelQuietly;
+        _queue = queue;
     }
     return self;
 }
@@ -31,6 +36,11 @@
     (void)provider;
     (void)type;
     return _name;
+}
+
+- (NSOperationQueue *)operationQueueForFilePromiseProvider:(NSFilePromiseProvider *)provider {
+    (void)provider;
+    return _queue;
 }
 
 - (void)filePromiseProvider:(NSFilePromiseProvider *)provider
@@ -42,6 +52,11 @@
         complete([NSError errorWithDomain:NSCocoaErrorDomain code:NSUserCancelledError userInfo:nil]);
         return;
     }
+    if (_cancelQuietly) {
+        complete([NSError errorWithDomain:NSCocoaErrorDomain code:NSUserCancelledError userInfo:nil]);
+        NSLog(@"modern batch sibling canceled: %@", url.lastPathComponent);
+        return;
+    }
     if (_askAboutConflict && ![url.lastPathComponent isEqual:_name]) {
         NSURL *existing = [_directory URLByAppendingPathComponent:_name];
         NSData *original = [@"original bytes\n" dataUsingEncoding:NSUTF8StringEncoding];
@@ -50,13 +65,16 @@
             complete([NSError errorWithDomain:NSCocoaErrorDomain code:NSUserCancelledError userInfo:nil]);
             return;
         }
-        NSAlert *question = [NSAlert new];
-        question.messageText = @"Guide.txt already exists";
-        question.informativeText = @"Keep both files or replace the existing fixture.";
-        [question addButtonWithTitle:@"Keep Both"];
-        [question addButtonWithTitle:@"Replace"].hasDestructiveAction = YES;
-        [question addButtonWithTitle:@"Stop"].keyEquivalent = @"\033";
-        NSModalResponse choice = [question runModal];
+        __block NSModalResponse choice;
+        dispatch_sync(dispatch_get_main_queue(), ^{
+            NSAlert *question = [NSAlert new];
+            question.messageText = @"Guide.txt already exists";
+            question.informativeText = @"Keep both files or replace the existing fixture.";
+            [question addButtonWithTitle:@"Keep Both"];
+            [question addButtonWithTitle:@"Replace"].hasDestructiveAction = YES;
+            [question addButtonWithTitle:@"Stop"].keyEquivalent = @"\033";
+            choice = [question runModal];
+        });
         if (choice != NSAlertFirstButtonReturn) {
             // This probe tests how Finder retires its assigned name when the source
             // reports cancellation. Only the disposable fixture can be replaced.
