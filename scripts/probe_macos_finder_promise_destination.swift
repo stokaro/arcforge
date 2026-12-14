@@ -99,12 +99,14 @@ private func trace(_ value: String) {
 private final class SourceView: FinderProbeSourceView, NSDraggingSource {
     let modern: FinderProbePromise
     let destination: URL
-    let legacy: Bool
+    let mode: String
+    let companion: URL?
     var deferred: URL?
 
-    init(destination: URL, legacy: Bool) {
+    init(destination: URL, mode: String, companion: URL?) {
         self.destination = destination
-        self.legacy = legacy
+        self.mode = mode
+        self.companion = companion
         modern = FinderProbePromise(name: requestedName, contents: promised, directory: destination)
         super.init(frame: .zero)
     }
@@ -124,10 +126,10 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
     override func mouseDown(with event: NSEvent) {
         let start = convert(event.locationInWindow, from: nil)
         let icon = NSRect(x: start.x - 16, y: start.y - 16, width: 32, height: 32)
-        if legacy {
-            trace("legacy mouse down")
+        if mode != "modern" {
+            trace("\(mode) mouse down")
             let started = dragPromisedFiles(ofTypes: ["txt"], from: icon, source: self, slideBack: true, event: event)
-            trace("legacy drag returned: \(started)")
+            trace("\(mode) drag returned: \(started)")
             if let deferred {
                 do {
                     try promised.write(to: deferred, options: .withoutOverwriting)
@@ -146,10 +148,10 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
 
     @available(macOS, deprecated: 10.13)
     override func namesOfPromisedFilesDropped(atDestination url: URL) -> [String]? {
-        trace("legacy destination callback")
+        trace("\(mode) destination callback")
         guard url.isFileURL,
               url.resolvingSymlinksInPath().path == destination.resolvingSymlinksInPath().path else {
-            trace("legacy destination was not the selected fixture folder")
+            trace("\(mode) destination was not the selected fixture folder")
             return nil
         }
         deferred = url.appendingPathComponent(alternateName)
@@ -161,11 +163,18 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
     }
 
     func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) {
-        trace("modern drag started")
+        let board = session.draggingPasteboard
+        let promisedTypes = board.types ?? []
+        trace("\(mode) drag started with pasteboard types: \(promisedTypes.map(\.rawValue))")
+        if mode == "hybrid", let companion {
+            let count = board.addTypes([.fileURL], owner: nil)
+            let wrote = board.setString(companion.absoluteString, forType: .fileURL)
+            trace("hybrid URL attached: \(count != 0 && wrote), types: \((board.types ?? []).map(\.rawValue))")
+        }
     }
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
-        trace("modern drag ended: \(operation.rawValue)")
+        trace("\(mode) drag ended: \(operation.rawValue)")
     }
 }
 
@@ -173,11 +182,12 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
     @MainActor static func main() {
         do {
             let args = CommandLine.arguments
-            if args.count == 4 && args[1] == "--source" {
+            if args.count == 5 && args[1] == "--source" {
                 let app = NSApplication.shared
                 app.setActivationPolicy(.regular)
                 app.finishLaunching()
-                let source = SourceView(destination: URL(fileURLWithPath: args[3]), legacy: args[2] == "legacy")
+                let source = SourceView(destination: URL(fileURLWithPath: args[3]), mode: args[2],
+                                        companion: URL(fileURLWithPath: args[4]))
                 let window = NSWindow(contentRect: CGRect(x: 30, y: 460, width: 450, height: 250),
                                       styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
                 window.title = "Promise source"
@@ -196,6 +206,7 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
             do {
                 try run(output, mode: "modern")
                 try run(output, mode: "legacy")
+                try run(output, mode: "hybrid")
             } catch {
                 try? capture(output, "replay-failed")
                 throw error
@@ -230,13 +241,15 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
                                       y: screen.minY + screen.height * 0.34,
                                       width: screen.width * 0.51, height: screen.height * 0.54))
 
+        let companion = output.appendingPathComponent("Companion URL-\(mode).txt")
+        try promised.write(to: companion, options: .withoutOverwriting)
         let sourceTrace = output.appendingPathComponent("\(mode)-source.log")
         try Data().write(to: sourceTrace, options: .withoutOverwriting)
         let sourceLog = try FileHandle(forWritingTo: sourceTrace)
         defer { try? sourceLog.close() }
         let process = Process()
         process.executableURL = Bundle.main.executableURL
-        process.arguments = ["--source", mode, folder.path]
+        process.arguments = ["--source", mode, folder.path, companion.path]
         process.standardOutput = sourceLog
         process.standardError = sourceLog
         try process.run()
@@ -296,19 +309,25 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
         } else {
             let log = try wait("The legacy drag did not return after release") { () -> String? in
                 guard let text = try? String(contentsOf: sourceTrace, encoding: .utf8),
-                      text.contains("legacy drag returned:") else { return nil }
+                      text.contains("\(mode) drag returned:") else { return nil }
                 return text
             }
-            if log.contains("legacy destination callback") {
+            if log.contains("\(mode) destination callback") {
                 let alternate = folder.appendingPathComponent(alternateName)
                 _ = try wait("Finder asked the legacy source but the alternate file did not arrive") {
                     (try? Data(contentsOf: alternate)) == promised ? true : nil
                 }
-                trace("legacy result: destination callback let the source choose the name")
+                trace("\(mode) result: destination callback let the source choose the name")
+            } else if mode == "hybrid",
+                      (try? Data(contentsOf: folder.appendingPathComponent(companion.lastPathComponent))) == promised {
+                trace("hybrid result: Finder copied the companion URL")
             } else {
                 let names = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0 != ".DS_Store" }
-                try require(names == [requestedName], "The legacy drag left files without a destination callback")
-                trace("legacy result: Finder did not invoke the destination callback")
+                try require(names == [requestedName], "The \(mode) drag left unexpected files without a destination callback")
+                trace("\(mode) result: Finder did not invoke the destination callback")
+            }
+            if mode == "hybrid" {
+                try require(log.contains("hybrid URL attached: true"), "The companion URL was not attached to the drag")
             }
         }
         let bytes = try Data(contentsOf: existing)
