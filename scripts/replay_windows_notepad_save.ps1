@@ -67,9 +67,26 @@ function Read-FocusedNotepad($Editor) {
     }
 }
 
-function Assert-EditorFocus($Editor) {
-    if ($null -eq (Read-FocusedNotepad $Editor)) {
-        throw 'Notepad lost the foreground or the synthetic document before keyboard input.'
+function Wait-FocusedDocument($Editor, [string]$ExpectedText, [string]$Before) {
+    try {
+        $null = Wait-EditorReplay "the exact Notepad document before $Before" {
+            if ([ArcForgeDesktop]::ProcessOf($Editor.Window) -ne $Editor.ProcessId -or
+                [ArcForgeDesktop]::Title($Editor.Window).IndexOf($documentName, [StringComparison]::OrdinalIgnoreCase) -lt 0) {
+                return
+            }
+            $actual = Read-FocusedNotepad $Editor
+            if ($null -eq $actual) {
+                [void][ArcForgeDesktop]::SetForegroundWindow($Editor.Window)
+                if ($Editor.Control) { $Editor.Control.SetFocus() }
+                $actual = Read-FocusedNotepad $Editor
+            }
+            $null -ne $actual -and $actual -ceq $ExpectedText
+        }
+    } catch {
+        $foreground = [IntPtr]([ArcForgeDesktop]::ForegroundHandle())
+        [Console]::Error.WriteLine(
+            "Focus before ${Before}: foreground class $([ArcForgeDesktop]::ClassOf($foreground)); expected window in front: $($foreground -eq $Editor.Window).")
+        throw
     }
 }
 
@@ -124,30 +141,27 @@ try {
     throw
 }
 
-[void][ArcForgeDesktop]::SetForegroundWindow($editor.Window)
-if ($editor.Control) { $editor.Control.SetFocus() }
-$null = Wait-EditorReplay 'focus on the unique Notepad document before input' {
-    (Read-FocusedNotepad $editor) -ceq $originalDisplay
-}
-
-Assert-EditorFocus $editor
+Wait-FocusedDocument $editor $originalDisplay 'moving the caret'
 Send-Chord $editor.ProcessId 'Ctrl+End'
 $lines = $Suffix.Split([char]"`n")
+$typed = $original
 for ($index = 0; $index -lt $lines.Count; $index++) {
-    Assert-EditorFocus $editor
-    if ($index -ne 0) { Send-Chord $editor.ProcessId 'Enter' }
+    if ($index -ne 0) {
+        Wait-FocusedDocument $editor (Normalize-EditorText $typed) "inserting line break $index"
+        Send-Chord $editor.ProcessId 'Enter'
+        $typed += "`n"
+    }
     if ($lines[$index].Length -gt 0) {
-        Assert-EditorFocus $editor
+        Wait-FocusedDocument $editor (Normalize-EditorText $typed) "typing line $($index + 1)"
         [ArcForgeDesktop]::TypeText($editor.ProcessId, $lines[$index])
+        $typed += $lines[$index]
     }
 }
-$null = Wait-EditorReplay 'the complete edited text in Notepad' {
-    (Read-FocusedNotepad $editor) -ceq $expectedDisplay
-}
+Wait-FocusedDocument $editor $expectedDisplay 'checking the complete edited text'
 if ([Convert]::ToHexString([IO.File]::ReadAllBytes($Path)) -cne $originalHex) {
     throw 'The handed-off file changed on disk before the explicit Notepad save.'
 }
-Assert-EditorFocus $editor
+Wait-FocusedDocument $editor $expectedDisplay 'saving'
 Send-Chord $editor.ProcessId 'Ctrl+S'
 $null = Wait-EditorReplay 'Notepad to save the expected bytes to the handed-off file' {
     try {
@@ -160,9 +174,9 @@ $null = Wait-EditorReplay 'Notepad to save the expected bytes to the handed-off 
     }
 }
 
+Wait-FocusedDocument $editor $expectedDisplay 'closing the saved document'
 $tabType = [Windows.Automation.PropertyCondition]::new($controlType, [Windows.Automation.ControlType]::TabItem)
 $tabs = (Get-Root $editor.Window).FindAll([Windows.Automation.TreeScope]::Descendants, $tabType)
-Assert-EditorFocus $editor
 if ($tabs.Count -eq 0) {
     # Classic Notepad has a single document per window.
     if ([ArcForgeDesktop]::ClassOf($editor.Window) -cne 'Notepad' -or
@@ -182,6 +196,7 @@ if ($tabs.Count -eq 0) {
     })
     if ($selected.Count -ne 1) { throw 'Could not identify the selected Notepad document tab.' }
     $tabId = $selected[0].GetRuntimeId() -join ','
+    Wait-FocusedDocument $editor $expectedDisplay 'closing the verified Notepad tab'
     Send-Chord $editor.ProcessId 'Ctrl+W'
     $null = Wait-EditorReplay 'the saved Notepad tab to close' {
         if ([ArcForgeDesktop]::ProcessOf($editor.Window) -ne $editor.ProcessId) { return $true }

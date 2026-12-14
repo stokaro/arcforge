@@ -311,7 +311,15 @@ try {
 
     $replay = & pwsh -NoProfile -NonInteractive -File (Join-Path $PSScriptRoot '../scripts/replay_windows_notepad_save.ps1') `
         -Path $copy.FullName -Suffix $suffix -GuideTag $tag -WorkspaceId $process.Id
-    if ($LASTEXITCODE -ne 0) { throw "The Notepad replay failed with $LASTEXITCODE." }
+    if ($LASTEXITCODE -ne 0) {
+        $replayExit = $LASTEXITCODE
+        try {
+            Capture-Desktop 'app-drop-notepad-replay-failure'
+        } catch {
+            Write-Warning 'The failure frame could not be captured.'
+        }
+        throw "The Notepad replay failed with $replayExit."
+    }
     Write-Output $replay
 
     # PowerShell reads curly quotes as string delimiters: build them from code points.
