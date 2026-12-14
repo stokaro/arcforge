@@ -267,12 +267,15 @@ pub enum Scene {
     /// after a report with bytes copied.
     NestedOpenProgress,
     /// The copy goes on and the archive opens in the same window: the
-    /// title and path name the chain, and Info says where it is and why it
-    /// is read-only.
+    /// title and path name the chain, and Info says where it is.
     NestedArchive,
     /// Back at the child's root returns to the parent's folder with the
     /// entry selected, and Forward would open the child again.
     NestedReturn,
+    /// The edited child was saved separately and staged in its parent.
+    NestedStaged,
+    /// Save As publishes the parent containing the edited child.
+    NestedParentSaved,
     /// A self-extracting RAR, the Field Notes archive after a program, in
     /// the Info tab: it says the archive is self-extracting and where it
     /// starts.
@@ -473,6 +476,8 @@ impl Scene {
         Self::NestedOpenProgress,
         Self::NestedArchive,
         Self::NestedReturn,
+        Self::NestedStaged,
+        Self::NestedParentSaved,
         Self::ConversionReview,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
@@ -599,6 +604,8 @@ impl Scene {
             Self::NestedOpenProgress => "115-nested-open-progress",
             Self::NestedArchive => "116-nested-archive",
             Self::NestedReturn => "117-nested-archive-return",
+            Self::NestedStaged => "130-nested-child-staged",
+            Self::NestedParentSaved => "131-nested-parent-saved",
             Self::ConversionReview => "119-archive-conversion-review",
             Self::SfxArchiveInfo => "80-sfx-archive-info",
             Self::ChangedCopyQuestion => "83-changed-copy-question",
@@ -1984,7 +1991,11 @@ impl ArchiveWorkspace {
                 self.open(saved_copy.with_file_name(DEMO_FIXTURE), context);
                 return Ok(None);
             }
-            Scene::NestedOpenProgress | Scene::NestedArchive | Scene::NestedReturn => {
+            Scene::NestedOpenProgress
+            | Scene::NestedArchive
+            | Scene::NestedReturn
+            | Scene::NestedStaged
+            | Scene::NestedParentSaved => {
                 return self.prepare_nested_capture(scene, context, saved_copy);
             }
             Scene::ListPreparation => return self.prepare_list_capture(context, saved_copy),

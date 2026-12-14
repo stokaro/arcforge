@@ -4258,3 +4258,278 @@ fn a_child_that_does_not_open_is_diagnosed_from_its_copy_as_a_file_would_be() {
     drop((chosen, renamed));
     assert_eq!(budget.usage().temp_bytes, 0);
 }
+
+fn open_edited_nested_copy(
+    child: ArchiveSnapshot,
+    edits: crate::archive::ArchiveEdits<'_>,
+    destination: &Path,
+    cancel: &CancellationToken,
+) -> crate::archive::nesting::SavedNestedArchive {
+    use crate::archive::{RewriteReviewDecision, WorkProgressSink};
+    crate::archive::nesting::save_nested_archive_copy(
+        Arc::new(child),
+        edits,
+        destination,
+        &StreamLimits::user_started(),
+        cancel,
+        &|_| Ok(RewriteReviewDecision::Proceed),
+        &WorkProgressSink::default(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn nested_save_stages_only_the_entry_that_was_opened_at_each_level() {
+    use crate::archive::nesting::stage_nested_replacement;
+    use crate::archive::{
+        ArchiveEdits, Renames, StagedFiles, preview_entry_payload, save_archive_copy,
+    };
+
+    let folder = Folder::new();
+    let first = zip(&[("first.txt", b"first")]);
+    let second = zip(&[("second.txt", b"second")]);
+    let middle_bytes = zip(&[("child.zip", &first), ("child.zip", &second)]);
+    let original = zip(&[("middle.zip", &middle_bytes)]);
+    let outer = folder.write("outer.zip", &original);
+    let budget = budget();
+    let parent = open(&outer, &budget, None).unwrap();
+    let middle = nested(&parent, 0, &budget, None).unwrap();
+    let child = nested(&middle, 1, &budget, None).unwrap();
+    assert!(!child.capabilities().supports(ArchiveCapability::SaveCopy));
+    let cancel = CancellationToken::new();
+    let edits = ArchiveEdits {
+        removed: &Default::default(),
+        renamed: &Default::default(),
+        utf8: &Default::default(),
+        archive_comment: None,
+        new_folders: &Default::default(),
+        files: &StagedFiles::new(),
+    };
+    let edited_path = folder.0.join("edited-child.zip");
+    let edited = open_edited_nested_copy(
+        child,
+        ArchiveEdits {
+            renamed: &Renames::from([(0, "edited.txt".into())]),
+            ..edits
+        },
+        &edited_path,
+        &cancel,
+    );
+    assert_eq!(
+        edited.saved().snapshot.entries[0].name.display,
+        "edited.txt"
+    );
+    let edited_bytes = fs::read(&edited_path).unwrap();
+
+    let files = stage_nested_replacement(&middle, &edited, edits, &cancel).unwrap();
+    assert_eq!(files.replaced.keys().copied().collect::<Vec<_>>(), [1]);
+    let middle_path = folder.0.join("edited-middle.zip");
+    let middle = open_edited_nested_copy(
+        middle,
+        ArchiveEdits {
+            files: &files,
+            ..edits
+        },
+        &middle_path,
+        &cancel,
+    );
+
+    let files = stage_nested_replacement(&parent, &middle, edits, &cancel).unwrap();
+    assert_eq!(files.replaced.keys().copied().collect::<Vec<_>>(), [0]);
+    assert_eq!(fs::read(&outer).unwrap(), original);
+    let saved = save_archive_copy(
+        &parent,
+        ArchiveEdits {
+            files: &files,
+            ..edits
+        },
+        &folder.0.join("result.zip"),
+        &StreamLimits::user_started(),
+        &cancel,
+    )
+    .unwrap();
+    let published_middle = nested(&saved.snapshot, 0, &budget, None).unwrap();
+    for (id, expected) in [(0, first), (1, edited_bytes.clone())] {
+        let payload = preview_entry_payload(
+            &published_middle,
+            id,
+            &ArchiveLimits::user_started(),
+            &cancel,
+        )
+        .unwrap();
+        assert!(payload.crc32_verified);
+        assert_eq!(*payload.bytes, expected);
+    }
+    assert_eq!(fs::read(outer).unwrap(), original);
+    assert_eq!(fs::read(edited_path).unwrap(), edited_bytes);
+}
+
+#[test]
+fn nested_save_rejects_parent_conflicts_and_leaves_the_saved_child() {
+    use crate::archive::nesting::stage_nested_replacement;
+    use crate::archive::{ArchiveEdits, Renames, StagedFiles, StagedInput};
+
+    let folder = Folder::new();
+    let inner = zip(&[("old.txt", b"old")]);
+    let original = zip(&[("child.zip", &inner)]);
+    let outer = folder.write("outer.zip", &original);
+    let saved_path = folder.0.join("saved-child.zip");
+    let budget = budget();
+    let parent = open(&outer, &budget, None).unwrap();
+    let same_bytes_other_parent =
+        open(&folder.write("another.zip", &original), &budget, None).unwrap();
+    let child = nested(&parent, 0, &budget, None).unwrap();
+    let cancel = CancellationToken::new();
+    let edits = ArchiveEdits {
+        removed: &Default::default(),
+        renamed: &Default::default(),
+        utf8: &Default::default(),
+        archive_comment: None,
+        new_folders: &Default::default(),
+        files: &StagedFiles::new(),
+    };
+    let saved = open_edited_nested_copy(
+        child,
+        ArchiveEdits {
+            renamed: &Renames::from([(0, "new.txt".into())]),
+            ..edits
+        },
+        &saved_path,
+        &cancel,
+    );
+    let edited = fs::read(&saved_path).unwrap();
+    let stopped = CancellationToken::new();
+    stopped.cancel();
+    assert!(matches!(
+        stage_nested_replacement(&parent, &saved, edits, &stopped),
+        Err(ArchiveError::Cancelled)
+    ));
+    assert!(matches!(
+        stage_nested_replacement(&same_bytes_other_parent, &saved, edits, &cancel),
+        Err(ArchiveError::SourceChanged)
+    ));
+    let removed = [0].into_iter().collect();
+    let renamed = Renames::from([(0, "moved.zip".into())]);
+    let mut files = StagedFiles::new();
+    files
+        .replaced
+        .insert(0, StagedInput::new_for_test(saved_path.clone()));
+    for conflicting in [
+        ArchiveEdits {
+            removed: &removed,
+            ..edits
+        },
+        ArchiveEdits {
+            renamed: &renamed,
+            ..edits
+        },
+        ArchiveEdits {
+            files: &files,
+            ..edits
+        },
+    ] {
+        assert!(matches!(
+            stage_nested_replacement(&parent, &saved, conflicting, &cancel),
+            Err(ArchiveError::Unsupported(_))
+        ));
+    }
+    let staged = stage_nested_replacement(&parent, &saved, edits, &cancel).unwrap();
+    let result_path = folder.0.join("result.zip");
+    assert!(matches!(
+        crate::archive::save_archive_copy(
+            &same_bytes_other_parent,
+            ArchiveEdits {
+                files: &staged,
+                ..edits
+            },
+            &result_path,
+            &StreamLimits::user_started(),
+            &cancel,
+        ),
+        Err(ArchiveError::SourceChanged)
+    ));
+    assert!(!result_path.exists());
+    fs::rename(&outer, folder.0.join("previous.zip")).unwrap();
+    fs::write(&outer, &original).unwrap();
+    assert!(matches!(
+        crate::archive::save_archive_copy(
+            &parent,
+            ArchiveEdits {
+                files: &staged,
+                ..edits
+            },
+            &result_path,
+            &StreamLimits::user_started(),
+            &cancel,
+        ),
+        Err(ArchiveError::SourceChanged)
+    ));
+    assert!(!result_path.exists());
+    assert!(matches!(
+        stage_nested_replacement(&parent, &saved, edits, &cancel),
+        Err(ArchiveError::SourceChanged)
+    ));
+    assert_eq!(fs::read(outer).unwrap(), original);
+    assert_eq!(fs::read(saved_path).unwrap(), edited);
+}
+
+#[test]
+fn nested_save_refuses_child_bytes_changed_after_staging() {
+    use crate::archive::nesting::stage_nested_replacement;
+    use crate::archive::{ArchiveEdits, Renames, StagedFiles, save_archive_copy};
+
+    let folder = Folder::new();
+    let inner = zip(&[("old.txt", b"old")]);
+    let original = zip(&[("child.zip", &inner)]);
+    let outer = folder.write("outer.zip", &original);
+    let saved_path = folder.0.join("saved-child.zip");
+    let result_path = folder.0.join("result.zip");
+    let budget = budget();
+    let parent = open(&outer, &budget, None).unwrap();
+    let child = nested(&parent, 0, &budget, None).unwrap();
+    let cancel = CancellationToken::new();
+    let edits = ArchiveEdits {
+        removed: &Default::default(),
+        renamed: &Default::default(),
+        utf8: &Default::default(),
+        archive_comment: None,
+        new_folders: &Default::default(),
+        files: &StagedFiles::new(),
+    };
+    let saved = open_edited_nested_copy(
+        child,
+        ArchiveEdits {
+            renamed: &Renames::from([(0, "new.txt".into())]),
+            ..edits
+        },
+        &saved_path,
+        &cancel,
+    );
+    let files = stage_nested_replacement(&parent, &saved, edits, &cancel).unwrap();
+    let mut changed = fs::read(&saved_path).unwrap();
+    changed[0] ^= 0xff;
+    let modified = fs::metadata(&saved_path).unwrap().modified().unwrap();
+    fs::write(&saved_path, &changed).unwrap();
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&saved_path)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    assert!(matches!(
+        save_archive_copy(
+            &parent,
+            ArchiveEdits {
+                files: &files,
+                ..edits
+            },
+            &result_path,
+            &StreamLimits::user_started(),
+            &cancel,
+        ),
+        Err(ArchiveError::InputUnavailable { .. })
+    ));
+    assert!(!result_path.exists());
+    assert_eq!(fs::read(outer).unwrap(), original);
+    assert_eq!(fs::read(saved_path).unwrap(), changed);
+}

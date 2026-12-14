@@ -324,6 +324,7 @@ pub struct ArchiveSnapshot {
 struct Origin {
     source: Arc<dyn source::ReadSource>,
     checked: bool,
+    nested_copy_capabilities: Option<ArchiveCapabilities>,
     /// The place in the traversal's count of the handle the provider
     /// reopened, held while any view of the document can use it.
     _held: Option<Arc<source::HeldHandle>>,
@@ -409,11 +410,13 @@ impl ArchiveSnapshot {
         origin: Arc<dyn source::ReadSource>,
         checked: bool,
         held: Option<source::HeldHandle>,
+        nested_copy_capabilities: Option<ArchiveCapabilities>,
     ) -> Self {
         self.location = Some(location);
         self.origin = Some(Origin {
             source: origin,
             checked,
+            nested_copy_capabilities,
             _held: held.map(Arc::new),
             opened_read: None,
             uncharged_read: 0,

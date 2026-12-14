@@ -1360,6 +1360,7 @@ pub(super) enum Task {
     Save {
         document: Arc<PreparedDocument>,
         destination: SaveDestination,
+        enclosing: Option<Box<super::nested::NestedSaveParent>>,
         /// A comment typed in the inspector but not yet staged; the save
         /// writes it so pressing Save does not lose the text.
         comment: Option<String>,
@@ -1620,6 +1621,7 @@ pub(super) enum Completed {
     },
     Saved {
         report: EditReport,
+        nested: bool,
         /// Retain native units even if preparing the saved document fails.
         path: PathBuf,
         view: Result<(Arc<PreparedDocument>, Vec<ViewRow>), ArchiveError>,
@@ -1670,6 +1672,7 @@ fn sort_completed(
         }
         | Completed::Saved {
             view: Ok((document, rows)),
+            nested: false,
             ..
         } => {
             // These operations have already published their filesystem
@@ -2435,7 +2438,7 @@ fn open_nested(
         }
     };
     let document = super::filename_review::load_preferences(
-        snapshot.for_edition(open.edition),
+        snapshot.for_edition(open.edition).for_nested_editing(),
         open.preferences,
         cancel,
         &sink,
@@ -3356,6 +3359,7 @@ pub(super) fn execute(
         Task::Save {
             document,
             destination,
+            enclosing,
             comment,
             mode,
             review_timeout,
@@ -3363,6 +3367,7 @@ pub(super) fn execute(
             let target = match destination {
                 SaveDestination::ReplaceSource => SaveTarget::ReplaceSource,
                 SaveDestination::NewFile(path) => SaveTarget::NewFile(path),
+                SaveDestination::Chosen(path) if enclosing.is_some() => SaveTarget::NewFile(path),
                 // Recheck existence at the worker boundary. The exact
                 // replacement is presented before publication.
                 SaveDestination::Chosen(path) => match std::fs::symlink_metadata(path) {
@@ -3391,24 +3396,49 @@ pub(super) fn execute(
             let mut save_limits = document.source.save_limits(&write_limits);
             save_limits.decoder_memory = document.decoder_memory();
             let deadline = save_limits.deadline(std::time::Instant::now());
+            let review = |review: &arcforge_core::archive::RewriteMetadataPreview| {
+                let review_deadline =
+                    review_timeout.and_then(|limit| std::time::Instant::now().checked_add(limit));
+                let deadline = match (deadline, review_deadline) {
+                    (Some(deadline), Some(review)) => Some(deadline.min(review)),
+                    (deadline, review) => deadline.or(review),
+                };
+                super::save_review::request(review, &request.cancel, deadline, &mut |sample| {
+                    progress(sample)
+                })
+            };
+            let sink = work_progress(progress, SAVE_ACTION);
+            if let Some(enclosing) = enclosing {
+                let SaveTarget::NewFile(path) = target else {
+                    return Err(ArchiveError::Unsupported(
+                        "Choose a new file for the edited child archive.".into(),
+                    ));
+                };
+                let saved = arcforge_core::archive::nesting::save_nested_archive_copy(
+                    Arc::clone(&document.source),
+                    edits,
+                    path,
+                    &save_limits,
+                    &request.cancel,
+                    &review,
+                    &sink,
+                )?;
+                let view = enclosing.stage(&saved);
+                return Ok(Completed::Saved {
+                    report: saved.saved().report.clone(),
+                    nested: true,
+                    path: saved.saved().snapshot.path().to_owned(),
+                    view,
+                });
+            }
             let saved = save_archive_reviewed_with_progress(
                 &document.source,
                 edits,
                 target,
                 &save_limits,
                 &request.cancel,
-                &|review| {
-                    let review_deadline = review_timeout
-                        .and_then(|limit| std::time::Instant::now().checked_add(limit));
-                    let deadline = match (deadline, review_deadline) {
-                        (Some(deadline), Some(review)) => Some(deadline.min(review)),
-                        (deadline, review) => deadline.or(review),
-                    };
-                    super::save_review::request(review, &request.cancel, deadline, &mut |sample| {
-                        progress(sample)
-                    })
-                },
-                &work_progress(progress, SAVE_ACTION),
+                &review,
+                &sink,
             )?;
             // Publication won the race against any late cancel. Always report
             // the committed copy, even if preparing its display should fail.
@@ -3416,6 +3446,7 @@ pub(super) fn execute(
             let view = prepare_clean_view(saved.snapshot.for_edition(request.edition()), *mode);
             return Ok(Completed::Saved {
                 report: saved.report,
+                nested: false,
                 path,
                 view,
             });

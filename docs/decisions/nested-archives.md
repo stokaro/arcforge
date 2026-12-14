@@ -487,6 +487,35 @@ open, after the platforms' guidelines and ArcForge's existing navigation.
 - **Go > Open** replaces Open Folder on macOS, Windows and Linux, as
   recorded above.
 
+## Saving verified child copies
+
+The core ZIP and ZIP64 transaction can write an edited child to a new,
+caller-owned file through the normal rewrite, verification, and review.
+It returns a receipt identifying the child that was edited. This copy
+can be staged into the exact enclosing entry after verifying its
+snapshot, revision, entry ID, backing source, and the saved child's
+file identity. Each enclosing level must be saved independently.
+Duplicate names are resolved by entry ID within the original revision.
+
+The desktop uses its system Save panel for a new recovery copy at each
+edited level. A cancel before publication keeps the dirty child active.
+After publication, a conflict identifies the standalone file the user
+can reopen. A parent change need not prevent saving that independent copy.
+The parent rewrite refuses a staged child whose bytes changed even when
+the file kept its length and modification time. A metadata-only Save retry
+cannot carry the replacement to another parent revision.
+
+An in-place rewrite at each level would shorten the workflow but could
+remove the only edited copy during a failure. The separate files keep
+recovery under the user's control and make each parent Save deliberate.
+A successful stage returns to the parent with an undoable replacement.
+When saving was requested during Close, Open or Revert, the parent stays
+on screen for the next decision.
+
+The [native save-back captures](../../screenshots/nested-zip-save-back/README.md)
+show the staged replacement and the separately published parent. An
+independent ZIP reader verified the result on macOS, Windows, and Linux.
+
 ## Not checked
 
 - BetterZip 6.1 was not exercised on a nested archive: the owner's
