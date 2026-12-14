@@ -427,6 +427,10 @@ On macOS, Finder's Open With, a drop on ArcForge's Dock icon, `open -a ArcForge 
 
 The path is the file's own: a name with spaces, a leading hyphen or non-ASCII characters needs no quoting or `--`, and a precomposed name is not turned into the decomposed spelling Foundation uses for a resolved bookmark. Finder offers an app under Open With only for the document types it declares. ArcForge declares every archive type it reads at rank `Alternate`, so it is listed under Open With and opens a format on double-click only when no other app claims that format or the user chose ArcForge in Get Info ([decision](decisions/macos-dmg.md#file-types-and-default-apps)). Finder actions for compressing and extracting are [#56](https://github.com/stokaro/arcforge/issues/56). [Checking cold and warm opens](development.md#macos-open-documents-check)
 
+### Recent archives
+
+**File > Open Recent** keeps the last 12 successfully opened archive paths across launches. When two archives have the same filename, the menu shows their paths. Use **Remove from Recents** to forget a single archive or **Clear Recent Archives** to forget the whole list. Archives with encrypted names and archives opened from a managed temporary copy, including through a link, stay out of the list.
+
 ### When a file does not open
 
 When a file does not open, ArcForge reads its first and last bytes to say why, whatever its extension, and asks in the platform's own alert: an AppKit sheet on macOS, a task dialog on Windows and a GNOME message dialog on Linux. The question names the case:

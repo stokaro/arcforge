@@ -64,6 +64,7 @@ pub(super) enum Change {
     AppleDouble(AppleDoubleChoice),
     Window(WindowSize),
     Favorites(Vec<FavoritePlace>),
+    RecentArchive(super::RecentArchiveChange),
     PaneSizes(PaneSizes),
     DesktopToolbar(DesktopToolbar),
     DesktopToolbarVisible(bool),
@@ -216,6 +217,7 @@ impl Change {
             Self::AppleDouble(choice) => settings.set_apple_double(*choice),
             Self::Window(size) => settings.set_window_size(*size),
             Self::Favorites(places) => settings.set_favorite_places(places),
+            Self::RecentArchive(change) => settings.update_recent_archives(change),
             Self::PaneSizes(sizes) => settings.set_pane_sizes(*sizes),
             Self::DesktopToolbar(layout) => settings.set_desktop_toolbar(*layout),
             Self::DesktopToolbarVisible(visible) => settings.set_desktop_toolbar_visible(*visible),
@@ -250,6 +252,7 @@ impl Change {
             Self::AppleDouble(_) => "choice for macOS metadata in archives",
             Self::Window(_) => "window size",
             Self::Favorites(_) => "Favorites",
+            Self::RecentArchive(_) => "recent archives",
             Self::PaneSizes(_) => "pane sizes",
             Self::DesktopToolbar(_) => "toolbar layout",
             Self::DesktopToolbarVisible(_) => "toolbar visibility",
@@ -448,6 +451,17 @@ impl Drop for SettingsSaver {
             }
         }
     }
+}
+
+/// Check a recent source on the worker, including aliases into recovery.
+pub(super) fn remember_recent_path(path: &std::path::Path) -> bool {
+    use arcforge_core::archive::temporary::in_recovery_root;
+
+    path.is_absolute()
+        && !in_recovery_root(path)
+        && path
+            .canonicalize()
+            .is_ok_and(|resolved| !in_recovery_root(&resolved))
 }
 
 /// The settings file in the user's configuration folder, or in the explicit
@@ -1062,6 +1076,7 @@ impl ArchiveWorkspace {
                 self.show_sidebar = settings.favorites_visible();
                 self.show_inspector = settings.inspector_visible();
                 self.favorite_places = settings.favorite_places();
+                self.recent_archives = settings.recent_archives();
                 self.saved_filters = settings.saved();
                 if let Some(sizes) = settings.pane_sizes() {
                     self.sidebar_width = sizes.favorites;
@@ -1182,6 +1197,7 @@ impl ArchiveWorkspace {
 
     /// Save layout changes not saved yet, before quitting.
     pub fn save_layout(&mut self, context: &egui::Context) {
+        self.save_opened_recent_archive(context);
         self.save_pane_changes(context);
         self.save_folder_order(context);
         if self.sidebar_width > 0.0 && self.inspector_width > 0.0 {
@@ -1212,6 +1228,7 @@ impl ArchiveWorkspace {
                     if saver.waiting == 0 && !newer_version {
                         self.presets = settings.presets();
                         self.saved_filters = settings.saved();
+                        self.recent_archives = settings.recent_archives();
                         self.stored = settings;
                     }
                 }
@@ -1230,6 +1247,25 @@ impl ArchiveWorkspace {
 
     fn note_newer_settings(&mut self) {
         self.settings_from_newer_version = true;
+    }
+
+    pub(super) fn save_opened_recent_archive(&mut self, context: &egui::Context) {
+        if let Some(path) = self.pending_recent_archive.take() {
+            self.save_setting(
+                Change::RecentArchive(super::RecentArchiveChange::Opened(path)),
+                context,
+            );
+        }
+    }
+
+    pub fn change_recent_archives(
+        &mut self,
+        change: super::RecentArchiveChange,
+        context: &egui::Context,
+    ) {
+        self.save_opened_recent_archive(context);
+        change.apply(&mut self.recent_archives);
+        self.save_setting(Change::RecentArchive(change), context);
     }
 
     fn clear_forgotten_preset_passwords(&mut self, forgotten: &[CredentialId]) {

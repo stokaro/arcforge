@@ -103,8 +103,8 @@ mod desktop_toolbar;
 
 use appearance::ContrastScroll as _;
 pub use appearance::SystemContrast;
-use arcforge_core::settings::DesktopToolbar;
 pub use arcforge_core::settings::{Appearance, FavoritePlace, PaneSizes, Settings, WindowSize};
+use arcforge_core::settings::{DesktopToolbar, RecentArchiveChange};
 pub use columns::Column;
 pub use extract_into::ExtractionPolicy;
 pub use extraction_conflicts::{
@@ -831,6 +831,7 @@ pub struct ArchiveWorkspace {
     /// another, and the child Forward opens again (#54).
     levels: Levels<KeptLevel>,
     recent_archives: Vec<PathBuf>,
+    pending_recent_archive: Option<PathBuf>,
     favorites_query: String,
     files_search_focus_pending: bool,
     pane_focus_requested: Option<pane_focus::Pane>,
@@ -1336,6 +1337,7 @@ impl ArchiveWorkspace {
             nested_opening: None,
             last_document_token: 0,
             recent_archives: Vec::new(),
+            pending_recent_archive: None,
             favorites_query: String::new(),
             files_search_focus_pending: false,
             pane_focus_requested: None,
@@ -1626,6 +1628,7 @@ impl ArchiveWorkspace {
     /// interface pass runs it again; the second run finds nothing new.
     pub fn poll_background(&mut self, context: &egui::Context) {
         self.poll();
+        self.save_opened_recent_archive(context);
         self.poll_transfers(context);
     }
 
@@ -3530,6 +3533,7 @@ impl ArchiveWorkspace {
         }
         let native_titlebar = self.reserve_native_titlebar(ui);
         self.poll();
+        self.save_opened_recent_archive(ui.ctx());
         self.poll_transfers(ui.ctx());
         self.report_clipboard_failures(ui.ctx());
         self.poll_settings();
@@ -4584,12 +4588,10 @@ impl ArchiveWorkspace {
         self.selected_folder = None;
         self.keyboard_row = None;
         let path = document.snapshot.path().to_path_buf();
-        // An archive opened from a temporary copy is not a place to return
-        // to, and its name may come from an encrypted archive.
-        if !arcforge_core::archive::temporary::in_recovery_root(&path) {
-            self.recent_archives.retain(|recent| recent != &path);
-            self.recent_archives.insert(0, path);
-            self.recent_archives.truncate(12);
+        // The worker has checked the original and resolved source paths.
+        if document.remember_source {
+            RecentArchiveChange::Opened(path.clone()).apply(&mut self.recent_archives);
+            self.pending_recent_archive = Some(path);
         }
         self.status = view_status(
             rows.len(),
@@ -7455,6 +7457,31 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// The native paths and display names of the recent documents menu.
+    pub fn recent_archive_items(&self) -> impl Iterator<Item = (PathBuf, String)> + '_ {
+        self.recent_archives
+            .iter()
+            .map(|path| (path.clone(), self.recent_archive_name(path)))
+    }
+
+    /// Run a recent documents menu action from the native shell.
+    pub fn open_recent_archive(&mut self, path: PathBuf, context: &egui::Context) {
+        if self.can_open_archive() && self.recent_archives.contains(&path) {
+            self.open_files_archive(path, context);
+        }
+    }
+
+    fn recent_archive_name(&self, path: &Path) -> String {
+        if self
+            .recent_archives
+            .iter()
+            .any(|recent| recent != path && recent.file_name() == path.file_name())
+        {
+            return native_path::bounded(path);
+        }
+        native_path::bounded(Path::new(path.file_name().unwrap_or(path.as_os_str())))
+    }
+
     fn archive_menu(&mut self, ui: &mut egui::Ui, compact: bool) {
         let idle = self.workspace_idle();
         if compact
@@ -7482,9 +7509,7 @@ impl ArchiveWorkspace {
             ui.menu_button("Open Recent", |ui| {
                 let mut open = None;
                 for path in &self.recent_archives {
-                    let name = native_path::bounded(Path::new(
-                        path.file_name().unwrap_or(path.as_os_str()),
-                    ));
+                    let name = self.recent_archive_name(path);
                     if ui
                         .button(name)
                         .on_hover_text(native_path::display(path))
@@ -7496,6 +7521,30 @@ impl ArchiveWorkspace {
                 }
                 if let Some(path) = open {
                     self.open(path, ui.ctx());
+                }
+                ui.separator();
+                let mut change = None;
+                ui.menu_button(new_archive::platform_case("Remove from Recents"), |ui| {
+                    for path in &self.recent_archives {
+                        if ui
+                            .button(self.recent_archive_name(path))
+                            .on_hover_text(native_path::display(path))
+                            .clicked()
+                        {
+                            change = Some(RecentArchiveChange::Removed(path.clone()));
+                            ui.close();
+                        }
+                    }
+                });
+                if ui
+                    .button(new_archive::platform_case("Clear Recent Archives"))
+                    .clicked()
+                {
+                    change = Some(RecentArchiveChange::Cleared);
+                    ui.close();
+                }
+                if let Some(change) = change {
+                    self.change_recent_archives(change, ui.ctx());
                 }
             });
         });

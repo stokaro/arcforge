@@ -165,6 +165,7 @@ impl FolderTotals {
 pub(super) struct PreparedDocument {
     pub source: Arc<ArchiveSnapshot>,
     pub snapshot: Arc<ArchiveSnapshot>,
+    pub remember_source: bool,
     pub edits: EditHistory,
     pub renamed_count: usize,
     pub unresolved_names: usize,
@@ -333,6 +334,9 @@ impl PreparedDocument {
         progress: &OpenProgressSink,
     ) -> Result<Self, ArchiveError> {
         let snapshot = project_names(&source, edits.changes(), cancel)?;
+        let remember_source = !source.names_encrypted()
+            && !source.inside_encrypted_layer()
+            && super::preferences::remember_recent_path(source.path());
         // Index the AppleDouble names here, on the worker: the Kind column
         // and the inspector ask on the interface thread, and the index of
         // a projection with staged names is its own.
@@ -564,6 +568,7 @@ impl PreparedDocument {
             metadata_samples: MetadataSamples::default(),
             agreed_memory: AtomicU64::new(0),
             grants: OnceLock::new(),
+            remember_source,
         };
         if !cfg!(target_os = "macos") && document.outline.len() > AUTO_SIZE_SAMPLE_ROWS {
             document.metadata_samples =

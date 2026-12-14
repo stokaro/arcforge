@@ -1087,6 +1087,21 @@ impl NativeShell {
                         arcforge_platform_macos::Command::ContextMenuChoice(choice) => {
                             workspace.answer_context_menu(choice, context);
                         }
+                        arcforge_platform_macos::Command::OpenRecentArchive(path) => {
+                            workspace.open_recent_archive(path, context);
+                        }
+                        arcforge_platform_macos::Command::RemoveRecentArchive(path) => {
+                            workspace.change_recent_archives(
+                                arcforge_core::settings::RecentArchiveChange::Removed(path),
+                                context,
+                            );
+                        }
+                        arcforge_platform_macos::Command::ClearRecentArchives => {
+                            workspace.change_recent_archives(
+                                arcforge_core::settings::RecentArchiveChange::Cleared,
+                                context,
+                            );
+                        }
                         arcforge_platform_macos::Command::OpenPathAnswered { draft, accepted } => {
                             workspace.answer_native_open_path(draft.into(), accepted, context);
                         }
@@ -1463,7 +1478,7 @@ impl NativeShell {
                     .native_side_pane_widths()
                     .map(|width| f64::from(width * zoom));
                 shell.update(
-                    &native_state(state, zoom, context.text_edit_focused()),
+                    &native_state(state, workspace, zoom, context.text_edit_focused()),
                     pane_widths,
                 );
                 workspace.enter_native_control(context, |control| {
@@ -2344,6 +2359,9 @@ fn workspace_command(
     use arcforge_ui_egui::{Column, FilterStart, HelpItem, WorkspaceCommand as Workspace};
     Some(match command {
         Native::ContextMenuChoice(_)
+        | Native::OpenRecentArchive(_)
+        | Native::RemoveRecentArchive(_)
+        | Native::ClearRecentArchives
         | Native::OpenPathAnswered { .. }
         | Native::FilenameReview(_)
         | Native::ExtractionForm { .. }
@@ -2561,6 +2579,7 @@ fn egui_to_native_points(points: u16, zoom: f32) -> u16 {
 #[cfg(target_os = "macos")]
 fn native_state(
     state: arcforge_ui_egui::ToolbarState,
+    workspace: &ArchiveWorkspace,
     zoom: f32,
     text_edit_focused: bool,
 ) -> arcforge_platform_macos::State {
@@ -2589,6 +2608,7 @@ fn native_state(
         can_export_listing_selection: state.can_export_listing_selection,
         can_open: state.can_open,
         can_open_by_path: state.can_open_by_path,
+        recent_archives: workspace.recent_archive_items().collect(),
         can_choose_write_limits: state.can_choose_write_limits,
         can_choose_mac_metadata: state.can_choose_mac_metadata,
         can_close: state.can_close,

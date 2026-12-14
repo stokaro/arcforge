@@ -85,10 +85,15 @@ enum Message {
     Work(String),
     Ended {
         actions: Box<PostActions>,
-        /// The sources this run moved, each with its new path unless it is
-        /// in the Trash.
-        moved: Vec<(PathBuf, Option<PathBuf>)>,
+        moved: Vec<MovedSource>,
     },
+}
+
+/// A source this run moved and its destination, if it was not trashed.
+struct MovedSource {
+    source: PathBuf,
+    destination: Option<PathBuf>,
+    remember_destination: bool,
 }
 
 struct Failure {
@@ -208,7 +213,7 @@ impl ArchiveWorkspace {
             return;
         }
         if actions.is_refused() {
-            self.post_actions_ended(Box::new(actions), Vec::new(), activity::now());
+            self.post_actions_ended(Box::new(actions), Vec::new(), activity::now(), context);
         } else {
             self.start_post_actions(Box::new(actions), false, context);
         }
@@ -252,8 +257,17 @@ impl ArchiveWorkspace {
                 } else {
                     actions.run(&*host, &work_cancel, &mut progress);
                 }
-                let mut moved = gone(&actions);
-                moved.retain(|source| !before.contains(source));
+                let moved = gone(&actions)
+                    .into_iter()
+                    .filter(|source| !before.contains(source))
+                    .map(|(source, destination)| MovedSource {
+                        source,
+                        remember_destination: destination
+                            .as_deref()
+                            .is_some_and(super::preferences::remember_recent_path),
+                        destination,
+                    })
+                    .collect();
                 let _ = sender.send(Message::Ended { actions, moved });
                 repaint.request_repaint();
             });
@@ -302,7 +316,7 @@ impl ArchiveWorkspace {
                 Ok(Message::Work(work)) => run.work = Some(work),
                 Ok(Message::Ended { actions, moved }) => {
                     let run = self.post_actions.running.remove(index);
-                    self.post_actions_ended(actions, moved, run.started);
+                    self.post_actions_ended(actions, moved, run.started, context);
                 }
                 Err(mpsc::TryRecvError::Empty) => index += 1,
                 Err(mpsc::TryRecvError::Disconnected) => {
@@ -320,10 +334,16 @@ impl ArchiveWorkspace {
     fn post_actions_ended(
         &mut self,
         actions: Box<PostActions>,
-        moved: Vec<(PathBuf, Option<PathBuf>)>,
+        moved: Vec<MovedSource>,
         started: u64,
+        context: &egui::Context,
     ) {
-        for (from, to) in moved {
+        for MovedSource {
+            source: from,
+            destination: to,
+            remember_destination,
+        } in moved
+        {
             let there = |path: &Path| {
                 path.strip_prefix(&from).ok().map(|rest| {
                     // Joining nothing would add a separator to the path of a file.
@@ -333,20 +353,18 @@ impl ArchiveWorkspace {
                     })
                 })
             };
-            self.recent_archives
-                .retain_mut(|recent| match there(recent) {
-                    Some(Some(path)) => {
-                        *recent = path;
-                        true
-                    }
-                    Some(None) => false,
-                    None => true,
-                });
             if let Some(document) = &self.document
                 && let Some(now) = there(document.snapshot.path())
             {
                 self.post_actions.moved = Some((document.snapshot.path().to_owned(), now));
             }
+            self.change_recent_archives(
+                super::RecentArchiveChange::Relocated {
+                    source: from,
+                    destination: to.filter(|_| remember_destination),
+                },
+                context,
+            );
         }
         let report = actions.report();
         let failed = report

@@ -465,6 +465,9 @@ enum Action {
     ArchivePassword,
     ConvertArchive,
     HelpCreatingArchives,
+    OpenRecentArchive,
+    RemoveRecentArchive,
+    ClearRecentArchives,
 }
 
 /// The tags of the View > Sort By and View > Columns items for each
@@ -478,6 +481,14 @@ const MOVE_PLACE_TAG: isize = 1300;
 const MOVE_PLACES: usize = 100;
 const CREATE_PRESET_TAG: isize = 1400;
 const EXTRACT_PRESET_TAG: isize = 1600;
+const OPEN_RECENT_TAG: isize = 1800;
+const REMOVE_RECENT_TAG: isize = 1900;
+const RECENT_TAG_COUNT: usize = 100;
+
+fn recent_index(tag: isize, base: isize) -> Option<usize> {
+    let index = usize::try_from(tag.checked_sub(base)?).ok()?;
+    (index < RECENT_TAG_COUNT).then_some(index)
+}
 /// The settings keep 100 presets at most.
 const PRESETS: usize = 100;
 
@@ -537,8 +548,8 @@ impl PresetList {
 }
 
 impl Action {
-    /// The command of a column or Inspector page item, which its tag names.
-    fn tagged_command(self, tag: isize) -> Option<Command> {
+    /// The command of a menu item with a tag for a particular choice.
+    fn tagged_command(self, tag: isize, state: &State) -> Option<Command> {
         match self {
             Self::SortColumn => Some(Command::SortBy(Some(column_index(tag, SORT_COLUMN_TAG)?))),
             Self::ToggleColumn => {
@@ -548,6 +559,20 @@ impl Action {
             Self::MovePlace => Some(Command::MoveArchive(MoveItem::Added(move_place(tag)?))),
             Self::CreatePreset => Some(Command::NewArchiveWith(preset(tag, CREATE_PRESET_TAG)?)),
             Self::ExtractPreset => Some(Command::ExtractWith(preset(tag, EXTRACT_PRESET_TAG)?)),
+            Self::OpenRecentArchive => Some(Command::OpenRecentArchive(
+                state
+                    .recent_archives
+                    .get(recent_index(tag, OPEN_RECENT_TAG)?)?
+                    .0
+                    .clone(),
+            )),
+            Self::RemoveRecentArchive => Some(Command::RemoveRecentArchive(
+                state
+                    .recent_archives
+                    .get(recent_index(tag, REMOVE_RECENT_TAG)?)?
+                    .0
+                    .clone(),
+            )),
             _ => None,
         }
     }
@@ -657,6 +682,9 @@ impl Action {
             103 => Self::ArchivePassword,
             104 => Self::ConvertArchive,
             105 => Self::HelpCreatingArchives,
+            108 => Self::ClearRecentArchives,
+            tag if recent_index(tag, OPEN_RECENT_TAG).is_some() => Self::OpenRecentArchive,
+            tag if recent_index(tag, REMOVE_RECENT_TAG).is_some() => Self::RemoveRecentArchive,
             tag if preset(tag, CREATE_PRESET_TAG).is_some() => Self::CreatePreset,
             tag if preset(tag, EXTRACT_PRESET_TAG).is_some() => Self::ExtractPreset,
             tag if move_place(tag).is_some() => Self::MovePlace,
@@ -674,6 +702,10 @@ impl Action {
             // Windows of their own, which a running task does not block.
             Self::Settings | Self::Activity | Self::EditPlaces | Self::EditPresets => true,
             Self::OpenByPath => state.can_open_by_path,
+            Self::OpenRecentArchive => state.can_open,
+            Self::RemoveRecentArchive | Self::ClearRecentArchives => {
+                !state.recent_archives.is_empty()
+            }
             Self::ZipWriteLimits => state.can_choose_write_limits,
             Self::MacMetadata => state.can_choose_mac_metadata,
             Self::Close => state.can_close,
@@ -784,6 +816,8 @@ impl Action {
             Self::RefreshFiles => Command::RefreshSelectedPlace,
             Self::Open => Command::OpenArchive,
             Self::OpenByPath => Command::OpenByPath,
+            Self::ClearRecentArchives => Command::ClearRecentArchives,
+            Self::OpenRecentArchive | Self::RemoveRecentArchive => return None,
             Self::Settings => Command::OpenSettings,
             Self::ZipWriteLimits => Command::ZipWriteLimits,
             Self::MacMetadata => Command::MacMetadata,
@@ -917,6 +951,7 @@ struct TargetIvars {
     menu_items: RefCell<Vec<(Action, Retained<NSMenuItem>)>>,
     /// The submenus of the File menu that list the saved presets.
     preset_menus: RefCell<Vec<(PresetList, Retained<NSMenu>)>>,
+    recent_menu: OnceCell<Retained<NSMenu>>,
     /// Whether new menu items are kept in `menu_items` for state updates.
     /// Items built for the customization sheet's palette are not: the sheet
     /// builds a fresh set each time it opens.
@@ -1191,7 +1226,8 @@ define_class!(
                 // NSWindow can claim Undo and Redo even when the list is
                 // focused and its undo manager has no archive operations.
             }
-            if let Some(command) = action.tagged_command(sender.tag()) {
+            let tagged = action.tagged_command(sender.tag(), &self.ivars().state.borrow());
+            if let Some(command) = tagged {
                 if self.action_enabled(action, &self.ivars().state.borrow()) {
                     self.enqueue(command);
                 }
@@ -1566,6 +1602,7 @@ impl ShellTarget {
             open_path: RefCell::new(None),
             menu_items: RefCell::new(Vec::new()),
             preset_menus: RefCell::new(Vec::new()),
+            recent_menu: OnceCell::new(),
             register_items: Cell::new(true),
             edition: edition.name.map(str::to_owned),
             application: edition.application.to_owned(),
@@ -2002,6 +2039,38 @@ impl ShellTarget {
         for (list, menu) in self.ivars().preset_menus.borrow().iter() {
             self.list_presets(menu, *list, state);
         }
+    }
+
+    fn update_recent_menu(&self, menu: &NSMenu, state: &State) {
+        self.ivars().menu_items.borrow_mut().retain(|(action, _)| {
+            !matches!(
+                action,
+                Action::OpenRecentArchive
+                    | Action::RemoveRecentArchive
+                    | Action::ClearRecentArchives
+            )
+        });
+        for item in menu.itemArray() {
+            menu.removeItem(&item);
+        }
+        if !state.recent_archives.is_empty() {
+            let remove = new_menu(self.mtm(), "Remove from Recents");
+            let names = state.recent_archives.iter().take(RECENT_TAG_COUNT);
+            for ((_, title), index) in names.zip(0..) {
+                let item = self.add_menu_item(menu, title, "", Action::OpenRecentArchive);
+                item.setTag(OPEN_RECENT_TAG + index);
+                let item = self.add_menu_item(&remove, title, "", Action::RemoveRecentArchive);
+                item.setTag(REMOVE_RECENT_TAG + index);
+            }
+            menu.addItem(&NSMenuItem::separatorItem(self.mtm()));
+            add_submenu(menu, "Remove from Recents", &remove, self.mtm());
+        }
+        self.add_menu_item(
+            menu,
+            "Clear Recent Archives",
+            "",
+            Action::ClearRecentArchives,
+        );
     }
 
     /// List the folders the user added below Downloads (#67). The menu
@@ -2526,7 +2595,9 @@ pub(crate) fn preset_menu_items(
     menus.extend(toolbar_menus(&toolbar, Action::ExtractAll));
     let command = |tag| {
         let action = Action::from_tag(tag)?;
-        action.tagged_command(tag).or_else(|| action.command())
+        action
+            .tagged_command(tag, &target.ivars().state.borrow())
+            .or_else(|| action.command())
     };
     Ok(menus
         .iter()
@@ -2665,6 +2736,12 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     );
     target.add_menu_item(&file, "Open…", "o", Action::Open);
     target.add_menu_item(&file, "Open by Path…", "", Action::OpenByPath);
+    let recent = target
+        .ivars()
+        .recent_menu
+        .get_or_init(|| new_menu(mtm, "Open Recent"));
+    target.update_recent_menu(recent, &target.ivars().state.borrow());
+    add_submenu(&file, "Open Recent", recent, mtm);
     // The other ways to read a file whose Info lists "Can also open as".
     target.add_menu_item(&file, "Open As…", "", Action::OpenAs);
     // Finder's File menu has it with the same key.
@@ -4130,6 +4207,11 @@ impl NativeShell {
 
     pub fn update(&self, state: &State, pane_widths: [f64; 2]) {
         let before = self.target.ivars().state.replace(state.clone());
+        if before.recent_archives != state.recent_archives
+            && let Some(menu) = self.target.ivars().recent_menu.get()
+        {
+            self.target.update_recent_menu(menu, state);
+        }
         if before.move_places != state.move_places
             || before.can_move_archive != state.can_move_archive
         {
@@ -5376,8 +5458,43 @@ mod tests {
     }
 
     #[test]
+    fn native_recent_actions_use_the_selected_path_not_its_display_name() {
+        let first = std::env::temp_dir().join("first/notes.zip");
+        let second = std::env::temp_dir().join("second/notes.zip");
+        let state = State {
+            recent_archives: vec![
+                (first.clone(), "notes.zip".into()),
+                (second.clone(), "notes.zip".into()),
+            ],
+            ..State::default()
+        };
+        let command = |tag| {
+            Action::from_tag(tag).and_then(|action| {
+                action
+                    .tagged_command(tag, &state)
+                    .or_else(|| action.command())
+            })
+        };
+        assert_eq!(
+            command(OPEN_RECENT_TAG + 1),
+            Some(Command::OpenRecentArchive(second))
+        );
+        assert_eq!(
+            command(REMOVE_RECENT_TAG),
+            Some(Command::RemoveRecentArchive(first))
+        );
+        assert_eq!(command(OPEN_RECENT_TAG + 2), None);
+        assert_eq!(
+            command(Action::ClearRecentArchives as isize),
+            Some(Command::ClearRecentArchives)
+        );
+    }
+
+    #[test]
     fn tagged_menu_items_name_their_column_or_inspector_page() {
-        let command = |tag| Action::from_tag(tag).and_then(|action| action.tagged_command(tag));
+        let state = State::default();
+        let command =
+            |tag| Action::from_tag(tag).and_then(|action| action.tagged_command(tag, &state));
         let columns = isize::try_from(crate::ARCHIVE_COLUMNS.len()).unwrap();
         assert_eq!(command(SORT_COLUMN_TAG + 2), Some(Command::SortBy(Some(2))));
         assert_eq!(command(SORT_COLUMN_TAG + columns), None);

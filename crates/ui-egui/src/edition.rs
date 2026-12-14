@@ -157,6 +157,7 @@ impl MenuCommand {
             | Self::ChooseExtractionConflict { .. }
             | Self::ChooseInForm { .. }
             | Self::Files(_)
+            | Self::RecentArchive(_)
             | Self::AppleDouble(_) => None,
         }
     }

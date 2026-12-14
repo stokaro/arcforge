@@ -7073,6 +7073,59 @@ fn compact_application_file_menu_reaches_settings_with_mouse_and_keyboard() {
 }
 
 #[test]
+fn recent_archives_from_two_windows_are_present_on_the_next_launch() {
+    let first = Fixture::new(b"first.txt");
+    let second = Fixture::new(b"second.txt");
+    let settings = first.directory.join("settings.json");
+    let context = egui::Context::default();
+    let mut first_window = ArchiveWorkspace::default();
+    let mut second_window = ArchiveWorkspace::default();
+    first_window.load_settings(settings.clone(), &context);
+    second_window.load_settings(settings.clone(), &context);
+
+    first_window.open(first.path.clone(), &context);
+    finish_job(&mut first_window);
+    first_window.poll_background(&context);
+    drop(first_window);
+
+    second_window.open(second.path.clone(), &context);
+    finish_job(&mut second_window);
+    second_window.poll_background(&context);
+    drop(second_window);
+
+    let mut reopened = ArchiveWorkspace::default();
+    reopened.load_settings(settings, &context);
+    assert_eq!(
+        reopened.recent_archives,
+        [second.path.clone(), first.path.clone()]
+    );
+    assert_ne!(
+        reopened.recent_archive_name(&first.path),
+        reopened.recent_archive_name(&second.path)
+    );
+
+    let settings = first.directory.join("settings.json");
+    reopened.run_menu_command(
+        MenuCommand::RecentArchive(RecentArchiveChange::Removed(first.path.clone())),
+        &context,
+    );
+    drop(reopened);
+
+    let mut after_remove = ArchiveWorkspace::default();
+    after_remove.load_settings(settings.clone(), &context);
+    assert_eq!(after_remove.recent_archives, [second.path.clone()]);
+    after_remove.run_menu_command(
+        MenuCommand::RecentArchive(RecentArchiveChange::Cleared),
+        &context,
+    );
+    drop(after_remove);
+
+    let mut after_clear = ArchiveWorkspace::default();
+    after_clear.load_settings(settings, &context);
+    assert!(after_clear.recent_archives.is_empty());
+}
+
+#[test]
 fn compact_application_recent_submenu_reveals_the_keyboard_target() {
     use egui::{Event, Key, Modifiers};
 
@@ -7133,7 +7186,12 @@ fn compact_application_recent_submenu_reveals_the_keyboard_target() {
     assert!(visible(&opened, "Previous 1.zip"));
     assert!(!visible(&opened, archive_name));
 
-    render(&mut workspace, Some(Key::ArrowUp));
+    // Wrap past Clear Recent Archives and Remove from Recents to the oldest
+    // archive. The keyboard target scrolls into the visible menu.
+    for _ in 0..3 {
+        render(&mut workspace, Some(Key::ArrowUp));
+        render(&mut workspace, None);
+    }
     assert!((0..4).any(|_| visible(&render(&mut workspace, None), archive_name)));
     render(&mut workspace, Some(Key::Enter));
     finish_job(&mut workspace);

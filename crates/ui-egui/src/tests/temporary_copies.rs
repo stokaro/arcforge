@@ -1534,6 +1534,37 @@ fn an_archive_inside_the_recovery_root_stays_out_of_recent_archives() {
     assert!(!workspace.recent_archives.contains(&path));
 }
 
+#[cfg(unix)]
+#[test]
+fn a_link_to_a_recovery_copy_stays_out_of_recent_archives() {
+    let session = arcforge_core::archive::temporary::process_session().unwrap();
+    let folder = session
+        .private_folder("test", Sensitivity::Ordinary)
+        .unwrap();
+    let path = folder.path().join("inner.zip");
+    fs::write(&path, stored_zip(b"notes.txt", b"notes")).unwrap();
+
+    let fixture = Fixture::new(b"fixture.txt");
+    let link = fixture.directory.join("alias.zip");
+    std::os::unix::fs::symlink(&path, &link).unwrap();
+    let settings = fixture.directory.join("settings.json");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.load_settings(settings.clone(), &context);
+    workspace.open(link, &context);
+    finish_job(&mut workspace);
+    workspace.poll_background(&context);
+    assert!(workspace.document.is_some());
+    assert!(workspace.recent_archives.is_empty());
+    drop(workspace);
+    assert!(
+        Settings::load(&settings)
+            .unwrap()
+            .recent_archives()
+            .is_empty()
+    );
+}
+
 #[cfg(windows)]
 #[test]
 fn a_copy_another_app_holds_open_is_reported_and_asked_about_when_quitting() {

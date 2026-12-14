@@ -111,7 +111,10 @@ pub(super) const TRASH_NAME: &str = if cfg!(windows) {
 };
 
 enum Outcome {
-    Moved(MovedFile),
+    Moved {
+        file: MovedFile,
+        remember_destination: bool,
+    },
     /// The folder has a file or folder of the archive's name.
     NameTaken(PathBuf),
     Trashed,
@@ -402,7 +405,10 @@ impl ArchiveWorkspace {
         self.spawn_relocation(source, context, move |source, cancel| {
             let _held = access.hold([source, destination.as_path()]);
             match move_file(source, &destination, replace, cancel) {
-                Ok(moved) => Ok(Outcome::Moved(moved)),
+                Ok(file) => Ok(Outcome::Moved {
+                    remember_destination: super::preferences::remember_recent_path(&file.path),
+                    file,
+                }),
                 Err(ArchiveError::DestinationExists(_)) if !replace => Ok(Outcome::NameTaken(
                     destination.parent().map(Path::to_owned).unwrap_or_default(),
                 )),
@@ -489,12 +495,17 @@ impl ArchiveWorkspace {
         };
         let label = archive_label(&relocating.source);
         match outcome {
-            Ok(Outcome::Moved(moved)) => {
-                for recent in &mut self.recent_archives {
-                    if *recent == relocating.source {
-                        *recent = moved.path.clone();
-                    }
-                }
+            Ok(Outcome::Moved {
+                file: moved,
+                remember_destination,
+            }) => {
+                self.change_recent_archives(
+                    super::RecentArchiveChange::Relocated {
+                        source: relocating.source.clone(),
+                        destination: remember_destination.then(|| moved.path.clone()),
+                    },
+                    context,
+                );
                 let folder = moved.path.parent().map(archive_label).unwrap_or_default();
                 let new_label = archive_label(&moved.path);
                 self.relocated_status = Some(if new_label == label {
@@ -519,8 +530,10 @@ impl ArchiveWorkspace {
                 self.native_picker_request = Some(NativePickerPurpose::MoveAs);
             }
             Ok(Outcome::Trashed) => {
-                self.recent_archives
-                    .retain(|recent| *recent != relocating.source);
+                self.change_recent_archives(
+                    super::RecentArchiveChange::Removed(relocating.source),
+                    context,
+                );
                 self.close_document();
                 self.status = format!("Moved {label} to {TRASH_NAME}.");
             }

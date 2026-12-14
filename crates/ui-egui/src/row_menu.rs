@@ -166,6 +166,7 @@ pub(super) fn encoding_entries(
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum MenuCommand {
     Workspace(WorkspaceCommand),
+    RecentArchive(super::RecentArchiveChange),
     OpenFolder(String),
     OpenItem(EntryId),
     OpenInDefaultApp(EntryId),
@@ -977,6 +978,7 @@ impl ArchiveWorkspace {
                 }
             }
             MenuCommand::Files(action) => self.run_files_action(action, context),
+            MenuCommand::RecentArchive(change) => self.change_recent_archives(change, context),
             MenuCommand::AppleDouble(command) => self.run_apple_double_command(command, context),
         }
     }
