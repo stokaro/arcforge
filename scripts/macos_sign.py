@@ -60,11 +60,13 @@ PAYLOADS = (
     f"{APP}/Contents/MacOS/arcforge-cli",
     "arcforge-cli",
 )
-SECRETS = (
+SIGNING_SECRETS = (
     "APPLE_CERTIFICATE_BASE64",
     "APPLE_CERTIFICATE_PASSWORD",
     "APPLE_SIGNING_IDENTITY",
     "APPLE_TEAM_ID",
+)
+SECRETS = SIGNING_SECRETS + (
     "APPLE_API_KEY",
     "APPLE_API_KEY_ID",
     "APPLE_API_ISSUER_ID",
@@ -145,17 +147,18 @@ def architectures(path):
     return names
 
 
-def verify_identity(path):
+def verify_identity(path, *, timestamp=True):
     for architecture in architectures(path):
         result = command("codesign", "--display", "--architecture", architecture, "--verbose=4", path)
         details = result.stdout + result.stderr
         if (
             f"TeamIdentifier={TEAM_ID}" not in details
             or "Authority=Developer ID Application:" not in details
-            or not re.search(r"^Timestamp=.+", details, re.MULTILINE)
+            or (timestamp and not re.search(r"^Timestamp=.+", details, re.MULTILINE))
             or "runtime" not in details
         ):
-            raise ValueError(f"not a timestamped hardened Developer ID signature: {path.name} ({architecture})")
+            required = "timestamped hardened" if timestamp else "hardened"
+            raise ValueError(f"not a {required} Developer ID signature: {path.name} ({architecture})")
 
 
 def verify_extension(staging, entitlements=APPEX_ENTITLEMENTS):
@@ -185,7 +188,7 @@ def verify_entitlements(bundle, executable, entitlements, label):
             )
 
 
-def sign_bundle(staging, identity, keychain=None):
+def sign_bundle(staging, identity, keychain=None, *, timestamp=True):
     """Sign inside out: the bundled CLI, the Quick Look extension with its
     entitlements, then the app, which signs its main executable. The
     standalone CLI is a copy of the signed bundled one. Identity "-" signs
@@ -193,7 +196,7 @@ def sign_bundle(staging, identity, keychain=None):
     options = ["--force", "--options", "runtime"]
     developer_id = identity != "-"
     if developer_id:
-        options += ["--timestamp", "--keychain", keychain]
+        options += ["--timestamp" if timestamp else "--timestamp=none", "--keychain", keychain]
     if not (staging / APPEX).is_dir():
         raise ValueError(f"missing Quick Look extension: {APPEX}")
     command("codesign", *options, "--sign", identity, staging / PAYLOADS[1])
@@ -253,19 +256,20 @@ def verify(staging):
     print(f"Verified Developer ID signatures and stapled ticket: {report['submission_id']}")
 
 
-def credentials():
-    missing = [key for key in SECRETS if not os.environ.get(key)]
+def credentials(*, notarize=True):
+    required = SECRETS if notarize else SIGNING_SECRETS
+    missing = [key for key in required if not os.environ.get(key)]
     if missing:
         raise ValueError("Missing signing secrets: " + ", ".join(missing))
-    values = {key: os.environ[key] for key in SECRETS}
+    values = {key: os.environ[key] for key in required}
     if values["APPLE_TEAM_ID"] != TEAM_ID:
         raise ValueError(f"APPLE_TEAM_ID must be the V-Media team {TEAM_ID}")
     return values
 
 
-def sign(staging, diagnostics):
+def sign(staging, diagnostics, *, notarize=True):
     (staging / REPORT).unlink(missing_ok=True)
-    values = credentials()
+    values = credentials(notarize=notarize)
     build = json.loads((staging / "BUILD-INFO.json").read_text())
     if build.get("source_dirty") is not False:
         raise ValueError("refusing to sign a dirty source snapshot")
@@ -277,7 +281,8 @@ def sign(staging, diagnostics):
         path = staging / relative
         if path.is_symlink() or not path.is_file():
             raise ValueError(f"missing regular executable: {relative}")
-    diagnostics.mkdir(parents=True, exist_ok=True)
+    if notarize:
+        diagnostics.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="arcforge-signing-", dir=os.environ.get("RUNNER_TEMP")))
     keychain = work / "signing.keychain-db"
     keychain_password = uuid.uuid4().hex + uuid.uuid4().hex
@@ -302,9 +307,12 @@ def sign(staging, diagnostics):
         identities = command("security", "find-identity", "-v", "-p", "codesigning", keychain).stdout
         if identity not in identities or "Developer ID Application:" not in identities:
             raise ValueError("requested Developer ID signing identity is not in the imported keychain")
-        sign_bundle(staging, identity, keychain)
+        sign_bundle(staging, identity, keychain, timestamp=notarize)
         for relative in (*PAYLOADS, EXTENSION[0]):
-            verify_identity(staging / relative)
+            verify_identity(staging / relative, timestamp=notarize)
+        if not notarize:
+            print("Signed and verified the temporary Developer ID app for the Finder replay.")
+            return
         submission = work / "submission.zip"
         command("ditto", "-c", "-k", "--keepParent", staging, submission)
         # Apple's key loader requires a regular file. Restrict its lifetime to
@@ -432,7 +440,7 @@ def smoke(directory, diagnostics):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("sign", "verify", "smoke", "ad-hoc"))
+    parser.add_argument("operation", choices=("sign", "verify", "smoke", "ad-hoc", "sign-for-finder-replay"))
     parser.add_argument("directory", type=Path)
     parser.add_argument("--diagnostics", type=Path)
     parser.add_argument("--variant", choices=(FULL, FREE, APP_STORE, UNPACKER), default=FULL,
@@ -462,8 +470,8 @@ def main():
             print(f"Signed ad hoc and verified: {directory / app}")
         else:
             diagnostics = args.diagnostics or Path(os.environ.get("RUNNER_TEMP", tempfile.gettempdir())) / "arcforge-notarization"
-            if args.operation == "sign":
-                sign(directory, diagnostics)
+            if args.operation in ("sign", "sign-for-finder-replay"):
+                sign(directory, diagnostics, notarize=args.operation == "sign")
             else:
                 directory.mkdir(parents=True, exist_ok=True)
                 smoke(directory, diagnostics)

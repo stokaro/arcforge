@@ -1,0 +1,82 @@
+name: Finder preview policy with Developer ID
+
+on:
+  push:
+    branches: [probe/820-signed-finder]
+
+permissions:
+  contents: read
+
+jobs:
+  finder:
+    if: github.repository == 'stokaro/arcforge'
+    name: Apply Not Archives in the installed Finder extension
+    runs-on: macos-15
+    timeout-minutes: 65
+    env:
+      TARGET: aarch64-apple-darwin
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - name: Select the AppKit SDK
+        run: |
+          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          printf 'DEVELOPER_DIR=%s\nSDKROOT=%s\n' "$DEVELOPER_DIR" "$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: 820-signed-finder-${{ env.TARGET }}
+          save-if: false
+      - name: Package the full build
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/arcforge-finder-evidence" "$RUNNER_TEMP/arcforge-finder-package"
+          git rev-parse HEAD > "$RUNNER_TEMP/arcforge-finder-evidence/source.txt"
+          cargo xtask package --target "$TARGET" --variant full
+          bundles=(dist/arcforge-*-"$TARGET"*.zip)
+          test "${#bundles[@]}" -eq 1
+          ditto -x -k "${bundles[0]}" "$RUNNER_TEMP/arcforge-finder-package"
+          apps=("$RUNNER_TEMP"/arcforge-finder-package/arcforge-*-"$TARGET"*/ArcForge.app)
+          test "${#apps[@]}" -eq 1
+          test -d "${apps[0]}"
+          python3 - "${apps[0]%/*}/BUILD-INFO.json" "$GITHUB_SHA" "$TARGET" \
+            > "$RUNNER_TEMP/arcforge-finder-evidence/source.json" <<'PY'
+          import json
+          from pathlib import Path
+          import sys
+
+          path, head, target = sys.argv[1:]
+          build = json.loads(Path(path).read_text())
+          expected = {"source_commit": head, "source_dirty": False, "target": target, "variant": "full"}
+          if any(build.get(key) != value for key, value in expected.items()):
+              raise SystemExit("Packaged source, target or variant did not match the probe.")
+          print(json.dumps(expected, indent=2))
+          PY
+          printf 'FINDER_REPLAY_APP=%s\n' "${apps[0]}" >> "$GITHUB_ENV"
+      - name: Sign the disposable app with its committed App Group
+        env:
+          APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: python3 -B scripts/macos_sign.py sign-for-finder-replay "${FINDER_REPLAY_APP%/*}"
+      - name: Change the desktop policy and request previews in Finder
+        run: |
+          python3 -B scripts/check_macos_quicklook.py \
+            --app "$FINDER_REPLAY_APP" --automation --not-archives \
+            --output "$RUNNER_TEMP/arcforge-finder-evidence"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: macos-15-finder-preview-policy
+          path: |
+            ${{ runner.temp }}/arcforge-finder-evidence/source.txt
+            ${{ runner.temp }}/arcforge-finder-evidence/source.json
+            ${{ runner.temp }}/arcforge-finder-evidence/not-archives-*.png
+            ${{ runner.temp }}/arcforge-finder-evidence/report.json
+          if-no-files-found: warn
+          retention-days: 14

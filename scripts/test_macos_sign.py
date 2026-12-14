@@ -153,6 +153,20 @@ class SigningTests(unittest.TestCase):
         self.assertTrue((self.diagnostics / "notarization-log.json").is_file())
         self.assert_credentials_removed()
 
+    def test_finder_replay_uses_the_team_signature_without_notarizing(self):
+        for key in set(macos_sign.SECRETS) - set(macos_sign.SIGNING_SECRETS):
+            os.environ.pop(key)
+        with patch.object(subprocess, "run", side_effect=self.run_apple_tool):
+            macos_sign.sign(self.staging, self.diagnostics, notarize=False)
+        signing = [args for args in self.commands if args[0] == "codesign" and "--sign" in args]
+        self.assertEqual(len(signing), 3)
+        self.assertTrue(all("--timestamp=none" in args for args in signing))
+        self.assertEqual(self.notary_operations, [])
+        self.assertFalse(any(args[:2] == ["xcrun", "stapler"] for args in self.commands))
+        self.assertFalse((self.staging / macos_sign.REPORT).exists())
+        self.assertFalse(self.diagnostics.exists())
+        self.assert_credentials_removed()
+
     def test_failures_never_leave_success_evidence_and_always_remove_private_files(self):
         for failure in ("import", "store-credentials", "submit", "wait", "rejected", "staple", "--assess"):
             with self.subTest(failure=failure):
