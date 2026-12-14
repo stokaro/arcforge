@@ -298,7 +298,11 @@ define_class!(
             if context == NSDraggingContext::OutsideApplication {
                 // Finder copies. The Dock and apps that open a dropped file
                 // ask for the generic operation, which has no copy badge.
-                NSDragOperation::Copy | NSDragOperation::Generic
+                let mut mask = NSDragOperation::Copy | NSDragOperation::Generic;
+                if std::env::var("ARCFORGE_DIAG_FINDER_URL").as_deref() == Ok("link-operation") {
+                    mask |= NSDragOperation::Link;
+                }
+                mask
             } else {
                 NSDragOperation::empty()
             }
@@ -437,10 +441,10 @@ impl ArchiveDrag {
             return false;
         };
         let point = view.convertPoint_fromView(window.convertPointFromScreen(mouse), None);
-        // Diagnostic branch only: compare a pre-filled File URL with and
-        // without the file promise for Finder app-icon drops.
-        let diagnostic_mode = std::env::var("ARCFORGE_DIAG_FINDER_URL").unwrap_or_default();
-        let eager_url = matches!(diagnostic_mode.as_str(), "eager-and-promise" | "eager-only");
+        // Diagnostic branch only: compare the drag operation mask and
+        // Foundation's own pasteboard writer for Finder app-icon drops.
+        let use_foundation_url =
+            std::env::var("ARCFORGE_DIAG_FINDER_URL").as_deref() == Ok("foundation-url");
         let mut items = Vec::with_capacity(promises.len() * 2);
         let mut providers = Vec::with_capacity(promises.len());
         let mut claims = Vec::with_capacity(promises.len());
@@ -501,24 +505,32 @@ impl ArchiveDrag {
             );
             // SAFETY: The drag image is a live NSImage valid as frame contents.
             unsafe { drag.setDraggingFrame_contents(frame, Some(icon.as_ref())) };
-            if diagnostic_mode != "eager-only" || url_provider.is_none() {
-                items.push(drag);
+            if use_foundation_url && let Some(url_provider) = &url_provider {
+                let Some(url) = url_provider
+                    .file_url()
+                    .and_then(|url| NSURL::URLWithString(&url))
+                else {
+                    return false;
+                };
+                let url_drag = NSDraggingItem::initWithPasteboardWriter(
+                    NSDraggingItem::alloc(),
+                    ProtocolObject::from_ref(&*url),
+                );
+                // SAFETY: The drag image is a live NSImage valid as frame contents.
+                unsafe { url_drag.setDraggingFrame_contents(frame, Some(icon.as_ref())) };
+                items.push(url_drag);
+                continue;
             }
+
+            items.push(drag);
             if let Some(url_provider) = url_provider {
                 // Its own item, so an app that reads file URLs finds one; it
                 // has no image of its own, and Finder takes the promise.
                 let url_item = NSPasteboardItem::new();
-                let registered = if eager_url {
-                    url_provider
-                        .file_url()
-                        .is_some_and(|url| url_item.setString_forType(&url, file_url_type()))
-                } else {
-                    url_item.setDataProvider_forTypes(
-                        ProtocolObject::from_ref(&*url_provider),
-                        &NSArray::from_slice(&[file_url_type()]),
-                    )
-                };
-                if !registered {
+                if !url_item.setDataProvider_forTypes(
+                    ProtocolObject::from_ref(&*url_provider),
+                    &NSArray::from_slice(&[file_url_type()]),
+                ) {
                     return false;
                 }
                 let url_drag = NSDraggingItem::initWithPasteboardWriter(

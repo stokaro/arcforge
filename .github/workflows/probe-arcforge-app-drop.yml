@@ -17,7 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: [macos-26]
-        offer: [eager-and-promise, eager-only]
+        offer: [link-operation, foundation-url]
     name: Drop an archive file on TextEdit (${{ matrix.runner }}, ${{ matrix.offer }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
