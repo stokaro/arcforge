@@ -1,0 +1,52 @@
+name: Replay merged macOS 15 Quick Look navigation
+
+on:
+  push:
+    branches: [probe/p2-846-quicklook-main]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  quick-look:
+    runs-on: macos-15
+    timeout-minutes: 18
+    env:
+      MERGED_RUN: "49383728138"
+      MERGED_SOURCE: 194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49
+      TARGET: aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch and verify the exact merged package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(uname -m)" = arm64
+          test "$(gh run view "$MERGED_RUN" -R "$GITHUB_REPOSITORY" --json headSha,event \
+            --jq 'select(.event=="push")|.headSha')" = "$MERGED_SOURCE"
+          dist="$RUNNER_TEMP/arcforge-quicklook-input"
+          bundle="arcforge-0.1.0-dev-$TARGET-free"
+          mkdir -p "$dist"
+          gh run download "$MERGED_RUN" -R "$GITHUB_REPOSITORY" -n "arcforge-$TARGET" -D "$dist"
+          (cd "$dist" && shasum -a 256 -c "$bundle.zip.sha256" && ditto -x -k "$bundle.zip" "$dist")
+          jq -e --arg source "$MERGED_SOURCE" --arg target "$TARGET" \
+            '.source_commit == $source and .target == $target and .source_dirty == false' "$dist/$bundle/BUILD-INFO.json"
+          test -z "$(git diff "$MERGED_SOURCE" --name-only -- scripts tests/fixtures)"
+          printf 'ARCFORGE_PROBE_APP=%s\n' "$dist/$bundle/ArcForge.app" >> "$GITHUB_ENV"
+      - name: Replay the native Finder and multi-file Quick Look checks
+        run: |
+          output="$RUNNER_TEMP/arcforge-quicklook-repeat"
+          mkdir -p "$output"
+          sw_vers > "$output/host-version.txt"
+          python3 -B scripts/check_macos_quicklook.py --app "$ARCFORGE_PROBE_APP" --output "$output" \
+            --automation --open-in-app
+          jq -e '.reselect.in_panel.moved == true and .reselect.in_panel.next_key.status == "pressed"' "$output/report.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: quicklook-merged-main-repeat-macos15
+          path: ${{ runner.temp }}/arcforge-quicklook-repeat/
+          retention-days: 14
