@@ -604,9 +604,13 @@ impl IDataObject_Impl for Offer_Impl {
         // Explorer sets the performed effect after it copied the files into
         // a folder, and never when it gave their paths to an app.
         // SAFETY: The caller's medium is live for this call.
-        if reports_copy(format.cfFormat, &self.feedback, unsafe {
-            medium_value(data)
-        }) {
+        let effect = unsafe { medium_value(data) };
+        #[cfg(feature = "native-capture")]
+        eprintln!(
+            "archive drop: Shell feedback slot {:?}, effect {effect:?}",
+            self.feedback.iter().position(|id| *id == format.cfFormat)
+        );
+        if reports_copy(format.cfFormat, &self.feedback, effect) {
             self.copied.set(true);
         }
         if release.as_bool() {
