@@ -9,7 +9,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use objc2::rc::Retained;
 use objc2::{ClassType, MainThreadOnly, define_class, msg_send, sel};
-use objc2_app_kit::{NSApplication, NSApplicationWillFinishLaunchingNotification};
+use objc2_app_kit::{
+    NSApplication, NSApplicationDidUnhideNotification, NSApplicationWillFinishLaunchingNotification,
+};
 use objc2_foundation::{
     MainThreadMarker, NSAppleEventDescriptor, NSAppleEventManager, NSData, NSNotification,
     NSNotificationCenter, NSObject, NSObjectProtocol, NSURL, NSURLBookmarkResolutionOptions,
@@ -95,6 +97,15 @@ define_class!(
         #[unsafe(method(applicationWillFinishLaunching:))]
         fn will_finish_launching(&self, _notification: &NSNotification) {
             self.install_handler();
+        }
+
+        // SAFETY: NSNotificationCenter passes the matching notification.
+        #[unsafe(method(applicationDidUnhide:))]
+        fn did_unhide(&self, _notification: &NSNotification) {
+            let wake = inbox().wake.clone();
+            if let Some(wake) = wake {
+                wake();
+            }
         }
 
         // SAFETY: NSAppleEventManager calls an event handler's selector with
@@ -192,6 +203,12 @@ pub(crate) fn listen() -> Result<(), ListenError> {
             Some(NSApplicationWillFinishLaunchingNotification),
             None,
         );
+        NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
+            &target,
+            sel!(applicationDidUnhide:),
+            Some(NSApplicationDidUnhideNotification),
+            None,
+        );
     }
     // An application that has already finished launching posts no further
     // launch notification; it receives later events through this handler.
@@ -223,6 +240,10 @@ pub(crate) fn set_waker(wake: Wake) {
     if pending {
         wake();
     }
+}
+
+pub(crate) fn application_is_hidden() -> bool {
+    MainThreadMarker::new().is_some_and(|mtm| NSApplication::sharedApplication(mtm).isHidden())
 }
 
 pub(crate) fn take() -> Vec<OpenRequest> {

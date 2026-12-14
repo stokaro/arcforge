@@ -420,7 +420,16 @@ impl DocumentDesktop {
     }
 
     fn show_children(&mut self, context: &egui::Context) {
+        #[cfg(target_os = "macos")]
+        let application_hidden = arcforge_platform_macos::application_is_hidden();
         for (&id, child) in &mut self.children {
+            // Ordering a newly created window front unhides the whole app,
+            // even with Winit's inactive creation flag. Keep existing
+            // viewports registered while AppKit hides their native windows.
+            #[cfg(target_os = "macos")]
+            if application_hidden && !child.viewport_requested {
+                continue;
+            }
             // Eframe recreates an existing native window when the builder's
             // activation flag changes. Later requests use a focus command.
             child.viewport_requested = true;
@@ -479,6 +488,28 @@ impl eframe::App for DocumentDesktop {
                 .associate(frame, context, &self.root.wayland_drops);
             self.route(context);
             self.root.logic(context, frame);
+            #[cfg(target_os = "macos")]
+            if self
+                .children
+                .values()
+                .any(|child| !child.viewport_requested)
+            {
+                if arcforge_platform_macos::application_is_hidden() {
+                    // Finish any opens offscreen, with no native window to
+                    // unhide the application or present a question yet.
+                    for child in self
+                        .children
+                        .values_mut()
+                        .filter(|child| !child.viewport_requested)
+                    {
+                        child.window.workspace.poll_background(context);
+                    }
+                } else {
+                    // The root may itself be retired. Run its UI pass so it
+                    // can register new windows after AppKit's unhide event.
+                    context.send_viewport_cmd(ViewportCommand::RequestPaintWhileHidden);
+                }
+            }
             // Some existing workers wake the root; let the owning window
             // consume its own result in its next full UI pass.
             for id in self.children.keys().copied() {

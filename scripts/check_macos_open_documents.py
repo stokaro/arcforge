@@ -573,6 +573,12 @@ def main():
                     return candidate
             raise CheckFailed(f"no other application came to the front (tried pids {candidates})")
 
+        def document_windows():
+            windows = window_list(pid)
+            if not isinstance(windows, list):
+                raise CheckFailed(f"could not observe document windows: {windows}")
+            return [item for item in windows if item["pid"] == pid and item["onscreen"] and item["layer"] == 0]
+
         expect_open("cold launch with a name containing spaces", [archives[0]], archives[:1], cold=True)
         another_application_in_front()
         expect_open(
@@ -589,17 +595,18 @@ def main():
             "background open of a new archive while hidden", [archives[3]], archives[:4], background=True,
         ) != "true":
             raise CheckFailed("a background open showed the hidden ArcForge")
+        if document_windows():
+            raise CheckFailed("a background open made an ArcForge document visible while hidden")
+        if not bring_to_front(pid, args.timeout):
+            raise CheckFailed("ArcForge did not return to the front")
+        wait_steadily("all four archive windows after unhiding without opening another file",
+                      lambda: len(document_windows()) == 4, HOLD_SECONDS, args.timeout)
+        record({"step": "show ArcForge without an open request", "windows": 4})
         if expect_open(
             "warm batch with a new archive, an open archive, and a hard link to an open archive",
             [archives[4], archives[2], alias], archives,
         ) != "false":
             raise CheckFailed("a plain open -a left ArcForge hidden")
-
-        def document_windows():
-            windows = window_list(pid)
-            if not isinstance(windows, list):
-                raise CheckFailed(f"could not observe document windows: {windows}")
-            return [item for item in windows if item["pid"] == pid and item["onscreen"] and item["layer"] == 0]
 
         count = len(archives)
         wait_steadily(f"exactly {count} visible native document windows", lambda: len(document_windows()) == count,

@@ -46,6 +46,13 @@ pub struct OpenRequest {
     pub activated: bool,
 }
 
+/// Whether the desktop application is hidden. Query on the main thread
+/// before creating native document windows for background open requests.
+#[cfg(target_os = "macos")]
+pub fn application_is_hidden() -> bool {
+    macos::open_documents::application_is_hidden()
+}
+
 /// Receives [`OpenRequest`]s for the whole life of the process.
 ///
 /// Start it on the main thread before the event loop runs, so the event
@@ -70,9 +77,9 @@ impl OpenRequests {
         })
     }
 
-    /// Run `wake` after each request arrives, and now if one is waiting, so
-    /// an idle or background event loop draws the next frame. It runs on
-    /// the thread that resolves the files.
+    /// Wake the desktop after an open request resolves or AppKit unhides the
+    /// application. The callback can run on the resolver or the main thread.
+    /// Registering it also wakes the desktop if an open request is waiting.
     pub fn set_waker(&self, wake: impl Fn() + Send + Sync + 'static) {
         macos::open_documents::set_waker(std::sync::Arc::new(wake));
     }
