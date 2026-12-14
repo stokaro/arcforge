@@ -4,7 +4,9 @@ use std::sync::Arc;
 use super::jobs::check_cancel;
 use super::open_with::ChooserOutcome;
 
-use arcforge_core::archive::temporary::{CopyOrigin, Reserved, Session, TemporaryCopy};
+use arcforge_core::archive::temporary::{
+    CopyOptions, CopyOrigin, Reserved, Session, TemporaryCopy,
+};
 use arcforge_core::archive::{
     ArchiveError, ArchiveSnapshot, CancellationToken, DownloadMarkOutcome, EntryId,
 };
@@ -94,7 +96,17 @@ pub(super) fn prepare(
     origin: CopyOrigin,
     cancel: &CancellationToken,
 ) -> Result<TemporaryCopy, ArchiveError> {
-    prepare_in(session, session.reserve(), snapshot, entry, origin, cancel)
+    prepare_in(
+        session,
+        session.reserve(),
+        snapshot,
+        entry,
+        CopyOptions {
+            origin,
+            ..CopyOptions::default()
+        },
+        cancel,
+    )
 }
 
 /// Where [`prepare_in`] puts the copy, found without writing anything.
@@ -115,11 +127,11 @@ pub(super) fn prepare_in(
     reserved: Reserved,
     snapshot: &ArchiveSnapshot,
     entry: EntryId,
-    origin: CopyOrigin,
+    options: CopyOptions,
     cancel: &CancellationToken,
 ) -> Result<TemporaryCopy, ArchiveError> {
     let (copy, mark) =
-        session.copy_entry_in(reserved, snapshot, entry, origin, cancel, refuse_programs)?;
+        session.copy_entry_in(reserved, snapshot, entry, options, cancel, refuse_programs)?;
     // Another app must not receive a file from a downloaded archive without
     // the mark that makes the system check it.
     if mark == DownloadMarkOutcome::NotStored {
@@ -142,7 +154,7 @@ fn refuse_programs(path: &Path) -> Result<(), ArchiveError> {
     }
 }
 
-fn opens_as_program(path: &Path) -> bool {
+pub(super) fn opens_as_program(path: &Path) -> bool {
     let extension = path
         .file_name()
         .and_then(|name| name.to_str())

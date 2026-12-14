@@ -43,6 +43,14 @@ pub struct CopyOrigin {
     pub generation: u64,
 }
 
+/// How an extracted copy is prepared before it is handed to a receiver.
+#[derive(Clone, Copy, Default)]
+pub struct CopyOptions {
+    pub origin: CopyOrigin,
+    /// A receiver that copies the staged file needs its archived metadata.
+    pub preserve_metadata: bool,
+}
+
 /// Whether a copy holds decrypted data.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Sensitivity {
@@ -270,7 +278,17 @@ impl Session {
         cancel: &CancellationToken,
         check: impl FnOnce(&Path) -> Result<(), ArchiveError>,
     ) -> Result<(TemporaryCopy, DownloadMarkOutcome), ArchiveError> {
-        self.copy_entry_in(self.reserve(), snapshot, entry, origin, cancel, check)
+        self.copy_entry_in(
+            self.reserve(),
+            snapshot,
+            entry,
+            CopyOptions {
+                origin,
+                ..CopyOptions::default()
+            },
+            cancel,
+            check,
+        )
     }
 
     /// Where [`Session::copy_entry_in`] puts `entry` for `reserved`,
@@ -299,13 +317,14 @@ impl Session {
         reserved: Reserved,
         snapshot: &ArchiveSnapshot,
         entry: EntryId,
-        origin: CopyOrigin,
+        copy_options: CopyOptions,
         cancel: &CancellationToken,
         check: impl FnOnce(&Path) -> Result<(), ArchiveError>,
     ) -> Result<(TemporaryCopy, DownloadMarkOutcome), ArchiveError> {
         let selection = ExtractionSelection::ExactEntries(vec![entry]);
         let limits = ExtractionLimits::default();
-        let (options, archive_path) = plan_copy(snapshot, entry, cancel)?;
+        let (mut options, archive_path) = plan_copy(snapshot, entry, cancel)?;
+        options.preserve_metadata = copy_options.preserve_metadata;
         check(&archive_path)?;
         let listed = snapshot
             .entry(entry)
@@ -334,7 +353,14 @@ impl Session {
                 ExtractionStatus::Completed => {
                     let relative = Path::new(PAYLOAD_DIR).join(&archive_path);
                     match self.record(
-                        &folder, &directory, &relative, snapshot, entry, sensitive, name, origin,
+                        &folder,
+                        &directory,
+                        &relative,
+                        snapshot,
+                        entry,
+                        sensitive,
+                        name,
+                        copy_options.origin,
                         cancel,
                     ) {
                         Ok((record, download_mark)) => {
@@ -648,8 +674,12 @@ impl TemporaryCopy {
             dragged_source_files(snapshot),
         );
         if let Err(error) = self.write_record() {
-            self.details.record.dragged_out_at = previous_time;
-            self.details.record.dragged_source = previous_source;
+            // A receiver may already have the path. In that case retaining
+            // the file on drop also retries the drag record, including grace.
+            if !self.handed_off {
+                self.details.record.dragged_out_at = previous_time;
+                self.details.record.dragged_source = previous_source;
+            }
             return Err(error);
         }
         self.mark_handed_off();
