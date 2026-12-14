@@ -58,3 +58,19 @@ check that the source ZIP is unchanged and that no recovery copy remains.
 See the [File Explorer replay](../windows-explorer-archive-drop/README.md)
 and [Linux Wayland drop replay](../wayland-archive-drop/README.md) for the
 receiving file manager's interaction on those platforms.
+
+## Reviewed replacement
+
+| macOS | Scene | Native artifact |
+| --- | --- | --- |
+| 15.8.3 (24H241) | [Replace confirmation with Cancel as the default](05-macos-15-finder-replace-confirm.png) | [ARM64 replay](https://github.com/stokaro/arcforge/actions/runs/49350962669/artifacts/16791536331) |
+| 26.7.3 (25G342) | [Finder shows the replaced file](06-macos-26-finder-replaced-file.png) | [ARM64 replay](https://github.com/stokaro/arcforge/actions/runs/49350962669/artifacts/16789777033) |
+
+The [native replay](https://github.com/stokaro/arcforge/actions/runs/49350962669)
+built the debug ArcForge executable with `native-capture` at
+`cf6e19ddc6631ad85cebad35389eb58dd72cbc1f`. Both captures are original
+1024 × 768 whole-display frames from the light 1× desktop with native chrome.
+On both systems, **Review Replacement…** leads to a separate confirmation
+while Finder still shows the original 27-byte file. Cancel preserves those
+bytes. Replace leaves just the 12-byte `Guide.txt` from the ZIP. The replay
+compares the ZIP byte for byte and waits for recovery copies to be cleared.
