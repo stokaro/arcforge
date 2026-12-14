@@ -89,6 +89,7 @@ The macOS build that GitHub publishes is the [free edition](install-macos.md#wha
 | View | as Icons | Command-4 |
 | View | as Flat List | Command-5 |
 | View | Preview Selected |  |
+| View | Browse Images in Full Screen |  |
 | View | Folders First |  |
 | View › Sort By | Archive Order |  |
 | View › Sort By | Name |  |
@@ -227,6 +228,7 @@ The macOS build that GitHub publishes is the [free edition](install-macos.md#wha
 | View | Icons | Ctrl+4 |
 | View | Preview selected |  |
 | View | Open preview window | Space |
+| View | Browse images in full screen |  |
 | View | Large list icons |  |
 | View | Folders first |  |
 | View › Sort by | Archive order |  |
@@ -350,6 +352,7 @@ The macOS build that GitHub publishes is the [free edition](install-macos.md#wha
 | View | Icons | Ctrl+4 |
 | View | Preview Selected |  |
 | View | Open Preview Window | Space |
+| View | Browse Images in Full Screen |  |
 | View | Large List Icons |  |
 | View | Folders First |  |
 | View › Sort By | Archive Order |  |

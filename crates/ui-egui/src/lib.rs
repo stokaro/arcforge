@@ -72,6 +72,7 @@ mod post_actions;
 mod preferences;
 mod preset_use;
 mod preview_image;
+mod preview_image_view;
 mod preview_pdf;
 mod preview_syntax;
 #[cfg(target_os = "macos")]
@@ -285,6 +286,7 @@ pub enum WorkspaceCommand {
     RebuildVolumes,
     PreviewSelected,
     OpenPreviewWindow,
+    BrowseImagesFullScreen,
     SelectAllPreview,
     CopyPreview,
     ViewOutline,
@@ -405,6 +407,7 @@ pub struct ToolbarState {
     pub can_rebuild_volumes: bool,
     pub can_preview: bool,
     pub can_open_preview_window: bool,
+    pub can_browse_images: bool,
     pub can_select_all: bool,
     pub can_clear_selection: bool,
     pub can_select_by_filter: bool,
@@ -1205,6 +1208,9 @@ pub struct ArchiveWorkspace {
     /// The running save, so a wrong password can ask again and repeat it.
     save_request: Option<(Ticket, jobs::SaveDestination, Option<std::time::Duration>)>,
     preview_window: Option<(u64, EntryId)>,
+    preview_image_order: Option<Vec<EntryId>>,
+    preview_image_view: preview_image_view::ImageView,
+    preview_fullscreen_requested: bool,
     preview_all_text_selected: bool,
     preview_copy_requested: bool,
     preview_hex_copy: Option<PendingHexCopy>,
@@ -1593,6 +1599,9 @@ impl ArchiveWorkspace {
             preview_automatic: false,
             save_request: None,
             preview_window: None,
+            preview_image_order: None,
+            preview_image_view: preview_image_view::ImageView::default(),
+            preview_fullscreen_requested: false,
             preview_all_text_selected: false,
             preview_copy_requested: false,
             preview_hex_copy: None,
@@ -1673,6 +1682,8 @@ impl ArchiveWorkspace {
                 .selected
                 .and_then(|id| self.document.as_ref()?.entry(id))
                 .is_some_and(|entry| !entry.is_directory);
+        let can_open_preview_window =
+            can_preview && self.archive_selection_count() == 1 && self.selected_folder.is_none();
         let dirty = self.has_unsaved_changes();
         ToolbarState {
             title: self.document.as_ref().map_or_else(
@@ -1752,9 +1763,8 @@ impl ArchiveWorkspace {
             can_repair: self.can_use_recovery(ready, |data| data.record),
             can_rebuild_volumes: self.can_use_recovery(ready, |data| data.volume_set),
             can_preview,
-            can_open_preview_window: can_preview
-                && self.archive_selection_count() == 1
-                && self.selected_folder.is_none(),
+            can_open_preview_window,
+            can_browse_images: can_open_preview_window && self.selected_is_preview_image(),
             can_select_all: has_archive && !self.blocks_selection && idle,
             can_clear_selection: self.selection_count() != 0 && !self.blocks_selection && idle,
             can_select_by_filter: has_archive && self.can_open_settings(),
@@ -2809,6 +2819,19 @@ impl ArchiveWorkspace {
                 self.preview_requested(context);
             }
             WorkspaceCommand::OpenPreviewWindow => self.open_preview_window(context),
+            WorkspaceCommand::BrowseImagesFullScreen if self.toolbar_state().can_browse_images => {
+                self.open_preview_window(context);
+                #[cfg(target_os = "macos")]
+                {
+                    self.quick_look_phase = quick_look::Phase::ArcForge;
+                }
+                self.preview_show_image = self
+                    .preview
+                    .as_ref()
+                    .is_some_and(|preview| preview.image.is_some());
+                self.preview_fullscreen_requested = true;
+                context.request_repaint();
+            }
             WorkspaceCommand::SelectAllPreview if self.preview_window.is_some() => {
                 self.preview_all_text_selected = true;
                 context.request_repaint();
@@ -3644,6 +3667,14 @@ impl ArchiveWorkspace {
                 .send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
         keys::drop_modified_activation(ui.ctx(), self.filename_review.open);
+        let embedded_preview_direction = if ui.ctx().embed_viewports()
+            && self.preview_window.is_some()
+            && self.preview_image_order.is_some()
+        {
+            preview_image_view::take_direction(ui.ctx())
+        } else {
+            None
+        };
         if self.can_open_archive()
             && ui.input_mut(|input| keys::consume(input, egui::Modifiers::COMMAND, egui::Key::O))
         {
@@ -4034,7 +4065,7 @@ impl ArchiveWorkspace {
         self.open_path_window(ui.ctx());
         self.extraction_window(ui.ctx());
         self.show_form_windows(ui.ctx());
-        self.show_preview_window(ui.ctx());
+        self.show_preview_window(ui.ctx(), embedded_preview_direction);
         desktop_menu::finish_menu_keyboard_focus(ui.ctx());
     }
 
@@ -5206,6 +5237,7 @@ impl ArchiveWorkspace {
     }
 
     fn clear_preview(&mut self) {
+        self.preview_image_view = preview_image_view::ImageView::default();
         self.pdf_preview = None;
         self.preview_hex_copy = None;
         // The status describes the preview until something else replaces it.
@@ -5318,6 +5350,9 @@ impl ArchiveWorkspace {
             return;
         }
         self.preview_window = Some(selection);
+        self.preview_image_order = None;
+        self.preview_image_view = preview_image_view::ImageView::default();
+        self.preview_fullscreen_requested = false;
         #[cfg(target_os = "macos")]
         {
             self.quick_look_phase = quick_look::Phase::default();
@@ -5338,6 +5373,9 @@ impl ArchiveWorkspace {
 
     fn close_preview_window(&mut self) {
         self.preview_window = None;
+        self.preview_image_order = None;
+        self.preview_image_view = preview_image_view::ImageView::default();
+        self.preview_fullscreen_requested = false;
         self.preview_hex_copy = None;
         #[cfg(target_os = "macos")]
         {
@@ -5358,7 +5396,42 @@ impl ArchiveWorkspace {
                 }))
     }
 
-    fn show_preview_window(&mut self, context: &egui::Context) {
+    fn selected_is_preview_image(&self) -> bool {
+        self.selected.is_some_and(|id| {
+            self.preview
+                .as_ref()
+                .is_some_and(|preview| preview.preview.entry_id == id && preview.image.is_some())
+                || self
+                    .document
+                    .as_ref()
+                    .and_then(|document| document.entry(id))
+                    .is_some_and(|entry| preview_image::has_image_name(&entry.name.display))
+        })
+    }
+
+    fn preview_images_in_view(
+        &self,
+        document: &PreparedDocument,
+        current: EntryId,
+    ) -> Vec<EntryId> {
+        self.rows
+            .iter()
+            .filter_map(|row| {
+                if row.folder.is_some() {
+                    return None;
+                }
+                let entry = document.snapshot.entries.get(row.entry?)?;
+                (entry.id == current || preview_image::has_image_name(&entry.name.display))
+                    .then_some(entry.id)
+            })
+            .collect()
+    }
+
+    fn show_preview_window(
+        &mut self,
+        context: &egui::Context,
+        embedded_direction: Option<preview_image_view::Direction>,
+    ) {
         let Some((generation, entry_id)) = self.preview_window else {
             return;
         };
@@ -5380,6 +5453,21 @@ impl ArchiveWorkspace {
         if self.prepare_quick_look(context, &document, entry) {
             return;
         }
+        if self.preview_image_order.is_none() && self.selected_is_preview_image() {
+            self.preview_image_order = Some(self.preview_images_in_view(&document, entry_id));
+        }
+        let (previous_image, next_image) = self
+            .preview_image_order
+            .as_ref()
+            .and_then(|images| {
+                let index = images.iter().position(|id| *id == entry_id)?;
+                Some((
+                    index.checked_sub(1).map(|previous| images[previous]),
+                    images.get(index + 1).copied(),
+                ))
+            })
+            .unwrap_or_default();
+        let mut navigate_to = None;
         let title = self.preview_window_title().expect("selected preview entry");
         let builder = egui::ViewportBuilder::default()
             .with_title(&title)
@@ -5396,11 +5484,23 @@ impl ArchiveWorkspace {
                 let native = class == egui::ViewportClass::Immediate;
                 if native {
                     accessible_bounds::name_window(ui.ctx(), &title);
+                    if std::mem::take(&mut self.preview_fullscreen_requested) {
+                        ui.ctx()
+                            .send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
+                    }
+                }
+                let escape = ui.input_mut(|input| {
+                    keys::consume(input, egui::Modifiers::NONE, egui::Key::Escape)
+                });
+                let fullscreen =
+                    native && ui.input(|input| input.viewport().fullscreen == Some(true));
+                if escape && fullscreen {
+                    ui.ctx()
+                        .send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+                    return false;
                 }
                 let close = (native && ui.input(|input| input.viewport().close_requested()))
-                    || ui.input_mut(|input| {
-                        keys::consume(input, egui::Modifiers::NONE, egui::Key::Escape)
-                    })
+                    || escape
                     || (native && take_preview_space(ui));
                 if close {
                     if native {
@@ -5409,6 +5509,48 @@ impl ArchiveWorkspace {
                     return true;
                 }
                 let mut contents = |ui: &mut egui::Ui| {
+                    if self.preview_image_order.is_some() {
+                        use preview_image_view::Direction;
+                        let direction = embedded_direction
+                            .or_else(|| preview_image_view::take_direction(ui.ctx()));
+                        ui.horizontal(|ui| {
+                            if previous_image.is_some() || next_image.is_some() {
+                                let previous_clicked = ui
+                                    .add_enabled(
+                                        previous_image.is_some(),
+                                        egui::Button::new("Previous Image"),
+                                    )
+                                    .clicked();
+                                let next_clicked = ui
+                                    .add_enabled(
+                                        next_image.is_some(),
+                                        egui::Button::new("Next Image"),
+                                    )
+                                    .clicked();
+                                if previous_clicked
+                                    || matches!(direction, Some(Direction::Previous))
+                                {
+                                    navigate_to = previous_image;
+                                } else if next_clicked || matches!(direction, Some(Direction::Next))
+                                {
+                                    navigate_to = next_image;
+                                }
+                            }
+                            if native && !cfg!(target_os = "macos") {
+                                let button = if fullscreen {
+                                    "Exit Full Screen"
+                                } else {
+                                    "Full Screen"
+                                };
+                                if ui.button(button).clicked() {
+                                    ui.ctx()
+                                        .send_viewport_cmd(egui::ViewportCommand::Fullscreen(
+                                            !fullscreen,
+                                        ));
+                                }
+                            }
+                        });
+                    }
                     if let Err(error) = document
                         .snapshot
                         .check_entry(EntryAccess::Preview, entry_id)
@@ -5456,6 +5598,21 @@ impl ArchiveWorkspace {
             self.close_preview_window();
             if !context.embed_viewports() {
                 context.send_viewport_cmd(egui::ViewportCommand::Focus);
+            }
+        } else if let Some(next) = navigate_to
+            && let Some(index) = self
+                .rows
+                .iter()
+                .position(|row| row_is(&document, *row, &RowKey::Entry(next)))
+        {
+            self.select_row(index, egui::Modifiers::NONE);
+            if self.selected == Some(next) {
+                self.keyboard_row = None;
+                self.preview_all_text_selected = false;
+                self.preview_copy_requested = false;
+                self.preview_window = Some((generation, next));
+                self.preview_requested(context);
+                context.request_repaint();
             }
         }
     }
@@ -6726,6 +6883,7 @@ impl ArchiveWorkspace {
             .map(|document| self.keyboard_row_and_parents(document))
             .unwrap_or_default();
         self.rows = rows;
+        self.preview_image_order = None;
         self.keep_visible_selection();
         self.keyboard_row = None;
         if let Some(document) = document {
@@ -11644,6 +11802,10 @@ impl ArchiveWorkspace {
             ui.colored_label(ui.visuals().warn_fg_color, error);
         }
         if show_image && let Some(texture) = &self.preview_texture {
+            if window {
+                self.preview_image_view.show(ui, texture);
+                return;
+            }
             let inline = display == PreviewDisplay::ImageOrText;
             let available = ui.available_size().max(egui::Vec2::splat(1.0));
             let dimensions = texture.size_vec2();

@@ -1446,6 +1446,11 @@ pub(super) fn view(state: &ToolbarState) -> Vec<MenuEntry> {
             state.can_open_preview_window,
             Command::OpenPreviewWindow,
         ),
+        action(
+            "Browse Images in Full Screen",
+            state.can_browse_images,
+            Command::BrowseImagesFullScreen,
+        ),
         marked(
             "Large List Icons",
             state.can_change_view,

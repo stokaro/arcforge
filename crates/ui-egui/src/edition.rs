@@ -73,6 +73,7 @@ impl WorkspaceCommand {
             | Self::TestArchive
             | Self::PreviewSelected
             | Self::OpenPreviewWindow
+            | Self::BrowseImagesFullScreen
             | Self::SelectAllPreview
             | Self::CopyPreview
             | Self::ViewOutline

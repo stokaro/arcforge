@@ -934,6 +934,7 @@ pub enum Command {
     ViewIcons,
     ViewFlatList,
     OpenPreviewWindow,
+    BrowseImagesFullScreen,
     SelectAllPreview,
     CopyPreview,
     ToggleLargeListIcons,
@@ -1157,6 +1158,7 @@ pub struct State {
     pub can_repair: bool,
     pub can_rebuild_volumes: bool,
     pub can_preview: bool,
+    pub can_browse_images: bool,
     /// One file is selected, so Quick Look can show it.
     pub can_quick_look: bool,
     pub can_select_all: bool,
@@ -1268,6 +1270,7 @@ impl Default for State {
             can_repair: false,
             can_rebuild_volumes: false,
             can_preview: false,
+            can_browse_images: false,
             can_quick_look: false,
             can_select_all: false,
             can_clear_selection: false,

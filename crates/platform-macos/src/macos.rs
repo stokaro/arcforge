@@ -470,6 +470,7 @@ enum Action {
     RemoveRecentArchive,
     ClearRecentArchives,
     NewWindow,
+    BrowseImagesFullScreen,
 }
 
 /// The tags of the View > Sort By and View > Columns items for each
@@ -686,6 +687,7 @@ impl Action {
             105 => Self::HelpCreatingArchives,
             108 => Self::ClearRecentArchives,
             109 => Self::NewWindow,
+            110 => Self::BrowseImagesFullScreen,
             tag if recent_index(tag, OPEN_RECENT_TAG).is_some() => Self::OpenRecentArchive,
             tag if recent_index(tag, REMOVE_RECENT_TAG).is_some() => Self::RemoveRecentArchive,
             tag if preset(tag, CREATE_PRESET_TAG).is_some() => Self::CreatePreset,
@@ -750,6 +752,7 @@ impl Action {
                 state.can_export_listing_selection
             }
             Self::Preview => state.can_preview,
+            Self::BrowseImagesFullScreen => state.can_browse_images,
             Self::QuickLook => state.can_quick_look,
             Self::Outline | Self::Flat | Self::Columns | Self::EntryIcons | Self::FlatList => {
                 state.can_change_view
@@ -863,6 +866,7 @@ impl Action {
             Self::RepairArchive => Command::RepairArchive,
             Self::RebuildVolumes => Command::RebuildVolumes,
             Self::Preview => Command::PreviewSelected,
+            Self::BrowseImagesFullScreen => Command::BrowseImagesFullScreen,
             Self::QuickLook => Command::OpenPreviewWindow,
             Self::Outline => Command::ViewOutline,
             Self::Flat => Command::ViewFlat,
@@ -1203,13 +1207,13 @@ define_class!(
             {
                 return;
             }
-            if matches!(action, Action::SelectAll | Action::DeselectAll | Action::Copy | Action::Cut | Action::Paste)
-                && self.ivars().preview_window_title.borrow().as_ref().is_some_and(|title| {
-                    NSApplication::sharedApplication(self.mtm()).keyWindow()
-                        .is_some_and(|window| window.title().to_string() == *title)
-                })
+            if matches!(action, Action::Close | Action::SelectAll | Action::DeselectAll | Action::Copy | Action::Cut | Action::Paste)
+                && let Some(window) = NSApplication::sharedApplication(self.mtm()).keyWindow()
+                && self.ivars().preview_window_title.borrow().as_ref()
+                    .is_some_and(|title| window.title().to_string() == *title)
             {
                 match action {
+                    Action::Close => window.performClose(Some(sender)),
                     Action::SelectAll => self.enqueue(Command::SelectAllPreview),
                     Action::Copy => self.enqueue(Command::CopyPreview),
                     _ => {}
@@ -2898,6 +2902,12 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     target.add_menu_item(&view, "as Icons", "4", Action::EntryIcons);
     target.add_menu_item(&view, "as Flat List", "5", Action::FlatList);
     target.add_menu_item(&view, "Preview Selected", "", Action::Preview);
+    target.add_menu_item(
+        &view,
+        "Browse Images in Full Screen",
+        "",
+        Action::BrowseImagesFullScreen,
+    );
     target.add_menu_item(&view, "Folders First", "", Action::FoldersFirst);
     // The column headers are not in the key view loop, as NSTableView's
     // are not, so the keyboard sorts and picks columns here (#703).

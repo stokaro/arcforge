@@ -12144,6 +12144,154 @@ fn preview_window_reuses_current_payload_and_closes_on_escape_or_deselection() {
 }
 
 #[test]
+fn arrow_keys_browse_the_visible_images_from_the_preview_window() {
+    let fixture = Fixture::new(b"placeholder.txt");
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgba8(2, 2)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"01.png", png.get_ref()),
+            (b"02.txt", b"Keep ordinary files out of the image sequence."),
+            (b"03.png", png.get_ref()),
+            (b"Other/04.png", png.get_ref()),
+            (b"05.png", png.get_ref()),
+        ]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    let size = egui::vec2(1280.0, 800.0);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.preview.as_ref().unwrap().image.is_some());
+    workspace.open_preview_window(&context);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    assert_eq!(
+        workspace.preview_image_order.as_deref(),
+        Some(&[0, 2, 4][..])
+    );
+    let key = |key| egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        2,
+        vec![key(egui::Key::ArrowRight)],
+    );
+    finish_job(&mut workspace);
+    assert_eq!(workspace.selected, Some(2));
+    assert_eq!(
+        workspace.preview_window_title().as_deref(),
+        Some("03.png — Preview")
+    );
+    assert_eq!(workspace.preview.as_ref().unwrap().preview.entry_id, 2);
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        3,
+        vec![key(egui::Key::ArrowRight)],
+    );
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.selected,
+        Some(4),
+        "the collapsed folder is outside the view"
+    );
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        4,
+        vec![key(egui::Key::ArrowLeft)],
+    );
+    finish_job(&mut workspace);
+    assert_eq!(workspace.selected, Some(2));
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        5,
+        vec![key(egui::Key::ArrowLeft)],
+    );
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.preview_window_title().as_deref(),
+        Some("01.png — Preview")
+    );
+    let document = workspace.document.clone().unwrap();
+    let visible = workspace
+        .rows
+        .iter()
+        .copied()
+        .filter(|row| !row_is(&document, *row, &RowKey::Entry(2)))
+        .collect();
+    workspace.replace_rows(visible, ViewMode::Outline);
+    native_workspace_frame(&context, &mut workspace, size, 6, vec![]);
+    let mut shifted_right = key(egui::Key::ArrowRight);
+    if let egui::Event::Key { modifiers, .. } = &mut shifted_right {
+        *modifiers = egui::Modifiers::SHIFT;
+    }
+    native_workspace_frame(&context, &mut workspace, size, 7, vec![shifted_right]);
+    assert_eq!(
+        workspace.selected,
+        Some(0),
+        "text-selection arrows stay local"
+    );
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        8,
+        vec![key(egui::Key::ArrowRight)],
+    );
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.selected,
+        Some(4),
+        "the new projection drops the hidden next image"
+    );
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        9,
+        vec![key(egui::Key::Escape)],
+    );
+    assert!(workspace.preview_window.is_none());
+    assert_eq!(workspace.selected, Some(4));
+}
+
+#[test]
+fn opening_a_mislabeled_image_full_screen_keeps_its_text_representation() {
+    let fixture = Fixture::new(b"notes.png");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+
+    workspace.dispatch_command(WorkspaceCommand::BrowseImagesFullScreen, &context);
+
+    assert!(workspace.preview_fullscreen_requested);
+    assert!(!workspace.preview_show_image);
+    assert!(!workspace.preview_hex);
+    assert_eq!(
+        workspace.preview.as_ref().unwrap().preview.text(),
+        Some("Fixture preview\n"),
+    );
+}
+
+#[test]
 fn files_horizontal_scroll_reaches_long_names_inside_deep_folders() {
     let context = egui::Context::default();
     configure_style(&context);

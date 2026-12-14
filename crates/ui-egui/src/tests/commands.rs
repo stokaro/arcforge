@@ -103,6 +103,7 @@ commands! {
     C::RebuildVolumes => C::RebuildVolumes, IN_A_MENU, WRITERS;
     C::PreviewSelected => C::PreviewSelected, IN_A_MENU, EVERY;
     C::OpenPreviewWindow => C::OpenPreviewWindow, IN_A_MENU, EVERY;
+    C::BrowseImagesFullScreen => C::BrowseImagesFullScreen, IN_A_MENU, EVERY;
     C::SelectAllPreview => C::SelectAllPreview, Some("Edit > Select All in the Preview window"), EVERY;
     C::CopyPreview => C::CopyPreview, Some("Edit > Copy in the Preview window"), EVERY;
     C::ViewOutline => C::ViewOutline, IN_A_MENU, EVERY;
@@ -301,6 +302,7 @@ fn the_menus_follow_the_toolbar_state() {
                 (C::DeleteSelected, state.can_delete),
                 (C::PreviewSelected, state.can_preview),
                 (C::OpenPreviewWindow, state.can_open_preview_window),
+                (C::BrowseImagesFullScreen, state.can_browse_images),
                 (C::ClearSelection, state.can_clear_selection),
                 (
                     C::SelectByFilter(FilterStart::Last),
