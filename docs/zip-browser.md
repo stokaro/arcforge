@@ -1857,6 +1857,8 @@ On Linux ArcForge offers the dropped files as a `text/uri-list` only, and not th
 
 Under X11 ArcForge is an XDND source for receivers of protocol versions 3 to 5. The drag leaves ArcForge when the pointer leaves the window with the button held; inside the window the same gesture moves entries. X11 has no drag image, so the pointer shows the cursor theme's copy cursor over a window that takes the files and its no-drop cursor elsewhere. ArcForge's own window never takes the drop. A file manager such as Thunar asks for the file list as soon as the pointer is over it and refuses the drop until it has one, so it gets the paths the files will have. ArcForge writes the files there only after the release over a window that took them, and before it tells that window of the drop. A release anywhere else, or Escape while the button is held, writes nothing. Direct save (XDS) is not offered: Thunar, the main file manager that takes it, chooses the file list when both are offered.
 
+When a promised file would collide with an existing file in Finder, Finder gives the promise an available name, such as `Guide 2.txt`. The existing file keeps its name and bytes. Use **Extract…** to review the conflict and choose whether to replace an existing file.
+
 If an app already received a file and ArcForge cannot record an accepted drop, ArcForge reports the error and keeps the file so any edits remain available in the app.
 
 A file dropped into an editor can also be updated in the archive. When ArcForge detects a save, **Update** stages the approved version, and **Save** writes it. If the archive was closed, ArcForge checks that the original still matches before reopening it. It can also offer an eligible edit for recovery at the next launch.

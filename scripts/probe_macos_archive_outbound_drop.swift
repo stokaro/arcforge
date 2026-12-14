@@ -237,7 +237,8 @@ private func verifyPromisedFiles(in target: URL) throws {
         _ = try wait("The application did not retain both selected archive rows") {
             selected(namedRow(window, "Guide.txt")) && selected(namedRow(window, "Bundle Notes")) ? true : nil
         }
-        func drag(cancel: Bool, captureHeld: Bool = false) throws {
+        func drag(cancel: Bool, captureHeld: Bool = false,
+                  selection: [String] = ["Guide.txt", "Bundle Notes"], existing: [String] = []) throws {
             let title = CGPoint(x: sourceFrame.minX + 275, y: sourceFrame.minY + 18)
             if NSWorkspace.shared.frontmostApplication?.processIdentifier != application.processIdentifier {
                 try require(hit(title, owner: application.processIdentifier), "The title bar was not available to activate ArcForge")
@@ -247,8 +248,9 @@ private func verifyPromisedFiles(in target: URL) throws {
             _ = try wait("ArcForge did not regain focus before the drag") {
                 NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier ? true : nil
             }
-            try require(selected(namedRow(window, "Guide.txt")) && selected(namedRow(window, "Bundle Notes")),
-                        "The original two selected rows were lost between gestures")
+            try require(["Guide.txt", "Bundle Notes", "Unused.txt"].allSatisfy {
+                selected(namedRow(window, $0)) == selection.contains($0)
+            }, "The requested archive rows were not selected before the gesture")
             print("Starting \(cancel ? "canceled" : "accepted") drag at \(guide) toward \(goal)")
             try require(hit(guide, owner: application.processIdentifier), "The next drag does not start on the ArcForge row")
             try post(.mouseMoved, guide)
@@ -265,7 +267,7 @@ private func verifyPromisedFiles(in target: URL) throws {
             }
             if captureHeld { try capture(output, "01-arcforge-drag-over-finder") }
             let before = try deliveredNames(in: target)
-            try require(before.isEmpty, "A destination appeared before the button was released")
+            try require(before == existing, "The destination changed before the button was released")
             print("Recorded copies while held over Finder: \(recordedCopies().count)")
             if cancel {
                 key(53)
@@ -367,5 +369,37 @@ private func verifyPromisedFiles(in target: URL) throws {
         RunLoop.main.run(until: Date().addingTimeInterval(0.7))
         try capture(output, "04-finder-received-files-only")
         print("Finder received the two selected files once each, and no copy stayed.")
+
+        let existingGuide = target.appendingPathComponent("Guide.txt")
+        let originalGuide = Data("original destination bytes\n".utf8)
+        try originalGuide.write(to: existingGuide)
+        try FileManager.default.removeItem(at: unusedFile)
+        _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
+        _ = try wait("ArcForge did not regain focus before the conflict replay") {
+            hit(guide, owner: application.processIdentifier) ? true : nil
+        }
+        try post(.leftMouseDown, guide)
+        try post(.leftMouseUp, guide)
+        // Finder gives the file promise an available name when the intended
+        // name already exists. Verify both files and the source separately.
+        try drag(cancel: false, selection: ["Guide.txt"], existing: ["Guide.txt"])
+        do {
+            let deliveredGuide = target.appendingPathComponent("Guide 2.txt")
+            _ = try wait("Finder did not deliver the promised file under its available name") {
+                (try? Data(contentsOf: deliveredGuide)) == Data("guide bytes\n".utf8)
+                    && recordedCopies().isEmpty ? true : nil
+            }
+            try require(try deliveredNames(in: target) == ["Guide 2.txt", "Guide.txt"],
+                        "Finder wrote an unexpected item")
+            try require(try Data(contentsOf: existingGuide) == originalGuide, "Finder changed the preexisting file")
+            try require(try Data(contentsOf: archive) == source, "The original archive changed")
+        } catch {
+            try? capture(output, "05-finder-conflict-failed")
+            throw error
+        }
+        _ = finder.activate()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+        try capture(output, "05-finder-kept-both-files")
+        print("Finder preserved Guide.txt and delivered the selected entry as Guide 2.txt. The ZIP is unchanged.")
     }
 }
