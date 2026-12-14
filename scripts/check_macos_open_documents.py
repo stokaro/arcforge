@@ -602,6 +602,7 @@ def main():
         wait_steadily("all four archive windows after unhiding without opening another file",
                       lambda: len(document_windows()) == 4, HOLD_SECONDS, args.timeout)
         record({"step": "show ArcForge without an open request", "windows": 4})
+        hide_application(pid, args.timeout)
         if expect_open(
             "warm batch with a new archive, an open archive, and a hard link to an open archive",
             [archives[4], archives[2], alias], archives,
