@@ -66,21 +66,6 @@ func namedRow(_ window: AXUIElement, _ name: String) -> AXUIElement? {
     return nil
 }
 
-func finderButton(_ application: AXUIElement, titled titles: [String]) -> AXUIElement? {
-    var nodes = windows(application)
-    for index in 0..<768 {
-        guard index < nodes.count else { break }
-        let node = nodes[index]
-        if attribute(node, "AXRole") as? String == kAXButtonRole,
-           let title = attribute(node, "AXTitle") as? String, titles.contains(title) {
-            return node
-        }
-        let children = attribute(node, "AXChildren") as? [AXUIElement] ?? []
-        nodes += children.prefix(max(0, 768 - nodes.count))
-    }
-    return nil
-}
-
 func selected(_ node: AXUIElement?) -> Bool {
     guard let node else { return false }
     return (attribute(node, "AXSelected") as? NSNumber)?.boolValue ?? false
@@ -395,31 +380,26 @@ private func verifyPromisedFiles(in target: URL) throws {
         }
         try post(.leftMouseDown, guide)
         try post(.leftMouseUp, guide)
-        for replace in [false, true] {
-            try drag(cancel: false, selection: ["Guide.txt"], existing: ["Guide.txt"])
-            do {
-                let button = try wait("Finder did not offer to resolve the existing file") {
-                    guard finderButton(finderAX, titled: ["Replace"]) != nil else { return nil as AXUIElement? }
-                    return finderButton(finderAX, titled: replace ? ["Replace"] : ["Stop", "Cancel"])
-                }
-                try capture(output, replace ? "06-finder-conflict-replace" : "05-finder-conflict-cancel")
-                try require(AXUIElementPerformAction(button, kAXPressAction as CFString) == .success,
-                            "Finder did not accept the conflict choice")
-                _ = try wait("Finder did not dismiss the conflict question") {
-                    finderButton(finderAX, titled: ["Replace"]) == nil ? true : nil
-                }
-                let expected = replace ? Data("guide bytes\n".utf8) : originalGuide
-                _ = try wait("Finder did not leave the expected destination bytes") {
-                    (try? Data(contentsOf: existingGuide)) == expected && recordedCopies().isEmpty ? true : nil
-                }
-                try require(try deliveredNames(in: target) == ["Guide.txt"], "Finder wrote an unexpected item")
-                try require(try Data(contentsOf: archive) == source, "The original archive changed")
-                print(replace ? "Finder Replace wrote the selected entry's exact bytes."
-                              : "Finder Cancel preserved the preexisting file's bytes.")
-            } catch {
-                try? capture(output, "07-finder-conflict-failed")
-                throw error
+        // Finder gives the file promise an available name when the intended
+        // name already exists. Verify both files and the source separately.
+        try drag(cancel: false, selection: ["Guide.txt"], existing: ["Guide.txt"])
+        do {
+            let deliveredGuide = target.appendingPathComponent("Guide 2.txt")
+            _ = try wait("Finder did not deliver the promised file under its available name") {
+                (try? Data(contentsOf: deliveredGuide)) == Data("guide bytes\n".utf8)
+                    && recordedCopies().isEmpty ? true : nil
             }
+            try require(try deliveredNames(in: target) == ["Guide 2.txt", "Guide.txt"],
+                        "Finder wrote an unexpected item")
+            try require(try Data(contentsOf: existingGuide) == originalGuide, "Finder changed the preexisting file")
+            try require(try Data(contentsOf: archive) == source, "The original archive changed")
+        } catch {
+            try? capture(output, "05-finder-conflict-failed")
+            throw error
         }
+        _ = finder.activate()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+        try capture(output, "05-finder-kept-both-files")
+        print("Finder preserved Guide.txt and delivered the selected entry as Guide 2.txt. The ZIP is unchanged.")
     }
 }
