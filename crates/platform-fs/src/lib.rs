@@ -45,6 +45,14 @@ pub use macos_replacement::replacement_folder;
 
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
+#[path = "macos/app_group.rs"]
+mod macos_app_group;
+
+#[cfg(target_os = "macos")]
+pub use macos_app_group::application_group_container;
+
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
 #[path = "macos/quarantine.rs"]
 mod macos_quarantine;
 

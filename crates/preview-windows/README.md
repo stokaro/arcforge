@@ -60,6 +60,14 @@ without waiting for the worker. The site stays until the host replaces it
 through `SetSite`, because a handler the host reuses still needs its frame. The DLL pins itself on the first
 `DoPreview`, because a worker can outlive `Unload`.
 
+The worker reads ArcForge's installed **Not Archives** setting on each
+request for which Explorer gives the stream a filename. It checks the
+extension before reading the archive or making a temporary copy. For an
+excluded type, the pane shows that archive preview is off for that type.
+Explorer owns handler selection, and the setting leaves the file's
+registration alone. A stream without a filename follows ordinary archive
+detection.
+
 The handler and its class factory are declared with `Agile = false`.
 windows-rs otherwise answers `IAgileObject` and aggregates the free-threaded
 marshaler for every object it implements. Inside `prevhost.exe` that let

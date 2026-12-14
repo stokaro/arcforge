@@ -32,6 +32,8 @@ APP = "ArcForge.app"
 APPEX = f"{APP}/Contents/PlugIns/ArcForgeQuickLook.appex"
 SOURCE = Path(__file__).resolve().parent.parent
 APPEX_ENTITLEMENTS = SOURCE / "crates/quicklook-macos/ArcForgeQuickLook.entitlements"
+DEVELOPER_APP_ENTITLEMENTS = SOURCE / "release/developer-id/ArcForge.entitlements"
+DEVELOPER_APPEX_ENTITLEMENTS = SOURCE / "release/developer-id/ArcForgeQuickLook.entitlements"
 # The build variants (xtask/src/variant.rs). In the App Store one every
 # executable is sandboxed.
 FULL = "full"
@@ -161,21 +163,25 @@ def verify_extension(staging, entitlements=APPEX_ENTITLEMENTS):
     entitlements in every architecture: the App Sandbox, without which macOS
     does not load it, and nothing that was not reviewed."""
     command("codesign", "--verify", "--strict", "--verbose=2", staging / APPEX)
+    verify_entitlements(staging / APPEX, staging / EXTENSION[0], entitlements, "the Quick Look extension")
+
+
+def verify_entitlements(bundle, executable, entitlements, label):
     committed = plistlib.loads(entitlements.read_bytes())
-    for architecture in architectures(staging / EXTENSION[0]):
+    for architecture in architectures(executable):
         printed = command(
-            "codesign", "--display", "--architecture", architecture, "--entitlements", "-", "--xml", staging / APPEX
+            "codesign", "--display", "--architecture", architecture, "--entitlements", "-", "--xml", bundle
         ).stdout
         try:
             signed = plistlib.loads(printed.encode())
         except Exception as error:  # plistlib raises several parser errors
             raise ValueError(
-                f"codesign printed no {architecture} entitlements for the Quick Look extension: {error}"
+                f"codesign printed no {architecture} entitlements for {label}: {error}"
             ) from None
         if signed != committed:
             raise ValueError(
-                f"the Quick Look extension's signed {architecture} entitlements differ from "
-                f"{entitlements.relative_to(SOURCE)}"
+                f"the signed {architecture} entitlements differ from "
+                f"{entitlements.relative_to(SOURCE)} for {label}"
             )
 
 
@@ -185,16 +191,23 @@ def sign_bundle(staging, identity, keychain=None):
     standalone CLI is a copy of the signed bundled one. Identity "-" signs
     ad hoc, without a keychain or timestamp, to check this path."""
     options = ["--force", "--options", "runtime"]
-    if identity != "-":
+    developer_id = identity != "-"
+    if developer_id:
         options += ["--timestamp", "--keychain", keychain]
     if not (staging / APPEX).is_dir():
         raise ValueError(f"missing Quick Look extension: {APPEX}")
     command("codesign", *options, "--sign", identity, staging / PAYLOADS[1])
     shutil.copy2(staging / PAYLOADS[1], staging / PAYLOADS[2])
-    command("codesign", *options, "--entitlements", APPEX_ENTITLEMENTS, "--sign", identity, staging / APPEX)
-    command("codesign", *options, "--sign", identity, staging / APP)
+    # A team-prefixed App Group requires the team's signature for prompt-free
+    # access. An ad-hoc development bundle keeps the extension's defaults.
+    extension = DEVELOPER_APPEX_ENTITLEMENTS if developer_id else APPEX_ENTITLEMENTS
+    app_options = ["--entitlements", DEVELOPER_APP_ENTITLEMENTS] if developer_id else []
+    command("codesign", *options, "--entitlements", extension, "--sign", identity, staging / APPEX)
+    command("codesign", *options, *app_options, "--sign", identity, staging / APP)
     command("codesign", "--verify", "--deep", "--strict", "--verbose=2", staging / APP)
-    verify_extension(staging)
+    verify_extension(staging, extension)
+    if developer_id:
+        verify_entitlements(staging / APP, staging / PAYLOADS[0], DEVELOPER_APP_ENTITLEMENTS, "ArcForge")
 
 
 def sign_app_store(staging):
@@ -229,7 +242,8 @@ def sign_unpacker(staging):
 def verify(staging):
     report = validate_report(staging)
     command("codesign", "--verify", "--deep", "--strict", "--verbose=2", staging / APP)
-    verify_extension(staging)
+    verify_extension(staging, DEVELOPER_APPEX_ENTITLEMENTS)
+    verify_entitlements(staging / APP, staging / PAYLOADS[0], DEVELOPER_APP_ENTITLEMENTS, "ArcForge")
     for relative in (*PAYLOADS, EXTENSION[0]):
         command("codesign", "--verify", "--strict", "--verbose=2", staging / relative)
         verify_identity(staging / relative)

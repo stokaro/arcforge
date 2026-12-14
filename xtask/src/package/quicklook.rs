@@ -23,6 +23,10 @@ pub(crate) const PRINCIPAL_CLASS: &str = "ArcForgeQuickLookPreviewController";
 /// The committed entitlements, which a signed extension must carry exactly.
 const COMMITTED_ENTITLEMENTS: &str =
     include_str!("../../../crates/quicklook-macos/ArcForgeQuickLook.entitlements");
+const DEVELOPER_APP_ENTITLEMENTS: &str =
+    include_str!("../../../release/developer-id/ArcForge.entitlements");
+const DEVELOPER_APPEX_ENTITLEMENTS: &str =
+    include_str!("../../../release/developer-id/ArcForgeQuickLook.entitlements");
 const UNPACKER_ENTITLEMENTS: &str =
     include_str!("../../../release/app-store/ArcForgeUnpackerFree.entitlements");
 
@@ -324,7 +328,7 @@ pub(crate) fn sign_ad_hoc(
             .args(["--variant", target.variant.name()])
             .arg(staging),
     )?;
-    verify_signatures(staging, target)
+    verify_signatures(staging, target, false)
 }
 
 /// Check the delivered extension: its Info.plist and architecture. This
@@ -346,7 +350,11 @@ pub(crate) fn inspect(directory: &Path, target: &crate::release::Target) -> Resu
 /// Verify the signatures and the committed entitlements of every architecture
 /// of the app, its CLI, and its Quick Look extension. `codesign --verify`
 /// checks all slices, but `--display` reads only the selected one.
-pub(crate) fn verify_signatures(directory: &Path, target: &crate::release::Target) -> Result<()> {
+pub(crate) fn verify_signatures(
+    directory: &Path,
+    target: &crate::release::Target,
+    developer_id: bool,
+) -> Result<()> {
     codesign(&[
         "--verify".as_ref(),
         "--deep".as_ref(),
@@ -364,7 +372,7 @@ pub(crate) fn verify_signatures(directory: &Path, target: &crate::release::Targe
             directory.join(APPEX).as_os_str(),
         ])?;
     }
-    for (code, committed) in committed_entitlements(target.variant) {
+    for (code, committed) in committed_entitlements(target.variant, developer_id) {
         for &cpu in super::macho::cpus(&target.target) {
             let architecture = super::macho::architecture(cpu)?.1;
             let signed = signed_entitlements(&directory.join(code), architecture)?;
@@ -377,10 +385,18 @@ pub(crate) fn verify_signatures(directory: &Path, target: &crate::release::Targe
 /// The signed code of the app and its committed entitlements, empty for
 /// none. ArcForge Unpacker Free uses its own profile for files the user
 /// selects.
-fn committed_entitlements(variant: Variant) -> Vec<(&'static str, &'static str)> {
+fn committed_entitlements(
+    variant: Variant,
+    developer_id: bool,
+) -> Vec<(&'static str, &'static str)> {
     match variant {
         Variant::AppStore => APP_STORE_ENTITLEMENTS.to_vec(),
         Variant::UnpackerFree => vec![(variant.application().bundle, UNPACKER_ENTITLEMENTS)],
+        Variant::Full if developer_id => vec![
+            (APPEX, DEVELOPER_APPEX_ENTITLEMENTS),
+            (APP, DEVELOPER_APP_ENTITLEMENTS),
+            (CLI, ""),
+        ],
         Variant::Full | Variant::Free => {
             vec![(APPEX, COMMITTED_ENTITLEMENTS), (APP, ""), (CLI, "")]
         }
@@ -656,7 +672,7 @@ mod tests {
 
     #[test]
     fn the_app_store_entitlements_are_the_sandbox_and_file_access() -> Result<()> {
-        for (code, committed) in committed_entitlements(Variant::AppStore) {
+        for (code, committed) in committed_entitlements(Variant::AppStore, false) {
             assert!(sandboxed(committed), "{code}");
             assert!(!committed.contains("exception"), "{code}");
             let keys: Vec<_> = committed
@@ -709,7 +725,7 @@ mod tests {
             bundle_files(unpacker),
             ["ArcForge Unpacker Free.app/Contents/_CodeSignature/CodeResources"]
         );
-        let committed = committed_entitlements(unpacker);
+        let committed = committed_entitlements(unpacker, false);
         assert_eq!(
             committed,
             [("ArcForge Unpacker Free.app", UNPACKER_ENTITLEMENTS)]
@@ -720,13 +736,36 @@ mod tests {
 
     #[test]
     fn the_signatures_of_one_variant_do_not_pass_for_the_other() -> Result<()> {
-        let full = committed_entitlements(Variant::Full);
-        let store = committed_entitlements(Variant::AppStore);
+        let full = committed_entitlements(Variant::Full, false);
+        let store = committed_entitlements(Variant::AppStore, false);
         for ((code, direct), (same, sandboxed)) in full.into_iter().zip(store) {
             assert_eq!(code, same);
             check_entitlements(Variant::Full, code, direct, direct)?;
             assert!(check_entitlements(Variant::Full, code, sandboxed, direct).is_err());
             assert!(check_entitlements(Variant::AppStore, code, direct, sandboxed).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn developer_id_entitlements_are_required_in_both_preview_group_members() -> Result<()> {
+        let ad_hoc = committed_entitlements(Variant::Full, false);
+        let signed = committed_entitlements(Variant::Full, true);
+        for ((code, ad_hoc), (signed_code, signed)) in ad_hoc.into_iter().zip(signed) {
+            assert_eq!(code, signed_code);
+            check_entitlements(Variant::Full, code, signed, signed)?;
+            if code == CLI {
+                assert!(signed.is_empty());
+                continue;
+            }
+            assert_eq!(
+                signed
+                    .matches("G663WAP3L2.com.stokaro.arcforge.preview")
+                    .count(),
+                1
+            );
+            assert!(check_entitlements(Variant::Full, code, ad_hoc, signed).is_err());
+            assert!(check_entitlements(Variant::Full, code, signed, ad_hoc).is_err());
         }
         Ok(())
     }
