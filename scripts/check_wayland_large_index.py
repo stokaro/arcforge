@@ -14,7 +14,7 @@ import pyatspi
 from gi.repository import GLib
 
 from check_linux_archive_selection import ORIGIN_PROBE, PARK, pointer_position
-from check_wayland_archive_go import keys, walk
+from check_wayland_archive_go import editor_values, keys, walk
 from check_wayland_pane_replay import App, Desktop
 from check_wayland_window_captions import window_state
 from check_x11_archive_open_scroll import xdotool
@@ -73,17 +73,20 @@ def replay(application, output, source):
         app.alive()
         return window_state(app.trace).get(TITLE, {})
 
+    def workspace():
+        return next((entry for entry in accessibility if entry.name == "arcforge"), None)
+
     def nodes():
-        workspace = next((node for node in accessibility if node.name == "arcforge"), None)
-        return walk(workspace) if workspace is not None else ()
+        root = workspace()
+        return walk(root) if root is not None else ()
 
     def node(name, role=None):
         return next((entry for entry in nodes() if entry.name == name and (role is None or entry.getRoleName() == role)
                      and entry.getState().contains(pyatspi.STATE_SHOWING)), None)
 
     def search_focus():
-        entry = node("Search archive")
-        return entry if entry and entry.getState().contains(pyatspi.STATE_FOCUSED) else None
+        root = workspace()
+        return tuple(editor_values(root, focused_only=True)) if root is not None else ()
 
     def selected(name):
         entry = node(name, "table row")
@@ -103,6 +106,7 @@ def replay(application, output, source):
         capture("01-large-archive")
         anchor = pointer_position(desktop, app, surface, ORIGIN_PROBE)
         origin = tuple(screen - current for screen, current in zip(ORIGIN_PROBE, anchor))
+        desktop.move(PARK)
 
         for index, name in enumerate(SEARCHES):
             input_start = time.monotonic()
@@ -112,7 +116,8 @@ def replay(application, output, source):
             input_start = time.monotonic()
             xdotool("type", "--clearmodifiers", "--delay", "0", name)
             result, filter_elapsed = observe(f"the single matching file {name}",
-                                             lambda: node(STATUS_FILTERED) and node(name, "table row"), input_start)
+                                             lambda: name in search_focus() and node(STATUS_FILTERED)
+                                             and node(name, "table row"), input_start)
             if index == 0:
                 capture("02-search-result")
             bounds = result.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
@@ -121,7 +126,7 @@ def replay(application, output, source):
             actual = pointer_position(desktop, app, surface, screen_point)
             assert all(abs(expected - observed) <= 1 for expected, observed in zip(point, actual)), (point, actual)
             input_start = time.monotonic()
-            xdotool("click", "1")
+            xdotool("mousedown", "1", "mouseup", "1")
             _, selection_elapsed = observe(f"the matching file {name} to report selected", lambda: selected(name), input_start)
             report["searches"].append({"query": name, "matches": 1, "search_focus_seconds": focus_elapsed,
                                        "query_to_accessible_result_seconds": filter_elapsed,
