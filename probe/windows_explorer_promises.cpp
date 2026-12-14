@@ -62,12 +62,14 @@ struct Observation {
     std::atomic<unsigned> early_requests{0};
     std::atomic<unsigned> late_requests{0};
     std::atomic<unsigned> files_served{0};
+    std::atomic<bool> paths_served{false};
     std::atomic<HRESULT> result{E_PENDING};
     std::atomic<DWORD> effect{DROPEFFECT_NONE};
 };
 std::array<Observation, 3> observations;
 std::atomic<unsigned> trial_index{0};
 bool physical_files = false;
+bool hybrid_offer = false;
 bool worker_rendering = false;
 fs::path scratch;
 constexpr std::string_view zone = "[ZoneTransfer]\r\nZoneId=3\r\n";
@@ -195,7 +197,9 @@ class FileOffer final : public IDataObject, public IDataObjectAsyncCapability {
             std::memcpy(data.data(), &header, sizeof(header));
             std::memcpy(data.data() + sizeof(header), paths.data(), path_bytes);
             observed.files_served = (1u << 0) | (1u << 2);
-            return global_data(data.data(), data.size(), medium);
+            const HRESULT result = global_data(data.data(), data.size(), medium);
+            if (SUCCEEDED(result)) observed.paths_served = true;
+            return result;
         } catch (const std::exception& failure) {
             std::cerr << failure.what() << std::endl;
             return E_FAIL;
@@ -226,7 +230,7 @@ public:
     IFACEMETHODIMP QueryGetData(FORMATETC* format) override {
         if (!format) return E_POINTER;
         if (format->dwAspect != DVASPECT_CONTENT) return DV_E_DVASPECT;
-        if (format->cfFormat == formats.in_drag || (physical_files && format->cfFormat == CF_HDROP) ||
+        if (format->cfFormat == formats.in_drag || ((physical_files || hybrid_offer) && format->cfFormat == CF_HDROP) ||
             (!physical_files && format->cfFormat == formats.descriptors))
             return format->tymed & TYMED_HGLOBAL ? S_OK : DV_E_TYMED;
         if (physical_files || format->cfFormat != formats.contents) return DV_E_FORMATETC;
@@ -267,7 +271,8 @@ public:
             return global_data(&value, sizeof(value), medium);
         }
         const Phase phase = observed.phase.load();
-        std::cout << (physical_files ? "path-request" : "content-request") << " index=" << format->lindex
+        const bool paths = format->cfFormat == CF_HDROP;
+        std::cout << (paths ? "path-request" : "content-request") << " index=" << format->lindex
                   << " phase=" << (phase == Phase::Held ? "held" : phase == Phase::Released ? "released" : "canceled")
                   << std::endl;
         if (phase != Phase::Released) {
@@ -275,7 +280,7 @@ public:
             return E_PENDING;
         }
         ++observed.late_requests;
-        if (physical_files) return physical_paths(medium);
+        if (paths) return physical_paths(medium);
         if (format->lindex < 0) return DV_E_LINDEX;
         const auto& entry = entries[static_cast<size_t>(format->lindex)];
         IStream* stream = nullptr;
@@ -307,8 +312,10 @@ public:
             {formats.descriptors, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL},
             {formats.contents, nullptr, DVASPECT_CONTENT, -1, TYMED_ISTREAM},
             {formats.in_drag, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL},
+            {CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL},
         };
-        return SHCreateStdEnumFmtEtc(ARRAYSIZE(offered), offered, enumerator);
+        const UINT count = hybrid_offer ? 4u : 3u;
+        return SHCreateStdEnumFmtEtc(count, offered, enumerator);
     }
     IFACEMETHODIMP SetData(FORMATETC* format, STGMEDIUM* medium, BOOL release) override {
         if (!format || !medium) return E_POINTER;
@@ -580,7 +587,7 @@ void replay(HWND source, HWND explorer, const fs::path& target, const fs::path& 
         throw;
     }
     button(MOUSEEVENTF_LEFTUP);
-    if (worker_rendering && !cancel) {
+    if (worker_rendering && !hybrid_offer && !cancel) {
         wait_for([&] { return observed.rendering.load(); }, "Explorer did not start deferred rendering");
         DWORD_PTR response = 0;
         require(SendMessageTimeoutW(source, WM_APP + 1, 0, 0, SMTO_ABORTIFHUNG, 300, &response) != 0 &&
@@ -604,7 +611,7 @@ void replay(HWND source, HWND explorer, const fs::path& target, const fs::path& 
                  "Explorer did not publish the file and nested folder");
         verify_file(target / L"Guide.txt", entries[0].contents);
         verify_file(target / L"Bundle Notes" / L"Note.txt", entries[2].contents);
-        if (physical_files) {
+        if (physical_files || observed.paths_served) {
             verify_file(zone_stream(target / L"Guide.txt"), zone);
             verify_file(zone_stream(target / L"Bundle Notes" / L"Note.txt"), zone);
             std::cout << "verified Zone.Identifier on both destination files" << std::endl;
@@ -613,7 +620,8 @@ void replay(HWND source, HWND explorer, const fs::path& target, const fs::path& 
         require(std::distance(fs::directory_iterator(target), fs::directory_iterator()) == 2,
                 "Explorer published an unexpected top-level item");
         require(observed.files_served == ((1u << 0) | (1u << 2)), "Explorer did not read both payloads");
-        if (!physical_files)
+        std::cout << "selected transport=" << (observed.paths_served ? "paths" : "virtual") << std::endl;
+        if (!observed.paths_served)
             wait_for([&] { return !observed.in_operation.load(); }, "Explorer did not finish the asynchronous virtual copy");
         fs::rename(target / L"Guide.txt", result_path / L"Guide.txt");
         fs::rename(target / L"Bundle Notes", result_path / L"Bundle Notes");
@@ -627,8 +635,10 @@ int wmain(int argc, wchar_t** argv) {
     try {
         require(argc == 4, "Pass an empty evidence directory, transport, and render mode");
         const std::wstring_view transport = argv[2];
-        require(transport == L"virtual" || transport == L"paths", "Choose virtual or paths");
+        require(transport == L"virtual" || transport == L"paths" || transport == L"hybrid",
+                "Choose virtual, paths, or hybrid");
         physical_files = transport == L"paths";
+        hybrid_offer = transport == L"hybrid";
         const std::wstring_view rendering = argv[3];
         require(rendering == L"inline" || rendering == L"worker", "Choose inline or worker");
         worker_rendering = rendering == L"worker";
