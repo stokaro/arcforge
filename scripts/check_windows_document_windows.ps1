@@ -126,15 +126,19 @@ try {
     [ArcForgeDesktop]::Close($first)
     $cancel = Wait-For 'the visible Cancel button in the document-owned close dialog' {
         $active = [ArcForgeDesktop]::GetForegroundWindow()
-        if ($active -ne $first -and [ArcForgeDesktop]::ProcessOf($active) -eq $app.Id -and
-            [ArcForgeDesktop]::Owner($active) -eq $first) {
-            $item = Find-Typed $active 'Cancel' ([System.Windows.Automation.ControlType]::Button)
-            if ($item -and (Test-Shown $item) -and $item.Current.IsEnabled) { @{ window = $active; item = $item } }
+        if ([ArcForgeDesktop]::ProcessOf($active) -ne $app.Id -or
+            [ArcForgeDesktop]::Owner($active) -ne $first -or [ArcForgeDesktop]::ClassOf($active) -ne '#32770') {
+            return
         }
+        $controls = (Get-Root $active).FindAll([System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.Condition]::TrueCondition)
+        $item = $controls | Where-Object { $_.Current.Name -ceq 'Cancel' -and (Test-Shown $_) } |
+            Select-Object -First 1
+        if ($item) { @{ window = $active; bounds = $item.Current.BoundingRectangle } }
     }
     $report.close_dialog = @(Find-NamesContaining $cancel.window '' | Select-Object -First 24)
     Save-Frame $cancel.window '03a-owned-close-question'
-    $bounds = $cancel.item.Current.BoundingRectangle
+    $bounds = $cancel.bounds
     [ArcForgeDesktop]::ClickAt($cancel.window, [int]($bounds.Left + $bounds.Width / 2),
         [int]($bounds.Top + $bounds.Height / 2), $true)
     $null = Wait-For 'the dirty North document to remain open' {

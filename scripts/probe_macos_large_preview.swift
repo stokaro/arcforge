@@ -348,8 +348,8 @@ func replayImageBrowser() throws {
             else { return nil }
             return true
         }
-        let searchKeys: [CGKeyCode] = [5, 0, 37, 37, 14, 15, 16] // gallery
-        for letter in searchKeys { key(letter) }
+        // Every Gallery entry has an "a"; the Hidden Blue entry does not.
+        key(0) // A
         let redRow = try wait("the archive search to suppress the blue image") { () -> CGPoint? in
             guard archiveRow(root, named: "02 Hidden Blue.png") == nil,
                   archiveRow(root, named: "03 Gallery Notes.txt") != nil else { return nil }
