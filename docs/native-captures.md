@@ -1110,10 +1110,12 @@ checks the exact output left by a failed CLI extraction. The capture
 validator also rejects mismatched archive revisions and a changed viewport
 or selection after returning from the compact workspace. Scenes 01 and 63
 record the rendered outline bounds from the first visible row through the
-selected guide. The validator requires the same bounds, scale, and exact
-pixels in that rectangle in both client images. The manifest records the
-checked pixel rectangle. Later rows can still be receiving file type icons,
-and the inspector and native window chrome have separate checks.
+selected guide. The capture waits for file type lookups in those rows to
+finish, including lookups that keep the fallback icon. The validator
+requires the same bounds, scale, and exact pixels in that rectangle in both
+client images. The manifest records the checked pixel rectangle. Later rows
+can still be receiving file type icons, and the inspector and native window
+chrome have separate checks.
 
 At source `615d1fd68`, the following native GUI jobs independently verified the
 created ZIP, the saved copy, and the extracted tree. All five extracted entries
