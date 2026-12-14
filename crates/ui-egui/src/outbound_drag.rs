@@ -107,6 +107,9 @@ pub struct WindowsArchiveDragRequest {
     /// them.
     pub explorer_copies: bool,
     pub cancel: Box<dyn Fn()>,
+    pub stopped: Box<dyn Fn() -> bool>,
+    /// Keep a drop waiting on a native transfer visible and cancellable.
+    pub writing: Box<dyn Fn()>,
     pub complete: Box<dyn FnOnce(Result<bool, String>)>,
 }
 
@@ -730,11 +733,13 @@ impl ArchiveWorkspace {
         };
         let stop = work.cancel.clone();
         let cancel = work.cancel.clone();
-        let stopped = work.cancel.clone();
+        let detached = work.cancel.clone();
         let progress = work.state.clone();
         let finish = work.state.clone();
+        let writing_state = work.state.clone();
         let repaint = context.clone();
         let finished = context.clone();
+        let writing_repaint = context.clone();
         let notices = Arc::new(Mutex::new(Vec::new()));
         let warnings = notices.clone();
         let stage = move || {
@@ -759,7 +764,7 @@ impl ArchiveWorkspace {
             if let Ok(mut state) = finish.lock() {
                 state.writing = false;
                 state.current = None;
-                if !matches!(result, Ok(false)) && !stopped.is_cancelled() {
+                if !matches!(result, Ok(false)) {
                     let mut items = notices
                         .lock()
                         .map(|items| items.clone())
@@ -781,6 +786,13 @@ impl ArchiveWorkspace {
                 open: Box::new(open),
                 explorer_copies,
                 cancel: Box::new(move || stop.cancel()),
+                stopped: Box::new(move || detached.is_cancelled()),
+                writing: Box::new(move || {
+                    if let Ok(mut state) = writing_state.lock() {
+                        state.writing = true;
+                    }
+                    writing_repaint.request_repaint();
+                }),
                 complete: Box::new(complete),
             },
             work,
@@ -1543,6 +1555,16 @@ impl AppCopyPlan {
 impl AppCopies {
     pub fn paths(&self) -> &[std::path::PathBuf] {
         &self.paths
+    }
+
+    /// Protect paths offered to Explorer, which can publish them to an
+    /// app before it tells ArcForge whether it copied the files itself.
+    #[cfg(windows)]
+    pub fn prepare_explorer_handoff(&mut self) -> Result<(), String> {
+        self.copies.iter_mut().try_for_each(|copy| {
+            copy.prepare_drag_handoff(&self.document.snapshot)
+                .map_err(|error| format!("The temporary copy could not be recorded: {error}"))
+        })
     }
 
     /// Record the copies as handed to another app, so that they stay in

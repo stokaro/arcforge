@@ -1622,6 +1622,10 @@ impl NativeShell {
             }
         }
         #[cfg(windows)]
+        if let Some(drag) = &self.archive_drag {
+            drag.poll_transfer();
+        }
+        #[cfg(windows)]
         if let Some(drag) = &self.archive_drag
             && workspace.has_native_archive_drag_payload(context)
         {
@@ -1634,6 +1638,8 @@ impl NativeShell {
                     open,
                     explorer_copies,
                     cancel,
+                    stopped,
+                    writing,
                     complete,
                 } = request;
                 let repaint = context.clone();
@@ -1649,11 +1655,18 @@ impl NativeShell {
                 if drag.queue(
                     move || {
                         if !explorer_copies {
-                            return stage().map(|drop| PreparedDrop::new(drop.paths, drop.staging));
+                            return stage().map(|drop| {
+                                PreparedDrop::staged(drop.paths, move || {
+                                    drop.staging
+                                        .retain_published()
+                                        .map_err(|error| error.to_string())
+                                })
+                            });
                         }
                         // Explorer may start an app with these paths; the
                         // copies are recorded then and removed otherwise.
-                        let copies = take(&open)?(true)?;
+                        let mut copies = take(&open)?(true)?;
+                        copies.prepare_explorer_handoff()?;
                         Ok(PreparedDrop::unless_copied(
                             copies.paths().to_vec(),
                             move || copies.hand_off_published(),
@@ -1667,7 +1680,8 @@ impl NativeShell {
                         copies.hand_off()?;
                         Ok(prepared)
                     },
-                    cancel,
+                    (cancel, stopped),
+                    writing,
                     move || repaint.has_requested_repaint(),
                     move |result| {
                         complete(match result {

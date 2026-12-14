@@ -1022,6 +1022,41 @@ fn a_handed_off_tree_survives_quit_and_the_next_recovery_scan() {
     assert_eq!(fs::read(payload).unwrap(), b"held by the receiver");
 }
 
+#[test]
+fn a_published_tree_survives_quit_if_its_handoff_marker_fails() {
+    let scratch = Scratch::new();
+    let session = Session::start(&scratch.root()).unwrap();
+    let folder = session
+        .private_folder("archive-drop", Sensitivity::Sensitive)
+        .unwrap();
+    let payload = folder.path().join("notes.txt");
+    fs::write(&payload, b"already given to the receiver").unwrap();
+    fs::create_dir(folder.path().join("handed-off")).unwrap();
+
+    assert!(folder.retain_published().is_err());
+    assert!(!session.end());
+    drop(session);
+    assert_eq!(fs::read(payload).unwrap(), b"already given to the receiver");
+}
+
+#[test]
+fn a_prepared_drag_copy_has_grace_on_disk_but_can_be_removed_after_a_folder_copy() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    zip_with(&archive, &[("notes.txt", b"original")]);
+    let snapshot = open(&archive);
+    let session = Session::start(&scratch.root()).unwrap();
+    let mut copy = copy_of(&session, &snapshot, 0);
+    let path = copy.path().to_owned();
+
+    copy.prepare_drag_handoff(&snapshot).unwrap();
+    let record_path = path.parent().unwrap().parent().unwrap().join(RECORD_FILE);
+    let record: CopyRecord = serde_json::from_slice(&fs::read(record_path).unwrap()).unwrap();
+    assert!(record.dragged_out_at.is_some());
+    drop(copy);
+    assert!(!path.exists());
+}
+
 fn age_dragged_copy(path: &Path) {
     let record_path = path.parent().unwrap().parent().unwrap().join(RECORD_FILE);
     let mut record: CopyRecord = serde_json::from_slice(&fs::read(&record_path).unwrap()).unwrap();

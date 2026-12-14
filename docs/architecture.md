@@ -388,6 +388,16 @@ A sandboxed callback uses the regular native folder grant before reviewing
 or writing a promise. It holds that grant through extraction. Canceling
 a queued request stops it before a folder panel can appear.
 
+The Windows OLE source keeps its apartment-bound data object until the
+receiver finishes an asynchronous extraction. The effect negotiated when
+the gesture ends is separate from the receiver's performed effect. An
+asynchronous performed Copy also confirms a folder copy for source
+cleanup. Stop can detach the source from a receiver that has not finished.
+If it has already published paths and has no confirmed copy receipt, it
+retains those paths before releasing the transfer. Explorer copies have a
+recovery grace marker before ArcForge publishes paths. After a confirmed
+folder copy the temporary sources can still be cleaned immediately.
+
 The X11 drag source in `arcforge-platform-linux` runs on a worker with an X connection of its own. winit keeps the implicit pointer grab of the press that started the gesture, so the worker never grabs the pointer: it follows it with `QueryPointer`, sends XDND messages to the aware window below it, skipping the ArcForge window, and owns `XdndSelection`. The workspace plans a drag in two steps. Planning reserves the session's folder numbers and names the final paths without writing anything, so a receiver that asks for the list during the hold gets them. Writing creates the copies at exactly those paths, refuses to hand over a list that differs, and records the copies as dragged out before any receiver reads a path. The worker writes after the release over an accepting window and only then sends `XdndDrop`, or, when no list was asked for during the hold, on the first request after the drop. The window's cursor, which X shows during the grab wherever the pointer is, reports whether the window below takes the files.
 
 Linux Open With → Other Application prepares its window identifier on the
