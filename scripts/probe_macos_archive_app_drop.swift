@@ -327,7 +327,7 @@ func settledDockItem(_ title: String) throws -> CGRect {
         // and a release on the icon then opens nothing; `hold` keeps a
         // drop on an icon short, and its frame is captured after.
         func drag(to goal: CGPoint, cancel: Bool, frame: String?, hold: TimeInterval = 1.2,
-                  from origin: CGPoint? = nil) throws -> [URL] {
+                  from origin: CGPoint? = nil, verifyTarget: (() throws -> Void)? = nil) throws -> [URL] {
             let origin = origin ?? row
             try post(.mouseMoved, origin)
             try post(.leftMouseDown, origin)
@@ -348,6 +348,13 @@ func settledDockItem(_ title: String) throws -> CGRect {
             }
             let held = copyFolders()
             if let frame { try capture(output, frame) }
+            do { try verifyTarget?() }
+            catch {
+                key(53)
+                try post(.leftMouseUp, origin)
+                heldAt = nil
+                throw error
+            }
             if cancel {
                 key(53) // Escape cancels the held drag.
                 try post(.leftMouseUp, origin)
@@ -410,10 +417,7 @@ func settledDockItem(_ title: String) throws -> CGRect {
             _ = try wait("Finder did not activate after revealing TextEdit") {
                 NSWorkspace.shared.frontmostApplication?.processIdentifier == finderApp.processIdentifier ? true : nil
             }
-            // Resizing the window may scroll the selection away. Reveal the exact app again.
-            let (revealedApp, _) = try runTool("/usr/bin/open", ["-R", "/System/Applications/TextEdit.app"])
-            try require(revealedApp == 0, "Finder did not reveal TextEdit after resizing")
-            let item = try wait("TextEdit's icon in the Finder window was not found") { () -> AXUIElement? in
+            func textEditItem() -> AXUIElement? {
                 everything(finderWindow).first { node in
                     let names = ["AXTitle", "AXValue", "AXDescription", "AXFilename"].compactMap { attribute(node, $0) as? String }
                     guard names.contains(where: { $0 == "TextEdit" || $0 == "TextEdit.app" }),
@@ -421,21 +425,28 @@ func settledDockItem(_ title: String) throws -> CGRect {
                     return frame.width >= 16 && frame.height >= 16
                 }
             }
-            print("TextEdit item role \(attribute(item, "AXRole") as? String ?? "?"), actions: \(String(describing: { var names: CFArray?; AXUIElementCopyActionNames(item, &names); return names as? [String] ?? [] }()))")
-            _ = AXUIElementPerformAction(item, "AXScrollToVisible" as CFString)
-            RunLoop.main.run(until: Date().addingTimeInterval(1))
-            let iconFrame = try wait("TextEdit's icon frame was unavailable") { bounds(item) }
-            let finderFrame = try wait("The Finder window frame was unavailable") { bounds(finderWindow) }
-            print("Finder window at \(finderFrame)")
-            print("TextEdit's item in Finder is at \(iconFrame)")
-            // Scroll it into view: the item can sit below the visible rows.
-            _ = AXUIElementPerformAction(finderWindow, "AXRaise" as CFString)
+            // Finder can insert a promised file into Applications and scroll
+            // away from the icon. Reacquire the icon for each gesture.
+            func revealTarget() throws -> CGPoint {
+                let (revealedApp, _) = try runTool("/usr/bin/open", ["-R", "/System/Applications/TextEdit.app"])
+                try require(revealedApp == 0, "Finder did not reveal TextEdit")
+                RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+                return try wait("TextEdit's Finder icon was not visible") { () -> CGPoint? in
+                    guard let item = textEditItem(), let frame = bounds(item) else { return nil }
+                    let point = CGPoint(x: frame.midX, y: frame.midY)
+                    return hit(point, owner: finderApp.processIdentifier) ? point : nil
+                }
+            }
+            func verifyTarget(_ point: CGPoint) throws {
+                try require(textEditItem().flatMap(bounds)?.contains(point) == true
+                            && hit(point, owner: finderApp.processIdentifier),
+                            "TextEdit's Finder icon moved away from the release point")
+            }
+            let target = try revealTarget()
             try capture(output, "diag-01-finder-ready")
             _ = arcforge.activate()
-            let target = CGPoint(x: iconFrame.midX, y: iconFrame.minY + min(24, iconFrame.height / 3))
-            try require(hit(target, owner: finderApp.processIdentifier), "Finder is not under the drop point")
             let held = try drag(to: target, cancel: false,
-                                frame: "diag-02-held-over-finder-icon")
+                                frame: "diag-02-held-over-finder-icon", verifyTarget: { try verifyTarget(target) })
             print("Copies written while held over the Finder icon: \(held.count)")
             RunLoop.main.run(until: Date().addingTimeInterval(2))
             report("2 s after the release")
@@ -469,8 +480,10 @@ func settledDockItem(_ title: String) throws -> CGRect {
                 }
                 return nil
             }
-            try require(hit(target, owner: finderApp.processIdentifier), "The control window covers the app icon")
-            _ = try drag(to: target, cancel: false, frame: "diag-04-held-finder-file", from: controlPoint)
+            let controlTarget = try revealTarget()
+            _ = AXUIElementPerformAction(controlWindow, kAXRaiseAction as CFString)
+            _ = try drag(to: controlTarget, cancel: false, frame: "diag-04-held-finder-file", from: controlPoint,
+                         verifyTarget: { try verifyTarget(controlTarget) })
             let openedControl = try wait("TextEdit did not open the on-disk control file from Finder") {
                 windows(editor).first { (attribute($0, "AXTitle") as? String)?.contains("Control") == true }
             }
@@ -499,8 +512,7 @@ func settledDockItem(_ title: String) throws -> CGRect {
                     windows(accessibility).first { attribute($0, "AXTitle") as? String == "File drag control" }
                 }
                 try place(window, CGRect(x: screen.minX + 8, y: screen.minY + 40, width: 400, height: 220))
-                _ = finderApp.activate()
-                _ = AXUIElementPerformAction(finderWindow, kAXRaiseAction as CFString)
+                let target = try revealTarget()
                 _ = sourceApp.activate()
                 _ = AXUIElementPerformAction(window, kAXRaiseAction as CFString)
                 let sourcePoint = try wait("The \(mode) drag source did not become visible") { () -> CGPoint? in
@@ -508,8 +520,8 @@ func settledDockItem(_ title: String) throws -> CGRect {
                     let point = CGPoint(x: frame.midX, y: frame.midY)
                     return hit(point, owner: source.processIdentifier) ? point : nil
                 }
-                try require(hit(target, owner: finderApp.processIdentifier), "The Finder target is covered")
-                _ = try drag(to: target, cancel: false, frame: "diag-held-\(mode)", from: sourcePoint)
+                _ = try drag(to: target, cancel: false, frame: "diag-held-\(mode)", from: sourcePoint,
+                             verifyTarget: { try verifyTarget(target) })
                 let opened = try? wait("TextEdit did not open the \(mode) control file") {
                     windows(editor).first {
                         (attribute($0, "AXDocument") as? String)?.hasSuffix("/" + file.lastPathComponent) == true
