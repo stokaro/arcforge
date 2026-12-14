@@ -95,6 +95,22 @@ fixtures and their expected text are the same as in the earlier tests above.
 The [native desktop workflow](../../.github/workflows/probe-native-image-browser.yml)
 runs both document types on macOS 15 and 26 and retains the replay captures.
 
+## Choose the preview viewer
+
+On macOS 15.7.7 and 26.6.2, the replay started with a fresh settings directory,
+opened the synthetic PDF through Quick Look, then turned off **Use system
+viewer for previews** in native Settings. **File > Quick Look** opened the
+built-in PDF in the same process. A separate ArcForge invocation with the same
+settings directory opened the built-in PDF again. Both built-in windows
+displayed the original document and kept the PDF and Hex controls available.
+Neither invocation made a Quick Look copy of the PDF.
+
+The [native Settings switch](setting-macos-26/01-disable-system-viewer.png) and
+[built-in viewer after relaunch](setting-macos-26/02-built-in-after-relaunch.png)
+were captured on macOS 26.6.2 (25G83) in the light appearance at 1920 × 1080 and
+1×. The Apple silicon developer build used source `a782d69ad` and
+`cargo build --locked -p arcforge --features native-capture`.
+
 ## Replay
 
 1. Build the developer binary and copy it as `arcforge` to an isolated macOS
@@ -129,5 +145,5 @@ The native AppKit tests also use a [restricted fixture](../../tests/fixtures/emb
 Apple PDFKit generated it from the same PDF with an owner password and an empty
 user password. Core Graphics reports it as encrypted and already unlocked.
 The platform adapter rejects it before passing a file to Quick Look. Keyboard
-copy from the native PDF, settings changes, older macOS, Retina, and dark mode
+copy from the native PDF, macOS releases before 15, Retina, and dark mode
 require separate interactive coverage.
