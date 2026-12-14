@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: '48 4 * * 1'
   workflow_dispatch:
+    inputs:
+      finder_app_icon:
+        description: Also exercise the app icon in a Finder window on macOS
+        type: boolean
+        default: false
   push:
     branches: [feat/540-remaining]
 
@@ -40,6 +45,8 @@ jobs:
       - name: Build ArcForge
         run: cargo build --locked --target "$TARGET" -p arcforge --features native-capture
       - name: Drop on an app window and on TextEdit's Dock icon, edit there and update the archive
+        env:
+          TEST_FINDER_APP_ICON: ${{ inputs.finder_app_icon }}
         run: |
           set -euo pipefail
           output="$RUNNER_TEMP/arcforge-dock-evidence"
@@ -60,7 +67,7 @@ jobs:
           xcrun swiftc scripts/replay_macos_textedit_save.swift -o "$RUNNER_TEMP/replay-textedit"
           # The receiver takes drops on its window. It is an app bundle that
           # opens any file, so it would record a Dock drop sent to it.
-          receiver="$RUNNER_TEMP/File URL Receiver.app"
+          receiver="$RUNNER_TEMP/Probe Applications/File URL Receiver.app"
           mkdir -p "$receiver/Contents/MacOS"
           xcrun swiftc -warnings-as-errors scripts/probe_macos_url_receiver.swift -o "$receiver/Contents/MacOS/url-receiver"
           cat > "$receiver/Contents/Info.plist" <<'PLIST'
@@ -81,11 +88,15 @@ jobs:
           PLIST
           /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$receiver"
           xcrun swiftc -parse-as-library -warnings-as-errors scripts/probe_macos_archive_app_drop.swift -o "$RUNNER_TEMP/replay-arcforge-dock"
+          options=()
+          if [[ "$TEST_FINDER_APP_ICON" == true ]]; then
+            options+=(--finder-app-icon)
+          fi
           set +e
           "$RUNNER_TEMP/replay-arcforge-dock" "$GITHUB_WORKSPACE/target/$TARGET/debug/arcforge" \
-            "$output/App Drop.zip" "$original" "$RUNNER_TEMP/replay-textedit" "$receiver" "$output" 2>&1 | tee "$output/replay.log"
+            "$output/App Drop.zip" "$original" "$RUNNER_TEMP/replay-textedit" "$receiver" "$output" "${options[@]}" 2>&1 | tee "$output/replay.log"
           status=${PIPESTATUS[0]}
-          cp "$RUNNER_TEMP/received-urls.json" "$output/" 2>/dev/null || true
+          cp "$(dirname "$receiver")/received-urls.json" "$output/" 2>/dev/null || true
           exit "$status"
       - name: Upload the replay evidence
         if: always()
@@ -98,7 +109,7 @@ jobs:
           retention-days: 14
 
   notepad-drop:
-    if: github.event_name != 'schedule' || github.repository == 'stokaro/arcforge'
+    if: (github.event_name != 'schedule' || github.repository == 'stokaro/arcforge') && !inputs.finder_app_icon
     name: Drop an archive file on Notepad (${{ matrix.target }})
     strategy:
       fail-fast: false
