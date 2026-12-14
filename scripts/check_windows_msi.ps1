@@ -932,9 +932,24 @@ function Get-Previews {
     }
     $state
 }
-function Compare-Previews($Before, [string]$Stage) {
+function Compare-Previews($Before, [string]$Stage, [switch]$UserFileActionsInstalled) {
     $after = Get-Previews
-    $changes = @($Before.Keys | Where-Object { $Before[$_] -ne $after[$_] } | ForEach-Object { "$_ '$($Before[$_])' -> '$($after[$_])'" })
+    $changes = @(foreach ($key in $Before.Keys) {
+        if ($Before[$key] -eq $after[$key]) { continue }
+        if ($UserFileActionsInstalled -and $key.StartsWith('user .') -and
+            $Before[$key] -eq '|False|False|False' -and $after[$key] -eq '|False|False|True') {
+            # Extract and Test are installed independently of ExplorerPreview.
+            # They may create the extension key, but never its shellex subtree.
+            $parent = "$($Hives['user'])\Software\Classes\SystemFileAssociations\$($key.Substring(5))"
+            $children = @(Get-ChildItem -LiteralPath $parent)
+            if ($children.Count -eq 1 -and $children[0].PSChildName -eq 'shell' -and
+                @(Get-ValueNames $parent).Count -eq 0 -and
+                (Test-Path -LiteralPath "$parent\shell\ArcForge.Extract\command")) {
+                continue
+            }
+        }
+        "$key '$($Before[$key])' -> '$($after[$key])'"
+    })
     Assert ($changes.Count -eq 0) "$Stage changed the preview associations: $($changes -join '; ')"
 }
 function Get-Handler([string]$Hive, [string]$Extension) {
@@ -1631,7 +1646,7 @@ Invoke-Check 'explorer-preview-on-and-off' {
             Assert ($previews.missing.Count -eq 0 -and $previews.wrong.Count -eq 0) "$Name left previews incomplete: $($previews.missing + $previews.wrong -join '; ')"
         } else {
             Assert ($previews.present.Count -eq 0) "$Name left preview registrations: $($previews.present -join '; ')"
-            Compare-Previews $PreviewsBefore $Name
+            Compare-Previews $PreviewsBefore $Name -UserFileActionsInstalled
         }
         Assert (Test-Path -LiteralPath (Join-Path $UserPrograms 'arcforge_preview.dll')) "$Name removed the library."
     }
