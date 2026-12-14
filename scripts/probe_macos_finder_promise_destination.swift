@@ -542,12 +542,23 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
         }
 
         func finderControl() throws {
-            let from = directory.appendingPathComponent("On-disk control.txt")
+            let sourceFolder = output.appendingPathComponent("On-disk control", isDirectory: true)
+            try FileManager.default.createDirectory(at: sourceFolder, withIntermediateDirectories: false)
+            let from = sourceFolder.appendingPathComponent("On-disk control.txt")
             try promised.write(to: from, options: .withoutOverwriting)
             let (finder, window) = try finderWindow()
+            try require(NSWorkspace.shared.open(sourceFolder), "Finder could not open the control file's folder")
+            let finderAX = AXUIElementCreateApplication(finder.processIdentifier)
+            let sourceWindow = try wait("Finder did not show the control file's folder") {
+                windows(finderAX).first { attribute($0, "AXTitle") as? String == sourceFolder.lastPathComponent }
+            }
+            key(18, flags: .maskCommand)
+            try place(sourceWindow, CGRect(x: screen.minX + 30, y: screen.minY + screen.height * 0.40,
+                                           width: screen.width * 0.38, height: screen.height * 0.50))
             let (start, end) = try wait("The two Finder control icons were not exposed") { () -> (CGPoint, CGPoint)? in
-                guard let start = finderIcon(in: window, for: from),
+                guard let start = finderIcon(in: sourceWindow, for: from),
                       let end = finderIcon(in: window, for: receiver),
+                      abs(start.x - end.x) >= 50,
                       hit(start, owner: finder.processIdentifier),
                       hit(end, owner: finder.processIdentifier) else { return nil }
                 return (start, end)
@@ -556,6 +567,7 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
             var heldAt: CGPoint?
             defer { if let heldAt { key(53); try? post(.leftMouseUp, heldAt) } }
             try holdDrag(from: start, to: end, tracking: &heldAt)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.5))
             try post(.leftMouseUp, end)
             heldAt = nil
             _ = try wait("The on-disk Finder control did not reach the receiver") { () -> Bool? in
@@ -577,7 +589,7 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
             failures.append("finder-control: \(error)")
             try? capture(output, "finder-control-failed")
         }
-        for mode in ["hybrid-window", "url-dock", "hybrid-dock", "hybrid-item-dock", "hybrid-icon", "hybrid-item-icon"] {
+        for mode in ["hybrid-window", "url-dock", "hybrid-dock", "hybrid-item-dock", "url-icon", "hybrid-icon", "hybrid-item-icon"] {
             do {
                 let source = Process()
                 source.executableURL = Bundle.main.executableURL
@@ -644,6 +656,7 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
                     let before = drops().count
                     let dockCase = mode.hasSuffix("-dock")
                     try holdDrag(from: start, to: end, tracking: &heldAt)
+                    RunLoop.main.run(until: Date().addingTimeInterval(dockCase ? 0.4 : 0.5))
                     if !dockCase { try capture(output, "\(mode)-held") }
                     try require(drops().count == before, "The receiver opened the \(mode) URL before release")
                     try post(.leftMouseUp, end)
@@ -652,9 +665,12 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
                         let found = try? wait("TextEdit did not open the \(mode) file from the Dock") { () -> Bool? in
                             let expected = companion.resolvingSymlinksInPath()
                             let opened = windows(textEditAX).contains { window in
-                                guard let value = attribute(window, "AXDocument") as? String,
-                                      let document = URL(string: value), document.isFileURL else { return false }
-                                return document.resolvingSymlinksInPath() == expected
+                                if let value = attribute(window, "AXDocument") as? String,
+                                   let document = URL(string: value), document.isFileURL {
+                                    return document.resolvingSymlinksInPath() == expected
+                                }
+                                let title = attribute(window, "AXTitle") as? String
+                                return title == companion.lastPathComponent || title == companion.deletingPathExtension().lastPathComponent
                             }
                             return opened ? true : nil
                         }
