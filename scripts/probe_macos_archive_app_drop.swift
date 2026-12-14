@@ -361,13 +361,15 @@ func settledDockItem(_ title: String) throws -> CGRect {
         // The Dock reads the file URL while the pointer rests on an icon,
         // so the held drag may write a copy. Escape removes it, records
         // nothing and opens nothing.
-        let heldBeforeEscape = try drag(to: dock, cancel: true, frame: "01-held-over-dock-before-escape")
-        print("Copies written while held over the Dock: \(heldBeforeEscape.count)")
-        RunLoop.main.run(until: Date().addingTimeInterval(1.5))
-        try require(copyFolders().isEmpty, "A copy stayed after the canceled drag")
-        try require(recordedCopies().isEmpty, "The canceled drag recorded a copy")
-        try require(!notesOpenInTextEdit(), "TextEdit opened Notes.txt after a canceled drag")
-        print("Escape over the Dock left no copy, and TextEdit opened nothing.")
+        if env["ARCFORGE_DIAG_FINDER_APP"] != "1" {
+            let heldBeforeEscape = try drag(to: dock, cancel: true, frame: "01-held-over-dock-before-escape")
+            print("Copies written while held over the Dock: \(heldBeforeEscape.count)")
+            RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+            try require(copyFolders().isEmpty, "A copy stayed after the canceled drag")
+            try require(recordedCopies().isEmpty, "The canceled drag recorded a copy")
+            try require(!notesOpenInTextEdit(), "TextEdit opened Notes.txt after a canceled drag")
+            print("Escape over the Dock left no copy, and TextEdit opened nothing.")
+        }
 
         // DIAGNOSIS ONLY (probe branch): drop on TextEdit's icon in a Finder
         // window and report what TextEdit opened and what ArcForge wrote.
