@@ -122,14 +122,20 @@ def replay(application, output, source):
             arrived = pointer_position(desktop, app, surface, screen_point)
             assert all(abs(expected - actual) <= 1 for expected, actual in zip(point, arrived)), (point, arrived)
 
-        def invoke_move(destination_label):
+        def click(node):
+            move_to(node)
+            xdotool("click", "1")
+
+        def invoke_file_item(submenu, label):
             keys("alt+f")
-            move = wait("the Move Archive To submenu", lambda: guarded(lambda: menu_item("Move Archive To")))
-            move_to(move)
-            xdotool("click", "1")
-            item = wait(f"the enabled move target {destination_label}", lambda: guarded(lambda: menu_item(destination_label)))
-            move_to(item)
-            xdotool("click", "1")
+            parent = wait(f"the {submenu} submenu", lambda: guarded(lambda: menu_item(submenu)))
+            click(parent)
+            item = wait(f"the enabled item {label}", lambda: guarded(lambda: menu_item(label)))
+            click(item)
+
+        def marker_selected():
+            return any(node.name == MEMBER and node.getRoleName() == "table row"
+                       and node.getState().contains(pyatspi.STATE_SELECTED) for node in workspace_nodes())
 
         def active_picker():
             if not state().get("keyboard_focus"):
@@ -145,39 +151,44 @@ def replay(application, output, source):
             capture(frame)
             report["checks"][check] = True
 
-        invoke_move(PIN)
+        invoke_file_item("Move Archive To", PIN)
         wait_moved(initial, pinned, "01-moved-to-pin", "pinned_place_reopened_same_window")
 
-        invoke_move("Other Folder…")
+        marker = wait("the relocated archive marker", lambda: guarded(lambda: next(
+            (node for node in workspace_nodes() if node.name == MEMBER and node.getRoleName() == "table row"
+             and visible(node)), None)))
+        click(marker)
+        wait("the marker to stay selected before opening the folder chooser", lambda: guarded(marker_selected))
+        invoke_file_item("Move Archive To", "Other Folder…")
         provider, _ = wait("the visible native folder chooser and focus transfer", lambda: guarded(active_picker))
         report["picker_provider"] = provider
         capture("02-native-folder-picker")
         keys("Escape")
         wait("canceled chooser to return focus to the same archive", lambda: guarded(
-            lambda: main_ready() and next(picker_nodes(), None) is None))
+            lambda: main_ready() and marker_selected() and next(picker_nodes(), None) is None))
         assert pinned.read_bytes() == original and not initial.exists() and not destination.exists()
         assert_recent(pinned)
         report["checks"]["picker_cancel_preserved_archive_path_and_focus"] = True
 
-        invoke_move("Other Folder…")
+        invoke_file_item("Move Archive To", "Other Folder…")
         wait("the reopened native folder chooser", lambda: guarded(active_picker))
         if session == "gnome":
-            keys("ctrl+l")
+            keys("ctrl+l", "ctrl+a")
+            xdotool("type", "--clearmodifiers", "--delay", "10", str(chosen))
+
+            def typed_folder():
+                return any(Path(value) == chosen for _, dialog in picker_nodes()
+                           for value in editor_values(dialog, focused_only=True))
+
+            wait("the exact requested folder in the focused native field", lambda: guarded(typed_folder))
         else:
-            for _ in range(12):
-                current = guarded(active_picker)
-                if current and guarded(lambda: list(editor_values(current[1], focused_only=True))):
-                    break
-                keys("Tab")
-                time.sleep(0.10)
-        keys("ctrl+a")
-        xdotool("type", "--clearmodifiers", "--delay", "10", str(chosen))
+            def selected_folder(label):
+                return any(node.name == label and visible(node) and node.getState().contains(pyatspi.STATE_SELECTED)
+                           for _, dialog in picker_nodes() for node in walk(dialog))
 
-        def typed_folder():
-            current = active_picker()
-            return current and str(chosen) in editor_values(current[1], focused_only=True)
-
-        wait("the exact requested folder in the focused native field", lambda: guarded(typed_folder))
+            wait("the current folder selected in the native directory tree", lambda: guarded(lambda: selected_folder(PIN)))
+            keys("Right", "Down")
+            wait("the requested child selected in the native directory tree", lambda: guarded(lambda: selected_folder(CHOSEN)))
 
         def accept():
             return next((node for _, dialog in picker_nodes() for node in walk(dialog)
@@ -200,7 +211,15 @@ def replay(application, output, source):
         assert not initial.exists() and not pinned.exists()
         assert set(chosen.iterdir()) == {destination} and set(pin.iterdir()) == {chosen}
         report["checks"]["only_destination_remained_with_original_zip_bytes"] = True
-        report["checks"]["open_recent_tracks_destination"] = True
+        keys("ctrl+w")
+        wait("the archive to close before using Open Recent", lambda: guarded(
+            lambda: not state() and not workspace_shows(MEMBER, "table row")))
+        invoke_file_item("Open Recent", ARCHIVE)
+        wait("Open Recent to reload the moved archive", lambda: guarded(
+            lambda: state().get("keyboard_focus") and workspace_shows(MEMBER, "table row")))
+        assert_recent(destination)
+        assert destination.read_bytes() == original
+        report["checks"]["open_recent_reopens_destination"] = True
         report["wayland"] = app.scale_record()
         report["status"] = "passed"
     except (AssertionError, GLib.Error, OSError) as error:

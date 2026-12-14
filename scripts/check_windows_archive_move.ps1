@@ -122,12 +122,16 @@ try {
     $report.checks.pinned_place_reopened_same_window = $true
 
     $report.stage = 'Cancel the owned Other folder dialog'
+    $marker = (Find-Row $workspace $member).Current.BoundingRectangle
+    [ArcForgeDesktop]::ClickAt($workspace, [int]($marker.Left + 62), [int]($marker.Top + $marker.Height / 2), $true)
+    $null = Wait-For 'the marker to be selected before the folder picker' { Test-Selected $workspace $member }
     Invoke-Move 'Other folder'
     $picker = Wait-OwnedPicker
     Save-Frame $workspace '02-native-folder-picker'
     Send-Chord $app.Id 'Escape'
     $null = Wait-For 'Escape to restore focus to the same archive' {
-        [ArcForgeDesktop]::Find($app.Id, $dialogTitle, $true) -eq [IntPtr]::Zero -and (Test-Workspace)
+        [ArcForgeDesktop]::Find($app.Id, $dialogTitle, $true) -eq [IntPtr]::Zero -and
+            (Test-Workspace) -and (Test-Selected $workspace $member)
     }
     if ((Get-FileHash -LiteralPath $pinned).Hash.ToLowerInvariant() -cne $digest -or
         (Test-Path -LiteralPath $initial) -or (Test-Path -LiteralPath $destination)) {
@@ -156,9 +160,27 @@ try {
         @([IO.Directory]::GetFileSystemEntries($chosen)).Count -ne 1 -or
         @([IO.Directory]::GetFileSystemEntries($pin)).Count -ne 1) { throw 'Unexpected duplicate archive or temporary file.' }
     $report.checks.only_destination_remained_with_original_zip_bytes = $true
-    $report.checks.open_recent_tracks_destination = $true
-    $report.dpi = [ArcForgeDesktop]::GetDpiForWindow($workspace)
-    $report.client_pixels = [ArcForgeDesktop]::ClientSize($workspace)
+    Send-Chord $app.Id 'Ctrl+W'
+    $null = Wait-For 'the archive to close before using Open recent' {
+        [ArcForgeDesktop]::Find($app.Id, $title, $true) -eq [IntPtr]::Zero
+    }
+    Send-Chord $app.Id 'Alt+F'
+    $null = Wait-For 'the open File menu' { [ArcForgeDesktop]::PopupContains($app.Id, 'Open recent') }
+    Move-MenuTo $app.Id 'Open recent'
+    Send-Chord $app.Id 'Right'
+    $null = Wait-For 'the relocated archive in Open recent' { [ArcForgeDesktop]::PopupContains($app.Id, $name) }
+    Move-MenuTo $app.Id $name 'Down' 6
+    Send-Chord $app.Id 'Enter'
+    $reopened = Wait-For 'Open recent to reopen the archive and show its marker' {
+        $handle = [ArcForgeDesktop]::Find($app.Id, $title, $true)
+        if ($handle -ne [IntPtr]::Zero -and $handle -eq [ArcForgeDesktop]::GetForegroundWindow() -and
+            (Find-Row $handle $member)) { $handle }
+    }
+    Assert-Recent $destination
+    if ((Get-FileHash -LiteralPath $destination).Hash.ToLowerInvariant() -cne $digest) { throw 'Recent open changed the ZIP bytes.' }
+    $report.checks.open_recent_reopens_destination = $true
+    $report.dpi = [ArcForgeDesktop]::GetDpiForWindow($reopened)
+    $report.client_pixels = [ArcForgeDesktop]::ClientSize($reopened)
     $report.status = 'passed'
 } catch {
     $report.failure = $_.Exception.Message
