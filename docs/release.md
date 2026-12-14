@@ -101,7 +101,8 @@ and removal.
 | DEB | arm64 | Ubuntu 24.04.5 LTS, glibc 2.39 | Container install, upgrade, archive operations, and removal |
 | RPM | x86_64 | Fedora 44, glibc 2.43 | Container install, upgrade, archive operations, and removal |
 | RPM | aarch64 | Fedora 44, glibc 2.43 | Container install, upgrade, archive operations, and removal |
-| AppImage | x86-64, ARM64 | Pending | Tracked in [#60](https://github.com/stokaro/arcforge/issues/60) |
+| AppImage | x86_64 | Ubuntu 24.04.5 LTS, glibc 2.39 | Container extraction and launch without FUSE, ZIP/7z/TAR operations |
+| AppImage | aarch64 | Ubuntu 24.04.5 LTS, glibc 2.39 | Container extraction and launch without FUSE, ZIP/7z/TAR operations |
 
 The installation tests used the portable binaries from `d5b92dade`. Ubuntu
 installed libadwaita 1.5.0, libwayland-client 1.22.0, libX11 1.8.7, and
@@ -143,6 +144,51 @@ system. Install `diffutils` and `util-linux` there and run the
 [lifecycle probe](../scripts/check_linux_rpm_install.sh) as root with the
 predecessor and current RPM paths, in that order. The probe checks package
 ownership, CLI archive operations, settings, and the user's ZIP default.
+
+### Linux development AppImage
+
+The development AppImage uses the same inspected GNU Linux payload as the
+DEB and RPM. The [runtime builder](../scripts/build_appimage_runtime.sh)
+produces the loader and its relinking kit on native Alpine 3.22 for either
+`x86_64` or `aarch64`. It expects the package versions checked in the script
+and these build tools in a disposable Alpine environment:
+
+```sh
+apk add bash curl git alpine-sdk autoconf automake libtool xz eudev-dev \
+    gettext-dev linux-headers meson zstd-dev zstd-static zlib-dev zlib-static \
+    musl-dev mimalloc-dev ca-certificates binutils tar
+bash scripts/build_appimage_runtime.sh /path/to/new-runtime-kit
+```
+
+On the matching native Ubuntu architecture, use `desktop-file-utils` and
+`squashfs-tools` to assemble and verify the image:
+
+```sh
+cargo xtask package-appimage --appimage-inputs /path/to/runtime-kit \
+    --directory /path/to/portable-bundle
+```
+
+The packager checks the [pinned runtime and kit digests](../release/linux/appimage-runtime-digests.json),
+appends the SquashFS image to the exact loader bytes, and compares the
+extracted filesystem to the staged AppDir. The output under `dist/appimage/`
+contains the executable, its SHA-256, source-build records, and the relinking
+kit. The same kit and visible notices are inside the AppImage under
+`usr/share/arcforge/appimage-runtime/`.
+
+Run the image directly for the desktop app. Pass `--cli` before an ArcForge
+CLI command to use the included CLI. The loader uses FUSE when the host
+provides a suitable mount helper and device. The
+[AppImage probe](../scripts/check_linux_appimage.sh) uses
+`APPIMAGE_EXTRACT_AND_RUN=1` and the explicit `--appimage-extract-and-run`
+option. On both architectures it verifies archive operations without
+programs on PATH, separate extraction directories with mode 0700 for
+concurrent launches, and cleanup after ordinary completion. Both runtime
+kits built byte for byte twice on their native architectures. The FUSE
+mount path remains pending verification.
+
+The host provides glibc, graphics and display libraries, GTK and libadwaita
+for the bundled helper, and any desktop portal backend. The image contains
+the ArcForge desktop entry and icon for environments that integrate AppImages.
 
 ### Free variant
 

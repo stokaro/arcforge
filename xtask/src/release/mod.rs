@@ -1,5 +1,6 @@
 //! Release inventory and evidence for the actual delivered development bundles.
 
+pub(crate) mod appimage;
 pub(crate) mod backends;
 pub(crate) mod bench;
 pub(crate) mod conformance;
