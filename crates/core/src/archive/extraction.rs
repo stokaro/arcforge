@@ -146,6 +146,15 @@ pub struct ExtractionPlan {
     outputs: Vec<OutputNode>,
 }
 
+impl ExtractionPlan {
+    /// Planned paths, parents before children, with their optional archive entries.
+    pub fn destinations(&self) -> impl Iterator<Item = (&str, bool, Option<EntryId>)> {
+        self.outputs
+            .iter()
+            .map(|output| (output.path.as_str(), output.directory, output.entry))
+    }
+}
+
 /// One file or folder that extraction writes, implicit parents included.
 #[derive(Clone, Debug)]
 struct OutputNode {
@@ -451,15 +460,17 @@ pub fn plan_extraction(
     )
 }
 
-/// Validate paths and the complete entry selection without reading payloads.
-pub(super) fn plan_conversion_paths(
+/// Validate selected output paths from archive metadata alone. Keep sidecar
+/// entries in this preliminary plan and defer all reads and password checks.
+pub fn plan_extraction_paths(
     snapshot: &ArchiveSnapshot,
+    selection: &ExtractionSelection,
     limits: &ExtractionLimits,
     cancel: &CancellationToken,
 ) -> Result<ExtractionPlan, ArchiveError> {
     prepare_plan(
         snapshot,
-        &ExtractionSelection::All,
+        selection,
         limits,
         cancel,
         Instant::now(),
@@ -469,6 +480,14 @@ pub(super) fn plan_conversion_paths(
             ..Layout::default()
         },
     )
+}
+
+pub(super) fn plan_conversion_paths(
+    snapshot: &ArchiveSnapshot,
+    limits: &ExtractionLimits,
+    cancel: &CancellationToken,
+) -> Result<ExtractionPlan, ArchiveError> {
+    plan_extraction_paths(snapshot, &ExtractionSelection::All, limits, cancel)
 }
 
 /// [`plan_extraction`] with `apple_double` deciding what AppleDouble
@@ -610,24 +629,7 @@ fn export_entry_to(
             };
             free_space::check_needed(free_space::volume_space(&file), size)?;
         }
-        let volume = file.try_clone()?;
-        let copied =
-            stream.copy_entry(entry, &mut SpaceGuard::new(&mut file, volume), &mut |_| {})?;
-        // A check the entry records must have been verified. An entry whose
-        // format records none, such as a Brotli stream, exports unverified,
-        // as extraction writes it.
-        if !copied.crc32_verified && !member.container.checksums.is_empty() {
-            return Err(ArchiveError::Unsupported(
-                "the provider did not verify the entry CRC".into(),
-            ));
-        }
-        if copied.entry_id != entry
-            || recorded_size.is_some_and(|size| size != copied.bytes_written)
-        {
-            return Err(ArchiveError::InvalidArchive(
-                "the exported record did not match the inventory".into(),
-            ));
-        }
+        let copied = copy_export_payload(&mut *stream, member, recorded_size, &mut file)?;
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         if let EntryExportTarget::Mc(host) = &destination {
             use std::io::{Seek as _, SeekFrom};
@@ -700,6 +702,107 @@ fn export_entry_to(
     })();
     finish_replacement_stage(&stage, &target.parent, &file, !moved, warnings);
     result
+}
+
+fn copy_export_payload(
+    stream: &mut dyn EntryStream,
+    member: &ArchiveEntry,
+    recorded_size: Option<u64>,
+    file: &mut File,
+) -> Result<StreamedEntry, ArchiveError> {
+    let volume = file.try_clone()?;
+    let copied = stream.copy_entry(member.id, &mut SpaceGuard::new(file, volume), &mut |_| {})?;
+    // A check the entry records must have been verified. A provider whose
+    // format has no checksum can still export the complete entry.
+    if !copied.crc32_verified && !member.container.checksums.is_empty() {
+        return Err(ArchiveError::Unsupported(
+            "the provider did not verify the entry CRC".into(),
+        ));
+    }
+    if copied.entry_id != member.id
+        || recorded_size.is_some_and(|size| size != copied.bytes_written)
+    {
+        return Err(ArchiveError::InvalidArchive(
+            "the exported record did not match the inventory".into(),
+        ));
+    }
+    Ok(copied)
+}
+
+#[cfg(windows)]
+pub struct VirtualEntryFile {
+    file: File,
+    _folder: super::temporary::PrivateFolder,
+}
+
+#[cfg(windows)]
+impl io::Read for VirtualEntryFile {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.file.read(buffer)
+    }
+}
+
+#[cfg(windows)]
+impl io::Seek for VirtualEntryFile {
+    fn seek(&mut self, position: io::SeekFrom) -> io::Result<u64> {
+        self.file.seek(position)
+    }
+}
+
+/// Check and copy one regular file into a handle whose path is never offered
+/// to an OLE recipient. A byte stream cannot preserve a download mark.
+#[cfg(windows)]
+pub fn export_unmarked_virtual_file(
+    snapshot: &ArchiveSnapshot,
+    entry: EntryId,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+) -> Result<(VirtualEntryFile, u64), ArchiveError> {
+    use cap_std::fs::OpenOptionsExt as _;
+
+    use super::temporary::{Sensitivity, process_session};
+
+    snapshot.check_entry(EntryAccess::Extract, entry)?;
+    let member = snapshot
+        .entry(entry)
+        .ok_or(ArchiveError::EntryNotFound(entry))?;
+    if member.kind != EntryKind::File || member.link.is_some() {
+        return Err(ArchiveError::Unsupported(
+            "a virtual file requires a regular archive entry".into(),
+        ));
+    }
+    let mut stream = begin_stream(snapshot, limits, cancel)?;
+    if stream.download_mark()?.is_some() {
+        return Err(ArchiveError::Unsupported(
+            "the archive's download mark requires a file drop".into(),
+        ));
+    }
+    stream.preflight_entries(&mut std::iter::once(entry))?;
+    let folder = process_session()
+        .map_err(|error| ArchiveError::Io(error.to_string()))?
+        .private_folder("virtual-file", Sensitivity::Sensitive)?;
+    let mut file = folder.dir().open_with(
+        "payload",
+        OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .share_mode(0),
+    )?;
+    let recorded_size = member.recorded_size();
+    if let Some(size) = recorded_size {
+        free_space::check_needed(free_space::volume_space(&file), size)?;
+    }
+    let copied = copy_export_payload(&mut *stream, member, recorded_size, &mut file)?;
+    stream.finish()?;
+    cancel.check()?;
+    Ok((
+        VirtualEntryFile {
+            file,
+            _folder: folder,
+        },
+        copied.bytes_written,
+    ))
 }
 
 fn publish_export(

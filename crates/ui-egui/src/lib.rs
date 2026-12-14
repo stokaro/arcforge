@@ -55,7 +55,7 @@ pub use moving::outbound::{ArchiveDragEnded, ArchiveDragRequest, MacPromiseDeliv
 #[cfg(target_os = "linux")]
 pub use moving::outbound::{DropFeedback, LinuxArchiveDragRequest};
 #[cfg(windows)]
-pub use moving::outbound::{WindowsArchiveDragRequest, WindowsArchiveDrop};
+pub use moving::outbound::{WindowsArchiveDragRequest, WindowsArchiveDrop, WindowsVirtualFile};
 mod native_path;
 mod native_stops;
 mod nested;

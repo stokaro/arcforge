@@ -11,7 +11,7 @@
 //! `TaskDialogIndirect` does not retain them after it returns.
 
 mod outbound_drag;
-pub use outbound_drag::{ArchiveDrag, DropCompletion, PreparedDrop};
+pub use outbound_drag::{ArchiveDrag, DropCompletion, PreparedDrop, VirtualContent, VirtualFile};
 
 mod contrast;
 pub mod desktop_open;
