@@ -184,6 +184,7 @@ define_class!(
                     done.call((Retained::as_ptr(&refused).cast_mut(),));
                     return;
                 }
+                trace_drop("the promise destination is an ordinary folder");
                 (self.ivars().item.write)(path)
             } else {
                 Err("The drop destination did not provide a file URL.".into())
@@ -444,7 +445,7 @@ impl ArchiveDrag {
         let mut items = Vec::with_capacity(promises.len() * 2);
         let mut providers = Vec::with_capacity(promises.len());
         let mut claims = Vec::with_capacity(promises.len());
-        let urls_first = std::env::var_os("ARCFORGE_MACOS_DRAG_URLS_FIRST").is_some();
+        let urls_only = std::env::var_os("ARCFORGE_MACOS_DRAG_URLS_ONLY").is_some();
         for (index, item) in promises.into_iter().enumerate() {
             let identifier = if item.directory {
                 "public.folder"
@@ -516,16 +517,14 @@ impl ArchiveDrag {
                     NSDraggingItem::alloc(),
                     ProtocolObject::from_ref(&*url_item),
                 );
-                // SAFETY: An empty frame contents is valid.
-                unsafe { url_drag.setDraggingFrame_contents(frame, None) };
-                if urls_first {
-                    items.push(url_drag);
+                // SAFETY: The NSImage and empty contents are both valid.
+                unsafe {
+                    url_drag.setDraggingFrame_contents(frame, urls_only.then_some(icon.as_ref()))
+                };
+                if !urls_only {
                     items.push(drag);
-                } else {
-                    trace_drop("the promise destination is an ordinary folder");
-                    items.push(drag);
-                    items.push(url_drag);
                 }
+                items.push(url_drag);
                 providers.push(url_provider);
             } else {
                 items.push(drag);
