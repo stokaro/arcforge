@@ -411,7 +411,11 @@ func settledDockItem(_ title: String) throws -> CGRect {
             let finderWindow = try wait("Finder did not show Applications") {
                 windows(finder).first { (attribute($0, "AXTitle") as? String) == "Applications" }
             }
-            try place(finderWindow, CGRect(x: screen.minX + 8, y: screen.minY + 480, width: screen.width - 16, height: 270))
+            // Keep the entire window above the Dock. Finder otherwise moves
+            // the window upward when it comes forward during the drag.
+            let finderTop = screen.minY + 435
+            try place(finderWindow, CGRect(x: screen.minX + 8, y: finderTop,
+                                          width: screen.width - 16, height: screen.maxY - 80 - finderTop))
             _ = finderApp.activate()
             _ = AXUIElementPerformAction(finderWindow, kAXRaiseAction as CFString)
             _ = try wait("Finder did not activate after revealing TextEdit") {
@@ -438,9 +442,9 @@ func settledDockItem(_ title: String) throws -> CGRect {
                 }
             }
             func verifyTarget(_ point: CGPoint) throws {
-                try require(textEditItem().flatMap(bounds)?.contains(point) == true
-                            && hit(point, owner: finderApp.processIdentifier),
-                            "TextEdit's Finder icon moved away from the release point")
+                let frame = textEditItem().flatMap(bounds)
+                try require(frame?.contains(point) == true && hit(point, owner: finderApp.processIdentifier),
+                            "TextEdit's Finder icon is at \(String(describing: frame)); release point is \(point)")
             }
             let target = try revealTarget()
             try capture(output, "diag-01-finder-ready")
