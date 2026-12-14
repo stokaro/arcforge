@@ -110,6 +110,40 @@ function Test-StagedDrop {
     return $false
 }
 
+function Find-ExplorerConflict([string[]]$Titles) {
+    foreach ($title in $Titles) {
+        $dialog = [DropDesktop]::Find(0, $title, '')
+        if ($dialog -ne [IntPtr]::Zero) {
+            return [pscustomobject]@{ Handle = $dialog; Title = $title }
+        }
+    }
+}
+
+function Press-ExplorerChoice([IntPtr]$Window, [string[]]$Labels) {
+    $button = Wait-For 'the Explorer conflict button' {
+        $dialog = $automation::FromHandle($Window)
+        $isButton = [System.Windows.Automation.PropertyCondition]::new(
+            $automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
+        foreach ($label in $Labels) {
+            $name = [System.Windows.Automation.PropertyCondition]::new($automation::NameProperty, $label)
+            $choice = [System.Windows.Automation.AndCondition]::new($name, $isButton)
+            $match = $dialog.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $choice)
+            if ($null -ne $match) { return $match }
+        }
+    }
+    # The legacy shell dialog exposes buttons without UIA Invoke.
+    $null = [DropDesktop]::SetForegroundWindow($Window)
+    $bounds = $button.Current.BoundingRectangle
+    $buttonX = [int]($bounds.Left + $bounds.Width / 2)
+    $buttonY = [int]($bounds.Top + $bounds.Height / 2)
+    if (-not [DropDesktop]::Hits($Window, $buttonX, $buttonY)) {
+        throw 'The Explorer conflict button is covered.'
+    }
+    $null = [DropDesktop]::SetCursorPos($buttonX, $buttonY)
+    [DropDesktop]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+    [DropDesktop]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+}
+
 function Find-DropPoint([IntPtr]$Window) {
     $rect = [DropDesktop+Rect]::new()
     if (-not [DropDesktop]::GetWindowRect($Window, [ref]$rect)) { return }
@@ -292,33 +326,23 @@ try {
                 $titles = @('Replace or Skip Files', 'Confirm File Replace', 'Copy File')
                 $folderQuestion = 'Confirm Folder Replace'
                 $question = Wait-For 'Explorer to ask about the existing destination' {
-                    foreach ($title in ($titles + $folderQuestion)) {
-                        $dialog = [DropDesktop]::Find(0, $title, '')
-                        if ($dialog -ne [IntPtr]::Zero) {
-                            return [pscustomobject]@{ Handle = $dialog; Title = $title }
-                        }
-                    }
+                    Find-ExplorerConflict ($titles + $folderQuestion)
                 }
-                if ($question.Title -eq $folderQuestion) {
-                    # The virtual-file path uses the Shell's folder merge
-                    # prompt before asking how to handle the same-named file.
-                    Capture-Desktop (Join-Path $Output "explorer-folder-conflict-$trial.png")
+                $merges = 0
+                while ($question.Title -eq $folderQuestion) {
+                    # A folder drop can confirm the root and existing child
+                    # folders before asking about the same-named file.
+                    $merges++
+                    if ($merges -gt 3) { throw 'Explorer repeated the folder confirmation.' }
+                    Capture-Desktop (Join-Path $Output "explorer-folder-conflict-$trial-$merges.png")
                     if ([IO.File]::ReadAllText($file) -cne $existing) {
                         throw 'Explorer changed the existing file before reviewing the conflict.'
                     }
-                    $yes = [System.Windows.Automation.PropertyCondition]::new(
-                        $automation::NameProperty, 'Yes')
-                    $merge = $automation::FromHandle($question.Handle).FindFirst(
-                        [System.Windows.Automation.TreeScope]::Descendants, $yes)
-                    if ($null -eq $merge) { throw 'Explorer did not offer to merge the two folders.' }
-                    $merge.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-                    $question = Wait-For 'Explorer to ask about the preexisting file' {
-                        foreach ($title in $titles) {
-                            $dialog = [DropDesktop]::Find(0, $title, '')
-                            if ($dialog -ne [IntPtr]::Zero) {
-                                return [pscustomobject]@{ Handle = $dialog; Title = $title }
-                            }
-                        }
+                    $previous = $question.Handle
+                    Press-ExplorerChoice $previous @('Yes')
+                    $question = Wait-For 'the next Explorer conflict' {
+                        $next = Find-ExplorerConflict ($titles + $folderQuestion)
+                        if ($null -ne $next -and $next.Handle -ne $previous) { $next }
                     }
                 }
                 Capture-Desktop (Join-Path $Output "explorer-conflict-$trial.png")
@@ -328,18 +352,7 @@ try {
                 if ($trial -eq 4) {
                     $null = [DropDesktop]::PostMessage($question.Handle, 16, [IntPtr]::Zero, [IntPtr]::Zero)
                 } else {
-                    $replaceNames = @('Replace the file in the destination', 'Copy and Replace', 'Yes')
-                    $button = Wait-For 'the Replace choice' {
-                        $dialog = $automation::FromHandle($question.Handle)
-                        foreach ($label in $replaceNames) {
-                            $replace = [System.Windows.Automation.PropertyCondition]::new(
-                                $automation::NameProperty, $label)
-                            $match = $dialog.FindFirst(
-                                [System.Windows.Automation.TreeScope]::Descendants, $replace)
-                            if ($null -ne $match) { return $match }
-                        }
-                    }
-                    $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                    Press-ExplorerChoice $question.Handle @('Replace the file in the destination', 'Copy and Replace', 'Yes')
                 }
                 $null = Wait-For 'Explorer to dismiss the conflict question' {
                     [DropDesktop]::Find(0, $question.Title, '') -eq [IntPtr]::Zero
