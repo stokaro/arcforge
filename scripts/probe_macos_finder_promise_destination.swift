@@ -101,7 +101,7 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
     let destination: URL
     let mode: String
     let companion: URL?
-    var deferred: URL?
+    var deferred: (path: URL, replace: Bool)?
 
     init(destination: URL, mode: String, companion: URL?) {
         self.destination = destination
@@ -132,10 +132,17 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
             trace("\(mode) drag returned: \(started)")
             if let deferred {
                 do {
-                    try promised.write(to: deferred, options: .withoutOverwriting)
-                    trace("legacy wrote alternate")
+                    if deferred.replace {
+                        guard try Data(contentsOf: deferred.path) == original else {
+                            throw Failure("The fixture changed while the question was open")
+                        }
+                        try promised.write(to: deferred.path, options: .atomic)
+                    } else {
+                        try promised.write(to: deferred.path, options: .withoutOverwriting)
+                    }
+                    trace("\(mode) wrote \(deferred.path.lastPathComponent)")
                 } catch {
-                    trace("legacy write failed: \(error)")
+                    trace("\(mode) write failed: \(error)")
                 }
             }
         } else {
@@ -154,8 +161,27 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
             trace("\(mode) destination was not the selected fixture folder")
             return nil
         }
-        deferred = url.appendingPathComponent(alternateName)
-        return [alternateName]
+        var name = alternateName
+        var replace = false
+        if mode.hasPrefix("choice-") {
+            let question = NSAlert()
+            question.messageText = "Guide.txt already exists"
+            question.informativeText = "Keep both files or replace the existing fixture."
+            question.addButton(withTitle: "Keep Both")
+            question.addButton(withTitle: "Replace").hasDestructiveAction = true
+            question.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+            switch question.runModal() {
+            case .alertFirstButtonReturn:
+                break
+            case .alertSecondButtonReturn:
+                name = requestedName
+                replace = true
+            default:
+                return nil
+            }
+        }
+        deferred = (url.appendingPathComponent(name), replace)
+        return [name]
     }
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
@@ -207,6 +233,9 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
                 try run(output, mode: "modern")
                 try run(output, mode: "legacy")
                 try run(output, mode: "hybrid")
+                try run(output, mode: "choice-cancel")
+                try run(output, mode: "choice-keep")
+                try run(output, mode: "choice-replace")
             } catch {
                 try? capture(output, "replay-failed")
                 throw error
@@ -299,7 +328,54 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
         try post(.leftMouseUp, end)
         heldAt = nil
 
-        if mode == "modern" {
+        let chosen: String? = switch mode {
+        case "choice-cancel": "Cancel"
+        case "choice-keep": "Keep Both"
+        case "choice-replace": "Replace"
+        default: nil
+        }
+        if let chosen {
+            let button = try wait("The native conflict question did not show \(chosen)") { () -> AXUIElement? in
+                var nodes = windows(sourceAX)
+                for index in 0..<384 {
+                    guard index < nodes.count else { break }
+                    let node = nodes[index]
+                    if attribute(node, "AXRole") as? String == "AXButton",
+                       attribute(node, "AXTitle") as? String == chosen {
+                        return node
+                    }
+                    let children = attribute(node, "AXChildren") as? [AXUIElement] ?? []
+                    nodes += children.prefix(max(0, 384 - nodes.count))
+                }
+                return nil
+            }
+            let atQuestion = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0 != ".DS_Store" }
+            let unchanged = try Data(contentsOf: existing)
+            try require(atQuestion == [requestedName] && unchanged == original,
+                        "The \(mode) destination changed before the user answered")
+            try capture(output, "\(mode)-question")
+            try require(AXUIElementPerformAction(button, kAXPressAction as CFString) == .success,
+                        "Could not invoke the native \(chosen) button")
+            let log = try wait("The \(mode) drag did not complete") { () -> String? in
+                guard let text = try? String(contentsOf: sourceTrace, encoding: .utf8),
+                      text.contains("\(mode) drag returned:"), text.contains("\(mode) destination callback") else {
+                    return nil
+                }
+                return text
+            }
+            if mode != "choice-cancel" {
+                let delivered = mode == "choice-replace" ? existing : folder.appendingPathComponent(alternateName)
+                _ = try wait("The file from \(chosen) did not arrive") {
+                    (try? Data(contentsOf: delivered)) == promised ? true : nil
+                }
+            } else {
+                try require(!log.contains("wrote "), "Cancel left a written file")
+            }
+            let names = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0 != ".DS_Store" }.sorted()
+            let expected = mode == "choice-keep" ? [requestedName, alternateName].sorted() : [requestedName]
+            try require(names == expected, "The \(mode) destination names did not match the choice")
+            trace("native conflict choice passed: \(chosen)")
+        } else if mode == "modern" {
             let numbered = folder.appendingPathComponent("Guide 2.txt")
             _ = try wait("The modern positive control did not deliver the numbered file") {
                 (try? Data(contentsOf: numbered)) == promised ? true : nil
@@ -331,7 +407,8 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
             }
         }
         let bytes = try Data(contentsOf: existing)
-        try require(bytes == original, "The original file changed during the \(mode) probe")
+        try require(bytes == (mode == "choice-replace" ? promised : original),
+                    "The original file did not match the choice during the \(mode) probe")
         try capture(output, "\(mode)-after-release")
     }
 }
