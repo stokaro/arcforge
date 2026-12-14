@@ -1,0 +1,112 @@
+{
+  "status": "passed",
+  "product": {
+    "application_sha256": "3ea83fe3b3cca8ea9c2e3fdddcf6f40768f2e77cdd222f8c04ce238029025f9d",
+    "driver_commit": "d0721b253216f4142310e7faf31cab638815d300",
+    "product_commit": "26a33795137776149ac0746187a6e46e65616aaa",
+    "source_dirty": false,
+    "target": "x86_64-pc-windows-msvc"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.33828",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261207.335.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "fixture_sha256": "891726f7e0359d4c0fac7425bfbecf361209b4d0959a607c924a2908212823bd",
+  "stage": "blank-space-deselect",
+  "checks": [
+    {
+      "step": "single",
+      "selected": [
+        "Entry 01.txt"
+      ],
+      "keyboard_focus": true,
+      "capture": "01-single.png"
+    },
+    {
+      "step": "shift-range",
+      "selected": [
+        "Entry 01.txt",
+        "Entry 02.txt",
+        "Entry 03.txt",
+        "Entry 04.txt"
+      ],
+      "keyboard_focus": true,
+      "capture": "02-shift-range.png"
+    },
+    {
+      "step": "ctrl-add",
+      "selected": [
+        "Entry 01.txt",
+        "Entry 02.txt",
+        "Entry 03.txt",
+        "Entry 04.txt",
+        "Entry 06.txt"
+      ],
+      "keyboard_focus": true,
+      "capture": "03-ctrl-add.png"
+    },
+    {
+      "step": "ctrl-remove",
+      "selected": [
+        "Entry 01.txt",
+        "Entry 02.txt",
+        "Entry 03.txt",
+        "Entry 04.txt"
+      ],
+      "keyboard_focus": true,
+      "capture": "04-ctrl-remove.png"
+    },
+    {
+      "step": "inactive-selection",
+      "selected": [
+        "Entry 01.txt",
+        "Entry 02.txt",
+        "Entry 03.txt",
+        "Entry 04.txt"
+      ],
+      "keyboard_focus": false,
+      "capture": "05-inactive-selection.png"
+    },
+    {
+      "step": "select-all",
+      "selected": [
+        "Entry 01.txt",
+        "Entry 02.txt",
+        "Entry 03.txt",
+        "Entry 04.txt",
+        "Entry 05.txt",
+        "Entry 06.txt",
+        "Entry 07.txt",
+        "Entry 08.txt"
+      ],
+      "keyboard_focus": true,
+      "capture": "06-select-all.png"
+    },
+    {
+      "step": "blank-space-deselect",
+      "selected": [],
+      "keyboard_focus": true,
+      "capture": "07-blank-space-deselect.png"
+    }
+  ],
+  "dpi": 96,
+  "selection_colors": {
+    "active": {
+      "selected": "#1870e8",
+      "unselected": "#ffffff"
+    },
+    "inactive": {
+      "selected": "#1870e8",
+      "unselected": "#ffffff"
+    }
+  },
+  "overview_after_deselection": true
+}
