@@ -6901,6 +6901,67 @@ fn double_click_requests_opening_the_clicked_file_after_the_first_click_previews
 }
 
 #[test]
+fn archive_click_uses_the_modifier_at_pointer_release() {
+    let fixture = Fixture::new(b"first.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"first.txt", b"first"), (b"second.txt", b"second")]),
+    )
+    .unwrap();
+    let document = fixture.document();
+    let rows = document
+        .view_rows(
+            "",
+            None,
+            ViewMode::Outline,
+            &BTreeSet::new(),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+    let mut workspace = ArchiveWorkspace {
+        document: Some(document),
+        rows,
+        ..Default::default()
+    };
+    workspace.select_row(0, egui::Modifiers::NONE);
+
+    let context = egui::Context::default();
+    let size = egui::vec2(1300.0, 780.0);
+    let output = native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    let pos = painted_text_rect(&output, "second.txt")
+        .expect("second archive row")
+        .0
+        .center();
+    let modifier = egui::Modifiers::CTRL;
+    let button = |pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: modifier,
+    };
+    native_workspace_frame_with(
+        &context,
+        &mut workspace,
+        size,
+        1,
+        vec![egui::Event::PointerMoved(pos), button(true)],
+        modifier,
+    );
+    native_workspace_frame_with(
+        &context,
+        &mut workspace,
+        size,
+        2,
+        vec![
+            button(false),
+            egui::Event::ModifiersChanged(egui::Modifiers::NONE),
+        ],
+        modifier,
+    );
+    assert_eq!(workspace.selected_entries, BTreeSet::from([0, 1]));
+}
+
+#[test]
 fn right_click_selects_the_clicked_file_and_opens_it_from_its_menu() {
     let fixture = Fixture::new(b"initial.txt");
     fs::write(
