@@ -1,4 +1,4 @@
-// Verify the embedded PDF and original Hex views in a disposable macOS VM.
+// Verify embedded document previews and the viewer setting on a disposable macOS desktop.
 import AppKit
 import ApplicationServices
 import Darwin
@@ -20,7 +20,8 @@ func elements(_ root: AXUIElement, named name: String, role: String? = nil, dept
     let labels = [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute]
         .compactMap { attr(root, $0) as? String }
     var matches: [AXUIElement] = []
-    if labels.contains(name) && (role == nil || attr(root, kAXRoleAttribute) as? String == role) {
+    let matchesName = labels.contains { $0 == name || (role == kAXRowRole && $0.hasPrefix(name + ", ")) }
+    if matchesName && (role == nil || attr(root, kAXRoleAttribute) as? String == role) {
         matches.append(root)
     }
     for item in attr(root, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
@@ -72,9 +73,12 @@ func click(_ point: CGPoint) {
     }
 }
 
-func key(_ code: CGKeyCode) {
-    CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true)?.post(tap: .cghidEventTap)
-    CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false)?.post(tap: .cghidEventTap)
+func key(_ code: CGKeyCode, flags: CGEventFlags = []) {
+    for down in [true, false] {
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)
+        event?.flags = flags
+        event?.post(tap: .cghidEventTap)
+    }
 }
 
 func capture(_ window: Int, to path: URL) -> NSBitmapImageRep? {
@@ -162,9 +166,12 @@ func replay() throws {
     let display = CGMainDisplayID()
     guard let mode = CGDisplayCopyDisplayMode(display) else { throw ReplayFailure("no display mode") }
     print("Display: \(mode.width) × \(mode.height) pt, \(mode.pixelWidth) × \(mode.pixelHeight) px")
-    let large = CommandLine.arguments.dropFirst().contains("--large")
-    let richText = CommandLine.arguments.dropFirst().contains("--rtf")
-    guard !large || !richText else { throw ReplayFailure("choose one replay mode") }
+    let arguments = CommandLine.arguments.dropFirst()
+    let large = arguments.contains("--large")
+    let richText = arguments.contains("--rtf")
+    let changeViewerSetting = arguments.contains("--viewer-setting")
+    let expectBuiltIn = arguments.contains("--built-in")
+    guard arguments.count <= 1 else { throw ReplayFailure("choose one replay mode") }
     let archive = root.appendingPathComponent(richText ? "Note.zip" : "Pages.zip")
     let member = richText ? "Note.rtf" : "Pages.pdf"
     let scratchName = richText ? "Preview.rtf" : "Preview.pdf"
@@ -193,14 +200,72 @@ func replay() throws {
     let desktop = AXUIElementCreateApplication(pid)
     AXUIElementSetMessagingTimeout(desktop, 2)
     _ = NSRunningApplication(processIdentifier: pid)?.activate(options: [.activateAllWindows])
-    let (row, archiveWindowID) = try wait("archive row", seconds: 40) { () -> (CGPoint, Int)? in
-        guard let window = focused(desktop), let name = title(window),
-              let id = windowID(pid: pid, title: name),
-              let point = elements(window, named: member).compactMap(center).first else { return nil }
-        return (point, id)
+    func openPreview() throws -> Int {
+        let (row, archiveWindowID) = try wait("archive row", seconds: 40) { () -> (CGPoint, Int)? in
+            guard let window = focused(desktop), let name = title(window),
+                  let id = windowID(pid: pid, title: name),
+                  let row = elements(window, named: member, role: kAXRowRole).first,
+                  let point = elements(row, named: member, role: kAXStaticTextRole).compactMap(center).first ?? center(row)
+            else { return nil }
+            return (point, id)
+        }
+        click(row)
+        let _: Bool = try wait("selection in the archive list") {
+            guard let window = focused(desktop),
+                  let selected = elements(window, named: member, role: kAXRowRole).first,
+                  (attr(selected, kAXSelectedAttribute) as? NSNumber)?.boolValue == true else { return nil }
+            return true
+        }
+        key(49)
+        return archiveWindowID
     }
-    click(row)
-    key(49)
+    func closePreview(_ id: Int, archiveWindowID: Int) throws {
+        key(53)
+        let _: Bool = try wait("preview close, cleanup, and focus returned to the archive") {
+            guard !visible(id), files(in: scratch, named: scratchName).isEmpty,
+                  let owner = focused(desktop), let name = title(owner),
+                  windowID(pid: pid, title: name) == archiveWindowID else { return nil }
+            return true
+        }
+    }
+    func checkBuiltInPDF(archiveWindowID: Int) throws {
+        let id: Int
+        do {
+            id = try wait("built-in PDF in the ArcForge preview window") { () -> Int? in
+                guard let window = focused(desktop), let name = title(window), name.contains(member),
+                      let id = windowID(pid: pid, title: name), id != archiveWindowID,
+                      !elements(window, named: "PDF").isEmpty, !elements(window, named: "Hex").isEmpty,
+                      elements(window, named: "Use Built-In Viewer").isEmpty,
+                      files(in: scratch, named: scratchName).isEmpty,
+                      let bitmap = capture(id, to: output.appendingPathComponent("06-built-in-pdf.png")),
+                      showsRedPage(bitmap) else { return nil }
+                return id
+            }
+        } catch {
+            for name in visibleWindows().compactMap({ window -> String? in
+                guard (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid else { return nil }
+                return window[kCGWindowName as String] as? String
+            }) {
+                if let id = windowID(pid: pid, title: name) {
+                    _ = capture(id, to: output.appendingPathComponent("failed-window-\(id).png"))
+                }
+            }
+            let current = focused(desktop)
+            print("Built-in preview failure, focused window: \(current.flatMap(title) ?? "none")")
+            print("System fallback control present: \(current.map { !elements($0, named: "Use Built-In Viewer").isEmpty } ?? false)")
+            print("Private preview file count: \(files(in: scratch, named: scratchName).count)")
+            throw error
+        }
+        try closePreview(id, archiveWindowID: archiveWindowID)
+    }
+
+    let archiveWindowID = try openPreview()
+    if expectBuiltIn {
+        try checkBuiltInPDF(archiveWindowID: archiveWindowID)
+        guard try Data(contentsOf: archive) == sourceArchive else { throw ReplayFailure("the source archive changed") }
+        print("The next launch used the saved built-in viewer setting.")
+        return
+    }
     if large {
         let open = try wait("Open in Quick Look in the paged preview") {
             focused(desktop).flatMap {
@@ -268,15 +333,50 @@ func replay() throws {
         return actualSize
     }
     print("Resized the same preview from \(normalSize) to \(resized) points.")
-    key(53)
-    let _: Bool = try wait("preview close, cleanup, and focus returned to the archive") {
-        guard !visible(id), files(in: scratch, named: scratchName).isEmpty,
-              let owner = focused(desktop), let name = title(owner),
-              windowID(pid: pid, title: name) == archiveWindowID else { return nil }
-        return true
-    }
+    try closePreview(id, archiveWindowID: archiveWindowID)
     guard try Data(contentsOf: archive) == sourceArchive else { throw ReplayFailure("the source archive changed") }
     print("Verified read-only original \(member) bytes, embedded rendering, Hex round trip, resize, cleanup, and restored archive focus.")
+
+    if changeViewerSetting {
+        let viewerLabel = "Use system viewer for previews"
+        func viewerSwitch(in window: AXUIElement) -> AXUIElement? {
+            elements(window, named: viewerLabel).first { (attr($0, kAXValueAttribute) as? NSNumber) != nil }
+        }
+        key(43, flags: .maskCommand)
+        let toggle = try wait("the enabled native system viewer switch") { () -> AXUIElement? in
+            guard let window = focused(desktop), let control = viewerSwitch(in: window),
+                  (attr(control, kAXValueAttribute) as? NSNumber)?.intValue == 1 else { return nil }
+            return control
+        }
+        guard let point = center(toggle) else { throw ReplayFailure("the viewer switch was not visible") }
+        click(point)
+        let settingsWindowID = try wait("the disabled native system viewer switch") { () -> Int? in
+            guard let window = focused(desktop), let name = title(window),
+                  let id = windowID(pid: pid, title: name), let control = viewerSwitch(in: window),
+                  (attr(control, kAXValueAttribute) as? NSNumber)?.intValue == 0 else { return nil }
+            return id
+        }
+        // Let the switch finish its AppKit animation before saving the frame.
+        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        guard capture(settingsWindowID, to: output.appendingPathComponent("05-viewer-setting.png")) != nil else {
+            throw ReplayFailure("could not capture the viewer setting")
+        }
+        key(13, flags: .maskCommand)
+        let _: Bool = try wait("Settings closed and returned to the selected archive entry") {
+            guard let owner = focused(desktop), let name = title(owner),
+                  windowID(pid: pid, title: name) == archiveWindowID,
+                  let selected = elements(owner, named: member, role: kAXRowRole).first,
+                  (attr(selected, kAXSelectedAttribute) as? NSNumber)?.boolValue == true else { return nil }
+            return true
+        }
+        key(16, flags: .maskCommand) // File > Quick Look.
+        try checkBuiltInPDF(archiveWindowID: archiveWindowID)
+        guard try Data(contentsOf: archive) == sourceArchive else { throw ReplayFailure("the source archive changed") }
+        print("Disabling the native switch changed the next preview in the same process.")
+        key(12, flags: .maskCommand)
+        let _: Bool = try wait("ArcForge quit after saving the setting") { app.isRunning ? nil : true }
+        guard app.terminationStatus == 0 else { throw ReplayFailure("ArcForge did not exit cleanly") }
+    }
 }
 
 do {

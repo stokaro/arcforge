@@ -384,7 +384,7 @@ impl ArchiveWorkspace {
             ..row(
                 key::SYSTEM_PREVIEW,
                 "Use system viewer for previews",
-                "Open eligible images in Quick Look. Turn off to use the ArcForge preview window.",
+                "Use Quick Look for supported images and documents inside the ArcForge preview window. Turn off to use the built-in viewer.",
                 Control::Toggle(self.use_system_viewer_for_previews()),
             )
         });

@@ -46,7 +46,7 @@ jobs:
           export ARCFORGE_REPLAY_APPLICATION="$GITHUB_WORKSPACE/target/debug/arcforge"
           cd "$output"
           "$RUNNER_TEMP/replay-image-browser" image-browser 2>&1 | tee replay.log
-      - name: Resize the embedded PDF and RTF previews and return focus to the archive
+      - name: Verify the embedded PDF and RTF previews and the viewer setting
         if: always() && !cancelled() && steps.macos-build.outcome == 'success'
         run: |
           set -euo pipefail
@@ -61,8 +61,10 @@ jobs:
 
           output = Path(sys.argv[1])
           fixtures = Path("tests/fixtures")
+          pdf = bytes.fromhex((fixtures / "embedded-preview-page.hex").read_text())
           for mode, name, data in (
-              ("pdf", "Pages.pdf", bytes.fromhex((fixtures / "embedded-preview-page.hex").read_text())),
+              ("pdf", "Pages.pdf", pdf),
+              ("pdf-relaunch", "Pages.pdf", pdf),
               ("rtf", "Note.rtf", (fixtures / "embedded-preview-note.rtf").read_bytes()),
           ):
               directory = output / mode
@@ -76,7 +78,10 @@ jobs:
           export ARCFORGE_REPLAY_APPLICATION="$GITHUB_WORKSPACE/target/debug/arcforge"
           pdf_status=0
           rtf_status=0
-          (cd "$output/pdf" && ARCFORGE_PORTABLE_HOME="$PWD/settings" ../replay 2>&1 | tee replay.log) || pdf_status=$?
+          (cd "$output/pdf" && ARCFORGE_PORTABLE_HOME="$output/pdf/settings" ../replay --viewer-setting 2>&1 | tee replay.log) || pdf_status=$?
+          if [[ "$pdf_status" == 0 ]]; then
+            (cd "$output/pdf-relaunch" && ARCFORGE_PORTABLE_HOME="$output/pdf/settings" ../replay --built-in 2>&1 | tee replay.log) || pdf_status=$?
+          fi
           (cd "$output/rtf" && ARCFORGE_PORTABLE_HOME="$PWD/settings" ../replay --rtf 2>&1 | tee replay.log) || rtf_status=$?
           if [[ "$pdf_status" != 0 || "$rtf_status" != 0 ]]; then
             echo "Embedded previews: PDF exit $pdf_status, RTF exit $rtf_status"
