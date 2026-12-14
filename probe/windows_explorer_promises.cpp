@@ -75,6 +75,10 @@ bool worker_rendering = false;
 fs::path scratch;
 constexpr std::string_view zone = "[ZoneTransfer]\r\nZoneId=3\r\n";
 
+bool single_file_conflict() { return hybrid_offer && trial_index.load() == 2; }
+size_t offered_count() { return single_file_conflict() ? 1 : entries.size(); }
+
+
 fs::path zone_stream(const fs::path& path) {
     return path.wstring() + L":Zone.Identifier";
 }
@@ -111,7 +115,8 @@ class FileOffer final : public IDataObject, public IDataObjectAsyncCapability {
 
     void write_paths() {
         require(fs::create_directory(staged), "The source fixture already exists");
-        for (const Entry& entry : entries) {
+        for (size_t index = 0; index < offered_count(); ++index) {
+            const auto& entry = entries[index];
             const auto path = staged / entry.name;
             if (entry.directory) {
                 require(fs::create_directory(path), "Could not make a private fixture folder");
@@ -184,7 +189,7 @@ class FileOffer final : public IDataObject, public IDataObjectAsyncCapability {
                 if (!prepared) return E_FAIL;
             }
             std::vector<wchar_t> paths;
-            for (const size_t index : {size_t{0}, size_t{1}}) {
+            for (size_t index = 0; index < (single_file_conflict() ? 1u : 2u); ++index) {
                 const auto name = (staged / entries[index].name).wstring();
                 paths.insert(paths.end(), name.begin(), name.end());
                 paths.push_back(L'\0');
@@ -238,7 +243,7 @@ public:
         if (!(format->tymed & TYMED_ISTREAM)) return DV_E_TYMED;
         // -1 is the non-indexed format returned by EnumFormatEtc.
         if (format->lindex == -1) return S_OK;
-        if (format->lindex < 0 || static_cast<size_t>(format->lindex) >= entries.size())
+        if (format->lindex < 0 || static_cast<size_t>(format->lindex) >= offered_count())
             return DV_E_LINDEX;
         return S_OK;
     }
@@ -253,8 +258,8 @@ public:
                 FILEDESCRIPTORW files[entries.size()];
             } group{};
             static_assert(offsetof(Group, files) == offsetof(FILEGROUPDESCRIPTORW, fgd));
-            group.count = static_cast<UINT>(entries.size());
-            for (size_t i = 0; i < entries.size(); ++i) {
+            group.count = static_cast<UINT>(offered_count());
+            for (size_t i = 0; i < offered_count(); ++i) {
                 FILEDESCRIPTORW& descriptor = group.files[i];
                 const Entry& entry = entries[i];
                 descriptor.dwFlags = FD_ATTRIBUTES | static_cast<DWORD>(FD_UNICODE);
@@ -265,7 +270,8 @@ public:
                 }
                 wcscpy_s(descriptor.cFileName, entry.name);
             }
-            return global_data(&group, sizeof(group), medium);
+            const auto length = offsetof(Group, files) + offered_count() * sizeof(FILEDESCRIPTORW);
+            return global_data(&group, length, medium);
         }
         if (format->cfFormat == formats.in_drag) {
             const DWORD value = observed.phase == Phase::Held ? 1 : 0;
@@ -483,47 +489,28 @@ bool has_fixture_bytes(const fs::path& path, std::string_view expected) {
            std::string(std::istreambuf_iterator<char>(input), {}) == expected;
 }
 
-void observe_nested_conflict(const fs::path& target) {
-    const auto nested = target / L"Bundle Notes" / L"Note.txt";
-    bool accepted_folder = false;
-    bool file_question = false;
+void observe_single_file_conflict(const fs::path& existing) {
     const auto deadline = std::chrono::steady_clock::now() + 14s;
     while (std::chrono::steady_clock::now() < deadline) {
-        const HWND folder = FindWindowW(nullptr, L"Confirm Folder Replace");
-        if (folder && !accepted_folder) {
-            require(has_fixture_bytes(nested, previous_notes), "Fixture changed before the folder question");
-            const HWND yes = GetDlgItem(folder, IDYES);
-            require(yes && PostMessageW(folder, WM_COMMAND, IDYES, reinterpret_cast<LPARAM>(yes)),
-                    "Could not accept the folder merge");
-            accepted_folder = true;
-            std::cout << "accepted Explorer's folder merge" << std::endl;
-        }
         for (const wchar_t* title : {L"Confirm File Replace", L"Replace or Skip Files", L"Copy File"}) {
             const HWND dialog = FindWindowW(nullptr, title);
             if (dialog && IsWindowVisible(dialog)) {
                 std::wcout << L"Explorer showed this file question: " << title << std::endl;
-                file_question = true;
                 PostMessageW(dialog, WM_CLOSE, 0, 0);
-                break;
+                std::this_thread::sleep_for(500ms);
+                verify_file(existing, previous_notes);
+                std::cout << "single virtual file after canceling the file question: original" << std::endl;
+                return;
             }
         }
-        if (has_fixture_bytes(nested, entries[2].contents)) {
-            std::cout << "nested file after accepting folder merge: replacement; separate file question="
-                      << file_question << std::endl;
-            require(accepted_folder && !file_question, "Unexpected conflict observation");
-            return;
-        }
-        if (file_question) {
-            std::this_thread::sleep_for(500ms);
-            verify_file(nested, previous_notes);
-            std::cout << "nested file after canceling the separate file question: original" << std::endl;
+        if (has_fixture_bytes(existing, entries[0].contents)) {
+            std::cout << "single virtual file: replacement without a file question" << std::endl;
             return;
         }
         std::this_thread::sleep_for(100ms);
     }
-    verify_file(nested, previous_notes);
-    std::cout << "nested file at end of observation: original; accepted folder merge="
-              << accepted_folder << std::endl;
+    verify_file(existing, previous_notes);
+    std::cout << "single virtual file at end of observation: original without a file question" << std::endl;
 }
 
 HWND open_explorer(const fs::path& target) {
@@ -540,9 +527,8 @@ HWND open_explorer(const fs::path& target) {
 void replay(HWND source, HWND explorer, const fs::path& target, const fs::path& output, unsigned index) {
     const bool cancel = index == 1;
     const bool conflict = index == 2 && hybrid_offer;
-    const auto existing = target / L"Bundle Notes" / L"Note.txt";
+    const auto existing = target / L"Guide.txt";
     if (conflict) {
-        fs::create_directory(existing.parent_path());
         std::ofstream output_file(existing, std::ios::binary);
         output_file << previous_notes;
         require(output_file.good(), "Could not write the existing fixture file");
@@ -639,7 +625,7 @@ void replay(HWND source, HWND explorer, const fs::path& target, const fs::path& 
         }
         if (conflict) {
             verify_file(existing, previous_notes);
-            require(!fs::exists(target / L"Guide.txt"), "Explorer wrote the new file before release");
+            require(!fs::exists(target / L"Bundle Notes"), "Explorer created an unrelated folder");
         } else {
             require(fs::is_empty(target), "Explorer created output before release");
         }
@@ -656,7 +642,7 @@ void replay(HWND source, HWND explorer, const fs::path& target, const fs::path& 
     }
     button(MOUSEEVENTF_LEFTUP);
     if (conflict) {
-        observe_nested_conflict(target);
+        observe_single_file_conflict(existing);
         return;
     }
     if (worker_rendering && !hybrid_offer && !cancel) {
