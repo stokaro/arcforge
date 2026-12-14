@@ -1,6 +1,6 @@
 # Run an existing native GUI check on an isolated hosted Win32 desktop.
 param(
-    [Parameter(Mandatory)][ValidateSet('Capture', 'Marquee', 'ArchiveOpenScroll', 'ArchivePointer', 'ArchiveSelection', 'DocumentWindows', 'ImageBrowser', 'LargePreview', 'KeyboardWorkflow', 'AccessibilityTree', 'NarratorReading', 'DeadKeys', 'InputMethod', 'HeldDivider')][string]$Check,
+    [Parameter(Mandatory)][ValidateSet('Capture', 'Marquee', 'ArchiveOpenScroll', 'ArchivePointer', 'ArchiveSelection', 'FilesAccess', 'DocumentWindows', 'ImageBrowser', 'LargePreview', 'KeyboardWorkflow', 'AccessibilityTree', 'NarratorReading', 'DeadKeys', 'InputMethod', 'HeldDivider')][string]$Check,
     [Parameter(Mandatory)][string]$Output,
     [string]$ChildDesktop,
     [string]$RunDirectory
@@ -207,6 +207,11 @@ if ($ChildDesktop) {
                 $reportFile = 'replay.json'
                 $expectedStatus = 'passed'
                 & "$PSScriptRoot/check_windows_archive_selection.ps1" -Application $application -Output $Output -ExpectedDesktop $ChildDesktop *> $commandLog
+            }
+            'FilesAccess' {
+                $reportFile = 'replay.json'
+                $expectedStatus = 'passed'
+                & "$PSScriptRoot/check_windows_files_access.ps1" -Application $application -Output $Output -ExpectedDesktop $ChildDesktop *> $commandLog
             }
             'DocumentWindows' {
                 $reportFile = 'replay.json'
