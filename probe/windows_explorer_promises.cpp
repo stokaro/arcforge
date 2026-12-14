@@ -475,6 +475,57 @@ void verify_file(const fs::path& path, std::string_view expected) {
     require(input.is_open() && actual == expected, "Explorer wrote incorrect fixture bytes");
 }
 
+constexpr std::string_view previous_notes = "the original destination notes\n";
+
+bool has_fixture_bytes(const fs::path& path, std::string_view expected) {
+    std::ifstream input(path, std::ios::binary);
+    return input.is_open() &&
+           std::string(std::istreambuf_iterator<char>(input), {}) == expected;
+}
+
+void observe_nested_conflict(const fs::path& target) {
+    const auto nested = target / L"Bundle Notes" / L"Note.txt";
+    bool accepted_folder = false;
+    bool file_question = false;
+    const auto deadline = std::chrono::steady_clock::now() + 14s;
+    while (std::chrono::steady_clock::now() < deadline) {
+        const HWND folder = FindWindowW(nullptr, L"Confirm Folder Replace");
+        if (folder && !accepted_folder) {
+            require(has_fixture_bytes(nested, previous_notes), "Fixture changed before the folder question");
+            const HWND yes = GetDlgItem(folder, IDYES);
+            require(yes && PostMessageW(folder, WM_COMMAND, IDYES, reinterpret_cast<LPARAM>(yes)),
+                    "Could not accept the folder merge");
+            accepted_folder = true;
+            std::cout << "accepted Explorer's folder merge" << std::endl;
+        }
+        for (const wchar_t* title : {L"Confirm File Replace", L"Replace or Skip Files", L"Copy File"}) {
+            const HWND dialog = FindWindowW(nullptr, title);
+            if (dialog && IsWindowVisible(dialog)) {
+                std::wcout << L"Explorer showed this file question: " << title << std::endl;
+                file_question = true;
+                PostMessageW(dialog, WM_CLOSE, 0, 0);
+                break;
+            }
+        }
+        if (has_fixture_bytes(nested, entries[2].contents)) {
+            std::cout << "nested file after accepting folder merge: replacement; separate file question="
+                      << file_question << std::endl;
+            require(accepted_folder && !file_question, "Unexpected conflict observation");
+            return;
+        }
+        if (file_question) {
+            std::this_thread::sleep_for(500ms);
+            verify_file(nested, previous_notes);
+            std::cout << "nested file after canceling the separate file question: original" << std::endl;
+            return;
+        }
+        std::this_thread::sleep_for(100ms);
+    }
+    verify_file(nested, previous_notes);
+    std::cout << "nested file at end of observation: original; accepted folder merge="
+              << accepted_folder << std::endl;
+}
+
 HWND open_explorer(const fs::path& target) {
     require(fs::create_directory(target), "The drop directory already exists");
     const std::wstring arguments = L"/n,\"" + target.wstring() + L"\"";
@@ -488,6 +539,14 @@ HWND open_explorer(const fs::path& target) {
 
 void replay(HWND source, HWND explorer, const fs::path& target, const fs::path& output, unsigned index) {
     const bool cancel = index == 1;
+    const bool conflict = index == 2 && hybrid_offer;
+    const auto existing = target / L"Bundle Notes" / L"Note.txt";
+    if (conflict) {
+        fs::create_directory(existing.parent_path());
+        std::ofstream output_file(existing, std::ios::binary);
+        output_file << previous_notes;
+        require(output_file.good(), "Could not write the existing fixture file");
+    }
     const auto result_path = output / (L"Promised Entries " + std::to_wstring(index + 1));
     require(fs::create_directory(result_path), "The output directory already exists");
     const int width = GetSystemMetrics(SM_CXSCREEN);
@@ -578,7 +637,12 @@ void replay(HWND source, HWND explorer, const fs::path& target, const fs::path& 
             wait_for([&] { return observed.copy_feedback.load() && owns_point(explorer, destination); },
                      "Explorer did not regain the held Copy offer");
         }
-        require(fs::is_empty(target), "Explorer created output before release");
+        if (conflict) {
+            verify_file(existing, previous_notes);
+            require(!fs::exists(target / L"Guide.txt"), "Explorer wrote the new file before release");
+        } else {
+            require(fs::is_empty(target), "Explorer created output before release");
+        }
         require(!fs::exists(staged_selection(index)), "The source materialized files before release");
         if (cancel) {
             std::cout << "sending Escape with source in foreground="
@@ -591,6 +655,10 @@ void replay(HWND source, HWND explorer, const fs::path& target, const fs::path& 
         throw;
     }
     button(MOUSEEVENTF_LEFTUP);
+    if (conflict) {
+        observe_nested_conflict(target);
+        return;
+    }
     if (worker_rendering && !hybrid_offer && !cancel) {
         wait_for([&] { return observed.rendering.load(); }, "Explorer did not start deferred rendering");
         DWORD_PTR response = 0;
