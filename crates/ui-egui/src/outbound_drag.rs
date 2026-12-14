@@ -343,7 +343,7 @@ impl ArchiveWorkspace {
             let mut errors = Vec::new();
             for copies in pending {
                 if to_app {
-                    errors.extend(copies.hand_off().err());
+                    errors.extend(copies.hand_off_published().err());
                 } else {
                     copies.withdraw();
                 }
@@ -991,8 +991,8 @@ impl AppCopies {
         self.record_handoff(false)
     }
 
-    /// Explorer can open the files before OLE reports the drop result.
-    #[cfg(windows)]
+    /// Record an accepted drop whose files were already shared. The
+    /// receiver may have opened or edited them before it accepted the drop.
     pub fn hand_off_published(self) -> Result<(), String> {
         self.record_handoff(true)
     }

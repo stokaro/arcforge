@@ -23,10 +23,19 @@ pub struct Origin {
     pub serial: u32,
 }
 
+/// Whether the receiver has been given paths to the files after they were written.
+#[derive(Clone, Copy)]
+pub enum FileListDelivery {
+    Unsent,
+    Sent,
+}
+
+type HandOff = Box<dyn FnOnce(FileListDelivery) -> Result<(), String> + Send>;
+
 pub struct PreparedFiles {
     pub paths: Vec<PathBuf>,
-    /// Retain the copies before a receiver can read a path.
-    pub hand_off: Box<dyn FnOnce() -> Result<(), String> + Send>,
+    /// Record the accepted drop. Keep previously shared files if recording fails.
+    pub hand_off: HandOff,
 }
 
 pub struct Request {
@@ -167,7 +176,7 @@ fn run_offer(
     let mut prepare = Some(prepare);
     let mut staged = None;
     // Written but not yet kept: the hand-off keeps them, dropping removes them.
-    let mut pending: Option<Box<dyn FnOnce() -> Result<(), String> + Send>> = None;
+    let mut pending: Option<HandOff> = None;
     let mut early_error = None;
     let mut payload = None;
     let mut delivered = false;
@@ -176,7 +185,7 @@ fn run_offer(
         if let Some(result) = offer.finished {
             let taken = result && delivered;
             if taken && let Some(hand_off) = pending.take() {
-                hand_off()?;
+                hand_off(FileListDelivery::Sent)?;
             }
             return Ok(taken);
         }
@@ -223,9 +232,14 @@ fn run_offer(
                 if canceled() {
                     return Ok(false);
                 }
-                // Keep the copies before a receiver can read a path after
-                // the drop.
-                hand_off()?;
+                // Record before first sharing, or preserve copies a receiver
+                // already opened from the list it read during motion.
+                let delivery = if delivered {
+                    FileListDelivery::Sent
+                } else {
+                    FileListDelivery::Unsent
+                };
+                hand_off(delivery)?;
             }
             if let Some(uris) = &payload {
                 for fd in std::mem::take(&mut offer.requests) {
@@ -350,7 +364,7 @@ mod tests {
                 preparing.store(true, Ordering::Relaxed);
                 Ok(PreparedFiles {
                     paths: vec![PathBuf::from("/private/Extracted")],
-                    hand_off: Box::new(|| panic!("a canceled offer retained the staged files")),
+                    hand_off: Box::new(|_| panic!("a canceled offer retained the staged files")),
                 })
             }),
             false,
@@ -430,7 +444,7 @@ mod tests {
             prepared.store(true, Ordering::Relaxed);
             Ok(PreparedFiles {
                 paths: vec![PathBuf::from("/private/copy-1/entry/Notes.txt")],
-                hand_off: Box::new(move || {
+                hand_off: Box::new(move |_| {
                     copies.handed.store(true, Ordering::Relaxed);
                     drop(copies);
                     Ok(())
@@ -496,6 +510,57 @@ mod tests {
         assert_eq!(list, "file:///private/copy-1/entry/Notes.txt\r\n");
         assert!(scene.handed.load(Ordering::Relaxed));
         assert!(!scene.removed.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn an_accepted_prefetch_keeps_its_files_if_recording_the_handoff_fails() {
+        for requests_again in [false, true] {
+            let mut scene = asked_during_motion();
+            let copies = Copies {
+                handed: Arc::clone(&scene.handed),
+                removed: Arc::clone(&scene.removed),
+            };
+            let mut reader = scene.reader.try_clone().unwrap();
+            let mut offer = std::mem::replace(&mut scene.offer, Offer::new(scene.source.clone()));
+            let mut list = String::new();
+            let result = run_offer(
+                &mut offer,
+                Box::new(move || {
+                    Ok(PreparedFiles {
+                        paths: vec![PathBuf::from("/private/copy/Notes.txt")],
+                        hand_off: Box::new(move |delivery| {
+                            if matches!(delivery, FileListDelivery::Sent) {
+                                copies.handed.store(true, Ordering::Relaxed);
+                            }
+                            drop(copies);
+                            Err("Could not write the recovery record".into())
+                        }),
+                    })
+                }),
+                true,
+                &|| false,
+                |state| {
+                    if list.is_empty() {
+                        list = received(&mut reader);
+                        if !list.is_empty() {
+                            state.accepts_uri = true;
+                            state.copy_action = true;
+                            send(&scene, state, wl_data_source::Event::DndDropPerformed);
+                            if requests_again {
+                                let (writer, _) = UnixStream::pair().unwrap();
+                                state.requests.push(writer.into());
+                            } else {
+                                send(&scene, state, wl_data_source::Event::DndFinished);
+                            }
+                        }
+                    }
+                    Ok(())
+                },
+            );
+            assert_eq!(list, "file:///private/copy/Notes.txt\r\n");
+            assert_eq!(result, Err("Could not write the recovery record".into()));
+            assert!(!scene.removed.load(Ordering::Relaxed));
+        }
     }
 
     #[test]

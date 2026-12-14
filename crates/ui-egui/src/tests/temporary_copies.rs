@@ -2805,6 +2805,49 @@ fn explorer_prepared_copy_keeps_the_archived_modification_time() {
     );
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn an_accepted_macos_file_url_survives_failure_to_record_the_handoff() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    drag_first_row(&mut workspace, &context);
+    let (requests, ended, work) = workspace.prepare_native_archive_drag(&context).unwrap();
+    workspace.native_archive_drag_started(work, &context);
+    let payload = (requests[0].open.as_ref().unwrap())().unwrap();
+    let (record, backup) = block_drag_handoff_record(&payload);
+    fs::write(&payload, b"The app saved an edit").unwrap();
+
+    ended(true);
+    workspace.update_archive_drag();
+
+    assert!(
+        workspace
+            .error
+            .as_deref()
+            .is_some_and(|error| { error.contains("The temporary copy could not be recorded") })
+    );
+    assert_eq!(fs::read(&payload).unwrap(), b"The app saved an edit");
+    fs::remove_dir(&record).unwrap();
+    fs::rename(&backup, &record).unwrap();
+}
+
+#[cfg(any(target_os = "macos", windows))]
+fn block_drag_handoff_record(
+    payload: &std::path::Path,
+) -> (std::path::PathBuf, std::path::PathBuf) {
+    let record = payload
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("copy.json");
+    let backup = record.with_extension("backup");
+    fs::rename(&record, &backup).unwrap();
+    fs::create_dir(&record).unwrap();
+    (record, backup)
+}
+
 #[cfg(windows)]
 #[test]
 fn explorer_published_copy_survives_failure_to_record_the_handoff() {
@@ -2816,15 +2859,7 @@ fn explorer_published_copy_survives_failure_to_record_the_handoff() {
     assert!(request.explorer_copies);
     let copies = (request.open)(true).unwrap();
     let payload = copies.paths()[0].clone();
-    let record = payload
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("copy.json");
-    let backup = record.with_extension("backup");
-    fs::rename(&record, &backup).unwrap();
-    fs::create_dir(&record).unwrap();
+    let (record, backup) = block_drag_handoff_record(&payload);
     fs::write(&payload, b"The app saved an edit").unwrap();
     let outcome = copies.hand_off_published();
     assert!(outcome.is_err());

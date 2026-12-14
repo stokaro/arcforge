@@ -18,6 +18,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Sender};
 use std::time::{Duration, Instant};
 
+use crate::wayland_drag::FileListDelivery;
 pub use crate::wayland_drag::PreparedFiles;
 
 /// The paths of a drag, named before anything is written.
@@ -378,7 +379,7 @@ impl Drag {
         if canceled() {
             return Ok(false);
         }
-        (files.hand_off)()?;
+        (files.hand_off)(FileListDelivery::Unsent)?;
         self.handed = Some(Instant::now());
         Ok(true)
     }
@@ -953,7 +954,7 @@ mod tests {
                         }
                         Ok(PreparedFiles {
                             paths: vec![PathBuf::from("/private/copy/Guide café.txt")],
-                            hand_off: Box::new(move || {
+                            hand_off: Box::new(move |_| {
                                 log.lock().unwrap().push("record".into());
                                 Ok(())
                             }),

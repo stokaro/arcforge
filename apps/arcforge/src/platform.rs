@@ -1672,7 +1672,7 @@ impl NativeShell {
                         write: Box::new(move || {
                             write().map(|files| PreparedFiles {
                                 paths: files.paths().to_vec(),
-                                hand_off: Box::new(move || files.hand_off()),
+                                hand_off: Box::new(move |_| files.hand_off()),
                             })
                         }),
                     }
@@ -1701,7 +1701,9 @@ impl NativeShell {
         context: &eframe::egui::Context,
         frame: &eframe::Frame,
     ) {
-        use arcforge_platform_linux::wayland_drag::{ArchiveDrag, Origin, PreparedFiles, Request};
+        use arcforge_platform_linux::wayland_drag::{
+            ArchiveDrag, FileListDelivery, Origin, PreparedFiles, Request,
+        };
         use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
         use winit::platform::wayland::WindowExtWayland;
 
@@ -1755,7 +1757,10 @@ impl NativeShell {
             prepare: Box::new(move || {
                 prepare().map(|files| PreparedFiles {
                     paths: files.paths().to_vec(),
-                    hand_off: Box::new(move || files.hand_off()),
+                    hand_off: Box::new(move |delivery| match delivery {
+                        FileListDelivery::Unsent => files.hand_off(),
+                        FileListDelivery::Sent => files.hand_off_published(),
+                    }),
                 })
             }),
             canceled,
