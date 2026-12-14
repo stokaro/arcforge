@@ -1003,6 +1003,54 @@ where the tests and the release build took longer too, so its limit leaves
 little room. A signed build also waits for Apple in the merge job, whose
 limit is then 90 minutes; that wait has not been measured.
 
+For unsigned Apple silicon builds, the source job runs `cargo xtask check`
+alongside the native packaging job. The complete bundle set requires both
+jobs to pass. Signed builds keep the source check in the native job.
+The source job uses its own Rust cache, and the native job retains package
+verification, Quick Look, and its desktop checks.
+
+Before the split, ten green Apple silicon legs on December 12 and 13 took
+43.18 to 74.03 minutes, with a median of 53.21 minutes. In the slowest leg,
+source checks took 30.45 minutes, packaging 14.83 minutes, Quick Look
+8.10 minutes, and GUI capture 7.03 minutes. Issue #816 tracks the target
+of keeping the slowest of ten green runs under 45 minutes.
+[Slowest measured job](https://github.com/stokaro/arcforge/actions/runs/49084099168/job/150985788265).
+
+Six unsigned runs with this split passed all six native targets and the
+complete bundle set. Both Apple silicon jobs ran for less than 45 minutes
+in each run, giving #816 six of the ten required runs.
+
+| Commit | Apple silicon source checks | Apple silicon native package | Complete bundle set |
+|---|---:|---:|---|
+| `3c9b2e994` | [28:31](https://github.com/stokaro/arcforge/actions/runs/49098766035/job/151032202791) | [31:21](https://github.com/stokaro/arcforge/actions/runs/49098766035/job/151032202884) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49098766035/job/151058726935) |
+| `43fd3cb69` | [26:43](https://github.com/stokaro/arcforge/actions/runs/49108533080/job/151063009891) | [35:28](https://github.com/stokaro/arcforge/actions/runs/49108533080/job/151063010025) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49108533080/job/151088324231) |
+| `68b8a60a1` | [24:44](https://github.com/stokaro/arcforge/actions/runs/49134005876/job/151143871069) | [30:02](https://github.com/stokaro/arcforge/actions/runs/49134005876/job/151143871152) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49134005876/job/151173734661) |
+| `7f46cb789` | [25:55](https://github.com/stokaro/arcforge/actions/runs/49139336281/job/151160666949) | [41:15](https://github.com/stokaro/arcforge/actions/runs/49139336281/job/151160667055) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49139336281/job/151191002932) |
+| `b6f83f5cc` | [24:11](https://github.com/stokaro/arcforge/actions/runs/49169333643/job/151256674839) | [28:03](https://github.com/stokaro/arcforge/actions/runs/49169333643/job/151256674894) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49169333643/job/151286968703) |
+| `b6f83f5cc` | [24:56](https://github.com/stokaro/arcforge/actions/runs/49174460508/job/151273065008) | [33:19](https://github.com/stokaro/arcforge/actions/runs/49174460508/job/151273065138) | [Passed](https://github.com/stokaro/arcforge/actions/runs/49174460508/job/151304509756) |
+
+An earlier [candidate run](https://github.com/stokaro/arcforge/actions/runs/49130042219)
+at `68b8a60a1` finished the Apple silicon source and package jobs in 23:32
+and 37:24. Its [Windows x64 native check](https://github.com/stokaro/arcforge/actions/runs/49130042219/job/151131110314)
+reported the opening Inspector divider going from 12 to 0 pixels before its
+297-pixel endpoint. That run failed and is excluded from the count.
+
+The [Windows diagnostic replay](https://github.com/stokaro/arcforge/actions/runs/49138966264)
+used the packaged x64 application from the same source commit on the
+Windows Server 2025 runner desktop at 96 DPI. All three openings reached
+297 pixels with monotonic measured widths. The original failure came from
+the CI debug executable. A recurrence needs the sampled pixel strips on
+both sides of the reported reversal to distinguish the composition
+measurement from a genuine reversal.
+
+The [next candidate](https://github.com/stokaro/arcforge/actions/runs/49149262836/attempts/2)
+finished the Apple silicon source and package jobs in 27:56 and 35:27.
+[Windows x64](https://github.com/stokaro/arcforge/actions/runs/49149262836/job/151224044665)
+passed the MSI check and uploaded its evidence. It timed out at 90 minutes
+while saving the Rust cache, and the complete bundle set was skipped. This
+run is excluded. Both Windows jobs now have a 105-minute limit to leave
+room for cache publication.
+
 ## macOS Developer ID signing
 
 The tag workflow calls CI with `sign_macos: true` and passes these organization
