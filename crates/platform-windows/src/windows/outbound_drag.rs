@@ -428,7 +428,7 @@ impl Source {
 
 impl IDropSource_Impl for Source_Impl {
     fn QueryContinueDrag(&self, escape: BOOL, _: MODIFIERKEYS_FLAGS) -> HRESULT {
-        if escape.as_bool() {
+        if escape.as_bool() || key_down(VK_ESCAPE) {
             DRAGDROP_S_CANCEL
         } else if primary_down() {
             S_OK

@@ -272,6 +272,7 @@ try {
             throw 'The archive row or drop target is covered.'
         }
         [AppDropDesktop]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+        $escapeDown = $false
         try {
             Start-Sleep -Milliseconds 170
             for ($step = 1; $step -le 15; $step++) {
@@ -282,12 +283,19 @@ try {
             Capture-Desktop $Frame
             if (@(Get-CopyFolders).Count -ne $existing) { throw 'The held gesture wrote a copy before release.' }
             if ($Cancel) {
-                # Escape while the button is still down cancels the OLE drag.
+                # Hold Escape while releasing the button so both input states
+                # are visible to OLE on a busy hosted desktop.
                 [AppDropDesktop]::keybd_event(0x1B, 0, 0, [UIntPtr]::Zero)
-                [AppDropDesktop]::keybd_event(0x1B, 0, 2, [UIntPtr]::Zero)
+                $escapeDown = $true
                 Start-Sleep -Milliseconds 300
             }
-        } finally { [AppDropDesktop]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
+        } finally {
+            [AppDropDesktop]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+            if ($escapeDown) {
+                Start-Sleep -Milliseconds 300
+                [AppDropDesktop]::keybd_event(0x1B, 0, 2, [UIntPtr]::Zero)
+            }
+        }
     }
 
     Drag-FromArchive $true 'app-drop-held-before-escape'
