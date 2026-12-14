@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use arcforge_core::archive::source::FileKey;
-#[cfg(target_os = "linux")]
+#[cfg(any(windows, target_os = "linux"))]
 use arcforge_ui_egui::ArchiveFileAction;
 use eframe::egui::{self, ViewportCommand, ViewportId};
 
@@ -17,7 +17,7 @@ struct Child {
     initially_active: bool,
     viewport_requested: bool,
     pending_open: Option<PathBuf>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     pending_file_action: Option<(PathBuf, ArchiveFileAction)>,
 }
 
@@ -29,10 +29,8 @@ enum DocumentRequest {
 impl DocumentRequest {
     fn paths(&self) -> &[PathBuf] {
         match self {
-            #[cfg(target_os = "linux")]
-            Self::System(request)
-                if request.intent == arcforge_platform_linux::desktop_open::Intent::Compress =>
-            {
+            #[cfg(any(windows, target_os = "linux"))]
+            Self::System(request) if request.intent == crate::open_requests::Intent::Compress => {
                 &[]
             }
             Self::System(request) => &request.paths,
@@ -264,7 +262,7 @@ impl DocumentDesktop {
                 initially_active: false,
                 viewport_requested: false,
                 pending_open: None,
-                #[cfg(target_os = "linux")]
+                #[cfg(any(windows, target_os = "linux"))]
                 pending_file_action: None,
             },
         );
@@ -411,7 +409,7 @@ impl DocumentDesktop {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     fn compress_request(&mut self, request: SystemRequest, context: &egui::Context) {
         let id = if !self.root_hidden
             && self.root.workspace.archive_window_paths().next().is_none()
@@ -431,11 +429,18 @@ impl DocumentDesktop {
             }
             id
         };
-        self.activate_from_open(id, context, request.startup_token);
+        if request.activated {
+            self.activate_from_open(
+                id,
+                context,
+                #[cfg(target_os = "linux")]
+                request.startup_token,
+            );
+        }
         context.request_repaint_of(ViewportId::ROOT);
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     fn archive_action_request(
         &mut self,
         mut request: SystemRequest,
@@ -451,6 +456,15 @@ impl DocumentDesktop {
                 .workspace
                 .archive_window_paths()
                 .find(|other| resolved.same_source(&path, other))
+                .or_else(|| {
+                    self.children
+                        .get(&id)
+                        .and_then(|child| child.pending_open.as_deref())
+                        .filter(|other| {
+                            window.workspace.is_routing_window_open(other)
+                                && resolved.same_source(&path, other)
+                        })
+                })
                 .unwrap_or(&path);
             (id, owned.to_path_buf())
         });
@@ -489,7 +503,14 @@ impl DocumentDesktop {
                 id
             }
         };
-        self.activate_from_open(id, context, request.startup_token);
+        if request.activated {
+            self.activate_from_open(
+                id,
+                context,
+                #[cfg(target_os = "linux")]
+                request.startup_token,
+            );
+        }
         context.request_repaint_of(ViewportId::ROOT);
     }
 
@@ -499,9 +520,9 @@ impl DocumentDesktop {
         resolved: &ResolvedRequests,
         context: &egui::Context,
     ) {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(windows, target_os = "linux"))]
         {
-            use arcforge_platform_linux::desktop_open::Intent;
+            use crate::open_requests::Intent;
             match request.intent {
                 Intent::Compress => {
                     self.compress_request(request, context);
@@ -685,7 +706,7 @@ impl eframe::App for DocumentDesktop {
             {
                 child.window.workspace.open_routed_archive(path, context);
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(windows, target_os = "linux"))]
             if let Some((path, action)) = child.pending_file_action.take() {
                 child
                     .window

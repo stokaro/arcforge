@@ -10,6 +10,11 @@ use std::path::PathBuf;
 use arcforge_ui_egui::ArchiveWorkspace;
 use eframe::egui;
 
+#[cfg(target_os = "linux")]
+pub(crate) use arcforge_platform_linux::desktop_open::Intent;
+#[cfg(windows)]
+pub(crate) use arcforge_platform_windows::desktop_open::Intent;
+
 /// One request from the system.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct SystemRequest {
@@ -19,8 +24,8 @@ pub(crate) struct SystemRequest {
     pub(crate) unresolved: usize,
     /// The sender brought ArcForge to the front.
     pub(crate) activated: bool,
-    #[cfg(target_os = "linux")]
-    pub(crate) intent: arcforge_platform_linux::desktop_open::Intent,
+    #[cfg(any(windows, target_os = "linux"))]
+    pub(crate) intent: Intent,
     /// A launcher-provided token still to be used on the chosen Linux window.
     #[cfg(target_os = "linux")]
     pub(crate) startup_token: Option<String>,
@@ -57,6 +62,11 @@ impl OpenRequestRouter {
     /// for a request that activated ArcForge.
     pub(crate) fn route(&mut self, workspace: &mut ArchiveWorkspace, context: &egui::Context) {
         let requests = self.take();
+        #[cfg(any(windows, target_os = "linux"))]
+        let requests: Vec<_> = requests
+            .into_iter()
+            .filter(|request| request.intent == Intent::OpenArchives)
+            .collect();
         let unresolved = requests.iter().map(|request| request.unresolved).sum();
         let activated = requests.iter().any(|request| request.activated);
         let paths = requests
@@ -98,8 +108,8 @@ mod tests {
                 paths: paths.iter().map(|path| path.to_path_buf()).collect(),
                 unresolved,
                 activated,
-                #[cfg(target_os = "linux")]
-                intent: arcforge_platform_linux::desktop_open::Intent::OpenArchives,
+                #[cfg(any(windows, target_os = "linux"))]
+                intent: Intent::OpenArchives,
                 #[cfg(target_os = "linux")]
                 startup_token: None,
             });

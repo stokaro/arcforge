@@ -444,6 +444,11 @@ On Linux, choose **Compress with ArcForge…** in Dolphin's context menu to star
 
 For one selected local archive, **Extract with ArcForge…** uses the normal extraction destination and review, including the default extraction preset. **Test with ArcForge** checks the archive on disk and reports the result in ArcForge. Both actions reuse a workspace that already holds the archive. Save or discard staged changes before extracting from that workspace through Dolphin.
 
+On Windows, the MSI installs the same File Explorer commands for a single
+selected file or folder. Extract and Test are available on archive types
+registered for those operations. On Windows 11, open **Show more options**
+to find the commands.
+
 On Linux, opening archives from a file manager or another command sends the paths to the running ArcForge over the desktop's session bus. The settings profile and display session scope the request, so separate portable profiles keep their own windows. Relative names are resolved in the sending process and non-UTF-8 path bytes are preserved. When the launcher supplies a startup token, ArcForge passes it to the last requested document window. On Wayland this asks the compositor to focus that window. The files still open if the compositor declines or the launcher supplies no token. On X11 the window completes the launcher's startup notification. Without a session bus, ArcForge opens the command in its own process.
 
 On Windows, a second launch of the same installed or portable executable sends its native UTF-16 paths to the ArcForge already running in that profile and desktop. The launcher resolves relative paths first and asks Windows to transfer foreground permission. Windows can decline to raise the target window while ArcForge still opens the files. Give a side-by-side installation a separate portable profile to run it independently. On both Windows and Linux the receiving process acknowledges the queued request. The archive window reports any later error opening the file.

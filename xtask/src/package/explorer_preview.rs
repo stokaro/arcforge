@@ -107,11 +107,15 @@ mod tests {
                 prog_id: "ArcForge.zip".into(),
                 type_name: "ZIP archive".into(),
                 extensions: vec!["zip".into()],
+                extract: true,
+                test: true,
             },
             Association {
                 prog_id: "ArcForge.7z".into(),
                 type_name: "7z archive".into(),
                 extensions: vec!["7z".into()],
+                extract: true,
+                test: true,
             },
         ])
     }

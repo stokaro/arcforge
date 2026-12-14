@@ -45,8 +45,8 @@ enum Startup {
     Help,
     Version,
     Desktop(Vec<PathBuf>),
-    #[cfg(target_os = "linux")]
-    FileManager(arcforge_platform_linux::desktop_open::Intent, Vec<PathBuf>),
+    #[cfg(any(windows, target_os = "linux"))]
+    FileManager(open_requests::Intent, Vec<PathBuf>),
     #[cfg(feature = "native-capture")]
     Capture(capture::Options),
     #[cfg(feature = "native-capture")]
@@ -95,13 +95,13 @@ fn parse_args(args: Vec<OsString>) -> Result<Startup, &'static str> {
                 archive: archive.into(),
             }))
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(any(windows, target_os = "linux"))]
         [flag, args @ ..]
             if ["--compress", "--extract-archive", "--test-archive"]
                 .iter()
                 .any(|option| flag == *option) =>
         {
-            use arcforge_platform_linux::desktop_open::Intent;
+            use open_requests::Intent;
             let intent = if flag == "--compress" {
                 Intent::Compress
             } else if flag == "--extract-archive" {
@@ -170,7 +170,7 @@ fn main() -> ExitCode {
             println!(
                 "Usage: arcforge [ARCHIVE ...]\n       arcforge -- PATH [PATH ...]\n       arcforge --help | --version\n\nLaunch the ArcForge desktop with zero or more archive paths.\nDouble-click a file to open it in the default app. ZIP browsing, previews, and extraction are available.\nSingle-disk ZIP and ZIP64 support staged edits with Save and Save As. Use arcforge-cli for command discovery.\nPaths may also be entered in the window or dropped into the workspace."
             );
-            #[cfg(target_os = "linux")]
+            #[cfg(any(windows, target_os = "linux"))]
             println!(
                 "\nUse arcforge --compress -- PATH [PATH ...] to review selected files in New Archive.\nUse arcforge --extract-archive -- ARCHIVE to choose an extraction destination\nor arcforge --test-archive -- ARCHIVE to check the archive."
             );
@@ -181,7 +181,7 @@ fn main() -> ExitCode {
             activated: true,
             ..Default::default()
         },
-        #[cfg(target_os = "linux")]
+        #[cfg(any(windows, target_os = "linux"))]
         Startup::FileManager(intent, paths) => open_requests::SystemRequest {
             paths,
             activated: true,
@@ -565,14 +565,20 @@ mod tests {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     #[test]
-    fn compression_requires_a_separate_intent_and_preserves_native_inputs() {
-        use arcforge_platform_linux::desktop_open::Intent;
+    fn file_manager_actions_require_explicit_intents_and_preserve_native_inputs() {
+        use open_requests::Intent;
+        #[cfg(target_os = "linux")]
         use std::os::unix::ffi::OsStringExt;
+        #[cfg(windows)]
+        use std::os::windows::ffi::OsStringExt;
 
         let mut args = arguments(&["--compress", "--", "-Selection"]);
+        #[cfg(target_os = "linux")]
         let native = OsString::from_vec(b"folder \xff.txt".to_vec());
+        #[cfg(windows)]
+        let native = OsString::from_wide(&[b'a' as u16, 0xd800]);
         args.push(native.clone());
         assert_eq!(
             parse_args(args),

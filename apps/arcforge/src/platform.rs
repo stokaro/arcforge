@@ -212,7 +212,11 @@ pub(crate) fn report_open_request_failure(
     {
         let alert = arcforge_platform_windows::Alert {
             caption: "ArcForge".into(),
-            instruction: "Could not open the request in ArcForge.".into(),
+            instruction: if _request.intent == crate::open_requests::Intent::OpenArchives {
+                "Could not open the request in ArcForge.".into()
+            } else {
+                "Could not start the File Explorer action in ArcForge.".into()
+            },
             content: error.into(),
             details: None,
             buttons: Vec::new(),
@@ -2965,7 +2969,7 @@ impl OpenRequestListener {
             match _settings.and_then(std::path::Path::parent) {
                 Some(profile) => {
                     #[cfg(windows)]
-                    let launch = listen_or_forward(profile, &_request.paths)
+                    let launch = listen_or_forward(profile, &_request.paths, _request.intent)
                         .map_err(|error| error.to_string());
                     #[cfg(target_os = "linux")]
                     let launch = listen_or_forward(profile, &_request.paths, _request.intent);
@@ -3020,14 +3024,15 @@ struct DesktopOpenRequests(desktop_open::OpenRequests);
 impl crate::open_requests::OpenRequestSource for DesktopOpenRequests {
     fn take(&mut self) -> Vec<crate::open_requests::SystemRequest> {
         #[cfg(windows)]
-        let requests =
-            self.0
-                .take()
-                .map(|(paths, activated)| crate::open_requests::SystemRequest {
-                    paths,
-                    unresolved: 0,
-                    activated,
-                });
+        let requests = self
+            .0
+            .take()
+            .map(|request| crate::open_requests::SystemRequest {
+                paths: request.paths,
+                unresolved: 0,
+                activated: request.activated,
+                intent: request.intent,
+            });
         #[cfg(target_os = "linux")]
         let requests = self
             .0

@@ -731,6 +731,16 @@ default or the user's choice. A type that Windows or another program opens
 by default keeps that program, its name and its icon, and Open with offers
 ArcForge beside it. A type without a default, such as `.lz`, opens in
 ArcForge.
+
+The MSI also installs File Explorer actions for a single selected item.
+**Compress with ArcForge…** opens the normal creation review for a file or
+folder. **Extract with ArcForge…** and **Test with ArcForge** appear for
+non-RAR archive types with those shipped operations. They use the normal destination
+review and archive test. On Windows 11 the actions appear under **Show more
+options**. The actions are registered separately from default programs and
+are removed with the MSI.
+[Windows Application Registration](https://learn.microsoft.com/en-us/windows/win32/shell/app-registration)
+
 Uninstallation removes every file, key, value and shortcut it added;
 settings in `%APPDATA%\ArcForge` and user archives stay, and those types
 open as before. The ZIP stays the portable mode and registers nothing.

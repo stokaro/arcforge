@@ -36,12 +36,71 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 const CLASS: &str = "ArcForgeDesktopOpen1";
 const OPEN: usize = 0x4146_4f31;
 const OPEN_ACTIVATED: usize = 0x4146_4f32;
+const COMPRESS: usize = 0x4146_4f40;
+const EXTRACT: usize = 0x4146_4f42;
+const TEST: usize = 0x4146_4f44;
 const TIMEOUT_MS: u32 = 3_000;
 const MAX_BYTES: usize = 1024 * 1024;
 const PENDING: usize = 16;
 
 type Wake = Arc<Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>;
-type Request = (Vec<PathBuf>, bool);
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Intent {
+    #[default]
+    OpenArchives,
+    Compress,
+    Extract,
+    Test,
+}
+
+impl Intent {
+    pub fn validate_count(self, count: usize) -> Result<(), &'static str> {
+        match self {
+            Self::Compress if count == 0 => Err("Select files or folders to compress"),
+            Self::Extract | Self::Test if count != 1 => Err("Select exactly one archive"),
+            _ => Ok(()),
+        }
+    }
+
+    fn message(self, activated: bool) -> usize {
+        let flag = usize::from(activated);
+        match self {
+            Self::OpenArchives => {
+                if activated {
+                    OPEN_ACTIVATED
+                } else {
+                    OPEN
+                }
+            }
+            Self::Compress => COMPRESS | flag,
+            Self::Extract => EXTRACT | flag,
+            Self::Test => TEST | flag,
+        }
+    }
+
+    fn from_message(message: usize) -> Option<(Self, bool)> {
+        match message {
+            OPEN => Some((Self::OpenArchives, false)),
+            OPEN_ACTIVATED => Some((Self::OpenArchives, true)),
+            _ => {
+                let intent = match message & !1 {
+                    COMPRESS => Self::Compress,
+                    EXTRACT => Self::Extract,
+                    TEST => Self::Test,
+                    _ => return None,
+                };
+                Some((intent, message & 1 != 0))
+            }
+        }
+    }
+}
+
+pub struct Request {
+    pub paths: Vec<PathBuf>,
+    pub activated: bool,
+    pub intent: Intent,
+}
 
 pub enum Launch {
     Primary(OpenRequests),
@@ -62,7 +121,7 @@ impl OpenRequests {
         *self.wake.lock().unwrap_or_else(|error| error.into_inner()) = Some(Arc::new(wake));
     }
 
-    pub fn take(&self) -> impl Iterator<Item = (Vec<PathBuf>, bool)> + '_ {
+    pub fn take(&self) -> impl Iterator<Item = Request> + '_ {
         self.incoming.try_iter().take(PENDING)
     }
 }
@@ -80,7 +139,10 @@ impl Drop for OpenRequests {
 
 /// A session-local mutex serializes startup. An unsuccessful handoff does
 /// not start another writer, including when a delivery times out.
-pub fn listen_or_forward(profile: &Path, paths: &[PathBuf]) -> io::Result<Launch> {
+pub fn listen_or_forward(profile: &Path, paths: &[PathBuf], intent: Intent) -> io::Result<Launch> {
+    intent
+        .validate_count(paths.len())
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
     let name = desktop_name(profile)?;
     let title = super::wide(&name);
     let mutex = super::wide(&format!("Local\\{name}"));
@@ -94,7 +156,7 @@ pub fn listen_or_forward(profile: &Path, paths: &[PathBuf]) -> io::Result<Launch
         // duration of the call and searches the caller's desktop.
         let window =
             unsafe { FindWindowExW(HWND_MESSAGE, null_mut(), class.as_ptr(), title.as_ptr()) };
-        if !window.is_null() && forward(window, paths)? {
+        if !window.is_null() && forward(window, paths, intent)? {
             return Ok(Launch::Forwarded);
         }
         if Instant::now() >= deadline {
@@ -194,7 +256,7 @@ fn window_process(window: HWND) -> Option<u32> {
     (unsafe { GetWindowThreadProcessId(window, &mut pid) } != 0).then_some(pid)
 }
 
-fn forward(window: HWND, paths: &[PathBuf]) -> io::Result<bool> {
+fn forward(window: HWND, paths: &[PathBuf], intent: Intent) -> io::Result<bool> {
     let Some(pid) = window_process(window) else {
         return Ok(false);
     };
@@ -220,7 +282,7 @@ fn forward(window: HWND, paths: &[PathBuf]) -> io::Result<bool> {
         AllowSetForegroundWindow(pid) != 0 || window_process(GetForegroundWindow()) == Some(pid)
     };
     let data = COPYDATASTRUCT {
-        dwData: if activated { OPEN_ACTIVATED } else { OPEN },
+        dwData: intent.message(activated),
         cbData: payload.len() as u32,
         lpData: payload.as_ptr().cast_mut().cast(),
     };
@@ -248,9 +310,11 @@ fn forward(window: HWND, paths: &[PathBuf]) -> io::Result<bool> {
         });
     }
     if reply != 1 {
-        return Err(io::Error::other(
-            "The running ArcForge could not queue the open request",
-        ));
+        return Err(io::Error::other(if intent == Intent::OpenArchives {
+            "The running ArcForge could not queue the open request"
+        } else {
+            "The running ArcForge could not accept this action. Close it and choose the File Explorer action again."
+        }));
     }
     Ok(true)
 }
@@ -414,10 +478,10 @@ unsafe extern "system" fn receive(
     // and its data for the duration of the message. The receiver only reads it.
     let data = unsafe { &*(lparam as *const COPYDATASTRUCT) };
     let len = data.cbData as usize;
-    if !matches!(data.dwData, OPEN | OPEN_ACTIVATED)
-        || len > MAX_BYTES
-        || (len != 0 && data.lpData.is_null())
-    {
+    let Some((intent, activated)) = Intent::from_message(data.dwData) else {
+        return 0;
+    };
+    if len > MAX_BYTES || (len != 0 && data.lpData.is_null()) {
         return 0;
     }
     let bytes = if len == 0 {
@@ -429,12 +493,19 @@ unsafe extern "system" fn receive(
     let Some(paths) = decode(bytes) else {
         return 0;
     };
+    if intent.validate_count(paths.len()).is_err() {
+        return 0;
+    }
     let wake = INBOX.with(|slot| {
         let inbox = slot.borrow();
         let inbox = inbox.as_ref()?;
         inbox
             .send
-            .try_send((paths, data.dwData == OPEN_ACTIVATED))
+            .try_send(Request {
+                paths,
+                activated,
+                intent,
+            })
             .ok()?;
         Some(
             inbox
@@ -529,14 +600,25 @@ mod tests {
             "windows::desktop_open::tests::a_second_process_hands_over_its_native_paths";
         let relative = PathBuf::from("-Café archive.zip");
         if let Some(profile) = std::env::var_os(CHILD_PROFILE) {
-            let launch = listen_or_forward(Path::new(&profile), &[relative]).unwrap();
-            assert!(matches!(launch, Launch::Forwarded));
+            for intent in [
+                Intent::OpenArchives,
+                Intent::Compress,
+                Intent::Extract,
+                Intent::Test,
+            ] {
+                let launch =
+                    listen_or_forward(Path::new(&profile), std::slice::from_ref(&relative), intent)
+                        .unwrap();
+                assert!(matches!(launch, Launch::Forwarded));
+            }
             return;
         }
 
         let directory = std::env::temp_dir();
         let profile = directory.join(format!("arcforge-open-test-{}", std::process::id()));
-        let Launch::Primary(owner) = listen_or_forward(&profile, &[]).unwrap() else {
+        let Launch::Primary(owner) =
+            listen_or_forward(&profile, &[], Intent::OpenArchives).unwrap()
+        else {
             panic!("a new settings profile must claim its desktop");
         };
         let mut child = std::process::Command::new(std::env::current_exe().unwrap())
@@ -558,14 +640,22 @@ mod tests {
             thread::sleep(Duration::from_millis(20));
         };
         assert!(status.success(), "sender returned {status}");
-        let (paths, _) = owner
-            .take()
-            .next()
-            .expect("the request reaches the first process");
+        let requests: Vec<_> = owner.take().collect();
         assert_eq!(
-            paths,
-            [std::path::absolute(directory.join(relative)).unwrap()]
+            requests
+                .iter()
+                .map(|request| request.intent)
+                .collect::<Vec<_>>(),
+            [
+                Intent::OpenArchives,
+                Intent::Compress,
+                Intent::Extract,
+                Intent::Test
+            ]
         );
-        assert!(owner.take().next().is_none());
+        let expected = std::path::absolute(directory.join(relative)).unwrap();
+        for request in requests {
+            assert_eq!(request.paths, std::slice::from_ref(&expected));
+        }
     }
 }
