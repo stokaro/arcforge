@@ -148,6 +148,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Copy archive entries to Finder](macos-finder-archive-drop/README.md) | Selected ZIP entries delivered to Finder on macOS 15 and 26, with Escape, Cancel, and Keep Both evidence |
 | [Drop archive entries onto apps](archive-app-drop/README.md) | Recorded copies opened from an app window, TextEdit's Dock icon, Notepad and Mousepad, with the update, quit and before-closing questions on macOS 15 and 26, Windows x64 and ARM64, and Linux X11 |
 | [Copy archive entries on Wayland](wayland-archive-drop/README.md) | A mixed selection delivered to Nautilus and recovery of a Mousepad edit after quitting |
+| [Drop onto an X11 launcher](x11-archive-launcher/README.md) | Escape over an Xfce launcher and verified recovery copy opened by Mousepad |
 | [Drop targets while dragging](zip-drag-targets/README.md) | A collapsed folder opened under a held drag with its rows outlined, and the staged move, on macOS 26, Windows and Linux |
 | [New Folder](zip-new-folder/README.md) | A staged new folder with its name editor open and the platform default name on macOS 26, Windows and Linux |
 | [Extract into an existing folder](zip-extract-into/README.md) | The proposed Directly in placement and the list of existing items with a choice per row on macOS 26, Windows and Linux |

@@ -1,0 +1,36 @@
+{
+  "status": "passed",
+  "source_commit": "194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49",
+  "session": "x11",
+  "desktop": "ArcForgeReplay",
+  "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39",
+  "input": "XTEST pointer and xdotool keys on Xvfb with Openbox",
+  "steps": [
+    {
+      "step": "The real launcher and ArcForge are visible",
+      "result": "passed",
+      "launcher": "Mousepad in Xfce Panel",
+      "launcher_point": [
+        800,
+        975
+      ]
+    },
+    {
+      "step": "Escape over the launcher neither writes a copy nor starts Mousepad",
+      "result": "passed"
+    },
+    {
+      "step": "Dropping on the launcher opens the recorded copy",
+      "result": "passed",
+      "entry": "Notes.txt",
+      "recorded_copies": 1,
+      "archive_unchanged": true
+    }
+  ],
+  "problems": [],
+  "frames": [
+    "01-source-and-launcher.png",
+    "02-over-launcher-before-escape.png",
+    "03-mousepad-opened-the-recorded-copy.png"
+  ]
+}
