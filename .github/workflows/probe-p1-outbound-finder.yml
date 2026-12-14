@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: '13 4 * * 1'
   workflow_dispatch:
+    inputs:
+      bounded_file_urls:
+        description: Probe Finder folder drops with only file URLs for eligible files
+        type: boolean
+        default: false
   push:
     branches: [p1/zip-outbound-release-integration, feat/540-follow-up]
 
@@ -40,6 +45,8 @@ jobs:
       - name: Build ArcForge
         run: cargo build --locked --target "$TARGET" -p arcforge --features native-capture
       - name: Exercise real outbound file and directory drops
+        env:
+          TEST_BOUNDED_FILE_URLS: ${{ inputs.bounded_file_urls }}
         run: |
           set -euo pipefail
           output="$RUNNER_TEMP/arcforge-finder-evidence"
@@ -48,6 +55,10 @@ jobs:
           sw_vers > "$output/macos.txt"
           binary="$GITHUB_WORKSPACE/target/$TARGET/debug/arcforge"
           shasum -a 256 < "$binary" > "$output/binary-sha256.txt"
+          if [[ "$TEST_BOUNDED_FILE_URLS" == true ]]; then
+            export ARCFORGE_MACOS_DRAG_URLS_ONLY=1
+            export ARCFORGE_TRACE_MACOS_OUTBOUND_DRAG=1
+          fi
           python3 - "$output/ArchiveDrop.zip" <<'PY'
           import sys
           from zipfile import ZipFile
