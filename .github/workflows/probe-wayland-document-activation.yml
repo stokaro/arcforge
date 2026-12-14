@@ -2,6 +2,8 @@ name: Focus archive windows from a Wayland launch
 
 on:
   workflow_dispatch:
+  push:
+    branches: [probe/50-wayland-document-activation]
 
 permissions:
   contents: read
