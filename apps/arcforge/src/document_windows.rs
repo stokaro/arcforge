@@ -12,7 +12,7 @@ use crate::{DesktopApp, configured_workspace, platform};
 
 struct Child {
     window: DesktopApp,
-    activate: bool,
+    focus_on_first_frame: bool,
     pending_open: Option<PathBuf>,
 }
 
@@ -197,7 +197,7 @@ impl DocumentDesktop {
             id,
             Child {
                 window,
-                activate: false,
+                focus_on_first_frame: false,
                 pending_open: None,
             },
         );
@@ -211,10 +211,9 @@ impl DocumentDesktop {
             context.send_viewport_cmd_to(id, ViewportCommand::Visible(true));
         }
         if context.input(|input| input.raw.viewports.contains_key(&id)) {
-            context.send_viewport_cmd_to(id, ViewportCommand::Minimized(false));
-            context.send_viewport_cmd_to(id, ViewportCommand::Focus);
+            focus_window(id, context);
         } else if let Some(child) = self.children.get_mut(&id) {
-            child.activate = true;
+            child.focus_on_first_frame = true;
         }
     }
 
@@ -349,17 +348,24 @@ impl DocumentDesktop {
     }
 
     fn show_children(&self, context: &egui::Context) {
-        for (&id, child) in &self.children {
+        for &id in self.children.keys() {
             context.show_viewport_deferred(
                 id,
+                // Changing the builder's activation flag recreates the native
+                // window and its graphics surface. Focus is a window command.
                 platform::native_options(None)
                     .viewport
                     .with_title("ArcForge")
-                    .with_active(child.activate),
+                    .with_active(false),
                 |_, _| {},
             );
         }
     }
+}
+
+fn focus_window(id: ViewportId, context: &egui::Context) {
+    context.send_viewport_cmd_to(id, ViewportCommand::Minimized(false));
+    context.send_viewport_cmd_to(id, ViewportCommand::Focus);
 }
 
 impl eframe::App for DocumentDesktop {
@@ -392,6 +398,9 @@ impl eframe::App for DocumentDesktop {
                 context.request_repaint_of(id);
             }
         } else if let Some(child) = self.children.get_mut(&context.viewport_id()) {
+            if std::mem::take(&mut child.focus_on_first_frame) {
+                focus_window(context.viewport_id(), context);
+            }
             #[cfg(any(target_os = "linux", target_os = "freebsd"))]
             self.wayland_targets
                 .associate(frame, context, &child.window.wayland_drops);
@@ -450,7 +459,6 @@ impl eframe::App for DocumentDesktop {
             return;
         }
         if let Some(child) = self.children.get_mut(&id) {
-            child.activate = false;
             if self.closing.contains(&id) && !child.window.workspace.hold_window_close() {
                 child.window.workspace.save_layout(&context);
                 self.children.remove(&id);

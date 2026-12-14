@@ -1,0 +1,205 @@
+"""Exercise independent archive windows on the isolated X11 replay desktop."""
+
+import json
+import os
+from pathlib import Path
+import platform
+import subprocess
+import sys
+import zipfile
+
+import pyatspi
+
+from check_wayland_archive_close import active_helper
+from check_wayland_archive_go import editor_values, keys, wait, walk
+from check_wayland_window_captions import capture
+from check_x11_archive_open_scroll import xdotool
+
+
+TITLE = "Collection.zip — ArcForge"
+NORTH = "North.txt"
+SOUTH = "South.txt"
+INDEX = "Index.txt"
+RENAMED = "North revised.txt"
+
+
+def archive(path, *entries):
+    path.parent.mkdir()
+    with zipfile.ZipFile(path, "x") as output:
+        for name in entries:
+            output.writestr(zipfile.ZipInfo(name, (2026, 1, 15, 10, 30, 0)), f"Contents of {name}\n")
+    return path.read_bytes()
+
+
+def visible_windows(pid):
+    try:
+        windows = xdotool("search", "--onlyvisible", "--pid", str(pid), "--name", ".+")
+    except subprocess.CalledProcessError as error:
+        if error.returncode == 1:
+            return {}
+        raise
+    result = {}
+    for window in windows.splitlines():
+        try:
+            result[window] = xdotool("getwindowname", window)
+        except subprocess.CalledProcessError:
+            # A window can disappear between enumeration and the title query.
+            continue
+    return result
+
+
+def run(application, output, source):
+    output.mkdir()
+    settings = output / "settings"
+    settings.mkdir()
+    (settings / "settings.json").write_text(json.dumps({
+        "appearance": "light", "favorites_visible": False, "inspector_visible": False,
+        "window": {"width": 745, "height": 680},
+    }) + "\n")
+    north = output / "North shelf" / "Collection.zip"
+    south = output / "South shelf" / "Collection.zip"
+    original_north = archive(north, NORTH)
+    original_south = archive(south, SOUTH, INDEX)
+    alias = output / "Another name.zip"
+    os.link(north, alias)
+    desktop = pyatspi.Registry.getDesktop(0)
+    report = {"status": "failed", "source_commit": source, "os": platform.platform(),
+              "session": "x11", "input": "XTEST and Openbox native close", "steps": []}
+
+    def app_tree():
+        return next((app for app in desktop if app.name == "arcforge"), None)
+
+    def row(name):
+        app = app_tree()
+        return next((node for node in walk(app) if node.getRoleName() == "table row"
+                     and (node.name == name or node.name.startswith(f"{name},"))), None) if app else None
+
+    def editor():
+        app = app_tree()
+        return list(editor_values(app, focused_only=True)) if app else []
+
+    def activate(window):
+        xdotool("windowactivate", "--sync", window)
+        wait("the intended document to gain focus", lambda: xdotool("getactivewindow") == window)
+
+    def click_row(name):
+        item = wait(f"archive row {name}", lambda: row(name))
+        box = item.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+        assert box.width > 0 and box.height > 0, f"The row has no visible bounds: {name}"
+        xdotool("mousemove", str(box.x + min(62, box.width // 2)),
+                str(box.y + box.height // 2), "click", "1")
+        return xdotool("getactivewindow")
+
+    def step(name):
+        report["stage"] = name
+
+    def passed():
+        report["steps"].append(report["stage"])
+
+    env = {**os.environ, "ARCFORGE_PORTABLE_HOME": str(settings), "WINIT_UNIX_BACKEND": "x11"}
+    with (output / "application.log").open("wb") as log:
+        process = subprocess.Popen([application, "--", north, alias, south], env=env, stdout=log, stderr=log)
+        try:
+            step("Two distinct archives with the same basename and a duplicate through a hard link")
+
+            def document_windows():
+                if process.poll() is not None:
+                    raise AssertionError(f"ArcForge exited during document open: {process.returncode}")
+                candidates = visible_windows(process.pid)
+                if len(candidates) > 2:
+                    raise AssertionError(f"Opening two archives created extra windows: {candidates}")
+                if list(candidates.values()) == [TITLE, TITLE]:
+                    return candidates
+                return None
+
+            windows = wait("two document windows", document_windows)
+            assert list(windows.values()) == [TITLE, TITLE], windows
+            for index, window in enumerate(windows):
+                xdotool("windowsize", window, "745", "680")
+                xdotool("windowmove", window, str(20 + 800 * index), "60")
+            wait("a different native row in each document", lambda: row(NORTH) and row(SOUTH) and row(INDEX))
+            first = click_row(NORTH)
+            second = click_row(SOUTH)
+            assert {first, second} == set(windows), (first, second, windows)
+            passed()
+
+            step("Stage a rename in the first window without changing the second")
+            assert click_row(NORTH) == first
+            keys("68")  # The X11 keycode for F2, independent of the XKB layout.
+            wait("the first document's rename field", lambda: NORTH in editor())
+            keys("ctrl+a")
+            xdotool("type", "--clearmodifiers", RENAMED)
+            wait("the complete rename draft", lambda: RENAMED in editor())
+            keys("Return")
+            wait("the staged first document", lambda: xdotool("getwindowname", first) == f"*{TITLE}"
+                 and row(RENAMED) and not row(NORTH))
+            assert xdotool("getwindowname", second) == TITLE and row(SOUTH) and row(INDEX)
+            assert north.read_bytes() == alias.read_bytes() == original_north
+            assert south.read_bytes() == original_south
+            passed()
+
+            step("Search in the second window while the first keeps the staged rename")
+            activate(second)
+            keys("ctrl+f")
+            wait("the second document's empty search", lambda: "" in editor())
+            xdotool("type", "--clearmodifiers", "South")
+            wait("the second document's filtered list", lambda: row(SOUTH) and not row(INDEX))
+            assert row(RENAMED) and xdotool("getwindowname", first) == f"*{TITLE}"
+            capture(output, "01-independent-documents")
+            passed()
+
+            step("Cancel closing a dirty window while the other document remains open")
+            activate(first)
+            keys("alt+F4")
+
+            def alert():
+                active = xdotool("getactivewindow")
+                if active in (first, second):
+                    return None
+                return active if any(active_helper(process, helper) == int(xdotool("getwindowpid", active))
+                                     for helper in ("arcforge-alert-gtk", "zenity")) else None
+
+            wait("the active GTK close question", alert)
+            capture(output, "02-dirty-window-close-question")
+            keys("Escape")
+            wait("the first document to remain open", lambda: xdotool("getactivewindow") == first
+                 and xdotool("getwindowname", first) == f"*{TITLE}" and row(RENAMED))
+            assert row(SOUTH) and not row(INDEX)
+            passed()
+
+            step("Close the first window and keep the second window's search")
+            keys("ctrl+z")
+            wait("the first document to undo its staged change", lambda: xdotool("getwindowname", first) == TITLE
+                 and row(NORTH) and not row(RENAMED))
+            keys("alt+F4")
+            wait("only the second document to remain visible", lambda: visible_windows(process.pid) == {second: TITLE})
+            activate(second)
+            assert row(SOUTH) and not row(INDEX)
+            capture(output, "03-second-document-after-closing-first")
+            keys("Escape")
+            wait("the second document to clear its search", lambda: row(SOUTH) and row(INDEX))
+            keys("alt+F4")
+            assert process.wait(timeout=15) == 0
+            assert north.read_bytes() == alias.read_bytes() == original_north
+            assert south.read_bytes() == original_south
+            passed()
+            report["status"] = "passed"
+        except Exception as error:
+            report["error"] = str(error)
+            report["visible_windows"] = visible_windows(process.pid)
+            capture(output, "failure")
+            raise
+        finally:
+            (output / "replay.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=5)
+
+
+if __name__ == "__main__":
+    assert os.environ.get("ARCFORGE_REPLAY_SESSION") == "x11", "Run on the isolated X11 replay desktop"
+    run(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), sys.argv[3])
