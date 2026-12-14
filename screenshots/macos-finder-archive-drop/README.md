@@ -74,3 +74,20 @@ On both systems, **Review Replacement…** leads to a separate confirmation
 while Finder still shows the original 27-byte file. Cancel preserves those
 bytes. Replace leaves just the 12-byte `Guide.txt` from the ZIP. The replay
 compares the ZIP byte for byte and waits for recovery copies to be cleared.
+
+## Conflicts in a selection
+
+| macOS | Scene | Native artifact |
+| --- | --- | --- |
+| 15.8.3 (24H241) | [Replace one file after keeping both copies of the other](07-macos-15-finder-mixed-batch.png) | [ARM64 replay](https://github.com/stokaro/arcforge/actions/runs/49354939014/artifacts/16791334536) |
+| 26.7.3 (25G342) | [Review the later conflict before writing the first file](08-macos-26-finder-later-name-review.png) | [ARM64 replay](https://github.com/stokaro/arcforge/actions/runs/49354939014/artifacts/16790624681) |
+
+The [native replay](https://github.com/stokaro/arcforge/actions/runs/49354939014)
+built the debug ArcForge executable with `native-capture` at
+`85a9a8f3bb14e42427d31dd7d94c0c2777d73b8a`. Both captures are original
+1024 × 768 whole-display frames from the light 1× desktop with native chrome.
+On both systems, the test chose Keep Both for one conflict and confirmed
+a replacement for the other. It checked the filename shown in each native
+question and inspected each result. A separate replay changed the
+reviewed destination after the confirmation appeared and confirmed the
+remaining promise did not write. The source ZIP was unchanged.
