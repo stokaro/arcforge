@@ -1,5 +1,6 @@
 """Verify Linux archive context actions through native pointer and keyboard input."""
 
+from contextlib import suppress
 import hashlib
 import json
 import os
@@ -19,32 +20,40 @@ from check_x11_archive_open_scroll import xdotool
 
 SHORTCUT = re.compile(r" (?:(?:Ctrl|Shift|Alt)\+.+|F\d+|Space|Delete)$")
 HANDLER = "Archive Menu Verifier"
+MENU_BAR = {"File", "Edit", "View", "Go", "Help"}
 GROUP = (NAMES[1], NAMES[3])
 
 
 def register_verifier(output):
-    applications = Path(os.environ["XDG_DATA_HOME"]) / "applications"
+    data = Path(os.environ["XDG_DATA_HOME"]).resolve()
+    if data != output.parent / "data":
+        raise SystemExit("The desktop verifier needs the disposable launcher's data directory.")
+    applications = data / "applications"
     applications.mkdir(exist_ok=True)
     script = output / "record-open-with.py"
     script.write_text('''from pathlib import Path
+import hashlib
 import json
 import sys
 
-path = Path(sys.argv[1])
-reply = Path(__file__).with_name("open-with-result.json")
+output = Path(__file__).parent.resolve()
+path = Path(sys.argv[1]).resolve(strict=True)
+if not path.is_relative_to(output / "handoff") or path.name not in {"Entry 03.txt", "Entry 07.txt"}:
+    raise SystemExit("The handler was offered something outside the replay temporary copies.")
+with path.open("rb") as file:
+    contents = file.read(129)
+if len(contents) > 128:
+    raise SystemExit("The offered fixture exceeds the test payload size.")
+reply = output / f"opened-{path.name}.json"
 pending = reply.with_suffix(".pending")
-pending.write_text(json.dumps({"name": path.name, "bytes": path.read_bytes().hex()}))
+pending.write_text(json.dumps({"name": path.name, "length": len(contents),
+                               "sha256": hashlib.sha256(contents).hexdigest()}))
 pending.replace(reply)
 ''')
     desktop_id = "org.stokaro.arcforge-menu-verifier.desktop"
-    (applications / desktop_id).write_text(
-        f'[Desktop Entry]\nType=Application\nName={HANDLER}\nExec="{sys.executable}" "{script}" %f\n'
-        'Terminal=false\nMimeType=text/plain;\n'
-    )
-    # The replay launcher gives every run a fresh XDG config and data root.
-    associations = Path(os.environ["XDG_CONFIG_HOME"]) / "mimeapps.list"
-    associations.write_text(f"[Added Associations]\ntext/plain={desktop_id};\n")
-    return output / "open-with-result.json"
+    with (applications / desktop_id).open("x") as entry:
+        entry.write(f'[Desktop Entry]\nType=Application\nName={HANDLER}\nExec="{sys.executable}" "{script}" %f\n'
+                    'Terminal=false\nMimeType=text/plain;\n')
 
 
 def replay(application, output, source):
@@ -58,7 +67,10 @@ def replay(application, output, source):
         for name, contents in payload.items():
             archive.writestr(ZipInfo(name, (2026, 1, 15, 10, 30, 0)), contents)
     original = fixture.read_bytes()
-    received = register_verifier(output)
+    handoff = output / "handoff"
+    handoff.mkdir(mode=0o700)
+    os.environ["TMPDIR"] = str(handoff)
+    register_verifier(output)
     desktop = Desktop(scale=1)
     accessibility = pyatspi.Registry.getDesktop(0)
     with application.open("rb") as executable:
@@ -84,7 +96,8 @@ def replay(application, output, source):
     def menu():
         root = workspace()
         return {SHORTCUT.sub("", item.name): item for item in walk(root)
-                if "menu item" in item.getRoleName() and item.getState().contains(pyatspi.STATE_SHOWING)} if root else {}
+                if "menu item" in item.getRoleName() and item.getState().contains(pyatspi.STATE_SHOWING)
+                and item.name not in MENU_BAR} if root else {}
 
     def capture(label, expected):
         filename = f"{len(report['checks']) + 1:02}-{label}.png"
@@ -150,8 +163,9 @@ def replay(application, output, source):
         def record_menu(label, scope, command, names):
             def expected():
                 items = menu()
-                return (command in items and selection() == names and
-                        (("Delete Selected" in items) == (scope != "background")))
+                markers = ({"Extract All…", "as Outline"} if scope == "background"
+                           else {"Extract Selected…", "Delete Selected"})
+                return command in items and markers <= items.keys() and selection() == names
             wait(f"{scope} menu with {command}", expected)
             return capture(label, expected)
 
@@ -196,8 +210,9 @@ def replay(application, output, source):
             report["checks"].append({"route": route, "scope": "background", "command": "Select All",
                                      "affected": selection(), "menu": menu_frame, "result": result_frame})
 
-            received.unlink(missing_ok=True)
-            name = NAMES[2]
+            name = NAMES[2] if route == "pointer" else NAMES[6]
+            received = output / f"opened-{name}.json"
+            assert not received.exists()
             click_row(name)
             wait("only the row to hand off", lambda: selection() == (name,))
             open_at_selection(route, name)
@@ -216,10 +231,11 @@ def replay(application, output, source):
                 keys("Return")
             wait("the selected archive member delivered to the real desktop handler", lambda: received.is_file() and not menu())
             result = json.loads(received.read_text())
-            assert result == {"name": name, "bytes": payload[name].hex()}, result
+            digest = hashlib.sha256(payload[name]).hexdigest()
+            assert result == {"name": name, "length": len(payload[name]), "sha256": digest}, "Wrong fixture handoff"
             assert selection() == (name,) and visible() == NAMES and fixture.read_bytes() == original
             report["checks"].append({"route": route, "scope": "submenu", "command": HANDLER,
-                                     "affected": (name,), "received_sha256": hashlib.sha256(payload[name]).hexdigest(),
+                                     "affected": (name,), "received_sha256": digest,
                                      "menu": parent_frame, "submenu": submenu_frame})
 
         report["wayland"] = app.scale_record()
@@ -228,15 +244,19 @@ def replay(application, output, source):
         report["status"] = "passed"
     except Exception as error:
         report["failure"] = str(error)
-        report["last_visible"] = visible()
-        report["last_selection"] = selection()
-        report["last_menu"] = list(menu())
-        desktop.frame().save(output / "failure.png")
+        with suppress(Exception):
+            report["last_visible"] = visible()
+            report["last_selection"] = selection()
+            report["last_menu"] = list(menu())
+        with suppress(Exception):
+            desktop.frame().save(output / "failure.png")
         raise
     finally:
-        if app is not None:
-            app.close()
-        (output / "replay.json").write_text(json.dumps(report, indent=2) + "\n")
+        try:
+            if app is not None:
+                app.close()
+        finally:
+            (output / "replay.json").write_text(json.dumps(report, indent=2) + "\n")
 
 
 if __name__ == "__main__":
