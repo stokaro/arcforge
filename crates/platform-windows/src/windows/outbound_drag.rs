@@ -120,12 +120,12 @@ impl PreparedDrop {
         published: bool,
         detached: bool,
     ) -> Option<Keep> {
-        if copied {
-            None
-        } else if detached && published {
-            // A receiver could still be reading paths which we already
-            // gave it. Retain the copies or stage before releasing it.
+        if detached && published {
+            // Explorer may report a logical copy while it still needs the
+            // paths. Retain them when the source stops before completion.
             self.keep.take().or_else(|| self.retain_stage.take())
+        } else if copied {
+            None
         } else if handed_to_app(outcome, negotiated, false) || (outcome.is_err() && published) {
             self.keep.take()
         } else {
@@ -1385,13 +1385,20 @@ mod tests {
     }
 
     #[test]
-    fn stopping_keeps_only_already_published_staging() {
+    fn stopping_keeps_published_files_even_after_tentative_copy_feedback() {
         for published in [false, true] {
-            let mut stage =
-                PreparedDrop::staged(vec![PathBuf::from(r"C:\copy\Notes.txt")], || Ok(()));
-            let keep =
-                stage.retain_after_drop(DRAGDROP_S_CANCEL, DROPEFFECT_COPY, false, published, true);
-            assert_eq!(keep.is_some(), published);
+            for copied in [false, true] {
+                let mut stage =
+                    PreparedDrop::staged(vec![PathBuf::from(r"C:\copy\Notes.txt")], || Ok(()));
+                let keep = stage.retain_after_drop(
+                    DRAGDROP_S_CANCEL,
+                    DROPEFFECT_COPY,
+                    copied,
+                    published,
+                    true,
+                );
+                assert_eq!(keep.is_some(), published);
+            }
         }
     }
 
