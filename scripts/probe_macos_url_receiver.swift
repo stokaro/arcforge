@@ -46,6 +46,11 @@ final class DropView: NSView {
         self.sourceFile = sourceFile
         super.init(frame: frame)
         registerForDraggedTypes([.fileURL])
+        if sourceFile != nil {
+            setAccessibilityElement(true)
+            setAccessibilityRole(.group)
+            setAccessibilityLabel("Legacy file drag source")
+        }
     }
 
     required init?(coder: NSCoder) { nil }
@@ -60,7 +65,8 @@ final class DropView: NSView {
         guard let sourceFile else { return super.mouseDown(with: event) }
         let point = convert(event.locationInWindow, from: nil)
         let icon = NSRect(x: point.x - 16, y: point.y - 16, width: 32, height: 32)
-        print("AppKit dragFile started: \(dragFile(sourceFile, from: icon, slideBack: true, event: event))")
+        let started = dragFile(sourceFile, from: icon, slideBack: true, event: event)
+        FileHandle.standardError.write(Data("AppKit dragFile started: \(started)\n".utf8))
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
@@ -92,6 +98,7 @@ let window = NSWindow(contentRect: NSRect(x: 120, y: 120, width: 520, height: 20
                       styleMask: [.titled, .miniaturizable, .resizable], backing: .buffered, defer: false)
 let sourceFile = CommandLine.arguments.dropFirst().first
 window.title = sourceFile == nil ? "File URL Receiver" : "Legacy file drag"
+if sourceFile != nil { window.level = .floating }
 let view = DropView(frame: NSRect(x: 0, y: 0, width: 520, height: 200), output: output, sourceFile: sourceFile)
 view.autoresizingMask = [.width, .height]
 window.contentView = view

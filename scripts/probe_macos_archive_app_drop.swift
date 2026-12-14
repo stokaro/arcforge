@@ -481,14 +481,29 @@ func settledDockItem(_ title: String) throws -> CGRect {
             legacy.arguments = [legacyFile.path]
             try legacy.run()
             defer { if legacy.isRunning { legacy.terminate() } }
+            let legacyApplication = try wait("The legacy drag app did not register") {
+                NSRunningApplication(processIdentifier: legacy.processIdentifier)
+            }
             let legacyApp = AXUIElementCreateApplication(legacy.processIdentifier)
+            AXUIElementSetMessagingTimeout(legacyApp, 0.7)
             let legacyWindow = try wait("The legacy drag source did not open") {
                 windows(legacyApp).first { attribute($0, "AXTitle") as? String == "Legacy file drag" }
             }
             try place(legacyWindow, CGRect(x: screen.minX + 8, y: screen.minY + 40, width: 400, height: 220))
-            let legacyFrame = try wait("The legacy drag window geometry is unavailable") { bounds(legacyWindow) }
-            let legacyPoint = CGPoint(x: legacyFrame.midX, y: legacyFrame.midY)
-            try require(hit(legacyPoint, owner: legacy.processIdentifier), "The legacy drag source is covered")
+            _ = legacyApplication.activate()
+            _ = AXUIElementPerformAction(legacyWindow, kAXRaiseAction as CFString)
+            let legacyPoint: CGPoint
+            do {
+                legacyPoint = try wait("The legacy drag source did not become visible") {
+                    guard let frame = bounds(legacyWindow) else { return nil }
+                    let point = CGPoint(x: frame.midX, y: frame.midY)
+                    return hit(point, owner: legacy.processIdentifier) ? point : nil
+                }
+            } catch {
+                try? capture(output, "diag-06-source-covered")
+                print("Legacy drag window frame: \(String(describing: bounds(legacyWindow)))")
+                throw error
+            }
             try require(hit(target, owner: finderApp.processIdentifier), "The Finder target is covered")
             _ = try drag(to: target, cancel: false, frame: "diag-06-held-appkit-file", from: legacyPoint)
             let openedLegacy = try? wait("TextEdit did not open the AppKit legacy drag file") {
