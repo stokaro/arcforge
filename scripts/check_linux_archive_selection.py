@@ -26,6 +26,61 @@ ORIGIN_PROBE = (720, 450)
 POINTER = re.compile(r"wl_pointer[@#]\d+\.enter\(\d+, wl_surface[@#](\d+), (-?[\d.]+), (-?[\d.]+)\)")
 
 
+FOCUS_WINDOW = """
+import gi
+
+gi.require_version("Gtk", "4.0")
+from gi.repository import Gtk
+
+app = Gtk.Application(application_id="org.stokaro.ArcForge.SelectionProbe")
+
+
+def show(application):
+    window = Gtk.ApplicationWindow(application=application, title="Selection focus probe")
+    window.set_default_size(240, 100)
+    window.set_child(Gtk.Label(label="Focus probe"))
+    window.connect("notify::is-active", lambda target, _: print(
+        "active" if target.is_active() else "inactive", flush=True))
+    window.present()
+
+
+app.connect("activate", show)
+app.run([])
+"""
+
+
+def focus_elsewhere(desktop, output, archive_focused):
+    log_path = output / "focus-window.log"
+    environment = {**os.environ, "GDK_BACKEND": "wayland"}
+    environment.pop("DISPLAY", None)
+    with log_path.open("wb") as log:
+        helper = subprocess.Popen([sys.executable, "-B", "-c", FOCUS_WINDOW], env=environment,
+                                  stdout=log, stderr=subprocess.STDOUT)
+    try:
+        def visible_label():
+            assert helper.poll() is None, "The focus window exited"
+            words = ocr(desktop.frame())
+            return next((first for first, second in zip(words, words[1:])
+                         if first["text"] == "Focus" and second["text"] == "probe"
+                         and first["line"] == second["line"]), None)
+
+        label = wait("the second native window", visible_label)
+        desktop.click((label["x"] + label["w"] // 2, label["y"] + label["h"] // 2))
+        wait("the second window to gain focus and the archive to lose it", lambda: (
+            log_path.read_text(errors="replace").splitlines()[-1:] == ["active"] and not archive_focused()
+        ))
+        return helper
+    except BaseException:
+        stop_focus_window(helper)
+        raise
+
+
+def stop_focus_window(helper):
+    if helper.poll() is None:
+        helper.terminate()
+    helper.wait(timeout=5)
+
+
 def row_nodes(accessibility):
     app = next((node for node in accessibility if node.name == "arcforge"), None)
     if app is None:
@@ -129,7 +184,25 @@ def replay(application, output, source):
         click_row(5, "Control_L")
         record("ctrl-add", (*NAMES[:4], NAMES[5]))
         click_row(5, "Control_L")
-        record("ctrl-remove", NAMES[:4])
+        active = record("ctrl-remove", NAMES[:4])
+        focus_window = focus_elsewhere(desktop, output, lambda: window()["keyboard_focus"])
+        try:
+            inactive = record("inactive-selection", NAMES[:4])
+            assert report["checks"][-1]["keyboard_focus"] is False
+            points = {}
+            for label, name in (("selected", NAMES[0]), ("unselected", NAMES[4])):
+                box = boxes[name]
+                points[label] = screen_for((box.x + 10, box.y + box.height // 2))
+            report["selection_colors"] = {
+                label: {kind: frame.getpixel(point) for kind, frame in (("active", active), ("inactive", inactive))}
+                for label, point in points.items()
+            }
+            colors = report["selection_colors"]
+            assert colors["unselected"]["active"] == colors["unselected"]["inactive"], colors
+            assert colors["selected"]["inactive"] != colors["unselected"]["inactive"], colors
+        finally:
+            stop_focus_window(focus_window)
+        wait("the archive to regain keyboard focus", lambda: window()["keyboard_focus"])
         keys("ctrl+a")
         record("select-all", NAMES)
         click((last.x + min(60, last.width // 2), last.y + 3 * last.height))
