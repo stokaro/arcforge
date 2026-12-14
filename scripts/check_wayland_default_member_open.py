@@ -77,7 +77,10 @@ def show(application):
 
 
 app.connect("activate", show)
-raise SystemExit(app.run([]))
+status = app.run([])
+if status == 0:
+    (output / "receiver-closed").touch(exist_ok=False)
+raise SystemExit(status)
 ''')
     applications.mkdir(exist_ok=True)
     with (applications / DESKTOP_ID).open("x") as entry:
@@ -197,7 +200,8 @@ def replay(application, output, source):
         capture("02-focused-default-viewer", receiver_focused)
         report["steps"]["focus_transferred"] = True
         keys("ctrl+q")
-        wait("the receiver to close and focus to return", lambda: not receiving_windows() and archive_focused())
+        wait("the receiver's event loop to exit and focus to return",
+             lambda: (output / "receiver-closed").is_file() and archive_focused())
         assert copy.read_bytes() == CONTENTS and record.is_file()
         report["steps"]["copy_retained_after_viewer_close"] = True
 
