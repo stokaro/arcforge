@@ -70,3 +70,63 @@ jobs:
             ${{ runner.temp }}/arcforge-archive-move/flow/replay.json
             ${{ runner.temp }}/arcforge-archive-move/flow/application/wayland-client.log
           retention-days: 14
+
+  windows-archive-move:
+    name: ${{ matrix.runner }} Move Archive To
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-2025, target: x86_64-pc-windows-msvc }
+          - { runner: windows-11-arm, target: aarch64-pc-windows-msvc }
+    env:
+      TARGET: ${{ matrix.target }}
+      PRODUCT_SOURCE: 194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49
+      PACKAGE_RUN: "49383728138"
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the packaged ArcForge build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $packageRun = gh run view $env:PACKAGE_RUN --repo $env:GITHUB_REPOSITORY --json headSha,jobs | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $packageRun.headSha -cne $env:PRODUCT_SOURCE -or
+              -not ($packageRun.jobs | Where-Object { $_.name -ceq "Native $env:TARGET" -and $_.conclusion -ceq 'success' })) {
+              throw 'Unexpected or failed Windows source job.'
+          }
+          $dist = Join-Path $env:RUNNER_TEMP 'package'
+          $bundle = "arcforge-0.1.0-dev-$env:TARGET"
+          gh run download $env:PACKAGE_RUN --repo $env:GITHUB_REPOSITORY --name "arcforge-$env:TARGET" --dir $dist
+          if ($LASTEXITCODE -ne 0) { throw 'Could not download the verified package.' }
+          $archive = Join-Path $dist "$bundle.zip"
+          $expected = ((Get-Content -LiteralPath "$archive.sha256" -Raw).Trim() -split '\s+')[0]
+          if ((Get-FileHash -LiteralPath $archive).Hash -ine $expected) { throw 'Package checksum mismatch.' }
+          Expand-Archive -LiteralPath $archive -DestinationPath $dist
+          $application = Join-Path $dist $bundle
+          $info = Get-Content -LiteralPath (Join-Path $application 'BUILD-INFO.json') -Raw | ConvertFrom-Json
+          if ($info.source_commit -cne $env:PRODUCT_SOURCE -or $info.target -cne $env:TARGET -or $info.source_dirty -ne $false) {
+              throw 'Packaged build identity mismatch.'
+          }
+          $null = New-Item -ItemType Directory -Force -Path "target/$env:TARGET"
+          Move-Item -LiteralPath $application -Destination "target/$env:TARGET/debug"
+      - name: Prepare the native GUI renderer
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Replay Move Archive To with native input
+        run: ./scripts/run_windows_native_desktop.ps1 -Check ArchiveMove -Output "$env:RUNNER_TEMP/arcforge-archive-move"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: archive-move-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/arcforge-archive-move/*.log
+            ${{ runner.temp }}/arcforge-archive-move/*.png
+            ${{ runner.temp }}/arcforge-archive-move/replay.json
+          retention-days: 14
