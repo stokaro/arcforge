@@ -65,6 +65,7 @@ impl ResolvedRequests {
 pub(crate) struct DocumentDesktop {
     root: DesktopApp,
     root_hidden: bool,
+    last_focused: ViewportId,
     children: BTreeMap<ViewportId, Child>,
     next_child: u64,
     settings: Option<PathBuf>,
@@ -95,6 +96,7 @@ impl DocumentDesktop {
         Self {
             root,
             root_hidden: false,
+            last_focused: ViewportId::ROOT,
             children: BTreeMap::new(),
             next_child: 0,
             settings,
@@ -109,8 +111,6 @@ impl DocumentDesktop {
     }
 
     fn route(&mut self, context: &egui::Context) {
-        self.queued
-            .extend(self.source.take().into_iter().map(DocumentRequest::System));
         if let Some(resolving) = &self.resolving {
             match resolving.try_recv() {
                 Ok(mut resolved) => {
@@ -142,6 +142,12 @@ impl DocumentDesktop {
                         .report_window_open_failure("The archive routing worker stopped.");
                 }
             }
+        }
+        // Let the transport keep its backpressure while a filesystem lookup
+        // is pending or waiting to be restarted after a window change.
+        if self.queued.is_empty() {
+            self.queued
+                .extend(self.source.take().into_iter().map(DocumentRequest::System));
         }
         if self.queued.is_empty() {
             return;
@@ -318,6 +324,23 @@ impl DocumentDesktop {
         resolved: &ResolvedRequests,
         context: &egui::Context,
     ) {
+        if request.paths.is_empty() && request.unresolved == 0 {
+            if request.activated {
+                let id = if self.children.contains_key(&self.last_focused) {
+                    self.last_focused
+                } else if self.root_hidden {
+                    self.children
+                        .keys()
+                        .next()
+                        .copied()
+                        .unwrap_or(ViewportId::ROOT)
+                } else {
+                    ViewportId::ROOT
+                };
+                self.activate(id, context);
+            }
+            return;
+        }
         let mut activated = None;
         for path in request.paths {
             let id = if let Some((id, window)) = self.window_holding(&path, resolved) {
@@ -387,6 +410,9 @@ impl eframe::App for DocumentDesktop {
     }
 
     fn logic(&mut self, context: &egui::Context, frame: &mut eframe::Frame) {
+        if context.input(|input| input.viewport().focused == Some(true)) {
+            self.last_focused = context.viewport_id();
+        }
         if context.viewport_id() == ViewportId::ROOT {
             #[cfg(any(target_os = "linux", target_os = "freebsd"))]
             self.wayland_targets

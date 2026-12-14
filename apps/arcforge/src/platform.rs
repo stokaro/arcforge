@@ -2764,17 +2764,23 @@ fn preset_titles(menu: arcforge_ui_egui::PresetMenu) -> arcforge_platform_macos:
 /// open-documents Apple events, which must be listened for before the event
 /// loop starts: the one that launched the application arrives while AppKit
 /// finishes launching, before the first frame. Windows and Linux pass the
-/// startup path on the command line and deliver nothing here.
+/// startup paths on the command line. On freedesktop desktops a second launch
+/// sends those paths to the application's existing session-bus listener.
 #[derive(Default)]
 pub(crate) struct OpenRequestListener {
     #[cfg(target_os = "macos")]
     requests: Option<arcforge_platform_macos::OpenRequests>,
+    #[cfg(target_os = "linux")]
+    requests: Option<arcforge_platform_linux::desktop_open::OpenRequests>,
 }
 
 impl OpenRequestListener {
-    pub(crate) fn start() -> Self {
+    pub(crate) fn start(
+        _settings: Option<&std::path::Path>,
+        _paths: &[std::path::PathBuf],
+    ) -> Result<Option<Self>, String> {
         #[cfg(target_os = "macos")]
-        match arcforge_platform_macos::OpenRequests::listen() {
+        let listener = match arcforge_platform_macos::OpenRequests::listen() {
             Ok(requests) => Self {
                 requests: Some(requests),
             },
@@ -2782,9 +2788,24 @@ impl OpenRequestListener {
                 eprintln!("arcforge: files opened from Finder will not reach ArcForge: {error}");
                 Self::default()
             }
-        }
-        #[cfg(not(target_os = "macos"))]
-        Self::default()
+        };
+        #[cfg(target_os = "linux")]
+        let listener = {
+            use arcforge_platform_linux::desktop_open::{Launch, listen_or_forward};
+            match _settings.and_then(std::path::Path::parent) {
+                Some(profile) => match listen_or_forward(profile, _paths)? {
+                    Launch::Primary(requests) => Self {
+                        requests: Some(requests),
+                    },
+                    Launch::Forwarded => return Ok(None),
+                    Launch::BusUnavailable => Self::default(),
+                },
+                None => Self::default(),
+            }
+        };
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        let listener = Self::default();
+        Ok(Some(listener))
     }
 
     /// Route requests to the window drawn by `context`, waking it when one
@@ -2796,13 +2817,38 @@ impl OpenRequestListener {
         #[cfg(target_os = "macos")]
         if let Some(requests) = self.requests {
             let repaint = context.clone();
-            requests.set_waker(move || repaint.request_repaint());
+            requests.set_waker(move || repaint.request_repaint_of(eframe::egui::ViewportId::ROOT));
             return crate::open_requests::OpenRequestRouter::new(Some(Box::new(MacOpenRequests(
                 requests,
             ))));
         }
+        #[cfg(target_os = "linux")]
+        if let Some(requests) = self.requests {
+            let repaint = context.clone();
+            requests.set_waker(move || repaint.request_repaint_of(eframe::egui::ViewportId::ROOT));
+            return crate::open_requests::OpenRequestRouter::new(Some(Box::new(
+                LinuxOpenRequests(requests),
+            )));
+        }
         let _ = context;
         crate::open_requests::OpenRequestRouter::new(None)
+    }
+}
+
+#[cfg(target_os = "linux")]
+struct LinuxOpenRequests(arcforge_platform_linux::desktop_open::OpenRequests);
+
+#[cfg(target_os = "linux")]
+impl crate::open_requests::OpenRequestSource for LinuxOpenRequests {
+    fn take(&mut self) -> Vec<crate::open_requests::SystemRequest> {
+        self.0
+            .take()
+            .map(|paths| crate::open_requests::SystemRequest {
+                paths,
+                unresolved: 0,
+                activated: true,
+            })
+            .collect()
     }
 }
 

@@ -61,6 +61,8 @@ def run(application, output, source):
     original_south = archive(south, SOUTH, INDEX)
     alias = output / "Another name.zip"
     os.link(north, alias)
+    native_alias = output / os.fsdecode(b"-Non-UTF-8 \xff archive.zip")
+    os.link(north, native_alias)
     desktop = pyatspi.Registry.getDesktop(0)
     report = {"status": "failed", "source_commit": source, "os": platform.platform(),
               "session": "x11", "input": "XTEST and Openbox native close", "steps": []}
@@ -95,11 +97,15 @@ def run(application, output, source):
     def passed():
         report["steps"].append(report["stage"])
 
-    env = {**os.environ, "ARCFORGE_PORTABLE_HOME": str(settings), "WINIT_UNIX_BACKEND": "x11"}
+    env = {**os.environ, "ARCFORGE_PORTABLE_HOME": str(settings), "WINIT_UNIX_BACKEND": "x11",
+           "PATH": f"{application.parent}{os.pathsep}{os.environ['PATH']}"}
     with (output / "application.log").open("wb") as log:
-        process = subprocess.Popen([application, "--", north, alias, south], env=env, stdout=log, stderr=log)
+        process = subprocess.Popen([application, "--", north], env=env, stdout=log, stderr=log)
         try:
-            step("Two distinct archives with the same basename and a duplicate through a hard link")
+            step("Two launches route a relative hard link and a second same-named archive to one process")
+            wait("the first process to open its archive", lambda: len(visible_windows(process.pid)) == 1 and row(NORTH))
+            subprocess.run([application, "--", native_alias.name, south.relative_to(output)], cwd=output,
+                           env=env, stdout=log, stderr=log, check=True, timeout=10)
 
             def document_windows():
                 if process.poll() is not None:
@@ -150,6 +156,15 @@ def run(application, output, source):
             capture(output, "01-independent-documents")
             passed()
 
+            step("Open the hard link from the installed desktop entry and focus the original staged archive")
+            entry = Path(__file__).resolve().parents[1] / "assets/brand/org.stokaro.arcforge.desktop"
+            subprocess.run(["gio", "launch", entry, alias], env=env,
+                           stdout=log, stderr=log, check=True, timeout=10)
+            wait("the original archive window to gain focus", lambda: xdotool("getactivewindow") == first)
+            assert visible_windows(process.pid) == {first: f"*{TITLE}", second: TITLE}
+            assert row(RENAMED) and row(SOUTH) and not row(INDEX)
+            passed()
+
             step("Cancel closing a dirty window while the other document remains open")
             activate(first)
             keys("alt+F4")
@@ -191,7 +206,7 @@ def run(application, output, source):
             wait("the second document to clear its search", lambda: row(SOUTH) and row(INDEX))
             keys("alt+F4")
             assert process.wait(timeout=15) == 0
-            assert north.read_bytes() == alias.read_bytes() == original_north
+            assert north.read_bytes() == alias.read_bytes() == native_alias.read_bytes() == original_north
             assert south.read_bytes() == original_south
             passed()
             report["status"] = "passed"

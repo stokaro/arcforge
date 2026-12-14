@@ -16,6 +16,8 @@
 
 pub mod applications;
 #[cfg(target_os = "linux")]
+pub mod desktop_open;
+#[cfg(target_os = "linux")]
 mod file_chooser;
 #[cfg(target_os = "linux")]
 mod file_icons;

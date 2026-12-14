@@ -147,8 +147,6 @@ fn main() -> ExitCode {
         Startup::Desktop(paths) => paths,
     };
 
-    // Read a bounded set of system font files before the UI event loop starts.
-    arcforge_ui_egui::typography::prepare();
     let settings = match arcforge_ui_egui::settings_path() {
         Ok(settings) => settings,
         Err(error) => {
@@ -156,6 +154,18 @@ fn main() -> ExitCode {
             None
         }
     };
+    // Install the AppKit listener before launch events arrive. On Linux a
+    // forwarded launch can exit without loading fonts or starting the UI.
+    let open_requests = match platform::OpenRequestListener::start(settings.as_deref(), &paths) {
+        Ok(Some(listener)) => listener,
+        Ok(None) => return ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("arcforge: could not send the open request to the running ArcForge: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    // Read a bounded set of system font files before the UI event loop starts.
+    arcforge_ui_egui::typography::prepare();
     // The window has to be created at its size, so the size is read before
     // the rest of the settings.
     #[cfg(not(target_os = "macos"))]
@@ -167,9 +177,6 @@ fn main() -> ExitCode {
     #[cfg(target_os = "macos")]
     let restored = None;
     let options = platform::native_options(restored);
-    // Before the event loop: on macOS the files ArcForge was launched to open
-    // arrive while it finishes launching, not on the command line.
-    let open_requests = platform::OpenRequestListener::start();
     match eframe::run_native(
         "ArcForge",
         options,

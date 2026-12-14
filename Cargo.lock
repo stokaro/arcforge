@@ -378,6 +378,7 @@ dependencies = [
  "futures-lite",
  "percent-encoding",
  "raw-window-handle",
+ "sha2 0.10.9",
  "tempfile",
  "wayland-client",
  "x11rb",

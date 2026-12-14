@@ -1,0 +1,255 @@
+//! Finder delivers open requests to the running application on macOS. A
+//! freedesktop file manager starts the desktop entry's executable instead.
+//! Use a session-bus name to give that launch to the existing desktop.
+
+use std::ffi::{OsStr, OsString};
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use futures_lite::future::block_on;
+use sha2::{Digest, Sha256};
+use zbus::fdo::{self, RequestNameFlags};
+use zbus::{Connection, Proxy, connection};
+
+const OBJECT: &str = "/com/stokaro/ArcForge/DesktopOpen";
+const INTERFACE: &str = "com.stokaro.ArcForge.DesktopOpen1";
+const TIMEOUT: Duration = Duration::from_secs(3);
+const MAX_REQUEST_BYTES: usize = 8 * 1024 * 1024;
+const PENDING_REQUESTS: usize = 16;
+
+type Wake = Arc<Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>;
+
+/// Keep the session-bus name for the lifetime of the desktop window registry.
+pub struct OpenRequests {
+    _connection: Connection,
+    incoming: Receiver<Vec<PathBuf>>,
+    wake: Wake,
+}
+
+impl OpenRequests {
+    /// Wake the desktop when requests arrive after the event loop starts.
+    /// Requests received before startup are waiting for the first frame.
+    pub fn set_waker(&self, wake: impl Fn() + Send + Sync + 'static) {
+        *self.wake.lock().unwrap_or_else(|error| error.into_inner()) = Some(Arc::new(wake));
+    }
+
+    pub fn take(&self) -> impl Iterator<Item = Vec<PathBuf>> + '_ {
+        self.incoming.try_iter().take(PENDING_REQUESTS)
+    }
+}
+
+pub enum Launch {
+    Primary(OpenRequests),
+    Forwarded,
+    BusUnavailable,
+}
+
+/// Listen in this process or deliver its arguments to the existing desktop.
+/// A session without a bus can still launch normally. After discovering an
+/// owner, return delivery errors to the caller so it cannot start a second
+/// writer after an ambiguous acknowledgement.
+pub fn listen_or_forward(profile: &Path, paths: &[PathBuf]) -> Result<Launch, String> {
+    block_on(start(profile, paths))
+}
+
+async fn start(profile: &Path, paths: &[PathBuf]) -> Result<Launch, String> {
+    let variable = |key| std::env::var_os(key).filter(|value| !value.is_empty());
+    let session = if let Some(wayland) = variable("WAYLAND_DISPLAY") {
+        // A Wayland socket can be named relative to the session runtime
+        // directory or carry an absolute path of its own.
+        let runtime = variable("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_default();
+        Some(runtime.join(wayland).into_os_string())
+    } else {
+        variable("DISPLAY").or_else(|| variable("XDG_SESSION_ID"))
+    };
+    let name = desktop_name(profile, session.as_deref());
+    let (send, incoming) = mpsc::sync_channel(PENDING_REQUESTS);
+    let wake = Wake::default();
+    let inbox = Inbox {
+        send,
+        wake: wake.clone(),
+    };
+    let builder = match connection::Builder::session() {
+        Ok(builder) => builder,
+        Err(_) => return Ok(Launch::BusUnavailable),
+    };
+    let builder = builder
+        .method_timeout(TIMEOUT)
+        .serve_at(OBJECT, inbox)
+        .map_err(|error| error.to_string())?;
+    let connection = match builder.build().await {
+        Ok(connection) => connection,
+        Err(_) => return Ok(Launch::BusUnavailable),
+    };
+    let claim = || async {
+        match connection
+            .request_name_with_flags(name.as_str(), RequestNameFlags::DoNotQueue.into())
+            .await
+        {
+            Ok(_) => Ok(true),
+            Err(zbus::Error::NameTaken) => Ok(false),
+            Err(error) => Err(error.to_string()),
+        }
+    };
+    if !claim().await? {
+        let arguments = (absolute_path_bytes(paths).map_err(|error| error.to_string())?,);
+        let forward = || async {
+            Proxy::new(&connection, name.as_str(), OBJECT, INTERFACE)
+                .await?
+                .call("Open", &arguments)
+                .await
+        };
+        match forward().await {
+            Ok(()) => return Ok(Launch::Forwarded),
+            Err(error) if no_owner(&error) => {
+                // The bus could not deliver to an owner. Start here if the
+                // incumbent has quit, or give the request to its replacement.
+                if !claim().await? {
+                    forward().await.map_err(|error| error.to_string())?;
+                    return Ok(Launch::Forwarded);
+                }
+            }
+            Err(error) => return Err(error.to_string()),
+        }
+    }
+    Ok(Launch::Primary(OpenRequests {
+        _connection: connection,
+        incoming,
+        wake,
+    }))
+}
+
+fn no_owner(error: &zbus::Error) -> bool {
+    match error {
+        zbus::Error::MethodError(name, ..) => matches!(
+            name.as_str(),
+            "org.freedesktop.DBus.Error.NameHasNoOwner"
+                | "org.freedesktop.DBus.Error.ServiceUnknown"
+        ),
+        zbus::Error::FDO(error) => matches!(
+            error.as_ref(),
+            fdo::Error::NameHasNoOwner(_) | fdo::Error::ServiceUnknown(_)
+        ),
+        _ => false,
+    }
+}
+
+fn desktop_name(profile: &Path, session: Option<&OsStr>) -> String {
+    // The profile directory may be created after the desktop starts. Resolve
+    // aliases in its existing parents so the bus name stays the same then.
+    let canonical = profile.ancestors().find_map(|ancestor| {
+        let resolved = ancestor.canonicalize().ok()?;
+        let suffix = profile.strip_prefix(ancestor).ok()?;
+        Some(if suffix.as_os_str().is_empty() {
+            resolved
+        } else {
+            resolved.join(suffix)
+        })
+    });
+    let profile = canonical.as_deref().unwrap_or(profile);
+    let mut digest = Sha256::new();
+    digest.update(profile.as_os_str().as_bytes());
+    digest.update([0]);
+    if let Some(session) = session {
+        digest.update(session.as_bytes());
+    }
+    format!("com.stokaro.ArcForge.Desktop.p{:x}", digest.finalize())
+}
+
+fn absolute_path_bytes(paths: &[PathBuf]) -> std::io::Result<Vec<Vec<u8>>> {
+    paths
+        .iter()
+        .map(|path| std::path::absolute(path).map(|path| path.into_os_string().into_vec()))
+        .collect()
+}
+
+struct Inbox {
+    send: SyncSender<Vec<PathBuf>>,
+    wake: Wake,
+}
+
+#[zbus::interface(name = "com.stokaro.ArcForge.DesktopOpen1")]
+impl Inbox {
+    fn open(&self, arguments: Vec<Vec<u8>>) -> fdo::Result<()> {
+        let mut bytes_remaining = MAX_REQUEST_BYTES;
+        let mut paths = Vec::new();
+        for argument in arguments {
+            if !argument.starts_with(b"/") || argument.contains(&0) {
+                return Err(fdo::Error::InvalidArgs(
+                    "Expected absolute file paths".into(),
+                ));
+            }
+            bytes_remaining = bytes_remaining
+                .checked_sub(argument.len().saturating_add(size_of::<PathBuf>()))
+                .ok_or_else(|| {
+                    fdo::Error::LimitsExceeded("The open request is too large".into())
+                })?;
+            paths.push(PathBuf::from(OsString::from_vec(argument)));
+        }
+        self.send.try_send(paths).map_err(|error| match error {
+            TrySendError::Full(_) => {
+                fdo::Error::LimitsExceeded("Too many pending open requests".into())
+            }
+            TrySendError::Disconnected(_) => fdo::Error::Failed("ArcForge is closing".into()),
+        })?;
+        let wake = self
+            .wake
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone();
+        if let Some(wake) = wake {
+            wake();
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_forwarded_request_keeps_non_utf8_paths_and_rejects_malformed_batches() {
+        let (send, incoming) = mpsc::sync_channel(1);
+        let inbox = Inbox {
+            send,
+            wake: Wake::default(),
+        };
+        let path = b"/folder/-workspace \xff.zip";
+        assert!(
+            inbox
+                .open(vec![path.to_vec(), b"relative.zip".to_vec()])
+                .is_err()
+        );
+        assert!(inbox.open(vec![b"/malformed\0.zip".to_vec()]).is_err());
+        assert!(incoming.try_recv().is_err());
+        inbox.open(vec![path.to_vec()]).unwrap();
+        assert!(inbox.open(vec![path.to_vec()]).is_err());
+        assert_eq!(incoming.try_recv().unwrap()[0].as_os_str().as_bytes(), path);
+    }
+
+    #[test]
+    fn desktop_names_are_scoped_to_the_session_and_settings_profile() {
+        let name = |profile, session| desktop_name(Path::new(profile), Some(OsStr::new(session)));
+        assert_ne!(name("/test/first", ":0"), name("/test/second", ":0"));
+        assert_ne!(name("/test/first", ":0"), name("/test/first", ":1"));
+    }
+
+    #[test]
+    fn profile_ownership_survives_creation_under_a_symlinked_parent() {
+        let scratch = tempfile::tempdir().unwrap();
+        let home = scratch.path().join("home");
+        let alias = scratch.path().join("alias");
+        std::fs::create_dir(&home).unwrap();
+        std::os::unix::fs::symlink(&home, &alias).unwrap();
+        let expected = desktop_name(&home.join("settings"), None);
+        assert_eq!(desktop_name(&alias.join("settings"), None), expected);
+        std::fs::create_dir(home.join("settings")).unwrap();
+        assert_eq!(desktop_name(&alias.join("settings"), None), expected);
+    }
+}

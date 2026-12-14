@@ -1,9 +1,9 @@
 //! Files the operating system asks the running desktop to open.
 //!
 //! macOS delivers them as open-documents Apple events, at launch and while
-//! the application runs; Windows and Linux pass a startup path on the
-//! command line instead. Each request goes to the window's one workspace,
-//! which opens it as Open… would (see `ArchiveWorkspace::open_files_from_system`).
+//! the application runs. Freedesktop launches forward their command-line
+//! paths through the session bus. The native document registry sends each
+//! request to its owning archive workspace.
 
 use std::path::PathBuf;
 
