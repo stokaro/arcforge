@@ -74,8 +74,12 @@ Debian's `amd64` and `arm64`. A development version such as `0.1.0-dev` becomes
 portable tarballs remain the Linux assets in the tag release.
 
 The package installs the GUI, CLI, and GTK helper together in `/usr/bin`.
-It installs the ZIP launcher and icons under `/usr/share`, and the build
+It installs the desktop launcher and icons under `/usr/share`, and the build
 record, dependency inventory, and documentation under `/usr/share/doc/arcforge`.
+The DEB and RPM offer ArcForge in **Open With** for ZIP, 7z, TAR, and TAR
+compressed with gzip, bzip2, XZ, or Zstandard. The entry sends all selected
+local paths together. The AppImage carries the same desktop entry for tools
+that integrate AppImages with the desktop.
 The package keeps the notices and the licenses they link to under
 `/usr/share/arcforge` so they remain available on systems that omit optional
 documentation. The desktop session supplies the portal backend

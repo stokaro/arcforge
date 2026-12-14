@@ -83,11 +83,12 @@ for program in arcforge arcforge-cli arcforge-alert-gtk; do
 done
 launcher=/usr/share/applications/org.stokaro.arcforge.desktop
 desktop-file-validate "$launcher"
-grep -Fx 'Exec=arcforge -- %f' "$launcher"
-grep -Fx 'MimeType=application/zip;' "$launcher"
+grep -Fx 'Exec=arcforge -- %F' "$launcher"
 test -s /usr/share/licenses/arcforge/THIRD_PARTY_NOTICES.md
 rpm -qpl "$package" | grep -Fx /usr/share/doc/arcforge/BUILD-INFO.json
-as_user gio mime application/zip | grep -Fx $'\torg.stokaro.arcforge.desktop'
+for mime in application/zip application/x-7z-compressed application/x-compressed-tar; do
+    as_user gio mime "$mime" | grep -Fx $'\torg.stokaro.arcforge.desktop'
+done
 check_file_association
 sed -n '/^PRETTY_NAME=/p' /etc/os-release
 rpm -q arcforge
@@ -120,4 +121,10 @@ done
 test "$original" = "$(user_tree)"
 test "$existing_archive" = "$(sha256sum "$scratch/user/existing.zip")"
 check_file_association
+for mime in application/zip application/x-7z-compressed application/x-compressed-tar; do
+    if as_user gio mime "$mime" | grep -Fx $'\torg.stokaro.arcforge.desktop' >/dev/null; then
+        echo "ArcForge is still registered for $mime after removal" >&2
+        exit 1
+    fi
+done
 printf 'Verified ArcForge RPM install, upgrade, ZIP/7z/TAR operations, and removal on %s\n' "$architecture"

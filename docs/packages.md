@@ -161,7 +161,8 @@ panel to read a flat installer package. The panel lists every file and
 ArcForge opens by content. macOS declares `.cpio`, `.cpgz`, `.xar` and
 `.pkg`; ArcForge imports `com.redhat.rpm-archive` and
 `org.debian.deb-archive` as other archive apps do, and gives `.a` no type.
-The Linux desktop file is unchanged; it lists ZIP alone.
+The Linux desktop file lists ZIP, 7z, TAR, and supported compressed TAR types.
+To browse an installer package in ArcForge on Linux, open it from the app.
 
 ## Reference fixtures
 
