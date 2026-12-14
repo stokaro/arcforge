@@ -95,20 +95,19 @@ preview of it; see Activation.
 
 ## Behavior
 
-`preparePreviewOfFileAtURL:completionHandler:` starts a request on the
-core's `PreviewRequests` and calls the completion handler at once with no
-error. Apple asks for the handler to be called as soon as possible, and the
-view shows its own loading state, so a slow archive shows "Loading Archive
-Contents…" instead of the host's spinner. Failures are shown in the view as
-typed states (damaged, unsupported, encrypted list, changed, too large,
-canceled, unreadable) rather than passed to the handler as an `NSError`,
-which would replace the view with the host's generic file preview and hide
-the reason.
+`preparePreviewOfFileAtURL:completionHandler:` starts a request using the
+core's `PreviewRequests`. Its worker checks the requested file against Not
+Archives before reading any archive bytes. For a listed extension, it replies
+with Cocoa's feature-unsupported error so Finder can present its own preview.
+For other files it returns success immediately after that decision. The view
+then shows “Loading Archive Contents…” while the worker opens the archive.
+Damaged or unreadable archives, encrypted lists, and read limits still show
+their typed explanations in the ArcForge view.
 
-A background thread runs `arcforge_core::archive::load_preview` on the
-file's path under the short background budget. The core drops the open file
-before returning, as Quick Look asks. The result goes to the main queue and
-is applied only if `PreviewTicket::accept` still finds the request current.
+The worker uses `arcforge_core::archive::load_preview` under the short
+background budget. The core drops the open file before returning, as Quick
+Look asks. The result goes to the main queue and is applied only if
+`PreviewTicket::accept` still finds the request current.
 Dropping the controller drops the only strong reference to its
 `PreviewRequests`, which cancels the token; a late result is then dropped.
 
@@ -193,10 +192,14 @@ The Developer ID app publishes its **Not Archives** list to an App Group
 shared with the preview extension. The extension reads the list for each
 new request, before opening the selected file. The shared file contains
 only the normalized list. Ad-hoc builds use the built-in defaults, and a
-portable ArcForge session never publishes its preferences. This setting
-stops ArcForge from showing an archive outline for the selected type.
-Finder still chooses which extension to invoke from the types each
-extension declared at installation.
+portable ArcForge session never publishes its preferences. Finder still
+chooses which extension to invoke from the types each extension declared
+at installation. If ArcForge receives a listed file, it
+declines before decoding. On hosted macOS 15.8.3, a test provider returned
+the same Cocoa error for a ZIP. Finder displayed the same generic ZIP card
+as it did without that provider. This checks Finder's fallback for that
+error. The signed App Group handoff is a separate check.
+[System, accepted, and declined previews](https://github.com/stokaro/arcforge/actions/runs/49128690358/artifacts/16681764890).
 
 ## Activation
 

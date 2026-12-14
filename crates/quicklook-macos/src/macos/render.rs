@@ -3,8 +3,10 @@
 //! bitmap; there is no window chrome and no Quick Look host. Only
 //! `examples/render_scenes.rs` calls this; the extension never does.
 
+use std::cell::Cell;
 use std::path::Path;
 use std::ptr;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use arcforge_core::archive::PreviewState;
@@ -123,9 +125,20 @@ pub fn render_scene(scene: &RenderScene) -> Result<RenderReport, String> {
     fit();
 
     let url = NSURL::from_file_path(scene.archive).ok_or("the archive path is not a file URL")?;
-    controller.prepare(&url);
+    let failure = Rc::new(Cell::new(None));
+    let reported_failure = Rc::clone(&failure);
+    let completion = block2::RcBlock::new(move |error: *mut objc2_foundation::NSError| {
+        // SAFETY: The preparation callback supplies null or a live NSError.
+        reported_failure.set(unsafe { error.as_ref() }.map(|error| error.code()));
+    });
+    controller.prepare(&url, &completion);
     let deadline = Instant::now() + Duration::from_secs(120);
     while controller.ivars().model.borrow().state == PreviewState::Loading {
+        if let Some(code) = failure.get() {
+            return Err(format!(
+                "Quick Look declined the capture request with Cocoa error {code}"
+            ));
+        }
         if Instant::now() > deadline {
             return Err("the archive did not load within 120 seconds".into());
         }

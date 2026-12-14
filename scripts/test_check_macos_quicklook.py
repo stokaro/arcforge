@@ -131,7 +131,7 @@ class PreviewPolicyTests(unittest.TestCase):
             def preview(path, png, helper, expected, options):
                 excluded = published[-1]["not_archives"]
                 seen.append((path.name, excluded))
-                state = "Unavailable(ExcludedBySettings)" if path.suffix[1:] in excluded else "Complete"
+                state = "Declined" if path.suffix[1:] in excluded else "Complete"
                 return {"matched": state == expected}
 
             with patch.object(Path, "home", return_value=root), \
@@ -147,13 +147,31 @@ class PreviewPolicyTests(unittest.TestCase):
             self.assertEqual(settings.read_bytes(), original)
 
     def test_a_complete_preview_without_the_target_title_cannot_pass(self):
-        finder = {"panel": {"pid": 42}, "shown": [{"state": "Complete"}]}
+        finder = {"panel": {"id": 24, "pid": 42}, "shown": [{"state": "Complete"}]}
         title = {"shows": False, "capture": {"capture_kind": "native-window"}}
         with patch.object(check, "show_in_finder", return_value=finder), \
                 patch.object(check, "wait_for_title", return_value=title), \
                 patch.object(check, "run", return_value=completed("")):
             result = check.policy_preview(Path("Sample.zip"), Path("capture.png"), Path("helper"), "Complete", SimpleNamespace(timeout=0))
         self.assertFalse(result["matched"])
+
+    def test_declined_zip_needs_the_generic_card_in_the_observed_finder_panel(self):
+        finder = {"panel": {"id": 24, "pid": 42}, "shown": [], "declined": True}
+        title = {"shows": True, "texts": ["ZIP", "Sample.zip", "Uncompress"],
+                 "capture": {"capture_kind": "native-window", "window_id": 24}}
+        with patch.object(check, "show_in_finder", return_value=finder), \
+                patch.object(check, "wait_for_title", return_value=title), \
+                patch.object(check, "run", return_value=completed("")):
+            args = (Path("Sample.zip"), Path("capture.png"), None, "Declined", SimpleNamespace(timeout=0))
+            self.assertTrue(check.policy_preview(*args)["matched"])
+            title["capture"]["window_id"] = 25
+            self.assertFalse(check.policy_preview(*args)["matched"])
+            title["capture"]["window_id"] = 24
+            title["texts"].remove("ZIP")
+            self.assertFalse(check.policy_preview(*args)["matched"])
+            title["texts"].append("ZIP")
+            finder["declined"] = False
+            self.assertFalse(check.policy_preview(*args)["matched"])
 
 
 class PanelTests(unittest.TestCase):
@@ -164,6 +182,15 @@ class PanelTests(unittest.TestCase):
                 patch.object(Path, "exists", return_value=True):
             title = check.panel_title(Path("helper"), 1, Path("after.png"), "Sample.7z")
         self.assertTrue(title["shows"])
+
+    def test_a_named_panel_waits_for_the_generic_zip_card_when_required(self):
+        title = {"status": "observed", "shows": True, "texts": ["Sample.zip"]}
+        card = {**title, "texts": ["Sample.zip", "ZIP"]}
+        with patch.object(check, "panel_title", side_effect=[title, card]) as capture, \
+                patch.object(check.time, "sleep"):
+            observed = check.wait_for_title(None, 1, Path("card.png"), "Sample.zip", 5, require_zip_card=True)
+        self.assertEqual(observed, card)
+        self.assertEqual(capture.call_count, 2)
 
     def test_an_unreadable_title_stops_the_wait_without_a_move(self):
         unreadable = {"status": "unavailable", "reason": "the panel was not captured", "shows": False}
