@@ -11774,6 +11774,7 @@ impl ArchiveWorkspace {
                         ui,
                         ("pdf-preview", preview.preview.entry_id, window),
                         pane_scroller,
+                        window,
                     );
                 }
                 Some(Err(error)) => {
