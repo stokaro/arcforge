@@ -62,6 +62,12 @@ fn file_url_type() -> &'static NSPasteboardType {
     unsafe { NSPasteboardTypeFileURL }
 }
 
+fn trace_drop(message: &str) {
+    if std::env::var_os("ARCFORGE_TRACE_MACOS_OUTBOUND_DRAG").is_some() {
+        eprintln!("archive drag: {message}");
+    }
+}
+
 struct ProviderState {
     open: FileOpener,
     directory: bool,
@@ -89,13 +95,16 @@ define_class!(
             if !kind.isEqualToString(file_url_type()) {
                 return;
             }
+            trace_drop("the receiver requested the file URL");
             // The receiver waits for the URL, so the copy is written now.
             // A failed write leaves the type empty, and the receiver
             // finds no file.
             let Some(url) = self.file_url() else {
+                trace_drop("the file URL was unavailable");
                 return;
             };
             item.setString_forType(&url, kind);
+            trace_drop("provided the file URL");
         }
     }
 );
@@ -135,6 +144,7 @@ define_class!(
             // Finder asks before the drag ends, unlike the write on the
             // queue; the drag's end decides whether this was Finder.
             self.ivars().asked.store(true, Ordering::Release);
+            trace_drop("the receiver requested the promise name");
             NSString::from_str(&self.ivars().item.name)
         }
 
@@ -150,6 +160,7 @@ define_class!(
             url: &NSURL,
             done: &DynBlock<dyn Fn(*mut NSError)>,
         ) {
+            trace_drop("the receiver requested the promised file");
             let result = if url.isFileURL() {
                 // SAFETY: Foundation supplies the live URL's NUL-terminated
                 // native spelling throughout this callback.
@@ -307,6 +318,9 @@ define_class!(
         #[unsafe(method(draggingSession:endedAtPoint:operation:))]
         fn ended(&self, _: &NSDraggingSession, _: NSPoint, operation: NSDragOperation) {
             self.ivars().ended.set(true);
+            if std::env::var_os("ARCFORGE_TRACE_MACOS_OUTBOUND_DRAG").is_some() {
+                eprintln!("archive drag: ended with {operation:?}");
+            }
             claim_taken_promises(operation, &self.ivars().claims);
             if let Some(done) = self.ivars().done.take() {
                 done(!operation.is_empty());
@@ -429,6 +443,7 @@ impl ArchiveDrag {
         let mut items = Vec::with_capacity(promises.len() * 2);
         let mut providers = Vec::with_capacity(promises.len());
         let mut claims = Vec::with_capacity(promises.len());
+        let urls_first = std::env::var_os("ARCFORGE_MACOS_DRAG_URLS_FIRST").is_some();
         for (index, item) in promises.into_iter().enumerate() {
             let identifier = if item.directory {
                 "public.folder"
@@ -486,7 +501,6 @@ impl ArchiveDrag {
             );
             // SAFETY: The drag image is a live NSImage valid as frame contents.
             unsafe { drag.setDraggingFrame_contents(frame, Some(icon.as_ref())) };
-            items.push(drag);
             if let Some(url_provider) = url_provider {
                 // Its own item, so an app that reads file URLs finds one; it
                 // has no image of its own, and Finder takes the promise.
@@ -503,8 +517,16 @@ impl ArchiveDrag {
                 );
                 // SAFETY: An empty frame contents is valid.
                 unsafe { url_drag.setDraggingFrame_contents(frame, None) };
-                items.push(url_drag);
+                if urls_first {
+                    items.push(url_drag);
+                    items.push(drag);
+                } else {
+                    items.push(drag);
+                    items.push(url_drag);
+                }
                 providers.push(url_provider);
+            } else {
+                items.push(drag);
             }
         }
         let source = DragSource::alloc(mtm).set_ivars(DragState {

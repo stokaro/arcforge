@@ -9,6 +9,10 @@ on:
         description: Also exercise the app icon in a Finder window on macOS
         type: boolean
         default: false
+      file_urls_first:
+        description: Probe the drag with the file URL before the file promise
+        type: boolean
+        default: false
   push:
     branches: [feat/540-remaining]
 
@@ -47,6 +51,7 @@ jobs:
       - name: Drop on an app window and on TextEdit's Dock icon, edit there and update the archive
         env:
           TEST_FINDER_APP_ICON: ${{ inputs.finder_app_icon }}
+          TEST_FILE_URLS_FIRST: ${{ inputs.file_urls_first }}
         run: |
           set -euo pipefail
           output="$RUNNER_TEMP/arcforge-dock-evidence"
@@ -91,7 +96,9 @@ jobs:
           options=()
           if [[ "$TEST_FINDER_APP_ICON" == true ]]; then
             options+=(--finder-app-icon)
+            export ARCFORGE_TRACE_MACOS_OUTBOUND_DRAG=1
           fi
+          if [[ "$TEST_FILE_URLS_FIRST" == true ]]; then export ARCFORGE_MACOS_DRAG_URLS_FIRST=1; fi
           set +e
           "$RUNNER_TEMP/replay-arcforge-dock" "$GITHUB_WORKSPACE/target/$TARGET/debug/arcforge" \
             "$output/App Drop.zip" "$original" "$RUNNER_TEMP/replay-textedit" "$receiver" "$output" "${options[@]}" 2>&1 | tee "$output/replay.log"
