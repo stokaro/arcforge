@@ -31,23 +31,33 @@ def ocr_point(path, word, region=None):
     return None
 
 
-def pin_kate():
-    script = """
-        var panel = panels()[0] || new Panel;
-        panel.location = 'bottom';
-        panel.alignment = 'left';
-        panel.height = 46;
-        for (const widget of panel.widgets()) {
-            if (widget.type !== 'org.kde.plasma.icontasks') widget.remove();
+def plasma_script(script):
+    return run("gdbus", "call", "--session", "--dest", "org.kde.plasmashell",
+               "--object-path", "/PlasmaShell", "--method", "org.kde.PlasmaShell.evaluateScript",
+               script, capture_output=True, text=True).stdout
+
+
+def pin_kate(output):
+    # The shell registers its D-Bus service before loading the default panel.
+    find_taskbar = """
+        var task;
+        for (const panel of panels()) {
+            task = panel.widgets('org.kde.plasma.icontasks')[0];
+            if (task) break;
         }
-        var task = panel.widgets('org.kde.plasma.icontasks')[0];
-        if (!task) task = panel.addWidget('org.kde.plasma.icontasks');
+    """
+    wait("Plasma loading the default icon task manager",
+         lambda: "taskbar-ready" in plasma_script(find_taskbar + """
+             if (task) print('taskbar-ready');
+         """))
+    result = plasma_script(find_taskbar + """
         task.currentConfigGroup = ['General'];
         task.writeConfig('launchers', ['applications:org.kde.kate.desktop']);
         task.reloadConfig();
-    """
-    run("gdbus", "call", "--session", "--dest", "org.kde.plasmashell",
-        "--object-path", "/PlasmaShell", "--method", "org.kde.PlasmaShell.evaluateScript", script)
+        print(JSON.stringify(task.readConfig('launchers')));
+    """)
+    (output / "plasma-launchers.txt").write_text(result)
+    assert "org.kde.kate.desktop" in result, result
 
 
 def prepare(app, output, source):
@@ -62,7 +72,7 @@ def prepare(app, output, source):
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as fixture:
         fixture.writestr("LauncherNote.txt", payload)
         fixture.writestr("Unselected.txt", b"Leave this member unchanged.\n")
-    pin_kate()
+    pin_kate(output)
     env = dict(os.environ, ARCFORGE_PORTABLE_HOME=str(output / "profile"),
                TMPDIR=str(output / "private"), WAYLAND_DEBUG="client",
                ARCFORGE_ALERT_GTK=str(app.with_name("arcforge-alert-gtk")))
@@ -77,14 +87,14 @@ def find_launcher(pointer, output):
     if target := os.environ.get("KATE_LAUNCHER"):
         x, y = map(int, target.split(","))
         return x, y
-    # The fresh test panel holds only the icon task manager, with Kate
-    # pinned first. Confirm the icon by its tooltip before acting.
+    # Kate is the first pinned task on the default panel. Confirm its
+    # native tooltip before acting.
     screen = run("xdotool", "getdisplaygeometry", capture_output=True, text=True)
     _, height = map(int, screen.stdout.split())
     for y in (height - 24, height - 33):
-        for x in range(24, 145, 24):
+        for x in range(48, 169, 16):
             pointer.move((x, y))
-            time.sleep(0.55)
+            time.sleep(0.65)
             frame(output / "launcher.png")
             if ocr_point(output / "launcher.png", "Kate", lambda x, y: y > height - 180):
                 return x, y
