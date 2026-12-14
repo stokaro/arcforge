@@ -477,45 +477,47 @@ func settledDockItem(_ title: String) throws -> CGRect {
             print("Finder opened the on-disk control in TextEdit at the same drop point.")
             try capture(output, "diag-05-after-finder-control")
 
-            let legacyFile = controlDirectory.appendingPathComponent("Legacy.txt")
-            try Data(original.utf8).write(to: legacyFile)
-            let legacy = Process()
-            legacy.executableURL = receiverBundle.appendingPathComponent("Contents/MacOS/url-receiver")
-            legacy.arguments = [legacyFile.path]
-            try legacy.run()
-            defer { if legacy.isRunning { legacy.terminate() } }
-            let legacyApplication = try wait("The legacy drag app did not register") {
-                NSRunningApplication(processIdentifier: legacy.processIdentifier)
-            }
-            let legacyApp = AXUIElementCreateApplication(legacy.processIdentifier)
-            AXUIElementSetMessagingTimeout(legacyApp, 0.7)
-            let legacyWindow = try wait("The legacy drag source did not open") {
-                windows(legacyApp).first { attribute($0, "AXTitle") as? String == "Legacy file drag" }
-            }
-            try place(legacyWindow, CGRect(x: screen.minX + 8, y: screen.minY + 40, width: 400, height: 220))
-            _ = legacyApplication.activate()
-            _ = AXUIElementPerformAction(legacyWindow, kAXRaiseAction as CFString)
-            let legacyPoint: CGPoint
-            do {
-                legacyPoint = try wait("The legacy drag source did not become visible") {
-                    guard let frame = bounds(legacyWindow) else { return nil }
+            func replayFileSource(_ mode: String) throws -> Bool {
+                let file = controlDirectory.appendingPathComponent("AppKit-\(mode).txt")
+                try Data(original.utf8).write(to: file)
+                let source = Process()
+                source.executableURL = receiverBundle.appendingPathComponent("Contents/MacOS/url-receiver")
+                source.arguments = [file.path, mode]
+                try source.run()
+                defer { if source.isRunning { source.terminate() } }
+                let sourceApp = try wait("The AppKit drag source did not register") {
+                    NSRunningApplication(processIdentifier: source.processIdentifier)
+                }
+                let accessibility = AXUIElementCreateApplication(source.processIdentifier)
+                AXUIElementSetMessagingTimeout(accessibility, 0.7)
+                let window = try wait("The AppKit drag source did not open a window") {
+                    windows(accessibility).first { attribute($0, "AXTitle") as? String == "File drag control" }
+                }
+                try place(window, CGRect(x: screen.minX + 8, y: screen.minY + 40, width: 400, height: 220))
+                _ = finderApp.activate()
+                _ = AXUIElementPerformAction(finderWindow, kAXRaiseAction as CFString)
+                _ = sourceApp.activate()
+                _ = AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+                let sourcePoint = try wait("The \(mode) drag source did not become visible") { () -> CGPoint? in
+                    guard let frame = bounds(window) else { return nil }
                     let point = CGPoint(x: frame.midX, y: frame.midY)
-                    return hit(point, owner: legacy.processIdentifier) ? point : nil
+                    return hit(point, owner: source.processIdentifier) ? point : nil
                 }
-            } catch {
-                try? capture(output, "diag-06-source-covered")
-                print("Legacy drag window frame: \(String(describing: bounds(legacyWindow)))")
-                throw error
-            }
-            try require(hit(target, owner: finderApp.processIdentifier), "The Finder target is covered")
-            _ = try drag(to: target, cancel: false, frame: "diag-06-held-appkit-file", from: legacyPoint)
-            let openedLegacy = try? wait("TextEdit did not open the AppKit legacy drag file") {
-                windows(editor).first {
-                    (attribute($0, "AXDocument") as? String)?.hasSuffix("/Legacy.txt") == true
+                try require(hit(target, owner: finderApp.processIdentifier), "The Finder target is covered")
+                _ = try drag(to: target, cancel: false, frame: "diag-held-\(mode)", from: sourcePoint)
+                let opened = try? wait("TextEdit did not open the \(mode) control file") {
+                    windows(editor).first {
+                        (attribute($0, "AXDocument") as? String)?.hasSuffix("/" + file.lastPathComponent) == true
+                    }
                 }
+                print("Finder opened the AppKit \(mode) drag: \(opened != nil)")
+                try capture(output, "diag-after-\(mode)")
+                return opened != nil
             }
-            print("Finder opened the AppKit legacy drag: \(openedLegacy != nil)")
-            try capture(output, "diag-07-after-appkit-control")
+            for mode in ["copy-generic", "all-operations", "file-list"] {
+                _ = try replayFileSource(mode)
+            }
+            try require(try replayFileSource("legacy"), "Finder did not open the legacy AppKit file control")
             return
         }
 

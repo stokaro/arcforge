@@ -36,20 +36,22 @@ final class Delegate: NSObject, NSApplicationDelegate {
     }
 }
 
-final class DropView: NSView {
+final class DropView: NSView, NSDraggingSource {
     private let output: URL
     private let sourceFile: String?
+    private let sourceMode: String?
     private var received = 0
 
-    init(frame: NSRect, output: URL, sourceFile: String?) {
+    init(frame: NSRect, output: URL, sourceFile: String?, sourceMode: String?) {
         self.output = output
         self.sourceFile = sourceFile
+        self.sourceMode = sourceMode
         super.init(frame: frame)
         registerForDraggedTypes([.fileURL])
         if sourceFile != nil {
             setAccessibilityElement(true)
             setAccessibilityRole(.group)
-            setAccessibilityLabel("Legacy file drag source")
+            setAccessibilityLabel("File drag source")
         }
     }
 
@@ -59,14 +61,45 @@ final class DropView: NSView {
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { .copy }
 
-    // The Finder compatibility control uses AppKit's legacy file drag API.
+    // This diagnostic also exercises the deprecated dragFile API as a control.
     @available(macOS, deprecated: 10.7)
     override func mouseDown(with event: NSEvent) {
         guard let sourceFile else { return super.mouseDown(with: event) }
         let point = convert(event.locationInWindow, from: nil)
         let icon = NSRect(x: point.x - 16, y: point.y - 16, width: 32, height: 32)
+        if sourceMode == "legacy" {
+            startLegacyDrag(sourceFile, from: icon, event: event)
+            return
+        }
+        let url = NSURL(fileURLWithPath: sourceFile)
+        let item: NSDraggingItem
+        if sourceMode == "file-list" {
+            let writer = NSPasteboardItem()
+            let filenames = NSPasteboard.PasteboardType("NSFilenamesPboardType")
+            let wroteList = writer.setPropertyList([sourceFile], forType: filenames)
+            let wroteURL = writer.setString(url.absoluteString ?? "", forType: .fileURL)
+            FileHandle.standardError.write(Data("AppKit file list and URL published: \(wroteList), \(wroteURL)\n".utf8))
+            item = NSDraggingItem(pasteboardWriter: writer)
+        } else {
+            item = NSDraggingItem(pasteboardWriter: url)
+        }
+        item.setDraggingFrame(icon, contents: NSWorkspace.shared.icon(forFile: sourceFile))
+        beginDraggingSession(with: [item], event: event, source: self)
+    }
+
+    @available(macOS, deprecated: 10.7)
+    private func startLegacyDrag(_ sourceFile: String, from icon: NSRect, event: NSEvent) {
         let started = dragFile(sourceFile, from: icon, slideBack: true, event: event)
         FileHandle.standardError.write(Data("AppKit dragFile started: \(started)\n".utf8))
+    }
+
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        guard context == .outsideApplication else { return [] }
+        return sourceMode == "all-operations" ? .every : [.copy, .generic]
+    }
+
+    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        FileHandle.standardError.write(Data("AppKit \(sourceMode ?? "default") drag ended with operation \(operation.rawValue)\n".utf8))
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
@@ -97,9 +130,11 @@ application.setActivationPolicy(.regular)
 let window = NSWindow(contentRect: NSRect(x: 120, y: 120, width: 520, height: 200),
                       styleMask: [.titled, .miniaturizable, .resizable], backing: .buffered, defer: false)
 let sourceFile = CommandLine.arguments.dropFirst().first
-window.title = sourceFile == nil ? "File URL Receiver" : "Legacy file drag"
+let sourceMode = CommandLine.arguments.dropFirst(2).first
+window.title = sourceFile == nil ? "File URL Receiver" : "File drag control"
 if sourceFile != nil { window.level = .floating }
-let view = DropView(frame: NSRect(x: 0, y: 0, width: 520, height: 200), output: output, sourceFile: sourceFile)
+let view = DropView(frame: NSRect(x: 0, y: 0, width: 520, height: 200), output: output,
+                    sourceFile: sourceFile, sourceMode: sourceMode)
 view.autoresizingMask = [.width, .height]
 window.contentView = view
 window.makeKeyAndOrderFront(nil)
