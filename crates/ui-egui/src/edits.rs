@@ -1118,6 +1118,10 @@ impl ArchiveWorkspace {
         self.cancel_nested_open();
         #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
         self.cancel_pending_archive_drags();
+        #[cfg(target_os = "macos")]
+        if self.finder_drop_review_pending() {
+            return true;
+        }
         if self.file_job_active() {
             self.cancel();
             self.extraction.open |= self.extraction_active();

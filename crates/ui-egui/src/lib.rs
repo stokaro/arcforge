@@ -5318,7 +5318,7 @@ impl ArchiveWorkspace {
 
     fn cancel(&mut self) {
         #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
-        if self.archive_drag_writing() {
+        if self.archive_drag_writing() || self.can_stop_archive_drag() {
             // Closing the window may already have canceled the drag. It
             // remains active until the native writer returns.
             self.cancel_pending_archive_drags();
@@ -6913,6 +6913,10 @@ impl ArchiveWorkspace {
     /// file opened from outside withdraws, it keeps the document and the
     /// window as they are.
     fn native_alert_pending(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        if self.finder_drop_alert_open() {
+            return true;
+        }
         #[cfg(feature = "native-capture")]
         if self.native_capture_alert {
             return true;

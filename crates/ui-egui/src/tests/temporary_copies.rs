@@ -2852,6 +2852,61 @@ fn a_finder_conflict_can_cancel_the_whole_selection_before_any_file_is_written()
 
 #[cfg(target_os = "macos")]
 #[test]
+fn a_finder_conflict_waits_for_an_open_file_picker_to_deliver_its_choice() {
+    let fixture = Fixture::new(b"notes.txt");
+    let other = Fixture::new(b"another.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(&mut workspace, &[NativeAlertAnswer::Cancel]);
+    drag_first_row(&mut workspace, &context);
+    let (mut requests, ended, work) = workspace.prepare_native_archive_drag(&context).unwrap();
+    let request = requests.pop().unwrap();
+    (request.claimed)();
+    ended(true);
+    workspace.native_archive_drag_started(work, &context);
+
+    let (choose, picked) = std::sync::mpsc::channel::<PathBuf>();
+    workspace.native_picker = Some(PendingNativePicker {
+        generation: workspace.generation,
+        purpose: NativePickerPurpose::OpenArchive,
+        future: Box::pin(std::future::poll_fn(move |_| match picked.try_recv() {
+            Ok(path) => Poll::Ready(Ok(Some(crate::Picked::paths(vec![path])))),
+            Err(std::sync::mpsc::TryRecvError::Empty) => Poll::Pending,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => Poll::Ready(Ok(None)),
+        })),
+        waker: Waker::noop().clone(),
+    });
+    let target = fixture.directory.join("notes 2.txt");
+    let writer = std::thread::spawn(move || (request.write)(&target, true));
+    let until = Instant::now() + Duration::from_secs(5);
+    while !workspace.can_stop_archive_drag() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let pending = workspace.can_stop_archive_drag();
+    workspace.service_native_picker(&NoNativeParent, &context);
+    let asked_before_choice = !asked.lock().unwrap().is_empty();
+    choose.send(other.path.clone()).unwrap();
+    workspace.service_native_picker(&NoNativeParent, &context);
+    finish_job(&mut workspace);
+    workspace.cancel_pending_archive_drags();
+    writer.join().unwrap().unwrap();
+
+    assert!(
+        pending,
+        "the native callback should be waiting for its conflict choice"
+    );
+    assert!(
+        !asked_before_choice,
+        "the Finder review must wait for the file picker"
+    );
+    assert_eq!(
+        workspace.document.as_ref().unwrap().snapshot.path(),
+        other.path
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn an_app_that_reads_the_file_url_gets_one_copy_that_stays_watched_after_closing() {
     let fixture = Fixture::new(b"notes.txt");
     let context = egui::Context::default();

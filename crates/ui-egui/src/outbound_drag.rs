@@ -199,6 +199,8 @@ struct Progress {
     #[cfg(target_os = "macos")]
     conflict: Option<DropConflict>,
     #[cfg(target_os = "macos")]
+    reviewing_drop: bool,
+    #[cfg(target_os = "macos")]
     keep_conflicts: Option<bool>,
     /// Only the first promised output in a folder can inspect the rest of
     /// the selection before this drop has written any of its own files.
@@ -501,10 +503,6 @@ impl ArchiveWorkspace {
             if cancel.is_cancelled() {
                 return Ok(MacPromiseDelivery::Cancelled);
             }
-            update(&mut |progress| {
-                progress.writing = true;
-                progress.current = None;
-            });
             let conflict = if renamed {
                 Some(&names[index])
             } else {
@@ -526,13 +524,14 @@ impl ArchiveWorkspace {
             let allowed =
                 allow_promised_drop(conflict.map(String::as_str), &state, &cancel, &repaint);
             if !allowed || cancel.is_cancelled() {
-                update(&mut |progress| {
-                    progress.writing = false;
-                    progress.drop_cancelled = true;
-                });
+                update(&mut |progress| progress.drop_cancelled = true);
                 return Ok(MacPromiseDelivery::Cancelled);
             }
-            let result = write_promise(
+            update(&mut |progress| {
+                progress.writing = true;
+                progress.current = None;
+            });
+            let result = extract_promise(
                 &document,
                 &selection,
                 destination,
@@ -541,21 +540,35 @@ impl ArchiveWorkspace {
                     update(&mut |progress| progress.current = Some(current.clone()));
                 },
             );
-            let outcome = match result {
-                Ok(outcome) => outcome,
+            let cancelled = matches!(&result, Err(ArchiveError::Cancelled))
+                || matches!(&result, Ok(report) if report.status == ExtractionStatus::Cancelled);
+            let mut outcome = match result {
+                Ok(report) => promise_outcome(report),
                 Err(error) => PromiseOutcome {
-                    delivery: Err(error),
+                    delivery: Err(drop_error(&error)),
                     warning: None,
                 },
             };
+            if cancelled {
+                // AppKit dismisses a cancellation. Report any retained output
+                // without claiming that the user chose a failed extraction.
+                outcome.delivery = Ok(());
+            }
             let delivery = outcome.delivery.clone();
             if let Ok(mut progress) = state.lock() {
                 progress.writing = false;
                 progress.current = None;
+                progress.drop_cancelled = cancelled;
                 progress.results.push(outcome);
             }
             repaint.request_repaint();
-            delivery.map(|()| MacPromiseDelivery::Written)
+            delivery.map(|()| {
+                if cancelled {
+                    MacPromiseDelivery::Cancelled
+                } else {
+                    MacPromiseDelivery::Written
+                }
+            })
         })
     }
 
@@ -747,7 +760,7 @@ impl ArchiveWorkspace {
     pub(crate) fn can_stop_archive_drag(&self) -> bool {
         self.archive_drags
             .iter()
-            .any(|work| work.writing() && !work.cancel.is_cancelled())
+            .any(|work| !work.cancel.is_cancelled() && work.busy())
     }
 
     pub(crate) fn stop_archive_drag(&self) -> bool {
@@ -776,7 +789,7 @@ impl ArchiveWorkspace {
         use std::sync::atomic::Ordering;
         use std::task::{Context, Poll, Waker};
 
-        let other_alert = self.native_alert_pending();
+        let other_alert = self.native_alert_pending() || self.native_picker_pending();
         for work in &mut self.archive_drags {
             if let Some(alert) = &mut work.conflict_alert {
                 if work.cancel.is_cancelled() {
@@ -810,7 +823,7 @@ impl ArchiveWorkspace {
             }
             let dismiss = Arc::new(std::sync::atomic::AtomicBool::new(false));
             let alert = crate::NativeAlert {
-                question: format!("Keep both items named “{}”?", question.name),
+                question: format!("Keep both items named “{}”?", arcforge_core::archive::escape_display(&question.name)),
                 detail: "The destination chooses available names. Cancel stops the remaining extraction.".into(),
                 details: None,
                 actions: vec![crate::AlertAction {
@@ -837,6 +850,20 @@ impl ArchiveWorkspace {
             }
             return;
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn finder_drop_alert_open(&self) -> bool {
+        self.archive_drags
+            .iter()
+            .any(|work| work.conflict_alert.is_some())
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn finder_drop_review_pending(&self) -> bool {
+        self.archive_drags
+            .iter()
+            .any(|work| work.state.lock().is_ok_and(|state| state.reviewing_drop))
     }
 
     pub(crate) fn update_archive_drag(&mut self) {
@@ -987,6 +1014,7 @@ fn allow_promised_drop(
     }
     let Some(name) = conflict else { return true };
     let (reply, answer) = mpsc::channel();
+    state.reviewing_drop = true;
     state.conflict = Some(DropConflict {
         name: name.to_owned(),
         reply,
@@ -1006,6 +1034,7 @@ fn allow_promised_drop(
     };
     if let Ok(mut state) = progress.lock() {
         state.keep_conflicts = Some(keep);
+        state.reviewing_drop = false;
         state.conflict = None;
     }
     keep
@@ -1023,6 +1052,16 @@ impl ArchiveDragWork {
 
     fn writing(&self) -> bool {
         self.state.lock().is_ok_and(|state| state.writing)
+    }
+
+    fn busy(&self) -> bool {
+        self.state.lock().is_ok_and(|state| {
+            #[cfg(target_os = "macos")]
+            if state.reviewing_drop {
+                return true;
+            }
+            state.writing
+        })
     }
 }
 
@@ -1318,19 +1357,31 @@ fn write_promise(
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(ExtractionProgress),
 ) -> Result<PromiseOutcome, String> {
+    extract_promise(document, selection, destination, cancel, progress)
+        .map(promise_outcome)
+        .map_err(|error| drop_error(&error))
+}
+
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+fn extract_promise(
+    document: &PreparedDocument,
+    selection: &Selection,
+    destination: &Path,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(ExtractionProgress),
+) -> Result<arcforge_core::archive::ExtractionReport, ArchiveError> {
     let folders = selection
         .directory
         .then(|| folder_key(&selection.path))
         .into_iter()
         .collect();
     let entries = document
-        .expand_selection(selection.entry.into_iter().collect(), folders, cancel)
-        .map_err(|error| native_path::archive_error(&error))?
+        .expand_selection(selection.entry.into_iter().collect(), folders, cancel)?
         .into_iter()
         .collect::<Vec<_>>();
     let mut limits = ExtractionLimits::default();
     limits.stream.decoder_memory = document.decoder_memory();
-    let report = extract_promised(
+    extract_promised(
         &document.snapshot,
         PromisedExtraction {
             archive_path: &selection.path,
@@ -1342,7 +1393,10 @@ fn write_promise(
         cancel,
         progress,
     )
-    .map_err(|error| drop_error(&error))?;
+}
+
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+fn promise_outcome(report: arcforge_core::archive::ExtractionReport) -> PromiseOutcome {
     let delivery = if report.status == ExtractionStatus::Completed {
         if report
             .skipped
@@ -1366,12 +1420,12 @@ fn write_promise(
     {
         warnings.push("Some output remains in the drop destination.".into());
     }
-    Ok(PromiseOutcome {
+    PromiseOutcome {
         delivery,
         warning: (!warnings.is_empty()).then(|| warnings.join("\n")),
         #[cfg(windows)]
         mark: report.download_mark,
-    })
+    }
 }
 
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
