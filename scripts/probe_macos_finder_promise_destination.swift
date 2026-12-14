@@ -186,13 +186,14 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
             : nil
         let promises = OperationQueue()
         promises.maxConcurrentOperationCount = 1
+        let batch = mode.hasPrefix("modern-choice-batch-") ? FinderProbeBatch() : nil
         modern = FinderProbePromise(name: requestedName, contents: promised, directory: destination,
-                                    askAboutConflict: mode.hasPrefix("modern-choice-"),
-                                    queue: promises, cancelQuietly: false)
-        modernSibling = mode == "modern-choice-batch-stop"
-            ? FinderProbePromise(name: "Other.txt", contents: promised, directory: destination,
-                                 askAboutConflict: false, queue: promises, cancelQuietly: true)
-            : nil
+                                    askAboutConflict: mode.hasPrefix("modern-choice-") && batch == nil,
+                                    queue: promises, batch: batch)
+        modernSibling = batch.map {
+            FinderProbePromise(name: "Other.txt", contents: promised, directory: destination,
+                               askAboutConflict: false, queue: promises, batch: $0)
+        }
         super.init(frame: .zero)
     }
 
@@ -364,7 +365,8 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
             let modes = switch args.count == 4 ? args[3] : "" {
             case "--url-conflict": ["url-lazy-cancel", "url-lazy-keep", "url-lazy-replace"]
             case "--modern-conflict":
-                ["modern", "modern-choice-stop", "modern-choice-keep", "modern-choice-replace", "modern-choice-batch-stop"]
+                ["modern", "modern-choice-stop", "modern-choice-keep", "modern-choice-replace",
+                 "modern-choice-batch-stop", "modern-choice-batch-keep"]
             default: ["modern", "legacy", "hybrid-lazy", "choice-cancel", "choice-keep", "choice-replace"]
             }
             for mode in modes {
@@ -585,12 +587,13 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
     ) throws {
         let choice = switch mode {
         case "modern-choice-stop", "modern-choice-batch-stop": "Stop"
-        case "modern-choice-keep": "Keep Both"
+        case "modern-choice-keep", "modern-choice-batch-keep": "Keep Both"
         default: "Replace"
         }
         let keepsBoth = choice == "Keep Both"
         let replaces = choice == "Replace"
         let numberedName = "Guide 2.txt"
+        let batch = mode.hasPrefix("modern-choice-batch-")
         var answered = false
         defer { if !answered { key(53) } }
         let button = try wait("The modern promise did not show the source's native conflict question") {
@@ -604,7 +607,7 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
             trace("\(mode) Finder reserved the assigned name with \(placeholder.count) bytes")
             try require(placeholder != promised, "The promised bytes appeared before the question was answered")
         }
-        try require(atQuestion.allSatisfy { $0 == requestedName || $0 == numberedName }
+        try require(atQuestion.allSatisfy { $0 == requestedName || $0 == numberedName || (batch && $0 == "Other.txt") }
                     && Data(contentsOf: existing) == original,
                     "The original fixture changed before the modern question was answered")
         try capture(output, "\(mode)-question")
@@ -613,9 +616,18 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
         answered = true
         _ = try wait("The modern promise did not complete") {
             guard let log = try? String(contentsOf: sourceTrace, encoding: .utf8),
-                  log.contains("modern destination: \(numberedName)"),
-                  log.contains("modern completion: \(keepsBoth ? "wrote assigned name" : "canceled assigned name")"),
-                  !replaces || log.contains("Replace, fixture written: yes") else { return nil as Bool? }
+                  log.contains("modern destination: \(numberedName)") else { return nil as Bool? }
+            if batch {
+                guard let answer = log.range(of: "modern batch choice: \(choice)") else { return nil }
+                let later = log[answer.upperBound...]
+                if keepsBoth {
+                    return later.components(separatedBy: "modern completion: wrote assigned name").count == 3 ? true : nil
+                }
+                return later.contains("modern batch canceled: \(numberedName)")
+                    && later.contains("modern batch canceled: Other.txt") ? true : nil
+            }
+            guard log.contains("modern completion: \(keepsBoth ? "wrote assigned name" : "canceled assigned name")"),
+                  !replaces || log.contains("Replace, fixture written: yes") else { return nil }
             return true
         }
         // Finder settles its file promise asynchronously after the completion handler returns.
@@ -638,17 +650,17 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
 
         let after = try FileManager.default.contentsOfDirectory(atPath: destination.path)
             .filter { $0 != ".DS_Store" }.sorted()
-        let expected = keepsBoth ? [requestedName, numberedName].sorted() : [requestedName]
-        try require(after == expected, "Finder left unexpected destination names: \(after)")
-        if mode == "modern-choice-batch-stop" {
-            let log = try String(contentsOf: sourceTrace, encoding: .utf8)
-            try require(log.contains("modern batch sibling canceled: Other.txt"),
-                        "Finder did not request the second promise after Stop")
-        }
+        var expected = [requestedName]
+        if keepsBoth { expected += batch ? [numberedName, "Other.txt"] : [numberedName] }
+        try require(after == expected.sorted(), "Finder left unexpected destination names: \(after)")
         try require(try Data(contentsOf: existing) == (replaces ? promised : original),
                     "The original fixture did not match the modern conflict choice")
         if keepsBoth {
             try require(try Data(contentsOf: numbered) == promised, "The assigned name did not contain the promised bytes")
+            if batch {
+                let other = destination.appendingPathComponent("Other.txt")
+                try require(try Data(contentsOf: other) == promised, "The second promise did not deliver the fixture")
+            }
         }
         try capture(output, "\(mode)-after-release")
         trace("\(mode) passed: \(choice), correct destination bytes, and no Finder alert")

@@ -8,25 +8,62 @@
 }
 @end
 
+static NSModalResponse ask_about_conflict(BOOL batch) {
+    __block NSModalResponse choice;
+    dispatch_sync(dispatch_get_main_queue(), ^{
+        NSAlert *question = [NSAlert new];
+        question.messageText = @"Guide.txt already exists";
+        question.informativeText = batch ? @"Keep both files and extract the rest, or stop this drop."
+                                 : @"Keep both files or replace the existing fixture.";
+        [question addButtonWithTitle:@"Keep Both"];
+        if (!batch) {
+            [question addButtonWithTitle:@"Replace"].hasDestructiveAction = YES;
+        }
+        [question addButtonWithTitle:@"Stop"].keyEquivalent = @"\033";
+        choice = [question runModal];
+    });
+    return choice;
+}
+
+@interface FinderProbeBatch ()
+- (BOOL)shouldStop;
+@end
+
+@implementation FinderProbeBatch {
+    BOOL _reviewed;
+    BOOL _stop;
+}
+
+- (BOOL)shouldStop {
+    if (!_reviewed) {
+        _stop = ask_about_conflict(YES) != NSAlertFirstButtonReturn;
+        _reviewed = YES;
+        NSLog(@"modern batch choice: %@", _stop ? @"Stop" : @"Keep Both");
+    }
+    return _stop;
+}
+
+@end
+
 @implementation FinderProbePromise {
     NSString *_name;
     NSData *_contents;
     NSURL *_directory;
     BOOL _askAboutConflict;
-    BOOL _cancelQuietly;
+    FinderProbeBatch *_batch;
     NSOperationQueue *_queue;
 }
 
 - (instancetype)initWithName:(NSString *)name contents:(NSData *)contents
                        directory:(NSURL *)directory askAboutConflict:(BOOL)askAboutConflict
-                         queue:(NSOperationQueue *)queue cancelQuietly:(BOOL)cancelQuietly {
+                         queue:(NSOperationQueue *)queue batch:(FinderProbeBatch *)batch {
     self = [super init];
     if (self) {
         _name = [name copy];
         _contents = [contents copy];
         _directory = [directory URLByResolvingSymlinksInPath];
         _askAboutConflict = askAboutConflict;
-        _cancelQuietly = cancelQuietly;
+        _batch = batch;
         _queue = queue;
     }
     return self;
@@ -52,9 +89,9 @@
         complete([NSError errorWithDomain:NSCocoaErrorDomain code:NSUserCancelledError userInfo:nil]);
         return;
     }
-    if (_cancelQuietly) {
+    if (_batch && [_batch shouldStop]) {
         complete([NSError errorWithDomain:NSCocoaErrorDomain code:NSUserCancelledError userInfo:nil]);
-        NSLog(@"modern batch sibling canceled: %@", url.lastPathComponent);
+        NSLog(@"modern batch canceled: %@", url.lastPathComponent);
         return;
     }
     if (_askAboutConflict && ![url.lastPathComponent isEqual:_name]) {
@@ -65,16 +102,7 @@
             complete([NSError errorWithDomain:NSCocoaErrorDomain code:NSUserCancelledError userInfo:nil]);
             return;
         }
-        __block NSModalResponse choice;
-        dispatch_sync(dispatch_get_main_queue(), ^{
-            NSAlert *question = [NSAlert new];
-            question.messageText = @"Guide.txt already exists";
-            question.informativeText = @"Keep both files or replace the existing fixture.";
-            [question addButtonWithTitle:@"Keep Both"];
-            [question addButtonWithTitle:@"Replace"].hasDestructiveAction = YES;
-            [question addButtonWithTitle:@"Stop"].keyEquivalent = @"\033";
-            choice = [question runModal];
-        });
+        NSModalResponse choice = ask_about_conflict(NO);
         if (choice != NSAlertFirstButtonReturn) {
             // This probe tests how Finder retires its assigned name when the source
             // reports cancellation. Only the disposable fixture can be replaced.
