@@ -46,8 +46,9 @@ $report = [ordered]@{
 function Assert-Recent([string]$Path) {
     $null = Wait-For 'Open recent to keep only the current archive path' {
         $current = Get-Content -LiteralPath $profile -Raw | ConvertFrom-Json -AsHashtable
-        $encoded = @($current['recent_archives'] | Where-Object { $_.encoding -ceq 'windows-wide-le-hex' })
-        if ($encoded.Count -eq 1) {
+        if (-not $current.Contains('recent_archives')) { return }
+        $encoded = @($current['recent_archives'])
+        if ($encoded.Count -eq 1 -and $null -ne $encoded[0] -and $encoded[0].encoding -ceq 'windows-wide-le-hex') {
             $decoded = [Text.Encoding]::Unicode.GetString([Convert]::FromHexString($encoded[0].value))
             ($decoded -replace '^\\\\\?\\', '') -ieq $Path
         }

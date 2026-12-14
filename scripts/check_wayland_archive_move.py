@@ -182,12 +182,18 @@ def replay(application, output, source):
 
             wait("the exact requested folder in the focused native field", lambda: guarded(typed_folder))
         else:
+            def folder_row(label):
+                return next((node for _, dialog in picker_nodes() for node in walk(dialog)
+                             if node.name == label and visible(node)), None)
+
             def selected_folder(label):
-                return any(node.name == label and visible(node) and node.getState().contains(pyatspi.STATE_SELECTED)
-                           for _, dialog in picker_nodes() for node in walk(dialog))
+                row = folder_row(label)
+                return row and row.getState().contains(pyatspi.STATE_SELECTED)
 
             wait("the current folder selected in the native directory tree", lambda: guarded(lambda: selected_folder(PIN)))
-            keys("Right", "Down")
+            keys("Right")
+            wait("the child folder to appear after expanding the selected folder", lambda: guarded(lambda: folder_row(CHOSEN)))
+            keys("Down")
             wait("the requested child selected in the native directory tree", lambda: guarded(lambda: selected_folder(CHOSEN)))
 
         def accept():
