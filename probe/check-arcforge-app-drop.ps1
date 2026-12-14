@@ -37,6 +37,7 @@ public static class AppDropDesktop {
     delegate bool Visitor(IntPtr hwnd, IntPtr state);
     [DllImport("user32.dll")] static extern bool EnumWindows(Visitor visitor, IntPtr state);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr hwnd);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
 
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint message, UIntPtr word, IntPtr value);
@@ -341,7 +342,14 @@ try {
     # A change answered with Not Now is asked about again when quitting:
     # Update in Archive stops quitting and stages it.
     Answer-Question $question 'Not Now' 'app-drop-update-question'
-    $null = $process.CloseMainWindow()
+    # The owned TaskDialog can disappear before it re-enables its owner.
+    # Wait for the archive window and send its ordinary close message.
+    $null = Wait-For 'the archive window to accept the close request' {
+        [AppDropDesktop]::IsWindowEnabled($source)
+    } 10
+    if (-not [AppDropDesktop]::PostMessage($source, 0x0010, [UIntPtr]::Zero, [IntPtr]::Zero)) {
+        throw 'Could not post the close request to the archive window.'
+    }
     $keepChanges = "Do you want to keep the changes made to ${open}${entryName}${close}?"
     Answer-Question $keepChanges 'Update in Archive' 'app-drop-quit-question'
     Start-Sleep -Seconds 1
