@@ -2814,9 +2814,11 @@ impl OpenRequestListener {
             use desktop_open::{Launch, listen_or_forward};
             match _settings.and_then(std::path::Path::parent) {
                 Some(profile) => {
-                    let launch = listen_or_forward(profile, _paths);
                     #[cfg(windows)]
-                    let launch = launch.map_err(|error| error.to_string());
+                    let launch =
+                        listen_or_forward(profile, _paths).map_err(|error| error.to_string());
+                    #[cfg(target_os = "linux")]
+                    let launch = listen_or_forward(profile, _paths);
                     match launch? {
                         Launch::Primary(requests) => Self {
                             requests: Some(requests),
@@ -2868,16 +2870,25 @@ struct DesktopOpenRequests(desktop_open::OpenRequests);
 impl crate::open_requests::OpenRequestSource for DesktopOpenRequests {
     fn take(&mut self) -> Vec<crate::open_requests::SystemRequest> {
         #[cfg(windows)]
-        let requests = self.0.take();
+        let requests =
+            self.0
+                .take()
+                .map(|(paths, activated)| crate::open_requests::SystemRequest {
+                    paths,
+                    unresolved: 0,
+                    activated,
+                });
         #[cfg(target_os = "linux")]
-        let requests = self.0.take().map(|paths| (paths, true));
-        requests
-            .map(|(paths, activated)| crate::open_requests::SystemRequest {
-                paths,
+        let requests = self
+            .0
+            .take()
+            .map(|request| crate::open_requests::SystemRequest {
+                paths: request.paths,
                 unresolved: 0,
-                activated,
-            })
-            .collect()
+                activated: true,
+                startup_token: request.startup_token,
+            });
+        requests.collect()
     }
 }
 

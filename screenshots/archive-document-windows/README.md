@@ -43,5 +43,7 @@ relative paths, reopening the dirty archive through a hard link, and retained
 search after closing the first window. The [MSI check](../../scripts/check_windows_msi.ps1)
 sends two separate requests through the installed ZIP handler and requires
 both windows in the same process. Windows captures from these changes are
-pending. Raising the target window from another launch under Wayland remains
-open.
+pending. The X11 replay also checks that a forwarded startup notification
+completes on the existing archive window. A GNOME Wayland probe exercises
+the same window reuse with a compositor-issued activation token. These
+two startup-notification checks are pending on the updated build.
