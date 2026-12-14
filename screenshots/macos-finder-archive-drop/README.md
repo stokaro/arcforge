@@ -37,3 +37,24 @@ an empty directory. Core regressions also cover occupied names and a replaced
 output folder. See the [File Explorer replay](../windows-explorer-archive-drop/README.md)
 for Windows, and [drops onto apps](../archive-app-drop/README.md) for
 delivery to editors and the Dock.
+
+## Name conflict
+
+| macOS | Scene | Native artifact |
+| --- | --- | --- |
+| 15.8.3 (24H241) | [ArcForge asks before fulfilling the promise](03-macos-15-finder-conflict.png) | [ARM64 replay](https://github.com/stokaro/arcforge/actions/runs/49345470247/artifacts/16788862341) |
+| 26.7.3 (25G342) | [Finder shows both Guide files](04-macos-26-finder-kept-both.png) | [ARM64 replay](https://github.com/stokaro/arcforge/actions/runs/49345470247/artifacts/16788742415) |
+
+The [follow-up replay](https://github.com/stokaro/arcforge/actions/runs/49345470247)
+built the debug ArcForge executable with `native-capture` at
+`283693cbbc9f6f85f3fadcad60af41a59134c98b`. Both captures are original
+1024 × 768 whole-display frames from the light 1× desktop with native chrome.
+The synthetic target starts with a 27-byte `Guide.txt`. After the first drop,
+the replay invokes Cancel and verifies that the target still contains only
+the original file. It repeats the gesture, invokes Keep Both, and verifies
+the original alongside the extracted 12-byte `Guide 2.txt`. Both runners
+check that the source ZIP is unchanged and that no recovery copy remains.
+
+See the [File Explorer replay](../windows-explorer-archive-drop/README.md)
+and [Linux Wayland drop replay](../wayland-archive-drop/README.md) for the
+receiving file manager's interaction on those platforms.
