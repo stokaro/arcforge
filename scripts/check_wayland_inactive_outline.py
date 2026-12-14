@@ -41,8 +41,12 @@ def check_appearance(application, output, desktop, accessibility, fixture, appea
                      and child.getState().contains(pyatspi.STATE_SHOWING)), None)
 
     def selection():
-        row = accessible(FOLDER, "table row")
-        return row and row.getState().contains(pyatspi.STATE_SELECTED)
+        selected = set()
+        for name in (FOLDER, CHILD, LOOSE):
+            row = accessible(name, "table row")
+            if row and row.getState().contains(pyatspi.STATE_SELECTED):
+                selected.add(name)
+        return selected == {FOLDER}
 
     def collapsed():
         return accessible(f"Expand {FOLDER}") and not accessible(CHILD, "table row")
@@ -93,7 +97,8 @@ def check_appearance(application, output, desktop, accessibility, fixture, appea
         wait("focus back in the same expanded archive", lambda: focused() and selection() and expanded())
         keys("Left")
         wait("Left closes Documents and preserves its selection", lambda: focused() and selection() and collapsed())
-        report.update(selected=FOLDER, child=CHILD, keyboard_expanded=True, inactive_expanded=True,
+        report.update(selected=FOLDER, child=CHILD, selection_preserved=True,
+                      keyboard_expanded=True, inactive_expanded=True,
                       focus_restored=True, keyboard_collapsed=True, colors=colors,
                       captures=["01-active-collapsed.png", "02-active-expanded.png", "03-inactive-expanded.png"],
                       wayland=app.scale_record())

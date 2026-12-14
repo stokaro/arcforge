@@ -11,6 +11,7 @@
     "light": {
       "selected": "Documents",
       "child": "Guide.txt",
+      "selection_preserved": true,
       "keyboard_expanded": true,
       "inactive_expanded": true,
       "focus_restored": true,
@@ -72,6 +73,7 @@
     "dark": {
       "selected": "Documents",
       "child": "Guide.txt",
+      "selection_preserved": true,
       "keyboard_expanded": true,
       "inactive_expanded": true,
       "focus_restored": true,

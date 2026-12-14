@@ -86,5 +86,7 @@ capture for this Linux-specific accessibility mapping.
 
 Select **Documents** in `Disclosure.zip` and press **Right**. Switch to another window and verify that **Documents** is still selected, its disclosure is open, and **Guide.txt** is visible. The selected fill remained blue and distinct from the unselected row while the archive window was inactive. When focus returned, **Left** collapsed the folder and kept its selection. The Wayland event log, AT-SPI checks, and sampled fill colors established the transitions. The fixture ZIP was byte-identical after replay.
 
-- GNOME [replay report](inactive-outline/gnome/replay.json) and [CI artifact](https://github.com/stokaro/arcforge/actions/runs/49412897102/artifacts/16820215040).
-- Plasma [replay report](inactive-outline/plasma/replay.json) and [CI artifact](https://github.com/stokaro/arcforge/actions/runs/49412897102/artifacts/16816979309).
+[A second run](https://github.com/stokaro/arcforge/actions/runs/49414394744) on the same package confirmed that **Documents** was the only selected row at every step. The table keeps the original frames from the first run.
+
+- GNOME [exact-selection report](inactive-outline/gnome/replay.json), [original frames](https://github.com/stokaro/arcforge/actions/runs/49412897102/artifacts/16820215040), and [second-run artifact](https://github.com/stokaro/arcforge/actions/runs/49414394744/artifacts/16818404293).
+- Plasma [exact-selection report](inactive-outline/plasma/replay.json), [original frames](https://github.com/stokaro/arcforge/actions/runs/49412897102/artifacts/16816979309), and [second-run artifact](https://github.com/stokaro/arcforge/actions/runs/49414394744/artifacts/16819611211).
