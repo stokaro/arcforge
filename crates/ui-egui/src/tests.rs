@@ -4574,8 +4574,13 @@ fn a_large_pdf_keeps_the_same_window_and_verified_file_when_switching_to_hex() {
     workspace.set_embedded_quick_look(
         |_, _| true,
         move |request| {
-            *native_surface.borrow_mut() = request.as_ref().map(|request| Arc::clone(request.file));
-            request.is_some()
+            let file = match request {
+                EmbeddedQuickLookRequest::Show { file, .. } => Some(Arc::clone(file)),
+                EmbeddedQuickLookRequest::Hide | EmbeddedQuickLookRequest::Release => None,
+            };
+            let visible = file.is_some();
+            *native_surface.borrow_mut() = file;
+            visible
         },
     );
     workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
@@ -13046,7 +13051,7 @@ fn quick_look_uses_the_rendered_png_and_respects_an_explicit_hex_selection() {
 
 #[cfg(target_os = "macos")]
 #[test]
-fn embedded_quick_look_detaches_for_hex_and_when_the_selection_changes() {
+fn embedded_quick_look_hides_for_hex_and_releases_when_the_selection_changes() {
     let fixture = Fixture::new(b"unused.txt");
     let mut png = std::io::Cursor::new(Vec::new());
     image::DynamicImage::new_rgba8(8, 8)
@@ -13063,12 +13068,16 @@ fn embedded_quick_look_detaches_for_hex_and_when_the_selection_changes() {
     finish_job(&mut workspace);
     context.set_embed_viewports(false);
 
-    let latest = std::rc::Rc::new(std::cell::Cell::new(false));
+    let latest = std::rc::Rc::new(std::cell::Cell::new("none"));
     workspace.set_embedded_quick_look(|_, _| true, {
         let latest = latest.clone();
         move |request| {
-            latest.set(request.is_some());
-            request.is_some()
+            latest.set(match request {
+                EmbeddedQuickLookRequest::Show { .. } => "show",
+                EmbeddedQuickLookRequest::Hide => "hide",
+                EmbeddedQuickLookRequest::Release => "release",
+            });
+            latest.get() == "show"
         }
     });
     let document = workspace.document.clone().unwrap();
@@ -13097,11 +13106,11 @@ fn embedded_quick_look_detaches_for_hex_and_when_the_selection_changes() {
             .clear();
     };
     draw(&mut workspace);
-    assert!(latest.get());
+    assert_eq!(latest.get(), "show");
     workspace.preview_show_image = false;
     workspace.preview_hex = true;
     draw(&mut workspace);
-    assert!(!latest.get());
+    assert_eq!(latest.get(), "hide");
     assert_eq!(
         workspace.preview.as_ref().unwrap().preview.bytes.as_slice(),
         png.get_ref(),
@@ -13109,10 +13118,11 @@ fn embedded_quick_look_detaches_for_hex_and_when_the_selection_changes() {
 
     workspace.preview_show_image = true;
     draw(&mut workspace);
-    assert!(latest.get());
+    assert_eq!(latest.get(), "show");
     workspace.select_row_key(&RowKey::Entry(1), egui::Modifiers::NONE, &context);
-    assert!(
-        !latest.get(),
+    assert_eq!(
+        latest.get(),
+        "release",
         "the previous file must disappear before the new preview loads"
     );
 }
@@ -13140,8 +13150,9 @@ fn embedded_quick_look_uses_the_verified_rich_text_and_preserves_its_source() {
     workspace.set_embedded_quick_look(|_, _| true, {
         let showing = showing.clone();
         move |request| {
-            showing.set(request.is_some());
-            request.is_some()
+            let visible = matches!(request, EmbeddedQuickLookRequest::Show { .. });
+            showing.set(visible);
+            visible
         }
     });
     let document = workspace.document.clone().unwrap();
@@ -13266,10 +13277,13 @@ fn embedded_quick_look_uses_the_verified_pdf_and_keeps_hex_in_the_same_window() 
     workspace.set_embedded_quick_look(hold_first_validation, {
         let shown = shown.clone();
         move |request| {
-            *shown.borrow_mut() = request
-                .as_ref()
-                .map(|request| request.file.path().to_owned());
-            request.is_some()
+            let path = match request {
+                EmbeddedQuickLookRequest::Show { file, .. } => Some(file.path().to_owned()),
+                EmbeddedQuickLookRequest::Hide | EmbeddedQuickLookRequest::Release => None,
+            };
+            let visible = path.is_some();
+            *shown.borrow_mut() = path;
+            visible
         }
     });
     let document = workspace.document.clone().unwrap();

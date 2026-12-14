@@ -137,10 +137,16 @@ fn stays_in_its_viewport_and_detaches(mtm: MainThreadMarker) {
         rect(10.0, content.bounds().size.height - 115.0, 160.0, 85.0)
     );
 
+    preview.hide();
+    assert!(view.isHidden());
+    assert_eq!(content.subviews().count(), initial_count + 1);
+
     let larger = [12.0, 46.0, 300.0, 130.0];
     assert!(!preview.place(sibling_handle, larger));
     assert!(!preview.place(handle, [0.0, 0.0, 0.0, 130.0]));
     assert!(preview.place(handle, larger));
+    assert!(!view.isHidden());
+    assert_eq!(content.subviews().count(), initial_count + 1);
     assert_eq!(
         view.frame(),
         rect(12.0, content.bounds().size.height - 176.0, 300.0, 130.0)

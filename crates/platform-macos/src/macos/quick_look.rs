@@ -208,7 +208,7 @@ impl EmbeddedQuickLook {
         })
     }
 
-    /// Keep the native view within the content rectangle from the latest UI pass.
+    /// Reveal the native view in the content rectangle from the latest UI pass.
     pub fn place(&self, handle: WindowHandle<'_>, bounds: [f64; 4]) -> bool {
         let Some(parent) = content_view(&handle) else {
             return false;
@@ -227,7 +227,28 @@ impl EmbeddedQuickLook {
         if self.view.frame() != rect {
             self.view.setFrame(rect);
         }
+        if self.view.isHidden() {
+            self.view.setHidden(false);
+        }
         true
+    }
+
+    /// Hide the rendered preview without restarting Quick Look on the next tab switch.
+    pub fn hide(&self) {
+        if !self.view.isHidden() {
+            self.return_focus();
+            self.view.setHidden(true);
+        }
+    }
+
+    fn return_focus(&self) {
+        if let Some(window) = self.view.window()
+            && preview_has_focus(&window, &self.view)
+            // SAFETY: The child and window are retained on the main thread.
+            && let Some(parent) = unsafe { self.view.superview() }
+        {
+            window.makeFirstResponder(Some(&parent));
+        }
     }
 }
 
@@ -237,13 +258,7 @@ impl Drop for EmbeddedQuickLook {
             // SAFETY: We own the token returned by the AppKit monitor registration.
             unsafe { NSEvent::removeMonitor(&monitor) };
         }
-        if let Some(window) = self.view.window()
-            && preview_has_focus(&window, &self.view)
-            // SAFETY: The child and window are retained on the main thread.
-            && let Some(parent) = unsafe { self.view.superview() }
-        {
-            window.makeFirstResponder(Some(&parent));
-        }
+        self.return_focus();
         // SAFETY: This is the public, one-shot QLPreviewView teardown. The
         // owner still holds the item and its file throughout this call.
         let _: () = unsafe { msg_send![&*self.view, close] };
@@ -292,7 +307,7 @@ pub(super) fn embedded_preview_has_focus(window: &NSWindow) -> bool {
         .firstResponder()
         .and_then(|responder| responder.downcast::<NSView>().ok());
     while let Some(view) = focus {
-        if view.isKindOfClass(class) {
+        if view.isKindOfClass(class) && !view.isHidden() {
             return true;
         }
         // SAFETY: AppKit retains the view hierarchy on the main thread.
@@ -322,7 +337,8 @@ fn monitor_preview_keys(view: &NSView, browse_images: bool) -> Option<Retained<A
             | NSEventModifierFlags::Command;
         let code = key.keyCode();
         let image_arrow = browse_images && matches!(code, LEFT | RIGHT);
-        if (!matches!(code, SPACE | ESCAPE) && !image_arrow)
+        if view.isHidden()
+            || (!matches!(code, SPACE | ESCAPE) && !image_arrow)
             || key.modifierFlags().intersects(modifiers)
             || !key
                 .window(view.mtm())

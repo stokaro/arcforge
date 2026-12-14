@@ -404,9 +404,11 @@ holds the file while AppKit uses it.
 
 The preview window keeps its Text and Hex pages. The user can switch between
 those pages and the PDF without reopening the archive or materializing the
-file a second time. Switching away stops unfinished PDF preparation. Closing
-the preview releases the file after the native item lets it go. The built-in
-PDF renderer uses the whole-entry path.
+file a second time. Switching away stops unfinished PDF preparation. Once
+Quick Look has a document, Text and Hex hide the native view and return its
+keyboard focus to the preview window. Returning to the document reveals the
+same view. Closing the preview or replacing its entry releases the view,
+then its file. The built-in PDF renderer uses the whole-entry path.
 [Embedded PDF replay](../../screenshots/macos-embedded-pdf/README.md).
 [Earlier separate-panel replay](../../screenshots/macos-large-pdf-quick-look/README.md).
 [Quick Look item URL](https://developer.apple.com/documentation/quicklookui/qlpreviewitem/previewitemurl).

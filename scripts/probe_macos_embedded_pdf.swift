@@ -292,26 +292,28 @@ func replay() throws {
               showsDocument(bitmap) else { return nil }
         return true
     }
-    let hex = try wait("Hex representation") {
-        focused(desktop).flatMap { elements($0, named: "Hex").compactMap(center).first }
-    }
-    click(hex)
-    let _: Bool = try wait("Hex in the same window") {
-        guard let owner = focused(desktop), let name = title(owner), windowID(pid: pid, title: name) == id,
-              elements(owner, named: "Use Built-In Viewer").isEmpty,
-              let bitmap = capture(id, to: output.appendingPathComponent("02-hex.png")),
-              !showsDocument(bitmap) else { return nil }
-        return true
-    }
-    guard try Data(contentsOf: path) == original else { throw ReplayFailure("the verified copy changed") }
-    let documentControl = try wait("\(representation) representation") {
-        focused(desktop).flatMap { elements($0, named: representation).compactMap(center).first }
-    }
-    click(documentControl)
-    let _: Bool = try wait("return to \(representation) in the same window") {
-        guard let bitmap = capture(id, to: output.appendingPathComponent(returnFrame)),
-              showsDocument(bitmap) else { return nil }
-        return true
+    for pass in 1...3 {
+        let hex = try wait("Hex representation") {
+            focused(desktop).flatMap { elements($0, named: "Hex").compactMap(center).first }
+        }
+        click(hex)
+        let _: Bool = try wait("Hex in the same window on pass \(pass)") {
+            guard let owner = focused(desktop), let name = title(owner), windowID(pid: pid, title: name) == id,
+                  elements(owner, named: "Use Built-In Viewer").isEmpty,
+                  let bitmap = capture(id, to: output.appendingPathComponent("02-hex.png")),
+                  !showsDocument(bitmap) else { return nil }
+            return true
+        }
+        guard try Data(contentsOf: path) == original else { throw ReplayFailure("the verified copy changed") }
+        let documentControl = try wait("\(representation) representation") {
+            focused(desktop).flatMap { elements($0, named: representation).compactMap(center).first }
+        }
+        click(documentControl)
+        let _: Bool = try wait("return to \(representation) in the same window on pass \(pass)") {
+            guard let bitmap = capture(id, to: output.appendingPathComponent(returnFrame)),
+                  showsDocument(bitmap) else { return nil }
+            return true
+        }
     }
 
     guard let preview = focused(desktop), let normalSize = size(preview) else {

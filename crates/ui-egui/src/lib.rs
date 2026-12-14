@@ -80,16 +80,22 @@ mod quick_look;
 #[cfg(target_os = "macos")]
 pub use quick_look::{QuickLookFile, QuickLookPresentation};
 
-/// The region of the active detached window that owns this system preview.
+/// The presentation of the native surface in a detached preview window.
 #[cfg(target_os = "macos")]
-pub struct EmbeddedQuickLookRequest<'a> {
-    pub context: &'a egui::Context,
-    pub file: &'a Arc<QuickLookFile>,
-    pub bounds: egui::Rect,
+pub enum EmbeddedQuickLookRequest<'a> {
+    Show {
+        context: &'a egui::Context,
+        file: &'a Arc<QuickLookFile>,
+        bounds: egui::Rect,
+    },
+    /// Keep a ready view while a different representation is visible.
+    Hide,
+    /// Drop the view before the file lease ends.
+    Release,
 }
 
 #[cfg(target_os = "macos")]
-type UpdateEmbeddedQuickLook = dyn FnMut(Option<EmbeddedQuickLookRequest<'_>>) -> bool;
+type UpdateEmbeddedQuickLook = dyn FnMut(EmbeddedQuickLookRequest<'_>) -> bool;
 
 #[cfg(target_os = "macos")]
 struct EmbeddedQuickLook {
@@ -102,14 +108,14 @@ impl EmbeddedQuickLook {
     fn show(&mut self, ui: &mut egui::Ui, file: &Arc<QuickLookFile>) -> bool {
         let bounds = ui.available_rect_before_wrap().intersect(ui.clip_rect());
         if !bounds.is_positive() {
-            (self.update)(None);
+            (self.update)(EmbeddedQuickLookRequest::Hide);
             return true;
         }
-        if !(self.update)(Some(EmbeddedQuickLookRequest {
+        if !(self.update)(EmbeddedQuickLookRequest::Show {
             context: ui.ctx(),
             file,
             bounds,
-        })) {
+        }) {
             return false;
         }
         ui.allocate_rect(bounds, egui::Sense::hover());
@@ -5517,7 +5523,7 @@ impl ArchiveWorkspace {
     fn clear_preview(&mut self) {
         #[cfg(target_os = "macos")]
         {
-            self.hide_embedded_quick_look();
+            self.release_embedded_quick_look();
             self.quick_look_phase = if self.preview_system_requested {
                 quick_look::Phase::Deciding
             } else {
@@ -5856,7 +5862,7 @@ impl ArchiveWorkspace {
         self.preview_hex_copy = None;
         #[cfg(target_os = "macos")]
         {
-            self.hide_embedded_quick_look();
+            self.release_embedded_quick_look();
             self.preview_system_requested = false;
             self.quick_look_phase = quick_look::Phase::default();
         }
@@ -6191,7 +6197,15 @@ impl ArchiveWorkspace {
             } else if self.preparing_system_pdf() {
                 self.stop_preview_read();
             }
-            self.hide_embedded_quick_look();
+            if let Some(host) = &mut self.embedded_quick_look {
+                (host.update)(
+                    if matches!(self.quick_look_phase, quick_look::Phase::Ready { .. }) {
+                        EmbeddedQuickLookRequest::Hide
+                    } else {
+                        EmbeddedQuickLookRequest::Release
+                    },
+                );
+            }
             if self.preparing_system_pdf() {
                 return;
             }
@@ -6478,12 +6492,12 @@ impl ArchiveWorkspace {
     }
 
     /// Install a native surface for visual representations in detached previews.
-    /// A request of `None` releases the surface before the file lease is dropped.
+    /// A release request closes the surface before the file lease is dropped.
     #[cfg(target_os = "macos")]
     pub fn set_embedded_quick_look(
         &mut self,
         allows_pdf: fn(&Path, usize) -> bool,
-        update: impl FnMut(Option<EmbeddedQuickLookRequest<'_>>) -> bool + 'static,
+        update: impl FnMut(EmbeddedQuickLookRequest<'_>) -> bool + 'static,
     ) {
         self.embedded_quick_look = Some(EmbeddedQuickLook {
             allows_pdf,
@@ -6492,9 +6506,9 @@ impl ArchiveWorkspace {
     }
 
     #[cfg(target_os = "macos")]
-    fn hide_embedded_quick_look(&mut self) {
+    fn release_embedded_quick_look(&mut self) {
         if let Some(host) = &mut self.embedded_quick_look {
-            (host.update)(None);
+            (host.update)(EmbeddedQuickLookRequest::Release);
         }
     }
 
@@ -12666,7 +12680,7 @@ impl ArchiveWorkspace {
                         ui.ctx().request_repaint();
                     }
                     quick_look::Phase::Deciding | quick_look::Phase::Preparing(_) => {
-                        (host.update)(None);
+                        (host.update)(EmbeddedQuickLookRequest::Release);
                         ui.weak("Preparing Quick Look…");
                         return;
                     }
@@ -12677,7 +12691,13 @@ impl ArchiveWorkspace {
                 // returning to it, reuse the verified bytes already in memory.
                 self.quick_look_phase = quick_look::Phase::Deciding;
             }
-            (host.update)(None);
+            (host.update)(
+                if matches!(self.quick_look_phase, quick_look::Phase::Ready { .. }) {
+                    EmbeddedQuickLookRequest::Hide
+                } else {
+                    EmbeddedQuickLookRequest::Release
+                },
+            );
         }
         if show_image && preview.pdf {
             if self.pdf_preview.is_none() {
