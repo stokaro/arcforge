@@ -21,6 +21,10 @@ on:
         description: Test modern file promises with app sandbox file permissions
         type: boolean
         default: false
+      sandbox_approved_replace_probe:
+        description: Test replacement after a user selects the sandboxed drop destination
+        type: boolean
+        default: false
   push:
     branches: [p1/zip-outbound-release-integration, feat/540-follow-up]
 
@@ -29,7 +33,7 @@ permissions:
 
 jobs:
   finder-drop:
-    if: (github.event_name != 'schedule' || github.repository == 'stokaro/arcforge') && !inputs.promise_destination_probe && !inputs.url_conflict_probe && !inputs.modern_conflict_probe && !inputs.sandbox_conflict_probe
+    if: (github.event_name != 'schedule' || github.repository == 'stokaro/arcforge') && !inputs.promise_destination_probe && !inputs.url_conflict_probe && !inputs.modern_conflict_probe && !inputs.sandbox_conflict_probe && !inputs.sandbox_approved_replace_probe
     strategy:
       fail-fast: false
       matrix:
@@ -88,7 +92,7 @@ jobs:
           retention-days: 14
 
   finder-promise-destination:
-    if: inputs.promise_destination_probe || inputs.url_conflict_probe || inputs.modern_conflict_probe || inputs.sandbox_conflict_probe
+    if: inputs.promise_destination_probe || inputs.url_conflict_probe || inputs.modern_conflict_probe || inputs.sandbox_conflict_probe || inputs.sandbox_approved_replace_probe
     strategy:
       fail-fast: false
       matrix:
@@ -108,7 +112,8 @@ jobs:
         env:
           TEST_URL_CONFLICT: ${{ inputs.url_conflict_probe }}
           TEST_MODERN_CONFLICT: ${{ inputs.modern_conflict_probe }}
-          TEST_SANDBOX_CONFLICT: ${{ inputs.sandbox_conflict_probe }}
+          TEST_SANDBOX_CONFLICT: ${{ inputs.sandbox_conflict_probe || inputs.sandbox_approved_replace_probe }}
+          TEST_SANDBOX_APPROVED_REPLACE: ${{ inputs.sandbox_approved_replace_probe }}
         run: |
           set -euo pipefail
           output="$RUNNER_TEMP/arcforge-finder-promise-destination"
@@ -148,7 +153,12 @@ jobs:
           PY
             codesign --force --sign - --entitlements "$output/entitlements.plist" "$app"
             codesign --verify --strict "$app"
-            "$RUNNER_TEMP/replay-finder-promise" "$output" "$output" --modern-conflict 2>&1 | tee "$output/replay.log"
+            mode=--modern-conflict
+            if [[ "$TEST_SANDBOX_APPROVED_REPLACE" == true ]]; then
+              export FINDER_PROBE_AUTHORIZE_FOLDER=1
+              mode=--sandbox-approved-replace
+            fi
+            "$RUNNER_TEMP/replay-finder-promise" "$output" "$output" "$mode" 2>&1 | tee "$output/replay.log"
             exit
           fi
           if [[ "$TEST_MODERN_CONFLICT" == true ]]; then

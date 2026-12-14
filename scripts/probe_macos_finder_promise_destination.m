@@ -95,7 +95,29 @@ static NSModalResponse ask_about_conflict(BOOL batch) {
         return;
     }
     if (_askAboutConflict && ![url.lastPathComponent isEqual:_name]) {
-        NSURL *existing = [_directory URLByAppendingPathComponent:_name];
+        NSURL *approved = nil;
+        if ([NSProcessInfo.processInfo.environment[@"FINDER_PROBE_AUTHORIZE_FOLDER"] isEqual:@"1"]) {
+            __block NSURL *chosen = nil;
+            dispatch_sync(dispatch_get_main_queue(), ^{
+                NSOpenPanel *panel = [NSOpenPanel openPanel];
+                panel.title = @"Choose the drop destination";
+                panel.prompt = @"Choose Folder";
+                panel.canChooseDirectories = YES;
+                panel.canChooseFiles = NO;
+                panel.directoryURL = _directory;
+                if ([panel runModal] == NSModalResponseOK) {
+                    chosen = panel.URL;
+                }
+            });
+            if (!chosen.isFileURL || ![chosen.URLByResolvingSymlinksInPath.path isEqual:_directory.path]) {
+                NSLog(@"modern choice: the selected folder was not the drop destination");
+                complete([NSError errorWithDomain:NSCocoaErrorDomain code:NSUserCancelledError userInfo:nil]);
+                return;
+            }
+            approved = chosen;
+            NSLog(@"modern choice: the user selected the drop destination");
+        }
+        NSURL *existing = [(approved ?: _directory) URLByAppendingPathComponent:_name];
         NSData *original = [@"original bytes\n" dataUsingEncoding:NSUTF8StringEncoding];
         if (![[NSData dataWithContentsOfURL:existing] isEqualToData:original]) {
             NSLog(@"modern choice: original fixture did not match");

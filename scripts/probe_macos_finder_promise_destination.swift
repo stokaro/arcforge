@@ -358,7 +358,7 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
                 withExtendedLifetime(window) { app.run() }
                 return
             }
-            try require(args.count == 3 || (args.count == 4 && ["--url-conflict", "--modern-conflict"].contains(args[3])),
+            try require(args.count == 3 || (args.count == 4 && ["--url-conflict", "--modern-conflict", "--sandbox-approved-replace"].contains(args[3])),
                         "Pass an output directory and the receiver app bundle")
             let env = ProcessInfo.processInfo.environment
             try require(env["GITHUB_ACTIONS"] == "true" && env["RUNNER_ENVIRONMENT"] == "github-hosted",
@@ -369,6 +369,7 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
             var failures = [String]()
             let modes = switch args.count == 4 ? args[3] : "" {
             case "--url-conflict": ["url-lazy-cancel", "url-lazy-keep", "url-lazy-replace"]
+            case "--sandbox-approved-replace": ["modern", "modern-choice-replace"]
             case "--modern-conflict":
                 ["modern", "modern-choice-stop", "modern-choice-keep", "modern-choice-replace",
                  "modern-choice-batch-stop", "modern-choice-batch-keep"]
@@ -603,6 +604,14 @@ private final class SourceView: FinderProbeSourceView, NSDraggingSource {
         let batch = mode.hasPrefix("modern-choice-batch-")
         var answered = false
         defer { if !answered { key(53) } }
+        if replaces && ProcessInfo.processInfo.environment["FINDER_PROBE_AUTHORIZE_FOLDER"] == "1" {
+            let choose = try wait("The sandboxed source did not open its native folder chooser") {
+                findButton("Choose Folder", in: source)
+            }
+            try capture(output, "\(mode)-choose-folder")
+            try require(AXUIElementPerformAction(choose, kAXPressAction as CFString) == .success,
+                        "Could not grant access to the drop destination with the folder chooser")
+        }
         let button = try wait("The modern promise did not show the source's native conflict question") {
             findButton(choice, in: source)
         }
