@@ -167,15 +167,21 @@ function Start-ArcForge([string]$Archive) {
     $app = Start-Process -FilePath $Application -ArgumentList "`"$Archive`"" -PassThru `
         -RedirectStandardError (Join-Path $Output "stderr-$name-$($started.Count).log")
     $started.Add($app)
-    $window = Wait-For "the window of $name" {
-        $handle = [ArcForgeDesktop]::Find($app.Id, $name, $false)
-        if ($handle -ne [IntPtr]::Zero) { $handle }
+    $instance = Wait-For "the window of $name" {
+        # A second launch can hand the path to a process we already started.
+        foreach ($owner in $started) {
+            if ($owner.HasExited) { continue }
+            $handle = [ArcForgeDesktop]::Find($owner.Id, $name, $false)
+            if ($handle -ne [IntPtr]::Zero) {
+                return [pscustomobject]@{ App = $owner; Window = $handle; Name = $name }
+            }
+        }
     } 30
-    [ArcForgeDesktop]::MoveIntoView($window)
+    [ArcForgeDesktop]::MoveIntoView($instance.Window)
     # The title names the archive before its rows are listed; keys sent
     # then select nothing.
     Start-Sleep -Milliseconds 1500
-    [pscustomobject]@{ App = $app; Window = $window; Name = $name }
+    $instance
 }
 
 function Show-Window($Instance) {
@@ -238,7 +244,7 @@ function Get-Sessions {
 
 # Close the window as its close button does. A stopped process leaves its
 # temporary session, and the next ArcForge would first ask to delete it.
-function Stop-ArcForge($Instance) {
+function Stop-ArcForge($Instance, [switch]$KeepProcess) {
     if (-not $Instance -or $Instance.App.HasExited) { return }
     # A review left open would hold the close.
     $review = Get-Review $Instance
@@ -248,6 +254,11 @@ function Stop-ArcForge($Instance) {
         Start-Sleep -Milliseconds 500
     }
     [void][ArcForgeWindowClose]::Close($Instance.Window)
+    if ($KeepProcess) {
+        Wait-For "$($Instance.Name) to close" { -not [ArcForgeWindowClose]::Exists($Instance.Window) } 10 | Out-Null
+        if ($Instance.App.HasExited) { throw 'Closing the target also exited the process owning the source.' }
+        return
+    }
     if ($Instance.App.WaitForExit(10000)) { return }
     $killed.Add($Instance.Name)
     Stop-Process -Id $Instance.App.Id -Force -ErrorAction SilentlyContinue
@@ -457,8 +468,8 @@ try {
             if ($left.Count -ne 0) { throw "Move.zip still holds $($left -join ', ')." }
             [ordered]@{ target = Get-Entries $target; source = $left }
         } catch { $script:lastFailure = Get-FailureState; throw } finally {
-            Stop-ArcForge $other
-            Stop-ArcForge $source
+            try { Stop-ArcForge $other -KeepProcess:($other -and $other.App.Id -eq $source.App.Id) }
+            finally { Stop-ArcForge $source }
         }
     }
 
