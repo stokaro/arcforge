@@ -22,8 +22,8 @@ jobs:
     env:
       DESKTOP: ${{ matrix.desktop }}
       TARGET: x86_64-unknown-linux-gnu
-      PRODUCT_SOURCE: 26a33795137776149ac0746187a6e46e65616aaa
-      PACKAGE_RUN: "49239427561"
+      PRODUCT_SOURCE: 194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49
+      PACKAGE_RUN: "49383728138"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,8 +47,9 @@ jobs:
           dist="$RUNNER_TEMP/package"
           bundle="arcforge-0.1.0-dev-$TARGET"
           mkdir -p "$dist"
-          test "$(gh run view "$PACKAGE_RUN" --repo "$GITHUB_REPOSITORY" --json headSha,conclusion \
-            --jq 'select(.conclusion=="success")|.headSha')" = "$PRODUCT_SOURCE"
+          gh run view "$PACKAGE_RUN" --repo "$GITHUB_REPOSITORY" --json headSha,jobs > "$dist/package-run.json"
+          jq -e --arg source "$PRODUCT_SOURCE" --arg job "Native $TARGET" \
+            '.headSha == $source and any(.jobs[]; .name == $job and .conclusion == "success")' "$dist/package-run.json"
           gh run download "$PACKAGE_RUN" --repo "$GITHUB_REPOSITORY" --name "arcforge-$TARGET" --dir "$dist"
           (cd "$dist" && sha256sum --check "$bundle.tar.gz.sha256" && tar -xzf "$bundle.tar.gz")
           jq -e --arg source "$PRODUCT_SOURCE" --arg target "$TARGET" \
