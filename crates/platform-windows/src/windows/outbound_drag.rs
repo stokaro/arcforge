@@ -5,7 +5,7 @@
 //! them; another app that takes the files gets recovery-folder copies that
 //! stay.
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::mem::{ManuallyDrop, size_of};
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
@@ -15,12 +15,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use windows_api::Win32::Foundation::{
-    DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, DV_E_FORMATETC, E_ABORT,
-    E_FAIL, E_NOTIMPL, E_POINTER, GlobalFree, OLE_E_ADVISENOTSUPPORTED, S_OK,
+    DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, DV_E_FORMATETC, DV_E_LINDEX,
+    E_ABORT, E_FAIL, E_NOTIMPL, E_POINTER, GlobalFree, OLE_E_ADVISENOTSUPPORTED, S_OK,
 };
 use windows_api::Win32::System::Com::{
     DATADIR_GET, DVASPECT_CONTENT, FORMATETC, IAdviseSink, IBindCtx, IDataObject, IDataObject_Impl,
-    IEnumFORMATETC, IEnumSTATDATA, STGMEDIUM, STGMEDIUM_0, TYMED_HGLOBAL,
+    IEnumFORMATETC, IEnumSTATDATA, STGMEDIUM, STGMEDIUM_0, TYMED_HGLOBAL, TYMED_ISTREAM,
 };
 use windows_api::Win32::System::DataExchange::RegisterClipboardFormatW;
 use windows_api::Win32::System::Memory::{
@@ -32,8 +32,8 @@ use windows_api::Win32::System::Ole::{
 };
 use windows_api::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
 use windows_api::Win32::UI::Shell::{
-    CFSTR_INDRAGLOOP, CFSTR_LOGICALPERFORMEDDROPEFFECT, CFSTR_PASTESUCCEEDED,
-    CFSTR_PERFORMEDDROPEFFECT, DROPFILES, IDataObjectAsyncCapability,
+    CFSTR_FILECONTENTS, CFSTR_FILEDESCRIPTORW, CFSTR_INDRAGLOOP, CFSTR_LOGICALPERFORMEDDROPEFFECT,
+    CFSTR_PASTESUCCEEDED, CFSTR_PERFORMEDDROPEFFECT, DROPFILES, IDataObjectAsyncCapability,
     IDataObjectAsyncCapability_Impl, SHCreateStdEnumFmtEtc,
 };
 use windows_core::{BOOL, HRESULT, Interface, PCWSTR, Ref, implement};
@@ -55,11 +55,15 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use crate::OwnerWindow;
 
+mod virtual_files;
+pub use virtual_files::{VirtualContent, VirtualFile};
+
 const START_DRAG: u32 = WM_APP + 29;
 const FINISH_DRAG: u32 = WM_APP + 30;
 const PENDING: HRESULT = HRESULT(0x8000000a_u32 as i32);
 
 type Prepare = Box<dyn FnOnce() -> Result<PreparedDrop, String> + Send>;
+type Describe = Box<dyn FnOnce() -> Result<Vec<VirtualFile>, String> + Send>;
 type Keep = Box<dyn FnOnce() -> Result<(), String> + Send>;
 type Cancel = Box<dyn Fn()>;
 type WantsFrame = Box<dyn Fn() -> bool>;
@@ -165,6 +169,7 @@ pub enum DropCompletion {
 
 struct Job {
     prepare: Prepare,
+    describe: Describe,
     open: Prepare,
     cancel: Cancel,
     stopped: Box<dyn Fn() -> bool>,
@@ -249,7 +254,10 @@ impl ArchiveDrag {
     /// `prepare` writes what Explorer copies; `open` what another app gets.
     pub fn queue(
         &self,
-        prepare: impl FnOnce() -> Result<PreparedDrop, String> + Send + 'static,
+        (prepare, describe): (
+            impl FnOnce() -> Result<PreparedDrop, String> + Send + 'static,
+            impl FnOnce() -> Result<Vec<VirtualFile>, String> + Send + 'static,
+        ),
         open: impl FnOnce() -> Result<PreparedDrop, String> + Send + 'static,
         (cancel, stopped): (impl Fn() + 'static, impl Fn() -> bool + 'static),
         writing: impl Fn() + 'static,
@@ -261,6 +269,7 @@ impl ArchiveDrag {
         }
         self.state.pending.replace(Some(Job {
             prepare: Box::new(prepare),
+            describe: Box::new(describe),
             open: Box::new(open),
             cancel: Box::new(cancel),
             stopped: Box::new(stopped),
@@ -494,6 +503,9 @@ struct Offer {
     stopped: Rc<dyn Fn() -> bool>,
     released: Rc<Cell<Option<Receiver>>>,
     in_drag: u16,
+    describe: RefCell<Option<Describe>>,
+    virtual_formats: Option<VirtualFormats>,
+    virtual_files: OnceCell<Option<VirtualOffer>>,
     feedback: [u16; 3],
     prepare: RefCell<Option<Prepare>>,
     open: RefCell<Option<Prepare>>,
@@ -501,12 +513,55 @@ struct Offer {
     /// Explorer reported a performed copy: it copied the files itself.
     copied: Rc<Cell<bool>>,
     published: Rc<Cell<bool>>,
+    virtual_delivery: Rc<RefCell<Option<Result<(), String>>>>,
     cancel: Rc<dyn Fn()>,
     owner: HWND,
     wants_frame: Rc<dyn Fn() -> bool>,
 }
 
+#[derive(Clone, Copy)]
+struct VirtualFormats {
+    group: u16,
+    contents: u16,
+}
+
+struct VirtualOffer {
+    formats: VirtualFormats,
+    descriptors: Vec<u8>,
+    entries: Vec<VirtualFile>,
+}
+
 impl Offer {
+    fn explorer_files(&self) -> Option<&VirtualOffer> {
+        let explorer = match self.released.get() {
+            Some(Receiver::Explorer) => true,
+            Some(Receiver::App) => false,
+            None => over_explorer(),
+        };
+        if !explorer || self.data_closed() {
+            return None;
+        }
+        let formats = self.virtual_formats?;
+        if let Some(cached) = self.virtual_files.get() {
+            return cached.as_ref();
+        }
+        // Take the request before dispatching paints or other COM calls.
+        // Only Explorer asks for this metadata; a drag to another app can
+        // begin immediately and take the ordinary path offer.
+        let describe = self.describe.take()?;
+        let offer = run_worker(self.owner, describe, &*self.cancel, &*self.wants_frame)
+            .ok()
+            .and_then(|entries| {
+                let descriptors = virtual_files::descriptors(&entries)?;
+                Some(VirtualOffer {
+                    formats,
+                    descriptors,
+                    entries,
+                })
+            });
+        self.virtual_files.get_or_init(|| offer).as_ref()
+    }
+
     fn data_closed(&self) -> bool {
         (self.stopped)()
             || matches!(
@@ -524,19 +579,8 @@ impl Offer {
     }
 }
 
-impl IDataObject_Impl for Offer_Impl {
-    fn GetData(&self, format: *const FORMATETC) -> windows_core::Result<STGMEDIUM> {
-        self.QueryGetData(format).ok()?;
-        // SAFETY: QueryGetData checked this caller-owned input pointer.
-        if unsafe { (*format).cfFormat } == self.in_drag {
-            return medium(&u32::from(self.released.get().is_none()).to_le_bytes());
-        }
-        if self.data_closed() {
-            return Err(E_ABORT.into());
-        }
-        let Some(receiver) = self.released.get() else {
-            return Err(PENDING.into());
-        };
+impl Offer {
+    fn prepare_paths(&self, receiver: Receiver) -> windows_core::Result<()> {
         if self.prepared.borrow().is_none() {
             let prepare = match receiver {
                 Receiver::Explorer => self.prepare.take(),
@@ -554,17 +598,91 @@ impl IDataObject_Impl for Offer_Impl {
             }
             self.prepared.replace(Some(result));
         }
-        let prepared = self.prepared.borrow();
-        let Some(Ok(prepared)) = prepared.as_ref() else {
-            return Err(E_FAIL.into());
+        Ok(())
+    }
+
+    fn virtual_contents(&self, entry: &VirtualFile) -> windows_core::Result<STGMEDIUM> {
+        let content = if let Some(load) = &entry.contents {
+            let load = Arc::clone(load);
+            match run_worker(
+                self.owner,
+                move || load(),
+                &*self.cancel,
+                &*self.wants_frame,
+            ) {
+                Ok(content) => Some(content),
+                Err(error) => {
+                    self.virtual_delivery.replace(Some(Err(error)));
+                    return Err(E_FAIL.into());
+                }
+            }
+        } else {
+            None
         };
-        let mut result = medium(&file_list(&prepared.paths).ok_or(DV_E_FORMATETC)?)?;
+        if self.data_closed() {
+            return Err(E_ABORT.into());
+        }
+        Ok(virtual_files::stream(content))
+    }
+}
+
+impl IDataObject_Impl for Offer_Impl {
+    fn GetData(&self, format: *const FORMATETC) -> windows_core::Result<STGMEDIUM> {
+        self.QueryGetData(format).ok()?;
+        // SAFETY: QueryGetData checked this caller-owned input pointer.
+        let format = unsafe { &*format };
+        if format.cfFormat == self.in_drag {
+            return medium(&u32::from(self.released.get().is_none()).to_le_bytes());
+        }
+        if self.data_closed() {
+            return Err(E_ABORT.into());
+        }
+        let virtual_entry = if format.cfFormat != CF_HDROP.0
+            && let Some(files) = self.explorer_files()
+        {
+            if format.cfFormat == files.formats.group {
+                return medium(&files.descriptors);
+            }
+            if format.cfFormat == files.formats.contents {
+                let index = usize::try_from(format.lindex).map_err(|_| DV_E_LINDEX)?;
+                Some(files.entries.get(index).ok_or(DV_E_LINDEX)?)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let Some(receiver) = self.released.get() else {
+            return Err(PENDING.into());
+        };
+        let mut result = if let Some(entry) = virtual_entry {
+            let result = self.virtual_contents(entry)?;
+            #[cfg(feature = "native-capture")]
+            eprintln!(
+                "archive drop: streamed a virtual file at index {}",
+                format.lindex
+            );
+            result
+        } else {
+            self.prepare_paths(receiver)?;
+            let prepared = self.prepared.borrow();
+            let Some(Ok(prepared)) = prepared.as_ref() else {
+                return Err(E_FAIL.into());
+            };
+            medium(&file_list(&prepared.paths).ok_or(DV_E_FORMATETC)?)?
+        };
         if self.data_closed() {
             // SAFETY: OLE has not received this owned medium.
             unsafe { ReleaseStgMedium(&raw mut result) };
             return Err(E_ABORT.into());
         }
-        self.published.set(true);
+        if virtual_entry.is_some() {
+            if self.virtual_delivery.borrow().is_none() {
+                self.virtual_delivery.replace(Some(Ok(())));
+            }
+        } else {
+            self.published.set(true);
+        }
         Ok(result)
     }
 
@@ -573,8 +691,29 @@ impl IDataObject_Impl for Offer_Impl {
         let Some(format) = (unsafe { format.as_ref() }) else {
             return E_POINTER;
         };
-        if (format.cfFormat == CF_HDROP.0 || format.cfFormat == self.in_drag)
-            && format.dwAspect == DVASPECT_CONTENT.0
+        if format.dwAspect != DVASPECT_CONTENT.0 {
+            return DV_E_FORMATETC;
+        }
+        let files = self
+            .virtual_formats
+            .filter(|formats| {
+                format.cfFormat == formats.group || format.cfFormat == formats.contents
+            })
+            .and_then(|_| self.explorer_files());
+        if let Some(files) = files
+            && format.cfFormat == files.formats.contents
+        {
+            let present = format.lindex == -1
+                || usize::try_from(format.lindex).is_ok_and(|index| index < files.entries.len());
+            return if present && format.tymed & TYMED_ISTREAM.0 as u32 != 0 {
+                S_OK
+            } else {
+                DV_E_FORMATETC
+            };
+        }
+        if (format.cfFormat == CF_HDROP.0
+            || format.cfFormat == self.in_drag
+            || files.is_some_and(|files| format.cfFormat == files.formats.group))
             && format.lindex == -1
             && format.tymed & TYMED_HGLOBAL.0 as u32 != 0
         {
@@ -588,13 +727,20 @@ impl IDataObject_Impl for Offer_Impl {
         if direction != DATADIR_GET.0 as u32 {
             return Err(E_NOTIMPL.into());
         }
-        let formats = [CF_HDROP.0, self.in_drag].map(|format| FORMATETC {
-            cfFormat: format,
+        let format = |cf_format, tymed: i32| FORMATETC {
+            cfFormat: cf_format,
             dwAspect: DVASPECT_CONTENT.0,
             lindex: -1,
-            tymed: TYMED_HGLOBAL.0 as u32,
+            tymed: tymed as u32,
             ..FORMATETC::default()
-        });
+        };
+        let mut formats = Vec::with_capacity(4);
+        if let Some(files) = self.explorer_files() {
+            formats.push(format(files.formats.group, TYMED_HGLOBAL.0));
+            formats.push(format(files.formats.contents, TYMED_ISTREAM.0));
+        }
+        formats.push(format(CF_HDROP.0, TYMED_HGLOBAL.0));
+        formats.push(format(self.in_drag, TYMED_HGLOBAL.0));
         // SAFETY: The shell copies these input records into its enumerator.
         unsafe { SHCreateStdEnumFmtEtc(&formats) }
     }
@@ -748,6 +894,7 @@ struct Transfer {
     prepared: Rc<RefCell<Option<Result<PreparedDrop, String>>>>,
     copied: Rc<Cell<bool>>,
     published: Rc<Cell<bool>>,
+    virtual_delivery: Rc<RefCell<Option<Result<(), String>>>>,
     cancel: Rc<dyn Fn()>,
     wants_frame: Rc<dyn Fn() -> bool>,
     stopped: Rc<dyn Fn() -> bool>,
@@ -788,12 +935,15 @@ impl Transfer {
         } else if detached {
             DropCompletion::Canceled
         } else {
-            match prepared {
-                Some(Ok(_)) if outcome == DRAGDROP_S_DROP && self.negotiated == DROPEFFECT_COPY => {
+            let virtual_delivery = self.virtual_delivery.take();
+            match (prepared, virtual_delivery) {
+                (Some(Ok(_)), _) | (_, Some(Ok(())))
+                    if outcome == DRAGDROP_S_DROP && self.negotiated == DROPEFFECT_COPY =>
+                {
                     DropCompletion::Copied
                 }
                 _ if (self.stopped)() => DropCompletion::Canceled,
-                Some(Err(error)) => DropCompletion::Failed(error),
+                (Some(Err(error)), _) | (_, Some(Err(error))) => DropCompletion::Failed(error),
                 _ if outcome.is_err() => DropCompletion::Failed(outcome.message()),
                 _ => DropCompletion::Canceled,
             }
@@ -805,6 +955,7 @@ impl Transfer {
 fn perform_drag(owner: HWND, job: Job) -> Option<Transfer> {
     let Job {
         prepare,
+        describe,
         open,
         cancel,
         stopped,
@@ -836,10 +987,15 @@ fn perform_drag(owner: HWND, job: Job) -> Option<Transfer> {
         ));
         return None;
     }
+    let group = register(CFSTR_FILEDESCRIPTORW);
+    let contents = register(CFSTR_FILECONTENTS);
+    let virtual_formats =
+        (group != 0 && contents != 0).then_some(VirtualFormats { group, contents });
     let released = Rc::new(Cell::new(None));
     let prepared = Rc::new(RefCell::new(None));
     let copied = Rc::new(Cell::new(false));
     let published = Rc::new(Cell::new(false));
+    let virtual_delivery = Rc::new(RefCell::new(None));
     let operation = Rc::new(Cell::new(AsyncDrop::NotStarted));
     let cancel: Rc<dyn Fn()> = Rc::from(cancel);
     let wants_frame: Rc<dyn Fn() -> bool> = Rc::from(wants_frame);
@@ -851,12 +1007,16 @@ fn perform_drag(owner: HWND, job: Job) -> Option<Transfer> {
         stopped: stopped.clone(),
         released: released.clone(),
         in_drag,
+        describe: RefCell::new(Some(describe)),
+        virtual_formats,
+        virtual_files: OnceCell::new(),
         feedback,
         prepare: RefCell::new(Some(prepare)),
         open: RefCell::new(Some(open)),
         prepared: prepared.clone(),
         copied: copied.clone(),
         published: published.clone(),
+        virtual_delivery: virtual_delivery.clone(),
         cancel: cancel.clone(),
         owner,
         wants_frame: wants_frame.clone(),
@@ -882,6 +1042,7 @@ fn perform_drag(owner: HWND, job: Job) -> Option<Transfer> {
         prepared,
         copied,
         published,
+        virtual_delivery,
         cancel,
         wants_frame,
         stopped,
@@ -1137,6 +1298,9 @@ mod tests {
             stopped,
             released,
             in_drag: 0xc100,
+            describe: RefCell::new(None),
+            virtual_formats: None,
+            virtual_files: OnceCell::new(),
             feedback: FEEDBACK,
             prepare: RefCell::new(Some(Box::new(|| {
                 panic!("a held offer must not stage files")
@@ -1147,6 +1311,7 @@ mod tests {
             prepared: Rc::new(RefCell::new(None)),
             copied,
             published: Rc::new(Cell::new(published)),
+            virtual_delivery: Rc::new(RefCell::new(None)),
             cancel: Rc::new(|| {}),
             owner: null_mut(),
             wants_frame: Rc::new(|| false),

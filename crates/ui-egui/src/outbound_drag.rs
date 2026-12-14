@@ -1,7 +1,7 @@
 //! Bind an outbound drag to the selected rows of its current archive view.
 //! The native host invokes one writer per accepted promise off the UI thread.
 
-#[cfg(target_os = "macos")]
+#[cfg(any(windows, target_os = "macos"))]
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
@@ -94,7 +94,21 @@ pub struct WindowsArchiveDrop {
 }
 
 #[cfg(windows)]
+pub struct WindowsVirtualFile {
+    pub name: String,
+    pub size: Option<u64>,
+    pub modified_utc: Option<i64>,
+    pub contents: Option<WindowsVirtualLoader>,
+}
+
+#[cfg(windows)]
+type WindowsVirtualLoader =
+    Box<dyn Fn() -> Result<(arcforge_core::archive::VirtualEntryFile, u64), String> + Send + Sync>;
+
+#[cfg(windows)]
 pub struct WindowsArchiveDragRequest {
+    /// Describe Explorer's virtual selection without writing any files.
+    pub describe: Box<dyn FnOnce() -> Result<Vec<WindowsVirtualFile>, String> + Send>,
     /// Explorer copies a private staging folder that goes after the drop.
     pub stage: Box<dyn FnOnce() -> Result<WindowsArchiveDrop, String> + Send>,
     /// An app gets recovery-folder copies that stay and are watched.
@@ -731,6 +745,13 @@ impl ArchiveWorkspace {
             }
             .write()
         };
+        let for_descriptors = Arc::clone(&document);
+        let descriptor_selections = selections.clone();
+        let description_cancel = work.cancel.clone();
+        let describe = move || {
+            describe_windows_drag(for_descriptors, &descriptor_selections, &description_cancel)
+                .map_err(|error| drop_error(&error))
+        };
         let stop = work.cancel.clone();
         let cancel = work.cancel.clone();
         let detached = work.cancel.clone();
@@ -782,6 +803,7 @@ impl ArchiveWorkspace {
         };
         Some((
             WindowsArchiveDragRequest {
+                describe: Box::new(describe),
                 stage: Box::new(stage),
                 open: Box::new(open),
                 explorer_copies,
@@ -1636,6 +1658,102 @@ impl AppCopies {
             let _ = copy.remove();
         }
     }
+}
+
+/// Describe the same checked selection that a physical Explorer drop prepares.
+/// Path-based delivery stays available for a marked source or a selection the
+/// virtual-file format cannot describe without losing information.
+#[cfg(windows)]
+fn describe_windows_drag(
+    document: Arc<PreparedDocument>,
+    selections: &[(String, Selection)],
+    cancel: &CancellationToken,
+) -> Result<Vec<WindowsVirtualFile>, ArchiveError> {
+    use arcforge_core::archive::{
+        ExtractionSelection, begin_stream, export_unmarked_virtual_file, plan_extraction_paths,
+        portable_collision_key,
+    };
+
+    let mut limits = ExtractionLimits::default();
+    limits.stream.decoder_memory = document.decoder_memory();
+    let stream = begin_stream(&document.snapshot, &limits.stream, cancel)?;
+    if stream.download_mark()?.is_some() {
+        return Ok(Vec::new());
+    }
+    stream.finish()?;
+    let mut ids = BTreeSet::new();
+    let mut folders = BTreeSet::new();
+    let mut roots = BTreeMap::new();
+    let mut names = BTreeSet::new();
+    for (root, (name, selection)) in selections.iter().enumerate() {
+        if !names.insert(portable_collision_key(name))
+            || roots.insert(selection.path.as_str(), root).is_some()
+        {
+            return Ok(Vec::new());
+        }
+        if selection.directory {
+            folders.insert(folder_key(&selection.path));
+        }
+        if let Some(entry) = selection.entry {
+            ids.insert(entry);
+        }
+    }
+    let ids = document.expand_selection(ids, folders, cancel)?;
+    let plan = plan_extraction_paths(
+        &document.snapshot,
+        &ExtractionSelection::ExactEntries(ids.into_iter().collect()),
+        &limits,
+        cancel,
+    )?;
+    if !plan.skipped.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut entries = Vec::new();
+    for (path, directory, entry) in plan.destinations() {
+        if cancel.is_cancelled() {
+            return Err(ArchiveError::Cancelled);
+        }
+        let root = std::iter::once(path)
+            .chain(path.rmatch_indices('/').map(|(index, _)| &path[..index]))
+            .find_map(|prefix| roots.get(prefix).map(|&root| (root, prefix)));
+        let Some((root, prefix)) = root else { continue };
+        let entry = entry.and_then(|id| document.entry(id));
+        if entry.is_some_and(|entry| entry.link.is_some())
+            || path
+                .rsplit('/')
+                .next()
+                .is_some_and(|name| name.starts_with("._"))
+        {
+            return Ok(Vec::new());
+        }
+        let contents: Option<WindowsVirtualLoader> = if directory {
+            None
+        } else if let Some(entry) = entry {
+            let id = entry.id;
+            let document = Arc::clone(&document);
+            let limits = limits.stream.clone();
+            let cancel = cancel.clone();
+            Some(Box::new(move || {
+                export_unmarked_virtual_file(&document.snapshot, id, &limits, &cancel)
+                    .map_err(|error| drop_error(&error))
+            }))
+        } else {
+            return Ok(Vec::new());
+        };
+        let mut name = selections[root].0.clone();
+        let relative = path[prefix.len()..].trim_start_matches('/');
+        if !relative.is_empty() {
+            name.push('\\');
+            name.push_str(&relative.replace('/', "\\"));
+        }
+        entries.push(WindowsVirtualFile {
+            name,
+            size: entry.and_then(|entry| entry.recorded_size()),
+            modified_utc: entry.and_then(|entry| entry.modified_time.utc_seconds),
+            contents,
+        });
+    }
+    Ok(entries)
 }
 
 #[cfg(windows)]

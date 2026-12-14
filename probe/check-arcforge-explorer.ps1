@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Application, [Parameter(Mandatory)][string]$Output)
+param([Parameter(Mandatory)][string]$Application, [Parameter(Mandatory)][string]$Output, [switch]$VirtualFiles)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if (-not $IsWindows -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:GITHUB_ACTIONS -ne 'true' -or -not [Environment]::UserInteractive) {
@@ -105,7 +105,7 @@ function Capture-Desktop([string]$Path) {
 function Test-StagedDrop {
     foreach ($record in Get-ChildItem -LiteralPath $private.FullName -Recurse -Filter work.json -File -ErrorAction SilentlyContinue) {
         $contents = Get-Content -LiteralPath $record.FullName -Raw -ErrorAction SilentlyContinue
-        if ($contents -match '"purpose"\s*:\s*"archive-drop"') { return $true }
+        if ($contents -match '"purpose"\s*:\s*"(?:archive-drop|virtual-file)"') { return $true }
     }
     return $false
 }
@@ -142,7 +142,9 @@ try {
         $stream.Write($bytes, 0, $bytes.Length)
     } finally { $stream.Dispose() }
 } finally { $zip.Dispose() }
-Set-Content -LiteralPath $archive -Stream Zone.Identifier -Value $zone -NoNewline
+if (-not $VirtualFiles) {
+    Set-Content -LiteralPath $archive -Stream Zone.Identifier -Value $zone -NoNewline
+}
 $original = (Get-FileHash -LiteralPath $archive).Hash
 $start = [Diagnostics.ProcessStartInfo]::new((Resolve-Path -LiteralPath $Application).Path)
 $start.UseShellExecute = $false
@@ -337,19 +339,24 @@ try {
                 Capture-Desktop (Join-Path $Output "explorer-failed-$trial.png")
                 throw
             }
-            if ([IO.File]::ReadAllText($file) -cne $payload -or
-                (Get-Content -LiteralPath $file -Stream Zone.Identifier -Raw) -cne $zone) {
-                throw 'Explorer did not preserve the expected bytes and download mark.'
+            if ([IO.File]::ReadAllText($file) -cne $payload) {
+                throw 'Explorer did not preserve the expected bytes.'
+            }
+            if (-not $VirtualFiles -and (Get-Content -LiteralPath $file -Stream Zone.Identifier -Raw) -cne $zone) {
+                throw 'Explorer did not preserve the download mark.'
             }
             if (Get-ChildItem -LiteralPath $empty -Force) { throw 'The empty directory received unexpected contents.' }
             Capture-Desktop (Join-Path $Output "explorer-copy-$trial.png")
             Move-Item -LiteralPath (Join-Path $destination.FullName $rootName) -Destination (Join-Path $Output "Copy $trial")
             $null = Wait-For 'cleanup of private drop staging' { -not (Test-StagedDrop) }
-            Write-Output "Verified copy $trial, including the empty folder, exact Zone.Identifier, and staging cleanup."
+            Write-Output "Verified copy $trial, including the empty folder and staging cleanup."
+            if (-not $VirtualFiles) { Write-Output 'Verified the exact Zone.Identifier.' }
         }
-        if ((Get-FileHash -LiteralPath $archive).Hash -cne $original -or
-            (Get-Content -LiteralPath $archive -Stream Zone.Identifier -Raw) -cne $zone) {
-            throw 'The source archive bytes or download mark changed.'
+        if ((Get-FileHash -LiteralPath $archive).Hash -cne $original) {
+            throw 'The source archive bytes changed.'
+        }
+        if (-not $VirtualFiles -and (Get-Content -LiteralPath $archive -Stream Zone.Identifier -Raw) -cne $zone) {
+            throw 'The source archive download mark changed.'
         }
         if ($process.HasExited) { throw "ArcForge exited with $($process.ExitCode)." }
     }
@@ -363,4 +370,10 @@ try {
         $diagnostics | ForEach-Object { $_.GetAwaiter().GetResult() } |
             Tee-Object -FilePath (Join-Path $Output 'application.log')
     }
+}
+
+$log = Get-Content -LiteralPath (Join-Path $Output 'application.log') -Raw
+$streamed = $log -match 'archive drop: streamed a virtual file at index'
+if ($streamed -ne $VirtualFiles.IsPresent) {
+    throw 'Explorer did not use the expected transfer format.'
 }

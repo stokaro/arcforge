@@ -1629,11 +1629,14 @@ impl NativeShell {
         if let Some(drag) = &self.archive_drag
             && workspace.has_native_archive_drag_payload(context)
         {
-            use arcforge_platform_windows::{DropCompletion, PreparedDrop};
+            use arcforge_platform_windows::{
+                DropCompletion, PreparedDrop, VirtualContent, VirtualFile,
+            };
             if drag.wants_outside_drag()
                 && let Some((request, work)) = workspace.prepare_windows_archive_drag(context)
             {
                 let arcforge_ui_egui::WindowsArchiveDragRequest {
+                    describe,
                     stage,
                     open,
                     explorer_copies,
@@ -1653,25 +1656,54 @@ impl NativeShell {
                         .ok_or_else(|| "The dropped files were already written".to_owned())
                 }
                 if drag.queue(
-                    move || {
-                        if !explorer_copies {
-                            return stage().map(|drop| {
-                                PreparedDrop::staged(drop.paths, move || {
-                                    drop.staging
-                                        .retain_published()
-                                        .map_err(|error| error.to_string())
-                                })
-                            });
-                        }
-                        // Explorer may start an app with these paths; the
-                        // copies are recorded then and removed otherwise.
-                        let mut copies = take(&open)?(true)?;
-                        copies.prepare_explorer_handoff()?;
-                        Ok(PreparedDrop::unless_copied(
-                            copies.paths().to_vec(),
-                            move || copies.hand_off_published(),
-                        ))
-                    },
+                    (
+                        move || {
+                            if !explorer_copies {
+                                return stage().map(|drop| {
+                                    PreparedDrop::staged(drop.paths, move || {
+                                        drop.staging
+                                            .retain_published()
+                                            .map_err(|error| error.to_string())
+                                    })
+                                });
+                            }
+                            // Explorer may start an app with these paths; the
+                            // copies are recorded then and removed otherwise.
+                            let mut copies = take(&open)?(true)?;
+                            copies.prepare_explorer_handoff()?;
+                            Ok(PreparedDrop::unless_copied(
+                                copies.paths().to_vec(),
+                                move || copies.hand_off_published(),
+                            ))
+                        },
+                        move || {
+                            describe().map(|files| {
+                                files
+                                    .into_iter()
+                                    .map(|file| {
+                                        let contents = file.contents.map(|load| {
+                                            let adapted: std::sync::Arc<
+                                                dyn Fn() -> Result<VirtualContent, String>
+                                                    + Send
+                                                    + Sync,
+                                            > = std::sync::Arc::new(move || {
+                                                load().map(|(reader, length)| {
+                                                    VirtualContent::new(reader, length)
+                                                })
+                                            });
+                                            adapted
+                                        });
+                                        VirtualFile {
+                                            name: file.name,
+                                            size: file.size,
+                                            modified_utc: file.modified_utc,
+                                            contents,
+                                        }
+                                    })
+                                    .collect()
+                            })
+                        },
+                    ),
                     // Recorded before the app gets the paths, so that the
                     // copies stay and are watched.
                     move || {
