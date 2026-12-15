@@ -69,9 +69,15 @@ jobs:
           export ARCFORGE_PROBE_DISPLAY_ID
           ARCFORGE_PROBE_DISPLAY_ID=$(jq -er '.display_id' "$output/display.json")
           xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_LISTING_APP" "$output" "$MODE"
-          jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha and .development_reference
-            and .listing_backing_scale == 2 and ([.listing_scenes[].scene] == ["01-browse-zip", "02-preview-text"])
-            and all(.listing_scenes[]; .pixels == [2880, 1800]) and .source_zip_unchanged and .failures == []' "$output/report.json"
+          jq -e --arg sha "$PACKAGE_COMMIT" --arg variant "$VARIANT" '
+            ["01-browse-zip", "02-preview-text"] as $zip |
+            ($variant == "unpacker-free") as $free |
+            ($zip + (if $free then ["03-extract-selected-options", "04-extract-selected-complete"] else [] end)) as $scenes |
+            .package_source_commit == $sha and .development_reference and .listing_backing_scale == 2
+            and ([.listing_scenes[].scene] == $scenes)
+            and all(.listing_scenes[]; .pixels == [2880, 1800] and (.corner_rgb.png | length) == 4 and (.corner_rgb.jpg | length) == 4)
+            and .source_zip_unchanged and .failures == []
+            and (if $free then .source_tar_gz_unchanged and .selected_tar_files == ["Route.txt"] else true end)' "$output/report.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:
