@@ -1090,6 +1090,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Unpack the verified App Store development package for native tests
+        id: mas-native-package
         env:
           PACKAGE_COMMIT: ${{ github.sha }}
         run: |
@@ -1123,22 +1124,45 @@ jobs:
           path: ${{ runner.temp }}/arcforge-mas-editor/
           if-no-files-found: warn
           retention-days: 14
-      - name: Reopen a known archive and ask again after it moves
+      - name: Reopen a saved archive and ask again after it moves
+        if: always() && !cancelled() && steps.mas-native-package.outcome == 'success'
         env:
           PACKAGE_COMMIT: ${{ github.sha }}
           ARCFORGE_EXPECT_RECENT_BOOKMARK: "1"
+          ARCFORGE_CHECK_RECENT_SAVE: "1"
         run: |
           set -euo pipefail
           output="$RUNNER_TEMP/arcforge-mas-recents"
           xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" app-store-recents
           jq -e '.reopen_result == "opened_with_no_question" and .moved_bookmark_asked_for_access
-            and .archive_unchanged' "$output/report.json"
+            and .saved_archive_reopened_without_question and .archive_unchanged' "$output/report.json"
       - name: Upload the App Sandbox recent archives replay
         if: always() && !cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos-app-store-recents
           path: ${{ runner.temp }}/arcforge-mas-recents/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Show the ZIP through the App Store Quick Look extension in Finder
+        if: always() && !cancelled() && steps.mas-native-package.outcome == 'success'
+        env:
+          PACKAGE_COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          extension="$ARCFORGE_MAS_CI_APP/Contents/PlugIns/ArcForgeQuickLook.appex"
+          codesign --display --entitlements - --xml "$extension" > "$RUNNER_TEMP/mas-quicklook-entitlements.plist"
+          plutil -convert json -o - "$RUNNER_TEMP/mas-quicklook-entitlements.plist" | \
+            jq -e '.["com.apple.security.app-sandbox"] == true
+              and ([keys[] | select(startswith("com.apple.security.temporary-exception"))] | length == 0)'
+          python3 -B scripts/check_macos_store_quicklook.py --app "$ARCFORGE_MAS_CI_APP" \
+            --output "$RUNNER_TEMP/arcforge-mas-quicklook" --commit "$PACKAGE_COMMIT"
+      - name: Upload the App Sandbox Quick Look replay
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-app-store-quicklook
+          path: ${{ runner.temp }}/arcforge-mas-quicklook/
           if-no-files-found: warn
           retention-days: 14
   # ArcForge Unpacker Free (#643), see docs/decisions/build-variants.md. Its

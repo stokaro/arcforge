@@ -88,3 +88,24 @@ Apple silicon, macOS 15.8.3 (24H241), light appearance, 1,024 × 768 point displ
 at 1×. The workspace capture includes its native title bar. The file panel
 capture shows the native sheet over the application window. The fixture and
 input sequence are in `captureAppStoreRecents` in the same driver.
+
+The [save replay](https://github.com/stokaro/arcforge/actions/runs/49529586232/artifacts/16873299400)
+adds an in-place rename and Save. It independently verifies the ZIP entry and
+that Save published a new file, quits, and reopens the saved archive via Open
+Recent with no Allow panel. The subsequent byte-identical replacement
+still requires Allow. The [saved archive after relaunch](macos-15/07-recent-after-save.png)
+shows the renamed entry on the same macOS 15.8.3, Apple silicon, 1× setup.
+The development package and driver are from `af11377527fb`.
+
+## Finder Quick Look
+
+The [Finder replay](https://github.com/stokaro/arcforge/actions/runs/49530609150/artifacts/16873581605)
+used the ad hoc-signed App Store package from `6f7ea958212e` and the driver
+from `6f99c53b0b12`. It registered the package's sandboxed extension and
+pressed Space in Finder on the synthetic ZIP from
+[`native-preview.hex`](../../tests/fixtures/native-preview.hex). The
+[native Quick Look panel](macos-15/08-finder-quicklook.png) displays the archive
+rows on macOS 15.8.3 (24H241) on Apple silicon. The 770 × 523 pixel capture
+includes the panel's native controls. Accessibility and image recognition
+confirmed the rendered content and the absence of Open in ArcForge. Escape
+closed the panel, and the fixture directory retained just the unchanged ZIP.
