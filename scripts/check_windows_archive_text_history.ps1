@@ -155,10 +155,10 @@ try {
     Send-Chord $app.Id 'Escape'
 
     $report.stage = 'comment'
-    $move = Wait-For 'original name after canceling Rename' { Find-Row $workspace 'Move me.txt' }
-    $bounds = $move.Current.BoundingRectangle
-    [ArcForgeDesktop]::ClickAt($workspace, [int]($bounds.Left + $bounds.Width / 2),
-        [int]($bounds.Top + 3 * $bounds.Height), $true)
+    $null = Wait-For 'original name after canceling Rename' { Find-Row $workspace 'Move me.txt' }
+    if (-not (Test-Status 'Archive info')) {
+        if (-not (Use-EditMenu 'Select none')) { throw 'Edit > Select none is unavailable.' }
+    }
     $null = Wait-For 'the archive inspector' { Test-Status 'Archive info' }
     $comment = Wait-For 'the archive comment editor' {
         Find-Typed $workspace 'Comment' ([System.Windows.Automation.ControlType]::Edit)
