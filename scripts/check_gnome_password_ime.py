@@ -189,8 +189,9 @@ def replay(application, output, source):
         expected = "hide text" if show else "show text"
 
         def peek_tooltip():
-            region = (x - 90, y + 10, x + 90, y + 67)
-            words = ocr(desktop.frame(), region=region, psm="6")
+            region = (x - 45, y + 23, x + 47, y + 56)
+            tooltip = desktop.frame().crop(region).resize((230, 82))
+            words = ocr(tooltip, psm="7")
             return expected in " ".join(word["text"].casefold() for word in words)
 
         wait(f"the native {expected} tooltip after toggling", peek_tooltip, timeout=7)
