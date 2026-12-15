@@ -25,7 +25,8 @@
 // "app-store-editor" or "app-store-recovery", which both edit a private copy.
 // Usage: capture_macos_settings_activity ARCFORGE_APP OUTPUT_DIRECTORY [MODE]
 // Modes: free-edition, unpacker, app-store-recents, app-store-editor,
-// app-store-extraction, app-store-favorites, app-store-handoff, app-store-recovery, app-store-association.
+// app-store-extraction, app-store-favorites, app-store-handoff, app-store-recovery,
+// app-store-association, app-store-split-zip.
 // Run it only on a disposable hosted runner: it drives the real desktop and
 // changes its appearance, keyboard settings and default applications.
 // Set ARCFORGE_CAPTURE_FUTURE_SETTINGS=1 to capture only the newer-schema notice.
@@ -163,8 +164,9 @@ let appStoreFavorites = CommandLine.arguments.count == 4 && CommandLine.argument
 let appStoreHandoff = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-handoff"
 let appStoreRecovery = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-recovery"
 let appStoreAssociation = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-association"
+let appStoreSplitZip = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-split-zip"
 let storeReplay = appStoreRecents || appStoreEditor || appStoreExtraction || appStoreFavorites
-    || appStoreHandoff || appStoreRecovery || appStoreAssociation
+    || appStoreHandoff || appStoreRecovery || appStoreAssociation || appStoreSplitZip
 try require(freeEdition || unpacker || storeReplay || CommandLine.arguments.count == 3,
             "Pass ArcForge.app, an output directory, and any capture mode")
 
@@ -2592,6 +2594,113 @@ func captureAppStoreFavorites() throws {
     try shoot("03-pinned-zip-opened", window: opened)
 }
 
+// MARK: App Store split ZIP folder access
+
+func captureAppStoreSplitZip() throws {
+    guard let fixturePath = environment["ARCFORGE_SPLIT_ZIP_FIXTURE"] else {
+        throw Failure("Pass the generated split ZIP fixture directory")
+    }
+    let files = FileManager.default
+    let documents = files.homeDirectoryForCurrentUser.appendingPathComponent("Documents", isDirectory: true)
+    let fixture = documents.appendingPathComponent("ArcForge Volume Replay \(UUID().uuidString)", isDirectory: true)
+    let place = fixture.appendingPathComponent("Split ZIP Volumes", isDirectory: true)
+    let retired = fixture.appendingPathComponent("Previous Volumes", isDirectory: true)
+    defer { try? files.removeItem(at: fixture) }
+    try files.createDirectory(at: place, withIntermediateDirectories: true)
+    let names = ["Field.z01", "Field.z02", "Field.zip"]
+    let input = URL(fileURLWithPath: fixturePath, isDirectory: true)
+    let volumes = try names.map { try Data(contentsOf: input.appendingPathComponent($0)) }
+    try require(volumes.map(\.count) == [65_536, 65_512, 1_046], "Unexpected split ZIP fixture")
+    let ending = place.appendingPathComponent("Field.zip")
+    for (name, bytes) in zip(names, volumes) {
+        try bytes.write(to: place.appendingPathComponent(name))
+    }
+    report["package_source_commit"] = environment["PACKAGE_COMMIT"]
+
+    func unchanged(_ folder: URL) throws -> Bool {
+        let present = try files.contentsOfDirectory(atPath: folder.path).sorted()
+        let contents = try names.map { try Data(contentsOf: folder.appendingPathComponent($0)) }
+        return present == names.sorted() && contents == volumes
+    }
+
+    func folderQuestion() -> AXUIElement? {
+        currentPicker("Allow").flatMap { picker in
+            texts(picker).contains {
+                $0.contains(place.lastPathComponent) && $0.contains("open the other files of “Field.zip”")
+            } ? picker : nil
+        }
+    }
+
+    func listing() -> AXUIElement? {
+        recentArchiveListing("Field.zip", entry: "Field Notes")
+    }
+
+    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge", archive: ending)
+    let first = try awaitState("Opening Field.zip did not ask for its volume folder", folderQuestion)
+    try require(listing() == nil, "The set opened before its folder was allowed")
+    try require(shoot("01-split-zip-folder-access", area: union([archiveWindow(), first])),
+                "The split ZIP folder access panel was not captured")
+    try pressButton("Cancel", in: first)
+    let refusal = try awaitState("Cancel did not leave the split ZIP volume alert") { currentPicker("Choose File…") }
+    try require(listing() == nil && unchanged(place), "Cancel opened the set or changed a volume")
+    report["cancel_left_set_closed_and_unchanged"] = true
+    try pressButton("Cancel", in: refusal)
+    _ = try awaitState("The split ZIP volume alert did not close") {
+        currentPicker("Choose File…") == nil ? true : nil
+    }
+
+    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge", archive: ending)
+    let retry = try awaitState("Opening the ZIP again did not offer folder access", folderQuestion)
+    try pressButton("Allow", in: retry)
+    let opened = try awaitState("Allow did not open the split ZIP", listing)
+    try shoot("02-split-zip-opened", window: opened)
+    report["opened_with_folder_access"] = true
+    let originalProcess = processIdentifier()
+    try press(Key.q, .maskCommand)
+    _ = try awaitState("ArcForge did not quit after opening the split ZIP") { running() ? nil : true }
+    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge", archive: ending)
+    try require(processIdentifier() != originalProcess, "ArcForge did not restart for the split ZIP")
+    _ = try awaitState("The split ZIP neither reopened nor requested access") { currentPicker("Allow") ?? listing() }
+    try require(currentPicker("Allow") == nil, "Restart asked for access to the already approved folder")
+    report["reopened_with_saved_folder_access"] = true
+    try press(Key.t, .maskCommand)
+    let verified = try awaitState("Test Archive did not verify all 28 entries") {
+        archiveWindow().flatMap { window in
+            sheets(window).first { sheet in
+                texts(sheet).contains("All 28 entries in “Field.zip” are intact.")
+                    && buttons(sheet).contains("OK")
+            }
+        }
+    }
+    try require(shoot("03-split-zip-verified-after-restart", area: union([archiveWindow(), verified])),
+                "The split ZIP integrity result was not captured")
+    try pressButton("OK", in: verified)
+    report["entries_verified_after_restart"] = 28
+    try require(unchanged(place), "Opening and testing changed an original volume")
+
+    try press(Key.q, .maskCommand)
+    _ = try awaitState("ArcForge did not quit before the folder replacement") { running() ? nil : true }
+    try files.moveItem(at: place, to: retired)
+    try files.copyItem(at: retired, to: place)
+    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge", archive: ending)
+    let renewed = try awaitState("The replacement volume folder neither opened nor requested access") {
+        folderQuestion() ?? listing()
+    }
+    try require(buttons(renewed).contains("Allow") && listing() == nil,
+                "The old folder grant opened the replacement")
+    try require(shoot("04-split-zip-reauthorize-after-replacement", area: union([archiveWindow(), renewed])),
+                "The replacement folder request was not captured")
+    try pressButton("Cancel", in: renewed)
+    let replacementRefusal = try awaitState("Cancel did not leave the replacement set closed") {
+        currentPicker("Choose File…")
+    }
+    try require(listing() == nil && unchanged(place) && unchanged(retired),
+                "Cancel changed or opened one of the split ZIP sets")
+    try pressButton("Cancel", in: replacementRefusal)
+    report["replacement_folder_requested_new_access"] = true
+    report["original_and_replacement_volumes_unchanged"] = true
+}
+
 // MARK: -
 
 func write() {
@@ -2616,8 +2725,10 @@ if storeReplay {
         stage("App Store native Open With, temporary copy, and Finder reveal") { try captureAppStoreHandoff() }
     } else if appStoreRecovery {
         stage("App Store edited copy recovery after termination") { try captureAppStoreEditor(recoverAfterRestart: true) }
-    } else {
+    } else if appStoreAssociation {
         stage("App Store default application denial") { try captureAppStoreAssociationDenial() }
+    } else {
+        stage("App Store split ZIP folder access") { try captureAppStoreSplitZip() }
     }
     quit()
     write()
