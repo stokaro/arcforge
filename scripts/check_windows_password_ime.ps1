@@ -202,13 +202,28 @@ try {
     $null = Wait-For 'RAR format choice or archive options' {
         (Get-ButtonTarget @('RAR 5', 'Options') @('Button'))
     }
-    if (Get-ButtonTarget @('RAR 5') @('Button')) { Click-Control @('RAR 5') }
+    if (Get-ButtonTarget @('RAR 5') @('Button')) {
+        $report.stage = 'choose RAR 5 compression'
+        Click-Control @('RAR 5')
+        Click-Control @('Normal')
+        Click-Control @('Not solid')
+    }
+    $report.stage = 'enable encryption in the RAR review'
     Click-Control @('Options')
     Click-Control @('Password')
     Click-Control @('Encrypt files')
     $dialog = Wait-For 'the native Win32 password form with two edits' { Get-PasswordDialog $true }
     if (-not [ArcForgePasswordReplay]::IsHidden($dialog.first) -or
         -not [ArcForgePasswordReplay]::IsHidden($dialog.second)) { throw 'Both fields must start hidden.' }
+
+    if ($env:ARCFORGE_PASSWORD_REPLAY_PREFLIGHT_ONLY -ceq '1') {
+        if (Test-Path -LiteralPath $archive) { throw 'The RAR was created before password confirmation.' }
+        Capture '01-native-password-dialog'
+        $report.hidden_fields = 2
+        $report.status = 'password-dialog-ready'
+        $report.Remove('stage')
+        return
+    }
 
     $report.stage = 'type in the hidden and revealed fields'
     Focus-Edit $dialog.window $dialog.first
@@ -313,6 +328,6 @@ try {
     throw
 } finally {
     if ($app -and -not $app.HasExited) { $app.Kill(); $app.WaitForExit() }
-    Set-Clipboard -Value ''
+    if ($env:ARCFORGE_PASSWORD_REPLAY_PREFLIGHT_ONLY -cne '1') { Set-Clipboard -Value '' }
     $report | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $Output 'password-ime.json') -Encoding utf8
 }

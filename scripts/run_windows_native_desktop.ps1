@@ -275,6 +275,9 @@ if ($ChildDesktop) {
             }
             'PasswordInputMethod' {
                 $reportFile = 'password-ime.json'
+                if ($env:ARCFORGE_PASSWORD_REPLAY_PREFLIGHT_ONLY -ceq '1') {
+                    $expectedStatus = 'password-dialog-ready'
+                }
                 & "$PSScriptRoot/check_windows_password_ime.ps1" -Application $application -Output $Output -ExpectedDesktop $ChildDesktop *> $commandLog
             }
         }
