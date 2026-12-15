@@ -46,6 +46,16 @@ public static class ArcForgePasswordReplay {
         }, IntPtr.Zero);
         return point;
     }
+    public static bool PasswordsMatch(IntPtr dialog) {
+        IntPtr hint = GetDlgItem(dialog, 106); // MATCH in password_dialog.rs
+        IntPtr ok = GetDlgItem(dialog, 1); // IDOK
+        if (hint == IntPtr.Zero || ok == IntPtr.Zero || !IsWindowVisible(hint) || !IsWindowEnabled(ok))
+            return false;
+        var text = new StringBuilder(128);
+        return SendMessageTimeout(hint, 0x000D, (IntPtr)text.Capacity, text, 2, 200, out IntPtr result) != IntPtr.Zero
+            && string.Equals(text.ToString(), "The passwords match.", StringComparison.Ordinal);
+    }
+
     [DllImport("user32.dll", EntryPoint="SendMessageW")] private static extern IntPtr Send(IntPtr window, uint message, IntPtr wparam, IntPtr lparam);
     [DllImport("user32.dll", EntryPoint="SendMessageW", CharSet=CharSet.Unicode, ExactSpelling=true)]
     private static extern IntPtr Read(IntPtr window, uint message, IntPtr wparam, StringBuilder text);
@@ -325,6 +335,9 @@ try {
     Capture '07-revealed'
 
     $report.stage = 'confirm matching values and write the encrypted RAR'
+    if ([ArcForgePasswordReplay]::PasswordsMatch($dialog.window)) {
+        throw 'The password dialog offered confirmation before receiving matching values.'
+    }
     Set-Clipboard -Value $word
     foreach ($edit in $dialog.first, $dialog.second) {
         Focus-Edit $dialog.window $edit
@@ -332,17 +345,15 @@ try {
         Press 'Ctrl+V'
     }
     $null = Wait-For 'the native match message and enabled OK' {
-        $accept = Control @('OK')
-        $accept -and $accept.Current.IsEnabled -and
-            @(Find-NamesContaining $dialog.window 'The passwords match').Count -gt 0
+        (Foreground) -eq $dialog.window -and [ArcForgePasswordReplay]::PasswordsMatch($dialog.window)
     }
     Capture '08-passwords-match'
     Click-Control @('OK')
     Click-Control @('Choose destination', 'Create archive')
     $null = Wait-For 'the native Save dialog or finished creation' {
-        (Control @('Save')) -or (Test-Path -LiteralPath $archive)
+        (Get-ButtonTarget @('Save') @('Button')) -or (Test-Path -LiteralPath $archive)
     } 20
-    if (Control @('Save')) { Click-Control @('Save') }
+    if (Get-ButtonTarget @('Save') @('Button')) { Click-Control @('Save') }
     $null = Wait-For 'the created archive and completion status' {
         (Test-Path -LiteralPath $archive) -and
             @(Find-NamesContaining $workspace 'Created Locked.rar').Count -gt 0
