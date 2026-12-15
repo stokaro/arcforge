@@ -61,7 +61,24 @@ jobs:
       - name: Prepare the native GUI renderer
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -ApplicationDirectory (Split-Path -Parent $env:ARCFORGE_PROBE_APP)
       - name: Replay Help commands through the native menu
-        run: ./scripts/check_windows_help.ps1 -Application $env:ARCFORGE_PROBE_APP -Output "$env:RUNNER_TEMP/arcforge-help"
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'This replay needs a disposable Windows login.' }
+          # Keep the existing browser association. The initial Edge setup
+          # covers its address and delays the real navigation on fresh runners.
+          $policy = 'HKCU:\Software\Policies\Microsoft\Edge'
+          $name = 'HideFirstRunExperience'
+          $null = New-Item -Path $policy -Force
+          $key = Get-Item -LiteralPath $policy
+          $present = $key.GetValueNames() -contains $name
+          $value = $key.GetValue($name)
+          $kind = if ($present) { $key.GetValueKind($name) }
+          try {
+            $key.SetValue($name, 1, [Microsoft.Win32.RegistryValueKind]::DWord)
+            ./scripts/check_windows_help.ps1 -Application $env:ARCFORGE_PROBE_APP -Output "$env:RUNNER_TEMP/arcforge-help"
+          } finally {
+            if ($present) { $key.SetValue($name, $value, $kind) } else { $key.DeleteValue($name, $false) }
+            $key.Dispose()
+          }
       - name: Remove the capture renderer
         if: always()
         run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
