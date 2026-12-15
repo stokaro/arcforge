@@ -181,7 +181,7 @@ def replay(application, output, source):
                 keys(direction)
                 time.sleep(0.25)
 
-    def begin_location(path):
+    def begin_location(path, *, saving=False):
         def focused_picker_entry():
             for root in accessibility:
                 if app_name(root) != "xdg-desktop-portal-gtk" and not gtk_helper(root):
@@ -195,19 +195,22 @@ def replay(application, output, source):
         # The portal exposes the Open or Save button before the compositor
         # delivers keyboard focus. Wait for the editable location field rather
         # than typing the path into the file list when that handoff is late.
-        initial = focused_picker_entry()
-        entry = None
-        for _ in range(3):
-            keys("ctrl+l")
-            try:
-                entry = wait("keyboard focus in the GTK location field",
-                             lambda: (field if (field := focused_picker_entry()) is not None
-                                      and (initial is None or field != initial or name(field) == "location")
-                                      else None), timeout=2)
-                break
-            except AssertionError:
-                continue
-        assert entry is not None, "Ctrl+L did not focus the native chooser's editable location field"
+        if saving:
+            # Save already focuses its Name field, which accepts an absolute
+            # path. Ctrl+L keeps it on that same field.
+            wait("the focused Name field in the GTK Save picker", lambda: (field := focused_picker_entry())
+                 is not None and text(field).endswith((".zip", ".rar")))
+        else:
+            for _ in range(3):
+                if focused_picker_entry() is not None:
+                    break
+                keys("ctrl+l")
+                try:
+                    wait("keyboard focus in the GTK location field", focused_picker_entry, timeout=2)
+                    break
+                except AssertionError:
+                    continue
+            assert focused_picker_entry() is not None, "Ctrl+L did not focus the GTK Open location field"
         keys("ctrl+a")
         xdotool("type", "--clearmodifiers", "--delay", "12", str(path))
         wait("expected path in the native chooser", lambda: (field := focused_picker_entry())
@@ -244,7 +247,7 @@ def replay(application, output, source):
         report["stage"] = "set the RAR format in the native save dialog"
         choose("Choose Destination")
         wait("GTK Save picker", lambda: button(native(), {"save"}, enabled=False))
-        begin_location(target)
+        begin_location(target, saving=True)
         if not button(native(), {"options"}):
             time.sleep(0.5)
             if button(native(), {"save"}):
@@ -321,7 +324,7 @@ def replay(application, output, source):
         action(write_button)
         if use_picker:
             wait("the second GTK Save picker", lambda: button(native(), {"save"}, enabled=False))
-            begin_location(target)
+            begin_location(target, saving=True)
             time.sleep(0.5)
             if button(native(), {"save"}):
                 choose("Save")
