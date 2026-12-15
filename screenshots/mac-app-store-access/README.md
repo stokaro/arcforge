@@ -46,3 +46,24 @@ and
 record the same clean App Store bundle. The
 [capability matrix](../../docs/mac-app-store-capabilities.md) covers the other
 App Sandbox operations.
+
+## External editor
+
+The [TextEdit replay](https://github.com/stokaro/arcforge/actions/runs/49524008602/artifacts/16870338026)
+used the ad hoc-signed App Store package from clean source `6f7ea9582` and
+the driver at `e25e95f48`. It opened a synthetic two-entry ZIP through Launch
+Services and used Open in Default App on `Synthetic Editor Notes.txt`.
+TextEdit replaced the file in ArcForge's private container session. The source
+ZIP stayed byte-identical until ArcForge saved the staged edit, then Python's
+`zipfile` confirmed the new text, the untouched entry, and the archive CRCs.
+
+| Scene | Original capture |
+| --- | --- |
+| Native alert offering to stage the changed copy | [Update watched copy](macos-15/03-editor-update.png) |
+| Archive after Save with the updated 56-byte entry and the untouched entry | [Verified ZIP](macos-15/04-editor-saved.png) |
+
+Apple silicon, macOS 15.8.3 (24H241), light appearance. The display is
+1,024 × 768 points at 1×. The first capture shows the modal sheet over the
+workspace and the second shows the 1,024 × 681 point window with its title bar.
+The fixture and input sequence are in `captureAppStoreEditor` in
+[`capture_macos_settings_activity.swift`](../../scripts/capture_macos_settings_activity.swift).

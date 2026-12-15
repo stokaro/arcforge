@@ -102,8 +102,8 @@ were. ArcForge asks once per folder and never for the folder of a save.
 
 | Capability | App Store now | Adapted by |
 | --- | --- | --- |
-| Open an entry in its application, and Open With | Test tool: both open a file of the container | #635 |
-| Watch the copy and stage its changes | Not tried. The copy is in the container, where the editor must be able to write | #635 |
+| Open an entry in its application, and Open With | Seen with Open in Default App and TextEdit. A separate test tool opened a file in the container using Open With | #635 |
+| Watch the copy and stage its changes | Seen: TextEdit replaced the private session copy, Update staged the change, and Save wrote the edited entry. An independent ZIP reader verified the result. [Replay and captures](../screenshots/mac-app-store-access/README.md#external-editor) | #635 |
 | Show in Finder | Seen with the settings file | None |
 | Quick Look preview of archives | macOS starts the extension, for example in the Open panel. Its pictures were not compared with the full variant's | #635 |
 | Always Open with ArcForge | Seen on macOS 26, which asks the user. Refused on macOS 15 | #635: say on macOS 15 that Get Info in Finder sets it |
