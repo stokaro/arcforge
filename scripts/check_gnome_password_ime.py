@@ -309,8 +309,8 @@ def replay(application, output, source):
 
         wait("the focused Name field in the GTK Save picker", lambda: (field := focused_entry())
              is not None and text(field).endswith((".zip", ".rar")))
-        keys("ctrl+a")
-        xdotool("type", "--clearmodifiers", "--delay", "12", str(path))
+        put_on_clipboard(str(path))
+        keys("ctrl+a", "ctrl+v")
         wait("the exact path in the native GTK Save picker", lambda: (field := focused_entry())
              is not None and text(field) == str(path))
         keys("Return")
@@ -331,13 +331,9 @@ def replay(application, output, source):
             fixture.write(original_input)
         app = App(application, output / "create", desktop)
         wait("ArcForge keyboard focus", lambda: any(window.get("keyboard_focus") for window in window_state(app.trace).values()))
-        # Change the active layout with the same keys as the normal user. Keep
-        # it in the XKB layout for typing chooser paths.
-        start_engine = ime()
-        report["engine_before_creation"] = start_engine
-        if start_engine == "mozc-jp":
-            keys("Super_L+space")
-            wait("the US layout before chooser paths", lambda: ime().startswith("xkb:us:"))
+        # Open uses the native file row, and Save pastes a verified literal
+        # path. Leave the input source alone until the password prompt.
+        report["engine_before_creation"] = ime()
         keys("ctrl+n")
         choose("Add Files")
         report["stage"] = "choose the synthetic input in the portal"
