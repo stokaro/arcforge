@@ -3,6 +3,13 @@ name: P2 native late extraction cancellation
 on:
   push:
     branches: [probe/p2-690-extract-cancel]
+    paths:
+      - '.github/workflows/probe-p2-690-extract-cancel.yml'
+      - 'scripts/check_wayland_late_extraction.py'
+      - 'scripts/check_windows_late_extraction.ps1'
+      - 'scripts/verify_late_extraction.py'
+      - 'crates/ui-egui/src/queue.rs'
+      - 'crates/ui-egui/src/native_capture/operations.rs'
 
 permissions:
   actions: read

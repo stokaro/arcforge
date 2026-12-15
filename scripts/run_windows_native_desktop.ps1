@@ -1,6 +1,6 @@
 # Run an existing native GUI check on an isolated hosted Win32 desktop.
 param(
-    [Parameter(Mandatory)][ValidateSet('Capture', 'Marquee', 'ArchiveOpenScroll', 'ArchivePointer', 'ArchiveSelection', 'FilesAccess', 'ArchiveMove', 'InternalArchiveEdits', 'ArchiveAvailability', 'RasterFormats', 'DocumentWindows', 'ImageBrowser', 'LargePreview', 'KeyboardWorkflow', 'AccessibilityTree', 'NarratorReading', 'DeadKeys', 'InputMethod', 'HeldDivider', 'LateExtraction')][string]$Check,
+    [Parameter(Mandatory)][ValidateSet('Capture', 'Marquee', 'ArchiveOpenScroll', 'ArchivePointer', 'ArchiveSelection', 'FilesAccess', 'ArchiveMove', 'InternalArchiveEdits', 'ArchiveAvailability', 'RasterFormats', 'DocumentWindows', 'ImageBrowser', 'LargePreview', 'KeyboardWorkflow', 'AccessibilityTree', 'NarratorReading', 'DeadKeys', 'InputMethod', 'HeldDivider', 'LateExtraction', 'ExtractionChoices')][string]$Check,
     [Parameter(Mandatory)][string]$Output,
     [string]$ChildDesktop,
     [string]$RunDirectory
@@ -227,6 +227,11 @@ if ($ChildDesktop) {
                 $reportFile = 'replay.json'
                 $expectedStatus = 'passed'
                 & "$PSScriptRoot/check_windows_late_extraction.ps1" -Application $application -Output $Output -ExpectedDesktop $ChildDesktop *> $commandLog
+            }
+            'ExtractionChoices' {
+                $reportFile = 'replay.json'
+                $expectedStatus = 'passed'
+                & "$PSScriptRoot/check_windows_extraction_choices.ps1" -Application $application -Output $Output -ExpectedDesktop $ChildDesktop *> $commandLog
             }
             'ArchiveAvailability' {
                 $reportFile = 'replay.json'

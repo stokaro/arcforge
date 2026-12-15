@@ -41,7 +41,7 @@ CASES = {
 
 def paths(directory, location):
     source = directory / "Source"
-    return source / ARCHIVE_NAME, source if location == "here" else directory / "Destination"
+    return source / ARCHIVE_NAME, source if location == "here" else source / "Destination"
 
 
 def sha256(path):
