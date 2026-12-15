@@ -195,14 +195,16 @@ impl ClipboardItems {
     }
 }
 
-/// Whether the platform's copy modifier is held: Option on macOS, Ctrl on
-/// Windows and Linux.
+/// Whether Option on macOS or Ctrl on Windows and Linux was held at release,
+/// or is held during the drag.
 pub(super) fn copy_modifier(context: &egui::Context) -> bool {
     context.input(|input| {
+        let modifiers = super::primary_pointer_release(input)
+            .map_or(input.modifiers, |(_, modifiers)| modifiers);
         if cfg!(target_os = "macos") {
-            input.modifiers.alt
+            modifiers.alt
         } else {
-            input.modifiers.ctrl
+            modifiers.ctrl
         }
     })
 }
@@ -313,14 +315,18 @@ impl ArchiveWorkspace {
     /// reports a hover on a widget a few points away, so the pointer must be
     /// inside it: below the last row the empty space takes the drop.
     pub(super) fn drop_hovered(&self, response: &egui::Response, folder: &str) -> bool {
-        let copy = copy_modifier(&response.ctx);
-        response
-            .ctx
-            .pointer_latest_pos()
-            .is_some_and(|pointer| response.interact_rect.contains(pointer))
+        let pointer = response.ctx.input(|input| {
+            if input.pointer.any_released() {
+                // A later cursor move or exit can update the pointer in this frame.
+                super::primary_pointer_release(input).map(|(position, _)| position)
+            } else {
+                input.pointer.latest_pos()
+            }
+        });
+        pointer.is_some_and(|pointer| response.interact_rect.contains(pointer))
             && response
                 .dnd_hover_payload::<MovePayload>()
-                .is_some_and(|payload| self.accepts(&payload, folder, copy))
+                .is_some_and(|payload| self.accepts(&payload, folder, copy_modifier(&response.ctx)))
     }
 
     /// A dragged folder and a folder inside one cannot take the drop. A

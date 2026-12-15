@@ -13507,6 +13507,23 @@ fn clicked_by_reader(ui: &egui::Ui, id: egui::Id) -> bool {
         && ui.input(|input| input.has_accesskit_action_request(id, egui::accesskit::Action::Click))
 }
 
+fn primary_pointer_release(input: &egui::InputState) -> Option<(egui::Pos2, egui::Modifiers)> {
+    let mut releases = input.events.iter().filter_map(|event| match event {
+        egui::Event::PointerButton {
+            button,
+            pos,
+            pressed: false,
+            modifiers,
+        } => Some((*button, *pos, *modifiers)),
+        _ => None,
+    });
+    // Widget responses do not attribute an action to one of several releases.
+    match (releases.next(), releases.next()) {
+        (Some((egui::PointerButton::Primary, pos, modifiers)), None) => Some((pos, modifiers)),
+        _ => None,
+    }
+}
+
 /// An accessibility click ignores the reader's own keys, such as VoiceOver's
 /// Control-Option (#774). A pointer click uses the modifiers at button release,
 /// because the user can release a modifier before egui processes that frame.
@@ -13516,23 +13533,8 @@ fn click_modifiers(ui: &egui::Ui, response: &egui::Response) -> egui::Modifiers 
         if input.has_accesskit_action_request(response.id, egui::accesskit::Action::Click) {
             return egui::Modifiers::NONE;
         }
-        if pointer_click {
-            let mut releases = input.events.iter().filter_map(|event| match event {
-                egui::Event::PointerButton {
-                    button,
-                    pressed: false,
-                    modifiers,
-                    ..
-                } => Some((*button, *modifiers)),
-                _ => None,
-            });
-            // The response identifies the clicked widget. With multiple
-            // releases, it does not identify which event produced the click.
-            if let (Some((egui::PointerButton::Primary, modifiers)), None) =
-                (releases.next(), releases.next())
-            {
-                return modifiers;
-            }
+        if pointer_click && let Some((_, modifiers)) = primary_pointer_release(input) {
+            return modifiers;
         }
         input.modifiers
     })

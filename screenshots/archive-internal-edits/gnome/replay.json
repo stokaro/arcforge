@@ -1,0 +1,52 @@
+{
+  "status": "passed",
+  "source": "194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49",
+  "binary_sha256": "898ad6319e1cd2a177f3d11f5b567e07bb96765d090a3eb4bbccce029bee8165",
+  "fixture_sha256": "37944b44b288f43fc8cb87653c9767c21cd5d10e65b8b0e5742758bfbb6044f6",
+  "session": "gnome",
+  "outer_pixels": [
+    1600,
+    1000
+  ],
+  "actions": {
+    "new_folder": "Documents/Review/",
+    "pointer_move": "Documents/Move me.txt",
+    "control_pointer_copy": "Media/Copy me.txt"
+  },
+  "save_target_verified": true,
+  "save_picker": "xdg-desktop-portal-gtk",
+  "source_bytes_unchanged": true,
+  "source_sha256": "37944b44b288f43fc8cb87653c9767c21cd5d10e65b8b0e5742758bfbb6044f6",
+  "saved_sha256": "436fecea53f671fa27bdebf9133d78fd8bf8c56980531488f913f8476509fb6e",
+  "entries": [
+    "Copy me.txt",
+    "Documents/",
+    "Documents/Move me.txt",
+    "Documents/Review/",
+    "Media/",
+    "Media/Copy me.txt"
+  ],
+  "crc_verified": true,
+  "wayland": {
+    "buffer_scales": [
+      "1"
+    ],
+    "preferred_scales": [
+      "120"
+    ],
+    "toplevel_configures": [
+      [
+        "1100",
+        "675"
+      ],
+      [
+        "1100",
+        "675"
+      ],
+      [
+        "1100",
+        "675"
+      ]
+    ]
+  }
+}
