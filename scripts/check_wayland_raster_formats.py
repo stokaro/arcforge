@@ -12,7 +12,7 @@ import pyatspi
 from gi.repository import GLib
 
 from check_linux_archive_selection import ORIGIN_PROBE, PARK, pointer_position
-from check_wayland_archive_go import keys, wait, walk
+from check_wayland_archive_go import editor_values, keys, wait, walk
 from check_wayland_pane_replay import App, CLIENT, Desktop, PANES
 from check_wayland_window_captions import window_state
 from check_x11_archive_open_scroll import xdotool
@@ -56,10 +56,17 @@ def replay(application, output, source):
     }
     app = None
 
-    def nodes():
+    def workspace_root():
         app.alive()
-        root = next((node for node in accessibility if node.name == "arcforge"), None)
+        return next((node for node in accessibility if node.name == "arcforge"), None)
+
+    def nodes():
+        root = workspace_root()
         return walk(root) if root is not None else ()
+
+    def focused_search():
+        root = workspace_root()
+        return tuple(editor_values(root, focused_only=True)) if root is not None else ()
 
     def guarded(predicate):
         try:
@@ -135,10 +142,13 @@ def replay(application, output, source):
             report["cases"][case] = {"member": name, **observed}
 
         unsupported = manifest["unsupported"]
-        # The last row may be partly hidden under the table's bottom edge.
-        # End takes the already focused table to its last visible entry.
-        keys("End")
-        wait("the final AVIF row selected", lambda: guarded(lambda: is_selected(unsupported["name"])))
+        # Search puts the final specimen in a visible row regardless of table height.
+        keys("ctrl+f")
+        wait("archive Search to take focus", lambda: guarded(focused_search))
+        keys("ctrl+a")
+        xdotool("type", "--clearmodifiers", "--delay", "12", unsupported["name"])
+        wait("the AVIF filter query", lambda: guarded(lambda: unsupported["name"] in focused_search()))
+        select(unsupported["name"])
         fallback = wait_node("unsupported image's Hex action", "View in Hex")
         wait_node("unsupported image explanation", "Preview unavailable for this file.")
         desktop.frame().save(output / "avif-fallback.png")

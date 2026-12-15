@@ -118,7 +118,10 @@ try {
         Select-Member $name
         $clock = [Diagnostics.Stopwatch]::StartNew()
         $observed = $null
-        while ($clock.Elapsed.TotalSeconds -lt 8) {
+        # This generated 48-megapixel specimen was still decoding after eight
+        # seconds on the debug ARM64 runner. The smaller specimens keep that bound.
+        $timeoutSeconds = if ($format -eq 'large-jpeg') { 30 } else { 8 }
+        while ($clock.Elapsed.TotalSeconds -lt $timeoutSeconds) {
             if (Test-Selected $workspace $name) {
                 $frame = Save-Frame $format
                 $observed = [ArcForgeRasterWitness]::Observe($frame, $swatches, $specimen.minimum_separation)
@@ -132,6 +135,7 @@ try {
         }
         $report.cases[$format] = @{
             member = $name; samples = $observed[0..1]; horizontal_centers = $observed[2..3]
+            observed_after_selection_seconds = [Math]::Round($clock.Elapsed.TotalSeconds, 3)
         }
     }
 
