@@ -597,7 +597,10 @@ Windows, the fields' own icons in the GTK dialog); and a line that says
 whether the two fields match. OK stays disabled while they differ. Under
 Plasma, KDE's new-password dialog has its own match line and strength meter
 and no Suggest button. The prompt also offers to remember the password,
-which is stored once the new archive is written and verified.
+which is stored once the new archive is written and verified. In the GTK
+dialog, reveal a field with its eye icon to compose text with an input method.
+Hiding it restores GTK's password input mode. The field requests private input
+and disables spell checking in both states.
 
 The CLI does not look for an archive's remembered password in the store: it
 reads a password only when a command asks for one, as described below. It

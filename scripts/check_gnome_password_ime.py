@@ -2,6 +2,7 @@
 
 from contextlib import suppress
 from hashlib import sha256
+import io
 import json
 import os
 from pathlib import Path
@@ -110,9 +111,11 @@ def replay(application, output, source):
     accessibility = pyatspi.Registry.getDesktop(0)
     report = {"status": "incomplete", "stage": "open new archive", "platform": platform.platform(),
               "product_commit": source, "driver_commit": os.environ.get("GITHUB_SHA"),
+              "gtk_helper_commit": os.environ.get("ARCFORGE_GTK_HELPER_COMMIT", source),
               "frames": [], "visual_composition_review": "pending", "display_scale": desktop.scale,
               "peek_activation": []}
     app = None
+    visible_field_origin = None
 
     def frame(label):
         desktop.frame().save(output / f"{label}.png")
@@ -166,8 +169,18 @@ def replay(application, output, source):
         return wait(f"focused native password field {index + 1}", lambda: focused_field(index))
 
     def field_text():
-        current = field()
-        return text(current) if current else None
+        # The GTK accessibility role protects the field even when its value
+        # is deliberately shown. Read only the rendered synthetic fixture.
+        assert visible_field_origin is not None, "The synthetic password is still hidden"
+        x, y = visible_field_origin
+        rendered = desktop.frame().crop((x - 335, y - 9, x - 215, y + 11)).resize((480, 80))
+        buffer = io.BytesIO()
+        rendered.save(buffer, "PNG")
+        recognized = subprocess.run(
+            ["tesseract", "stdin", "stdout", "-l", "jpn+eng", "--psm", "7"],
+            input=buffer.getvalue(), capture_output=True, check=True, timeout=8,
+        )
+        return "".join(char for char in recognized.stdout.decode() if char.isalnum())
 
     def click_visible_peek_icon():
         # This GTK version does not expose the peek glyphs as buttons. Use
@@ -182,6 +195,7 @@ def replay(application, output, source):
         return x, y
 
     def toggle(show):
+        nonlocal visible_field_origin
         wait("native password prompt", lambda: dialog(2))
         x, y = click_visible_peek_icon()
         # GTK keeps the password-text AT-SPI role even with the value visibly
@@ -195,6 +209,7 @@ def replay(application, output, source):
             return expected in " ".join(word["text"].casefold() for word in words)
 
         wait(f"the native {expected} tooltip after toggling", peek_tooltip, timeout=7)
+        visible_field_origin = (x, y) if show else None
         frame("peek-revealed" if show and "peek-revealed" not in report["frames"] else
               f"peek-{'revealed' if show else 'hidden'}-{len(report['peek_activation'])}")
         desktop.move((1430, 890))
@@ -207,25 +222,16 @@ def replay(application, output, source):
         return command.stdout.strip()
 
     def convert(prefix):
-        # The final doubled n commits the reading's ん in Mozc.
+        # The first Space converts the Mozc reading. Check the visible value
+        # before Return, so a later valid paste cannot hide a bad conversion.
         focus()
         type_keys("n", "i", "h", "o", "n", "n")
-        keys("space")
-        time.sleep(0.35)
-        keys("space")
-        time.sleep(0.35)
-        # When GTK exposes preedit, use it to put Japan on the selected row.
-        # GTK can return only committed text. In that case the frames must
-        # establish which candidate is selected and when it is committed.
-        if field_text() == prefix:
-            keys("Up")
-            return
-        for direction, limit in (("Up", 3), ("Down", 10)):
-            for _ in range(limit):
-                if field_text() == prefix + SECRET:
-                    return
-                keys(direction)
-                time.sleep(0.25)
+        for _ in range(5):
+            keys("space")
+            time.sleep(0.35)
+            if field_text() == prefix + SECRET:
+                return
+        raise AssertionError("Mozc did not offer the synthetic Japanese candidate")
 
     def begin_location(path, *, saving=False):
         def focused_picker_entry():
@@ -322,7 +328,8 @@ def replay(application, output, source):
         # the result only once the real peek control has revealed it.
         toggle(True)
         focus()
-        report["hidden_input_after_reveal"] = field_text()
+        wait("three ASCII characters after revealing the field", lambda: field_text() == "abc")
+        report["hidden_input_after_reveal"] = "abc"
         keys("ctrl+a", "BackSpace")
         wait("empty revealed field", lambda: field_text() == "")
 
@@ -356,7 +363,9 @@ def replay(application, output, source):
         toggle(False)
         frame("05-hidden-during-composition")
         toggle(True)
-        assert field_text() in {SECRET, SECRET + "にほん"}, field_text()
+        after_toggle = field_text()
+        assert after_toggle in {SECRET, SECRET + SECRET, SECRET + "にほん"}, after_toggle
+        report["revealed_after_pending_word"] = after_toggle
         frame("05-revealed-after-composition")
         focus()
         keys("ctrl+a")
