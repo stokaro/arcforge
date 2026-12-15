@@ -1087,7 +1087,7 @@ jobs:
           path: dist-app-store/
           if-no-files-found: error
           retention-days: 14
-      - name: Save a watched archive member through TextEdit
+      - name: Unpack the verified App Store development package for native tests
         env:
           PACKAGE_COMMIT: ${{ github.sha }}
         run: |
@@ -1101,10 +1101,16 @@ jobs:
             '.source_commit == $sha and .source_dirty == false and .target == $target and .variant == "app-store"' \
             "${manifests[0]}"
           app="$(dirname "${manifests[0]}")/ArcForge.app"
+          printf 'ARCFORGE_MAS_CI_APP=%s\n' "$app" >> "$GITHUB_ENV"
+      - name: Save a watched archive member through TextEdit
+        env:
+          PACKAGE_COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
           export ARCFORGE_TEXTEDIT_REPLAY="$RUNNER_TEMP/arcforge-mas-textedit-replay"
           output="$RUNNER_TEMP/arcforge-mas-editor"
           xcrun swiftc scripts/replay_macos_textedit_save.swift -o "$ARCFORGE_TEXTEDIT_REPLAY"
-          xcrun swift scripts/capture_macos_settings_activity.swift "$app" "$output" app-store-editor
+          xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" app-store-editor
           jq -e '.copy_in_app_container and .copy_in_private_session and .editor.replacement_observed
             and .archive_unchanged_before_save and .zip_verified_after_save' "$output/report.json"
       - name: Upload the App Sandbox editor replay
@@ -1113,6 +1119,24 @@ jobs:
         with:
           name: macos-app-store-editor
           path: ${{ runner.temp }}/arcforge-mas-editor/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Reopen a known archive and ask again after it moves
+        env:
+          PACKAGE_COMMIT: ${{ github.sha }}
+          ARCFORGE_EXPECT_RECENT_BOOKMARK: "1"
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/arcforge-mas-recents"
+          xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" app-store-recents
+          jq -e '.reopen_result == "opened_with_no_question" and .moved_bookmark_asked_for_access
+            and .archive_unchanged' "$output/report.json"
+      - name: Upload the App Sandbox recent archives replay
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-app-store-recents
+          path: ${{ runner.temp }}/arcforge-mas-recents/
           if-no-files-found: warn
           retention-days: 14
   # ArcForge Unpacker Free (#643), see docs/decisions/build-variants.md. Its

@@ -67,3 +67,24 @@ Apple silicon, macOS 15.8.3 (24H241), light appearance. The display is
 workspace and the second shows the 1,024 × 681 point window with its title bar.
 The fixture and input sequence are in `captureAppStoreEditor` in
 [`capture_macos_settings_activity.swift`](../../scripts/capture_macos_settings_activity.swift).
+
+## Recent archives
+
+The [native Open Recent replay](https://github.com/stokaro/arcforge/actions/runs/49522264230/artifacts/16869919958)
+used the ad hoc-signed App Store package from clean source `c453a2d62`. It opened
+`Recent Ledger.zip`, with one synthetic `Ledger Summary.txt` entry, through the
+native Open panel. After quitting and relaunching, `File > Open Recent` opened
+the ZIP without another panel. The replay then moved the original, wrote a
+byte-identical ZIP at the old path, and relaunched again. Open Recent requested
+Allow for the replacement. Cancel left the workspace empty and both archives
+byte-identical to the original fixture.
+
+| Scene | Original capture |
+| --- | --- |
+| Original ZIP reopened after relaunch | [Reopened from history](macos-15/05-recent-reopened.png) |
+| Native Allow panel for the replacement ZIP | [Reauthorization](macos-15/06-recent-reauthorize.png) |
+
+Apple silicon, macOS 15.8.3 (24H241), light appearance, 1,024 × 768 point display
+at 1×. The workspace capture includes its native title bar. The file panel
+capture shows the native sheet over the application window. The fixture and
+input sequence are in `captureAppStoreRecents` in the same driver.
