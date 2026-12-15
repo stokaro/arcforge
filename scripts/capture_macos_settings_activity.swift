@@ -3279,12 +3279,22 @@ func captureStoreNested() throws {
     try setDark(false)
     try openPackagedApplication(free ? "com.stokaro.arcforge.unpacker" : "com.stokaro.arcforge",
                                 name: free ? unpackerName : "ArcForge", archive: archive)
-    let window = try awaitState("The parent ZIP did not open") {
-        recentArchiveListing(archive.lastPathComponent, entry: child)
+    // On a cold Intel launch the window can be drawn before its accessibility
+    // tree is available. Wait for the titled workspace, then its actual row.
+    let window = try awaitState("The parent ZIP window did not appear", timeout: 60) {
+        elements(arcforge, "AXWindows").first { candidate in
+            text(candidate, "AXSubrole") == "AXStandardWindow" &&
+            text(candidate, "AXTitle")?.contains(archive.lastPathComponent) == true
+        }
     }
     func row(_ name: String) -> AXUIElement? {
         descendants(window).first { role($0) == "AXOutline" && label($0) == "Archive contents" }
             .flatMap { namedArchiveRow(name, in: $0) }
+    }
+    _ = try awaitState("The parent ZIP did not expose its archive rows", timeout: 45) {
+        guard sheets(window).isEmpty, let item = row(child),
+              let frame = bounds(item), !frame.isEmpty else { return nil as Bool? }
+        return true
     }
     func selectEntry(_ name: String) throws {
         let item = try awaitState("Missing row \(name)") { row(name) }
