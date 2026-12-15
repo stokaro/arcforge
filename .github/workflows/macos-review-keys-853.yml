@@ -8,12 +8,10 @@ on:
       - .github/workflows/macos-review-keys-853.yml
 
 permissions:
-  actions: read
   contents: read
 
 env:
-  PACKAGE_RUN_ID: "49661228156"
-  PACKAGE_COMMIT: "3fe946241d6c9dd5ef27dcb9d7143db41ebded01"
+  PACKAGE_COMMIT: "625ace3a33a22823eca3d824ba5234782c13ca67"
 
 concurrency:
   group: macos-review-keys-853
@@ -27,38 +25,48 @@ jobs:
       matrix:
         os: [macos-26, macos-15]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 35
+    timeout-minutes: 60
     env:
       TARGET: aarch64-apple-darwin
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Build the probe
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/replay"
           swiftc scripts/probe_macos_start_focus.swift -o "$RUNNER_TEMP/start-focus"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - name: Select the application source and SDK
+        run: |
+          set -euo pipefail
+          git switch --detach "$PACKAGE_COMMIT"
+          test "$(git rev-parse HEAD)" = "$PACKAGE_COMMIT"
+          test -z "$(git status --porcelain)"
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          printf 'DEVELOPER_DIR=%s\nSDKROOT=%s\n' "$DEVELOPER_DIR" "$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
-          name: arcforge-aarch64-apple-darwin
-          path: ${{ runner.temp }}/package-assets
-          github-token: ${{ github.token }}
-          run-id: ${{ env.PACKAGE_RUN_ID || github.run_id }}
+          key: macos-review-keys-free
+      - name: Package the same edition as the original replay
+        run: cargo xtask package --target "$TARGET" --variant free
       - name: Unpack and identify the package
         run: |
           set -euo pipefail
           shopt -s nullglob
-          archives=("$RUNNER_TEMP/package-assets"/arcforge-*-"$TARGET"*.zip)
+          archives=("$GITHUB_WORKSPACE/dist"/arcforge-*-"$TARGET"*.zip)
           test "${#archives[@]}" -eq 1
           bundle=$(basename "${archives[0]}" .zip)
           out="$RUNNER_TEMP/replay"
           mkdir -p "$out" "$RUNNER_TEMP/package"
-          (cd "$RUNNER_TEMP/package-assets" && shasum -a 256 -c "$bundle.zip.sha256")
-          ditto -x -k "$RUNNER_TEMP/package-assets/$bundle.zip" "$RUNNER_TEMP/package"
+          (cd "$GITHUB_WORKSPACE/dist" && shasum -a 256 -c "$bundle.zip.sha256")
+          ditto -x -k "$GITHUB_WORKSPACE/dist/$bundle.zip" "$RUNNER_TEMP/package"
           build="$RUNNER_TEMP/package/$bundle/ArcForge.app/Contents/Resources/BUILD-INFO.json"
           product="${PACKAGE_COMMIT:-$GITHUB_SHA}"
-          jq -e --arg head "$product" '.source_commit == $head and .source_dirty == false and .target == "aarch64-apple-darwin"' "$build"
+          jq -e --arg head "$product" '.source_commit == $head and .source_dirty == false and .target == "aarch64-apple-darwin" and .variant == "free"' "$build"
           cp "$build" "$out/BUILD-INFO.json"
           {
             echo "probe_commit=$GITHUB_SHA"
@@ -74,7 +82,7 @@ jobs:
           cat "$out/versions.txt"
           echo "ARCFORGE_APP=$RUNNER_TEMP/package/$bundle/ArcForge.app/Contents/MacOS/arcforge" >> "$GITHUB_ENV"
           echo "LOG_START=$(date '+%Y-%m-%d %H:%M:%S')" >> "$GITHUB_ENV"
-      - name: Verify keyboard actions on three native reviews
+      - name: Verify keyboard actions on both native reviews
         timeout-minutes: 25
         run: |
           set -euo pipefail

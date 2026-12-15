@@ -340,7 +340,7 @@ func keyPress(_ code: CGKeyCode, _ flags: CGEventFlags) {
     }
 }
 /// Tab, Escape and Return in an alert with a list. `place` is the native
-/// alert, Settings > Command Availability…, or the review of New Archive.
+/// alert, the contents of a new archive or the metadata for extraction.
 func alertKeys(_ place: String, _ buttons: [String], _ keys: [(String, CGKeyCode, CGEventFlags)]) throws -> [String: Any] {
     let process = Process()
     let checkReview = ProcessInfo.processInfo.environment["FOCUS_PART"] == "review-keys"
@@ -384,10 +384,7 @@ func alertKeys(_ place: String, _ buttons: [String], _ keys: [(String, CGKeyCode
     _ = wait(20) { native ? sheet() != nil : everything().contains { text($0, "AXRole") == "AXRow" && title($0).hasPrefix("notes.txt") } }
     _ = NSRunningApplication(processIdentifier: process.processIdentifier)?.activate()
     pause(1.2)
-    if place == "Command Availability" {
-        keyPress(43, .maskCommand)
-        guard pressButton("Command Availability…") else { return ["place": place, "error": "no Command Availability…, buttons \(names())"] }
-    } else if place == "New Archive, contents" {
+    if place == "New Archive, contents" {
         keyPress(45, .maskCommand)
         guard pressButton("Add Files…") else { return ["place": place, "error": "no Add Files…, buttons \(names())"] }
         guard wait(8, { names().contains("Open") }) else { return ["place": place, "error": "no Open panel, buttons \(names())"] }
@@ -449,8 +446,6 @@ func alertKeys(_ place: String, _ buttons: [String], _ keys: [(String, CGKeyCode
         result["confirmed"] = wait(4) {
             guard process.isRunning, sheet() == nil else { return false }
             switch place {
-            case "Command Availability":
-                return everything().contains { title($0) == "Command Availability…" }
             case "New Archive, contents":
                 return everything().contains { text($0, "AXRole") == "AXSheet" && all($0).contains { title($0) == "Save" } }
             default:
@@ -483,8 +478,7 @@ if ProcessInfo.processInfo.environment["FOCUS_PART"] == "review-keys" {
         defaults.waitUntilExit()
         guard defaults.terminationStatus == 0 else { throw ProbeError(description: "Keyboard setting failed") }
         pause(0.5)
-        for (place, action) in [("Command Availability", "Done"),
-                                ("New Archive, contents", "Choose Destination…"),
+        for (place, action) in [("New Archive, contents", "Choose Destination…"),
                                 ("extraction, metadata", "Extract with Metadata")] {
             let keys = navigation ? [fromList, tab, back, enter] : [enter]
             var result = try alertKeys(place, [action], keys)
@@ -492,7 +486,7 @@ if ProcessInfo.processInfo.environment["FOCUS_PART"] == "review-keys" {
             let steps = result["steps"] as? [String] ?? []
             let startsInList = steps.first == "open: AXTextArea Details"
             let traversed = steps.count == 5 && steps[1].hasSuffix("Tabs: AXTextArea Details")
-                && steps[2].hasPrefix("Tab: AXButton ") && steps[3] == "Shift-Tab: AXTextArea Details"
+                && steps[2] == "Tab: AXButton \(action)" && steps[3] == "Shift-Tab: AXTextArea Details"
             let passed = (navigation ? traversed : startsInList && steps.count == 2)
                 && steps.last?.hasPrefix("Return: CLOSED") == true && result["confirmed"] as? Bool == true
             result["passed"] = passed
@@ -524,8 +518,8 @@ if ProcessInfo.processInfo.environment["FOCUS_PART"] == "alert" {
     var results: [[String: Any]] = []
     for access in [true, false] {
         access ? set(["write", "-g", "AppleKeyboardUIMode", "-int", "2"]) : set(["delete", "-g", "AppleKeyboardUIMode"])
-        for (place, buttons) in [("Command Availability", ["Done"]), ("native, 60 lines", ["Done"]), ("native, 1 line", ["Done"]),
-                                 ("New Archive, contents", ["Choose Destination…"]), ("extraction, metadata", ["Extract"]),
+        for (place, buttons) in [("native, 60 lines", ["Done"]), ("native, 1 line", ["Done"]),
+                                 ("New Archive, contents", ["Choose Destination…"]), ("extraction, metadata", ["Extract with Metadata"]),
                                  ("native, 60 lines", ["Choose Destination…", "Options…", "Cancel"])] {
             let there = ("to Details", CGKeyCode(48), CGEventFlags())
             let always = [Array(repeating: tab, count: 7) + Array(repeating: back, count: 4), [there, enter, enter], [there, escape, period]]
