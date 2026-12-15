@@ -53,3 +53,25 @@ appearance, and fixture with each export.
    at an accepted size without stretching the application UI.
 
 Source: [Apple screenshot specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/).
+
+## Retina capture rehearsal
+
+Run **Mac App Store development candidates** with `capture_listing_reference`
+enabled to capture both products from the verified ARM64 packages built in that
+same workflow. Jobs use separate hosted macOS desktops and verify the bundle
+variant, source revision, signature, and App Sandbox entitlement before launch.
+The original is an OS-composited PNG. The companion JPEG has the same 2880 × 1800
+pixels and no alpha channel. The workflow checks both sizes and records the
+window geometry, backing scale, fixture and product in `report.json`.
+
+The first successful rehearsal used development packages from `c3f4ffbd2ddf`
+and observer `36095cecbb9f` on macOS 26.7.3 (25G342) ARM64. Each product browsed
+a synthetic ZIP with an expanded Documents folder and an image in the inspector,
+then opened its text preview in a separate window. Both windows were 1440 × 900
+points on a 2× display. The source archives retained their bytes.
+[Paid ArcForge originals and exports](https://github.com/stokaro/arcforge/actions/runs/49612019745/artifacts/16912339745) ·
+[Unpacker Free originals and exports](https://github.com/stokaro/arcforge/actions/runs/49612019745/artifacts/16914032576).
+
+These two scenes per edition are development references. Before submission,
+complete the remaining product scenes, use a neutral desktop background around
+the rounded window corners, and repeat capture from the signed candidates.

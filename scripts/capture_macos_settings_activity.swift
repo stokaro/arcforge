@@ -26,7 +26,8 @@
 // Usage: capture_macos_settings_activity ARCFORGE_APP OUTPUT_DIRECTORY [MODE]
 // Modes: free-edition, unpacker, app-store-recents, app-store-editor,
 // app-store-extraction, app-store-favorites, app-store-handoff, app-store-recovery,
-// app-store-association, app-store-split-zip, app-store-keychain.
+// app-store-association, app-store-split-zip, app-store-keychain,
+// app-store-listing-paid, app-store-listing-free.
 // Run it only on a disposable hosted runner: it drives the real desktop and
 // changes its appearance, keyboard settings and default applications.
 // Set ARCFORGE_CAPTURE_FUTURE_SETTINGS=1 to capture only the newer-schema notice.
@@ -166,9 +167,12 @@ let appStoreRecovery = CommandLine.arguments.count == 4 && CommandLine.arguments
 let appStoreAssociation = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-association"
 let appStoreSplitZip = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-split-zip"
 let appStoreKeychain = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-keychain"
+let listingPaid = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-listing-paid"
+let listingFree = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-listing-free"
+let listingCapture = listingPaid || listingFree
 let storeReplay = appStoreRecents || appStoreEditor || appStoreExtraction || appStoreFavorites
     || appStoreHandoff || appStoreRecovery || appStoreAssociation || appStoreSplitZip || appStoreKeychain
-try require(freeEdition || unpacker || storeReplay || CommandLine.arguments.count == 3,
+try require(freeEdition || unpacker || storeReplay || listingCapture || CommandLine.arguments.count == 3,
             "Pass ArcForge.app, an output directory, and any capture mode")
 
 let bundle = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
@@ -2809,6 +2813,135 @@ func captureAppStoreKeychain() throws {
     report["encrypted_zip_unchanged"] = true
 }
 
+// MARK: Mac App Store listing capture
+
+func captureListing() throws {
+    guard let id = environment["ARCFORGE_PROBE_DISPLAY_ID"].flatMap(UInt32.init),
+          let screen = NSScreen.screens.first(where: { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == id }),
+          screen.backingScaleFactor == 2, CGDisplayIsActive(id) != 0 else {
+        throw Failure("The listing replay requires an active virtual display observed at 2×")
+    }
+    let display = CGDisplayBounds(id)
+    let product = listingPaid ? "ArcForge" : unpackerName
+    let bundleID = listingPaid ? "com.stokaro.arcforge" : "com.stokaro.arcforge.unpacker"
+    let fixture = fixtures.appendingPathComponent(listingPaid ? "Design Assets.zip" : "Trip Photos.zip")
+    let files = FileManager.default
+    try files.createDirectory(at: fixtures, withIntermediateDirectories: true)
+    let generated = run("/usr/bin/python3", ["-I", "scripts/generate_ui_fixture.py", fixture.path, "--file-types"])
+    try require(generated.status == 0, "Could not make the listing ZIP fixture")
+    let original = try Data(contentsOf: fixture)
+    report["package_source_commit"] = environment["PACKAGE_COMMIT"]
+    report["product"] = product
+    report["bundle_id"] = bundleID
+    report["fixture"] = fixture.lastPathComponent
+    report["fixture_sha256"] = digest(fixture)
+    report["development_reference"] = true
+    report["listing_display_points"] = [display.width, display.height]
+    report["listing_backing_scale"] = screen.backingScaleFactor
+    try setDark(false)
+    try openPackagedApplication(bundleID, name: product, archive: fixture)
+    let window = try awaitState("The installed product did not list the ZIP fixture") {
+        recentArchiveListing(fixture.lastPathComponent, entry: "Image.png")
+    }
+    var size = CGSize(width: 1440, height: 900)
+    var origin = CGPoint(x: display.midX - size.width / 2, y: display.minY + 38)
+    try require(display.contains(CGRect(origin: origin, size: size)), "The virtual display is too small to hold the listing workspace")
+    guard let axPosition = AXValueCreate(.cgPoint, &origin), let axSize = AXValueCreate(.cgSize, &size) else {
+        throw Failure("Could not prepare the listing workspace dimensions")
+    }
+    try require(AXUIElementSetAttributeValue(window, "AXPosition" as CFString, axPosition) == .success,
+                "Could not move the listing workspace to the Retina display")
+    _ = try awaitState("The workspace did not move to the Retina display") {
+        bounds(window).flatMap { display.contains($0) ? true : nil }
+    }
+    try require(AXUIElementSetAttributeValue(window, "AXSize" as CFString, axSize) == .success
+                && AXUIElementSetAttributeValue(window, "AXPosition" as CFString, axPosition) == .success,
+                "Could not resize the listing workspace")
+    let frame = try awaitState("The listing workspace did not settle at 1440 × 900 points on the Retina display") {
+        bounds(window).flatMap { observed in
+            report["observed_listing_window"] = [observed.minX, observed.minY, observed.width, observed.height]
+            return observed.size == size && display.contains(observed) ? observed : nil
+        }
+    }
+
+    func outlineRow(_ name: String) -> AXUIElement? {
+        descendants(window).first { role($0) == "AXOutline" && label($0) == "Archive contents" }
+            .flatMap { namedArchiveRow(name, in: $0) }
+    }
+
+    func listingRow(_ name: String) throws -> AXUIElement {
+        try awaitState("The archive outline does not expose \(name)") { outlineRow(name) }
+    }
+
+    func selectListingRow(_ name: String) throws {
+        let row = try listingRow(name)
+        try require(AXUIElementSetAttributeValue(row, "AXFocused" as CFString, kCFBooleanTrue) == .success,
+                    "Could not focus \(name)")
+        _ = try awaitState("The listing did not select \(name)") {
+            outlineRow(name).flatMap { text($0, "AXSelected") == "1" ? true : nil }
+        }
+    }
+
+    var scenes: [[String: Any]] = []
+    func capture(_ name: String) throws {
+        try require(foreground() && bounds(window) == frame, "The listing workspace moved or lost focus")
+        let rectangle = [frame.minX, frame.minY, frame.width, frame.height].map { String(Int($0)) }.joined(separator: ",")
+        try require(shoot(name, arguments: ["-R" + rectangle]), "Could not capture \(name)")
+        let png = output.appendingPathComponent("\(name)-\(look).png")
+        let jpg = output.appendingPathComponent("\(name)-\(look).jpg")
+        let exported = run("/usr/bin/sips", ["-s", "format", "jpeg", "-s", "formatOptions", "best", png.path, "--out", jpg.path])
+        try require(exported.status == 0, "Could not export the composite without alpha")
+        for file in [png, jpg] {
+            guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+                  let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any] else {
+                throw Failure("Could not read the generated listing image")
+            }
+            try require(properties[kCGImagePropertyPixelWidth as String] as? Int == 2880
+                        && properties[kCGImagePropertyPixelHeight as String] as? Int == 1800,
+                        "\(file.pathExtension) did not contain 2880 × 1800 pixels")
+            if file == jpg {
+                try require(properties[kCGImagePropertyHasAlpha as String] as? Bool != true,
+                            "The listing export contains alpha")
+            }
+        }
+        scenes.append(["scene": name, "original": png.lastPathComponent, "export": jpg.lastPathComponent,
+                       "pixels": [2880, 1800], "window_points": [1440, 900], "theme": look])
+        report["listing_scenes"] = scenes
+    }
+
+    let documents = try listingRow("Documents")
+    try require(AXUIElementSetAttributeValue(documents, "AXDisclosing" as CFString, kCFBooleanTrue) == .success,
+                "Could not expand Documents")
+    _ = try listingRow("Guide.txt")
+    try selectListingRow("Image.png")
+    _ = try awaitState("The PNG preview did not settle in the inspector") {
+        texts(window).first { $0.contains("PNG image") }
+    }
+    pause(1)
+    try capture("01-browse-zip")
+    try selectListingRow("Guide.txt")
+    let existing = elements(arcforge, "AXWindows")
+    try press(Key.space)
+    let preview = try awaitState("Space did not open the text preview window") {
+        elements(arcforge, "AXWindows").first { candidate in
+            !existing.contains { CFEqual($0, candidate) }
+                && text(candidate, "AXTitle")?.contains("Guide.txt") == true
+        }
+    }
+    let previewSize = try awaitState("The preview has no visible frame") { bounds(preview)?.size }
+    var previewOrigin = CGPoint(x: frame.midX - previewSize.width / 2, y: frame.midY - previewSize.height / 2)
+    guard let previewPosition = AXValueCreate(.cgPoint, &previewOrigin) else { throw Failure("Could not position the preview") }
+    try require(AXUIElementSetAttributeValue(preview, "AXPosition" as CFString, previewPosition) == .success,
+                "Could not put the preview inside the listing workspace")
+    _ = try awaitState("The preview did not settle within the frame") {
+        bounds(preview).flatMap { frame.contains($0) ? true : nil }
+    }
+    try capture("02-preview-text")
+    try press(Key.escape)
+    try require(Data(contentsOf: fixture) == original, "The listing capture changed the source ZIP")
+    report["source_zip_unchanged"] = true
+}
+
 // MARK: -
 
 func write() {
@@ -2817,6 +2950,15 @@ func write() {
     report["failures"] = failures
     let bytes = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
     try? bytes?.write(to: output.appendingPathComponent("report.json"))
+}
+
+if listingCapture {
+    try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+    stage("Mac App Store listing workspace") { try captureListing() }
+    quit()
+    write()
+    for failure in failures { fputs(failure + "\n", stderr) }
+    exit(failures.isEmpty ? 0 : 1)
 }
 
 if storeReplay {
