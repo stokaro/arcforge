@@ -1098,7 +1098,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scene: [editor, recents, extraction, favorites, quicklook, handoff, recovery, association, split-zip]
+        scene: [editor, recents, extraction, favorites, quicklook, handoff, recovery, association, split-zip, keychain]
     env:
       PACKAGE_COMMIT: ${{ github.sha }}
     steps:
@@ -1208,6 +1208,16 @@ jobs:
             and .reopened_with_saved_folder_access and .entries_verified_after_restart == 28
             and .replacement_folder_requested_new_access and .original_and_replacement_volumes_unchanged
             and .failures == []' "$output/report.json"
+      - name: Save and forget the synthetic ZIP password
+        if: matrix.scene == 'keychain'
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/arcforge-mas-keychain"
+          xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" app-store-keychain
+          jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
+            and .test_password_saved and .saved_password_verified_entries_after_relaunch == 7
+            and .test_password_forgotten and .password_requested_again_after_forgetting
+            and .encrypted_zip_unchanged and .failures == []' "$output/report.json"
       - name: Show the ZIP through the App Store Quick Look extension in Finder
         if: matrix.scene == 'quicklook'
         run: |

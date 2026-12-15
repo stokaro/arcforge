@@ -196,7 +196,10 @@ shared ID:
 - Remembered passwords are generic items of the service
   `org.stokaro.arcforge.archive-password`. macOS ties an item to the signature of
   the application that made it, so another variant may be asked for permission or
-  find nothing. This was not tried, because it needs the real signatures.
+  find nothing. The [native Keychain replay](../screenshots/mac-app-store-access/README.md#remembered-zip-password)
+  verified remembering, using and forgetting a fixture password across launches
+  of the same installed development app. Cross-edition access, migration and the
+  final App Store signing identity still need verification.
 - The container stays when the user changes to the full variant, which does not
   read it. From macOS 14 on, a container belongs to the signature of its
   application, so a test package with another signature makes macOS ask before it

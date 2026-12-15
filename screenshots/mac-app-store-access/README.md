@@ -233,3 +233,28 @@ frames are 1,024 × 713 screen regions including the system menu bar.
 | The set opens after Allow | [Archive workspace](macos-15/20-split-zip-opened.png) |
 | The reopened set passes its integrity checks | [Test Archive after relaunch](macos-15/21-split-zip-verified-after-restart.png) |
 | A replacement folder needs its own grant | [New folder access](macos-15/22-split-zip-reauthorize-after-replacement.png) |
+
+## Remembered ZIP password
+
+The [native Keychain replay](https://github.com/stokaro/arcforge/actions/runs/49606959143/artifacts/16911849052)
+used the ad hoc-signed App Store package from `2ecba8f3a8dd` and the observer
+from `cdc8de5fd6ee` on macOS 15.8.3 (24H241) ARM64. The original 1,024 × 713
+screen regions include the native menu bar and sheets on a 1,024 × 768 point
+1× display in light appearance. It uses the public `7zip-aes256.zip` entry of
+[`zip-method-corpus.hex`](../../tests/fixtures/zip-method-corpus.hex). The replay
+uses one installed app identity and only its synthetic archive item.
+
+1. Run **Test Archive**. **Remember this password in my keychain** starts
+   unchecked. Enter the fixture password, check the box, and verify all seven
+   entries.
+2. Quit and reopen the same archive. **Test Archive** verifies all seven
+   entries with the remembered password.
+3. Choose **File > Forget Remembered Password** and wait for confirmation.
+   Quit and reopen again. **Test Archive** asks for the password. Cancel leaves the original ZIP
+   byte-for-byte unchanged.
+
+| Scene | Original capture |
+| --- | --- |
+| Keychain storage is opt-in | [Native password sheet](macos-15/23-keychain-opt-in.png) |
+| The new process verifies all entries using the remembered password | [Test Archive after relaunch](macos-15/24-keychain-verified-after-relaunch.png) |
+| The new process asks after the password was forgotten | [Password required again](macos-15/25-keychain-password-required-again.png) |
