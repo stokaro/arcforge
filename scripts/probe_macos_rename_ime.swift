@@ -1017,14 +1017,9 @@ func replayVoiceOverCaptions(_ executable: URL, fixture: URL, output: URL, envir
 
     func chooseLowVerbosity() throws {
         let bundleID = "com.apple.VoiceOverUtility"
-        let utility = URL(fileURLWithPath: "/System/Applications/Utilities/VoiceOver Utility.app")
         voiceOverKey(100, function: true) // VO-Fn-F8 opens VoiceOver Utility.
-        pause(1)
-        if NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty {
-            try require(NSWorkspace.shared.open(utility), "Could not open VoiceOver Utility")
-        }
         var app: NSRunningApplication?
-        try session.wait("VoiceOver Utility did not open") {
+        try session.wait("VoiceOver Utility did not open", 20) {
             app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first
             return app != nil
         }
@@ -1040,10 +1035,12 @@ func replayVoiceOverCaptions(_ executable: URL, fixture: URL, output: URL, envir
         func item(_ title: String) -> AXUIElement? {
             nodes().first { semanticName($0).contains(title) && (try? point($0)) != nil }
         }
-        for _ in 0..<4 where item("Verbosity") == nil {
-            if nodes().isEmpty { _ = NSWorkspace.shared.open(utility) }
+        try session.wait("VoiceOver Utility did not present a window", 24) { !nodes().isEmpty }
+        if NSWorkspace.shared.frontmostApplication?.processIdentifier != app.processIdentifier {
             _ = app.activate()
-            pause(1.0)
+        }
+        try session.wait("VoiceOver Utility did not receive foreground focus") {
+            NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier
         }
         report["utility_frontmost"] = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
         report["utility_categories"] = nodes().filter {
@@ -1054,12 +1051,18 @@ func replayVoiceOverCaptions(_ executable: URL, fixture: URL, output: URL, envir
         guard let category = item("Verbosity") else { throw ProbeError(description: "Verbosity category disappeared") }
         try click(point(category))
         pause(0.7)
-        if let speech = item("Speech") { try click(point(speech)) }
         func verbosity() -> AXUIElement? {
             nodes().first { node in
                 attribute(node, "AXRole") as? String == "AXPopUpButton"
                     && semanticName(node).contains { ["High", "Medium", "Low"].contains($0) }
             }
+        }
+        if verbosity() == nil,
+           let speech = nodes().first(where: {
+               ["AXRadioButton", "AXTabButton"].contains(attribute($0, "AXRole") as? String ?? "")
+                   && semanticName($0).contains("Speech")
+           }) {
+            try click(point(speech))
         }
         try shoot("verbosity-utility")
         try session.wait("VoiceOver Utility did not expose its speech verbosity picker") { verbosity() != nil }
