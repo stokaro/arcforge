@@ -16,7 +16,7 @@ from check_wayland_archive_availability import MENU_ROLES, SHORTCUT
 from check_wayland_archive_go import keys, walk
 from check_wayland_detached_preview import clipboard
 from check_wayland_open_preview_save import wait
-from check_wayland_pane_replay import App, Desktop
+from check_wayland_pane_replay import App, Desktop, ocr
 from check_wayland_window_captions import window_state
 from check_x11_archive_open_scroll import xdotool
 from receive_wayland_help import TITLE as VIEWER_TITLE
@@ -184,6 +184,12 @@ def replay(application, output, source):
                 for node in elements(root):
                     if node.name == "settings.json" and node.getState().contains(pyatspi.STATE_SELECTED):
                         return root.name
+            if session == "gnome":
+                # Nautilus shows a selection status even when its icon-view
+                # items don't expose the selected state through AT-SPI.
+                terms = [word["text"].strip('“”"').casefold() for word in ocr(desktop.frame())]
+                if any(first == "settings.json" and second == "selected" for first, second in zip(terms, terms[1:])):
+                    return "GNOME Files"
             return None
 
         manager = wait("the file manager to select settings.json", selected_settings)
