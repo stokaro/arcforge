@@ -9,7 +9,8 @@ public static class ArcForgeWindows {
     public static int Calls;
     public static Exception Failure;
     public static string Correct;
-    public static string[] Texts(IntPtr handle) {
+    public static string[] Texts(IntPtr handle, string expected) {
+        if (Failure == null && expected != Correct) throw new Exception("missing name condition");
         if (handle != new IntPtr(22)) throw new Exception("read the wrong window");
         ++Calls;
         if (Failure != null) throw Failure;
@@ -55,11 +56,16 @@ if (@(Get-WindowTextSample ([intptr]22)).Count -ne 0) { throw 'A vanished elemen
 [ArcForgeWindows]::Failure = [System.Windows.Automation.ElementNotAvailableException]::new(
     'The text element was replaced', [System.Runtime.InteropServices.COMException]::new(''))
 if (@(Get-WindowTextSample ([intptr]22)).Count -ne 0) { throw 'A vanished element with an inner error created a match' }
-[ArcForgeWindows]::Failure = [InvalidOperationException]::new('Expecting object to be local with a different cause')
-$failed = $false
-try { Get-WindowTextSample ([intptr]22) } catch {
-    if ($_.Exception.GetBaseException().Message -cne [ArcForgeWindows]::Failure.Message) { throw }
-    $failed = $true
+foreach ($unrelated in @(
+    [InvalidOperationException]::new('Expecting object to be local with a different cause'),
+    [System.Runtime.InteropServices.COMException]::new('')
+)) {
+    [ArcForgeWindows]::Failure = $unrelated
+    $failed = $false
+    try { Get-WindowTextSample ([intptr]22) } catch {
+        if ($_.Exception.GetBaseException() -ne $unrelated) { throw }
+        $failed = $true
+    }
+    if (-not $failed) { throw 'An unexpected read error was suppressed' }
 }
-if (-not $failed) { throw 'An unexpected read error was suppressed' }
-'Passed both stale reads, wrong window, wrong case, unrelated text, exact status and unexpected error.'
+'Checked vanished elements, the owning window, case, exact text and propagation of unrelated errors.'
