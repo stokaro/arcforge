@@ -47,6 +47,21 @@ public static class ArcForgeExtractionReplay {
     public static int SelectedIndex(IntPtr window) {
         return SendMessageW(window, 0x0147, IntPtr.Zero, IntPtr.Zero).ToInt32(); // CB_GETCURSEL
     }
+
+    public static int ConflictCount(IntPtr list) {
+        return SendMessageW(list, 0x1004, IntPtr.Zero, IntPtr.Zero).ToInt32(); // LVM_GETITEMCOUNT
+    }
+
+    public static int SelectedConflict(IntPtr list) {
+        return SendMessageW(list, 0x100C, new IntPtr(-1), new IntPtr(2)).ToInt32(); // LVM_GETNEXTITEM, LVNI_SELECTED
+    }
+
+    public static int[] FirstConflict(IntPtr list) {
+        var header = SendMessageW(list, 0x101F, IntPtr.Zero, IntPtr.Zero); // LVM_GETHEADER
+        if (!GetWindowRect(header, out var bounds))
+            throw new InvalidOperationException("The conflict list has no header.");
+        return new[] { bounds.Left + 12, bounds.Bottom + 8 };
+    }
 }
 '@
 
@@ -77,15 +92,6 @@ function Wait-Dialog([string[]]$Buttons, [string]$Text = '') {
             }
         }
     } 25
-}
-
-function Click-Element([IntPtr]$Window, $Element) {
-    if (-not (Test-Shown $Element) -or -not $Element.Current.IsEnabled) {
-        throw "The control $($Element.Current.Name) cannot be clicked."
-    }
-    $rect = $Element.Current.BoundingRectangle
-    [ArcForgeDesktop]::ClickAt($Window, [int]($rect.Left + $rect.Width / 2),
-        [int]($rect.Top + $rect.Height / 2), $true)
 }
 
 function Combo([IntPtr]$Window, [string]$Name, [int]$Index) {
@@ -148,12 +154,24 @@ function Open-Extraction {
     if ($manifest.metadata) { Activate 'Review metadata' } else { Activate 'Extract' }
 }
 
-function Choose-Conflict([IntPtr]$Window, [string]$Name, [int]$Index) {
-    $row = Wait-For "the conflict for $Name" {
-        $candidate = Find-Named $Window $Name
-        if ($candidate -and (Test-Shown $candidate)) { $candidate }
-    }
-    Click-Element $Window $row
+function Wait-Conflicts([int]$Count) {
+    Wait-For "$Count rows in the foreground conflict review" {
+        $window = [ArcForgeDesktop]::GetForegroundWindow()
+        if ($window -eq [IntPtr]::Zero -or [ArcForgeDesktop]::ProcessOf($window) -ne $app.Id -or
+            [ArcForgeDesktop]::Title($window) -cne 'Existing items') { return }
+        $list = [ArcForgeExtractionReplay]::GetDlgItem($window, 104)
+        if ($list -ne [IntPtr]::Zero -and [ArcForgeDesktop]::ClassOf($list) -ceq 'SysListView32' -and
+            [ArcForgeExtractionReplay]::ConflictCount($list) -eq $Count) { $window }
+    } 25
+}
+
+function Choose-Conflict([IntPtr]$Window, [int]$Row, [string]$Path, [int]$Index) {
+    $list = [ArcForgeExtractionReplay]::GetDlgItem($Window, 104)
+    $position = [ArcForgeExtractionReplay]::FirstConflict($list)
+    [ArcForgeDesktop]::ClickAt($Window, $position[0], $position[1], $true)
+    Press 'Home'
+    for ($i = 0; $i -lt $Row; $i++) { Press 'Down' }
+    $null = Wait-For "the native selection for $Path" { [ArcForgeExtractionReplay]::SelectedConflict($list) -eq $Row }
     Combo $Window 'For selected item' $Index
 }
 
@@ -210,29 +228,29 @@ function Replay([string]$Case, $Step) {
         }
         if ($Case -in @('all-here-ask', 'all-here-folder-ask')) {
             $Step.stage = 'make independent choices in the conflict review'
-            $review = Wait-Dialog @('Cancel') 'Existing items'
             $null = Fixture 'verify-canceled-review' $directory $Case $manifest.archive_sha256
             if ($manifest.folder_policy -eq 'ask') {
-                Choose-Conflict $review 'Reports' 1
+                $review = Wait-Conflicts 1
+                Choose-Conflict $review 0 'Reports' 1
                 Save-Frame '02-folder-conflict-review' $review
                 Activate 'Extract'
-                $review = Wait-For 'the file decisions after choosing Merge for the folder' {
-                    $foreground = [ArcForgeDesktop]::GetForegroundWindow()
-                    if ($foreground -ne [IntPtr]::Zero -and [ArcForgeDesktop]::ProcessOf($foreground) -eq $app.Id -and
-                        (Find-Named $foreground 'Reports/Older.txt')) { $foreground }
-                }
+                $review = Wait-Conflicts 2
                 $Step.before_file_decisions = Fixture 'verify-canceled-review' $directory $Case $manifest.archive_sha256
+            } else {
+                $review = Wait-Conflicts 2
             }
-            Choose-Conflict $review 'Reports/Older.txt' 1
-            Choose-Conflict $review 'Reports/Newer.txt' 3
+            # The fixture's conflict paths are in lexical order. The independent
+            # verifier checks distinct bytes and names, so swapped choices fail.
+            Choose-Conflict $review 0 'Reports/Newer.txt' 3
+            Choose-Conflict $review 1 'Reports/Older.txt' 1
             Save-Frame '02-conflict-review' $review
             Activate 'Extract'
         }
         if ($manifest.metadata) {
             $Step.stage = 'review the native metadata plan'
-            $review = Wait-Dialog @('Extract with metadata')
+            $review = Wait-Dialog @('Extract with Metadata') 'Review Extraction Metadata'
             Save-Frame '02-metadata-review' $review
-            Activate 'Extract with metadata'
+            Activate 'Extract with Metadata'
         }
         $Step.stage = 'verify the completion report and persisted output'
         $terminal = Wait-Dialog @('Done') 'Extraction complete'

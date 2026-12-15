@@ -117,6 +117,26 @@ class Flow:
             keys("ctrl+a")
             xdotool("type", "--clearmodifiers", "--delay", "8", str(directory))
             keys("Return")
+
+            def confirmation():
+                if picker() is None:
+                    return (True, None)
+                words = ocr(self.desktop.frame())
+                for cancel in words:
+                    if cancel["text"].casefold() != "cancel":
+                        continue
+                    ok = next((word for word in words if 25 <= cancel["x"] - word["x"] <= 145
+                               and abs(cancel["y"] - word["y"]) <= 6
+                               and word["text"].casefold().replace("0", "o") == "ok"), None)
+                    if ok:
+                        return (False, center(ok))
+                return None
+
+            # Return commits the typed location to the directory tree.
+            # The dialog may still need an explicit click on OK.
+            closed, point = wait("the rendered KDE directory confirmation", confirmation)
+            if not closed:
+                self.desktop.click(point)
         wait("the OS extraction folder picker to close", lambda: picker() is None)
         wait("keyboard focus back after the folder picker", self.focused)
 
