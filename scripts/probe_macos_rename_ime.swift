@@ -1317,17 +1317,29 @@ func replayPasswordIME(_ executable: URL, fixture: URL, output: URL, environment
         try shoot("07-matching-passwords")
         try choose(creation, ["OK"])
         try choose(creation, ["Choose Destination", "Create Archive"])
-        try creation.wait("The Save panel or completed archive did not appear", 12) {
-            button(creation, ["Save"]) != nil || FileManager.default.fileExists(atPath: archive.path)
+        func savePanelButton() -> AXUIElement? {
+            let windows = attribute(creation.ax, "AXWindows") as? [AXUIElement] ?? []
+            let sheets = windows.flatMap { window in
+                (attribute(window, "AXSheets") as? [AXUIElement] ?? [])
+                    + children(window).filter { attribute($0, "AXRole") as? String == "AXSheet" }
+            }
+            return sheets.flatMap(descendants).first {
+                attribute($0, "AXRole") as? String == "AXButton" && label($0) == "Save"
+                    && attribute($0, "AXEnabled") as? Bool == true
+                    && ((try? point($0)).map(display.contains) ?? false)
+            }
         }
-        if button(creation, ["Save"]) != nil {
+        try creation.wait("The enabled native Save sheet or completed archive did not appear", 12) {
+            savePanelButton() != nil || FileManager.default.fileExists(atPath: archive.path)
+        }
+        if savePanelButton() != nil {
             try goTo(archive.deletingLastPathComponent(), in: creation)
-            try creation.wait("The reviewed RAR name did not appear in the Save panel") {
-                focusedValue(creation) == archive.lastPathComponent
-                    && button(creation, ["Save"]).flatMap { attribute($0, "AXEnabled") as? Bool } == true
+            try creation.wait("The reviewed RAR name did not appear in the Save sheet") {
+                focusedValue(creation) == archive.lastPathComponent && savePanelButton() != nil
             }
             try shoot("08-reviewed-rar-save-panel")
-            try choose(creation, ["Save"])
+            guard let save = savePanelButton() else { throw ProbeError(description: "The Save sheet closed") }
+            try click(point(save))
         }
         try creation.wait("The encrypted RAR was not written and opened", 25) {
             FileManager.default.fileExists(atPath: archive.path) && creation.names() == [fixture.lastPathComponent]
