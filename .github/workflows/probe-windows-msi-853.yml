@@ -51,7 +51,13 @@ jobs:
           "PACKAGE_MSI=$($msi[0].FullName)" >> $env:GITHUB_ENV
       - name: Prepare the disposable Windows display
         shell: pwsh
-        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+        run: |
+          # Stage the matching portable executable for the driver only. The test
+          # starts the application installed by the verified per-user MSI.
+          $stage = Join-Path $env:GITHUB_WORKSPACE "target/$env:TARGET/debug"
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          Copy-Item -LiteralPath (Join-Path $env:PACKAGE_BUNDLE arcforge.exe) -Destination $stage
+          ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
       - name: Open two archives and check Test, Extract and Compress in the installed app
         shell: pwsh
         run: |
