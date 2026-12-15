@@ -19,10 +19,20 @@ s=s.replace('[Parameter(Mandatory)][string]$OlderMsi,','').replace('[Parameter(M
 assert "$OlderMsi" not in s and "$FailingMsi" not in s
 s=s.replace("MSI lifecycle checks passed.", "Focused registration checks passed.")
 s=s.replace('$entry.details.at = $_.InvocationInfo.PositionMessage','$entry.details.at = $_.InvocationInfo.PositionMessage\n        $entry.details.cause = $_.Exception.GetBaseException().ToString()')
-first=s.index('function Get-Value(')
-last=s.index('\n# What decides how each extension', first)
-readers=s[first:last].replace("function Get-Value", "function Get-ProviderValue")
-s=s[:first]+readers+Path("probe/compare-readers.ps1").read_text()+s[last:]
-s=s.replace('    Write-Host "== $Name"', '    Write-ReadTiming\n    Write-Host "== $Name"')
-s += '\nWrite-ReadTiming\n'
-Path(sys.argv[1]).write_text(s, encoding="utf-8")
+
+start=s.index("Invoke-Check 'open-archive-through-registration'")
+end=s.index("Invoke-Check 'per-user-uninstall'",start)
+case=s[start:end]
+assert case.count('Invoke-Check ')==1
+names='open-archive-through-registration'
+s=s[:start]+''.join(case.replace("'"+names+"'",f"'{names}-{i}'").replace("'05",f"'{i}-05") for i in range(1,5))+s[end:]
+needle = '        $cause = $_.Exception.GetBaseException()'
+assert s.count(needle) == 1
+s=s.replace(needle, r'''        for ($entryError = $_.Exception; $entryError; $entryError = $entryError.InnerException) {
+            Write-Host ("UIA exception {0} field 0x{1:X8}, message length {2}" -f $entryError.GetType().FullName, $entryError.HResult, $entryError.Message.Length)
+            if ($entryError.StackTrace) {
+                Write-Host ((($entryError.StackTrace -split '\r?\n') | Select-Object -First 4) -join ' | ')
+            }
+        }
+'''+needle)
+Path(sys.argv[1]).write_text(s,encoding="utf-8")
