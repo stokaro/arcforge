@@ -20,7 +20,6 @@ $cases = @('all-here-ask', 'selected-here-newer', 'all-destination-replace',
     'all-destination-folder-both', 'all-destination-folder-skip', 'selected-destination-metadata')
 $fileChoices = @{ ask = 0; replace = 1; newer = 2; both = 3; skip = 4 }
 $folderChoices = @{ merge = 0; ask = 1; both = 2; skip = 3 }
-$comboType = [System.Windows.Automation.ControlType]::ComboBox
 # IDs from the Win32 extraction form and conflict dialog templates.
 $comboIds = @{ 'Placement' = 104; 'If a file exists' = 109; 'If a folder exists' = 111; 'For selected item' = 106 }
 Add-Type @'
@@ -29,6 +28,25 @@ using System.Runtime.InteropServices;
 public static class ArcForgeExtractionReplay {
     [DllImport("user32.dll")]
     public static extern IntPtr GetDlgItem(IntPtr dialog, int id);
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Rect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect bounds);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr window);
+    [DllImport("user32.dll")] private static extern IntPtr SendMessageW(IntPtr window, uint message, IntPtr wparam, IntPtr lparam);
+
+    public static int[] DropButton(IntPtr window) {
+        if (!GetWindowRect(window, out var bounds)) throw new InvalidOperationException("The combo box has no bounds.");
+        return new[] { bounds.Right - 8, (bounds.Top + bounds.Bottom) / 2 };
+    }
+
+    public static bool IsOpen(IntPtr window) {
+        return SendMessageW(window, 0x0157, IntPtr.Zero, IntPtr.Zero) != IntPtr.Zero; // CB_GETDROPPEDSTATE
+    }
+
+    public static int SelectedIndex(IntPtr window) {
+        return SendMessageW(window, 0x0147, IntPtr.Zero, IntPtr.Zero).ToInt32(); // CB_GETCURSEL
+    }
 }
 '@
 
@@ -71,27 +89,23 @@ function Click-Element([IntPtr]$Window, $Element) {
 }
 
 function Combo([IntPtr]$Window, [string]$Name, [int]$Index) {
-    $control = Wait-For "the $Name combo box" {
-        $handle = [ArcForgeExtractionReplay]::GetDlgItem($Window, $comboIds[$Name])
-        if ($handle -eq [IntPtr]::Zero) { return }
-        $candidate = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
-        if ($candidate -and $candidate.Current.ControlType -eq $comboType -and
-            (Test-Shown $candidate) -and $candidate.Current.IsEnabled) { $candidate }
+    $handle = Wait-For "the $Name combo box" {
+        $child = [ArcForgeExtractionReplay]::GetDlgItem($Window, $comboIds[$Name])
+        if ($child -ne [IntPtr]::Zero -and [ArcForgeDesktop]::ClassOf($child) -ceq 'ComboBox' -and
+            [ArcForgeExtractionReplay]::IsWindowVisible($child) -and [ArcForgeExtractionReplay]::IsWindowEnabled($child)) {
+            $child
+        }
     }
-    if (-not $Step.Contains('observed_controls')) { $Step.observed_controls = [ordered]@{} }
-    $Step.observed_controls[$Name] = $control.Current.Name
-    Click-Element $Window $control
-    $menu = $control.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
-    if ($menu.Current.ExpandCollapseState -ne [System.Windows.Automation.ExpandCollapseState]::Expanded) {
-        Press 'Alt+Down'
-    }
-    $null = Wait-For "the expanded $Name list" {
-        $menu.Current.ExpandCollapseState -eq [System.Windows.Automation.ExpandCollapseState]::Expanded
-    }
+    $position = [ArcForgeExtractionReplay]::DropButton($handle)
+    [ArcForgeDesktop]::ClickAt($Window, $position[0], $position[1], $true)
+    $null = Wait-For "the expanded $Name list" { [ArcForgeExtractionReplay]::IsOpen($handle) }
     Press 'Home'
     for ($i = 0; $i -lt $Index; $i++) { Press 'Down' }
     Press 'Enter'
-    if ([ArcForgeDesktop]::GetForegroundWindow() -ne $Window) { throw "$Name did not return focus to its dialog." }
+    $null = Wait-For "$Name at choice $Index with focus back in its dialog" {
+        [ArcForgeDesktop]::GetForegroundWindow() -eq $Window -and
+            [ArcForgeExtractionReplay]::SelectedIndex($handle) -eq $Index -and -not [ArcForgeExtractionReplay]::IsOpen($handle)
+    }
 }
 
 function Activate([string]$Name) {

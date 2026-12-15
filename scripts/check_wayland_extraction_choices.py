@@ -11,7 +11,7 @@ import pyatspi
 from check_linux_archive_selection import ORIGIN_PROBE, pointer_position
 from check_wayland_archive_go import keys, walk
 from check_wayland_open_preview_save import wait
-from check_wayland_pane_replay import App, Desktop, ocr
+from check_wayland_pane_replay import App, Desktop, center, ocr
 from check_wayland_window_captions import window_state
 from check_x11_archive_open_scroll import xdotool
 from verify_extraction_choices import ARCHIVE_NAME, CASES, paths, prepare, sha256, verify
@@ -94,38 +94,28 @@ class Flow:
 
         wait("the OS extraction folder picker", picker)
 
-        def path_field(expected=None):
-            root = picker()
-            if root is None:
-                return None
-            for node in visible(root):
-                if not node.getState().contains(pyatspi.STATE_EDITABLE):
-                    continue
-                try:
-                    value = node.queryText().getText(0, -1)
-                except NotImplementedError:
-                    continue
-                if value.startswith("/") and (expected is None or value == str(expected)):
-                    return node
-            return None
-
-        def accept():
-            root = picker()
-            return root and next((node for node in visible(root)
-                                  if any(matches(node, label) for label in ("Open", "Select", "OK", "Select Folder"))
-                                  and node.getRoleName() in BUTTONS and enabled(node)), None)
-
         if self.session == "gnome":
-            keys("ctrl+l", "ctrl+a")
+            keys("ctrl+l")
             xdotool("type", "--clearmodifiers", str(directory))
-            wait("the requested path in the GTK folder picker", lambda: path_field(directory))
-            activate_native(wait("the GTK folder picker confirmation", accept))
+            self.native_press("Select")
         else:
-            field = wait("the editable location in the KDE folder picker", path_field)
-            assert field.queryComponent().grabFocus(), "Could not focus the KDE location field"
+            def location_field():
+                frame = self.desktop.frame()
+                words = ocr(frame)
+                footer = next((word for word in words if word["y"] > frame.height / 2
+                               and word["text"].strip(".…").casefold() == "cancel"), None)
+                if footer is None:
+                    return None
+                path = max((word for word in words if "/" in word["text"]
+                            and 15 <= footer["y"] - word["y"] <= 80),
+                           key=lambda word: word["w"], default=None)
+                return center(path) if path is not None else None
+
+            # Qt exposes the directory tree but its editable location may
+            # have no AT-SPI text interface. Click the text shown above its footer.
+            self.desktop.click(wait("the rendered KDE directory location", location_field))
             keys("ctrl+a")
-            xdotool("type", "--clearmodifiers", str(directory))
-            wait("the requested path in the KDE folder picker", lambda: path_field(directory))
+            xdotool("type", "--clearmodifiers", "--delay", "8", str(directory))
             keys("Return")
         wait("the OS extraction folder picker to close", lambda: picker() is None)
         wait("keyboard focus back after the folder picker", self.focused)
