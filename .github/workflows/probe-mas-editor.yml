@@ -44,8 +44,9 @@ jobs:
           output="$RUNNER_TEMP/mas-handoff"
           swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_APP_STORE_APP" "$output" app-store-handoff
           jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
-            and .cancel_preserved_archive and .explicit_editor_received_private_copy
-            and .finder_selected_failed_source and .private_copy_removed_on_quit
+            and .cancel_left_no_copy_and_preserved_archive and .default_handler_differs_from_chosen_editor
+            and .explicit_editor_received_private_copy
+            and .finder_selected_failed_source and .private_copy_absent_after_quit
             and .sources_unchanged and .failures == []' "$output/report.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
