@@ -16,8 +16,8 @@
 // and checks that they are still in the file at the end.
 //
 // With "unpacker" it captures ArcForge Unpacker Free (#643): the empty
-// window, a ZIP and a TAR.GZ archive, the menus, Settings, a preview, an
-// extraction and About, and the refusal of a RAR and of an encrypted ZIP.
+// window, a ZIP and a TAR.GZ archive, the menus, Settings, a preview,
+// Extract All and Extract Selected, About, and unsupported-format alerts.
 // Launch Services starts it, as Finder does, because the App Sandbox does
 // not let it read a path from its command line.
 //
@@ -1516,7 +1516,21 @@ func captureUnpackerExtraction() throws {
     }
     pause(1)
     for _ in 0..<3 where !sheets(archiveWindow()).isEmpty { try press(Key.enter); pause(0.7) }
-    record("extracted", keys: "Return", ["files": extracted()])
+    let archiveFolder = "Trip Photos-extracted"
+    let root = destination.appendingPathComponent(archiveFolder, isDirectory: true)
+    let expected = ["Captions.txt": 900, "Lisbon/Alfama at dusk.txt": 4_200,
+                    "Lisbon/Tram 28.txt": 3_100, "Porto/Ribeira.txt": 5_200]
+    let entries = FileManager.default.enumerator(atPath: root.path)?.allObjects as? [String] ?? []
+    try require(FileManager.default.contentsOfDirectory(atPath: destination.path) == [archiveFolder]
+                && Set(entries) == Set(expected.keys).union(["Lisbon", "Porto"]),
+                "Extract All wrote unexpected items: \(entries)")
+    for (name, count) in expected {
+        let line = Array((name + "\n").utf8)
+        let bytes = Data((0..<count).map { line[$0 % line.count] })
+        try require(Data(contentsOf: root.appendingPathComponent(name)) == bytes,
+                    "Extract All wrote the wrong bytes for \(name)")
+    }
+    record("verified all four ZIP files", keys: "Return", ["files": expected.keys.sorted()])
 }
 
 func captureUnpackerAbout() throws {
@@ -1543,6 +1557,52 @@ func captureUnpackerTar() throws {
     guard let window = archiveWindow() else { throw Failure("The archive is closed") }
     record("opened a TAR archive in gzip", keys: "Down")
     try shoot("14-tar-gz-archive", window: window)
+}
+
+/// Use the row's native command to extract one TAR member from several.
+func captureUnpackerTarSelection() throws {
+    let name = "Route.txt"
+    let window = try awaitState("The TAR workspace did not list \(name)") {
+        recentArchiveListing(tarGz.lastPathComponent, entry: name)
+    }
+    let row = try awaitState("The TAR row did not have visible bounds") {
+        namedArchiveRow(name, in: window).flatMap { row in
+            bounds(row).map { $0.isEmpty ? nil : row } ?? nil
+        }
+    }
+    let destination = output.appendingPathComponent("extracted-tar-selection-\(look)", isDirectory: true)
+    let files = FileManager.default
+    try files.createDirectory(at: destination, withIntermediateDirectories: false)
+    let source = try Data(contentsOf: tarGz)
+    let options = try appStoreExtractionOptions(for: destination) {
+        let (menu, _) = try openRowContextMenu(row)
+        try highlight("Extract Selected…", in: menu)
+        try press(Key.enter)
+        record("chose Extract Selected for \(name)", keys: "right click, Down, Return")
+    }
+    try shoot("24-tar-selection-options", window: options)
+    try pressButton("Continue…", in: options)
+    let review = try awaitState("The selected extraction review did not appear") {
+        currentPicker("Extract").flatMap { panel in
+            texts(panel).contains { $0.contains("Extract archive entries") } ? panel : nil
+        }
+    }
+    try require(files.contentsOfDirectory(atPath: destination.path).isEmpty,
+                "The selected TAR file was written before confirmation")
+    try pressButton("Extract", in: review)
+
+    let completion = try awaitState("The selected TAR extraction did not complete", timeout: 35) {
+        sheets(window).first { panel in
+            buttons(panel).contains("Done") && texts(panel).contains { $0.contains("Extraction complete") }
+        }
+    }
+    try shoot("25-tar-selection-complete", window: completion)
+    try require(files.contentsOfDirectory(atPath: destination.path) == [name]
+                && Data(contentsOf: destination.appendingPathComponent(name)) == Data("Lisbon, Porto, Braga.\n".utf8),
+                "Extract Selected failed to write only \(name) with its original bytes")
+    try require(Data(contentsOf: tarGz) == source, "Extract Selected changed the TAR.GZ source")
+    record("verified the selected TAR file", keys: "", ["files": [name]])
+    try pressButton("Done", in: completion)
 }
 
 /// Open an archive the edition refuses while another one is open, and wait
@@ -1675,6 +1735,7 @@ func captureUnpacker() {
         stage("About") { try captureUnpackerAbout() }
         quit()
         stage("TAR.GZ") { try captureUnpackerTar() }
+        stage("extract the selected TAR entry") { try captureUnpackerTarSelection() }
         stage("RAR") { try captureUnpackerRefusal(rar, "15-rar-refused", saying: "RAR") }
         stage("encrypted ZIP") { try captureUnpackerRefusal(sealed, "16-encrypted-zip-refused", saying: "encrypted") }
         write()
@@ -2049,12 +2110,13 @@ func chooseSandboxFolder(_ destination: URL) throws {
     try press(Key.enter)
 }
 
-func appStoreExtractionOptions(for destination: URL) throws -> AXUIElement {
-    try press(Key.r, .maskCommand)
+func appStoreExtractionOptions(for destination: URL,
+                               start: () throws -> Void = { try press(Key.r, .maskCommand) }) throws -> AXUIElement {
+    try start()
     // The sandboxed picker can belong to another process. The resulting
     // owned options sheet verifies that the folder selection took effect.
     if (try? awaitState("The native destination panel", timeout: 3, extractionFolderPicker)) == nil {
-        record("the destination panel was outside the workspace accessibility tree", keys: "Command-R")
+        record("the destination panel was outside the workspace accessibility tree", keys: "")
     }
     try chooseSandboxFolder(destination)
     let options = try awaitState("The selected \(destination.lastPathComponent) did not open native extraction options") {

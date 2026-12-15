@@ -22,6 +22,18 @@ Captions are suggestions for optional surrounding artwork, not required overlays
 Use the final application's actual UI language; Russian product-page text does
 not authorize a translated mockup of an English interface.
 
+## ArcForge Unpacker Free
+
+Use the scenes from [the free listing](free-listing.json) with the
+[Unpacker Free development gallery](../screenshots/unpacker-free/README.md) as
+the reference. Capture the free candidate browsing `Trip Photos.zip`, previewing
+`Captions.txt`, and extracting only `Route.txt` from `Field Notes.tar.gz`. The
+native replay draws both test archives from synthetic fixtures. On the final
+candidate, reproduce the selected scope, destination choice, and completion,
+then choose a frame where the scope and the result are legible. Retain the
+original capture and record the candidate source, macOS version, display scale,
+appearance, and fixture with each export.
+
 ## Repeatable capture
 
 1. Use synthetic sample files and repository-owned artwork. Avoid personal paths,

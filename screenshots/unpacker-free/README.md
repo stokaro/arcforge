@@ -63,3 +63,25 @@ Services, previewed `Captions.txt` in a separate window, and extracted four
 entries in both appearances. The archive digests matched before and after
 the replay, and opening a clean ZIP added no quarantine attribute. The artifact includes
 the new light and dark preview captures and the attribute observations.
+
+## Selected TAR extraction
+
+The [native replay](https://github.com/stokaro/arcforge/actions/runs/49584586333/artifacts/16900074867)
+at driver commit `20fecb4b8` exercised the ad hoc development package from
+source `7fd3fd2460f5` on macOS 15.8.3 (24H241) ARM64. The original
+1024 × 681 captures show the owned sheet over the window, including the
+system title bar. The display was 1024 × 768 points at 1×.
+
+Open the synthetic `Field Notes.tar.gz`, right-click `Route.txt`, and choose
+**Extract Selected…**. Select an empty folder in the macOS picker. In the
+options sheet, keep the selected scope and direct placement, then continue
+and confirm. The destination stayed empty until confirmation and received
+only `Route.txt`, with exactly the original 22 bytes. The two files under
+`Notes` stayed in the archive. The same run verified all four files and their
+byte contents after **Extract All** on `Trip Photos.zip`. All 11 fixture
+archives retained their original bytes in both appearances.
+
+| Scene | Light | Dark |
+| --- | --- | --- |
+| Native extraction options for one selected file | [Light](macos-15/light/24-tar-selection-options-light.png) | [Dark](macos-15/dark/24-tar-selection-options-dark.png) |
+| Native completion sheet reports one file written | [Light](macos-15/light/25-tar-selection-complete-light.png) | [Dark](macos-15/dark/25-tar-selection-complete-dark.png) |
