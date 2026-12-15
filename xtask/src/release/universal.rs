@@ -26,16 +26,12 @@ use crate::package::macho;
 
 /// Files every macOS bundle writes for itself: they name its target, or
 /// belong to its signature.
-const OWN_FILES: [&str; 9] = [
+const OWN_FILES: [&str; 5] = [
     "BUILD-INFO.json",
     DEPENDENCIES,
     "DEVELOPMENT-BUNDLE.txt",
-    "ArcForge.app/Contents/Resources/BUILD-INFO.json",
-    "ArcForge.app/Contents/Resources/DEPENDENCIES.json",
     "ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex/Contents/_CodeSignature/CodeResources",
-    macos_signing::EXTRA_FILES[0],
-    macos_signing::EXTRA_FILES[1],
-    macos_signing::EXTRA_FILES[2],
+    macos_signing::REPORT,
 ];
 const DEPENDENCIES: &str = "DEPENDENCIES.json";
 
@@ -50,13 +46,24 @@ pub(crate) struct Part<'a> {
 impl Part<'_> {
     /// The files the universal bundle takes from this one.
     pub(crate) fn shared_files(&self) -> Result<BTreeSet<String>> {
-        shared_files(&self.directory.0)
+        shared_files(&self.directory.0, self.target)
     }
 }
 
-fn shared_files(bundle: &Path) -> Result<BTreeSet<String>> {
+fn shared_files(bundle: &Path, target: &Target) -> Result<BTreeSet<String>> {
     let mut files = relative_files(bundle, bundle)?;
-    files.retain(|file| !OWN_FILES.contains(&file.as_str()));
+    for file in OWN_FILES {
+        files.remove(file);
+    }
+    let application = target.variant.application();
+    for file in [
+        "Resources/BUILD-INFO.json",
+        "Resources/DEPENDENCIES.json",
+        "_CodeSignature/CodeResources",
+        "CodeResources",
+    ] {
+        files.remove(&application.contents(file));
+    }
     Ok(files)
 }
 
@@ -137,7 +144,8 @@ pub(super) fn inspect(
 /// Require that a universal bundle holds the code and the files of `parts`
 /// and nothing else. Return one record per slice for the native evidence.
 pub(crate) fn compare(universal: &Path, parts: &[Part]) -> Result<Vec<Value>> {
-    let files = shared_files(universal)?;
+    let first = parts.first().ok_or("the universal bundle has no parts")?;
+    let files = shared_files(universal, first.target)?;
     for part in parts {
         let expected = part.shared_files()?;
         if files != expected {

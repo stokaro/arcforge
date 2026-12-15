@@ -2366,6 +2366,51 @@ fn the_universal_bundle_holds_the_code_and_files_of_its_parts() -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn universal_store_bundles_keep_their_own_files_and_thin_code() -> Result<()> {
+    for variant in [Variant::AppStore, Variant::UnpackerFree] {
+        let manifest = Manifest::load(&crate::workspace_root()?)?.for_macos_variant(variant)?;
+        let target = &manifest.universal;
+        let directory = Directory::new()?;
+        let root = directory.0.join("source");
+        let dist = directory.0.join("dist");
+        let parts = unpacked_parts(&root, &dist, &manifest)?;
+        let merged = directory.0.join("merged");
+        crate::package::universal::merge(&parts, &merged, &join)?;
+
+        let application = variant.application();
+        let files = relative_files(&merged, &merged)?;
+        assert!(files.contains(&target.gui));
+        assert!(files.iter().all(|file| !file.ends_with("arcforge-cli")));
+        assert!(!files.contains(&application.contents("Resources/BUILD-INFO.json")));
+        assert!(!files.contains(&application.contents("_CodeSignature/CodeResources")));
+        assert_eq!(
+            files.iter().any(|file| file.contains("/Contents/PlugIns/")),
+            variant == Variant::AppStore
+        );
+        assert!(target.disk_image_filename().is_none());
+
+        // The build record binds each product to its own two input archives.
+        let build = universal::build_info(&manifest, &parts, Some(COMMIT), false);
+        assert_eq!(build["variant"], variant.name());
+        assert_eq!(build["merged_from"].as_array().unwrap().len(), 2);
+        for (slice, part) in build["merged_from"].as_array().unwrap().iter().zip(&parts) {
+            assert_eq!(slice["archive"], part.target.filename());
+            assert_eq!(slice["archive_sha256"], part.digest);
+            assert_eq!(part.target.variant, variant);
+        }
+        fs::write(merged.join("DEPENDENCIES.json"), br#"{}"#)?;
+        let slices = universal::compare(&merged, &parts)?;
+        assert_eq!(
+            slices.len(),
+            if variant == Variant::AppStore { 4 } else { 2 }
+        );
+        assert!(slices.iter().any(|slice| slice["architecture"] == "arm64"));
+        assert!(slices.iter().any(|slice| slice["architecture"] == "x86_64"));
+    }
+    Ok(())
+}
+
 /// The machine record follows the hardware, so an x86_64 build under
 /// Rosetta 2 cannot pass for an Intel Mac.
 #[test]

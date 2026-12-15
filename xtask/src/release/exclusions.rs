@@ -52,17 +52,19 @@ pub(crate) fn check(root: &Path, bundle: &Path, target: &Target) -> Result<()> {
     if target.variant != Variant::UnpackerFree {
         return Ok(());
     }
-    let graph = dependency_graph(root, target)?;
-    let linked: Vec<&str> = EXCLUDED
-        .into_iter()
-        .filter(|name| graph.contains(*name))
-        .collect();
-    if !linked.is_empty() {
-        return Err(format!(
-            "ArcForge Unpacker Free depends on {}, which it leaves out; see docs/unpacker-free.md",
-            linked.join(", ")
-        )
-        .into());
+    for triple in target.evidence_hosts() {
+        let graph = dependency_graph(root, target.variant, triple)?;
+        let linked: Vec<&str> = EXCLUDED
+            .into_iter()
+            .filter(|name| graph.contains(*name))
+            .collect();
+        if !linked.is_empty() {
+            return Err(format!(
+                "ArcForge Unpacker Free depends on {} for {triple}, which it leaves out; see docs/unpacker-free.md",
+                linked.join(", ")
+            )
+            .into());
+        }
     }
     let executable = bundle.join(&target.gui);
     let found = excluded_code(&fs::read(&executable)?);
@@ -80,7 +82,7 @@ pub(crate) fn check(root: &Path, bundle: &Path, target: &Target) -> Result<()> {
 
 /// The packages the application links for `target` in its variant: the
 /// normal dependencies of `arcforge`, with the variant's `cfg` applied.
-pub(crate) fn dependency_graph(root: &Path, target: &Target) -> Result<BTreeSet<String>> {
+fn dependency_graph(root: &Path, variant: Variant, triple: &str) -> Result<BTreeSet<String>> {
     let mut command = crate::cargo(root);
     // Cargo metadata resolves features for the entire workspace, including
     // features enabled by xtask, the CLI, and test-only dependencies.
@@ -88,7 +90,7 @@ pub(crate) fn dependency_graph(root: &Path, target: &Target) -> Result<BTreeSet<
         "tree",
         "--locked",
         "--target",
-        &target.target,
+        triple,
         "--package",
         "arcforge",
         "--edges",
@@ -98,9 +100,7 @@ pub(crate) fn dependency_graph(root: &Path, target: &Target) -> Result<BTreeSet<
         "--format",
         "{p}",
     ]);
-    target
-        .variant
-        .configure(root, Some(&target.target), &mut command)?;
+    variant.configure(root, Some(triple), &mut command)?;
     let output = command.output()?;
     if !output.status.success() {
         return Err(format!(
@@ -219,8 +219,8 @@ mod tests {
         else {
             return Err("no 64-bit Arm macOS target".into());
         };
-        let full = dependency_graph(&root, target)?;
-        let unpacker = dependency_graph(&root, &target.for_variant(Variant::UnpackerFree)?)?;
+        let full = dependency_graph(&root, target.variant, &target.target)?;
+        let unpacker = dependency_graph(&root, Variant::UnpackerFree, &target.target)?;
         for name in EXCLUDED {
             assert!(full.contains(name), "{name} in the full application");
             assert!(!unpacker.contains(name), "{name} in ArcForge Unpacker Free");

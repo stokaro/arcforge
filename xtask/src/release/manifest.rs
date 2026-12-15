@@ -63,9 +63,6 @@ impl Target {
     /// archives containing their application bundle and supporting documents.
     /// Direct distributions include the command-line tool.
     pub fn for_variant(&self, variant: Variant) -> Result<Self> {
-        if self.is_universal() && variant.sandboxed() {
-            return Err("a sandboxed edition is packaged as one architecture".into());
-        }
         let mut target = self.clone();
         target.variant = variant;
         if variant != Variant::Full && self.minimum_macos.is_none() {

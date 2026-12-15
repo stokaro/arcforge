@@ -67,7 +67,7 @@ bench-package: --report NEW_DIR [--target TARGET] [--directory DIR] [--variant V
 verify-dmg: [--target TARGET] [--directory DIR] [--variant VARIANT] (after verify-package)
                 --sign-macos the macOS packages are the full variant, without it the
                 free one)
-package-universal: [--directory DIR] [--variant full|free] [--sign-macos] (default: dist; needs both macOS ZIPs there)
+package-universal: [--directory DIR] [--variant VARIANT] [--sign-macos] (needs both macOS ZIPs of the same variant)
 verify-release: --commit FULL_SHA [--directory DIR] [--sign-macos] (default: dist)
                 [--conformance-reports DIR] (each target's TARGET.json from the provider
                                              conformance harness; required in CI)

@@ -255,6 +255,21 @@ from that verified package, with a separate Finder session and sandbox
 container for TextEdit, Open Recent, and Quick Look. Store distribution
 signing, packaging, and upload are tracked in #636.
 
+For a universal development package, build both architectures of one
+Store variant from the same source revision with the same SDK. Run
+`cargo xtask package-universal --variant app-store` in the same checkout.
+The assembler reads the Intel and Apple silicon ZIPs from `dist-app-store/`,
+joins the app and Quick Look executables, and signs the result ad hoc.
+`cargo xtask verify-package --target universal-apple-darwin --variant app-store`
+checks the resulting bundle against both inputs and verifies the entitlements
+and signatures of each architecture.
+
+The same commands with `--variant unpacker-free` use `dist-unpacker-free/`.
+The universal Unpacker package contains its own app, with the same dependency
+and executable exclusions checked for both architectures. Both Store variants
+retain the input ZIP digests in their build records. The universal ZIPs are
+development artifacts for testing the sandbox and layout.
+
 ### Unpacker Free variant
 
 `cargo xtask package --variant unpacker-free` builds ArcForge Unpacker Free
