@@ -323,6 +323,90 @@ fn a_save_that_may_not_write_keeps_the_edits_and_the_source() {
 }
 
 #[test]
+fn a_saved_archive_keeps_a_recent_grant_for_the_published_file() {
+    let fixture = Fixture::new(b"notes.txt");
+    save_through_recent_archive(&fixture, &fixture.path);
+}
+
+#[cfg(unix)]
+#[test]
+fn saving_through_an_alias_renews_the_original_recent_entry() {
+    let fixture = Fixture::new(b"notes.txt");
+    let alias = fixture.directory.join("Archive Alias.zip");
+    std::os::unix::fs::symlink(&fixture.path, &alias).unwrap();
+    save_through_recent_archive(&fixture, &alias);
+    assert!(fs::symlink_metadata(&alias).unwrap().is_symlink());
+}
+
+fn save_through_recent_archive(fixture: &Fixture, selected: &Path) {
+    let settings = fixture.directory.join("settings.json");
+    let context = egui::Context::default();
+    let (mut original, state) = sandboxed(&context);
+    let access = Access::sandboxed_for_settings(FakeSandbox(Arc::clone(&state)), Some(&settings));
+    original.set_folder_access(access.clone());
+    original.load_settings(settings.clone(), &context);
+    state.name(&fixture.path);
+    original.open(selected.to_owned(), &context);
+    settle(&mut original, &context);
+    original.save_opened_recent_archive(&context);
+    drop(original);
+    state.restart();
+
+    let mut reopened = ArchiveWorkspace::default();
+    reopened.set_folder_access(access.clone());
+    reopened.load_settings(settings.clone(), &context);
+    assert_eq!(reopened.recent_archives, [selected.to_owned()]);
+    assert!(!access.allows(&fixture.path, Use::Read));
+    reopened.open(selected.to_owned(), &context);
+    settle(&mut reopened, &context);
+    assert!(reopened.document.is_some(), "{:?}", reopened.error);
+    assert!(access.allows(&fixture.path, Use::Read));
+    assert!(!access.allows(&fixture.directory, Use::Read));
+
+    let before = fs::read(&fixture.path).unwrap();
+    reopened.edit(EditAction::Comment("saved after relaunch".into()), &context);
+    settle(&mut reopened, &context);
+    reopened.start_save(jobs::SaveDestination::ReplaceSource, &context);
+    settle(&mut reopened, &context);
+    assert!(!reopened.has_staged_edits(), "{:?}", reopened.error);
+    assert_ne!(fs::read(&fixture.path).unwrap(), before);
+    let published = Arc::clone(&reopened.document.as_ref().unwrap().source);
+    assert!(access.allows(&fixture.path, Use::Read));
+    reopened.save_opened_recent_archive(&context);
+    drop(reopened);
+
+    assert!(!access.allows(&fixture.path, Use::Read));
+    assert_eq!(
+        arcforge_core::settings::Settings::load(&settings)
+            .unwrap()
+            .recent_archives(),
+        [selected.to_owned()]
+    );
+    let grant = access.hold_recent_archive(selected);
+    assert!(
+        grant.is_some(),
+        "the next launch can reopen the committed file"
+    );
+    assert!(access.allows(&fixture.path, Use::Read));
+    assert!(!access.allows(&fixture.directory, Use::Read));
+    drop(grant);
+    let (starts, stops) = balanced(&state);
+    assert_eq!(starts, stops);
+
+    let moved = fixture.directory.join("published.zip");
+    fs::rename(&fixture.path, &moved).unwrap();
+    fs::copy(&moved, &fixture.path).unwrap();
+    // Even temporary authorization for the replacement path cannot turn it
+    // into the file published by this save.
+    state.name(&fixture.path);
+    assert!(
+        access
+            .renew_recent_archive_after_save(&published, selected)
+            .is_none()
+    );
+}
+
+#[test]
 fn a_move_into_a_folder_asks_for_it() {
     let fixture = Fixture::new(b"entry.txt");
     let context = egui::Context::default();

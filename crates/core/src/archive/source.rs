@@ -398,6 +398,10 @@ impl HostFile {
         super::temporary::file_identity(&self.file)
     }
 
+    pub(in crate::archive) fn matches_handle(&self, handle: &Handle) -> bool {
+        &self.handle == handle
+    }
+
     /// Linking and removing the stage changes the file's change time.
     /// Call this only on a verified publication after closing its stage.
     pub(in crate::archive) fn refresh_published_stamp(&self) -> Result<(), ArchiveError> {

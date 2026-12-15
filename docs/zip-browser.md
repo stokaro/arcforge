@@ -473,6 +473,9 @@ recent archive. It grants access to that file alone, so actions involving
 its folder or sibling volumes can still require the appropriate folder
 grant. If the file bookmark cannot be used, ArcForge asks for access in the
 system file panel. Removing a recent archive also removes its bookmark.
+When a ZIP save replaces the file, ArcForge renews the recent bookmark for
+the verified output. If the recent path is a link, ArcForge keeps that entry
+when it still names the published file.
 
 ### When a file does not open
 

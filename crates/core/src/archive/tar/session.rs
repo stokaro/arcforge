@@ -387,6 +387,10 @@ impl Reader {
 }
 
 impl ArchiveSession for TarSession {
+    fn matches_host_file(&self, file: &super::super::source::HostFile) -> bool {
+        file.matches_handle(&self.identity)
+    }
+
     fn has_format_header_comment(&self) -> bool {
         self.listing.has_pax_comments
             || self

@@ -20,6 +20,7 @@ use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
+use crate::archive::ArchiveSnapshot;
 use crate::archive::source::{HostFile, ReadSource};
 
 use serde_json::{Value, json};
@@ -237,6 +238,31 @@ impl Access {
         let folders = self.0.as_ref()?;
         let settings = settings::Settings::load(folders.recent_settings.as_deref()?).ok()?;
         let bookmark = settings.recent_archive_bookmark(path)?;
+        self.start_recent_archive(path, bookmark)
+    }
+
+    /// A transactional save replaced the file and supplied the verified new
+    /// snapshot. Retain the new grant while the original save grant is alive.
+    pub fn renew_recent_archive_after_save(
+        &self,
+        saved: &ArchiveSnapshot,
+        selected: &Path,
+    ) -> Option<(PathBuf, RecentArchiveBookmark, Grant)> {
+        self.0.as_ref()?.recent_settings.as_ref()?;
+        // A selected alias may have moved during Save. Retain its recent
+        // entry only if it still points to the exact file we published.
+        let file = saved.published_host_file(selected).or_else(|| {
+            (selected != saved.path())
+                .then(|| saved.published_host_file(saved.path()))
+                .flatten()
+        })?;
+        let bookmark = self.make_recent_archive_bookmark(&file)?;
+        let grant = self.start_recent_archive(file.path(), bookmark.clone())?;
+        Some((file.path().to_owned(), bookmark, grant))
+    }
+
+    fn start_recent_archive(&self, path: &Path, bookmark: RecentArchiveBookmark) -> Option<Grant> {
+        let folders = self.0.as_ref()?;
         let lookup = real_path(path);
         let mut active = folders.active_recent();
         if let Some(scope) = active.get(&lookup).and_then(|records| {
