@@ -1,0 +1,29 @@
+{
+  "status": "captured",
+  "product": {
+    "application_sha256": "3e15f1d4cd3b5e0769887109fc902253ded764e106996b8a5f6139b0ba5bf403",
+    "driver_commit": "7de5db643435de802d8930e90d9aeda3f15a8bbf",
+    "product_commit": "116db7128d58fe67555ffca33523a2ce26d0dca1",
+    "source_dirty": false,
+    "target": "x86_64-pc-windows-msvc"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.33828",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261207.335.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "hidden_keyboard_layout": "04110411",
+  "hidden_ascii_verified": true,
+  "returns_to_committed_text": 1,
+  "marked_state_frames_require_visual_review": true,
+  "escapes_to_clear_preedit": 2,
+  "revealed_synthetic_text": "日本にほん",
+  "source_files_unchanged": true
+}
