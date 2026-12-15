@@ -1,7 +1,10 @@
 """Exercise the Quick Look check's log and provider parsing without a Mac."""
 
+from contextlib import redirect_stdout
+import io
 import json
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,6 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import check_macos_quicklook as check
+import check_macos_store_quicklook as store
 
 
 SHOWN = (
@@ -28,6 +32,26 @@ LOG_TOOL = (
 
 def completed(stdout):
     return subprocess.CompletedProcess([], 0, stdout=stdout, stderr="")
+
+
+class StoreReportTests(unittest.TestCase):
+    def test_only_the_result_reaches_the_job_log(self):
+        runner = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted"}
+        marker = "synthetic diagnostic detail"
+        for status, exit_code, message in [
+            ("passed", 0, "Finder Quick Look verification passed.\n"),
+            ("failed", 1, "Finder Quick Look verification failed. See the report artifact.\n"),
+        ]:
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as directory:
+                output = Path(directory) / "evidence"
+                arguments = ["check", "--app", directory, "--output", str(output), "--commit", "test"]
+                evidence = {"status": status, "detail": marker}
+                console = io.StringIO()
+                with (patch.dict(store.os.environ, runner), patch.object(sys, "argv", arguments),
+                      patch.object(store, "inspect", return_value=evidence), redirect_stdout(console)):
+                    self.assertEqual(store.main(), exit_code)
+                self.assertEqual(json.loads((output / "report.json").read_text()), evidence)
+                self.assertEqual(console.getvalue(), message)
 
 
 class LogTests(unittest.TestCase):

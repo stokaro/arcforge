@@ -90,8 +90,11 @@ def main() -> int:
     report = inspect(options.app.resolve(), options.output.resolve(), options.commit)
     evidence = json.dumps(report, indent=2, sort_keys=True).replace(str(Path.home()), "~")
     (options.output / "report.json").write_text(evidence + "\n")
-    print(evidence)
-    return 0 if report["status"] == "passed" else 1
+    if report["status"] == "passed":
+        print("Finder Quick Look verification passed.")
+        return 0
+    print("Finder Quick Look verification failed. See the report artifact.")
+    return 1
 
 
 if __name__ == "__main__":
