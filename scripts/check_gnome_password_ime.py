@@ -1,0 +1,350 @@
+"""Replay New Archive and password preview with Mozc in a nested GNOME session."""
+
+from contextlib import suppress
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import platform
+import subprocess
+import sys
+import time
+
+from gi.repository import GLib
+import pyatspi
+
+from check_linux_archive_selection import ORIGIN_PROBE, pointer_position
+from check_wayland_archive_go import keys, walk
+from check_wayland_pane_replay import App, Desktop
+from check_wayland_window_captions import window_state
+from check_x11_archive_open_scroll import xdotool
+
+
+SECRET = "日本"  # Published synthetic credential for a disposable archive.
+MARKER = "Password input method test file."
+BUTTONS = {"push button", "button", "toggle button"}
+
+
+def wait(description, predicate, timeout=16):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            if value := predicate():
+                return value
+        except (RuntimeError, LookupError, GLib.Error):
+            # Portal and alert applications exit between accessibility polls.
+            pass
+        time.sleep(0.10)
+    raise AssertionError(f"Timed out waiting for {description}")
+
+
+def active(node, state):
+    return node.getState().contains(state)
+
+
+def name(node):
+    return (node.name or "").rstrip(".…").casefold()
+
+
+def text(node):
+    try:
+        return node.queryText().getText(0, -1)
+    except NotImplementedError:
+        return ""
+
+
+def action(node):
+    actions = node.queryAction()
+    click = next((index for index in range(actions.nActions)
+                  if actions.getName(index).casefold() in {"click", "press", "activate"}), None)
+    assert click is not None and actions.doAction(click), node.name
+
+
+def app_name(root):
+    return (root.name or "").casefold()
+
+
+def password_fields(root):
+    fields = []
+    for node in walk(root):
+        if not active(node, pyatspi.STATE_SHOWING) or not active(node, pyatspi.STATE_EDITABLE):
+            continue
+        if node.getRoleName() in {"password text", "entry", "text"}:
+            fields.append(node)
+    return fields
+
+
+def replay(application, output, source):
+    assert os.environ.get("ARCFORGE_REPLAY_SESSION") == "gnome"
+    assert os.environ.get("WAYLAND_DISPLAY") and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+    output.mkdir()
+    target = output / "Locked.rar"
+    selected_file = output / "readme.txt"
+    selected_file.write_text(MARKER + "\n", encoding="utf-8")
+    original_input = selected_file.read_bytes()
+    desktop = Desktop(scale=1)
+    accessibility = pyatspi.Registry.getDesktop(0)
+    report = {"status": "incomplete", "stage": "open new archive", "platform": platform.platform(),
+              "product_commit": source, "driver_commit": os.environ.get("GITHUB_SHA"),
+              "frames": [], "visual_composition_review": "pending", "display_scale": desktop.scale,
+              "peek_activation": "AT-SPI action"}
+    app = None
+
+    def frame(label):
+        desktop.frame().save(output / f"{label}.png")
+        report["frames"].append(label)
+
+    def shown(root):
+        return (node for node in walk(root) if active(node, pyatspi.STATE_SHOWING))
+
+    def native():
+        return (node for root in accessibility if root.get_process_id() != app.process.pid for node in shown(root))
+
+    def workspace():
+        return (node for root in accessibility if root.get_process_id() == app.process.pid for node in shown(root))
+
+    def gtk_helper(root):
+        try:
+            executable = Path(os.readlink(f"/proc/{root.get_process_id()}/exe"))
+        except (FileNotFoundError, PermissionError, ProcessLookupError):
+            return False
+        return executable == application.with_name("arcforge-alert-gtk")
+
+    def button(nodes, labels, enabled=True):
+        return next((node for node in nodes if node.getRoleName() in BUTTONS and name(node) in labels
+                     and (not enabled or active(node, pyatspi.STATE_SENSITIVE))), None)
+
+    def choose(*labels):
+        expected = {label.casefold() for label in labels}
+        action(wait(f"native {labels} button", lambda: button(native(), expected)))
+
+    def dialog(count):
+        for root in accessibility:
+            if not gtk_helper(root):
+                continue
+            fields = password_fields(root)
+            if len(fields) == count:
+                return root, fields
+        return None
+
+    def field(index=0):
+        match = dialog(2)
+        return match[1][index] if match else None
+
+    def focused_field(index=0):
+        current = field(index)
+        return current if current and active(current, pyatspi.STATE_FOCUSED) else None
+
+    def focus(index=0):
+        current = wait(f"password field {index + 1}", lambda: field(index))
+        if not active(current, pyatspi.STATE_FOCUSED):
+            assert current.queryComponent().grabFocus(), "Could not focus the native GTK password field"
+        return wait(f"focused native password field {index + 1}", lambda: focused_field(index))
+
+    def field_text():
+        current = field()
+        return text(current) if current else None
+
+    def toggle(show):
+        root, _ = wait("native password prompt", lambda: dialog(2))
+        labels = ({"show text", "show password"} if show else {"hide text", "hide password"})
+        control = wait(f"native peek icon {labels}", lambda: button(shown(root), labels))
+        action(control)
+        wait("revealed field" if show else "secure field", lambda: field() and
+             (field().getRoleName() != "password text") == show)
+
+    def type_keys(*letters):
+        xdotool("key", "--delay", "120", *letters)
+
+    def ime():
+        command = subprocess.run(["ibus", "engine"], capture_output=True, text=True, timeout=5)
+        return command.stdout.strip()
+
+    def convert(prefix):
+        # The final doubled n commits the reading's ん in Mozc.
+        focus()
+        type_keys("n", "i", "h", "o", "n", "n")
+        keys("space")
+        time.sleep(0.35)
+        keys("space")
+        time.sleep(0.35)
+        # When GTK exposes preedit, use it to put Japan on the selected row.
+        # GTK can return only committed text. In that case the frames must
+        # establish which candidate is selected and when it is committed.
+        if field_text() == prefix:
+            keys("Up")
+            return
+        for direction, limit in (("Up", 3), ("Down", 10)):
+            for _ in range(limit):
+                if field_text() == prefix + SECRET:
+                    return
+                keys(direction)
+                time.sleep(0.25)
+
+    def begin_location(path):
+        keys("ctrl+l", "ctrl+a")
+        xdotool("type", "--clearmodifiers", "--delay", "12", str(path))
+        wait("expected path in the native chooser", lambda: any(
+            node.getRoleName() in {"entry", "text"} and active(node, pyatspi.STATE_FOCUSED)
+            and text(node) == str(path) for node in native()))
+        keys("Return")
+
+    def status(needle):
+        return next((node for node in workspace() if needle in (node.name or "")), None)
+
+    def paste_secret():
+        subprocess.run(["wl-copy", "--", SECRET], check=True, timeout=6)
+        keys("ctrl+v")
+
+    try:
+        app = App(application, output / "create", desktop)
+        wait("ArcForge keyboard focus", lambda: any(window.get("keyboard_focus") for window in window_state(app.trace).values()))
+        # Change the active layout with the same keys as the normal user. Keep
+        # it in the XKB layout for typing chooser paths.
+        start_engine = ime()
+        report["engine_before_creation"] = start_engine
+        if start_engine == "mozc-jp":
+            keys("Super_L+space")
+            wait("the US layout before chooser paths", lambda: ime().startswith("xkb:us:"))
+        keys("ctrl+n")
+        choose("Add Files")
+        wait("GTK file picker", lambda: button(native(), {"open", "choose", "add"}))
+        begin_location(selected_file)
+        if not button(native(), {"review contents"}):
+            time.sleep(0.5)
+            if button(native(), {"open", "choose", "add"}):
+                choose("Open", "Choose", "Add")
+        choose("Review Contents")
+        choose("Choose Destination")
+        wait("GTK Save picker", lambda: button(native(), {"save"}))
+        begin_location(target)
+        if not button(native(), {"options"}):
+            time.sleep(0.5)
+            if button(native(), {"save"}):
+                choose("Save")
+        choose("Options")
+        choose("Password")
+        choose("Encrypt Files")
+        report["stage"] = "native GTK hidden password"
+        _, fields = wait("two native GTK password fields", lambda: dialog(2))
+        assert all(node.getRoleName() == "password text" for node in fields)
+        assert not button(native(), {"ok"}) and not target.exists()
+        focus()
+        keys("Super_L+space")
+        wait("Mozc after the GNOME input source shortcut", lambda: ime() == "mozc-jp")
+        type_keys("a", "b", "c")
+        frame("01-hidden")
+        # No password text is read from the protected widget.
+        toggle(True)
+        focus()
+        report["hidden_input_after_reveal"] = field_text()
+        keys("ctrl+a", "BackSpace")
+        wait("empty revealed field", lambda: field_text() == "")
+
+        report["stage"] = "visible Japanese candidate and Return"
+        convert("")
+        frame("02-candidate")
+        observed = []
+        for attempt in range(1, 4):
+            keys("Return")
+            time.sleep(0.55)
+            assert dialog(2), "Return dismissed the new-password prompt during composition"
+            observed.append(field_text())
+            frame(f"03-return-{attempt}")
+            if observed[-1] == SECRET:
+                break
+        assert observed[-1] == SECRET, f"Mozc did not commit Japan: {observed!r}"
+        report["returns_until_text_matches"] = len(observed)
+        type_keys("n", "i", "h", "o", "n", "n")
+        frame("04-before-escape")
+        keys("Escape")
+        wait("Escape preserved the committed word with the prompt open", lambda: field_text() == SECRET)
+        frame("04-after-escape")
+
+        report["stage"] = "toggle the native peek icon during composition"
+        type_keys("n", "i", "h", "o", "n", "n")
+        frame("05-before-hide")
+        toggle(False)
+        frame("05-hidden-during-composition")
+        toggle(True)
+        assert field_text() in {SECRET, SECRET + "にほん"}, field_text()
+        frame("05-revealed-after-composition")
+        focus()
+        keys("ctrl+a")
+        paste_secret()
+        wait("the first field containing only the synthetic password", lambda: field_text() == SECRET)
+        assert not button(native(), {"ok"}), "OK enabled before confirmation"
+        focus(1)
+        paste_secret()
+        wait("matching-password hint and available OK", lambda: button(native(), {"ok"})
+             and any(name(node) == "the passwords match" for node in native()))
+        frame("06-passwords-match")
+        choose("OK")
+
+        report["stage"] = "write and verify encrypted RAR"
+        choose("Create Archive")
+        wait("the created RAR and its UI status", lambda: target.is_file() and status("Created Locked.rar"), timeout=35)
+        frame("07-created")
+        subprocess.run([application.with_name("arcforge-cli"), "test", "--password-stdin", "--", target],
+                       input=SECRET + "\n", text=True, check=True, timeout=15)
+        original_archive = sha256(target.read_bytes()).hexdigest()
+        app.close()
+        app = None
+
+        report["stage"] = "reopen and unlock the real preview"
+        app = App(application, output / "reopen", desktop, target)
+        def focused_surface():
+            return next((state["surface"] for title, state in window_state(app.trace).items()
+                         if target.name in title and state.get("surface") and state.get("keyboard_focus")), None)
+
+        surface = wait("opened archive's focused Wayland surface", focused_surface)
+        point = pointer_position(desktop, app, surface, ORIGIN_PROBE)
+        origin = tuple(screen - local for screen, local in zip(ORIGIN_PROBE, point))
+
+        def click(control):
+            bounds = control.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
+            center = bounds.x + bounds.width // 2, bounds.y + bounds.height // 2
+            screen = tuple(offset + value for offset, value in zip(origin, center))
+            assert all(abs(wanted - actual) <= 1 for wanted, actual in
+                       zip(center, pointer_position(desktop, app, surface, screen)))
+            xdotool("click", "1")
+
+        row = wait("readme row in the reopened RAR", lambda: next(
+            (node for node in workspace() if node.getRoleName() == "table row"
+             and (node.name or "").split(", ", 1)[0] == selected_file.name), None))
+        click(row)
+        click(wait("Enter Password button in the real preview", lambda: button(workspace(), {"enter password"})))
+        _, fields = wait("one secure GTK field to unlock the preview", lambda: dialog(1))
+        assert fields[0].getRoleName() == "password text"
+        if not active(fields[0], pyatspi.STATE_FOCUSED):
+            assert fields[0].queryComponent().grabFocus()
+        paste_secret()
+        choose("OK", "Unlock")
+        wait("the original file contents in the unlocked preview", lambda: status(MARKER) or any(
+            node.getRoleName() in {"entry", "text"} and MARKER in text(node) for node in workspace()))
+        frame("08-unlocked-preview")
+        assert selected_file.read_bytes() == original_input
+        assert sha256(target.read_bytes()).hexdigest() == original_archive
+        report.update(status="captured", unchanged_input_and_archive=True)
+        report.pop("stage")
+    except Exception as error:
+        report["error"] = str(error)
+        with suppress(Exception):
+            frame("failure")
+        with suppress(Exception):
+            report["native_control_inventory"] = [
+                [app_name(root), node.getRoleName(), node.name] for root in accessibility
+                if app_name(root) != "arcforge" for node in shown(root)
+                if node.getRoleName() in BUTTONS | {"dialog", "frame", "password text"}
+            ][:100]
+        raise
+    finally:
+        if app is not None:
+            app.close()
+        with suppress(OSError, subprocess.SubprocessError):
+            subprocess.run(["wl-copy", "--clear"], timeout=3, check=False)
+        (output / "password-ime.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
+
+
+if __name__ == "__main__":
+    replay(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), sys.argv[3])
