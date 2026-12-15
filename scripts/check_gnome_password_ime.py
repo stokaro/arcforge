@@ -222,6 +222,9 @@ def replay(application, output, source):
             time.sleep(0.5)
             if button(native(), {"save"}):
                 choose("Save")
+        next_step = wait("RAR format choice or creation options", lambda: button(native(), {"rar 5", "options"}))
+        if name(next_step) == "rar 5":
+            action(next_step)
         choose("Options")
         choose("Password")
         choose("Encrypt Files")
