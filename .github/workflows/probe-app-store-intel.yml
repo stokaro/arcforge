@@ -64,7 +64,7 @@ jobs:
           plist="$app/Contents/Info.plist"
           test "$(plutil -extract CFBundleIdentifier raw "$plist")" = "$identifier"
           executable="$(plutil -extract CFBundleExecutable raw "$plist")"
-          xcrun lipo -verify_arch x86_64 arm64 "$app/Contents/MacOS/$executable"
+          test "$(xcrun lipo -archs "$app/Contents/MacOS/$executable" | tr -s ' ' '\n' | LC_ALL=C sort | paste -sd ' ' -)" = 'arm64 x86_64'
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign --display --entitlements - --xml "$app" > "$RUNNER_TEMP/store-entitlements.plist"
           test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$RUNNER_TEMP/store-entitlements.plist")" = true
@@ -110,7 +110,7 @@ jobs:
               ;;
             quicklook)
               extension="$ARCFORGE_STORE_APP/Contents/PlugIns/ArcForgeQuickLook.appex"
-              xcrun lipo -verify_arch x86_64 arm64 "$extension/Contents/MacOS/arcforge-quicklook"
+              test "$(xcrun lipo -archs "$extension/Contents/MacOS/arcforge-quicklook" | tr -s ' ' '\n' | LC_ALL=C sort | paste -sd ' ' -)" = 'arm64 x86_64'
               codesign --display --entitlements - --xml "$extension" > "$RUNNER_TEMP/store-quicklook-entitlements.plist"
               plutil -convert json -o - "$RUNNER_TEMP/store-quicklook-entitlements.plist" | \
                 jq -e '.["com.apple.security.app-sandbox"] == true
