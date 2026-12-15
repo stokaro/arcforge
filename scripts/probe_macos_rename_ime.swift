@@ -865,13 +865,16 @@ func replayVoiceOverCaptions(_ executable: URL, fixture: URL, output: URL, envir
     NSApplication.shared.setActivationPolicy(.accessory)
     let originalBytes = try Data(contentsOf: fixture)
     let size = CGSize(width: 900, height: 660)
-    let home = output.appendingPathComponent("settings", isDirectory: true)
-    try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-    let settings: [String: Any] = ["appearance": "light", "favorites_visible": false, "inspector_visible": true,
-                                   "window": ["width": size.width, "height": size.height]]
-    try JSONSerialization.data(withJSONObject: settings).write(to: home.appendingPathComponent("settings.json"))
-    let session = try Session(executable, [fixture.path],
-                              environment.merging(["ARCFORGE_PORTABLE_HOME": home.path]) { _, new in new }, size: size)
+    func openWorkspace(_ pass: String) throws -> Session {
+        let home = output.appendingPathComponent("settings-\(pass)", isDirectory: true)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        let settings: [String: Any] = ["appearance": "light", "favorites_visible": false, "inspector_visible": true,
+                                       "window": ["width": size.width, "height": size.height]]
+        try JSONSerialization.data(withJSONObject: settings).write(to: home.appendingPathComponent("settings.json"))
+        return try Session(executable, [fixture.path],
+                           environment.merging(["ARCFORGE_PORTABLE_HOME": home.path]) { _, new in new }, size: size)
+    }
+    var session = try openWorkspace("normal")
     defer { session.end() }
     let display = CGDisplayBounds(CGMainDisplayID())
     var report: [String: Any] = [
@@ -926,15 +929,7 @@ func replayVoiceOverCaptions(_ executable: URL, fixture: URL, output: URL, envir
             throw ProbeError(description: "The workspace does not expose the Information tab")
         }
         try click(point(information))
-        if checksumValue() != "CRC32" {
-            try moveVoiceOverCursor("Checksum algorithm", "AXPopUpButton")
-            voiceOverKey(49)
-            pause(0.7)
-            press(126)
-            press(126)
-            press(36)
-            try session.wait("The checksum picker did not reset to CRC32") { checksumValue() == "CRC32" }
-        }
+        try session.wait("The fresh inspector did not show the default CRC32 checksum") { checksumValue() == "CRC32" }
         report["stage"] = "\(pass): capture both checksum values and the native popup"
         try moveVoiceOverCursor("Checksum algorithm", "AXPopUpButton")
         try shoot("\(pass)-03-crc32-button")
@@ -1112,6 +1107,12 @@ func replayVoiceOverCaptions(_ executable: URL, fixture: URL, output: URL, envir
         try captureChecksAndPreviews("normal")
         report["stage"] = "select low speech verbosity in VoiceOver Utility"
         try chooseLowVerbosity()
+        report["stage"] = "open a fresh workspace with low speech verbosity"
+        session.end()
+        session = try openWorkspace("low")
+        try session.wait("The archive rows did not appear at Low verbosity", 20) {
+            session.names() == ["large.txt", "readme.txt"]
+        }
         try captureChecksAndPreviews("low")
 
         report["stage"] = "capture the offered rotor lists"
