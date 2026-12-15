@@ -1017,7 +1017,8 @@ func replayVoiceOverCaptions(_ executable: URL, fixture: URL, output: URL, envir
 
     func chooseLowVerbosity() throws {
         let bundleID = "com.apple.VoiceOverUtility"
-        voiceOverKey(100, function: true) // VO-Fn-F8 opens VoiceOver Utility.
+        let utility = URL(fileURLWithPath: "/System/Applications/Utilities/VoiceOver Utility.app")
+        try require(NSWorkspace.shared.open(utility), "Could not launch VoiceOver Utility")
         var app: NSRunningApplication?
         try session.wait("VoiceOver Utility did not open", 20) {
             app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first
