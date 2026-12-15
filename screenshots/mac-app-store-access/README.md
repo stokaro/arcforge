@@ -488,3 +488,33 @@ folder and opens it through Launch Services.
 
 The replay compares the original ZIP bytes and the contents of its folder
 after navigation and again after Quit. No other file appeared beside it.
+
+## Recover after a refused Save
+
+The [replay](https://github.com/stokaro/arcforge/actions/runs/49674756886)
+used the paid universal development package from `3fe946241d6c` and the
+[observer at `a27f67adc`](https://github.com/stokaro/arcforge/blob/a27f67adc4962add788c7103b2a7a920b19d202f/scripts/capture_macos_settings_activity.swift).
+It passed on macOS 15.8.3 (24H241) on [Intel](https://github.com/stokaro/arcforge/actions/runs/49674756886/artifacts/16941619299)
+and [Apple silicon](https://github.com/stokaro/arcforge/actions/runs/49674756886/artifacts/16942649480)
+and on [macOS 26.7.3 (25G342)](https://github.com/stokaro/arcforge/actions/runs/49674756886/artifacts/16943560893)
+on Apple silicon. The [recovery alert](macos-26/09-recover-zip.png)
+shows the original window and system dialog on the last runner, in light
+appearance on a 1024 × 768 display at 1×.
+
+Use the `denied-save` scene in [Intel verification](../../docs/mac-app-store-setup.md#native-verification-on-intel).
+The `app-store-denied-save` mode works in its own folder under Documents.
+
+1. Open a synthetic `Ledger.zip` and rename its only entry from
+   `January.txt` to `February.txt`. Make the enclosing folder read-only
+   (mode 0555) while keeping the ZIP writable. Press Command-S.
+2. Check that the status says the rename is still staged and identifies
+   the retained copy. Quit and choose **Don't Save**.
+3. Launch again and cancel recovery. The destination must stay empty.
+   Quit and relaunch. Choose **Recover…** and select the empty folder.
+4. Verify that only `Ledger.zip` appears there. The recovered ZIP must
+   contain only `February.txt`, with the original text and a valid CRC.
+
+The observer compares the source file number, bytes, and folder contents
+before Save, after the refusal, after Quit, after Cancel, before choosing Recover, and
+after recovery.
+The original file remained the only item in its folder throughout.

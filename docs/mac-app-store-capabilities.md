@@ -5,7 +5,7 @@ in the Mac App Store. It leaves out only what Apple's rules or the App Sandbox
 forbid. This page compares it with the `full` variant, names the issue that
 adapts each difference, and gives the reason for every omission and entitlement.
 
-State of 11 December 2026 ([#634](https://github.com/stokaro/arcforge/issues/634)):
+State of December 16, 2026 ([#634](https://github.com/stokaro/arcforge/issues/634)):
 ArcForge asks for the files and folders an operation needs and keeps the folders
 for later runs. [How it works](architecture.md#file-access-in-the-app-sandbox).
 The system integrations are [#635](https://github.com/stokaro/arcforge/issues/635).
@@ -86,7 +86,7 @@ write access.
 | Extract into a folder chosen in the panel | Seen | None |
 | Save in place | Seen, without a question. The new version is staged in the folder macOS makes for replacing the archive, then checked and renamed over it, as in the full variant. The folder of the archive is not read | #634 |
 | Save As, under a new name or over another file | Seen, without a question: the save panel names the file | #634 |
-| A save that the file system refuses | Seen with a folder of mode 555: the archive is unchanged, the window says that the changes are still staged and where the checked copy is, and the next start offers it to recover. A second save after the folder was writable again succeeded | #634 |
+| A save that the file system refuses | In a read-only folder the original ZIP stays intact, the rename stays staged, and the status points to a verified copy. [Cancel and relaunch](../screenshots/mac-app-store-access/README.md#recover-after-a-refused-save) offers that copy again. Recover saves the renamed entry in a folder the user chooses. The earlier replay also verified Save after restoring write access | #634 |
 | Extract beside the archive, which the preset Beside does | Seen: one question for the folder; none after a restart. Cancel leaves the folder and the archive as they were | #634 |
 | Open a RAR volume set or a split ZIP | Seen: one question for the folder of the set. Cancel leaves the alert about the missing volume with Choose File…. After Allow the set opens and tests intact, also after a restart without a question. The [native split ZIP replay](../screenshots/mac-app-store-access/README.md#split-zip-folder-access) also verifies that a replacement folder at the same path requires a new grant | #634 |
 | Rebuild Volumes from recovery volumes | Seen: one question for the folder of the set; the rebuilt volume is the lost one byte for byte | #634 |
