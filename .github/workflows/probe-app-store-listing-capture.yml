@@ -21,7 +21,7 @@ jobs:
             bundle: ArcForge Unpacker Free.app
             mode: app-store-listing-free
     env:
-      PACKAGE_COMMIT: c3f4ffbd2ddfd87631de8d5f2b62054ada7f069f
+      PACKAGE_COMMIT: bb993f79f8ac5a258e06ee6adb9385348fe8364f
       VARIANT: ${{ matrix.variant }}
       BUNDLE: ${{ matrix.bundle }}
       MODE: ${{ matrix.mode }}
@@ -33,7 +33,7 @@ jobs:
         with:
           name: mas-dev-slice-${{ matrix.variant }}-aarch64-apple-darwin
           github-token: ${{ github.token }}
-          run-id: 49603446775
+          run-id: 49618467431
           path: ${{ runner.temp }}/listing-input
       - name: Verify the exact App Store development bundle
         run: |
