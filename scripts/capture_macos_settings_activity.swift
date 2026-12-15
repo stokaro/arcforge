@@ -168,6 +168,7 @@ let appStoreClipboard = CommandLine.arguments.count == 4 && CommandLine.argument
 let appStoreUpdate = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-update"
 let appStoreFinderDrop = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-finder-drop"
 let appStoreNested = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-nested"
+let appStoreDeniedSave = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-denied-save"
 let appStoreFavorites = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-favorites"
 let appStoreHandoff = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-handoff"
 let appStoreRecovery = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-recovery"
@@ -179,7 +180,7 @@ let listingFree = CommandLine.arguments.count == 4 && CommandLine.arguments[3] =
 let listingCapture = listingPaid || listingFree
 let packagedReplay = fullEditor || appStorePath || appStoreRecents || appStoreEditor || appStoreExtraction || appStoreFavorites
     || appStoreHandoff || appStoreRecovery || appStoreAssociation || appStoreSplitZip || appStoreKeychain
-    || appStoreClipboard || appStoreUpdate || appStoreFinderDrop || appStoreNested
+    || appStoreClipboard || appStoreUpdate || appStoreFinderDrop || appStoreNested || appStoreDeniedSave
 try require(freeEdition || unpacker || packagedReplay || listingCapture || CommandLine.arguments.count == 3,
             "Pass ArcForge.app, an output directory, and any capture mode")
 
@@ -1911,6 +1912,107 @@ func saveBookmarkedArchive(_ file: URL, entry: String, renamed: String) throws -
     try require(verified.status == 0, "The saved ZIP did not preserve the synthetic payload")
     report["save_required_write_access_and_cancel_preserved_archive"] = true
     return saved
+}
+
+/// Keep a checked replacement across a failed publication and a normal quit.
+/// The process can write to the file, but cannot replace it in this folder.
+func captureDeniedSave() throws {
+    let files = FileManager.default
+    let documents = files.homeDirectoryForCurrentUser.appendingPathComponent("Documents", isDirectory: true)
+    let root = documents.appendingPathComponent("ArcForge Save \(UUID().uuidString)", isDirectory: true)
+    let source = root.appendingPathComponent("Read Only", isDirectory: true)
+    let destination = root.appendingPathComponent("Recovered", isDirectory: true)
+    let archive = source.appendingPathComponent("Ledger.zip")
+    let entry = "January.txt", revised = "February.txt"
+    try files.createDirectory(at: root, withIntermediateDirectories: false)
+    defer {
+        try? files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: source.path)
+        try? files.removeItem(at: root)
+    }
+    for folder in [source, destination] {
+        try files.createDirectory(at: folder, withIntermediateDirectories: false)
+    }
+    let made = run("/usr/bin/python3", ["-I", "-c", """
+        import sys, zipfile
+        with zipfile.ZipFile(sys.argv[1], 'x') as archive:
+            archive.writestr(sys.argv[2], b'Original ledger text.\\n')
+        """, archive.path, entry])
+    try require(made.status == 0, "Could not create the save recovery fixture")
+    let before = try Data(contentsOf: archive)
+    let identity = try files.attributesOfItem(atPath: archive.path)[.systemFileNumber] as? NSNumber
+    func checkSource() throws {
+        let current = try files.attributesOfItem(atPath: archive.path)[.systemFileNumber] as? NSNumber
+        try require(identity != nil && current == identity && Data(contentsOf: archive) == before
+                    && files.contentsOfDirectory(atPath: source.path) == [archive.lastPathComponent],
+                    "The failed Save replaced the source, changed its bytes, or left siblings")
+    }
+
+    report["package_source_commit"] = environment["PACKAGE_COMMIT"]
+    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge", archive: archive)
+    let window = try awaitState("The source did not open") { recentArchiveListing(archive.lastPathComponent, entry: entry) }
+    guard let row = namedArchiveRow(entry, in: window), let frame = bounds(row) else {
+        throw Failure("The file to rename is not visible")
+    }
+    try stageArchiveRowRename(frame: frame, entry: entry, renamed: revised)
+    _ = try awaitState("The rename was not staged") { namedArchiveRow(revised, in: window) }
+    try checkSource()
+    try files.setAttributes([.posixPermissions: 0o555], ofItemAtPath: source.path)
+    try require(!files.isWritableFile(atPath: source.path) && files.isWritableFile(atPath: archive.path),
+                "The folder must refuse replacement while the file remains writable")
+    try press(Key.s, .maskCommand)
+    _ = try awaitState("Save did not report a retained archive and staged changes", timeout: 25) {
+        let visible = texts(window).joined(separator: " ")
+        return visible.contains("Your changes are still staged") && visible.contains("it was kept at")
+            && namedArchiveRow(revised, in: window) != nil ? true : nil
+    }
+    try checkSource()
+    try require(shoot("01-denied-save", area: union([window])), "Could not capture the failed Save")
+    report["refusal_preserved_source_and_rename"] = true
+    try press(Key.q, .maskCommand)
+    let close = try awaitState("Quit did not offer to save the staged edit") { currentPicker("Don't Save") }
+    try pressButton("Don't Save", in: close)
+    _ = try awaitState("ArcForge did not exit normally") { running() ? nil : true }
+    try checkSource()
+
+    func recoveryOffer() throws -> AXUIElement {
+        try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
+        return try awaitState("The verified ZIP was not offered at startup", timeout: 25) {
+            currentPicker("Recover…").flatMap { panel in
+                let visible = texts(panel).joined(separator: " ")
+                return visible.contains("did not finish saving") && visible.contains(archive.lastPathComponent)
+                    ? panel : nil
+            }
+        }
+    }
+    let first = try recoveryOffer()
+    try require(shoot("02-recover-zip", area: union([archiveWindow(), first])), "Could not capture ZIP recovery")
+    try pressButton("Cancel", in: first)
+    _ = try awaitState("Cancel did not dismiss recovery") { currentPicker("Recover…") == nil ? true : nil }
+    try require(files.contentsOfDirectory(atPath: destination.path).isEmpty, "Cancel wrote to the recovery folder")
+    try checkSource()
+    try press(Key.q, .maskCommand)
+    _ = try awaitState("ArcForge did not quit after Cancel") { running() ? nil : true }
+    let second = try recoveryOffer()
+    report["reoffered_after_cancel"] = true
+    try pressButton("Recover…", in: second)
+    _ = try awaitState("Recover did not present a folder picker", sandboxOpenPicker)
+    try chooseSandboxPath(destination)
+    let recovered = destination.appendingPathComponent(archive.lastPathComponent)
+    _ = try awaitState("The recovered ZIP did not arrive", timeout: 25) {
+        files.fileExists(atPath: recovered.path) ? true : nil
+    }
+    let verified = run("/usr/bin/python3", ["-I", "-c", """
+        import sys, zipfile
+        with zipfile.ZipFile(sys.argv[1]) as archive:
+            assert archive.namelist() == [sys.argv[2]]
+            assert archive.testzip() is None
+            assert archive.read(sys.argv[2]) == b'Original ledger text.\\n'
+        """, recovered.path, revised])
+    try require(verified.status == 0 && files.contentsOfDirectory(atPath: destination.path) == [archive.lastPathComponent],
+                "Recovery did not return just the checked ZIP with the staged name and original contents")
+    try checkSource()
+    report["verified_recovered_entry"] = revised
+    report["original_only_and_unchanged"] = true
 }
 
 func captureAppStoreRecents() throws {
@@ -4358,6 +4460,8 @@ if packagedReplay {
         stage("App Store folder synchronization") { try captureAppStoreUpdate() }
     } else if appStoreFinderDrop {
         stage("App Store genuine Finder file drops") { try captureAppStoreFinderDrop() }
+    } else if appStoreDeniedSave {
+        stage("Recover the checked ZIP after a refused Save") { try captureDeniedSave() }
     } else if appStoreNested {
         stage("Nested archive navigation and preview") { try captureStoreNested() }
     } else if appStoreFavorites {
