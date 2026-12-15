@@ -99,6 +99,18 @@ def peek_icon_points(pixels, suggest):
     return points
 
 
+def has_preedit_underline(pixels, field_left, field_center_y):
+    # The GNOME fixture has a 1× GTK text box. The solid preedit underline
+    # spans adjacent glyphs below the baseline, unlike their normal strokes.
+    for y in range(field_center_y + 3, field_center_y + 11):
+        run = 0
+        for x in range(field_left, field_left + 120):
+            run = run + 1 if pixels[x, y] < 136 else 0
+            if run >= 17:
+                return True
+    return False
+
+
 def replay(application, output, source):
     assert os.environ.get("ARCFORGE_REPLAY_SESSION") == "gnome"
     assert os.environ.get("WAYLAND_DISPLAY") and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
@@ -182,6 +194,11 @@ def replay(application, output, source):
         )
         return "".join(char for char in recognized.stdout.decode() if char.isalnum())
 
+    def marked_text_visible():
+        assert visible_field_origin is not None, "The synthetic password is still hidden"
+        x, y = visible_field_origin
+        return has_preedit_underline(desktop.frame().convert("L").load(), x - 335, y)
+
     def click_visible_peek_icon():
         # This GTK version does not expose the peek glyphs as buttons. Use
         # the rendered Suggest label to locate the two eye glyphs in the
@@ -229,51 +246,77 @@ def replay(application, output, source):
         for _ in range(5):
             keys("space")
             time.sleep(0.35)
-            if field_text() == prefix + SECRET:
+            if field_text() == prefix + SECRET and marked_text_visible():
                 return
         raise AssertionError("Mozc did not offer the synthetic Japanese candidate")
 
     def begin_location(path, *, saving=False):
-        def focused_picker_entry():
+        expected = str(path)
+
+        def picker_windows():
             for root in accessibility:
                 if app_name(root) != "xdg-desktop-portal-gtk" and not gtk_helper(root):
                     continue
                 for node in shown(root):
-                    if (node.getRoleName() in {"entry", "text"}
-                            and active(node, pyatspi.STATE_FOCUSED) and active(node, pyatspi.STATE_EDITABLE)):
-                        return node
-            return None
+                    if node.getRoleName() in {"file chooser", "dialog", "frame"}:
+                        if saving and button(shown(node), {"save"}, enabled=False):
+                            yield node
+                        elif not saving and name(node) == "choose files for new archive":
+                            yield node
 
-        # The portal exposes the Open or Save button before the compositor
-        # delivers keyboard focus. Wait for the editable location field rather
-        # than typing the path into the file list when that handoff is late.
+        def picker_entry(*, focused):
+            for window in picker_windows():
+                for node in shown(window):
+                    if (node.getRoleName() in {"entry", "text"}
+                            and active(node, pyatspi.STATE_EDITABLE)
+                            and (not focused or active(node, pyatspi.STATE_FOCUSED))):
+                        yield node
+
+        def focused_entry():
+            return next(picker_entry(focused=True), None)
+
+        def path_entered():
+            return next((node for node in picker_entry(focused=False) if text(node) == expected), None)
+
         if saving:
-            # Save already focuses its Name field, which accepts an absolute
-            # path. Ctrl+L keeps it on that same field.
-            wait("the focused Name field in the GTK Save picker", lambda: (field := focused_picker_entry())
+            wait("the focused Name field in the GTK Save picker", lambda: (field := focused_entry())
                  is not None and text(field).endswith((".zip", ".rar")))
         else:
-            for _ in range(3):
-                if focused_picker_entry() is not None:
-                    break
-                keys("ctrl+l")
-                try:
-                    wait("keyboard focus in the GTK location field", focused_picker_entry, timeout=2)
-                    break
-                except AssertionError:
-                    continue
-            assert focused_picker_entry() is not None, "Ctrl+L did not focus the GTK Open location field"
-        keys("ctrl+a")
-        xdotool("type", "--clearmodifiers", "--delay", "12", str(path))
-        wait("expected path in the native chooser", lambda: (field := focused_picker_entry())
-             is not None and text(field) == str(path))
+            wait("the active GTK Open picker", lambda: next(
+                (node for node in picker_windows() if active(node, pyatspi.STATE_ACTIVE)
+                 or any(active(child, pyatspi.STATE_FOCUSED) for child in shown(node))), None))
+
+        # A portal surface can expose its controls before it receives the
+        # keyboard. Each attempt checks that the active picker accepted the
+        # complete path before allowing Return to change the selection.
+        observations = report.setdefault("chooser_path_attempts", [])
+        for attempt in range(1, 4):
+            if not saving:
+                # The slash key opens the location entry and starts an absolute
+                # path even if the file list has the current keyboard focus.
+                keys("slash")
+            try:
+                field = wait("the focused native chooser entry", focused_entry, timeout=3)
+                observations.append({"save": saving, "attempt": attempt,
+                                     "role": field.getRoleName(), "name": field.name})
+                put_on_clipboard(expected)
+                keys("ctrl+a", "ctrl+v")
+                wait("the exact path in the active native chooser", path_entered, timeout=4)
+                break
+            except AssertionError as error:
+                observations.append({"save": saving, "attempt": attempt, "error": str(error)})
+                if attempt == 3:
+                    raise
         keys("Return")
 
     def status(needle):
         return next((node for node in workspace() if needle in (node.name or "")), None)
 
+    def put_on_clipboard(value):
+        subprocess.run(["wl-copy", "--", value], check=True, timeout=6)
+
     def paste_secret():
-        subprocess.run(["wl-copy", "--", SECRET], check=True, timeout=6)
+        put_on_clipboard(SECRET)
         keys("ctrl+v")
 
     try:
@@ -347,26 +390,44 @@ def replay(application, output, source):
             assert dialog(2), "Return dismissed the new-password prompt during composition"
             observed.append(field_text())
             frame(f"03-return-{attempt}")
-            if observed[-1] == SECRET:
+            if observed[-1] == SECRET and not marked_text_visible():
                 break
-        assert observed[-1] == SECRET, f"Mozc did not commit Japan: {observed!r}"
-        report["returns_until_text_matches"] = len(observed)
+        assert observed[-1] == SECRET and not marked_text_visible(), f"Mozc did not commit Japan: {observed!r}"
+        report["returns_until_preedit_cleared"] = len(observed)
         type_keys("n", "i", "h", "o", "n", "n")
+        wait("marked text before Escape", marked_text_visible)
         frame("04-before-escape")
         keys("Escape")
-        wait("Escape preserved the committed word with the prompt open", lambda: field_text() == SECRET)
+        wait("Escape cleared preedit and preserved the committed word",
+             lambda: field_text() == SECRET and not marked_text_visible())
         frame("04-after-escape")
 
         report["stage"] = "toggle the native peek icon during composition"
         type_keys("n", "i", "h", "o", "n", "n")
+        wait("marked text before hiding the password", marked_text_visible)
         frame("05-before-hide")
         toggle(False)
         frame("05-hidden-during-composition")
         toggle(True)
         after_toggle = field_text()
         assert after_toggle in {SECRET, SECRET + SECRET, SECRET + "にほん"}, after_toggle
+        assert not marked_text_visible(), "The pending word survived as preedit after hiding"
         report["revealed_after_pending_word"] = after_toggle
         frame("05-revealed-after-composition")
+
+        report["stage"] = "restore the protected input state after revealing"
+        toggle(False)
+        focus()
+        keys("Super_L+space")
+        time.sleep(0.7)
+        report["engine_after_rehide"] = ime()
+        assert report["engine_after_rehide"].startswith("xkb:us:"), report["engine_after_rehide"]
+        keys("End")
+        type_keys("a", "b", "c")
+        frame("05-rehidden-ascii")
+        toggle(True)
+        wait("ASCII after re-hiding with the earlier text preserved",
+             lambda: field_text() == after_toggle + "abc")
         focus()
         keys("ctrl+a")
         paste_secret()
