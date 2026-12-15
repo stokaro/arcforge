@@ -3,6 +3,10 @@ name: P2 native Help commands
 on:
   push:
     branches: [probe/p2-690-help]
+    paths:
+      - '.github/workflows/probe-p2-690-help.yml'
+      - 'scripts/**.py'
+      - 'scripts/run_linux_desktop_replay.sh'
 
 permissions:
   actions: read

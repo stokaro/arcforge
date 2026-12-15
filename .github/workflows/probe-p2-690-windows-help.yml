@@ -1,0 +1,76 @@
+name: P2 native Windows Help commands
+
+on:
+  push:
+    branches: [probe/p2-690-help]
+    paths:
+      - '.github/workflows/probe-p2-690-windows-help.yml'
+      - 'scripts/check_windows_help.ps1'
+      - 'scripts/prepare_windows_capture_driver.ps1'
+      - 'scripts/windows_desktop_input.ps1'
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  native-help:
+    runs-on: ${{ matrix.runner }}
+    name: Help commands on ${{ matrix.runner }}
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-2025, target: x86_64-pc-windows-msvc }
+          - { runner: windows-11-arm, target: aarch64-pc-windows-msvc }
+    env:
+      TARGET: ${{ matrix.target }}
+      PACKAGE_SOURCE: 194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49
+      PACKAGE_RUN: "49383728138"
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the exact merged Windows package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $dist = Join-Path $env:RUNNER_TEMP 'package'
+          $null = New-Item -ItemType Directory -Path $dist
+          $run = gh run view $env:PACKAGE_RUN --repo $env:GITHUB_REPOSITORY --json headSha,jobs | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $run.headSha -cne $env:PACKAGE_SOURCE -or
+              -not ($run.jobs | Where-Object { $_.name -ceq "Native $env:TARGET" -and $_.conclusion -ceq 'success' })) {
+            throw 'The packaged source or job identity is unexpected.'
+          }
+          gh run download $env:PACKAGE_RUN --repo $env:GITHUB_REPOSITORY --name "arcforge-$env:TARGET" --dir $dist
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $bundle = "arcforge-0.1.0-dev-$env:TARGET"
+          $zip = Join-Path $dist "$bundle.zip"
+          $expected = ((Get-Content -Raw -LiteralPath "$zip.sha256").Trim() -split '\s+')[0]
+          if ($expected -notmatch '^[0-9a-f]{64}$' -or
+              (Get-FileHash -LiteralPath $zip).Hash -ine $expected) { throw 'The bundle SHA-256 does not match.' }
+          Expand-Archive -LiteralPath $zip -DestinationPath $dist
+          $build = Get-Content -Raw -LiteralPath "$dist/$bundle/BUILD-INFO.json" | ConvertFrom-Json
+          if ($build.source_commit -cne $env:PACKAGE_SOURCE -or $build.target -cne $env:TARGET -or
+              $build.source_dirty -ne $false) { throw 'The extracted application has an unexpected source record.' }
+          "ARCFORGE_PROBE_APP=$dist/$bundle/arcforge.exe" >> $env:GITHUB_ENV
+      - name: Prepare the native GUI renderer
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -ApplicationDirectory (Split-Path -Parent $env:ARCFORGE_PROBE_APP)
+      - name: Replay Help commands through the native menu
+        run: ./scripts/check_windows_help.ps1 -Application $env:ARCFORGE_PROBE_APP -Output "$env:RUNNER_TEMP/arcforge-help"
+      - name: Remove the capture renderer
+        if: always()
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: native-help-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/arcforge-help/*.png
+            ${{ runner.temp }}/arcforge-help/replay.json
+          if-no-files-found: warn
+          retention-days: 14
