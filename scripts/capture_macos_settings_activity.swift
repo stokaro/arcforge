@@ -1585,30 +1585,30 @@ func captureUnpackerTar() throws {
     try shoot("14-tar-gz-archive", window: window)
 }
 
-/// Use the row's native command to extract one TAR member from several.
-func captureUnpackerTarSelection(
-    destination: URL = output.appendingPathComponent("extracted-tar-selection-\(look)", isDirectory: true),
-    capture: (String, AXUIElement, AXUIElement) throws -> Void = { name, _, panel in try shoot(name, window: panel) }
+/// Use the row's native command and verify the single approved output.
+func captureSelectedArchiveMember(
+    _ archive: URL, name: String, data: Data, destination: URL,
+    captureOptions: (AXUIElement, AXUIElement) throws -> Void,
+    captureCompletion: (AXUIElement, AXUIElement) throws -> Void
 ) throws {
-    let name = "Route.txt"
-    let window = try awaitState("The TAR workspace did not list \(name)") {
-        recentArchiveListing(tarGz.lastPathComponent, entry: name)
+    let window = try awaitState("The archive workspace did not list \(name)") {
+        recentArchiveListing(archive.lastPathComponent, entry: name)
     }
-    let row = try awaitState("The TAR row did not have visible bounds") {
+    let row = try awaitState("The archive row did not have visible bounds") {
         namedArchiveRow(name, in: window).flatMap { row in
             bounds(row).map { $0.isEmpty ? nil : row } ?? nil
         }
     }
     let files = FileManager.default
     try files.createDirectory(at: destination, withIntermediateDirectories: false)
-    let source = try Data(contentsOf: tarGz)
+    let source = try Data(contentsOf: archive)
     let options = try appStoreExtractionOptions(for: destination) {
         let (menu, _) = try openRowContextMenu(row)
         try highlight("Extract Selected…", in: menu)
         try press(Key.enter)
         record("chose Extract Selected for \(name)", keys: "right click, Down, Return")
     }
-    try capture("24-tar-selection-options", window, options)
+    try captureOptions(window, options)
     try pressButton("Continue…", in: options)
     let review = try awaitState("The selected extraction review did not appear") {
         currentPicker("Extract").flatMap { panel in
@@ -1616,21 +1616,31 @@ func captureUnpackerTarSelection(
         }
     }
     try require(files.contentsOfDirectory(atPath: destination.path).isEmpty,
-                "The selected TAR file was written before confirmation")
+                "The selected entry was written before confirmation")
     try pressButton("Extract", in: review)
 
-    let completion = try awaitState("The selected TAR extraction did not complete", timeout: 35) {
+    let completion = try awaitState("The selected extraction did not complete", timeout: 35) {
         sheets(window).first { panel in
             buttons(panel).contains("Done") && texts(panel).contains { $0.contains("Extraction complete") }
         }
     }
-    try capture("25-tar-selection-complete", window, completion)
+    try captureCompletion(window, completion)
     try require(files.contentsOfDirectory(atPath: destination.path) == [name]
-                && Data(contentsOf: destination.appendingPathComponent(name)) == Data("Lisbon, Porto, Braga.\n".utf8),
+                && Data(contentsOf: destination.appendingPathComponent(name)) == data,
                 "Extract Selected failed to write only \(name) with its original bytes")
-    try require(Data(contentsOf: tarGz) == source, "Extract Selected changed the TAR.GZ source")
-    record("verified the selected TAR file", keys: "", ["files": [name]])
+    try require(Data(contentsOf: archive) == source, "Extract Selected changed the original archive")
+    record("verified the selected archive member", keys: "", ["files": [name]])
     try pressButton("Done", in: completion)
+}
+
+func captureUnpackerTarSelection(
+    destination: URL = output.appendingPathComponent("extracted-tar-selection-\(look)", isDirectory: true),
+    capture: (String, AXUIElement, AXUIElement) throws -> Void = { name, _, panel in try shoot(name, window: panel) }
+) throws {
+    try captureSelectedArchiveMember(tarGz, name: "Route.txt", data: Data("Lisbon, Porto, Braga.\n".utf8),
+                                      destination: destination,
+                                      captureOptions: { try capture("24-tar-selection-options", $0, $1) },
+                                      captureCompletion: { try capture("25-tar-selection-complete", $0, $1) })
 }
 
 /// Open an archive the edition refuses while another one is open, and wait
@@ -2903,7 +2913,7 @@ func saveListingZip(named name: String, in destination: URL, through save: AXUIE
 func captureListingZipEdits(
     source: URL, window: AXUIElement, frame: CGRect,
     capture: (String, AXUIElement, CGRect) throws -> Void
-) throws {
+) throws -> URL {
     let sourceBefore = try Data(contentsOf: source)
     let entry = "Overview.txt", renamed = "Exhibition Notes.txt"
     let stagedRow = "\(renamed), Renamed from \(entry)"
@@ -2959,6 +2969,20 @@ func captureListingZipEdits(
     try require(files.contentsOfDirectory(atPath: destination.path).sorted() == [source.lastPathComponent, copyName].sorted(),
                 "Save As left unexpected files in the destination")
     report["paid_zip_undo_redo_and_copy_verified"] = true
+    return copy
+}
+
+func captureListingExtraction(_ scene: String, _ workspace: AXUIElement, _ panel: AXUIElement, _ frame: CGRect,
+                              _ capture: (String, AXUIElement, CGRect) throws -> Void) throws {
+    _ = try awaitState("The selected extraction sheet did not settle within the frame") {
+        bounds(panel).flatMap { !$0.isEmpty && frame.contains($0) ? true : nil }
+    }
+    // The context click can leave a row tooltip underneath the sheet.
+    let margin = CGPoint(x: frame.minX - 10, y: frame.midY)
+    CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
+            mouseCursorPosition: margin, mouseButton: .left)?.post(tap: .cghidEventTap)
+    pause(0.5)
+    try capture(scene, workspace, frame)
 }
 
 func captureListingCreation(
@@ -3051,7 +3075,19 @@ func captureListingCreation(
                 "Creation changed the input folder's contents")
     report["created_zip_entries"] = names
     report["creation_inputs_unchanged"] = true
-    try captureListingZipEdits(source: archive, window: window, frame: frame, capture: capture)
+    let edited = try captureListingZipEdits(source: archive, window: window, frame: frame, capture: capture)
+    let extractedName = "Exhibition Notes.txt"
+    guard let contents = inputs["Overview.txt"] else { throw Failure("The listing could not verify the selected payload") }
+    try captureSelectedArchiveMember(
+        edited, name: extractedName, data: contents, destination: folder.appendingPathComponent("Extracted", isDirectory: true),
+        captureOptions: { workspace, panel in
+            try captureListingExtraction("05-extract-selected-zip", workspace, panel, frame, capture)
+        },
+        captureCompletion: { _, _ in }
+    )
+    report["paid_zip_selected_extraction"] = extractedName
+    try require(files.contentsOfDirectory(atPath: destination.path).sorted() == [name, edited.lastPathComponent].sorted(),
+                "Extraction changed the set of archive files")
 }
 
 func captureListing() throws {
@@ -3221,15 +3257,7 @@ func captureListing() throws {
             guard let name = sceneNames[scene], CFEqual(workspace, tarWindow) else {
                 throw Failure("The TAR selection did not belong to the listing workspace")
             }
-            _ = try awaitState("The selected extraction sheet did not settle within the frame") {
-                bounds(panel).flatMap { !$0.isEmpty && tarFrame.contains($0) ? true : nil }
-            }
-            // The context click can leave a row tooltip underneath the sheet.
-            let margin = CGPoint(x: display.minX + 5, y: display.midY)
-            CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
-                    mouseCursorPosition: margin, mouseButton: .left)?.post(tap: .cghidEventTap)
-            pause(0.5)
-            try capture(name, window: workspace, frame: tarFrame)
+            try captureListingExtraction(name, workspace, panel, tarFrame, capture)
         }
         try require(Data(contentsOf: tarGz) == tarBefore, "The listing capture changed the source TAR.GZ")
         report["source_tar_gz_unchanged"] = true
