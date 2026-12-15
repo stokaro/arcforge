@@ -26,23 +26,14 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: native-gui-macos-26
-      - name: Capture real native GUI scenes
-        env:
-          ARCFORGE_CAPTURE_TEXTEDIT: "1"
-          ARCFORGE_VERIFY_OUTLINE_SCROLL: "1"
-        run: |
-          set -euo pipefail
-          output="$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/macos-26-$TARGET"
-          cargo xtask gui-capture --target "$TARGET" --directory "$output"
-          jq -e '.editor_edit.application == "com.apple.TextEdit"
-            and .editor_edit.status == "saved"
-            and .editor_edit.replacement_observed == true
-            and .editor_extraction.source_and_saved_zip_unchanged == true' "$output/capture-run.json"
+      - name: Build the native capture binary
+        run: cargo build --locked --target "$TARGET" -p arcforge --features native-capture
       - name: Exercise AppKit archive menus, row dragging and native file drops
         id: macos-archive-pointer
         continue-on-error: true
         env:
           SOURCE: ${{ github.sha }}
+          ARCFORGE_PROBE_INACTIVE_AFTER_DROP: "1"
         run: |
           set -euo pipefail
           output="$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/macos-26-$TARGET/archive-pointer"
@@ -55,9 +46,7 @@ jobs:
           python3 scripts/generate_archive_pointer_fixture.py "$output/ArchivePointer.zip"
           swiftc scripts/probe_macos_archive_pointer.swift -o "$RUNNER_TEMP/archive-pointer-probe"
           "$RUNNER_TEMP/archive-pointer-probe" "$binary" "$output" scripts/generate_archive_pointer_fixture.py
-      # Last, because it may switch the display to a HiDPI mode.
-      - name: Compare list text with the native list
-        run: cargo xtask type-capture --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/macos-26-$TARGET/type-capture"
+          jq -e '.zip_focus_after_drop == "title-bar-click" and .status == "passed"' "$output/replay.json"
       - name: Upload macOS 26 native GUI evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

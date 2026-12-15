@@ -340,6 +340,15 @@ func dropFile(_ file: URL, onto workspace: CGRect, label: String) throws {
         source.isRunning ? nil : true
     }
     try require(application.isRunning, "ArcForge exited after the file drop")
+    if label == "zip", environment["ARCFORGE_PROBE_INACTIVE_AFTER_DROP"] == "1", foreground() {
+        guard let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first else {
+            throw Failure("Finder is unavailable for the inactive-window replay")
+        }
+        _ = finder.activate()
+        _ = try awaitState("Finder did not take focus for the inactive-window replay") {
+            NSWorkspace.shared.frontmostApplication?.processIdentifier == finder.processIdentifier ? true : nil
+        }
+    }
     if foreground() {
         report[label + "_focus_after_drop"] = "already-foreground"
         return
