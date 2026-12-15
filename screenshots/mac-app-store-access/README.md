@@ -172,6 +172,22 @@ shows both archives. It includes the native title bar in light appearance
 on a 1,920 × 1,080 point display at 1× (24H241). The observer finally opened
 the original ZIP and verified its unchanged bytes.
 
+The [replacement replay](https://github.com/stokaro/arcforge/actions/runs/49657267893)
+used the same package and observer `a034a3cfb` on all three hosts. With
+ArcForge closed, move the pinned folder aside and create a different
+folder at its old path containing `New.zip`. Cancel the access request
+and restart. Files asks again before listing the replacement. Allow
+access and check that the saved folder identity changes. After one
+more restart, open `New.zip` from Files without a prompt and check for
+`New Grant.txt`, which exists only in the new archive. Both ZIPs retain
+their original bytes.
+
+The [reopened ZIP](macos-15/35-reopened-replacement.png) shows the
+native window in light appearance on [macOS 15.8.3 Intel](https://github.com/stokaro/arcforge/actions/runs/49657267893/artifacts/16934439693)
+(24H241, 1,920 × 1,080 points at 1×). The same checks passed on Apple
+silicon with [macOS 15](https://github.com/stokaro/arcforge/actions/runs/49657267893/artifacts/16933374239)
+and [macOS 26](https://github.com/stokaro/arcforge/actions/runs/49657267893/artifacts/16935635310).
+
 ## Open With and Finder reveal
 
 The [native handoff replay](https://github.com/stokaro/arcforge/actions/runs/49591815987/artifacts/16904294974)

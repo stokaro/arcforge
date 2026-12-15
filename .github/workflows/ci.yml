@@ -1160,7 +1160,7 @@ jobs:
             and .cancel_preserved_archive_and_destination and .confirmation_preceded_writes
             and .extracted_expected_files == ["Documents/Readme.txt", "Notes.txt"]
             and .source_and_other_locations_unchanged and .failures == []' "$output/report.json"
-      - name: Watch a pinned folder and open its original ZIP after restart
+      - name: Watch a pinned folder and require new access for a replacement
         if: matrix.scene == 'favorites'
         run: |
           set -euo pipefail
@@ -1169,6 +1169,8 @@ jobs:
           jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
             and .volume_qualified_folder_bookmark_written and .folder_listed_after_restart_without_question
             and .folder_watched_after_restart_without_question
+            and .pinned_replacement_cancel_kept_closed and .pinned_replacement_reauthorized_and_reopened
+            and .renewed_folder_opened_unique_entry == "New Grant.txt"
             and .file_opened_after_restart_without_question and .archive_unchanged and .failures == []' "$output/report.json"
       - name: Open a private copy with a chosen application and reveal the source in Finder
         if: matrix.scene == 'handoff'
