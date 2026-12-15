@@ -11737,16 +11737,31 @@ fn entry_name(workspace: &ArchiveWorkspace, id: EntryId) -> String {
 
 #[test]
 fn dragging_a_row_onto_a_folder_row_stages_the_move() {
-    assert_drag_drop_release(false, true);
+    assert_drag_drop_release(false, DragRelease::MoveInside);
 }
 
 #[test]
 fn drag_release_before_pointer_exit_uses_the_release_target() {
-    assert_drag_drop_release(true, true);
-    assert_drag_drop_release(true, false);
+    assert_drag_drop_release(true, DragRelease::MoveInside);
 }
 
-fn assert_drag_drop_release(pointer_leaves: bool, release_inside: bool) {
+#[test]
+fn drag_release_outside_cannot_drop_after_later_motion_over_a_folder() {
+    assert_drag_drop_release(true, DragRelease::Outside);
+}
+
+#[test]
+fn drag_copy_before_pointer_exit_uses_the_release_modifier() {
+    assert_drag_drop_release(true, DragRelease::CopyInside);
+}
+
+enum DragRelease {
+    MoveInside,
+    CopyInside,
+    Outside,
+}
+
+fn assert_drag_drop_release(pointer_leaves: bool, release: DragRelease) {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
     configure_style(&context);
@@ -11795,17 +11810,34 @@ fn assert_drag_drop_release(pointer_leaves: bool, release_inside: bool) {
         1,
         "the dragged row is selected"
     );
-    let release = if release_inside {
+    let release_inside = !matches!(release, DragRelease::Outside);
+    let copy = matches!(release, DragRelease::CopyInside);
+    let release_pos = if release_inside {
         target
     } else {
         egui::pos2(size.x + 1.0, target.y)
     };
+    let modifiers = if copy {
+        if cfg!(target_os = "macos") {
+            egui::Modifiers::ALT
+        } else {
+            egui::Modifiers::CTRL
+        }
+    } else {
+        egui::Modifiers::NONE
+    };
     let mut events = vec![egui::Event::PointerButton {
-        pos: release,
+        pos: release_pos,
         button: egui::PointerButton::Primary,
         pressed: false,
-        modifiers: egui::Modifiers::NONE,
+        modifiers,
     }];
+    if !release_inside {
+        events.push(egui::Event::PointerMoved(target));
+    }
+    if copy {
+        events.push(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    }
     if pointer_leaves {
         events.push(egui::Event::PointerGone);
     }
@@ -11814,12 +11846,23 @@ fn assert_drag_drop_release(pointer_leaves: bool, release_inside: bool) {
     finish_job(&mut workspace);
     assert!(workspace.error.is_none(), "{:?}", workspace.error);
     assert!(!egui::DragAndDrop::has_any_payload(&context));
-    let expected = if release_inside {
+    let expected = if release_inside && !copy {
         "Archive/notes.txt"
     } else {
         "notes.txt"
     };
     assert_eq!(entry_name(&workspace, 0), expected);
+    assert_eq!(
+        workspace
+            .document
+            .as_ref()
+            .unwrap()
+            .edits
+            .files()
+            .copied
+            .contains_key("Archive/notes.txt"),
+        copy
+    );
     assert_eq!(workspace.toolbar_state().can_undo, release_inside);
 }
 
