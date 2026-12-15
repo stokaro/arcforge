@@ -34,9 +34,8 @@ mode. The archive sizes were stable across the three samples for each case.
 On this corpus, the solid 7z recipe compressed the shared regions between
 records and wrote about half as many bytes as ZIP Deflate. The recipe took
 about 629 ms and 26.5 MiB peak RSS on this host. These observations cover
-creation on one machine with warm filesystem caches. Solid preview latency,
-cancellation, and regression thresholds remain separate checks in
-[#66](https://github.com/stokaro/arcforge/issues/66).
+creation on one machine with warm filesystem caches. [#66](https://github.com/stokaro/arcforge/issues/66)
+tracks the remaining regression thresholds.
 
 ## Reproduce
 
@@ -58,3 +57,23 @@ python3 -B scripts/benchmark_packaged_compression.py \
 
 The driver retains its generated corpus and writes the report at
 `result/compression.json` after every comparison has been verified.
+
+## Solid 7z preview preparation
+
+The [existing spool probe](../../scripts/probe_preview_spool.py) ran again
+with the macOS ARM64 debug core from `6d3faad92` and the packaged CLI above
+as its fixture writer. It opened a 96 MiB member after a 64 MiB predecessor
+in the same solid 7z block. Each of three complete runs decoded the full
+predecessor and wrote 64 KiB of the chosen member before the probe could
+read its first pending page, at 429–462 ms. The checksum-verified copies
+completed in 1.117–1.142 s at about 22.4 MiB process peak RSS.
+
+The three cooperative stops requested cancellation at 8 MiB of selected
+payload and returned in 28–35 µs from that callback. All six solid runs
+removed the spool and kept the source bytes. The timing measures the core
+callback and the first readable bytes in an experimental spool, with no GUI
+input or polling. The [native desktop replays](../../screenshots/native-stream-preview/README.md)
+separately exercise Stop while a 768 MiB predecessor is still decoding and
+the selected member's spool is empty. The [macOS replay](../../screenshots/macos-stream-preview/README.md)
+covers the same progress and retry behavior on macOS 15 and 26.
+[Raw repeat measurements](solid-preview-macos-arm64.json)

@@ -1,0 +1,138 @@
+{
+  "provider_source": "6d3faad9222615199844259d78ca8bf4b3612daa",
+  "fixture_writer_source": "194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49",
+  "profile": "debug",
+  "os": "macOS 27.2.1 (26B131)",
+  "cpu": "Apple M3 Pro",
+  "filesystem": "APFS",
+  "system": "Darwin",
+  "machine": "arm64",
+  "sources_unchanged": true,
+  "fixture": "late.7z",
+  "archive_bytes": 25785,
+  "samples": [
+    {
+      "archive_open_bytes_read": 702,
+      "cleanup": "removed",
+      "first_page_decoded_bytes": 65536,
+      "first_page_predecessor_bytes": 67108864,
+      "first_page_state": "pending",
+      "first_page_us": 461554,
+      "open_ms": 10,
+      "recorded_payload_bytes": 100663296,
+      "spool_payload_high_water_bytes": 100663296,
+      "stream_predecessor_bytes": 67108864,
+      "terminal": {
+        "acquisition_bytes_read": 26007,
+        "checksum_verified": true,
+        "completed_ms": 1117,
+        "seek_window_bytes": 16384,
+        "seek_window_us": 21,
+        "state": "completed"
+      },
+      "max_resident_bytes": 23527424,
+      "expected_cancel": false
+    },
+    {
+      "archive_open_bytes_read": 702,
+      "cleanup": "removed",
+      "first_page_decoded_bytes": 65536,
+      "first_page_predecessor_bytes": 67108864,
+      "first_page_state": "pending",
+      "first_page_us": 432585,
+      "open_ms": 6,
+      "recorded_payload_bytes": 100663296,
+      "spool_payload_high_water_bytes": 8388608,
+      "stream_predecessor_bytes": 67108864,
+      "terminal": {
+        "acknowledged_us": 28,
+        "acquisition_bytes_read": 25817,
+        "state": "canceled"
+      },
+      "max_resident_bytes": 23478272,
+      "expected_cancel": true
+    },
+    {
+      "archive_open_bytes_read": 702,
+      "cleanup": "removed",
+      "first_page_decoded_bytes": 65536,
+      "first_page_predecessor_bytes": 67108864,
+      "first_page_state": "pending",
+      "first_page_us": 440321,
+      "open_ms": 7,
+      "recorded_payload_bytes": 100663296,
+      "spool_payload_high_water_bytes": 100663296,
+      "stream_predecessor_bytes": 67108864,
+      "terminal": {
+        "acquisition_bytes_read": 26007,
+        "checksum_verified": true,
+        "completed_ms": 1142,
+        "seek_window_bytes": 16384,
+        "seek_window_us": 19,
+        "state": "completed"
+      },
+      "max_resident_bytes": 23494656,
+      "expected_cancel": false
+    },
+    {
+      "archive_open_bytes_read": 702,
+      "cleanup": "removed",
+      "first_page_decoded_bytes": 65536,
+      "first_page_predecessor_bytes": 67108864,
+      "first_page_state": "pending",
+      "first_page_us": 430699,
+      "open_ms": 7,
+      "recorded_payload_bytes": 100663296,
+      "spool_payload_high_water_bytes": 8388608,
+      "stream_predecessor_bytes": 67108864,
+      "terminal": {
+        "acknowledged_us": 30,
+        "acquisition_bytes_read": 25817,
+        "state": "canceled"
+      },
+      "max_resident_bytes": 23576576,
+      "expected_cancel": true
+    },
+    {
+      "archive_open_bytes_read": 702,
+      "cleanup": "removed",
+      "first_page_decoded_bytes": 65536,
+      "first_page_predecessor_bytes": 67108864,
+      "first_page_state": "pending",
+      "first_page_us": 429421,
+      "open_ms": 5,
+      "recorded_payload_bytes": 100663296,
+      "spool_payload_high_water_bytes": 100663296,
+      "stream_predecessor_bytes": 67108864,
+      "terminal": {
+        "acquisition_bytes_read": 26007,
+        "checksum_verified": true,
+        "completed_ms": 1123,
+        "seek_window_bytes": 16384,
+        "seek_window_us": 36,
+        "state": "completed"
+      },
+      "max_resident_bytes": 23494656,
+      "expected_cancel": false
+    },
+    {
+      "archive_open_bytes_read": 702,
+      "cleanup": "removed",
+      "first_page_decoded_bytes": 65536,
+      "first_page_predecessor_bytes": 67108864,
+      "first_page_state": "pending",
+      "first_page_us": 432434,
+      "open_ms": 8,
+      "recorded_payload_bytes": 100663296,
+      "spool_payload_high_water_bytes": 8388608,
+      "stream_predecessor_bytes": 67108864,
+      "terminal": {
+        "acknowledged_us": 35,
+        "acquisition_bytes_read": 25817,
+        "state": "canceled"
+      },
+      "max_resident_bytes": 23494656,
+      "expected_cancel": true
+    }
+  ]
+}
