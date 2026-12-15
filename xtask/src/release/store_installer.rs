@@ -238,7 +238,7 @@ fn verify_installer(
     for path in expected {
         use std::os::unix::fs::PermissionsExt;
         let mode = |root: &Path| {
-            fs::metadata(root.join(&path)).map(|metadata| metadata.permissions().mode() & 0o777)
+            fs::metadata(root.join(&path)).map(|metadata| metadata.permissions().mode() & 0o7777)
         };
         if mode(app)? != mode(&installed)? {
             return Err(format!("Installer payload permissions changed for {path}").into());
@@ -305,7 +305,10 @@ fn check_metadata(
     let foreign_reference = distribution.descendants().any(|node| {
         node.has_tag_name("pkg-ref")
             && (node.attribute("id") != Some(application.identifier)
-                || node.attribute("onConclusionScript").is_some())
+                || node.attribute("onConclusionScript").is_some()
+                || node
+                    .attribute("active")
+                    .is_some_and(|value| value != "true"))
     });
     if !distribution.has_tag_name("installer-gui-script")
         || product.and_then(|node| node.attribute("id")) != Some(application.identifier)
@@ -406,6 +409,7 @@ mod tests {
             ("#com.stokaro.arcforge.pkg", "#some.other.pkg"),
             ("<choice id=", "<choice enabled=\"false\" id="),
             ("arm64,x86_64", "x86_64"),
+            ("<pkg-ref id=", "<pkg-ref active=\"false\" id="),
         ] {
             assert!(distribution.contains(from), "fixture must contain {from}");
             assert!(
