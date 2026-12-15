@@ -1098,7 +1098,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scene: [editor, recents, extraction, favorites, quicklook, handoff, recovery, association, split-zip, keychain]
+        scene: [editor, recents, extraction, favorites, quicklook, handoff, recovery, association, split-zip, keychain, clipboard]
     env:
       PACKAGE_COMMIT: ${{ github.sha }}
     steps:
@@ -1218,6 +1218,16 @@ jobs:
             and .test_password_saved and .saved_password_verified_entries_after_relaunch == 7
             and .test_password_forgotten and .password_requested_again_after_forgetting
             and .encrypted_zip_unchanged and .failures == []' "$output/report.json"
+      - name: Copy files between Finder and the App Store app
+        if: matrix.scene == 'clipboard'
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/arcforge-mas-clipboard"
+          xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" app-store-clipboard
+          jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
+            and .finder_copied_fixture_url and .paste_cancel_preserved_archive_and_source
+            and .finder_paste_saved_exact_zip_entries and .finder_received_exact_archive_member
+            and .archive_and_finder_source_preserved_after_outbound_copy and .failures == []' "$output/report.json"
       - name: Show the ZIP through the App Store Quick Look extension in Finder
         if: matrix.scene == 'quicklook'
         run: |

@@ -26,7 +26,7 @@
 // Usage: capture_macos_settings_activity ARCFORGE_APP OUTPUT_DIRECTORY [MODE]
 // Modes: free-edition, unpacker, app-store-recents, app-store-editor,
 // app-store-extraction, app-store-favorites, app-store-handoff, app-store-recovery,
-// app-store-association, app-store-split-zip, app-store-keychain,
+// app-store-association, app-store-split-zip, app-store-keychain, app-store-clipboard,
 // app-store-listing-paid, app-store-listing-free.
 // Run it only on a disposable hosted runner: it drives the real desktop and
 // changes its appearance, keyboard settings and default applications.
@@ -161,6 +161,7 @@ let unpacker = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "
 let appStoreRecents = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-recents"
 let appStoreEditor = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-editor"
 let appStoreExtraction = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-extraction"
+let appStoreClipboard = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-clipboard"
 let appStoreFavorites = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-favorites"
 let appStoreHandoff = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-handoff"
 let appStoreRecovery = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-recovery"
@@ -171,7 +172,7 @@ let listingPaid = CommandLine.arguments.count == 4 && CommandLine.arguments[3] =
 let listingFree = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-listing-free"
 let listingCapture = listingPaid || listingFree
 let storeReplay = appStoreRecents || appStoreEditor || appStoreExtraction || appStoreFavorites
-    || appStoreHandoff || appStoreRecovery || appStoreAssociation || appStoreSplitZip || appStoreKeychain
+    || appStoreHandoff || appStoreRecovery || appStoreAssociation || appStoreSplitZip || appStoreKeychain || appStoreClipboard
 try require(freeEdition || unpacker || storeReplay || listingCapture || CommandLine.arguments.count == 3,
             "Pass ArcForge.app, an output directory, and any capture mode")
 
@@ -231,7 +232,7 @@ enum Key {
     static let up: CGKeyCode = 126, down: CGKeyCode = 125, left: CGKeyCode = 123, right: CGKeyCode = 124
     static let comma: CGKeyCode = 43, period: CGKeyCode = 47, zero: CGKeyCode = 29, f2: CGKeyCode = 120
     static let f: CGKeyCode = 3, g: CGKeyCode = 5, o: CGKeyCode = 31, q: CGKeyCode = 12, r: CGKeyCode = 15, t: CGKeyCode = 17
-    static let a: CGKeyCode = 0, v: CGKeyCode = 9, w: CGKeyCode = 13, s: CGKeyCode = 1, n: CGKeyCode = 45, z: CGKeyCode = 6
+    static let a: CGKeyCode = 0, v: CGKeyCode = 9, w: CGKeyCode = 13, s: CGKeyCode = 1, n: CGKeyCode = 45, z: CGKeyCode = 6, c: CGKeyCode = 8
 }
 
 let modifiers: [(CGEventFlags, CGKeyCode)] = [(.maskControl, 59), (.maskAlternate, 58), (.maskShift, 56), (.maskCommand, 55)]
@@ -245,8 +246,10 @@ func foreground() -> Bool {
 
 /// Press a key with its modifiers as key events of their own, as a keyboard
 /// sends them.
-func press(_ code: CGKeyCode, _ flags: CGEventFlags = [], text: String? = nil) throws {
-    try require(foreground(), "ArcForge is not the active application")
+func press(_ code: CGKeyCode, _ flags: CGEventFlags = [], text: String? = nil,
+           inApplication bundleIdentifier: String? = nil) throws {
+    let active = bundleIdentifier.map { NSWorkspace.shared.frontmostApplication?.bundleIdentifier == $0 } ?? foreground()
+    try require(active, "The expected application is not in front")
     let source = CGEventSource(stateID: .hidSystemState)
     func post(_ code: CGKeyCode, down: Bool, _ state: CGEventFlags, modifier: Bool = false) {
         guard let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down) else { return }
@@ -2578,6 +2581,171 @@ func captureAppStoreExtraction() throws {
     try pressButton("Done", in: completion)
 }
 
+// MARK: App Store clipboard
+
+func captureAppStoreClipboard() throws {
+    let files = FileManager.default
+    let documents = files.homeDirectoryForCurrentUser.appendingPathComponent("Documents", isDirectory: true)
+    let fixture = documents.appendingPathComponent("ArcForge Clipboard Replay \(UUID().uuidString)", isDirectory: true)
+    let archiveFolder = fixture.appendingPathComponent("Archives", isDirectory: true)
+    let finderFolder = fixture.appendingPathComponent("Finder Input", isDirectory: true)
+    let inbox = fixture.appendingPathComponent("Finder Output", isDirectory: true)
+    defer {
+        NSPasteboard.general.clearContents()
+        try? files.removeItem(at: fixture)
+    }
+    for folder in [archiveFolder, finderFolder, inbox] {
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+
+    let archive = archiveFolder.appendingPathComponent("Field Notes.zip")
+    let finderFile = finderFolder.appendingPathComponent("Outside.txt")
+    let kept = "Kept.txt"
+    let keptText = "Existing ZIP content.\n"
+    let outside = Data("File copied from Finder.\n".utf8)
+    try outside.write(to: finderFile)
+    let made = run("/usr/bin/python3", ["-I", "-c", """
+        import sys, zipfile
+        with zipfile.ZipFile(sys.argv[1], "x") as archive:
+            entry = zipfile.ZipInfo(sys.argv[2], (2026, 1, 15, 10, 30, 0))
+            archive.writestr(entry, sys.argv[3])
+        """, archive.path, kept, keptText])
+    try require(made.status == 0, "Could not make the clipboard ZIP")
+    let original = try Data(contentsOf: archive)
+    report["package_source_commit"] = environment["PACKAGE_COMMIT"]
+    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge", archive: archive)
+    let window = try awaitState("The installed app did not list the clipboard ZIP") {
+        recentArchiveListing(archive.lastPathComponent, entry: kept)
+    }
+
+    let finder = "com.apple.finder"
+    let clipboard = NSPasteboard.general
+    func clipboardFiles() -> [URL] {
+        clipboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+    }
+    func activateArcForge() throws {
+        launched?.activate()
+        _ = try awaitState("ArcForge did not return after Finder") { foreground() ? true : nil }
+    }
+    func archiveFocusedWithoutPasteDialog() -> Bool {
+        guard foreground(), let front = focusedWindow(), CFEqual(front, window) else { return false }
+        return currentPicker("Allow") == nil && currentPicker("Stage Changes") == nil
+    }
+    func archiveEdited() -> Bool? {
+        if let edited = text(window, "AXEdited") { return edited == "1" }
+        guard let save = descendants(window).first(where: { role($0) == "AXButton" && label($0) == "Save" }),
+              let enabled = text(save, "AXEnabled") else { return nil }
+        return enabled == "1"
+    }
+    func awaitPasteDialogDismissal(_ action: String, edited: Bool) throws {
+        _ = try awaitState("\(action) did not return focus to the archive with the expected edit state") {
+            archiveFocusedWithoutPasteDialog() && archiveEdited() == edited ? true : nil
+        }
+    }
+    func unchanged(_ archiveBytes: Data) throws -> Bool {
+        try Data(contentsOf: archive) == archiveBytes && Data(contentsOf: finderFile) == outside
+            && files.contentsOfDirectory(atPath: archiveFolder.path) == [archive.lastPathComponent]
+            && files.contentsOfDirectory(atPath: finderFolder.path) == [finderFile.lastPathComponent]
+            && files.contentsOfDirectory(atPath: inbox.path).isEmpty
+    }
+
+    clipboard.clearContents()
+    let revealed = run("/usr/bin/open", ["-R", finderFile.path])
+    try require(revealed.status == 0, "Finder could not reveal the fixture file")
+    _ = try awaitState("Finder did not activate to copy the fixture") {
+        NSWorkspace.shared.frontmostApplication?.bundleIdentifier == finder ? true : nil
+    }
+    try press(Key.c, .maskCommand, inApplication: finder)
+    _ = try awaitState("Finder did not copy the selected file URL") {
+        clipboardFiles().map { $0.resolvingSymlinksInPath() } == [finderFile.resolvingSymlinksInPath()] ? true : nil
+    }
+    report["finder_copied_fixture_url"] = true
+    try activateArcForge()
+    try awaitPasteDialogDismissal("Activation", edited: false)
+
+    try press(Key.v, .maskCommand)
+    let first = try awaitState("Paste did not open an authorization panel or Add review") {
+        currentPicker("Allow") ?? currentPicker("Stage Changes")
+    }
+    let asked = currentPicker("Allow") != nil
+    report["paste_asked_for_access"] = asked
+    if asked {
+        try pressButton("Cancel", in: first)
+        try awaitPasteDialogDismissal("Canceling the authorization", edited: false)
+        try require(unchanged(original), "Canceling the paste authorization changed a fixture")
+        try press(Key.v, .maskCommand)
+        let retry = try awaitState("Repeating the paste did not ask for access") { currentPicker("Allow") }
+        try pressButton("Allow", in: retry)
+    }
+    let canceled = try awaitState("Paste did not show an Add review") { currentPicker("Stage Changes") }
+    try pressButton("Cancel", in: canceled)
+    try awaitPasteDialogDismissal("Canceling Add review", edited: false)
+    try require(unchanged(original) && namedArchiveRow(finderFile.lastPathComponent, in: window) == nil,
+                "Canceling the paste review staged or wrote a file")
+    report["paste_cancel_preserved_archive_and_source"] = true
+
+    try press(Key.v, .maskCommand)
+    let reviewOrGrant = try awaitState("Repeating the paste did not open the review") {
+        currentPicker("Allow") ?? currentPicker("Stage Changes")
+    }
+    if currentPicker("Allow") != nil { try pressButton("Allow", in: reviewOrGrant) }
+    let review = try awaitState("The approved paste did not show the Add review") { currentPicker("Stage Changes") }
+    try require(texts(review).contains { $0.contains(finderFile.lastPathComponent) },
+                "The Add review did not identify the Finder file")
+    try shoot("01-finder-paste-review", window: review)
+    try pressButton("Stage Changes", in: review)
+    try awaitPasteDialogDismissal("Staging the paste", edited: true)
+    try require(unchanged(original), "Staging the paste wrote to a fixture")
+    try press(Key.s, .maskCommand)
+    let saved = try awaitState("Save did not write the ZIP from the Finder paste", timeout: 35) {
+        (try? Data(contentsOf: archive)).flatMap { $0 == original ? nil : $0 }
+    }
+    let check = run("/usr/bin/python3", ["-I", "-c", """
+        import sys, zipfile
+        from pathlib import Path
+        with zipfile.ZipFile(sys.argv[1]) as archive:
+            finder_file = Path(sys.argv[2])
+            assert sorted(archive.namelist()) == sorted([finder_file.name, sys.argv[3]])
+            assert archive.testzip() is None
+            assert archive.read(finder_file.name) == finder_file.read_bytes()
+            assert archive.read(sys.argv[3]) == sys.argv[4].encode()
+        """, archive.path, finderFile.path, kept, keptText])
+    try require(check.status == 0 && unchanged(saved), "Save did not preserve both file payloads")
+    try awaitPasteDialogDismissal("Saving the ZIP", edited: false)
+    report["finder_paste_saved_exact_zip_entries"] = true
+
+    let row = try awaitState("The saved ZIP did not show the file to copy") {
+        namedArchiveRow(kept, in: window)
+    }
+    try require(AXUIElementSetAttributeValue(row, "AXFocused" as CFString, kCFBooleanTrue) == .success,
+                "Could not focus the archive member to copy")
+    _ = try awaitState("The archive member was not selected") {
+        text(row, "AXSelected") == "1" ? true : nil
+    }
+    clipboard.clearContents()
+    try press(Key.c, .maskCommand)
+    let opened = run("/usr/bin/open", [inbox.path])
+    try require(opened.status == 0, "Finder could not open the test destination")
+    _ = try awaitState("Finder did not focus the clipboard destination") { () -> Bool? in
+        guard let app = NSWorkspace.shared.frontmostApplication, app.bundleIdentifier == finder,
+              let front = element(AXUIElementCreateApplication(app.processIdentifier), "AXFocusedWindow") else { return nil }
+        return label(front) == inbox.lastPathComponent ? true : nil
+    }
+    _ = try awaitState("ArcForge offered no copy of the archive member to Finder") {
+        clipboardFiles().map(\.lastPathComponent) == [kept] ? true : nil
+    }
+    try press(Key.v, .maskCommand, inApplication: finder)
+    let copied = inbox.appendingPathComponent(kept)
+    _ = try awaitState("Finder did not write the copied archive member") {
+        (try? Data(contentsOf: copied)) == Data(keptText.utf8) ? true : nil
+    }
+    try require(files.contentsOfDirectory(atPath: inbox.path) == [kept] && Data(contentsOf: archive) == saved
+                && Data(contentsOf: finderFile) == outside, "The Finder paste wrote unexpected files or changed a source")
+    try require(shoot("02-member-pasted-in-finder", area: display), "The Finder paste was not captured")
+    report["finder_received_exact_archive_member"] = true
+    report["archive_and_finder_source_preserved_after_outbound_copy"] = true
+}
+
 // MARK: App Store Files
 
 func captureAppStoreFavorites() throws {
@@ -3328,6 +3496,8 @@ if storeReplay {
         stage("App Store TextEdit round trip") { try captureAppStoreEditor() }
     } else if appStoreExtraction {
         stage("App Store extraction and destination authorization") { try captureAppStoreExtraction() }
+    } else if appStoreClipboard {
+        stage("App Store Finder clipboard round trip") { try captureAppStoreClipboard() }
     } else if appStoreFavorites {
         stage("App Store Files after a clean restart") { try captureAppStoreFavorites() }
     } else if appStoreHandoff {

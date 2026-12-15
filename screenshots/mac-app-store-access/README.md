@@ -258,3 +258,30 @@ uses one installed app identity and only its synthetic archive item.
 | Keychain storage is opt-in | [Native password sheet](macos-15/23-keychain-opt-in.png) |
 | The new process verifies all entries using the remembered password | [Test Archive after relaunch](macos-15/24-keychain-verified-after-relaunch.png) |
 | The new process asks after the password was forgotten | [Password required again](macos-15/25-keychain-password-required-again.png) |
+
+## Finder clipboard
+
+The native replay used the ad hoc-signed paid App Store package from
+`bb993f79f8ac` and the observer from `f5d1dc52b57f` on macOS 15.8.3 (24H241)
+and macOS 26.7.3 (25G342), both ARM64. Both displays were 1,024 × 768 points
+at 1× in light appearance. The two ArcForge window captures include the
+native title bar and measure 1,024 × 681 and 1,024 × 674 pixels. The
+Finder capture is the full 1,024 × 768 display including its system menu bar.
+[macOS 15 report](https://github.com/stokaro/arcforge/actions/runs/49632160638/artifacts/16924430327) ·
+[macOS 26 report](https://github.com/stokaro/arcforge/actions/runs/49632160638/artifacts/16924211699)
+
+1. Copy the synthetic `Outside.txt` from Finder and paste it into the open
+   `Field Notes.zip`. On both tested versions macOS supplies access through
+   the pasteboard and the Add and Replace sheet opens directly.
+2. Cancel the review. The sheet closes, focus returns to the archive and
+   no edit is staged. Compare the ZIP and original Finder file byte for
+   byte. Repeat the paste and stage it. The ZIP changes only after Save, and
+   an independent ZIP reader verifies the exact two entry names and payloads.
+3. Copy the original `Kept.txt` archive entry and paste it into the empty
+   Finder Output folder. Verify its bytes and check that the saved ZIP and
+   original Finder file are unchanged.
+
+| Scene | Original capture |
+| --- | --- |
+| Finder paste opens the Add and Replace sheet | [macOS 15](macos-15/26-finder-paste-review.png) · [macOS 26](macos-26/03-finder-paste-review.png) |
+| The copied member arrives in the Finder destination | [macOS 15 Finder](macos-15/27-member-pasted-in-finder.png) |

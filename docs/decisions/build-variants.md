@@ -9,9 +9,9 @@ Status: the owner set the [four products](macos-distribution.md) on 11 December
 | Variant | Product | State | What it leaves out |
 | --- | --- | --- | --- |
 | `full` (the default) | Local builds, Windows, Linux and the paid direct download for macOS | Built | Nothing |
-| `app-store` | ArcForge in the Mac App Store, paid | Built, not yet usable: file access is [#634](https://github.com/stokaro/arcforge/issues/634) | Only what Apple's rules or the sandbox forbid, see [its capabilities](../mac-app-store-capabilities.md) |
+| `app-store` | ArcForge in the Mac App Store, paid | Development packages and native App Sandbox workflows verified. Signed candidate acceptance is in [#639](https://github.com/stokaro/arcforge/issues/639). | Only what Apple's rules or the sandbox forbid, see [its capabilities](../mac-app-store-capabilities.md) |
 | `free` | The macOS build on GitHub | Built | [The owner's list](macos-distribution.md#what-the-free-github-build-leaves-out), [in detail](#what-the-free-edition-has) |
-| `unpacker-free` | ArcForge Unpacker Free in the Mac App Store, free | Built, file access as for `app-store` | All but opening and extracting ZIP and TAR in gzip, [in detail](../unpacker-free.md); [how](#arcforge-unpacker-free) |
+| `unpacker-free` | ArcForge Unpacker Free in the Mac App Store, free | Development packages and native ZIP and TAR.GZ workflows verified. Signed candidate acceptance is in [#643](https://github.com/stokaro/arcforge/issues/643). | All but opening and extracting ZIP and TAR in gzip, [in detail](../unpacker-free.md); [how](#arcforge-unpacker-free) |
 
 ## One explicit input
 
@@ -127,9 +127,10 @@ has no CLI and a core with two readers. A difference goes to one of these places
   ArcForge ([`no_open_in_app.rs`](../../crates/quicklook-macos/src/macos/no_open_in_app.rs)).
 - **Identity, files and signature.** `xtask/src/variant.rs`, the methods of
   `Target` and the entitlements.
-- **What only one version of macOS refuses.** Not a variant. Always Open with
-  ArcForge works in the sandbox on macOS 26 and not on macOS 15, so the App Store
-  variant keeps it.
+- **Platform permissions.** Always Open with ArcForge keeps the system consent
+  flow. If Launch Services refuses the change inside the sandbox, Formats shows
+  how to use Finder's Get Info and Change All. The [native evidence](../mac-app-store-capabilities.md#macos-integration)
+  covers the macOS 26 consent and macOS 15 denial paths.
 
 The two types with the variants are `BuildVariant` in
 `crates/core/src/build_variant.rs` and `Variant` in `xtask/src/variant.rs`. Their

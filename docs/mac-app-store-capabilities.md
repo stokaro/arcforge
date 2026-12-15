@@ -49,16 +49,17 @@ has not asked for an exclusion.
 
 ## Archives
 
-The variant has the same code here. Only three places ask which variant they are
-in: the text that packaging reads back, the edition in a problem report, and the
-button of the Quick Look extension. No dependency asks it, and the executables
-load the same system libraries as in the full variant.
+Paid ArcForge uses the full variant's format registry and codecs. The App Store
+variant supplies its sandbox file authorization and the integration choices
+below. Unpacker Free has its own compile-time format and command support.
+[Unpacker Free capabilities](unpacker-free.md)
 
 | Capability | App Store | Adapted by |
 | --- | --- | --- |
-| Browse, preview, test, hash and extract every format in [formats](formats.md), encrypted ones included | Seen with ZIP on the installed development app. Packaging verifies the desktop executable and the Quick Look extension | None |
+| Browse, preview, test, hash and extract the formats in [formats](formats.md), including supported encrypted entries | On the installed development app, the [ZIP replay](https://github.com/stokaro/arcforge/actions/runs/49627108079) browsed, previewed, and extracted selected entries. The [Keychain replay](../screenshots/mac-app-store-access/README.md#remembered-zip-password) tested the encrypted fixture ZIP. | None |
+| Create and edit ZIP, including Save As | On the installed development app, the [ZIP replay](https://github.com/stokaro/arcforge/actions/runs/49627108079) created a ZIP, renamed an entry, exercised Undo and Redo, and verified the saved copy and preserved original. | None |
 | Create, edit, encrypt, split, repair | Seen: edits saved in place and under a new name, a RAR set with volumes created, a missing volume rebuilt. Encryption and Repair Archive were not tried; they write like the others | None |
-| Passwords remembered in the keychain | Test tool: adds, reads and deletes an item | [#635](https://github.com/stokaro/arcforge/issues/635), also for [items of another variant](#beside-another-variant) |
+| Remember a ZIP password in Keychain | The [installed development app](../screenshots/mac-app-store-access/README.md#remembered-zip-password) saved a fixture password, used it after relaunch, forgot it, and prompted again after a second relaunch. | [#635](https://github.com/stokaro/arcforge/issues/635), also for [items of another variant](#beside-another-variant) |
 
 ## Files
 
@@ -79,8 +80,8 @@ write access.
 | Open from Finder, `open -a ArcForge file` | Seen | None |
 | Drop an archive on the window | Seen: it opens and saves in place without a question | None |
 | Drop files into an open archive | Seen: they are added without a question | None |
-| Paste files copied in Finder into an open archive ([#55](https://github.com/stokaro/arcforge/issues/55)) | Not tried. A drop of the same files is granted (above); whether the sandbox grants files read from the pasteboard is unverified | None |
-| Copy or cut rows for Finder or another ArcForge window (#55) | Not tried. The rows are extracted into the session folder in the container's `tmp`, which Finder and the other window read | None |
+| Paste files copied in Finder into an open archive ([#55](https://github.com/stokaro/arcforge/issues/55)) | The paid development app on macOS 15 and 26 uses the Finder file URL without an extra access prompt. Canceling the Add and Replace sheet leaves the archive clean and preserves both source files; accepting and saving writes the exact reviewed payload. [Native replay](../screenshots/mac-app-store-access/README.md#finder-clipboard) | None |
+| Copy an archive entry to Finder (#55) | The paid development app on macOS 15 and 26 sends the exact entry bytes to a Finder folder and preserves the archive. Cut and pasting between ArcForge windows still need separate App Store replays. [Native replay](../screenshots/mac-app-store-access/README.md#finder-clipboard) | None |
 | Extract into a folder chosen in the panel | Seen | None |
 | Save in place | Seen, without a question. The new version is staged in the folder macOS makes for replacing the archive, then checked and renamed over it, as in the full variant. The folder of the archive is not read | #634 |
 | Save As, under a new name or over another file | Seen, without a question: the save panel names the file | #634 |
