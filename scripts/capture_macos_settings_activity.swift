@@ -2815,6 +2815,50 @@ func captureAppStoreKeychain() throws {
 
 // MARK: Mac App Store listing capture
 
+private let listingBackground = [231, 234, 238]
+private let listingColorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+
+func setListingDesktopImage(for screen: NSScreen) throws {
+    let wallpaper = output.appendingPathComponent("listing-desktop.png")
+    guard let bitmap = CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8,
+                                 bytesPerRow: 256, space: listingColorSpace,
+                                 bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else {
+        throw Failure("Could not create the virtual display wallpaper")
+    }
+    let channels = listingBackground.map { CGFloat($0) / 255 }
+    bitmap.setFillColor(red: channels[0], green: channels[1], blue: channels[2], alpha: 1)
+    bitmap.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+    guard let image = bitmap.makeImage(),
+          let writer = CGImageDestinationCreateWithURL(wallpaper as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+        throw Failure("Could not encode the virtual display wallpaper")
+    }
+    CGImageDestinationAddImage(writer, image, nil)
+    try require(CGImageDestinationFinalize(writer), "Could not write the virtual display wallpaper")
+    try NSWorkspace.shared.setDesktopImageURL(wallpaper, for: screen)
+}
+
+func listingCornerColors(_ source: CGImageSource) throws -> [[Int]] {
+    guard let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+        throw Failure("Could not read the composited listing image")
+    }
+    let positions = [CGPoint(x: 0, y: 0), CGPoint(x: image.width - 1, y: 0),
+                     CGPoint(x: 0, y: image.height - 1), CGPoint(x: image.width - 1, y: image.height - 1)]
+    return try positions.map { origin in
+        var pixel = [UInt8](repeating: 0, count: 4)
+        try pixel.withUnsafeMutableBytes { raw in
+            guard let corner = image.cropping(to: CGRect(origin: origin, size: CGSize(width: 1, height: 1))),
+                  let canvas = CGContext(data: raw.baseAddress, width: 1, height: 1, bitsPerComponent: 8,
+                                         bytesPerRow: 4, space: listingColorSpace,
+                                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                                             | CGBitmapInfo.byteOrder32Big.rawValue) else {
+                throw Failure("Could not sample a listing image corner")
+            }
+            canvas.draw(corner, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
+        return pixel.prefix(3).map(Int.init)
+    }
+}
+
 func captureListing() throws {
     guard let id = environment["ARCFORGE_PROBE_DISPLAY_ID"].flatMap(UInt32.init),
           let screen = NSScreen.screens.first(where: { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == id }),
@@ -2839,6 +2883,7 @@ func captureListing() throws {
     report["listing_display_points"] = [display.width, display.height]
     report["listing_backing_scale"] = screen.backingScaleFactor
     try setDark(false)
+    try setListingDesktopImage(for: screen)
     try openPackagedApplication(bundleID, name: product, archive: fixture)
     let window = try awaitState("The installed product did not list the ZIP fixture") {
         recentArchiveListing(fixture.lastPathComponent, entry: "Image.png")
@@ -2899,6 +2944,10 @@ func captureListing() throws {
             try require(properties[kCGImagePropertyPixelWidth as String] as? Int == 2880
                         && properties[kCGImagePropertyPixelHeight as String] as? Int == 1800,
                         "\(file.pathExtension) did not contain 2880 × 1800 pixels")
+            let corners = try listingCornerColors(source)
+            report["last_listing_corner_rgb"] = corners
+            try require(corners.allSatisfy { zip($0, listingBackground).allSatisfy { abs($0 - $1) <= 24 } },
+                        "The \(file.pathExtension) corners did not show the neutral desktop: \(corners)")
             if file == jpg {
                 try require(properties[kCGImagePropertyHasAlpha as String] as? Bool != true,
                             "The listing export contains alpha")
