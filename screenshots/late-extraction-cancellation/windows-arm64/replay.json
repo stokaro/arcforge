@@ -1,0 +1,46 @@
+{
+  "status": "passed",
+  "product": {
+    "application_sha256": "0b3ad4b87f78c42441e2a636be134a7f3da4c0136c0d4f446f5f37c85f1d3e1d",
+    "driver_commit": "1898e5efdaa9af17c29c0d3b0feb362198dd68e1",
+    "product_commit": "1898e5efdaa9af17c29c0d3b0feb362198dd68e1"
+  },
+  "desktop": {
+    "product": "Windows 10 Enterprise",
+    "display_version": "25H2",
+    "build": "26200.9974",
+    "architecture": "Arm64",
+    "runner_image": "win11-vs2026-arm64",
+    "runner_image_version": "20261207.238.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "fixture": {
+    "archive_sha256": "34f90b9ccc3e4c4e605a8113768584d2781fbaa8dca80570ac708eb526914c95",
+    "entries": [
+      "01-index.bin",
+      "02-report.bin",
+      "03-summary.bin",
+      "04-payload.bin"
+    ],
+    "total_bytes": 134217728
+  },
+  "before_cancel": {
+    "completed_files": 3,
+    "partial_bytes": 16777216,
+    "written_bytes": 117440512,
+    "total_bytes": 134217728
+  },
+  "retained": {
+    "completed_files": 3,
+    "partial_bytes": 16777216,
+    "written_bytes": 117440512,
+    "total_bytes": 134217728,
+    "source_bytes_unchanged": true,
+    "contents_verified": true
+  },
+  "status_text": "Extraction canceled; the new directory retains completed and partial output.",
+  "workspace_focused_after_report": true
+}
