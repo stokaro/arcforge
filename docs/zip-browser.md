@@ -1774,8 +1774,8 @@ it between the inspector and the preview window. Text and Hex display only
 visible rows, with access to the end of the file. Very long views have page
 controls to keep scrolling precise. Syntax highlighting is
 bounded separately. Copying all Hex up to 25 MiB runs on a worker.
-Raster previews support BMP, DDS, Farbfeld, GIF, HDR, ICO, JPEG, OpenEXR, PNG,
-PNM, QOI, TGA, TIFF, and WebP. The renderer applies EXIF orientation, reads
+Raster previews support BMP, block-compressed DDS (BC1–BC3), Farbfeld, GIF,
+HDR, ICO, JPEG, OpenEXR, PNG, PNM, QOI, TGA, TIFF, and WebP. The renderer applies EXIF orientation, reads
 the first frame of an animated image, and downsizes to **2048 pixels per side**.
 The source is bounded to 24 Mi pixels and a best-effort decoder budget of
 128 MiB. PDF preview rasterizes visible pages on a dedicated worker at up to

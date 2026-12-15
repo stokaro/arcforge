@@ -46,9 +46,7 @@ pub(super) fn decode(
             return Some(Ok(image));
         }
     }
-    format
-        .reading_enabled()
-        .then(|| decode_image(bytes, format, cancel).map(color_image))
+    supports_format(format).then(|| decode_image(bytes, format, cancel).map(color_image))
 }
 
 /// Raster decoders that can read a checked source a part at a time.
@@ -97,9 +95,15 @@ impl RangedRaster {
     }
 }
 
+fn supports_format(format: ImageFormat) -> bool {
+    // image 0.25.10 reports DDS as disabled in this query even when its
+    // dds feature compiles the DXT decoder used by ImageReader.
+    format == ImageFormat::Dds || format.reading_enabled()
+}
+
 /// Whether the name is that of an image this build decodes.
 pub(super) fn has_image_name(name: &str) -> bool {
-    ImageFormat::from_path(name).is_ok_and(|format| format.reading_enabled())
+    ImageFormat::from_path(name).is_ok_and(supports_format)
 }
 
 /// The image within `side` pixels, or at its own size when it is smaller.
@@ -117,7 +121,7 @@ pub(super) fn thumbnail(
                 .ok()
                 .filter(|format| *format == ImageFormat::Tga)
         })
-        .filter(ImageFormat::reading_enabled)?;
+        .filter(|format| supports_format(*format))?;
     let mut decoded = decode_image(bytes, format, cancel).ok()?;
     if decoded.width().max(decoded.height()) > side {
         decoded = decoded.thumbnail(side, side);
@@ -224,6 +228,34 @@ mod tests {
             .write_to(&mut output, format)
             .expect("encode original test pixels");
         output.into_inner()
+    }
+
+    #[test]
+    fn dxt1_dds_uses_the_built_in_preview_and_thumbnail_decoder() {
+        // A 4 × 4 red swatch encoded as DXT1 without mipmaps by ImageMagick.
+        let dds = [
+            0x44, 0x44, 0x53, 0x20, 0x7c, 0x00, 0x00, 0x00, 0x07, 0x10, 0x08, 0x00, 0x04, 0x00,
+            0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x01, 0x00, 0x00, 0x00, 0x49, 0x4d, 0x41, 0x47, 0x45, 0x4d, 0x41, 0x47, 0x49, 0x43,
+            0x4b, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00,
+            0x44, 0x58, 0x54, 0x31, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0xf8, 0x00, 0xf8, 0x00, 0x00, 0x00, 0x00,
+        ];
+        let pixels = vec![egui::Color32::RED; 16];
+        let image = decode(&dds, Some("Swatch.dds"))
+            .expect("DDS recognized by the preview")
+            .expect("DXT1 decoded");
+        assert_eq!(image.size, [4, 4]);
+        assert_eq!(image.pixels, pixels);
+        assert!(has_image_name("Swatch.dds"));
+        let small = thumbnail(&dds, "Swatch.dds", 2, &CancellationToken::new())
+            .expect("DDS thumbnail decoded");
+        assert_eq!(small.size, [2, 2]);
+        assert_eq!(small.pixels, vec![egui::Color32::RED; 4]);
     }
 
     #[test]
