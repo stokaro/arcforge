@@ -16,7 +16,7 @@ import pyatspi
 
 from check_linux_archive_selection import ORIGIN_PROBE, pointer_position
 from check_wayland_archive_go import keys, walk
-from check_wayland_pane_replay import App, Desktop, ocr
+from check_wayland_pane_replay import App, Desktop, center, ocr
 from check_wayland_window_captions import window_state
 from check_x11_archive_open_scroll import xdotool
 
@@ -116,9 +116,11 @@ def replay(application, output, source):
     assert os.environ.get("WAYLAND_DISPLAY") and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
     output.mkdir()
     target = output / "Locked.rar"
-    selected_file = output / "readme.txt"
-    selected_file.write_text(MARKER + "\n", encoding="utf-8")
-    original_input = selected_file.read_bytes()
+    # This is an isolated hosted desktop. Use the native Home shortcut so
+    # GTK can select the file by its row without any location-entry shortcut.
+    selected_file = Path.home() / "readme.txt"
+    original_input = (MARKER + "\n").encode()
+    created_input = False
     desktop = Desktop(scale=1)
     accessibility = pyatspi.Registry.getDesktop(0)
     report = {"status": "incomplete", "stage": "open new archive", "platform": platform.platform(),
@@ -250,63 +252,67 @@ def replay(application, output, source):
                 return
         raise AssertionError("Mozc did not offer the synthetic Japanese candidate")
 
-    def begin_location(path, *, saving=False):
-        expected = str(path)
+    def open_picker_window():
+        return next((node for root in accessibility if app_name(root) == "xdg-desktop-portal-gtk"
+                     for node in shown(root) if node.getRoleName() in {"file chooser", "dialog", "frame"}
+                     and name(node) == "choose files for new archive"), None)
 
-        def picker_windows():
+    def choose_synthetic_input():
+        wait("the active native GTK file chooser", lambda: (window := open_picker_window())
+             and (active(window, pyatspi.STATE_ACTIVE)
+                  or any(active(child, pyatspi.STATE_FOCUSED) for child in shown(window))))
+
+        def find_word(label, region):
+            return next((word for word in ocr(desktop.frame(), region=region)
+                         if word["text"].casefold() == label), None)
+
+        # This hosted Wayland session is fixed at 1440 × 900. The native
+        # chooser's places sidebar sits in the leftmost quarter of the window.
+        home = wait("the Home shortcut in the native chooser",
+                    lambda: find_word("home", (100, 65, 280, 390)))
+        desktop.click(center(home))
+        file_row = wait("the synthetic input row in the native Home folder",
+                        lambda: find_word(selected_file.name, (274, 95, 925, 830)))
+        desktop.click(center(file_row))
+
+        def selected_open():
+            window = open_picker_window()
+            if window is None:
+                return None
+            row = next((node for node in shown(window) if name(node) == selected_file.name), None)
+            if row is not None and (active(row, pyatspi.STATE_SELECTED)
+                                    or active(row.parent, pyatspi.STATE_SELECTED)):
+                return button(shown(window), {"open", "choose", "add"})
+            # Some portal versions expose the cell but omit the selected state.
+            # The stock light chooser paints an opaque blue selected row.
+            sample = (file_row["x"] + file_row["w"] + 25, center(file_row)[1])
+            red, green, blue = desktop.frame().getpixel(sample)
+            if blue > red + 55 and green > red + 25:
+                return button(shown(window), {"open", "choose", "add"})
+            return None
+
+        opened = wait("the selected synthetic file and enabled native Open", selected_open)
+        report["input_selection"] = "Home shortcut, selected readme.txt row, native Open"
+        action(opened)
+
+    def save_location(path):
+        def focused_entry():
             for root in accessibility:
                 if app_name(root) != "xdg-desktop-portal-gtk" and not gtk_helper(root):
                     continue
                 for node in shown(root):
-                    if node.getRoleName() in {"file chooser", "dialog", "frame"}:
-                        if saving and button(shown(node), {"save"}, enabled=False):
-                            yield node
-                        elif not saving and name(node) == "choose files for new archive":
-                            yield node
-
-        def picker_entry(*, focused):
-            for window in picker_windows():
-                for node in shown(window):
                     if (node.getRoleName() in {"entry", "text"}
                             and active(node, pyatspi.STATE_EDITABLE)
-                            and (not focused or active(node, pyatspi.STATE_FOCUSED))):
-                        yield node
+                            and active(node, pyatspi.STATE_FOCUSED)):
+                        return node
+            return None
 
-        def focused_entry():
-            return next(picker_entry(focused=True), None)
-
-        def path_entered():
-            return next((node for node in picker_entry(focused=False) if text(node) == expected), None)
-
-        if saving:
-            wait("the focused Name field in the GTK Save picker", lambda: (field := focused_entry())
-                 is not None and text(field).endswith((".zip", ".rar")))
-        else:
-            wait("the active GTK Open picker", lambda: next(
-                (node for node in picker_windows() if active(node, pyatspi.STATE_ACTIVE)
-                 or any(active(child, pyatspi.STATE_FOCUSED) for child in shown(node))), None))
-
-        # A portal surface can expose its controls before it receives the
-        # keyboard. Each attempt checks that the active picker accepted the
-        # complete path before allowing Return to change the selection.
-        observations = report.setdefault("chooser_path_attempts", [])
-        for attempt in range(1, 4):
-            if not saving:
-                # The slash key opens the location entry and starts an absolute
-                # path even if the file list has the current keyboard focus.
-                keys("slash")
-            try:
-                field = wait("the focused native chooser entry", focused_entry, timeout=3)
-                observations.append({"save": saving, "attempt": attempt,
-                                     "role": field.getRoleName(), "name": field.name})
-                put_on_clipboard(expected)
-                keys("ctrl+a", "ctrl+v")
-                wait("the exact path in the active native chooser", path_entered, timeout=4)
-                break
-            except AssertionError as error:
-                observations.append({"save": saving, "attempt": attempt, "error": str(error)})
-                if attempt == 3:
-                    raise
+        wait("the focused Name field in the GTK Save picker", lambda: (field := focused_entry())
+             is not None and text(field).endswith((".zip", ".rar")))
+        keys("ctrl+a")
+        xdotool("type", "--clearmodifiers", "--delay", "12", str(path))
+        wait("the exact path in the native GTK Save picker", lambda: (field := focused_entry())
+             is not None and text(field) == str(path))
         keys("Return")
 
     def status(needle):
@@ -320,6 +326,9 @@ def replay(application, output, source):
         keys("ctrl+v")
 
     try:
+        with selected_file.open("xb") as fixture:
+            created_input = True
+            fixture.write(original_input)
         app = App(application, output / "create", desktop)
         wait("ArcForge keyboard focus", lambda: any(window.get("keyboard_focus") for window in window_state(app.trace).values()))
         # Change the active layout with the same keys as the normal user. Keep
@@ -332,17 +341,12 @@ def replay(application, output, source):
         keys("ctrl+n")
         choose("Add Files")
         report["stage"] = "choose the synthetic input in the portal"
-        wait("GTK file picker", lambda: button(native(), {"open", "choose", "add"}, enabled=False))
-        begin_location(selected_file)
-        if not button(native(), {"review contents"}):
-            time.sleep(0.5)
-            if button(native(), {"open", "choose", "add"}):
-                choose("Open", "Choose", "Add")
+        choose_synthetic_input()
         choose("Review Contents")
         report["stage"] = "set the RAR format in the native save dialog"
         choose("Choose Destination")
         wait("GTK Save picker", lambda: button(native(), {"save"}, enabled=False))
-        begin_location(target, saving=True)
+        save_location(target)
         if not button(native(), {"options"}):
             time.sleep(0.5)
             if button(native(), {"save"}):
@@ -447,7 +451,7 @@ def replay(application, output, source):
         action(write_button)
         if use_picker:
             wait("the second GTK Save picker", lambda: button(native(), {"save"}, enabled=False))
-            begin_location(target, saving=True)
+            save_location(target)
             time.sleep(0.5)
             if button(native(), {"save"}):
                 choose("Save")
@@ -509,6 +513,8 @@ def replay(application, output, source):
     finally:
         if app is not None:
             app.close()
+        if created_input:
+            selected_file.unlink(missing_ok=True)
         with suppress(OSError, subprocess.SubprocessError):
             subprocess.run(["wl-copy", "--clear"], timeout=3, check=False)
         (output / "password-ime.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
