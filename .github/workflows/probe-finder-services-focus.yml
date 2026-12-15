@@ -1,0 +1,46 @@
+name: Probe focus between packaged Finder Services
+on:
+  push:
+    branches: [probe/finder-services-focus]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  replay:
+    runs-on: macos-15
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: arcforge-aarch64-apple-darwin
+          github-token: ${{ github.token }}
+          run-id: 49603446773
+          path: ${{ runner.temp }}/finder-input
+      - name: Replay the native menu with the exact free build
+        run: |
+          set -euo pipefail
+          bundles=("$RUNNER_TEMP/finder-input"/*.zip)
+          test "${#bundles[@]}" -eq 1
+          (cd "$(dirname "${bundles[0]}")" && shasum -c "$(basename "${bundles[0]}").sha256")
+          ditto -x -k "${bundles[0]}" "$RUNNER_TEMP/finder-bundle"
+          manifests=("$RUNNER_TEMP/finder-bundle"/*/BUILD-INFO.json)
+          test "${#manifests[@]}" -eq 1
+          jq -e '.source_commit=="c3f4ffbd2ddfd87631de8d5f2b62054ada7f069f" and .source_dirty==false
+            and .target=="aarch64-apple-darwin" and .variant=="free"' "${manifests[0]}"
+          app="$(dirname "${manifests[0]}")/ArcForge.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          helper="$RUNNER_TEMP/finder-services-check"
+          swiftc -warnings-as-errors scripts/check_macos_finder_services.swift -o "$helper"
+          for replay in 1 2 3; do
+            "$helper" "$app" "$RUNNER_TEMP/services-replays/$replay"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: finder-services-replays
+          path: ${{ runner.temp }}/services-replays/
+          if-no-files-found: warn
+          retention-days: 7
