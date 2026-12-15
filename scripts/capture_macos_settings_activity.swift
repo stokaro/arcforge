@@ -1913,42 +1913,60 @@ func captureAppStoreEditor() throws {
     }
     let sheet = try awaitState("The watched copy did not offer Update", watchedUpdateSheet)
     try require(shoot("03-watched-change", area: union([window, sheet])), "The Update sheet was not captured")
-    let update = try awaitState("The Update button did not become available") {
-        guard foreground(), let current = watchedUpdateSheet() else { return nil as AXUIElement? }
-        return descendants(current).first { role($0) == "AXButton" && label($0) == "Update" && text($0, "AXEnabled") == "1" }
+    func editorStamp() -> [String: String] {
+        var info = stat()
+        guard lstat(editorCopy.path, &info) == 0 else { return [:] }
+        return [
+            "identity": "\(info.st_dev):\(info.st_ino)",
+            "mtime": "\(info.st_mtimespec.tv_sec).\(info.st_mtimespec.tv_nsec)",
+            "ctime": "\(info.st_ctimespec.tv_sec).\(info.st_ctimespec.tv_nsec)",
+            "size": String(info.st_size)
+        ]
     }
-    try require(Data(contentsOf: editorCopy) == Data((baseline + suffix).utf8),
-                "The watched file does not contain the TextEdit edit")
-    let action = AXUIElementPerformAction(update, kAXPressAction as CFString)
-    try require(action == .success, "Update AXPress failed with \(action.rawValue)")
-    record("pressed Update", keys: "AXPress")
     var observations = [[String: String]]()
     var previous: [String: String] = [:]
     defer { report["after_update"] = observations }
-    _ = try awaitState("The Update did not stage the replacement", timeout: 25) {
-        guard let current = archiveWindow() else { return nil as Bool? }
-        let stagedLabel = "\(entry), Replacement from disk, written when you save"
-        let activeSheet = watchedUpdateSheet()
-        let rowFocus = focused().flatMap(label) ?? ""
-        let rendered = descendants(current)
-        let staged = rendered.contains { role($0) == "AXRow" && label($0) == stagedLabel }
-        let messages = texts(current).filter {
-            ["review", "staged", "archive changed", "could not", "write"].contains(where: $0.localizedCaseInsensitiveContains)
-        }.joined(separator: " | ")
-        let status: [String: String] = [
-            "window": focusedWindow().flatMap { text($0, "AXTitle") } ?? "",
-            "focused": rowFocus,
-            "sheet": activeSheet.map { CFEqual($0, sheet) ? "same" : "another" } ?? "none",
-            "staged": String(staged),
-            "messages": messages,
-            "edited": text(current, "AXEdited") ?? ""
-        ]
-        if status != previous {
-            observations.append(status)
-            previous = status
+    enum UpdateResult {
+        case staged
+        case offeredAgain(AXUIElement)
+    }
+    func updateFrom(_ prompt: AXUIElement, acceptAnother: Bool) throws -> UpdateResult {
+        let update = try awaitState("The Update button did not become available") {
+            guard foreground(), let current = watchedUpdateSheet(), CFEqual(current, prompt) else { return nil as AXUIElement? }
+            return descendants(current).first { role($0) == "AXButton" && label($0) == "Update" && text($0, "AXEnabled") == "1" }
         }
-        let focusInWorkspace = focusedWindow().map { CFEqual($0, current) } == true && role(focused() ?? current) != "AXSheet"
-        return foreground() && (staged || rowFocus == stagedLabel) && focusInWorkspace ? true : nil
+        try require(Data(contentsOf: editorCopy) == Data((baseline + suffix).utf8),
+                    "The watched file does not contain the TextEdit edit")
+        var before = editorStamp()
+        before["step"] = "press Update"
+        observations.append(before)
+        let action = AXUIElementPerformAction(update, kAXPressAction as CFString)
+        try require(action == .success, "Update AXPress failed with \(action.rawValue)")
+        record("pressed Update", keys: "AXPress")
+        return try awaitState("The Update did not stage the replacement", timeout: 25) {
+            guard let current = archiveWindow() else { return nil }
+            let stagedLabel = "\(entry), Replacement from disk, written when you save"
+            let activeSheet = watchedUpdateSheet()
+            let rowFocus = focused().flatMap(label) ?? ""
+            let staged = descendants(current).contains { role($0) == "AXRow" && label($0) == stagedLabel }
+            var status = editorStamp()
+            status["focused"] = rowFocus
+            status["sheet"] = activeSheet.map { CFEqual($0, prompt) ? "same" : "another" } ?? "none"
+            status["staged"] = String(staged)
+            if status != previous {
+                observations.append(status)
+                previous = status
+            }
+            if acceptAnother, let activeSheet, !CFEqual(activeSheet, prompt) {
+                return .offeredAgain(activeSheet)
+            }
+            let focusInWorkspace = focusedWindow().map { CFEqual($0, current) } == true && role(focused() ?? current) != "AXSheet"
+            return foreground() && (staged || rowFocus == stagedLabel) && focusInWorkspace ? .staged : nil
+        }
+    }
+    if case .offeredAgain(let next) = try updateFrom(sheet, acceptAnother: true) {
+        record("ArcForge issued a new Update question after closing the first sheet", keys: "")
+        _ = try updateFrom(next, acceptAnother: false)
     }
     record("verified staged replacement", keys: "")
     try require(Data(contentsOf: file) == before, "Staging modified the source archive before Save")
