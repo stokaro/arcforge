@@ -4,6 +4,11 @@ on:
   pull_request:
     paths:
       - .github/workflows/mac-app-store-candidate.yml
+      - Cargo.lock
+      - Cargo.toml
+      - rust-toolchain.toml
+      - xtask/Cargo.toml
+      - xtask/src/main.rs
       - release/app-store/**
       - release/targets.json
       - scripts/macos_sign.py
