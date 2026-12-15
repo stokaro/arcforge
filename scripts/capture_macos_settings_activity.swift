@@ -2413,7 +2413,7 @@ func chooseSandboxPath(_ destination: URL,
     defer { clipboard.clearContents() }
     try require(clipboard.setString(destination.path, forType: .string), "Could not put the fixture path on the pasteboard")
     try press(Key.v, .maskCommand)
-    _ = try awaitState("Go to Folder did not receive the destination path") {
+    let navigationField = try awaitState("Go to Folder did not receive the destination path") {
         pathField().flatMap { field in
             text(field, "AXValue")?.contains(destination.lastPathComponent) == true ? field : nil
         }
@@ -2421,7 +2421,9 @@ func chooseSandboxPath(_ destination: URL,
     pause(0.6)
     try press(Key.enter)
     _ = try awaitState("Go to Folder did not close the path field") {
-        pathField() == nil ? true : nil
+        // A Save panel can return focus directly to its file name field.
+        if let field = pathField(), CFEqual(field, navigationField) { return nil as Bool? }
+        return true
     }
     try confirm()
 }
