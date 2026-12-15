@@ -1317,11 +1317,17 @@ func replayPasswordIME(_ executable: URL, fixture: URL, output: URL, environment
         try shoot("07-matching-passwords")
         try choose(creation, ["OK"])
         try choose(creation, ["Choose Destination", "Create Archive"])
-        let writingDeadline = Date().addingTimeInterval(4)
-        while !focusedValue(creation).hasSuffix(".rar") && !FileManager.default.fileExists(atPath: archive.path)
-            && Date() < writingDeadline { pause(0.2) }
-        if focusedValue(creation).hasSuffix(".rar") {
-            press(36)
+        try creation.wait("The Save panel or completed archive did not appear", 12) {
+            button(creation, ["Save"]) != nil || FileManager.default.fileExists(atPath: archive.path)
+        }
+        if button(creation, ["Save"]) != nil {
+            try goTo(archive.deletingLastPathComponent(), in: creation)
+            try creation.wait("The reviewed RAR name did not appear in the Save panel") {
+                focusedValue(creation) == archive.lastPathComponent
+                    && button(creation, ["Save"]).flatMap { attribute($0, "AXEnabled") as? Bool } == true
+            }
+            try shoot("08-reviewed-rar-save-panel")
+            try choose(creation, ["Save"])
         }
         try creation.wait("The encrypted RAR was not written and opened", 25) {
             FileManager.default.fileExists(atPath: archive.path) && creation.names() == [fixture.lastPathComponent]
