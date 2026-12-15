@@ -1,6 +1,7 @@
 // Replays Japanese input in inline Rename and in the archive search field.
 //
 // Usage on a hosted runner: probe_macos_rename_ime [EXECUTABLE ARCHIVE OUTPUT]
+// Pass --dead-keys before the three paths to replay a US/ABC dead key.
 // Without arguments it reports the permissions and the input sources.
 //
 // A native window gets the same keys first. It shows how many times Return
@@ -684,11 +685,122 @@ func replay(_ executable: URL, fixture: URL, output: URL, environment: [String: 
     try require(passed, "A scene failed or the archive changed")
 }
 
+func replayDeadKeys(_ executable: URL, fixture: URL, output: URL, environment: [String: String]) throws {
+    try require(environment["RUNNER_ENVIRONMENT"] == "github-hosted", "The display must be isolated")
+    try require(CGPreflightPostEventAccess() && CGPreflightScreenCaptureAccess() && AXIsProcessTrusted(),
+                "Native desktop permissions unavailable")
+    guard let original = currentSource(),
+          let layout = keyboardInputSources(includeDisabled: false)?.first(where: {
+              ["com.apple.keylayout.ABC", "com.apple.keylayout.US"].contains(sourceID($0) ?? "")
+          }),
+          let layoutID = sourceID(layout) else {
+        throw ProbeError(description: "No restorable ABC or US keyboard layout")
+    }
+    defer { _ = TISSelectInputSource(original) }
+    try require(TISSelectInputSource(layout) == noErr, "Could not select the ABC or US layout")
+    pause(1)
+    try require(currentSource().flatMap(sourceID) == layoutID, "The selected layout is not active")
+
+    let originalBytes = try Data(contentsOf: fixture)
+    NSApplication.shared.setActivationPolicy(.accessory)
+    let size = CGSize(width: 900, height: 660)
+    let home = output.appendingPathComponent("settings", isDirectory: true)
+    try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+    let settings: [String: Any] = ["appearance": "light", "favorites_visible": false, "inspector_visible": true,
+                                   "window": ["width": size.width, "height": size.height]]
+    try JSONSerialization.data(withJSONObject: settings).write(to: home.appendingPathComponent("settings.json"))
+    let session = try Session(executable, [fixture.path],
+                              environment.merging(["ARCFORGE_PORTABLE_HOME": home.path]) { _, new in new }, size: size)
+    defer { session.end() }
+
+    let initialRows = ["café reference.txt", "readme.txt"]
+    var report: [String: Any] = [
+        "status": "failed", "platform": ProcessInfo.processInfo.operatingSystemVersionString,
+        "input_source": layoutID, "driver_commit": environment["GITHUB_SHA"] ?? "",
+        "product_commit": environment["REPLAY_SOURCE"] ?? "", "product_run": environment["REPLAY_PRODUCT_RUN"] ?? "",
+        "capture_scale": NSScreen.main?.backingScaleFactor ?? 0,
+    ]
+    func save() throws {
+        try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+            .write(to: output.appendingPathComponent("replay.json"))
+    }
+    func shoot(_ name: String) throws {
+        try capture(output.appendingPathComponent(name + ".png"), frame: session.frame)
+    }
+    func typePrefix() {
+        press(8) // C
+        press(0) // A
+        press(3) // F
+    }
+    do {
+        report["stage"] = "open fixture"
+        try session.wait("The expected archive rows did not appear", 20) { session.names() == initialRows }
+        try require(currentSource().flatMap(sourceID) == layoutID, "Launching ArcForge changed the input source")
+
+        report["stage"] = "show the dead key in Search"
+        try session.openSearch()
+        typePrefix()
+        try session.wait("Search did not receive caf") { session.field()?.name == "search" && session.text() == "caf" }
+        try shoot("01-search-before-accent")
+        press(14, flags: .maskAlternate)
+        try require(session.field()?.name == "search", "The dead key moved focus out of Search")
+        report["search_value_during_accent"] = session.text()
+        try shoot("02-search-accent")
+        press(14)
+        try session.wait("Search did not compose café or filter the expected row") {
+            session.field()?.name == "search" && session.text() == "café" && session.names() == ["café reference.txt"]
+        }
+        report["search_composed"] = session.text()
+        try shoot("03-search-composed")
+        for _ in 0..<3 where session.field()?.name == "search" { press(53) }
+        try session.wait("Escape did not leave Search and restore both rows") {
+            session.field()?.name != "search" && session.names() == initialRows
+        }
+
+        report["stage"] = "compose in inline Rename"
+        try session.openNameEditor("readme.txt")
+        typePrefix()
+        try session.wait("Rename did not replace just the basename") { session.text() == "caf.txt" }
+        press(14, flags: .maskAlternate)
+        try require(session.field() != nil && session.names().contains("readme.txt"),
+                    "The dead key closed Rename or staged a change")
+        report["rename_value_during_accent"] = session.text()
+        try shoot("04-rename-accent")
+        press(14)
+        try session.wait("Rename did not compose café.txt") { session.text() == "café.txt" }
+        report["rename_composed"] = session.text()
+        press(36)
+        try session.wait("Return did not stage café.txt") {
+            session.field() == nil && session.names() == ["café reference.txt", "café.txt"]
+        }
+        try shoot("05-rename-staged")
+
+        report["stage"] = "verify the unchanged source"
+        try require(try Data(contentsOf: fixture) == originalBytes, "The fixture archive changed on disk")
+        report["archive_unchanged"] = true
+        report["status"] = "passed"
+        report.removeValue(forKey: "stage")
+    } catch {
+        report["error"] = String(describing: error)
+        try? shoot("failure")
+        try save()
+        throw error
+    }
+    try save()
+}
+
 if CommandLine.arguments.count == 1 {
     try preflight()
 } else if CommandLine.arguments[1] == "--native", CommandLine.arguments.count == 3,
           ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"] == "github-hosted" {
     showNativeWindow(URL(fileURLWithPath: CommandLine.arguments[2]))
+} else if CommandLine.arguments[1] == "--dead-keys", CommandLine.arguments.count == 5 {
+    try replayDeadKeys(
+        URL(fileURLWithPath: CommandLine.arguments[2]),
+        fixture: URL(fileURLWithPath: CommandLine.arguments[3]),
+        output: URL(fileURLWithPath: CommandLine.arguments[4], isDirectory: true),
+        environment: ProcessInfo.processInfo.environment
+    )
 } else {
     try require(CommandLine.arguments.count == 4, "Pass the executable, fixture and output directory")
     try replay(

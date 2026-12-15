@@ -1,0 +1,85 @@
+name: P2 macOS native input
+
+on:
+  push:
+    branches: [probe/p2-678-macos-input]
+    paths:
+      - .github/workflows/probe-p2-678-macos-input.yml
+      - scripts/probe_macos_rename_ime.swift
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: p2-678-macos-input-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dead-key:
+    name: ABC or US dead key in Search and Rename
+    runs-on: macos-26
+    timeout-minutes: 15
+    env:
+      REPLAY_PRODUCT_RUN: '48766904759'
+      REPLAY_SOURCE: 116db7128d58fe67555ffca33523a2ce26d0dca1
+      REPLAY_TARGET: aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the checksum-verified disk image build from PR 670
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          base="$RUNNER_TEMP/arcforge-dead-key"
+          mkdir -p "$base"/{package,mount,results}
+          gh run download "$REPLAY_PRODUCT_RUN" --repo "$GITHUB_REPOSITORY" \
+            --name "arcforge-$REPLAY_TARGET" --dir "$base/package"
+          cd "$base/package"
+          image="arcforge-0.1.0-dev-$REPLAY_TARGET-unsigned.dmg"
+          shasum -a 256 -c "$image.sha256"
+          jq -e --arg sha "$REPLAY_SOURCE" --arg target "$REPLAY_TARGET" \
+            '.build.source_commit == $sha and .build.source_dirty == false and .build.target == $target' \
+            "$image.evidence.json"
+          hdiutil attach "$image" -readonly -nobrowse -mountpoint "$base/mount"
+          trap 'hdiutil detach "$base/mount"' EXIT
+          ditto "$base/mount/ArcForge.app" "$base/ArcForge.app"
+          xattr -d com.apple.quarantine "$base/ArcForge.app" 2>/dev/null || true
+          executable="$base/ArcForge.app/Contents/MacOS/arcforge"
+          test -x "$executable"
+          file "$executable"
+          {
+            sw_vers
+            sysctl -n hw.model
+            printf 'Package run %s, built commit %s\n' "$REPLAY_PRODUCT_RUN" "$REPLAY_SOURCE"
+            shasum -a 256 "$executable" | awk '{ print "Application SHA-256 " $1 }'
+          } > "$base/results/environment.txt"
+      - name: Replay Search and Rename on the native desktop
+        run: |
+          set -euo pipefail
+          base="$RUNNER_TEMP/arcforge-dead-key"
+          python3 - "$base/Sample.zip" <<'PY'
+          import sys
+          from zipfile import ZipFile
+
+          with ZipFile(sys.argv[1], "x") as archive:
+              archive.writestr("readme.txt", "ArcForge dead-key replay\n")
+              archive.writestr("café reference.txt", "Search fixture\n")
+          PY
+          swiftc scripts/probe_macos_rename_ime.swift -o "$base/replay"
+          "$base/replay" --dead-keys "$base/ArcForge.app/Contents/MacOS/arcforge" \
+            "$base/Sample.zip" "$base/results"
+      - name: Retain native frames and the replay report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-dead-key-replay
+          path: |
+            ${{ runner.temp }}/arcforge-dead-key/results/*.png
+            ${{ runner.temp }}/arcforge-dead-key/results/*.json
+            ${{ runner.temp }}/arcforge-dead-key/results/environment.txt
+          if-no-files-found: warn
+          retention-days: 7
