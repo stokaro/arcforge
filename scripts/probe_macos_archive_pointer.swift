@@ -202,17 +202,24 @@ struct Surface {
 
 func appSurfaces() -> [Surface] { surfaces(ownedBy: application.processIdentifier) }
 
-func surfaces(ownedBy processID: pid_t) -> [Surface] {
-    let list = CGWindowListCopyWindowInfo(
+func onScreenWindows() -> [[String: Any]] {
+    CGWindowListCopyWindowInfo(
         [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
     ) as? [[String: Any]] ?? []
-    return list.compactMap { window in
+}
+
+func windowFrame(_ window: [String: Any]) -> CGRect? {
+    guard let dictionary = window[kCGWindowBounds as String] as? [String: Any] else { return nil }
+    return CGRect(dictionaryRepresentation: dictionary as CFDictionary)
+}
+
+func surfaces(ownedBy processID: pid_t) -> [Surface] {
+    onScreenWindows().compactMap { window in
         guard let owner = window[kCGWindowOwnerPID as String] as? NSNumber,
               owner.int32Value == processID,
               let id = window[kCGWindowNumber as String] as? NSNumber,
               let layer = window[kCGWindowLayer as String] as? NSNumber,
-              let dictionary = window[kCGWindowBounds as String] as? [String: Any],
-              let frame = CGRect(dictionaryRepresentation: dictionary as CFDictionary),
+              let frame = windowFrame(window),
               frame.width > 4, frame.height > 4 else { return nil }
         return Surface(id: id.uint32Value, frame: frame, layer: layer.intValue)
     }
@@ -234,13 +241,22 @@ func element(at point: CGPoint, ownedBy processID: pid_t) -> AXUIElement? {
 }
 
 func titleBarBackground(in frame: CGRect) -> CGPoint? {
+    let windows = onScreenWindows()
     for fraction in [0.34, 0.30, 0.38, 0.27] {
         let point = CGPoint(x: frame.minX + frame.width * fraction, y: frame.minY + 24)
-        guard let hit = element(at: point, ownedBy: application.processIdentifier),
-              let role = attribute(hit, "AXRole") as? String,
-              ["AXWindow", "AXToolbar", "AXGroup", "AXStaticText", "AXUnknown"].contains(role) else { continue }
+        guard let front = windows.first(where: { windowFrame($0)?.contains(point) == true }),
+              (front[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == application.processIdentifier,
+              let visible = windowFrame(front),
+              visible.insetBy(dx: -2, dy: -2).contains(frame),
+              frame.insetBy(dx: -2, dy: -2).contains(visible) else { continue }
+        // Empty space between the title and command groups need not expose
+        // an AX element while the workspace is inactive. The window list
+        // confirms that this point belongs to the original workspace.
+        guard let hit = element(at: point, ownedBy: application.processIdentifier) else { return point }
         var actions: CFArray?
         _ = AXUIElementCopyActionNames(hit, &actions)
+        let role = attribute(hit, "AXRole") as? String
+        if ["AXButton", "AXMenuButton", "AXPopUpButton", "AXTextField"].contains(role ?? "") { continue }
         if !(actions as? [String] ?? []).contains(kAXPressAction as String) { return point }
     }
     return nil
