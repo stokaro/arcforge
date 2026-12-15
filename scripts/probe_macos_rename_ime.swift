@@ -903,23 +903,19 @@ func replayVoiceOverCaptions(_ executable: URL, fixture: URL, output: URL, envir
         guard let node = find(name, role) else { throw ProbeError(description: "\(name) disappeared") }
         let location = try point(node)
         try require(session.frame.contains(location), "\(name) is outside the visible workspace")
-        // The system Item Chooser goes directly to the control, even when
-        // the VO cursor remains in an interactive outline group.
-        let spelling: [Character: CGKeyCode] = [
-            "c": 8, "h": 4, "e": 14, "k": 40, "s": 1, "u": 32, "m": 46,
-            "l": 37, "o": 31, "a": 0, "d": 2, " ": 49, "f": 3,
-        ]
-        let query = name.hasPrefix("Checksum") ? "checksum" : "load full"
-        voiceOverKey(34) // VO-I.
-        pause(0.8)
-        try shoot("item-chooser-\(query.replacingOccurrences(of: " ", with: "-"))-open")
-        for letter in query {
-            guard let code = spelling[letter] else { throw ProbeError(description: "No key code for \(letter)") }
-            press(code)
+        func keyboardFocusIsOnTarget() -> Bool {
+            guard let focus = attribute(session.ax, "AXFocusedUIElement"), CFGetTypeID(focus) == AXUIElementGetTypeID() else { return false }
+            let element = focus as! AXUIElement
+            return CFEqual(node, element) || (label(element) == name && attribute(element, "AXRole") as? String == role)
         }
-        try shoot("item-chooser-\(query.replacingOccurrences(of: " ", with: "-"))-filtered")
-        press(36)
+        let focused = AXUIElementSetAttributeValue(node, "AXFocused" as CFString, kCFBooleanTrue)
         pause(0.7)
+        if !keyboardFocusIsOnTarget() {
+            for _ in 0..<18 where !keyboardFocusIsOnTarget() { press(48) }
+        }
+        try require(keyboardFocusIsOnTarget(), "Keyboard focus could not reach \(name): \(focused.rawValue), \(session.focusAndField())")
+        voiceOverKey(118, shift: true, function: true) // VO-Shift-F4 routes the cursor to keyboard focus.
+        pause(0.9)
     }
     func checksumValue() -> String {
         find("Checksum algorithm", "AXPopUpButton").flatMap { attribute($0, "AXValue") as? String } ?? ""
