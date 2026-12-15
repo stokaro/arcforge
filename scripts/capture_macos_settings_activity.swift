@@ -2177,10 +2177,21 @@ func captureAppStoreHandoff() throws {
     try require(editorDocument() == nil && fixtureCopies().isEmpty && Data(contentsOf: archive) == original,
                 "Cancel opened the entry, left a private copy, or changed the archive")
     report["cancel_left_no_copy_and_preserved_archive"] = true
-    _ = try chooseOther(capture: false)
+    let applicationPicker = try chooseOther(capture: false)
     let textEdit = URL(fileURLWithPath: "/System/Applications/TextEdit.app", isDirectory: true)
     try require(files.fileExists(atPath: textEdit.path), "TextEdit is unavailable")
-    try chooseSandboxPath(textEdit)
+    try chooseSandboxPath(textEdit) {
+        let open = try awaitState("TextEdit could not be opened from the application picker") {
+            descendants(applicationPicker).first {
+                role($0) == "AXButton" && label($0) == "Open" && text($0, "AXEnabled") == "1"
+            }
+        }
+        try require(shoot("02-choose-textedit", area: union([window, applicationPicker])),
+                    "The application picker was not captured")
+        let action = AXUIElementPerformAction(open, "AXPress" as CFString)
+        try require(action == .success, "Open AXPress failed with \(action.rawValue)")
+        record("confirmed the chosen application", keys: "AXPress")
+    }
     let document = try awaitState("The chosen TextEdit application did not open the ZIP entry", timeout: 25, editorDocument)
     guard let url = text(document, "AXDocument").flatMap({ URL(string: $0) }), url.isFileURL else {
         throw Failure("TextEdit did not expose a file URL for the copy")
@@ -2191,7 +2202,7 @@ func captureAppStoreHandoff() throws {
                 && fixtureCopies() == [copy] && Data(contentsOf: copy) == Data(payload.utf8),
                 "The chosen editor did not open the exact private session copy")
     report["explicit_editor_received_private_copy"] = true
-    try require(shoot("02-chosen-editor-copy", area: union([document])), "TextEdit was not captured")
+    try require(shoot("03-chosen-editor-copy", area: union([document])), "TextEdit was not captured")
     guard let close = element(document, "AXCloseButton") else { throw Failure("TextEdit has no close button") }
     let closed = AXUIElementPerformAction(close, "AXPress" as CFString)
     try require(closed == .success, "TextEdit could not close the unmodified copy")
@@ -2206,7 +2217,7 @@ func captureAppStoreHandoff() throws {
             texts(panel).contains { $0.contains(unsupported.lastPathComponent) } ? panel : nil
         }
     }
-    try require(shoot("03-reveal-source-command", area: union([archiveWindow(), failure])), "The reveal command was not captured")
+    try require(shoot("04-reveal-source-command", area: union([archiveWindow(), failure])), "The reveal command was not captured")
     try pressButton("Show in Finder", in: failure)
     let finderWindow = try awaitState("Finder did not select the failed source file") { () -> AXUIElement? in
         guard let finder = NSWorkspace.shared.frontmostApplication,
@@ -2228,7 +2239,7 @@ func captureAppStoreHandoff() throws {
         } ? window : nil
     }
     report["finder_selected_failed_source"] = true
-    try require(shoot("04-finder-selected-source", area: union([finderWindow])), "The selected source was not captured")
+    try require(shoot("05-finder-selected-source", area: union([finderWindow])), "The selected source was not captured")
     try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
     try press(Key.q, .maskCommand)
     _ = try awaitState("ArcForge did not exit after closing the temporary copy") { running() ? nil : true }
@@ -2249,7 +2260,8 @@ func extractionFolderPicker() -> AXUIElement? {
     }
 }
 
-func chooseSandboxPath(_ destination: URL) throws {
+func chooseSandboxPath(_ destination: URL,
+                       confirm: () throws -> Void = { try press(Key.enter) }) throws {
     try press(Key.g, [.maskCommand, .maskShift])
     func pathField() -> AXUIElement? {
         let focus = focused() ?? element(AXUIElementCreateSystemWide(), "AXFocusedUIElement")
@@ -2271,7 +2283,7 @@ func chooseSandboxPath(_ destination: URL) throws {
     _ = try awaitState("Go to Folder did not close the path field") {
         pathField() == nil ? true : nil
     }
-    try press(Key.enter)
+    try confirm()
 }
 
 func appStoreExtractionOptions(for destination: URL,
