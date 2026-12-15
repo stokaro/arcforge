@@ -2891,20 +2891,30 @@ func captureListingCreation(
         "Overview.txt": Data("Design brief for the riverside exhibition.\n".utf8),
         "Palette.txt": Data("Ink, indigo, and warm paper.\n".utf8),
     ]
+    let names = inputs.keys.sorted()
     for (name, data) in inputs {
-        try data.write(to: input.appendingPathComponent(name))
+        let file = input.appendingPathComponent(name)
+        try data.write(to: file)
+        try files.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1768473000)], ofItemAtPath: file.path)
     }
+    try require(files.contentsOfDirectory(atPath: input.path).sorted() == names,
+                "The synthetic creation inputs are incomplete")
 
     try press(Key.n, .maskCommand)
-    let sources = try awaitState("New Archive did not show its input sheet") { currentPicker("Add Folders…") }
-    try pressButton("Add Folders…", in: sources)
-    _ = try? awaitState("New Archive's folder picker", timeout: 3, sandboxOpenPicker)
-    try chooseSandboxPath(input)
-    let selected = try awaitState("New Archive did not accept the selected folder") {
-        currentPicker("Review Contents…").flatMap { sheet in
-            texts(sheet).contains { $0.contains("1 item selected.") } ? sheet : nil
+    for (index, name) in names.enumerated() {
+        let sources = try awaitState("New Archive did not offer to add files") { currentPicker("Add Files…") }
+        try pressButton("Add Files…", in: sources)
+        _ = try? awaitState("New Archive's file picker", timeout: 3, sandboxOpenPicker)
+        try chooseSandboxPath(input.appendingPathComponent(name))
+        let count = index + 1
+        let expected = count == 1 ? "1 item selected." : "\(count) items selected."
+        _ = try awaitState("New Archive did not accept \(name)") {
+            currentPicker("Review Contents…").flatMap { sheet in
+                texts(sheet).contains { $0.contains(expected) } ? sheet : nil
+            }
         }
     }
+    let selected = try awaitState("New Archive did not offer to review both inputs") { currentPicker("Review Contents…") }
     try pressButton("Review Contents…", in: selected)
     let review = try awaitState("The selected files were not visible in the ZIP review") {
         currentPicker("Choose Destination…").flatMap { sheet in
@@ -2940,31 +2950,33 @@ func captureListingCreation(
         _ = try awaitState("The Save panel did not receive the archive name") {
             text(field, "AXValue") == name ? true : nil
         }
+        try require(files.contentsOfDirectory(atPath: destination.path).isEmpty, "New Archive wrote before Save")
         try pressButton("Save", in: save)
     }
 
     let archive = destination.appendingPathComponent(name)
     let created = try awaitState("The paid application did not open the ZIP it created", timeout: 35) {
-        recentArchiveListing(name, entry: input.lastPathComponent)
+        recentArchiveListing(name, entry: names[0])
     }
     let check = run("/usr/bin/python3", ["-I", "-c", """
         import sys, zipfile
         from pathlib import Path
         folder = Path(sys.argv[1])
         with zipfile.ZipFile(sys.argv[2]) as archive:
-            members = [f"{folder.name}/{name}" for name in sorted(p.name for p in folder.iterdir())]
-            assert set(archive.namelist()) == set([folder.name + "/"] + members)
-            assert len(archive.namelist()) == len(members) + 1 and archive.testzip() is None
+            members = sys.argv[3:]
+            assert sorted(archive.namelist()) == members and archive.testzip() is None
             for member in members:
-                assert archive.read(member) == (folder / Path(member).name).read_bytes()
-        """, input.path, archive.path])
+                assert archive.read(member) == (folder / member).read_bytes()
+        """, input.path, archive.path] + names)
     try require(check.status == 0 && files.contentsOfDirectory(atPath: destination.path) == [name],
                 "The saved ZIP did not contain exactly the expected entries: \(check.output)")
     for (name, data) in inputs {
         try require(Data(contentsOf: input.appendingPathComponent(name)) == data, "Creation changed \(name)")
     }
     try require(CFEqual(created, window), "Creation did not return to the listing workspace")
-    report["created_zip_entries"] = inputs.keys.sorted()
+    try require(files.contentsOfDirectory(atPath: input.path).sorted() == names,
+                "Creation changed the input folder's contents")
+    report["created_zip_entries"] = names
     report["creation_inputs_unchanged"] = true
 }
 
