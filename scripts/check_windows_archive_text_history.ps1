@@ -56,8 +56,16 @@ function Assert-Unchanged {
 function Wait-Editor([string]$Expected) {
     $null = Wait-For "focused editor with value '$Expected'" {
         $focused = Get-Focused $app.Id
-        $focused -and $focused.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and
-            (Get-ElementValue $focused) -ceq $Expected
+        if ($focused -and $focused.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit) {
+            $value = Get-ElementValue $focused
+            if ($null -eq $value) {
+                $pattern = $null
+                if ($focused.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$pattern)) {
+                    $value = $pattern.DocumentRange.GetText(-1)
+                }
+            }
+            $value -ceq $Expected
+        }
     }
 }
 
@@ -115,6 +123,7 @@ try {
     $start.UseShellExecute = $false
     $start.WorkingDirectory = $Output
     $start.Environment['ARCFORGE_PORTABLE_HOME'] = $settings
+    $start.Environment['RUST_BACKTRACE'] = '1'
     $start.Environment['TEMP'] = $temp
     $start.Environment['TMP'] = $temp
     $start.ArgumentList.Add('--')
@@ -154,16 +163,22 @@ try {
     Verify-TextHistory 'rename' 'Move me.txt' 'Edited name.txt'
     Send-Chord $app.Id 'Escape'
 
-    $report.stage = 'comment'
+    $report.stage = 'clear archive selection'
     $null = Wait-For 'original name after canceling Rename' { Find-Row $workspace 'Move me.txt' }
     if (-not (Test-Status 'Archive info')) {
         if (-not (Use-EditMenu 'Select none')) { throw 'Edit > Select none is unavailable.' }
     }
     $null = Wait-For 'the archive inspector' { Test-Status 'Archive info' }
+    $report.stage = 'find the archive comment'
     $comment = Wait-For 'the archive comment editor' {
         Find-Typed $workspace 'Comment' ([System.Windows.Automation.ControlType]::Edit)
     }
+    Save-Frame 'comment-before-focus'
+    $report.stage = 'focus the archive comment'
     Click-Element $comment
+    Wait-Editor ''
+    Save-Frame 'comment-focused'
+    $report.stage = 'comment'
     Verify-TextHistory 'comment' '' 'Delivery note'
     $save = Wait-For 'the inspector Save button' {
         $button = Find-Typed $workspace 'Save' ([System.Windows.Automation.ControlType]::Button)
