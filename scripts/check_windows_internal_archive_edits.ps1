@@ -34,7 +34,8 @@ function Save-Frame([string]$Name, [IntPtr]$Window = $workspace) {
 function Row-Point([string]$Name) {
     $row = Wait-For "the visible $Name row" { Find-Row $workspace $Name }
     $bounds = $row.Current.BoundingRectangle
-    [int]($bounds.Left + [Math]::Min(150, $bounds.Width / 2))
+    # Empty horizontal space beside a name starts marquee selection.
+    [int]($bounds.Left + [Math]::Min(58, $bounds.Width / 4))
     [int]($bounds.Top + $bounds.Height / 2)
 }
 
@@ -52,6 +53,8 @@ function Drag-Entry([string]$Name, [string]$Folder, [bool]$Copy) {
     $from = @(Row-Point $Name)
     $to = @(Row-Point $Folder)
     [ArcForgeCaptureDesktop]::Verify($ExpectedDesktop)
+    [ArcForgeDesktop]::ClickAt($workspace, $from[0], $from[1], $true)
+    $null = Wait-For "the $Name drag source selected" { Test-Selected $workspace $Name }
     [ArcForgeDesktop]::DragWithin($workspace, $from[0], $from[1], $to[0], $to[1], $Copy)
 }
 

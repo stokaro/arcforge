@@ -64,7 +64,8 @@ def replay(application, output, source):
     def point(row):
         bounds = row.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
         assert bounds.width > 0 and bounds.height > 4, row.name
-        return (bounds.x + min(160, bounds.width // 2), bounds.y + bounds.height // 2)
+        # Empty horizontal space beside a name starts marquee selection.
+        return (bounds.x + min(58, bounds.width // 4), bounds.y + bounds.height // 2)
 
     def screen(point):
         return tuple(value + offset for value, offset in zip(point, origin))
@@ -80,6 +81,8 @@ def replay(application, output, source):
         start_x, start_y = screen(point(start))
         target_x, target_y = screen(point(target))
         move_to(start)
+        xdotool("click", "1")
+        wait(f"the {member} drag source selected", lambda: selected(member))
         if copy:
             xdotool("keydown", "Control_L")
         try:
