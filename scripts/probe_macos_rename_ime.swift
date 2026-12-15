@@ -1018,7 +1018,11 @@ func replayVoiceOverCaptions(_ executable: URL, fixture: URL, output: URL, envir
     func chooseLowVerbosity() throws {
         let bundleID = "com.apple.VoiceOverUtility"
         let utility = URL(fileURLWithPath: "/System/Applications/Utilities/VoiceOver Utility.app")
-        try require(NSWorkspace.shared.open(utility), "Could not open VoiceOver Utility")
+        voiceOverKey(100, function: true) // VO-Fn-F8 opens VoiceOver Utility.
+        pause(1)
+        if NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty {
+            try require(NSWorkspace.shared.open(utility), "Could not open VoiceOver Utility")
+        }
         var app: NSRunningApplication?
         try session.wait("VoiceOver Utility did not open") {
             app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first
@@ -1036,6 +1040,16 @@ func replayVoiceOverCaptions(_ executable: URL, fixture: URL, output: URL, envir
         func item(_ title: String) -> AXUIElement? {
             nodes().first { semanticName($0).contains(title) && (try? point($0)) != nil }
         }
+        for _ in 0..<4 where item("Verbosity") == nil {
+            if nodes().isEmpty { _ = NSWorkspace.shared.open(utility) }
+            _ = app.activate()
+            pause(1.0)
+        }
+        report["utility_frontmost"] = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
+        report["utility_categories"] = nodes().filter {
+            ["AXStaticText", "AXRow", "AXButton", "AXRadioButton"].contains(attribute($0, "AXRole") as? String ?? "")
+        }.prefix(50).map(semanticName)
+        try shoot("verbosity-utility-opened")
         try session.wait("VoiceOver Utility did not expose the Verbosity category") { item("Verbosity") != nil }
         guard let category = item("Verbosity") else { throw ProbeError(description: "Verbosity category disappeared") }
         try click(point(category))
@@ -1104,7 +1118,9 @@ func replayVoiceOverCaptions(_ executable: URL, fixture: URL, output: URL, envir
         pause(1)
         try shoot("02-voiceover-after-caption-toggle")
 
-        try captureChecksAndPreviews("normal")
+        if environment["ARCFORGE_VOICEOVER_LOW_ONLY"] != "1" {
+            try captureChecksAndPreviews("normal")
+        }
         report["stage"] = "select low speech verbosity in VoiceOver Utility"
         try chooseLowVerbosity()
         report["stage"] = "open a fresh workspace with low speech verbosity"

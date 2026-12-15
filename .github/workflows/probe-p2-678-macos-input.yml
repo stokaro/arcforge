@@ -30,6 +30,7 @@ jobs:
       REPLAY_SOURCE: 116db7128d58fe67555ffca33523a2ce26d0dca1
       REPLAY_TARGET: aarch64-apple-darwin
       REPLAY_SCENARIO: ${{ matrix.scenario }}
+      ARCFORGE_VOICEOVER_LOW_ONLY: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
