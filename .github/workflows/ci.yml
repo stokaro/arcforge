@@ -1098,7 +1098,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scene: [editor, recents, extraction, favorites, quicklook, handoff, recovery, association, split-zip, keychain, clipboard, update]
+        scene: [editor, recents, extraction, favorites, quicklook, handoff, recovery, association, split-zip, keychain, clipboard, update, finder-drop]
     env:
       PACKAGE_COMMIT: ${{ github.sha }}
     steps:
@@ -1237,6 +1237,17 @@ jobs:
           jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
             and .synchronize_cancel_preserved_inputs and .synchronize_staged_without_writing
             and .synchronize_cancel_save_preserved_staged_edit and .synchronize_saved_exact_zip and .failures == []' "$output/report.json"
+      - name: Open a ZIP and add a file using real Finder drops
+        if: matrix.scene == 'finder-drop'
+        run: |
+          set -euo pipefail
+          plutil -extract CFBundleDocumentTypes json -o - "$ARCFORGE_MAS_CI_APP/Contents/Info.plist" | jq -e \
+            'any(.[]; .CFBundleTypeRole == "Editor" and ((.LSItemContentTypes // []) | index("public.zip-archive") != null))'
+          output="$RUNNER_TEMP/arcforge-mas-finder-drop"
+          xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" app-store-finder-drop
+          jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
+            and .finder_drop_opened_zip and .finder_drop_cancel_preserved_inputs
+            and .finder_drop_saved_exact_zip and .failures == []' "$output/report.json"
       - name: Show the ZIP through the App Store Quick Look extension in Finder
         if: matrix.scene == 'quicklook'
         run: |

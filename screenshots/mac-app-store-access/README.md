@@ -318,3 +318,33 @@ the current user's default group. ArcForge repeated the notice after saving.
 | Review the addition, replacement, and removal | [macOS 26 synchronization review](macos-26/04-synchronize-review.png) |
 | Approve the metadata before publishing the replacement | [macOS 15 Save review](macos-15/28-synchronize-save-review.png) |
 | The saved ZIP contains exactly the two expected entries | [macOS 26 saved workspace](macos-26/05-synchronized-zip.png) |
+
+## Open and add files by dropping from Finder
+
+The native replay used the ad hoc-signed paid App Store package from
+`e78f77dca328` and observer `fc11f1c1b` on ARM64 macOS 15.8.3 (24H241)
+and 26.7.3 (25G342). The window captures include the native title bar and show
+the light appearance on a 1,024 × 768 point display at 1×. The package check
+confirmed that the application declares ZIP as an editable document type.
+[macOS 15 report](https://github.com/stokaro/arcforge/actions/runs/49641934938/artifacts/16927847412) ·
+[macOS 26 report](https://github.com/stokaro/arcforge/actions/runs/49641934938/artifacts/16926004482)
+
+1. Open the installed app with its empty workspace. Reveal the synthetic
+   `Field Notes.zip` in Finder and drag its icon onto the ArcForge
+   workspace. The same window opens the ZIP and shows `Kept.txt`, and
+   the source archive retains its original bytes.
+2. Drag `Outside.txt` from the separate **File Source** folder in
+   Finder onto the open archive. The native Add and Replace sheet names the
+   dropped file. Cancel returns to the unedited archive. Repeat the drop
+   and stage it. The ZIP does not change until Save.
+3. Save the prepared changes and approve the metadata review if the app shows
+   it. Independently verify that the ZIP contains exactly `Kept.txt`
+   and `Outside.txt` with the expected payloads and CRCs. The original
+   Finder file remains byte-identical. The replay inventories the fixture and
+   allows only Finder’s own `.DS_Store` metadata alongside the expected files.
+
+| Scene | Original capture |
+| --- | --- |
+| The ZIP opens after dragging its Finder icon into the empty workspace | [macOS 26 opened ZIP](macos-26/06-opened-by-finder-drop.png) |
+| The review names the file dragged from the other Finder folder | [macOS 15 Add and Replace review](macos-15/29-review-finder-drop.png) |
+| The saved ZIP contains exactly the original and added entries | [macOS 26 saved workspace](macos-26/07-finder-drop-saved.png) |

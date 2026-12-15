@@ -78,8 +78,8 @@ write access.
 | --- | --- | --- |
 | Open an archive in the Open panel, also while another one is open | Seen | None |
 | Open from Finder, `open -a ArcForge file` | Seen | None |
-| Drop an archive on the window | Seen: it opens and saves in place without a question | None |
-| Drop files into an open archive | Seen: they are added without a question | None |
+| Drop an archive on the window | The paid development app on macOS 15 and 26 opened a ZIP dropped from Finder in the empty workspace and preserved the original ZIP bytes. [Native replay](../screenshots/mac-app-store-access/README.md#open-and-add-files-by-dropping-from-finder) | None |
+| Drop files into an open archive | A file dragged from a separate Finder folder opens the native Add and Replace review. Cancel preserves the source and archive. Confirming and saving writes the exact original and added entries and preserves the disk file. [Native replay](../screenshots/mac-app-store-access/README.md#open-and-add-files-by-dropping-from-finder) | None |
 | Paste files copied in Finder into an open archive ([#55](https://github.com/stokaro/arcforge/issues/55)) | The paid development app on macOS 15 and 26 uses the Finder file URL without an extra access prompt. Canceling the Add and Replace sheet leaves the archive clean and preserves both source files; accepting and saving writes the exact reviewed payload. [Native replay](../screenshots/mac-app-store-access/README.md#finder-clipboard) | None |
 | Copy an archive entry to Finder (#55) | The paid development app on macOS 15 and 26 sends the exact entry bytes to a Finder folder and preserves the archive. Cut and pasting between ArcForge windows still need separate App Store replays. [Native replay](../screenshots/mac-app-store-access/README.md#finder-clipboard) | None |
 | Extract into a folder chosen in the panel | Seen | None |
