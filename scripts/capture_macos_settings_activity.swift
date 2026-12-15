@@ -2759,10 +2759,9 @@ func captureAppStoreKeychain() throws {
     try press(Key.enter)
     let first = try awaitState("The entered password did not verify all 7 entries", timeout: 25, integrityResult)
     try pressButton("OK", in: first)
-    _ = try awaitState("ArcForge did not report writing the fixture password to Keychain") {
-        texts(window).first { $0.contains("Password remembered in the keychain") }
-    }
-    report["test_password_saved"] = true
+    // A successful test in a different process proves persistence even
+    // when the workspace's transient status line has already changed.
+    pause(1)
     let originalProcess = processIdentifier()
     try press(Key.q, .maskCommand)
     _ = try awaitState("ArcForge did not quit after saving the password") { running() ? nil : true }
@@ -2777,6 +2776,7 @@ func captureAppStoreKeychain() throws {
     try require(shoot("02-keychain-verified-after-relaunch", area: union([restarted, resumed])),
                 "The integrity result after relaunch was not captured")
     try pressButton("OK", in: resumed)
+    report["test_password_saved"] = true
     report["saved_password_verified_entries_after_relaunch"] = 7
 
     let (fileMenu, _) = try openMenu("File")
@@ -2784,10 +2784,8 @@ func captureAppStoreKeychain() throws {
           text(forget, "AXEnabled") == "1" else { throw Failure("File did not offer to forget the open archive's password") }
     AXUIElementSetMessagingTimeout(forget, 1)
     AXUIElementPerformAction(forget, "AXPress" as CFString)
-    _ = try awaitState("ArcForge did not report removing the fixture password from Keychain") {
-        texts(restarted).first { $0.contains("Forgot the password remembered in the keychain for “\(name)”") }
-    }
-    report["test_password_forgotten"] = true
+    record("chose Forget Remembered Password from File", keys: "AXPress")
+    pause(1)
     let secondProcess = processIdentifier()
     try press(Key.q, .maskCommand)
     _ = try awaitState("ArcForge did not quit after forgetting the password") { running() ? nil : true }
@@ -2799,6 +2797,7 @@ func captureAppStoreKeychain() throws {
                 "The renewed password request was not captured")
     try pressButton("Cancel", in: renewed)
     try require(Data(contentsOf: archive) == original, "The Keychain test modified the encrypted ZIP")
+    report["test_password_forgotten"] = true
     report["password_requested_again_after_forgetting"] = true
     report["encrypted_zip_unchanged"] = true
 }
