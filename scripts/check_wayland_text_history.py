@@ -73,8 +73,13 @@ def replay(application, output, source):
         return next((node for node in showing() if node.name == name
                      and node.getRoleName() in {"button", "push button"}), None)
 
-    def edit_action(label):
-        keys("alt+e")
+    def edit_action(field, label):
+        if field == "rename":
+            heading = wait("the Edit menu heading", lambda: next(
+                (node for node in showing() if node.name == "Edit" and node.getRoleName() in MENU_ROLES), None))
+            click(heading)
+        else:
+            keys("alt+e")
 
         def menu_item():
             return next((node for node in showing() if node.getRoleName() in MENU_ROLES
@@ -102,16 +107,32 @@ def replay(application, output, source):
         for action, expected in (("shortcut undo", before), ("shortcut redo", after),
                                  ("menu undo", before), ("menu redo", after)):
             report["stage"] = f"{label} {action}"
-            if action.startswith("menu"):
-                if not edit_action(action.removeprefix("menu ").title()):
-                    steps.append({"action": action, "enabled": False})
-                    keys("ctrl+z" if action.endswith("undo") else "ctrl+shift+z")
+            chord = "ctrl+z" if action.endswith("undo") else "ctrl+shift+z"
+            menu = action.startswith("menu")
+            result = {"action": action, "value": expected, "passed": False}
+            steps.append(result)
+            if menu:
+                result["enabled"] = edit_action(label, action.removeprefix("menu ").title())
             else:
-                keys("ctrl+z" if action.endswith("undo") else "ctrl+shift+z")
-            wait(f"{label} showing {expected!r} after {action}", lambda: editor_value(expected))
+                keys(chord)
+            if not status("1 pending new folder"):
+                raise AssertionError(f"{label} {action} changed archive history")
+            try:
+                if result.get("enabled") is False:
+                    raise AssertionError(f"{action} is disabled")
+                wait(f"{label} showing {expected!r} after {action}", lambda: editor_value(expected))
+                result["passed"] = True
+            except AssertionError as error:
+                workspace = root()
+                result["actual_focused_values"] = list(editor_values(workspace, focused_only=True)) if workspace else []
+                result["error"] = str(error)
+                if not menu:
+                    raise
+                frame(f"{label}-{action.replace(' ', '-')}-failure")
+                keys(chord)
+                wait(f"keyboard recovery after {label} {action}", lambda: editor_value(expected))
             assert status("1 pending new folder"), f"{label} {action} changed archive history"
             assert digest(archive) == original
-            steps.append({"action": action, "value": expected})
         frame(label)
 
     def frame(name):
@@ -169,9 +190,9 @@ def replay(application, output, source):
         assert digest(archive) == original
         report["actions"]["archive_undo_and_redo"] = True
         frame("archive-redo")
-        disabled = [f"{name} {step['action']}" for name in ("search", "rename", "comment")
-                    for step in report["actions"][name] if step.get("enabled") is False]
-        assert not disabled, f"Disabled text history actions: {', '.join(disabled)}"
+        failed = [f"{name} {step['action']}" for name in ("search", "rename", "comment")
+                  for step in report["actions"][name] if not step["passed"]]
+        assert not failed, f"Failed text history actions: {', '.join(failed)}"
         report["status"] = "passed"
         report.pop("stage")
     except Exception:

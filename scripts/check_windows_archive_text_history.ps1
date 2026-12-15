@@ -96,7 +96,7 @@ function Verify-TextHistory([string]$Name, [string]$Before, [string]$After) {
         @{ label = 'menu redo'; keys = 'Ctrl+Y'; menu = 'Redo'; value = $After }
     )) {
         $report.stage = "$Name $($step.label)"
-        if ($step.menu) {
+        if ($step.ContainsKey('menu')) {
             if (-not (Use-EditMenu $step.menu)) {
                 $disabled.Add($report.stage)
                 $steps.Add(@{ action = $step.label; enabled = $false })

@@ -126,7 +126,7 @@ jobs:
         with:
           name: archive-text-history-${{ matrix.target }}
           path: |
-            /tmp/afh-${{ github.run_id }}-${{ github.run_attempt }}/*.log
-            /tmp/afh-${{ github.run_id }}-${{ github.run_attempt }}/*.png
-            /tmp/afh-${{ github.run_id }}-${{ github.run_attempt }}/replay.json
+            ${{ runner.temp }}/arcforge-archive-text-history/*.log
+            ${{ runner.temp }}/arcforge-archive-text-history/*.png
+            ${{ runner.temp }}/arcforge-archive-text-history/replay.json
           retention-days: 14
