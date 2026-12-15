@@ -3328,24 +3328,25 @@ func captureStoreNested() throws {
     report["back_forward_restored_parent"] = true
     if free {
         for (name, reason, scene) in [(encrypted, "is encrypted", "03-nested-encrypted"),
-                                      (disguised, "holds no TAR archive", "04-nested-plain-gzip")] {
+                                      (disguised, "is compressed with gzip and holds no TAR archive", "04-nested-plain-gzip")] {
             try selectEntry(name)
             try press(Key.down, .maskCommand)
-            let alert = try awaitState("The nested refusal did not identify \(name) and its format") {
-                sheets(window).first { sheet in
-                    let message = texts(sheet).joined(separator: " ")
-                    return message.contains(name) && message.contains(archive.lastPathComponent) && message.contains(reason)
-                }
+            let message = "“\(name)” in “\(archive.lastPathComponent)” \(reason)."
+            _ = try awaitState("The parent did not report \(message)") {
+                let current = descendants(window)
+                return current.contains { node in
+                    label(node) == message || text(node, "AXValue") == message
+                } ? true : nil
             }
-            try require(!descendants(alert).contains { text($0, "AXSubrole") == "AXSecureTextField" },
-                        "The free app asked for a password")
-            try require(shoot(scene, area: union([window, alert])), "Could not capture the nested refusal")
-            try press(Key.escape)
-            _ = try awaitState("The parent did not stay open after refusing \(name)") {
-                guard sheets(window).isEmpty, let listed = recentArchiveListing(archive.lastPathComponent, entry: name),
-                      CFEqual(listed, window), row(child) != nil else { return nil as Bool? }
-                return true
-            }
+            guard let listed = recentArchiveListing(archive.lastPathComponent, entry: name),
+                  CFEqual(listed, window), row(child) != nil, let refused = row(name),
+                  text(refused, "AXSelected") == "1", sheets(window).isEmpty,
+                  elements(arcforge, "AXWindows").allSatisfy({ candidate in
+                      !descendants(candidate).contains { text($0, "AXSubrole") == "AXSecureTextField" }
+                  })
+            else { throw Failure("A refused child did not keep its selection in the parent without a password prompt") }
+            try shoot(scene, window: window)
+            record("refused nested entry", keys: "Command-Down", ["status": message])
             try checkParent()
         }
         report["nested_refusals"] = [encrypted, disguised]
