@@ -3345,6 +3345,8 @@ func captureStoreNested() throws {
     try highlight("Open as Archive", in: menu)
     try press(Key.enter)
     try checkChild(tar, listing: route)
+    // Keep the pointer off the row that will return underneath it on Command-Up.
+    clickRow(at: CGPoint(x: display.maxX - 3, y: display.maxY - 3), kinds: [.mouseMoved], button: .left)
     try shoot("03-nested-tar-gz", window: window)
     try press(Key.up, .maskCommand)
     try checkReturn(tar, from: route)
