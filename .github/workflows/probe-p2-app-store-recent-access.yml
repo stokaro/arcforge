@@ -44,7 +44,7 @@ jobs:
             "${manifests[0]}"
           app="$(dirname "${manifests[0]}")/ArcForge.app"
           codesign --verify --deep --strict --verbose=2 "$app"
-          codesign -d --entitlements - "$app" > "$RUNNER_TEMP/app-store-entitlements.plist"
+          codesign -d --entitlements - --xml "$app" > "$RUNNER_TEMP/app-store-entitlements.plist"
           test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$RUNNER_TEMP/app-store-entitlements.plist")" = true
           printf 'ARCFORGE_APP_STORE_APP=%s\n' "$app" >> "$GITHUB_ENV"
       - name: Replay Open Recent after quitting the App Store application
