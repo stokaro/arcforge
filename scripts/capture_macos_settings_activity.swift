@@ -1338,7 +1338,11 @@ func openInUnpacker(_ archive: URL?) throws {
 }
 
 func openPackagedApplication(_ identifier: String, name: String, archive: URL? = nil) throws {
-    let result = run("/usr/bin/open", ["-a", bundle.path] + (archive.map { [$0.path] } ?? []))
+    let trace: [String] = archive.map {
+        let log = output.appendingPathComponent("application-\(look)-\($0.lastPathComponent).log")
+        return ["--stderr", log.path, "--env", "ARCFORGE_TRACE_SOURCE=1"]
+    } ?? []
+    let result = run("/usr/bin/open", trace + ["-a", bundle.path] + (archive.map { [$0.path] } ?? []))
     try require(result.status == 0, "open: \(result.output)")
     let app = try awaitState("\(name) did not start", timeout: 60) {
         NSRunningApplication.runningApplications(withBundleIdentifier: identifier).first {

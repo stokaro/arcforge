@@ -803,10 +803,17 @@ pub(in crate::archive) fn launch_services_opened(
         let (Some(before), Some(after)) = (kept.changed, current.changed) else {
             return false;
         };
+        let last_used = last_used_date(file);
+        if std::env::var_os("ARCFORGE_TRACE_SOURCE").is_some() {
+            eprintln!(
+                "source compare: previous={before} current={after} last-used={last_used:?} open={opened:?} same-length-and-mtime={}",
+                kept.same_length_and_modified(current)
+            );
+        }
         if opened.is_empty() || !kept.same_length_and_modified(current) {
             return false;
         }
-        let Some(used) = last_used_date(file) else {
+        let Some(used) = last_used else {
             return false;
         };
         before < used

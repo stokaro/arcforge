@@ -1,0 +1,44 @@
+name: Trace Unpacker Free open and sandbox bookmark stamps
+on:
+  push:
+    branches: [probe/unpacker-sandbox-stamp]
+permissions:
+  contents: read
+jobs:
+  unpacker:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      PACKAGE_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Select the package SDK
+        run: |
+          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          printf 'DEVELOPER_DIR=%s\nSDKROOT=%s\n' "$DEVELOPER_DIR" "$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: macos-unpacker
+      - name: Build and verify the instrumented package
+        run: |
+          cargo xtask package --target aarch64-apple-darwin --variant unpacker-free
+          cargo xtask verify-package --target aarch64-apple-darwin --variant unpacker-free
+      - name: Capture the fixture's first open in light and dark appearance
+        run: |
+          bundles=(dist-unpacker-free/*.zip)
+          test "${#bundles[@]}" -eq 1
+          ditto -x -k "${bundles[0]}" "$RUNNER_TEMP/unpacker-package"
+          apps=("$RUNNER_TEMP"/unpacker-package/*/"ArcForge Unpacker Free.app")
+          test "${#apps[@]}" -eq 1
+          xcrun swift scripts/capture_macos_settings_activity.swift "${apps[0]}" "$RUNNER_TEMP/unpacker-trace" unpacker
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: macos-unpacker-sandbox-stamps
+          path: |
+            ${{ runner.temp }}/unpacker-trace/report.json
+            ${{ runner.temp }}/unpacker-trace/application-*.log
+          if-no-files-found: warn
+          retention-days: 7

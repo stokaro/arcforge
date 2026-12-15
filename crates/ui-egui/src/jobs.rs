@@ -2133,6 +2133,26 @@ pub(super) fn complete(
     report: &ReportProgress,
     access: &Access,
 ) -> Result<Completed, ArchiveError> {
+    let trace_source = |step: &str| {
+        #[cfg(target_os = "macos")]
+        if std::env::var_os("ARCFORGE_TRACE_SOURCE").is_some()
+            && let Task::Open { path, .. } = &request.task
+            && path
+                .file_name()
+                .is_some_and(|name| name == "Trip Photos.zip")
+        {
+            use std::os::unix::fs::MetadataExt;
+            let now = std::time::UNIX_EPOCH
+                .elapsed()
+                .unwrap_or_default()
+                .as_nanos();
+            let changed = std::fs::metadata(path).ok().map(|metadata| {
+                i128::from(metadata.ctime()) * 1_000_000_000 + i128::from(metadata.ctime_nsec())
+            });
+            eprintln!("open {step}: now={now} ctime={changed:?}");
+        }
+    };
+    trace_source("begin");
     let _recent = match &request.task {
         Task::Open { path, .. } => access.hold_recent_archive(path),
         _ => None,
@@ -2152,12 +2172,15 @@ pub(super) fn complete(
         }
         _ => None,
     };
+    trace_source("before archive open");
     let mut result = execute(request, report);
+    trace_source("after archive open");
     if access.is_sandboxed()
         && let Ok(completed) = &mut result
     {
         if let Some(document) = completed.document() {
             let mut grants = access.hold([document.source.path()]);
+            trace_source("after document grants");
             if document.remember_source {
                 let bookmark = match (&*completed, &request.task) {
                     (
@@ -2189,6 +2212,11 @@ pub(super) fn complete(
                         .and_then(|file| access.make_recent_archive_bookmark(file))
                         .map(|bookmark| (document.snapshot.path().to_owned(), bookmark)),
                 };
+                trace_source(if bookmark.is_some() {
+                    "after bookmark success"
+                } else {
+                    "after bookmark refused"
+                });
                 if let Some(bookmark) = bookmark {
                     let _ = document.recent_archive_bookmark.set(bookmark);
                 }
