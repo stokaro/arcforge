@@ -48,14 +48,17 @@ jobs:
       - name: Unpack and identify the package
         run: |
           set -euo pipefail
-          bundle=arcforge-0.1.0-dev-$TARGET
+          shopt -s nullglob
+          archives=("$RUNNER_TEMP/package-assets"/arcforge-*-"$TARGET"*.zip)
+          test "${#archives[@]}" -eq 1
+          bundle=$(basename "${archives[0]}" .zip)
           out="$RUNNER_TEMP/replay"
           mkdir -p "$out" "$RUNNER_TEMP/package"
           (cd "$RUNNER_TEMP/package-assets" && shasum -a 256 -c "$bundle.zip.sha256")
           ditto -x -k "$RUNNER_TEMP/package-assets/$bundle.zip" "$RUNNER_TEMP/package"
-          build="$RUNNER_TEMP/package/$bundle/BUILD-INFO.json"
+          build="$RUNNER_TEMP/package/$bundle/ArcForge.app/Contents/Resources/BUILD-INFO.json"
           product="${PACKAGE_COMMIT:-$GITHUB_SHA}"
-          jq -e --arg head "$product" '.source_commit == $head and .source_dirty == false' "$build"
+          jq -e --arg head "$product" '.source_commit == $head and .source_dirty == false and .target == "aarch64-apple-darwin"' "$build"
           cp "$build" "$out/BUILD-INFO.json"
           {
             echo "probe_commit=$GITHUB_SHA"
