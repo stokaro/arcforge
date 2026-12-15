@@ -133,13 +133,14 @@ function Focus-Edit([IntPtr]$Window, [IntPtr]$Control) {
         [int]($bounds.Top + $bounds.Height / 2), $true)
 }
 
-function Set-Hiragana([IntPtr]$Window) {
+function Set-Hiragana([IntPtr]$Window, [switch]$AllowProtectedLayout) {
     for ($i = 0; $i -lt 4 -and ([ArcForgeDesktop]::LayoutHandle($Window) -band 0xFFFF) -ne 0x0411; $i++) {
         Press 'Win+Space'
         Start-Sleep -Milliseconds 400
     }
     if (([ArcForgeDesktop]::LayoutHandle($Window) -band 0xFFFF) -ne 0x0411) {
-        throw 'Microsoft Japanese IME did not become active.'
+        if ($AllowProtectedLayout) { return }
+        throw 'Microsoft Japanese IME did not become active in the revealed edit.'
     }
     Press 'Ctrl+CapsLock'
     Start-Sleep -Milliseconds 750
@@ -202,7 +203,13 @@ try {
     $null = Wait-For 'RAR format choice or archive options' {
         (Get-ButtonTarget @('RAR 5', 'Options') @('Button'))
     }
-    if (Get-ButtonTarget @('RAR 5') @('Button')) { Click-Control @('RAR 5') }
+    if (Get-ButtonTarget @('RAR 5') @('Button')) {
+        $report.stage = 'choose RAR 5 compression'
+        Click-Control @('RAR 5')
+        Click-Control @('Normal')
+        Click-Control @('Not solid')
+    }
+    $report.stage = 'enable encryption in the RAR review'
     Click-Control @('Options')
     Click-Control @('Password')
     Click-Control @('Encrypt files')
@@ -212,7 +219,8 @@ try {
 
     $report.stage = 'type in the hidden and revealed fields'
     Focus-Edit $dialog.window $dialog.first
-    Set-Hiragana $dialog.window
+    Set-Hiragana $dialog.window -AllowProtectedLayout
+    $report.hidden_keyboard_layout = '{0:X8}' -f [ArcForgeDesktop]::LayoutHandle($dialog.window)
     foreach ($key in 'A', 'B', 'C') { Press $key }
     Capture '01-hidden-ascii'
     Click-Control @('Show password') @('CheckBox','Button')
