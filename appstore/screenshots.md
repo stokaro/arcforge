@@ -69,13 +69,19 @@ corner colors, window geometry, backing scale, fixture, and product in
 `report.json`.
 
 The rehearsal used development packages from `c3f4ffbd2ddf` and observer
-`cfaae79f4` on macOS 26.7.3 (25G342) ARM64. Each edition browsed a ZIP with an
+`acb07390e` on macOS 26.7.3 (25G342) ARM64. Each edition browsed a ZIP with an
 expanded Documents folder and an image in the inspector, then opened a separate
-text preview. Paid ArcForge picked `Overview.txt` and `Palette.txt` in the
-system open panel, showed both entries in the ZIP review, and created
-`Design Brief.zip` through the system Save panel. The destination stayed empty
-until Save. An independent ZIP reader verified the two names, payloads, and CRCs.
-The input directory, source files, and open sample ZIP stayed unchanged.
+text preview.
+
+Paid ArcForge picked `Overview.txt` and `Palette.txt` in the system open
+panel, showed both entries in the ZIP review, and created `Design Brief.zip`
+through the system Save panel. The destination stayed empty until Save. The
+replay renamed `Overview.txt` to `Exhibition Notes.txt`, captured the edited
+state, checked Undo and Redo, and saved `Design Brief Revised.zip` through
+Save As. An independent ZIP reader verified entry names, CRCs, and payloads
+after each write. The original ZIP, sample archive, and input files kept their
+bytes. Finally the replay captured the selected extraction options and verified
+that only `Exhibition Notes.txt` was extracted with the exact source bytes.
 
 Unpacker Free previewed `Captions.txt`, selected `Route.txt` from
 `Field Notes.tar.gz`, used the system destination panel, and captured the
@@ -83,8 +89,8 @@ extraction options and completion. Before confirming extraction, the output
 folder was empty. Afterward, it contained only `Route.txt` with the original
 bytes. Unpacker Free preserved its ZIP and TAR.GZ. The workspace stayed at
 1440 × 900 points on a 2× display.
-[Paid ArcForge originals and exports](https://github.com/stokaro/arcforge/actions/runs/49620658007/artifacts/16917654908) ·
-[Unpacker Free originals and exports](https://github.com/stokaro/arcforge/actions/runs/49620658007/artifacts/16917929631).
+[Paid ArcForge originals and exports](https://github.com/stokaro/arcforge/actions/runs/49623564879/artifacts/16920701358) ·
+[Unpacker Free originals and exports](https://github.com/stokaro/arcforge/actions/runs/49623564879/artifacts/16919467741).
 
-Before submission, complete the remaining paid-product scenes and repeat the
-capture with the signed candidates.
+Before submission, finish the paid password-protected archive scene and repeat
+the capture with the signed candidates.
