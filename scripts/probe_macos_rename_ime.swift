@@ -254,7 +254,8 @@ final class Session {
     let ax: AXUIElement
     let frame: CGRect
 
-    init(_ executable: URL, _ arguments: [String], _ environment: [String: String], size: CGSize) throws {
+    init(_ executable: URL, _ arguments: [String], _ environment: [String: String], size: CGSize,
+         captureOnLaunchFailure: URL? = nil) throws {
         process.executableURL = executable
         process.arguments = arguments
         process.environment = environment
@@ -264,7 +265,11 @@ final class Session {
         do {
             frame = try windowFrame(for: process, size: size, display: CGDisplayBounds(CGMainDisplayID())).0
         } catch {
-            process.terminate()
+            if let captureOnLaunchFailure {
+                try? capture(captureOnLaunchFailure, frame: CGDisplayBounds(CGMainDisplayID()))
+            }
+            if process.isRunning { process.terminate() }
+            process.waitUntilExit()
             throw error
         }
     }
@@ -1062,7 +1067,8 @@ func replayPasswordIME(_ executable: URL, fixture: URL, output: URL, environment
             "window": ["width": size.width, "height": size.height],
         ]
         try JSONSerialization.data(withJSONObject: settings).write(to: home.appendingPathComponent("settings.json"))
-        return try Session(executable, args, environment.merging(["ARCFORGE_PORTABLE_HOME": home.path]) { _, new in new }, size: size)
+        return try Session(executable, args, environment.merging(["ARCFORGE_PORTABLE_HOME": home.path]) { _, new in new },
+                           size: size, captureOnLaunchFailure: output.appendingPathComponent("launch-\(homeName).png"))
     }
     func windowNodes(_ session: Session) -> [AXUIElement] {
         let roots = attribute(session.ax, "AXWindows") as? [AXUIElement] ?? []
@@ -1159,10 +1165,6 @@ func replayPasswordIME(_ executable: URL, fixture: URL, output: URL, environment
 
     do {
         report["stage"] = "choose the input file through New Archive"
-        // Make Japanese Romaji the previous input source so the real
-        // Control-Space shortcut selects it once the field takes focus.
-        try require(TISSelectInputSource(japanese) == noErr && TISSelectInputSource(original) == noErr,
-                    "Could not prepare the two input sources")
         let creation = try start([], homeName: "settings-create")
         defer {
             if creation.process.isRunning {
@@ -1206,6 +1208,8 @@ func replayPasswordIME(_ executable: URL, fixture: URL, output: URL, environment
         try focusPassword(creation)
         // A secure AppKit editor can decline the IME switch. The revealed
         // value, after the same hardware keys as the issue, must still be abc.
+        // Prepare the Romaji history when ArcForge has the foreground.
+        // The visible-field shortcut uses this history after the layout reset.
         report["secure_input_source_switch_status"] = TISSelectInputSource(japanese)
         pause(0.7)
         report["secure_input_source"] = currentSource().flatMap(sourceID) ?? ""
@@ -1217,8 +1221,11 @@ func replayPasswordIME(_ executable: URL, fixture: URL, output: URL, environment
         report["hidden_ascii_verified"] = true
         press(0, flags: .maskCommand)
         press(51)
-        try require(TISSelectInputSource(original) == noErr, "Could not reset the layout before the shortcut")
+        try require(TISSelectInputSource(japanese) == noErr && TISSelectInputSource(original) == noErr,
+                    "Could not set the previous layout for Control-Space")
         pause(0.4)
+        try require(NSWorkspace.shared.frontmostApplication?.processIdentifier == creation.process.processIdentifier,
+                    "Changing the input source took focus away from ArcForge")
         try focusPassword(creation)
         try selectJapaneseFromFocusedField()
         report["visible_input_source_before_keys"] = currentSource().flatMap(sourceID) ?? ""
