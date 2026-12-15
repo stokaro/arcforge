@@ -3042,6 +3042,11 @@ func captureListing() throws {
             _ = try awaitState("The selected extraction sheet did not settle within the frame") {
                 bounds(panel).flatMap { !$0.isEmpty && tarFrame.contains($0) ? true : nil }
             }
+            // The context click can leave a row tooltip underneath the sheet.
+            let margin = CGPoint(x: display.minX + 5, y: display.midY)
+            CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
+                    mouseCursorPosition: margin, mouseButton: .left)?.post(tap: .cghidEventTap)
+            pause(0.5)
             try capture(name, window: workspace, frame: tarFrame)
         }
         try require(Data(contentsOf: tarGz) == tarBefore, "The listing capture changed the source TAR.GZ")
