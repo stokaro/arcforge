@@ -104,7 +104,9 @@ try {
     $progress = Wait-Dialog @('Cancel extraction', 'Cancel') 'Writing and checking files'
     Save-Frame '01-late-extraction' $progress
     $null = Move-FocusTo $app.Id @('Cancel extraction', 'Cancel')
-    Press 'Enter'
+    # The progress dialog has no default action. Space presses its focused
+    # push button, while Enter is reserved for a dialog's default action.
+    Press 'Space'
 
     $report.stage = 'canceled extraction report'
     $terminal = Wait-Dialog @('Done') 'Extraction canceled'
