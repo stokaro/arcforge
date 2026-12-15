@@ -1,0 +1,81 @@
+name: Probe native Mac App Store listing screenshots
+on:
+  push:
+    branches: [probe/app-store-listing-capture]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  capture:
+    name: Listing capture (${{ matrix.variant }})
+    runs-on: macos-26
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: app-store
+            bundle: ArcForge.app
+            mode: app-store-listing-paid
+          - variant: unpacker-free
+            bundle: ArcForge Unpacker Free.app
+            mode: app-store-listing-free
+    env:
+      PACKAGE_COMMIT: c3f4ffbd2ddfd87631de8d5f2b62054ada7f069f
+      VARIANT: ${{ matrix.variant }}
+      BUNDLE: ${{ matrix.bundle }}
+      MODE: ${{ matrix.mode }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mas-dev-slice-${{ matrix.variant }}-aarch64-apple-darwin
+          github-token: ${{ github.token }}
+          run-id: 49603446775
+          path: ${{ runner.temp }}/listing-input
+      - name: Verify the exact App Store development bundle
+        run: |
+          set -euo pipefail
+          bundles=("$RUNNER_TEMP/listing-input"/*.zip)
+          test "${#bundles[@]}" -eq 1
+          (cd "$(dirname "${bundles[0]}")" && shasum -c "$(basename "${bundles[0]}").sha256")
+          ditto -x -k "${bundles[0]}" "$RUNNER_TEMP/listing-bundle"
+          manifests=("$RUNNER_TEMP/listing-bundle"/*/BUILD-INFO.json)
+          test "${#manifests[@]}" -eq 1
+          jq -e --arg sha "$PACKAGE_COMMIT" --arg variant "$VARIANT" \
+            '.source_commit == $sha and .source_dirty == false and .target == "aarch64-apple-darwin" and .variant == $variant' "${manifests[0]}"
+          app="$(dirname "${manifests[0]}")/$BUNDLE"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign --display --entitlements - --xml "$app" > "$RUNNER_TEMP/listing-entitlements.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$RUNNER_TEMP/listing-entitlements.plist")" = true
+          printf 'ARCFORGE_LISTING_APP=%s\n' "$app" >> "$GITHUB_ENV"
+      - name: Capture the native listing workspace and preview at 2×
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/app-store-listing"
+          mkdir -p "$output"
+          helper="$RUNNER_TEMP/listing-display"
+          xcrun clang -fobjc-arc -framework AppKit -framework CoreGraphics scripts/probe_macos_retina_display.m -o "$helper"
+          "$helper" "$output/display.json" > "$output/display.log" 2>&1 &
+          display_pid=$!
+          trap 'kill "$display_pid" 2>/dev/null || true' EXIT
+          for _ in {1..100}; do
+            if [[ -s "$output/display.json" ]]; then break; fi
+            kill -0 "$display_pid"
+            sleep 0.1
+          done
+          export ARCFORGE_PROBE_DISPLAY_ID
+          ARCFORGE_PROBE_DISPLAY_ID=$(jq -er '.display_id' "$output/display.json")
+          xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_LISTING_APP" "$output" "$MODE"
+          jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha and .development_reference
+            and .listing_backing_scale == 2 and ([.listing_scenes[].scene] == ["01-browse-zip", "02-preview-text"])
+            and all(.listing_scenes[]; .pixels == [2880, 1800]) and .source_zip_unchanged and .failures == []' "$output/report.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: app-store-listing-${{ matrix.variant }}
+          path: ${{ runner.temp }}/app-store-listing/
+          if-no-files-found: warn
+          retention-days: 7
