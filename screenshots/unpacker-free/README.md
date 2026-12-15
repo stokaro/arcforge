@@ -30,3 +30,26 @@ The [capture artifact](https://github.com/stokaro/arcforge/actions/runs/49050981
 records one observation failure in each appearance. The original observer
 counted the system's AutoFill > Passwords… entry among the archive commands.
 The source captures and all other replay stages completed.
+
+## Format recognition through Launch Services
+
+The [development package run](https://github.com/stokaro/arcforge/actions/runs/49478107778)
+produced the ad hoc signed Unpacker Free bundle from source `0f1bc442`.
+The [native replay](https://github.com/stokaro/arcforge/actions/runs/49483476612)
+at driver commit `41c21450` verified the bundle checksum and signature,
+then opened each fixture through Launch Services on macOS 15.8.3 (24H241)
+at 1024 × 768 points and 1×. The report records 70 observations and identical
+before and after digests for all 11 fixtures. It also reran the original
+light and dark scenes with the updated menu observer, with no failures.
+The three workspace captures include the system title bar. The four alerts
+are screen regions of the native dialog over the workspace.
+
+| Fixture | Observed result | Capture |
+| --- | --- | --- |
+| Trip Photos.dat | Opened as ZIP and listed Captions.txt | [Workspace](macos-15/light/17-renamed-zip-light.png) |
+| Station Notes.tgz | Opened as gzip-wrapped TAR and listed Route.txt | [Workspace](macos-15/light/18-tgz-archive-light.png) |
+| Route Plan.zip | Opened as gzip-wrapped TAR and listed Route.txt | [Workspace](macos-15/light/19-renamed-tar-gz-light.png) |
+| Plain Notes.tar.gz | Refused and identified the uncompressed TAR | [Alert](macos-15/light/20-raw-tar-refused-light.png) |
+| Compressed Note.tgz | Refused the gzip stream because it holds no TAR | [Alert](macos-15/light/21-gzip-stream-refused-light.png) |
+| Packed Notes.tar.bz2 | Refused and identified the bzip2 stream | [Alert](macos-15/light/22-bzip2-tar-refused-light.png) |
+| Packed Data.zip | Refused and identified the 7-Zip content | [Alert](macos-15/light/23-seven-zip-refused-light.png) |
