@@ -98,6 +98,29 @@ class StoreCleanupTests(unittest.TestCase):
                 self.assertEqual(len(observations), 4)
                 self.assertEqual(store.inactive(observations), expected)
 
+    def test_teardown_attempts_every_step_after_a_finder_timeout(self):
+        with tempfile.TemporaryDirectory() as root:
+            installed = Path(root) / check.APP_NAME
+            installed.mkdir()
+            timeout = subprocess.TimeoutExpired("osascript", 10)
+            failure = subprocess.CalledProcessError(1, ["pluginkit"])
+            with patch.object(check, "run", side_effect=[timeout, failure, completed("")]) as run:
+                errors = store.remove_test_app(installed)
+            self.assertEqual(len(errors), 2)
+            self.assertEqual([call.args[0] for call in run.call_args_list],
+                             ["osascript", "pluginkit", check.LSREGISTER])
+            self.assertFalse(installed.exists())
+
+    def test_tree_removal_failure_is_reported(self):
+        with tempfile.TemporaryDirectory() as root:
+            installed = Path(root) / check.APP_NAME
+            installed.mkdir()
+            with (patch.object(check, "run", return_value=completed("")),
+                  patch.object(store.shutil, "rmtree", side_effect=OSError("busy"))):
+                errors = store.remove_test_app(installed)
+            self.assertEqual(len(errors), 1)
+            self.assertIn("busy", errors[0])
+
     def test_leftover_bundle_or_missing_sample_is_a_failure(self):
         clean = {"bundle_exists": False, "offered": False, "providers": 0}
         self.assertFalse(store.inactive([clean]))

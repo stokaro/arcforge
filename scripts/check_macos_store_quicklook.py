@@ -48,6 +48,28 @@ def after_removal(probe: Path, fixture: Path, installed: Path, attempts: int = 2
     return observations
 
 
+def remove_test_app(installed: Path) -> list:
+    """Attempt every cleanup step even if Finder stops responding."""
+    errors = []
+    commands = [("osascript", "-e", 'tell application "Finder" to close every window')]
+    if installed.exists():
+        commands.extend([
+            ("pluginkit", "-r", installed / quicklook.APPEX),
+            (quicklook.LSREGISTER, "-u", installed),
+        ])
+    for command in commands:
+        try:
+            quicklook.run(*command, timeout=30)
+        except (OSError, subprocess.SubprocessError) as error:
+            errors.append(str(error))
+    if installed.exists():
+        try:
+            shutil.rmtree(installed)
+        except OSError as error:
+            errors.append(str(error))
+    return errors
+
+
 def inspect(source: Path, output: Path, commit: str) -> dict:
     installed = Path.home() / "Applications" / quicklook.APP_NAME
     if installed.exists():
@@ -109,13 +131,7 @@ def inspect(source: Path, output: Path, commit: str) -> dict:
             report["error"] = str(error)
             report["failure_capture"] = quicklook.failure_screenshot(output / "failure.png")
         finally:
-            quicklook.run("osascript", "-e", 'tell application "Finder" to close every window', check=False)
-            if installed.exists():
-                try:
-                    quicklook.run("pluginkit", "-r", extension, check=False)
-                    quicklook.run(quicklook.LSREGISTER, "-u", installed, check=False)
-                finally:
-                    shutil.rmtree(installed)
+            report["cleanup_errors"] = remove_test_app(installed)
         if report.get("preview_verified"):
             try:
                 # A Launch Services dump can retain the deleted path even after
@@ -129,10 +145,10 @@ def inspect(source: Path, output: Path, commit: str) -> dict:
                 }
                 samples = after_removal(probe, fixture, installed)
                 report["after_removal"] = samples
-                if inactive(samples):
+                if not report["cleanup_errors"] and inactive(samples):
                     report["status"] = "passed"
             except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as error:
-                report["cleanup_error"] = str(error)
+                report["cleanup_errors"].append(str(error))
     return report
 
 
