@@ -30,6 +30,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Archive selection variants](archive-selection-variants/README.md) | Shift range, Ctrl add and remove, Select All, blank-space deselection, and inactive-window appearance on Windows, GNOME, and Plasma |
 | [Internal archive edits](archive-internal-edits/README.md) | New Folder, pointer moves, Ctrl-drag copies, and independent verification of the saved ZIP |
 | [Undo and Redo in archive text fields](archive-text-history/README.md) | Text history, staged comments, and archive history with an unchanged source ZIP |
+| [Desktop Help actions](desktop-help/README.md) | Default handlers, redacted diagnostics, Desktop Setup, and settings file reveal on Wayland |
 | [Archive open scroll position](archive-open-scroll/README.md) | Escape or Cancel retain scroll on Linux X11, Windows x64, and macOS ARM64. A replacement archive returns to the first row |
 | [Windows File after canceling Save](windows-file-menu-after-picker/README.md) | Alt+F as soon as the native Save dialog returns focus, with enabled commands and a successful CSV retry |
 | [Go folder commands](archive-folder-go/README.md) | Open Folder, Enclosing Folder, and history on macOS, Windows Server, Linux X11, GNOME Wayland, and Plasma Wayland |
