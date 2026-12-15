@@ -1098,7 +1098,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scene: [editor, recents, extraction, favorites, quicklook, handoff, recovery, association, split-zip, keychain, clipboard, update, finder-drop]
+        scene: [editor, path, recents, extraction, favorites, quicklook, handoff, recovery, association, split-zip, keychain, clipboard, update, finder-drop]
     env:
       PACKAGE_COMMIT: ${{ github.sha }}
     steps:
@@ -1125,14 +1125,19 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$app"
           printf 'ARCFORGE_MAS_CI_APP=%s\n' "$app" >> "$GITHUB_ENV"
       - name: Save a watched archive member through TextEdit
-        if: matrix.scene == 'editor'
+        if: matrix.scene == 'editor' || matrix.scene == 'path'
+        env:
+          SCENE: ${{ matrix.scene }}
         run: |
           set -euo pipefail
           export ARCFORGE_TEXTEDIT_REPLAY="$RUNNER_TEMP/arcforge-mas-textedit-replay"
-          output="$RUNNER_TEMP/arcforge-mas-editor"
+          output="$RUNNER_TEMP/arcforge-mas-$SCENE"
           xcrun swiftc scripts/replay_macos_textedit_save.swift -o "$ARCFORGE_TEXTEDIT_REPLAY"
-          xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" app-store-editor
-          jq -e '.copy_in_app_container and .copy_in_private_session and .editor.replacement_observed
+          xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" "app-store-$SCENE"
+          jq -e --arg sha "$PACKAGE_COMMIT" --arg scene "$SCENE" '
+            .package_source_commit == $sha and .failures == []
+            and ($scene != "path" or (.typed_path_opened and .typed_path_cancel_preserved_archive))
+            and .copy_in_app_container and .copy_in_private_session and .editor.replacement_observed
             and .editor_update_staged and .archive_unchanged_before_save and .zip_verified_after_save' "$output/report.json"
       - name: Reopen a saved archive and ask again after it moves
         if: matrix.scene == 'recents'
@@ -1412,10 +1417,8 @@ jobs:
           path: ${{ runner.temp }}/stream-interop/report.json
           if-no-files-found: warn
           retention-days: 14
-  # The native legs package the free edition of macOS (#784). This job packages
-  # the full one, as the paid direct download has it before the signature, and
-  # tests the code that asks for the variant in the free edition. Like the App
-  # Store variant it compiles every dependency again, so it runs on main only.
+  # The native jobs ship the free edition on macOS (#784). Build the
+  # paid direct edition separately on main and on ci-screenshots PRs.
   macos-full:
     if: ${{ !inputs.macos_signing_smoke && !inputs.sign_macos && (github.ref == 'refs/heads/main' || contains(github.event.pull_request.labels.*.name, 'ci-screenshots')) }}
     name: Full edition macOS ARM64
@@ -1449,6 +1452,17 @@ jobs:
         run: |
           cargo xtask verify-package --target "$TARGET"
           cargo xtask verify-dmg --target "$TARGET"
+      - name: Exercise direct path entry, TextEdit, and the Midnight Commander helper
+        run: bash scripts/check_macos_full_integration.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: macos-direct-replay
+          path: |
+            ${{ runner.temp }}/arcforge-direct-replay/*.json
+            ${{ runner.temp }}/arcforge-direct-replay/*.png
+          if-no-files-found: warn
+          retention-days: 7
       - name: Clippy and tests of the code that asks for the variant in the free edition
         env:
           RUSTFLAGS: --cfg arcforge_variant="free"

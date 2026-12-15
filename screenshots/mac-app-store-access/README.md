@@ -122,6 +122,20 @@ includes the panel's native controls. Accessibility and image recognition
 confirmed the rendered content and the absence of Open in ArcForge. Escape
 closed the panel, and the fixture directory retained just the unchanged ZIP.
 
+The [universal replay](https://github.com/stokaro/arcforge/actions/runs/49650902093)
+used the paid ad hoc build from `e78f77dca328` and observer `1362436a0452`.
+On macOS 15.8.3 (24H241) on [Intel](https://github.com/stokaro/arcforge/actions/runs/49650902093/artifacts/16929829869)
+and [Apple silicon](https://github.com/stokaro/arcforge/actions/runs/49650902093/artifacts/16932036257),
+and on [macOS 26.7.3 (25G342) on Apple silicon](https://github.com/stokaro/arcforge/actions/runs/49650902093/artifacts/16931064174),
+NSWorkspace offered the installed app for the fixture ZIP. The same Finder
+preview checks passed. After explicitly unregistering and removing the test
+bundle, two consecutive observations found the bundle gone, no handler at
+that path, and no ArcForge preview provider in PlugInKit. The report records
+Launch Services database paths separately because a record can outlive
+its file. No database entry for the app or extension remained in these
+three runs. The App Store install, update, and removal test in
+[#668](https://github.com/stokaro/arcforge/issues/668) remains open.
+
 ## Pinned folder after relaunch
 
 The [native Files replay](https://github.com/stokaro/arcforge/actions/runs/49587054123/artifacts/16903120937)
@@ -348,3 +362,26 @@ confirmed that the application declares ZIP as an editable document type.
 | The ZIP opens after dragging its Finder icon into the empty workspace | [macOS 26 opened ZIP](macos-26/06-opened-by-finder-drop.png) |
 | The review names the file dragged from the other Finder folder | [macOS 15 Add and Replace review](macos-15/29-review-finder-drop.png) |
 | The saved ZIP contains exactly the original and added entries | [macOS 26 saved workspace](macos-26/07-finder-drop-saved.png) |
+
+## Open by Path in the paid editions
+
+The [native comparison](https://github.com/stokaro/arcforge/actions/runs/49649196893)
+ran on macOS 15.8.3 (24H241) on Apple silicon. The observer at `9a70c2d6c8d7`
+entered the same kind of plain text path through **File → Open by Path**
+in a fresh workspace. Both images include native window chrome and the sheet
+in light appearance at 1× on a 1,024 × 768 point display.
+
+| Edition | Result |
+| --- | --- |
+| [App Store development build](https://github.com/stokaro/arcforge/actions/runs/49649196893/artifacts/16931695628) at `e78f77dca328` | [The system selected the requested ZIP](macos-15/30-open-by-path-allow.png). Cancel preserved its bytes and returned to the empty workspace. Retrying required consent again. Allow opened the expected listing. TextEdit received a session copy in the app container. |
+| [Full direct build](https://github.com/stokaro/arcforge/actions/runs/49649196893/artifacts/16933700385) at `9a70c2d6c8d7` | The path opened immediately and appeared in portable settings without a bookmark. TextEdit received a private copy outside the container. [The update sheet](macos-15/31-direct-editor-update.png) offered to stage the change. |
+
+Both runs used a synthetic `Editor Round Trip.zip`. After TextEdit replaced
+`Synthetic Editor Notes.txt`, choosing **Update** staged the change and left
+the ZIP byte-identical. After **Save**, an independent ZIP reader verified
+the exact entry names, both payloads including `Untouched.txt`, and their CRCs.
+
+The full-edition check also sent a two-panel selection to the bundled
+`arcforge-cli __mc-extract --other-panel` and verified the extracted bytes
+and the unchanged ZIP. This exercises the Midnight Commander helper protocol.
+The interactive Midnight Commander menu was outside this run.

@@ -22,12 +22,12 @@
 // not let it read a path from its command line.
 //
 // Set ARCFORGE_TEXTEDIT_REPLAY to the compiled TextEdit input driver for
-// "app-store-editor" or "app-store-recovery", which both edit a private copy.
+// the editor, path and recovery modes, which edit a private copy.
 // Usage: capture_macos_settings_activity ARCFORGE_APP OUTPUT_DIRECTORY [MODE]
 // Modes: free-edition, unpacker, app-store-recents, app-store-editor,
 // app-store-extraction, app-store-favorites, app-store-handoff, app-store-recovery,
 // app-store-association, app-store-split-zip, app-store-keychain, app-store-clipboard,
-// app-store-update, app-store-finder-drop,
+// app-store-update, app-store-finder-drop, app-store-path, full-editor,
 // app-store-listing-paid, app-store-listing-free.
 // Run it only on a disposable hosted runner: it drives the real desktop and
 // changes its appearance, keyboard settings and default applications.
@@ -159,6 +159,8 @@ try require(AXIsProcessTrusted() && CGPreflightPostEventAccess() && CGPreflightS
             "Accessibility, input or screen capture permission is unavailable")
 let freeEdition = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "free-edition"
 let unpacker = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "unpacker"
+let fullEditor = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "full-editor"
+let appStorePath = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-path"
 let appStoreRecents = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-recents"
 let appStoreEditor = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-editor"
 let appStoreExtraction = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-extraction"
@@ -174,10 +176,10 @@ let appStoreKeychain = CommandLine.arguments.count == 4 && CommandLine.arguments
 let listingPaid = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-listing-paid"
 let listingFree = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-listing-free"
 let listingCapture = listingPaid || listingFree
-let storeReplay = appStoreRecents || appStoreEditor || appStoreExtraction || appStoreFavorites
+let packagedReplay = fullEditor || appStorePath || appStoreRecents || appStoreEditor || appStoreExtraction || appStoreFavorites
     || appStoreHandoff || appStoreRecovery || appStoreAssociation || appStoreSplitZip || appStoreKeychain
     || appStoreClipboard || appStoreUpdate || appStoreFinderDrop
-try require(freeEdition || unpacker || storeReplay || listingCapture || CommandLine.arguments.count == 3,
+try require(freeEdition || unpacker || packagedReplay || listingCapture || CommandLine.arguments.count == 3,
             "Pass ArcForge.app, an output directory, and any capture mode")
 
 let bundle = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
@@ -392,17 +394,18 @@ func audit(_ window: AXUIElement) -> [String: Any] {
 
 // MARK: Starting and stopping
 
-func start(_ archive: URL) throws {
+func start(_ archive: URL?) throws {
     application = Process()
     application.executableURL = bundle.appendingPathComponent("Contents/MacOS/arcforge")
-    application.arguments = [archive.path]
+    application.arguments = archive.map { [$0.path] } ?? []
     application.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": home.path]) { _, new in new }
     application.standardOutput = FileHandle(forWritingAtPath: "/dev/null")
     try application.run()
     arcforge = AXUIElementCreateApplication(application.processIdentifier)
     AXUIElementSetMessagingTimeout(arcforge, 2)
-    _ = try awaitState("ArcForge did not show \(archive.lastPathComponent)", timeout: 60) {
-        archiveWindow().flatMap { text($0, "AXTitle") }?.contains(archive.lastPathComponent)
+    _ = try awaitState("ArcForge did not show \(archive?.lastPathComponent ?? "the empty workspace")", timeout: 60) {
+        guard let archive else { return archiveWindow().map { _ in true } }
+        return archiveWindow().flatMap { text($0, "AXTitle") }?.contains(archive.lastPathComponent) == true ? true : nil
     }
     NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
     _ = try awaitState("ArcForge did not become active") { foreground() ? true : nil }
@@ -2034,9 +2037,89 @@ func captureAppStoreRecents() throws {
     }
 }
 
-// MARK: App Store external editor
+// MARK: Open by Path in the paid editions
 
-func captureAppStoreEditor(recoverAfterRestart: Bool = false) throws {
+/// A plain string, with no Finder URL or grant attached, in the real AppKit
+/// path field. The sandboxed edition needs another panel for this new file.
+func openByPath(_ file: URL, entry: String, sandboxed: Bool) throws {
+    if sandboxed {
+        try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
+    } else {
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: false)
+        try start(nil)
+    }
+    let before = try Data(contentsOf: file)
+    let workspace = try awaitState("Open by Path needs an empty workspace") { emptyWorkspace() }
+    let clipboard = NSPasteboard.general
+    defer { clipboard.clearContents() }
+    func enterPath() throws {
+        let (menu, _) = try openMenu("File")
+        guard let item = elements(menu).first(where: { label($0) == "Open by Path…" && text($0, "AXEnabled") == "1" })
+        else { throw Failure("Open by Path is unavailable in the File menu") }
+        AXUIElementSetMessagingTimeout(item, 1)
+        AXUIElementPerformAction(item, "AXPress" as CFString)
+        let prompt = try awaitState("Open by Path did not focus the native field") {
+            guard let alert = currentPicker("Open"), texts(alert).contains("Open Archive by Path"),
+                  let field = focused(), role(field) == "AXTextField",
+                  descendants(alert).contains(where: { CFEqual(field, $0) }) else { return nil as AXUIElement? }
+            return alert
+        }
+        clipboard.clearContents()
+        try require(clipboard.setString(file.path, forType: .string), "Could not copy the path as text")
+        try press(Key.a, .maskCommand)
+        try press(Key.v, .maskCommand)
+        _ = try awaitState("The path field did not show the entire path") {
+            focused().flatMap { text($0, "AXValue") == file.path ? true : nil }
+        }
+        try pressButton("Open", in: prompt)
+    }
+    try enterPath()
+    if sandboxed {
+        let grant = try awaitState("The store app did not ask for file access") { currentPicker("Allow") }
+        try require(shoot("00-allow-path", area: union([workspace, grant])), "The file selection was not captured")
+        try pressButton("Cancel", in: grant)
+        _ = try awaitState("Cancel did not return to the empty workspace") {
+            guard currentPicker("Allow") == nil, let empty = emptyWorkspace(), CFEqual(empty, workspace),
+                  focusedWindow().map({ CFEqual($0, workspace) }) == true else { return nil as Bool? }
+            return true
+        }
+        try require(Data(contentsOf: file) == before, "Cancel changed the archive")
+        report["typed_path_cancel_preserved_archive"] = true
+        try enterPath()
+        let retry = try awaitState("Open by Path did not ask again for access") { currentPicker("Allow") }
+        try pressButton("Allow", in: retry)
+    }
+    let opened = try awaitState("Open by Path did not show the archive's own listing") {
+        currentPicker("Allow") ?? recentArchiveListing(file.lastPathComponent, entry: entry)
+    }
+    try require(CFEqual(opened, workspace) && currentPicker("Allow") == nil, "Unexpected file access prompt")
+    try require(Data(contentsOf: file) == before, "Opening the typed path changed the archive")
+    report["typed_path_opened"] = true
+    if !sandboxed {
+        let settings = home.appendingPathComponent("settings.json")
+        let path = file.path.utf8.map { String(format: "%02x", $0) }.joined()
+        _ = try awaitState("The direct app did not record the path in portable settings") {
+            guard let data = try? Data(contentsOf: settings),
+                  let values = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let recents = values["recent_archives"] as? [[String: String]],
+                  recents.first?["encoding"] == "unix-bytes-hex", recents.first?["value"] == path,
+                  values["recent_archive_bookmarks"] == nil else { return nil as Bool? }
+            return true
+        }
+        report["portable_recent_without_bookmark"] = true
+    }
+}
+
+func emptyWorkspace() -> AXUIElement? {
+    guard let workspace = archiveWindow(), buttons(workspace).contains("Open Archive…"),
+          !descendants(workspace).contains(where: { role($0) == "AXOutline" && label($0) == "Archive contents" })
+    else { return nil }
+    return workspace
+}
+
+// MARK: External editor
+
+func captureEditor(recoverAfterRestart: Bool = false) throws {
     guard let editorReplay = environment["ARCFORGE_TEXTEDIT_REPLAY"] else {
         throw Failure("Pass the TextEdit save replay executable")
     }
@@ -2058,8 +2141,12 @@ func captureAppStoreEditor(recoverAfterRestart: Bool = false) throws {
     try require(made.status == 0, "Could not make the editor fixture")
     let before = try Data(contentsOf: file)
     report["package_source_commit"] = environment["PACKAGE_COMMIT"]
-    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge", archive: file)
-    let window = try awaitState("The archive handed off by Launch Services did not open") {
+    if fullEditor || appStorePath {
+        try openByPath(file, entry: entry, sandboxed: appStorePath)
+    } else {
+        try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge", archive: file)
+    }
+    let window = try awaitState("The archive for TextEdit did not open") {
         recentArchiveListing(name, entry: entry)
     }
     guard let row = namedArchiveRow(entry, in: window) else {
@@ -2950,11 +3037,7 @@ func captureAppStoreFinderDrop() throws {
     report["package_source_commit"] = environment["PACKAGE_COMMIT"]
     try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
     let window = try awaitState("The installed app did not show an empty workspace") {
-        guard let workspace = archiveWindow(),
-              buttons(workspace).contains("Open Archive…"),
-              !descendants(workspace).contains(where: { role($0) == "AXOutline" && label($0) == "Archive contents" })
-        else { return nil as AXUIElement? }
-        return workspace
+        emptyWorkspace()
     }
 
     func hit(_ point: CGPoint, owner: pid_t) -> Bool {
@@ -3883,12 +3966,14 @@ if listingCapture {
     exit(failures.isEmpty ? 0 : 1)
 }
 
-if storeReplay {
+if packagedReplay {
     try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
     if appStoreRecents {
         stage("App Store recent archive after a clean restart") { try captureAppStoreRecents() }
+    } else if fullEditor || appStorePath {
+        stage("Open by Path and save through TextEdit") { try captureEditor() }
     } else if appStoreEditor {
-        stage("App Store TextEdit round trip") { try captureAppStoreEditor() }
+        stage("App Store TextEdit round trip") { try captureEditor() }
     } else if appStoreExtraction {
         stage("App Store extraction and destination authorization") { try captureAppStoreExtraction() }
     } else if appStoreClipboard {
@@ -3902,7 +3987,7 @@ if storeReplay {
     } else if appStoreHandoff {
         stage("App Store native Open With, temporary copy, and Finder reveal") { try captureAppStoreHandoff() }
     } else if appStoreRecovery {
-        stage("App Store edited copy recovery after termination") { try captureAppStoreEditor(recoverAfterRestart: true) }
+        stage("App Store edited copy recovery after termination") { try captureEditor(recoverAfterRestart: true) }
     } else if appStoreAssociation {
         stage("App Store default application denial") { try captureAppStoreAssociationDenial() }
     } else if appStoreSplitZip {
