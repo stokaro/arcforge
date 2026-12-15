@@ -46,6 +46,16 @@ public static class ArcForgePasswordReplay {
         }, IntPtr.Zero);
         return point;
     }
+    public static int[] RevealGlyphPoint(IntPtr dialog, int dpi) {
+        IntPtr checkbox = GetDlgItem(dialog, 107); // REVEAL in password_dialog.rs
+        if (checkbox == IntPtr.Zero || !IsWindowVisible(checkbox) || !IsWindowEnabled(checkbox)
+            || !GetWindowRect(checkbox, out Rect bounds))
+            return null;
+        int offset = Math.Max(1, (7 * dpi + 48) / 96);
+        if (bounds.Right <= bounds.Left + offset || bounds.Bottom <= bounds.Top) return null;
+        return new[] { bounds.Left + offset, (bounds.Top + bounds.Bottom) / 2 };
+    }
+
     public static bool PasswordsMatch(IntPtr dialog) {
         IntPtr hint = GetDlgItem(dialog, 106); // MATCH in password_dialog.rs
         IntPtr ok = GetDlgItem(dialog, 1); // IDOK
@@ -124,6 +134,14 @@ function Get-ButtonTarget([string[]]$Names, [string[]]$Roles) {
 function Click-Control([string[]]$Names, [string[]]$Roles = @('Button')) {
     $target = Wait-For "the enabled $($Names -join '/') control" { Get-ButtonTarget $Names $Roles }
     [ArcForgeDesktop]::ClickAt($target.window, $target.x, $target.y, $true)
+}
+
+function Click-RevealGlyph([IntPtr]$Window) {
+    if ((Foreground) -ne $Window) { throw 'The Windows password dialog is no longer in the foreground.' }
+    $point = [ArcForgePasswordReplay]::RevealGlyphPoint($Window, [ArcForgeDesktop]::GetDpiForWindow($Window))
+    if ($null -eq $point) { throw 'The native Show password checkbox is not available.' }
+    # The IME prediction popup can cover the caption while leaving the glyph visible.
+    [ArcForgeDesktop]::ClickAt($Window, $point[0], $point[1], $true)
 }
 
 function Get-PasswordDialog([bool]$Confirm) {
@@ -266,7 +284,7 @@ try {
     $report.hidden_keyboard_layout = '{0:X8}' -f [ArcForgeDesktop]::LayoutHandle($dialog.window)
     foreach ($key in 'A', 'B', 'C') { Press $key }
     Capture '01-hidden-ascii'
-    Click-Control @('Show password') @('CheckBox','Button')
+    Click-RevealGlyph $dialog.window
     Focus-Edit $dialog.window $dialog.first
     if ([ArcForgePasswordReplay]::RevealedValue($dialog.first) -cne 'abc') {
         throw 'The hidden editor did not enter the three ASCII keystrokes.'
@@ -321,10 +339,10 @@ try {
         throw 'The pending word unexpectedly changed the already committed prefix.'
     }
     Capture '05-reading-before-hide'
-    Click-Control @('Show password') @('CheckBox','Button')
+    Click-RevealGlyph $dialog.window
     if (-not [ArcForgePasswordReplay]::IsHidden($dialog.first)) { throw 'Visibility did not toggle.' }
     Capture '06-hidden'
-    Click-Control @('Show password') @('CheckBox','Button')
+    Click-RevealGlyph $dialog.window
     if ((Foreground) -ne $dialog.window -or [ArcForgePasswordReplay]::RevealedValue($dialog.first) -cnotin @($word, "$word$reading")) {
         if ((Foreground) -eq $dialog.window -and -not [ArcForgePasswordReplay]::IsHidden($dialog.first)) {
             $report.revealed_synthetic_text = [ArcForgePasswordReplay]::RevealedValue($dialog.first)
