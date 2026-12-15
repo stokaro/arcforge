@@ -3056,10 +3056,16 @@ func captureAppStoreFinderDrop() throws {
     }
 
     func sourcesIntact(_ archiveBytes: Data) throws -> Bool {
-        try Data(contentsOf: archive) == archiveBytes && Data(contentsOf: incoming) == incomingText
-            && files.contentsOfDirectory(atPath: fixture.path).sorted() == [archives.lastPathComponent, inputs.lastPathComponent]
-            && files.contentsOfDirectory(atPath: archives.path) == [archive.lastPathComponent]
-            && files.contentsOfDirectory(atPath: inputs.path) == [incoming.lastPathComponent]
+        let rootEntries = try files.contentsOfDirectory(atPath: fixture.path).sorted()
+        let archiveEntries = try files.contentsOfDirectory(atPath: archives.path).sorted()
+        let inputEntries = try files.contentsOfDirectory(atPath: inputs.path).sorted()
+        report["finder_drop_fixture_inventory"] = ["root": rootEntries, "archives": archiveEntries, "inputs": inputEntries]
+        // Finder can save its icon-view state in a folder the replay reveals.
+        // Apply that exception only to the two Finder source folders.
+        return try Data(contentsOf: archive) == archiveBytes && Data(contentsOf: incoming) == incomingText
+            && rootEntries == [archives.lastPathComponent, inputs.lastPathComponent]
+            && archiveEntries.filter { $0 != ".DS_Store" } == [archive.lastPathComponent]
+            && inputEntries.filter { $0 != ".DS_Store" } == [incoming.lastPathComponent]
     }
 
     try dragFromFinder(archive)
