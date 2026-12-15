@@ -2844,9 +2844,8 @@ func captureListing() throws {
         recentArchiveListing(fixture.lastPathComponent, entry: "Image.png")
     }
     var size = CGSize(width: 1440, height: 900)
-    var origin = CGPoint(x: display.midX - size.width / 2, y: display.minY + 28)
-    let frame = CGRect(origin: origin, size: size)
-    try require(display.contains(frame), "The virtual display is too small to hold the listing workspace")
+    var origin = CGPoint(x: display.midX - size.width / 2, y: display.minY + 38)
+    try require(display.contains(CGRect(origin: origin, size: size)), "The virtual display is too small to hold the listing workspace")
     guard let axPosition = AXValueCreate(.cgPoint, &origin), let axSize = AXValueCreate(.cgSize, &size) else {
         throw Failure("Could not prepare the listing workspace dimensions")
     }
@@ -2858,17 +2857,20 @@ func captureListing() throws {
     try require(AXUIElementSetAttributeValue(window, "AXSize" as CFString, axSize) == .success
                 && AXUIElementSetAttributeValue(window, "AXPosition" as CFString, axPosition) == .success,
                 "Could not resize the listing workspace")
-    _ = try awaitState("The listing workspace did not settle at 1440 × 900 points") {
-        bounds(window) == frame ? true : nil
+    let frame = try awaitState("The listing workspace did not settle at 1440 × 900 points on the Retina display") {
+        bounds(window).flatMap { observed in
+            report["observed_listing_window"] = [observed.minX, observed.minY, observed.width, observed.height]
+            return observed.size == size && display.contains(observed) ? observed : nil
+        }
     }
 
-    func clickListingRow(_ name: String, double: Bool = false) throws {
+    func clickListingRow(_ name: String, expand: Bool = false) throws {
         let row = try awaitState("The listing does not expose \(name)") {
             namedArchiveRow(name, in: window).flatMap(bounds)
         }
         let point = CGPoint(x: row.minX + 75, y: row.midY)
         clickRow(at: point, kinds: [.mouseMoved, .leftMouseDown, .leftMouseUp], button: .left)
-        if double { try press(Key.right) }
+        if expand { try press(Key.right) }
     }
 
     var scenes: [[String: Any]] = []
@@ -2898,7 +2900,7 @@ func captureListing() throws {
         report["listing_scenes"] = scenes
     }
 
-    try clickListingRow("Documents", double: true)
+    try clickListingRow("Documents", expand: true)
     _ = try awaitState("Documents did not expand in the workspace") { namedArchiveRow("Guide.txt", in: window) }
     try clickListingRow("Image.png")
     _ = try awaitState("The PNG preview did not settle in the inspector") {
