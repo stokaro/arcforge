@@ -1115,7 +1115,7 @@ jobs:
           xcrun swiftc scripts/replay_macos_textedit_save.swift -o "$ARCFORGE_TEXTEDIT_REPLAY"
           xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" app-store-editor
           jq -e '.copy_in_app_container and .copy_in_private_session and .editor.replacement_observed
-            and .archive_unchanged_before_save and .zip_verified_after_save' "$output/report.json"
+            and .editor_update_staged and .archive_unchanged_before_save and .zip_verified_after_save' "$output/report.json"
       - name: Upload the App Sandbox editor replay
         if: always() && !cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1203,6 +1203,14 @@ jobs:
         run: |
           cargo xtask test --variant unpacker-free
           cargo xtask check --variant unpacker-free
+      - name: Upload the Unpacker Free bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          # Not arcforge-*: the release check takes every artifact of that name.
+          name: unpacker-free-bundle-aarch64-apple-darwin
+          path: dist-unpacker-free/
+          if-no-files-found: error
+          retention-days: 14
       - name: Capture the verified Unpacker Free app
         id: capture-unpacker
         if: contains(github.event.pull_request.labels.*.name, 'ci-screenshots')
@@ -1220,14 +1228,6 @@ jobs:
         with:
           name: macos-unpacker-free-capture
           path: ${{ runner.temp }}/unpacker-free-capture/
-          if-no-files-found: error
-          retention-days: 14
-      - name: Upload the Unpacker Free bundle
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          # Not arcforge-*: the release check takes every artifact of that name.
-          name: unpacker-free-bundle-aarch64-apple-darwin
-          path: dist-unpacker-free/
           if-no-files-found: error
           retention-days: 14
   filename-conformance:
