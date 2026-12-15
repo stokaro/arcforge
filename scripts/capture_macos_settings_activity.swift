@@ -2864,8 +2864,13 @@ func captureListing() throws {
         }
     }
 
+    func outlineRow(_ name: String) -> AXUIElement? {
+        descendants(window).first { role($0) == "AXOutline" && label($0) == "Archive contents" }
+            .flatMap { namedArchiveRow(name, in: $0) }
+    }
+
     func listingRow(_ name: String) throws -> AXUIElement {
-        try awaitState("The listing does not expose \(name)") { namedArchiveRow(name, in: window) }
+        try awaitState("The archive outline does not expose \(name)") { outlineRow(name) }
     }
 
     func selectListingRow(_ name: String) throws {
@@ -2873,7 +2878,7 @@ func captureListing() throws {
         try require(AXUIElementSetAttributeValue(row, "AXFocused" as CFString, kCFBooleanTrue) == .success,
                     "Could not focus \(name)")
         _ = try awaitState("The listing did not select \(name)") {
-            namedArchiveRow(name, in: window).flatMap { text($0, "AXSelected") == "1" ? true : nil }
+            outlineRow(name).flatMap { text($0, "AXSelected") == "1" ? true : nil }
         }
     }
 
