@@ -107,13 +107,58 @@ function Observe-Web([string]$Label, [string]$Name, [scriptblock]$AcceptAddress)
     $report.actions[$Name] = @{ target_verified = $true; foreground = $true }
 }
 
+function Click-Visible([IntPtr]$Window, $Element) {
+    $rect = $Element.Current.BoundingRectangle
+    [ArcForgeDesktop]::ClickAt($Window, [int]($rect.Left + $rect.Width / 2),
+        [int]($rect.Top + $rect.Height / 2), $true)
+}
+
+function Notepad-Shows([IntPtr]$Window, [string]$Expected) {
+    $document = [System.Windows.Automation.ControlType]::Document
+    $edit = [System.Windows.Automation.ControlType]::Edit
+    foreach ($type in @($document, $edit)) {
+        $condition = [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::ControlTypeProperty, $type)
+        $elements = (Get-Root $Window).FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)
+        foreach ($element in $elements) {
+            if (-not (Test-Shown $element)) { continue }
+            $value = Get-ElementValue $element
+            if ($null -eq $value) {
+                $pattern = $null
+                if ($element.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$pattern)) {
+                    $value = $pattern.DocumentRange.GetText($Expected.Length + 4)
+                }
+            }
+            if ($value -and $value.Replace("`r`n", "`n").TrimEnd() -ceq $Expected) { return $true }
+        }
+    }
+    return $false
+}
+
 function Observe-Document([string]$Label, [string]$Name, [string]$Relative) {
     $file = [IO.Path]::GetFullPath((Join-Path $bundle $Relative))
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "The package is missing $Relative." }
+    $expected = [IO.File]::ReadAllText($file).Replace("`r`n", "`n").TrimEnd()
     Use-Help $Label
+    $usedChooser = [Collections.Generic.List[bool]]::new()
     $window = Wait-For "the document viewer for $Relative" {
         $foreground = [ArcForgeDesktop]::GetForegroundWindow()
         if ($foreground -eq $workspace -or $foreground -eq [IntPtr]::Zero) { return }
+        if ([ArcForgeDesktop]::ClassOf($foreground) -ceq 'Open With') {
+            if ($usedChooser.Count) { return }
+            $notepad = Find-Named $foreground 'Notepad'
+            if ($notepad -and (Test-Shown $notepad)) {
+                Capture "$Name-open-with" $foreground
+                Click-Visible $foreground $notepad
+                $once = Wait-For 'the enabled Just once button' {
+                    $button = Find-Named $foreground 'Just once'
+                    if ($button -and (Test-Shown $button) -and $button.Current.IsEnabled) { $button }
+                }
+                Click-Visible $foreground $once
+                $usedChooser.Add($true)
+            }
+            return
+        }
         $address = Browser-Address $foreground
         if ($address -and $address.StartsWith('file:///') -and ([Uri]$address).LocalPath -eq $file) {
             return $foreground
@@ -121,13 +166,16 @@ function Observe-Document([string]$Label, [string]$Name, [string]$Relative) {
         $processId = [int][ArcForgeDesktop]::ProcessOf($foreground)
         $process = Get-CimInstance Win32_Process -Filter "ProcessId = $processId"
         $title = [ArcForgeDesktop]::Title($foreground)
-        if ($process -and $process.CommandLine -and $process.CommandLine.Contains($file, [StringComparison]::OrdinalIgnoreCase) -and
-            $title.Contains([IO.Path]::GetFileNameWithoutExtension($file), [StringComparison]::OrdinalIgnoreCase)) {
-            $foreground
+        if ($process -and $title.Contains([IO.Path]::GetFileNameWithoutExtension($file), [StringComparison]::OrdinalIgnoreCase)) {
+            if (($process.CommandLine -and $process.CommandLine.Contains($file, [StringComparison]::OrdinalIgnoreCase)) -or
+                ($process.Name -ieq 'notepad.exe' -and (Notepad-Shows $foreground $expected))) {
+                $foreground
+            }
         }
     } 25
     Capture $Name $window
-    $report.actions[$Name] = @{ document = $Relative; target_verified = $true; foreground = $true }
+    $report.actions[$Name] = @{ document = $Relative; target_verified = $true; foreground = $true
+        used_system_chooser = $usedChooser.Count -gt 0 }
 }
 
 try {
