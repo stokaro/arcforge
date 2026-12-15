@@ -926,7 +926,7 @@ pub struct ArchiveWorkspace {
     /// another, and the child Forward opens again (#54).
     levels: Levels<KeptLevel>,
     recent_archives: Vec<PathBuf>,
-    pending_recent_archive: Option<PathBuf>,
+    pending_recent_archive: Option<(PathBuf, Option<Vec<u8>>)>,
     favorites_query: String,
     files_search_focus_pending: bool,
     pane_focus_requested: Option<pane_focus::Pane>,
@@ -4952,7 +4952,8 @@ impl ArchiveWorkspace {
         // The worker has checked the original and resolved source paths.
         if document.remember_source {
             RecentArchiveChange::Opened(path.clone()).apply(&mut self.recent_archives);
-            self.pending_recent_archive = Some(path);
+            self.pending_recent_archive =
+                Some((path, document.recent_archive_bookmark.get().cloned()));
         }
         self.status = view_status(
             rows.len(),
