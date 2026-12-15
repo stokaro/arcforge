@@ -1098,7 +1098,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scene: [editor, path, recents, extraction, favorites, quicklook, handoff, recovery, association, split-zip, keychain, clipboard, update, finder-drop]
+        scene: [editor, path, recents, extraction, favorites, quicklook, handoff, recovery, association, split-zip, keychain, clipboard, transfer, update, finder-drop]
     env:
       PACKAGE_COMMIT: ${{ github.sha }}
     steps:
@@ -1253,6 +1253,18 @@ jobs:
           jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
             and .finder_drop_opened_zip and .finder_drop_cancel_preserved_inputs
             and .finder_drop_saved_exact_zip and .failures == []' "$output/report.json"
+      - name: Move a file between two sandboxed ArcForge windows and verify both ZIPs
+        if: matrix.scene == 'transfer'
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/arcforge-mas-transfer"
+          xcrun swiftc scripts/check_macos_file_transfer.swift -o "$RUNNER_TEMP/transfer-test"
+          "$RUNNER_TEMP/transfer-test" "$ARCFORGE_MAS_CI_APP" "$output"
+          jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha and .variant == "app-store"
+            and .result == "passed" and .failures == [] and .killed == []
+            and (.steps | length == 5 and all(.result == "passed"))
+            and .steps[2].source == [] and .steps[2].target == ["Outside.txt","notes.txt","target.txt"]
+            and .steps[2].verified_saved_payloads == true' "$output/report.json"
       - name: Show the ZIP through the App Store Quick Look extension in Finder
         if: matrix.scene == 'quicklook'
         run: |
@@ -1264,8 +1276,19 @@ jobs:
               and ([keys[] | select(startswith("com.apple.security.temporary-exception"))] | length == 0)'
           python3 -B scripts/check_macos_store_quicklook.py --app "$ARCFORGE_MAS_CI_APP" \
             --output "$RUNNER_TEMP/arcforge-mas-quicklook" --commit "$PACKAGE_COMMIT"
+      - name: Upload the transfer report and frames without the fixture directories
+        if: always() && !cancelled() && matrix.scene == 'transfer'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-app-store-transfer
+          path: |
+            ${{ runner.temp }}/arcforge-mas-transfer/report.json
+            ${{ runner.temp }}/arcforge-mas-transfer/*.png
+            ${{ runner.temp }}/arcforge-mas-transfer/failed-*.txt
+          if-no-files-found: warn
+          retention-days: 14
       - name: Upload the App Sandbox replay
-        if: always() && !cancelled()
+        if: always() && !cancelled() && matrix.scene != 'transfer'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos-app-store-${{ matrix.scene }}

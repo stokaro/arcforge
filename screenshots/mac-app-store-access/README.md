@@ -385,3 +385,33 @@ The full-edition check also sent a two-panel selection to the bundled
 `arcforge-cli __mc-extract --other-panel` and verified the extracted bytes
 and the unchanged ZIP. This exercises the Midnight Commander helper protocol.
 The interactive Midnight Commander menu was outside this run.
+
+## Cut between archive windows
+
+[The transfer replay](https://github.com/stokaro/arcforge/actions/runs/49653879773)
+used the universal App Store development app at `e78f77dca328` and the
+observer at `8283a0d9983c` on
+[macOS 15.8.3 (24H241) on Apple silicon](https://github.com/stokaro/arcforge/actions/runs/49653879773/artifacts/16931699401),
+[the same release on Intel](https://github.com/stokaro/arcforge/actions/runs/49653879773/artifacts/16933472180)
+and [macOS 26.7.3 (25G342) on Apple silicon](https://github.com/stokaro/arcforge/actions/runs/49653879773/artifacts/16932924678).
+Both captures show the whole macOS 15 Apple silicon desktop in light
+appearance at 1×, 1,024 × 768 points, including native window chrome.
+
+1. On a disposable desktop, use `scripts/check_macos_file_transfer.swift`
+   to paste `Outside.txt` from Finder into `Target.zip` and copy a folder
+   back to Finder. Launch Services opens separate instances of ArcForge for
+   `Move.zip` and `Target.zip`.
+2. Cut `notes.txt` in the source window and paste it into the target.
+   Cancel the [Add and Replace sheet](macos-15/32-move-review.png).
+   Neither window has an edit and both ZIPs retain their original bytes.
+   Paste again and stage the change. Both ZIPs still match their inputs.
+3. Save the destination. An independent ZIP reader checks all three names
+   and their contents. The source now shows
+   [one pending deletion](macos-15/33-cut-removal-staged.png) and still
+   has the original bytes on disk. Save the source to finish the move.
+   The source ZIP is empty and the destination has not changed.
+
+The same replay verifies that a read-only TAR refuses Paste, that quitting
+asks about an edit in a minimized window, and that discarding the edit
+leaves no temporary session behind. An unreadable session directory fails
+the check.
