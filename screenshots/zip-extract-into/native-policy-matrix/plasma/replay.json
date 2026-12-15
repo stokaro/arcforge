@@ -1,0 +1,272 @@
+{
+  "status": "passed",
+  "source": "98bd2afab7d082d4465677510ba2c6dc74e22dd9",
+  "desktop": "plasma",
+  "app_sha256": "e5e73f88c1594c14692a487c4b11d2a02fa9d4298decea263a1a1e3cc673b6fd",
+  "cases": {
+    "all-here-ask": {
+      "fixture": {
+        "archive_sha256": "5aa604fbbd70ae52d97a597cf939619ae4da7bbe619ea0461ff0583279d83ce5",
+        "scope": "all",
+        "location": "here",
+        "file_policy": "ask",
+        "folder_policy": "merge",
+        "metadata": false
+      },
+      "before_review_acceptance": {
+        "source_bytes_unchanged": true,
+        "outputs": [],
+        "untouched": [
+          "Reports/Keep.txt",
+          "Reports/Newer.txt",
+          "Reports/Older.txt"
+        ],
+        "canceled_review": true,
+        "restored_times": false,
+        "restored_file_modes": false
+      },
+      "canceled_review": {
+        "source_bytes_unchanged": true,
+        "outputs": [],
+        "untouched": [
+          "Reports/Keep.txt",
+          "Reports/Newer.txt",
+          "Reports/Older.txt"
+        ],
+        "canceled_review": true,
+        "restored_times": false,
+        "restored_file_modes": false
+      },
+      "observed": {
+        "source_bytes_unchanged": true,
+        "outputs": [
+          "Cover.txt",
+          "Reports/Newer (2).txt",
+          "Reports/Older.txt"
+        ],
+        "untouched": [
+          "Reports/Keep.txt",
+          "Reports/Newer.txt"
+        ],
+        "canceled_review": false,
+        "restored_times": false,
+        "restored_file_modes": false
+      },
+      "workspace_focused_after_report": true
+    },
+    "selected-here-newer": {
+      "fixture": {
+        "archive_sha256": "5aa604fbbd70ae52d97a597cf939619ae4da7bbe619ea0461ff0583279d83ce5",
+        "scope": "selected",
+        "location": "here",
+        "file_policy": "newer",
+        "folder_policy": "merge",
+        "metadata": false
+      },
+      "observed": {
+        "source_bytes_unchanged": true,
+        "outputs": [
+          "Reports/Older.txt"
+        ],
+        "untouched": [
+          "Reports/Keep.txt",
+          "Reports/Newer.txt"
+        ],
+        "canceled_review": false,
+        "restored_times": false,
+        "restored_file_modes": false
+      },
+      "workspace_focused_after_report": true
+    },
+    "all-destination-replace": {
+      "fixture": {
+        "archive_sha256": "5aa604fbbd70ae52d97a597cf939619ae4da7bbe619ea0461ff0583279d83ce5",
+        "scope": "all",
+        "location": "destination",
+        "file_policy": "replace",
+        "folder_policy": "merge",
+        "metadata": false
+      },
+      "observed": {
+        "source_bytes_unchanged": true,
+        "outputs": [
+          "Cover.txt",
+          "Reports/Newer.txt",
+          "Reports/Older.txt"
+        ],
+        "untouched": [
+          "Reports/Keep.txt"
+        ],
+        "canceled_review": false,
+        "restored_times": false,
+        "restored_file_modes": false
+      },
+      "workspace_focused_after_report": true
+    },
+    "selected-destination-both": {
+      "fixture": {
+        "archive_sha256": "5aa604fbbd70ae52d97a597cf939619ae4da7bbe619ea0461ff0583279d83ce5",
+        "scope": "selected",
+        "location": "destination",
+        "file_policy": "both",
+        "folder_policy": "merge",
+        "metadata": false
+      },
+      "observed": {
+        "source_bytes_unchanged": true,
+        "outputs": [
+          "Reports/Newer (2).txt",
+          "Reports/Older (2).txt"
+        ],
+        "untouched": [
+          "Reports/Keep.txt",
+          "Reports/Newer.txt",
+          "Reports/Older.txt"
+        ],
+        "canceled_review": false,
+        "restored_times": false,
+        "restored_file_modes": false
+      },
+      "workspace_focused_after_report": true
+    },
+    "selected-destination-skip": {
+      "fixture": {
+        "archive_sha256": "5aa604fbbd70ae52d97a597cf939619ae4da7bbe619ea0461ff0583279d83ce5",
+        "scope": "selected",
+        "location": "destination",
+        "file_policy": "skip",
+        "folder_policy": "merge",
+        "metadata": false
+      },
+      "observed": {
+        "source_bytes_unchanged": true,
+        "outputs": [],
+        "untouched": [
+          "Reports/Keep.txt",
+          "Reports/Newer.txt",
+          "Reports/Older.txt"
+        ],
+        "canceled_review": false,
+        "restored_times": false,
+        "restored_file_modes": false
+      },
+      "workspace_focused_after_report": true
+    },
+    "all-here-folder-ask": {
+      "fixture": {
+        "archive_sha256": "5aa604fbbd70ae52d97a597cf939619ae4da7bbe619ea0461ff0583279d83ce5",
+        "scope": "all",
+        "location": "here",
+        "file_policy": "ask",
+        "folder_policy": "ask",
+        "metadata": false
+      },
+      "before_file_decisions": {
+        "source_bytes_unchanged": true,
+        "outputs": [],
+        "untouched": [
+          "Reports/Keep.txt",
+          "Reports/Newer.txt",
+          "Reports/Older.txt"
+        ],
+        "canceled_review": true,
+        "restored_times": false,
+        "restored_file_modes": false
+      },
+      "observed": {
+        "source_bytes_unchanged": true,
+        "outputs": [
+          "Cover.txt",
+          "Reports/Newer (2).txt",
+          "Reports/Older.txt"
+        ],
+        "untouched": [
+          "Reports/Keep.txt",
+          "Reports/Newer.txt"
+        ],
+        "canceled_review": false,
+        "restored_times": false,
+        "restored_file_modes": false
+      },
+      "workspace_focused_after_report": true
+    },
+    "all-destination-folder-both": {
+      "fixture": {
+        "archive_sha256": "5aa604fbbd70ae52d97a597cf939619ae4da7bbe619ea0461ff0583279d83ce5",
+        "scope": "all",
+        "location": "destination",
+        "file_policy": "ask",
+        "folder_policy": "both",
+        "metadata": false
+      },
+      "observed": {
+        "source_bytes_unchanged": true,
+        "outputs": [
+          "Cover.txt",
+          "Reports (2)/Newer.txt",
+          "Reports (2)/Older.txt"
+        ],
+        "untouched": [
+          "Reports/Keep.txt",
+          "Reports/Newer.txt",
+          "Reports/Older.txt"
+        ],
+        "canceled_review": false,
+        "restored_times": false,
+        "restored_file_modes": false
+      },
+      "workspace_focused_after_report": true
+    },
+    "all-destination-folder-skip": {
+      "fixture": {
+        "archive_sha256": "5aa604fbbd70ae52d97a597cf939619ae4da7bbe619ea0461ff0583279d83ce5",
+        "scope": "all",
+        "location": "destination",
+        "file_policy": "ask",
+        "folder_policy": "skip",
+        "metadata": false
+      },
+      "observed": {
+        "source_bytes_unchanged": true,
+        "outputs": [
+          "Cover.txt"
+        ],
+        "untouched": [
+          "Reports/Keep.txt",
+          "Reports/Newer.txt",
+          "Reports/Older.txt"
+        ],
+        "canceled_review": false,
+        "restored_times": false,
+        "restored_file_modes": false
+      },
+      "workspace_focused_after_report": true
+    },
+    "selected-destination-metadata": {
+      "fixture": {
+        "archive_sha256": "5aa604fbbd70ae52d97a597cf939619ae4da7bbe619ea0461ff0583279d83ce5",
+        "scope": "selected",
+        "location": "destination",
+        "file_policy": "both",
+        "folder_policy": "merge",
+        "metadata": true
+      },
+      "observed": {
+        "source_bytes_unchanged": true,
+        "outputs": [
+          "Reports/Newer (2).txt",
+          "Reports/Older (2).txt"
+        ],
+        "untouched": [
+          "Reports/Keep.txt",
+          "Reports/Newer.txt",
+          "Reports/Older.txt"
+        ],
+        "canceled_review": false,
+        "restored_times": true,
+        "restored_file_modes": true
+      },
+      "workspace_focused_after_report": true
+    }
+  }
+}
