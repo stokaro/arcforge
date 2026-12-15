@@ -56,8 +56,8 @@ below. Unpacker Free has its own compile-time format and command support.
 
 | Capability | App Store | Adapted by |
 | --- | --- | --- |
-| Browse, preview, test, hash and extract the formats in [formats](formats.md), including supported encrypted entries | On the installed development app, the [ZIP replay](https://github.com/stokaro/arcforge/actions/runs/49627108079) browsed, previewed, and extracted selected entries. The [Keychain replay](../screenshots/mac-app-store-access/README.md#remembered-zip-password) tested the encrypted fixture ZIP. | None |
-| Create and edit ZIP, including Save As | On the installed development app, the [ZIP replay](https://github.com/stokaro/arcforge/actions/runs/49627108079) created a ZIP, renamed an entry, exercised Undo and Redo, and verified the saved copy and preserved original. | None |
+| Browse, preview, test, hash and extract the formats in [formats](formats.md), including supported encrypted entries | On the installed development app, the [ZIP replay](https://github.com/stokaro/arcforge/actions/runs/49656119867) browsed, previewed, extracted a selected entry and verified the edited copy with Test Archive. The [Keychain replay](../screenshots/mac-app-store-access/README.md#remembered-zip-password) tested the encrypted fixture ZIP. | None |
+| Create and edit ZIP, including Save As | On the installed development app, the [ZIP replay](https://github.com/stokaro/arcforge/actions/runs/49656119867) created a ZIP, renamed an entry, exercised Undo and Redo, and verified the saved copy and preserved original. | None |
 | Create, edit, encrypt, split, repair | Seen: edits saved in place and under a new name, a RAR set with volumes created, a missing volume rebuilt. Encryption and Repair Archive were not tried; they write like the others | None |
 | Remember a ZIP password in Keychain | The [installed development app](../screenshots/mac-app-store-access/README.md#remembered-zip-password) saved a fixture password, used it after relaunch, forgot it, and prompted again after a second relaunch. | [#635](https://github.com/stokaro/arcforge/issues/635), also for [items of another variant](#beside-another-variant) |
 

@@ -428,3 +428,18 @@ The same replay verifies that a read-only TAR refuses Paste, that quitting
 asks about an edit in a minimized window, and that discarding the edit
 leaves no temporary session behind. An unreadable session directory fails
 the check.
+
+## Test Archive after Save As
+
+The [sixth paid rehearsal scene](macos-26/08-test-revised-zip.png) comes
+from [the original paid capture set](https://github.com/stokaro/arcforge/actions/runs/49656119867/artifacts/16933109398).
+It shows the native result sheet and entire window in light appearance on
+macOS 26.7.3 (25G342), Apple silicon, at 1,440 × 900 points and 2× scale.
+The paid development package was built from `e78f77dca328` and the observer
+from `51177c4f9`.
+
+Follow the [Retina rehearsal](../../appstore/screenshots.md#retina-capture-rehearsal).
+After extracting `Exhibition Notes.txt`, return to `Design Brief Revised.zip`
+and press Command-T. The sheet must identify the revised ZIP and confirm
+that both entries are intact. Dismiss the sheet and compare both the original
+ZIP and the edited copy with their bytes before extraction.

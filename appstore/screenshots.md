@@ -18,6 +18,11 @@ not final App Store assets and must not be relabeled as store-build evidence.
 | 5 | Rename, undo and save a copy / Переименуйте и сохраните копию | [ZIP editing](../screenshots/zip-editing/README.md), [ZIP rename](../screenshots/zip-rename/README.md) | A staged rename with a clear edited state; verified Save As behavior in the submitted edition |
 | 6 | Open password-protected RARs / Открывайте RAR с паролем | [RAR password scenes](../screenshots/rar-support/README.md) | Native RAR password sheet with the password hidden; do not imply encrypted ZIP or 7z support |
 
+The automated rehearsal uses **Check the saved copy** / **Проверьте
+сохранённую копию** as an alternative sixth scene. It shows the native
+Test Archive result for a two-entry ZIP. Choose one sixth scene for the
+signed build and verify that exact operation.
+
 Captions are suggestions for optional surrounding artwork, not required overlays.
 Use the final application's actual UI language; Russian product-page text does
 not authorize a translated mockup of an English interface.
@@ -68,8 +73,8 @@ shadow. The original is an OS-composited PNG. The companion JPEG has the same
 corner colors, window geometry, backing scale, fixture, and product in
 `report.json`.
 
-The rehearsal used development packages from `bb993f79f8ac` and observer
-`bf8da2902` on macOS 26.7.3 (25G342) ARM64. Each edition browsed a ZIP with an
+The rehearsal used development packages from `e78f77dca328` and observer
+`51177c4f9` on macOS 26.7.3 (25G342) ARM64. Each edition browsed a ZIP with an
 expanded Documents folder and an image in the inspector, then opened a separate
 text preview.
 
@@ -80,8 +85,11 @@ replay renamed `Overview.txt` to `Exhibition Notes.txt`, captured the edited
 state, checked Undo and Redo, and saved `Design Brief Revised.zip` through
 Save As. An independent ZIP reader verified entry names, CRCs, and payloads
 after each write. The original ZIP, sample archive, and input files kept their
-bytes. Finally the replay captured the selected extraction options and verified
+bytes. The replay captured the selected extraction options and verified
 that only `Exhibition Notes.txt` was extracted with the exact source bytes.
+It then ran Test Archive on the edited ZIP. The [result sheet](../screenshots/mac-app-store-access/README.md#test-archive-after-save-as)
+reported both entries intact. Both ZIPs were byte-identical to their
+respective states before extraction.
 
 Unpacker Free previewed `Captions.txt`, selected `Route.txt` from
 `Field Notes.tar.gz`, used the system destination panel, and captured the
@@ -89,8 +97,8 @@ extraction options and completion. Before confirming extraction, the output
 folder was empty. Afterward, it contained only `Route.txt` with the original
 bytes. Unpacker Free preserved its ZIP and TAR.GZ. The workspace stayed at
 1440 × 900 points on a 2× display.
-[Paid ArcForge originals and exports](https://github.com/stokaro/arcforge/actions/runs/49627108079/artifacts/16919134511) ·
-[Unpacker Free originals and exports](https://github.com/stokaro/arcforge/actions/runs/49627108079/artifacts/16921216771).
+[Paid ArcForge originals and exports](https://github.com/stokaro/arcforge/actions/runs/49656119867/artifacts/16933109398) ·
+[Unpacker Free originals and exports](https://github.com/stokaro/arcforge/actions/runs/49656119867/artifacts/16934982698).
 
-Before submission, finish the paid password-protected archive scene and repeat
-the capture with the signed candidates.
+Before submission, repeat the selected scenes with the signed candidates.
+The password-protected archive option remains uncaptured.

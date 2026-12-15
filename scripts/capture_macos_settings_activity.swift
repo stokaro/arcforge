@@ -3698,9 +3698,9 @@ func captureListingZipEdits(
     return copy
 }
 
-func captureListingExtraction(_ scene: String, _ workspace: AXUIElement, _ panel: AXUIElement, _ frame: CGRect,
+func captureListingSheet(_ scene: String, _ workspace: AXUIElement, _ panel: AXUIElement, _ frame: CGRect,
                               _ capture: (String, AXUIElement, CGRect) throws -> Void) throws {
-    _ = try awaitState("The selected extraction sheet did not settle within the frame") {
+    _ = try awaitState("The listing sheet did not settle within the frame") {
         bounds(panel).flatMap { !$0.isEmpty && frame.contains($0) ? true : nil }
     }
     // The context click can leave a row tooltip underneath the sheet.
@@ -3801,19 +3801,42 @@ func captureListingCreation(
                 "Creation changed the input folder's contents")
     report["created_zip_entries"] = names
     report["creation_inputs_unchanged"] = true
+    let createdBefore = try Data(contentsOf: archive)
     let edited = try captureListingZipEdits(source: archive, window: window, frame: frame, capture: capture)
+    let editedBefore = try Data(contentsOf: edited)
     let extractedName = "Exhibition Notes.txt"
     guard let contents = inputs["Overview.txt"] else { throw Failure("The listing could not verify the selected payload") }
     try captureSelectedArchiveMember(
         edited, name: extractedName, data: contents, destination: folder.appendingPathComponent("Extracted", isDirectory: true),
         captureOptions: { workspace, panel in
-            try captureListingExtraction("05-extract-selected-zip", workspace, panel, frame, capture)
+            try captureListingSheet("05-extract-selected-zip", workspace, panel, frame, capture)
         },
         captureCompletion: { _, _ in }
     )
     report["paid_zip_selected_extraction"] = extractedName
-    try require(files.contentsOfDirectory(atPath: destination.path).sorted() == [name, edited.lastPathComponent].sorted(),
-                "Extraction changed the set of archive files")
+    _ = try awaitState("The extraction report did not return to the revised ZIP") {
+        guard sheets(window).isEmpty,
+              let current = recentArchiveListing(edited.lastPathComponent, entry: extractedName),
+              CFEqual(current, window) else { return nil as Bool? }
+        return true
+    }
+    try press(Key.t, .maskCommand)
+    let result = try awaitState("Test Archive did not verify both entries in the revised ZIP", timeout: 35) {
+        sheets(window).first { sheet in
+            texts(sheet).contains("All 2 entries in “\(edited.lastPathComponent)” are intact.")
+                && buttons(sheet).contains("OK")
+        }
+    }
+    try captureListingSheet("06-test-revised-zip", window, result, frame, capture)
+    try pressButton("OK", in: result)
+    _ = try awaitState("The archive test result did not close") {
+        sheets(window).isEmpty && foreground() ? true : nil
+    }
+    try require(Data(contentsOf: archive) == createdBefore && Data(contentsOf: edited) == editedBefore
+                && files.contentsOfDirectory(atPath: destination.path).sorted() == [name, edited.lastPathComponent].sorted(),
+                "The archive test or extraction changed a ZIP or left unexpected files")
+    report["paid_tested_zip"] = edited.lastPathComponent
+    report["paid_test_preserved_archives"] = true
 }
 
 func captureListing() throws {
@@ -3984,7 +4007,7 @@ func captureListing() throws {
             guard let name = sceneNames[scene], CFEqual(workspace, tarWindow) else {
                 throw Failure("The TAR selection did not belong to the listing workspace")
             }
-            try captureListingExtraction(name, workspace, panel, tarFrame, capture)
+            try captureListingSheet(name, workspace, panel, tarFrame, capture)
         }
         try require(Data(contentsOf: tarGz) == tarBefore, "The listing capture changed the source TAR.GZ")
         report["source_tar_gz_unchanged"] = true
