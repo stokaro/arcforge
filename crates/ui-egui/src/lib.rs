@@ -819,6 +819,7 @@ pub struct ArchiveWorkspace {
     /// selected, or the row of a larger selection that a screen reader chose.
     keyboard_row: Option<RowKey>,
     inline_rename: Option<rename::InlineRename>,
+    pending_text_history: Option<desktop_menu::PendingTextHistory>,
     inline_rename_ime_discard: bool,
     /// The name an edit job is staging from the inline editor; the editor
     /// opens again with it if the archive refuses it.
@@ -1388,6 +1389,7 @@ impl ArchiveWorkspace {
             selection_anchor: None,
             keyboard_row: None,
             inline_rename: None,
+            pending_text_history: None,
             inline_rename_ime_discard: false,
             rename_in_flight: None,
             select_after_rename: None,
@@ -2897,18 +2899,7 @@ impl ArchiveWorkspace {
             WorkspaceCommand::AddFolder(mode) => self.request_add(mode, true),
             WorkspaceCommand::Appearance(appearance) => self.set_appearance(appearance, context),
             WorkspaceCommand::Undo | WorkspaceCommand::Redo if context.text_edit_focused() => {
-                context.input_mut(|input| {
-                    input.events.push(egui::Event::Key {
-                        key: egui::Key::Z,
-                        physical_key: None,
-                        pressed: true,
-                        repeat: false,
-                        modifiers: egui::Modifiers {
-                            shift: command == WorkspaceCommand::Redo,
-                            ..egui::Modifiers::COMMAND
-                        },
-                    });
-                });
+                self.queue_text_history(context, command == WorkspaceCommand::Redo);
             }
             WorkspaceCommand::Undo if self.toolbar_state().can_undo => {
                 self.edit(EditAction::Undo, context)
@@ -4113,13 +4104,13 @@ impl ArchiveWorkspace {
             if self.marquee.is_some() {
                 self.cancel_marquee();
             } else if self.column_move.take().is_some() {
-            } else if self.inline_rename.is_some() {
-                self.finish_inline_rename(ui.ctx(), false);
             } else if let Some(menu) = self.drawn_menu.take() {
                 menu.restore_keyboard_focus(ui.ctx());
             } else if egui::Popup::is_any_open(ui.ctx()) {
                 egui::Popup::close_all(ui.ctx());
                 desktop_menu::restore_menu_keyboard_focus(ui.ctx());
+            } else if self.inline_rename.is_some() {
+                self.finish_inline_rename(ui.ctx(), false);
             } else if ui.ctx().embed_viewports() && self.close_drawn_form() {
             } else if self.preview_window.is_some() {
                 self.close_preview_window();
@@ -4160,6 +4151,7 @@ impl ArchiveWorkspace {
         if show_menu_bar {
             self.show_desktop_menu_bar(ui);
         }
+        self.apply_pending_text_history(ui.ctx());
         let workspace_width = ui.available_width();
         let files = side_pane::SidePane::Favorites;
         if self.files_search_focus_pending {
