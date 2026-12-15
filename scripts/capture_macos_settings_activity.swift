@@ -1849,7 +1849,17 @@ func captureAppStoreEditor() throws {
     }
     try require(shoot("03-watched-change", area: union([window, sheet])), "The Update sheet was not captured")
     try require(Data(contentsOf: file) == before, "TextEdit modified the source archive")
-    try pressButton("Update", in: sheet)
+    let update = try awaitState("The Update button did not become clickable") {
+        guard foreground(), let button = descendants(sheet).first(where: { role($0) == "AXButton" && label($0) == "Update" }),
+              let frame = bounds(button) else { return nil as CGPoint? }
+        let point = CGPoint(x: frame.midX, y: frame.midY)
+        var target: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(arcforge, Float(point.x), Float(point.y), &target) == .success,
+              let target, label(target) == "Update" else { return nil }
+        return point
+    }
+    clickRow(at: update, kinds: [.mouseMoved, .leftMouseDown, .leftMouseUp], button: .left)
+    record("clicked Update", keys: "primary click")
     _ = try awaitState("The Update sheet did not finish") {
         foreground() && !elements(arcforge, "AXWindows").flatMap(texts).contains(question) ? true : nil
     }
