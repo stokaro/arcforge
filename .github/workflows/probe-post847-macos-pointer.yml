@@ -46,7 +46,7 @@ jobs:
           python3 scripts/generate_archive_pointer_fixture.py "$output/ArchivePointer.zip"
           swiftc scripts/probe_macos_archive_pointer.swift -o "$RUNNER_TEMP/archive-pointer-probe"
           "$RUNNER_TEMP/archive-pointer-probe" "$binary" "$output" scripts/generate_archive_pointer_fixture.py
-          jq -e '.zip_focus_after_drop == "title-bar-click" and .status == "passed"' "$output/replay.json"
+          jq -e '.zip_focus_after_drop == "status-bar-click" and .status == "passed"' "$output/replay.json"
       - name: Upload macOS 26 native GUI evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
