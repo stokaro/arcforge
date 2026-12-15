@@ -199,8 +199,12 @@ func point(_ element: AXUIElement) throws -> CGPoint {
 
 func click(_ location: CGPoint) {
     for kind: CGEventType in [.mouseMoved, .leftMouseDown, .leftMouseUp] {
-        CGEvent(mouseEventSource: nil, mouseType: kind, mouseCursorPosition: location, mouseButton: .left)?
-            .post(tap: .cghidEventTap)
+        let event = CGEvent(mouseEventSource: nil, mouseType: kind,
+                            mouseCursorPosition: location, mouseButton: .left)
+        // The rotor's modifiers must not turn a synthesized click into a
+        // Control-click after switching from VoiceOver Utility.
+        event?.flags = []
+        event?.post(tap: .cghidEventTap)
         pause(0.10)
     }
 }
