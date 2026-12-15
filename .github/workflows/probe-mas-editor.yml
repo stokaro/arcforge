@@ -10,7 +10,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 12
     env:
-      PACKAGE_COMMIT: 6f7ea958212e4592fc1da0a10409274ef26a9964
+      PACKAGE_COMMIT: 77f9269f22690400c28a16b833fd51a476662c5b
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -19,7 +19,7 @@ jobs:
         with:
           name: app-store-bundle-aarch64-apple-darwin
           github-token: ${{ github.token }}
-          run-id: 49516222866
+          run-id: 49526921252
           path: ${{ runner.temp }}/mas-input
       - name: Verify the exact App Store development package
         run: |

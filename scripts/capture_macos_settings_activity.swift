@@ -21,7 +21,10 @@
 // Launch Services starts it, as Finder does, because the App Sandbox does
 // not let it read a path from its command line.
 //
-// Usage: capture_macos_settings_activity ARCFORGE_APP OUTPUT_DIRECTORY [free-edition|unpacker]
+// Set ARCFORGE_TEXTEDIT_REPLAY to the compiled TextEdit input driver for
+// "app-store-editor", which stages and saves the edit from another app.
+// Usage: capture_macos_settings_activity ARCFORGE_APP OUTPUT_DIRECTORY [MODE]
+// Modes: free-edition, unpacker, app-store-recents, app-store-editor.
 // Run it only on a disposable hosted runner: it drives the real desktop and
 // changes its appearance, keyboard settings and default applications.
 // Set ARCFORGE_CAPTURE_FUTURE_SETTINGS=1 to capture only the newer-schema notice.
@@ -201,7 +204,7 @@ enum Key {
     static let up: CGKeyCode = 126, down: CGKeyCode = 125, left: CGKeyCode = 123, right: CGKeyCode = 124
     static let comma: CGKeyCode = 43, period: CGKeyCode = 47, zero: CGKeyCode = 29, f2: CGKeyCode = 120
     static let f: CGKeyCode = 3, g: CGKeyCode = 5, o: CGKeyCode = 31, q: CGKeyCode = 12, r: CGKeyCode = 15, t: CGKeyCode = 17
-    static let v: CGKeyCode = 9, w: CGKeyCode = 13, s: CGKeyCode = 1
+    static let a: CGKeyCode = 0, v: CGKeyCode = 9, w: CGKeyCode = 13, s: CGKeyCode = 1
 }
 
 let modifiers: [(CGEventFlags, CGKeyCode)] = [(.maskControl, 59), (.maskAlternate, 58), (.maskShift, 56), (.maskCommand, 55)]
@@ -1680,6 +1683,47 @@ func openRecent(_ name: String, recording menuScene: String? = nil) throws {
     record("chose \(name) from File > Open Recent", keys: "AXPress")
 }
 
+func saveBookmarkedArchive(_ file: URL, entry: String, renamed: String) throws -> Data {
+    let before = try Data(contentsOf: file)
+    let identity = try FileManager.default.attributesOfItem(atPath: file.path)[.systemFileNumber] as? NSNumber
+    guard let window = recentArchiveListing(file.lastPathComponent, entry: entry),
+          let row = namedArchiveRow(entry, in: window), let frame = bounds(row) else {
+        throw Failure("The bookmarked archive has no visible entry to rename")
+    }
+    let point = CGPoint(x: frame.minX + min(100, frame.width / 2), y: frame.midY)
+    clickRow(at: point, kinds: [.mouseMoved, .leftMouseDown, .leftMouseUp], button: .left)
+    try press(Key.enter)
+    _ = try awaitState("Return did not open the inline rename field") {
+        focused().flatMap { role($0) == "AXTextField" && text($0, "AXValue") == entry ? $0 : nil }
+    }
+    let clipboard = NSPasteboard.general
+    clipboard.clearContents()
+    clipboard.setString(renamed, forType: .string)
+    try press(Key.a, .maskCommand)
+    try press(Key.v, .maskCommand)
+    _ = try awaitState("The rename field did not show the new name") {
+        focused().flatMap { text($0, "AXValue") == renamed ? $0 : nil }
+    }
+    try press(Key.enter)
+    try require(Data(contentsOf: file) == before, "Staging the rename changed the original ZIP")
+    try press(Key.s, .maskCommand)
+    let saved = try awaitState("Save did not publish the renamed entry", timeout: 25) {
+        (try? Data(contentsOf: file)).flatMap { $0 == before ? nil : $0 }
+    }
+    let publishedIdentity = try FileManager.default.attributesOfItem(atPath: file.path)[.systemFileNumber] as? NSNumber
+    try require(identity != nil && publishedIdentity != nil && identity != publishedIdentity,
+                "Save did not replace the original file")
+    let verified = run("/usr/bin/python3", ["-I", "-c", """
+        import sys, zipfile
+        with zipfile.ZipFile(sys.argv[1]) as archive:
+            assert archive.namelist() == [sys.argv[2]]
+            assert archive.testzip() is None
+            assert archive.read(sys.argv[2]) == b'A synthetic ledger.\\n'
+        """, file.path, renamed])
+    try require(verified.status == 0, "The saved ZIP did not preserve the synthetic payload")
+    return saved
+}
+
 func captureAppStoreRecents() throws {
     let documents = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents", isDirectory: true)
     let folder = documents.appendingPathComponent("ArcForge Recent Access \(UUID().uuidString)", isDirectory: true)
@@ -1693,8 +1737,10 @@ func captureAppStoreRecents() throws {
         file.path, entry])
     try require(made.status == 0, "The ZIP fixture could not be created")
     let before = try Data(contentsOf: file)
+    var stableArchive = before
+    var currentEntry = entry
     defer {
-        report["archive_unchanged"] = (try? Data(contentsOf: file)) == before
+        report["archive_unchanged"] = (try? Data(contentsOf: file)) == stableArchive
     }
     report["package_source_commit"] = environment["PACKAGE_COMMIT"]
     try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
@@ -1757,6 +1803,23 @@ func captureAppStoreRecents() throws {
     try shoot("04-reopened", window: reopened)
     try require(Data(contentsOf: file) == before, "Reopening changed the archive")
     if expectBookmark {
+        if environment["ARCFORGE_CHECK_RECENT_SAVE"] == "1" {
+            currentEntry = "Revised Ledger.txt"
+            stableArchive = try saveBookmarkedArchive(file, entry: entry, renamed: currentEntry)
+            let savedProcess = processIdentifier()
+            try press(Key.q, .maskCommand)
+            _ = try awaitState("ArcForge did not quit after Save") { running() ? nil : true }
+            try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
+            try require(processIdentifier() != savedProcess, "ArcForge did not start a new process after Save")
+            try openRecent(name)
+            let restored = try awaitState("The saved archive did not reopen", timeout: 25) {
+                currentPicker("Allow") ?? recentArchiveListing(name, entry: currentEntry)
+            }
+            try require(currentPicker("Allow") == nil, "Open Recent asked again for the archive that ArcForge saved")
+            try require(Data(contentsOf: file) == stableArchive, "Reopening the saved archive changed its bytes")
+            report["saved_archive_reopened_without_question"] = true
+            try shoot("06-reopened-after-save", window: restored)
+        }
         let reopenedProcess = processIdentifier()
         try press(Key.q, .maskCommand)
         _ = try awaitState("ArcForge did not quit after reopening the bookmarked archive") {
@@ -1765,7 +1828,7 @@ func captureAppStoreRecents() throws {
         let moved = folder.appendingPathComponent("Moved Ledger.zip")
         try FileManager.default.moveItem(at: file, to: moved)
         // A new file occupies the old path. This does not grant access to it.
-        try before.write(to: file)
+        try stableArchive.write(to: file)
         try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
         try require(processIdentifier() != reopenedProcess, "ArcForge did not start a third process")
         try openRecent(name)
@@ -1778,9 +1841,9 @@ func captureAppStoreRecents() throws {
         _ = try awaitState("Cancel did not dismiss the replacement archive's Allow panel") {
             currentPicker("Allow") == nil ? true : nil
         }
-        try require(recentArchiveListing(name, entry: entry) == nil,
+        try require(recentArchiveListing(name, entry: currentEntry) == nil,
                     "Cancel opened the replacement archive")
-        try require(Data(contentsOf: moved) == before && Data(contentsOf: file) == before,
+        try require(Data(contentsOf: moved) == stableArchive && Data(contentsOf: file) == stableArchive,
                     "Reauthorization changed one of the archives")
         report["moved_bookmark_asked_for_access"] = true
     }
@@ -1841,27 +1904,39 @@ func captureAppStoreEditor() throws {
     try require(editor?["replacement_observed"] as? Bool == true, "TextEdit did not replace the watched copy")
     report["editor"] = editor
     let question = "Do you want to update “\(entry)” in “\(name)”?"
-    let sheet = try awaitState("The watched copy did not offer Update") {
+    func watchedUpdateSheet() -> AXUIElement? {
         let windows = elements(arcforge, "AXWindows")
         return (windows.flatMap { sheets($0) } + windows).first {
             texts($0).contains(question) && buttons($0).contains("Update")
         }
     }
+    let sheet = try awaitState("The watched copy did not offer Update", watchedUpdateSheet)
     try require(shoot("03-watched-change", area: union([window, sheet])), "The Update sheet was not captured")
-    try require(Data(contentsOf: file) == before, "TextEdit modified the source archive")
-    let update = try awaitState("The Update button did not become clickable") {
-        guard foreground(), let button = descendants(sheet).first(where: { role($0) == "AXButton" && label($0) == "Update" }),
-              let frame = bounds(button) else { return nil as CGPoint? }
-        let point = CGPoint(x: frame.midX, y: frame.midY)
-        var target: AXUIElement?
-        guard AXUIElementCopyElementAtPosition(arcforge, Float(point.x), Float(point.y), &target) == .success,
-              let target, label(target) == "Update" else { return nil }
-        return point
+    func acceptUpdate(_ prompt: AXUIElement, observeNewVersion: Bool = true) throws -> Bool {
+        try require(Data(contentsOf: editorCopy) == Data((baseline + suffix).utf8),
+                    "The watched file does not contain the TextEdit edit")
+        let update = try awaitState("The Update button did not become clickable") {
+            guard foreground(), let button = descendants(prompt).first(where: { role($0) == "AXButton" && label($0) == "Update" }),
+                  let frame = bounds(button) else { return nil as CGPoint? }
+            let point = CGPoint(x: frame.midX, y: frame.midY)
+            var target: AXUIElement?
+            guard AXUIElementCopyElementAtPosition(arcforge, Float(point.x), Float(point.y), &target) == .success,
+                  let target, label(target) == "Update" else { return nil }
+            return point
+        }
+        clickRow(at: update, kinds: [.mouseMoved, .leftMouseDown, .leftMouseUp], button: .left)
+        record("clicked Update", keys: "primary click")
+        return try awaitState("The Update did not stage the edit or report a newer version", timeout: 25) {
+            let status = texts(window)
+            if status.contains("Staged the edited file. Save to update the archive.") || text(window, "AXEdited") == "1" { return true }
+            if observeNewVersion && status.contains("The editor file changed during review. Watching for the next settled save.") { return false }
+            return nil
+        }
     }
-    clickRow(at: update, kinds: [.mouseMoved, .leftMouseDown, .leftMouseUp], button: .left)
-    record("clicked Update", keys: "primary click")
-    _ = try awaitState("The Update sheet did not finish") {
-        foreground() && !elements(arcforge, "AXWindows").flatMap(texts).contains(question) ? true : nil
+    if try !acceptUpdate(sheet) {
+        record("the watched file changed while ArcForge reviewed the first offer", keys: "")
+        let refreshed = try awaitState("ArcForge did not offer the next settled version", watchedUpdateSheet)
+        try require(acceptUpdate(refreshed, observeNewVersion: false), "The refreshed offer did not stage the TextEdit edit")
     }
     try require(Data(contentsOf: file) == before, "Staging modified the source archive before Save")
     report["archive_unchanged_before_save"] = true
