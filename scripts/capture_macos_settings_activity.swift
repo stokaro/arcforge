@@ -167,6 +167,7 @@ let appStoreExtraction = CommandLine.arguments.count == 4 && CommandLine.argumen
 let appStoreClipboard = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-clipboard"
 let appStoreUpdate = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-update"
 let appStoreFinderDrop = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-finder-drop"
+let appStoreNested = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-nested"
 let appStoreFavorites = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-favorites"
 let appStoreHandoff = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-handoff"
 let appStoreRecovery = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-recovery"
@@ -178,7 +179,7 @@ let listingFree = CommandLine.arguments.count == 4 && CommandLine.arguments[3] =
 let listingCapture = listingPaid || listingFree
 let packagedReplay = fullEditor || appStorePath || appStoreRecents || appStoreEditor || appStoreExtraction || appStoreFavorites
     || appStoreHandoff || appStoreRecovery || appStoreAssociation || appStoreSplitZip || appStoreKeychain
-    || appStoreClipboard || appStoreUpdate || appStoreFinderDrop
+    || appStoreClipboard || appStoreUpdate || appStoreFinderDrop || appStoreNested
 try require(freeEdition || unpacker || packagedReplay || listingCapture || CommandLine.arguments.count == 3,
             "Pass ArcForge.app, an output directory, and any capture mode")
 
@@ -3224,6 +3225,137 @@ func captureAppStoreFinderDrop() throws {
     report["finder_drop_saved_exact_zip"] = true
 }
 
+// MARK: Nested archives in the two App Store editions
+
+func captureStoreNested() throws {
+    let files = FileManager.default
+    let documents = files.homeDirectoryForCurrentUser.appendingPathComponent("Documents", isDirectory: true)
+    let parent = documents.appendingPathComponent("ArcForge Nested \(UUID().uuidString)", isDirectory: true)
+    try files.createDirectory(at: parent, withIntermediateDirectories: false)
+    defer { try? files.removeItem(at: parent) }
+    let archive = parent.appendingPathComponent("Fieldwork.zip")
+    let child = "Observations.zip"
+    let entry = "Greenhouse.txt"
+    let sentence = "The lemon tree has six new leaves."
+    let encrypted = "Sealed.zip"
+    let disguised = "No Archive.zip"
+    let free = bundle.lastPathComponent == "ArcForge Unpacker Free.app"
+    try require(free || bundle.lastPathComponent == "ArcForge.app", "Expected a packaged Store application")
+    report["package_source_commit"] = environment["PACKAGE_COMMIT"]
+    report["variant"] = free ? "unpacker-free" : "app-store"
+    let fixture = run("/usr/bin/python3", ["-B", "-c", """
+        import gzip, io, sys, zipfile
+        from scripts.update_conformance_manifest import source_bytes
+        target, child, entry, sentence, encrypted, disguised = sys.argv[1:]
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w", compression=zipfile.ZIP_DEFLATED) as nested:
+            nested.writestr(entry, sentence)
+        with zipfile.ZipFile(target, "x", compression=zipfile.ZIP_DEFLATED) as outer:
+            outer.writestr(child, data.getvalue())
+            outer.writestr(encrypted, source_bytes('tests/fixtures/zip-method-corpus.hex#7zip-aes256.zip'))
+            outer.writestr(disguised, gzip.compress(b'Just a note.', mtime=0))
+        """, archive.path, child, entry, sentence, encrypted, disguised])
+    try require(fixture.status == 0, "Could not make the nested archive fixtures")
+    let before = try Data(contentsOf: archive)
+    func checkParent() throws {
+        try require(Data(contentsOf: archive) == before &&
+                    files.contentsOfDirectory(atPath: parent.path) == [archive.lastPathComponent],
+                    "A nested operation changed the archive or created a sibling")
+    }
+
+    try setDark(false)
+    try openPackagedApplication(free ? "com.stokaro.arcforge.unpacker" : "com.stokaro.arcforge",
+                                name: free ? unpackerName : "ArcForge", archive: archive)
+    let window = try awaitState("The parent ZIP did not open") {
+        recentArchiveListing(archive.lastPathComponent, entry: child)
+    }
+    func row(_ name: String) -> AXUIElement? {
+        descendants(window).first { role($0) == "AXOutline" && label($0) == "Archive contents" }
+            .flatMap { namedArchiveRow(name, in: $0) }
+    }
+    func selectEntry(_ name: String) throws {
+        let item = try awaitState("Missing row \(name)") { row(name) }
+        try require(AXUIElementSetAttributeValue(item, "AXFocused" as CFString, kCFBooleanTrue) == .success,
+                    "Could not focus \(name)")
+        _ = try awaitState("Could not select \(name)") {
+            row(name).flatMap { text($0, "AXSelected") == "1" ? true : nil }
+        }
+    }
+    func checkChild() throws {
+        _ = try awaitState("The same window did not list the child ZIP") {
+            guard let listed = recentArchiveListing(child, entry: entry), CFEqual(listed, window),
+                  row(entry) != nil, row(child) == nil, sheets(window).isEmpty else { return nil as Bool? }
+            return true
+        }
+        try checkParent()
+    }
+    func checkReturn() throws {
+        _ = try awaitState("Back did not restore the outer ZIP and selection") {
+            guard let listed = recentArchiveListing(archive.lastPathComponent, entry: child),
+                  CFEqual(listed, window), let selected = row(child), text(selected, "AXSelected") == "1",
+                  row(entry) == nil, sheets(window).isEmpty else { return nil as Bool? }
+            return true
+        }
+        try checkParent()
+    }
+    try selectEntry(child)
+    try press(Key.down, .maskCommand)
+    try checkChild()
+    try selectEntry(entry)
+    let existing = elements(arcforge, "AXWindows")
+    try press(Key.space)
+    let preview = try awaitState("The nested entry did not open in a separate preview") {
+        elements(arcforge, "AXWindows").first { candidate in
+            !existing.contains { CFEqual($0, candidate) } && text(candidate, "AXTitle")?.contains(entry) == true
+        }
+    }
+    _ = try awaitState("The nested text preview did not expose its payload") {
+        texts(preview).contains { $0.contains(sentence) } ? true : nil
+    }
+    try shoot("01-nested-preview", window: preview)
+    try press(Key.escape)
+    _ = try awaitState("The nested preview did not close") {
+        elements(arcforge, "AXWindows").contains { CFEqual($0, preview) } ? nil : true
+    }
+    try shoot("02-nested-zip", window: window)
+    try press(33, .maskCommand) // Command-[
+    try checkReturn()
+    try press(30, .maskCommand) // Command-]
+    try checkChild()
+    try press(Key.up, .maskCommand)
+    try checkReturn()
+    report["nested_entry_previewed"] = entry
+    report["back_forward_restored_parent"] = true
+    if free {
+        for (name, reason, scene) in [(encrypted, "is encrypted", "03-nested-encrypted"),
+                                      (disguised, "holds no TAR archive", "04-nested-plain-gzip")] {
+            try selectEntry(name)
+            try press(Key.down, .maskCommand)
+            let alert = try awaitState("The nested refusal did not identify \(name) and its format") {
+                sheets(window).first { sheet in
+                    let message = texts(sheet).joined(separator: " ")
+                    return message.contains(name) && message.contains(archive.lastPathComponent) && message.contains(reason)
+                }
+            }
+            try require(!descendants(alert).contains { text($0, "AXSubrole") == "AXSecureTextField" },
+                        "The free app asked for a password")
+            try require(shoot(scene, area: union([window, alert])), "Could not capture the nested refusal")
+            try press(Key.escape)
+            _ = try awaitState("The parent did not stay open after refusing \(name)") {
+                guard sheets(window).isEmpty, let listed = recentArchiveListing(archive.lastPathComponent, entry: name),
+                      CFEqual(listed, window), row(child) != nil else { return nil as Bool? }
+                return true
+            }
+            try checkParent()
+        }
+        report["nested_refusals"] = [encrypted, disguised]
+    }
+    try press(Key.q, .maskCommand)
+    _ = try awaitState("ArcForge did not end after nested navigation") { running() ? nil : true }
+    try checkParent()
+    report["original_only_and_unchanged"] = true
+}
+
 // MARK: App Store Files
 
 func captureAppStoreFavorites() throws {
@@ -4141,6 +4273,8 @@ if packagedReplay {
         stage("App Store folder synchronization") { try captureAppStoreUpdate() }
     } else if appStoreFinderDrop {
         stage("App Store genuine Finder file drops") { try captureAppStoreFinderDrop() }
+    } else if appStoreNested {
+        stage("Nested archive navigation and preview") { try captureStoreNested() }
     } else if appStoreFavorites {
         stage("App Store Files after a clean restart") { try captureAppStoreFavorites() }
     } else if appStoreHandoff {
