@@ -1,37 +1,27 @@
-name: Probe native Mac App Store listing screenshots
+name: Probe Store folder picker on macOS 15
 on:
   push:
-    branches: [probe/app-store-listing-capture]
+    branches: [probe/app-store-macos15-picker]
 permissions:
   actions: read
   contents: read
 jobs:
   capture:
-    name: Listing capture (${{ matrix.variant }})
-    runs-on: macos-26
+    name: Store extraction picker on macOS 15
+    runs-on: macos-15
     timeout-minutes: 14
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - variant: app-store
-            bundle: ArcForge.app
-            mode: app-store-listing-paid
-          - variant: unpacker-free
-            bundle: ArcForge Unpacker Free.app
-            mode: app-store-listing-free
     env:
       PACKAGE_COMMIT: bb993f79f8ac5a258e06ee6adb9385348fe8364f
-      VARIANT: ${{ matrix.variant }}
-      BUNDLE: ${{ matrix.bundle }}
-      MODE: ${{ matrix.mode }}
+      VARIANT: app-store
+      BUNDLE: ArcForge.app
+      MODE: app-store-extraction
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: mas-dev-slice-${{ matrix.variant }}-aarch64-apple-darwin
+          name: mas-dev-slice-app-store-aarch64-apple-darwin
           github-token: ${{ github.token }}
           run-id: 49618467431
           path: ${{ runner.temp }}/listing-input
@@ -51,39 +41,19 @@ jobs:
           codesign --display --entitlements - --xml "$app" > "$RUNNER_TEMP/listing-entitlements.plist"
           test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$RUNNER_TEMP/listing-entitlements.plist")" = true
           printf 'ARCFORGE_LISTING_APP=%s\n' "$app" >> "$GITHUB_ENV"
-      - name: Capture the native listing workspace and preview at 2×
+      - name: Verify native extraction cancellation and approved destination
         run: |
           set -euo pipefail
           output="$RUNNER_TEMP/app-store-listing"
           mkdir -p "$output"
-          helper="$RUNNER_TEMP/listing-display"
-          xcrun clang -fobjc-arc -framework AppKit -framework CoreGraphics scripts/probe_macos_retina_display.m -o "$helper"
-          "$helper" "$output/display.json" > "$output/display.log" 2>&1 &
-          display_pid=$!
-          trap 'kill "$display_pid" 2>/dev/null || true' EXIT
-          for _ in {1..100}; do
-            if [[ -s "$output/display.json" ]]; then break; fi
-            kill -0 "$display_pid"
-            sleep 0.1
-          done
-          export ARCFORGE_PROBE_DISPLAY_ID
-          ARCFORGE_PROBE_DISPLAY_ID=$(jq -er '.display_id' "$output/display.json")
           xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_LISTING_APP" "$output" "$MODE"
-          jq -e --arg sha "$PACKAGE_COMMIT" --arg variant "$VARIANT" '
-            ["01-browse-zip", "02-preview-text"] as $zip |
-            ($variant == "unpacker-free") as $free |
-            ($zip + (if $free then ["03-extract-selected-options", "04-extract-selected-complete"] else ["03-create-zip-review", "04-rename-zip-entry", "05-extract-selected-zip"] end)) as $scenes |
-            .package_source_commit == $sha and .development_reference and .listing_backing_scale == 2
-            and ([.listing_scenes[].scene] == $scenes)
-            and all(.listing_scenes[]; .pixels == [2880, 1800] and (.corner_rgb.png | length) == 4 and (.corner_rgb.jpg | length) == 4)
-            and .source_zip_unchanged and .failures == []
-            and (if $free then .source_tar_gz_unchanged and .selected_tar_files == ["Route.txt"]
-                 else .creation_inputs_unchanged and .created_zip_entries == ["Overview.txt", "Palette.txt"]
-                   and .paid_zip_undo_redo_and_copy_verified and .paid_zip_selected_extraction == "Exhibition Notes.txt" end)' "$output/report.json"
+          jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
+            and .cancel_preserved_archive_and_destination and .confirmation_preceded_writes
+            and .source_and_other_locations_unchanged and .failures == []' "$output/report.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:
-          name: app-store-listing-${{ matrix.variant }}
+          name: app-store-extraction-macos15
           path: ${{ runner.temp }}/app-store-listing/
           if-no-files-found: warn
           retention-days: 7
