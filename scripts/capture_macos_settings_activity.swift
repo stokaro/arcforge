@@ -210,7 +210,13 @@ func stage(_ name: String, _ body: () throws -> Void) {
         var entry: [String: Any] = ["appearance": look, "part": name, "error": String(describing: error)]
         if !appStoreKeychain {
             entry["focus"] = describe(focused())
-            _ = shoot("failure-\(failures.count)", area: display)
+            if listingCapture, let id = environment["ARCFORGE_PROBE_DISPLAY_ID"].flatMap(UInt32.init) {
+                let frame = CGDisplayBounds(id)
+                let rectangle = [frame.minX, frame.minY, frame.width, frame.height].map { String(Int($0)) }.joined(separator: ",")
+                _ = shoot("failure-\(failures.count)", arguments: ["-R" + rectangle])
+            } else {
+                _ = shoot("failure-\(failures.count)", area: display)
+            }
         }
         steps.append(entry)
     }
@@ -2451,7 +2457,28 @@ func appStoreExtractionOptions(for destination: URL,
     if (try? awaitState("The native destination panel", timeout: 3, extractionFolderPicker)) == nil {
         record("the destination panel was outside the workspace accessibility tree", keys: "")
     }
-    try chooseSandboxPath(destination)
+    try chooseSandboxPath(destination) {
+        if !listingCapture {
+            try press(Key.enter)
+            return
+        }
+        // A hosted folder panel can finish changing folders after its path field loses focus.
+        let (panel, action) = try awaitState("The destination panel did not finish selecting \(destination.lastPathComponent)") {
+            guard let panel = extractionFolderPicker() ?? sandboxOpenPicker() else { return nil as (AXUIElement, String)? }
+            let controls = descendants(panel)
+            let locations = controls.filter { role($0) == "AXPopUpButton" }.flatMap { item in
+                [label(item), text(item, "AXValue")].compactMap { $0 }
+            }
+            report["listing_picker_locations"] = locations
+            guard locations.contains(where: { $0 == destination.lastPathComponent }),
+                  let action = controls.first(where: { node in
+                      role(node) == "AXButton" && text(node, "AXEnabled") == "1"
+                          && ["Open", "Choose"].contains(label(node) ?? "")
+                  }).flatMap(label) else { return nil }
+            return (panel, action)
+        }
+        try pressButton(action, in: panel)
+    }
     let options = try awaitState("The selected \(destination.lastPathComponent) did not open native extraction options") {
         currentPicker("Continue…")
     }
