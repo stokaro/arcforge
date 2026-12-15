@@ -1,0 +1,83 @@
+name: Observe Store Quick Look registration after preview
+on:
+  push:
+    branches: [probe/app-store-quicklook-cleanup]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  preview:
+    name: Finder (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel, macos-26]
+    env:
+      PACKAGE_COMMIT: e78f77dca3282e49a0adde95133059af562abad7
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: mas-dev-universal-app-store
+          github-token: ${{ github.token }}
+          run-id: 49634147716
+          path: ${{ runner.temp }}/input
+      - name: Verify the exact App Store application
+        run: |
+          set -euo pipefail
+          bundles=("$RUNNER_TEMP/input"/*.zip)
+          test "${#bundles[@]}" -eq 1
+          (cd "$(dirname "${bundles[0]}")" && shasum -c "$(basename "${bundles[0]}").sha256")
+          ditto -x -k "${bundles[0]}" "$RUNNER_TEMP/bundle"
+          manifests=("$RUNNER_TEMP/bundle"/*/BUILD-INFO.json)
+          test "${#manifests[@]}" -eq 1
+          jq -e --arg sha "$PACKAGE_COMMIT" '.source_commit == $sha and .source_dirty == false
+            and .target == "universal-apple-darwin" and .variant == "app-store"' "${manifests[0]}"
+          app="$(dirname "${manifests[0]}")/ArcForge.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign --display --entitlements - --xml "$app" > "$RUNNER_TEMP/entitlements.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$RUNNER_TEMP/entitlements.plist")" = true
+          printf 'ARCFORGE_STORE_APP=%s\n' "$app" >> "$GITHUB_ENV"
+          mkdir "$RUNNER_TEMP/results"
+          jq -n --arg package "$PACKAGE_COMMIT" --arg observer "$GITHUB_SHA" --arg os "$(sw_vers -productVersion)" \
+            --arg build "$(sw_vers -buildVersion)" --arg architecture "$(uname -m)" \
+            '{package_source_commit:$package, observer_source_commit:$observer, os:$os, build:$build, architecture:$architecture}' \
+            > "$RUNNER_TEMP/results/bundle.json"
+      - name: Observe the system after Finder closes the ZIP
+        run: |
+          set -euo pipefail
+          python3 -B scripts/check_macos_store_quicklook.py --app "$ARCFORGE_STORE_APP" \
+            --output "$RUNNER_TEMP/results" --commit "$PACKAGE_COMMIT"
+          PYTHONPATH=scripts python3 -B - <<'PY'
+          import json, os, time
+          from pathlib import Path
+          import check_macos_open_documents as documents
+          import check_macos_quicklook as ql
+          app = Path.home() / "Applications" / ql.APP_NAME
+          output = Path(os.environ["RUNNER_TEMP"]) / "results"
+          report = json.loads((output / "report.json").read_text())
+          assert report["package_source_commit"] == os.environ["PACKAGE_COMMIT"] and report["status"] == "passed"
+          history = []
+          for delay in (0, 1, 2, 4, 8, 15):
+              time.sleep(delay)
+              bundles = documents.registered_bundles()
+              assert bundles, "Launch Services returned no registration data"
+              providers = [p for p in ql.providers() if p["id"] == ql.BUNDLE_ID]
+              history.append(dict(app_exists=app.exists(), app_listed=str(app) in bundles,
+                                  extension_listed=str(app / ql.APPEX) in bundles, providers=len(providers)))
+              (output / "observations.json").write_text(json.dumps(history, indent=2))
+              if len(history) >= 2 and not any(any(s.values()) for s in history[-2:]):
+                  break
+          assert not any(any(s.values()) for s in history[-2:]), "Registration remained after deletion"
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: preview-${{ matrix.runner }}
+          path: ${{ runner.temp }}/results
+          if-no-files-found: warn
+          retention-days: 7
