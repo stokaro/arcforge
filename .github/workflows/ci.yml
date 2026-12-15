@@ -1098,7 +1098,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scene: [editor, recents, quicklook]
+        scene: [editor, recents, extraction, quicklook]
     env:
       PACKAGE_COMMIT: ${{ github.sha }}
     steps:
@@ -1145,6 +1145,16 @@ jobs:
           xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" app-store-recents
           jq -e '.reopen_result == "opened_with_no_question" and .moved_bookmark_asked_for_access
             and .saved_archive_reopened_without_question and .archive_unchanged' "$output/report.json"
+      - name: Cancel and complete sandboxed extraction through the native folder panel
+        if: matrix.scene == 'extraction'
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/arcforge-mas-extraction"
+          xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" app-store-extraction
+          jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
+            and .cancel_preserved_archive_and_destination and .confirmation_preceded_writes
+            and .extracted_expected_files == ["Documents/Readme.txt", "Notes.txt"]
+            and .source_and_other_locations_unchanged and .failures == []' "$output/report.json"
       - name: Show the ZIP through the App Store Quick Look extension in Finder
         if: matrix.scene == 'quicklook'
         run: |

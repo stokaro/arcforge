@@ -24,7 +24,8 @@
 // Set ARCFORGE_TEXTEDIT_REPLAY to the compiled TextEdit input driver for
 // "app-store-editor", which stages and saves the edit from another app.
 // Usage: capture_macos_settings_activity ARCFORGE_APP OUTPUT_DIRECTORY [MODE]
-// Modes: free-edition, unpacker, app-store-recents, app-store-editor.
+// Modes: free-edition, unpacker, app-store-recents, app-store-editor,
+// app-store-extraction.
 // Run it only on a disposable hosted runner: it drives the real desktop and
 // changes its appearance, keyboard settings and default applications.
 // Set ARCFORGE_CAPTURE_FUTURE_SETTINGS=1 to capture only the newer-schema notice.
@@ -157,7 +158,8 @@ let freeEdition = CommandLine.arguments.count == 4 && CommandLine.arguments[3] =
 let unpacker = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "unpacker"
 let appStoreRecents = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-recents"
 let appStoreEditor = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-editor"
-try require(freeEdition || unpacker || appStoreRecents || appStoreEditor || CommandLine.arguments.count == 3,
+let appStoreExtraction = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-extraction"
+try require(freeEdition || unpacker || appStoreRecents || appStoreEditor || appStoreExtraction || CommandLine.arguments.count == 3,
             "Pass ArcForge.app, an output directory, and any capture mode")
 
 let bundle = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
@@ -268,7 +270,9 @@ func archiveWindow() -> AXUIElement? {
 }
 
 func sheets(_ window: AXUIElement?) -> [AXUIElement] {
-    window.map { elements($0).filter { role($0) == "AXSheet" } } ?? []
+    guard let window else { return [] }
+    let attached = elements(window, "AXSheets")
+    return attached.isEmpty ? elements(window).filter { role($0) == "AXSheet" } : attached
 }
 
 func buttons(_ root: AXUIElement) -> [String] {
@@ -2011,6 +2015,137 @@ func captureAppStoreEditor() throws {
     try shoot("04-verified-zip", window: window)
 }
 
+// MARK: App Store extraction
+
+func extractionFolderPicker() -> AXUIElement? {
+    (currentPicker("Open") ?? currentPicker("Choose")).flatMap { picker in
+        texts(picker).contains { $0.contains("Choose a folder for extraction") } ? picker : nil
+    }
+}
+
+func appStoreExtractionOptions(for destination: URL) throws -> AXUIElement {
+    try press(Key.r, .maskCommand)
+    // The sandboxed picker can belong to another process. The resulting
+    // owned options sheet verifies that the folder selection took effect.
+    if (try? awaitState("The native destination panel", timeout: 3, extractionFolderPicker)) == nil {
+        record("the destination panel was outside the workspace accessibility tree", keys: "Command-R")
+    }
+    try press(Key.g, [.maskCommand, .maskShift])
+    func pathField() -> AXUIElement? {
+        let focus = focused() ?? element(AXUIElementCreateSystemWide(), "AXFocusedUIElement")
+        return focus.flatMap { ["AXTextField", "AXComboBox"].contains(role($0)) ? $0 : nil }
+    }
+    _ = try awaitState("Go to Folder did not offer a path field", pathField)
+    let clipboard = NSPasteboard.general
+    clipboard.clearContents()
+    defer { clipboard.clearContents() }
+    try require(clipboard.setString(destination.path, forType: .string), "Could not put the fixture path on the pasteboard")
+    try press(Key.v, .maskCommand)
+    _ = try awaitState("Go to Folder did not receive the destination path") {
+        pathField().flatMap { field in
+            text(field, "AXValue")?.contains(destination.lastPathComponent) == true ? field : nil
+        }
+    }
+    pause(0.6)
+    try press(Key.enter)
+    _ = try awaitState("Go to Folder did not close the path field") {
+        pathField() == nil ? true : nil
+    }
+    try press(Key.enter)
+    let options = try awaitState("The selected \(destination.lastPathComponent) did not open native extraction options") {
+        currentPicker("Continue…")
+    }
+    try require(texts(options).contains { $0.contains(destination.lastPathComponent) },
+                "The options did not identify \(destination.lastPathComponent)")
+    return options
+}
+
+func captureAppStoreExtraction() throws {
+    let files = FileManager.default
+    let documents = files.homeDirectoryForCurrentUser.appendingPathComponent("Documents", isDirectory: true)
+    let fixture = documents.appendingPathComponent("ArcForge Extraction Replay \(UUID().uuidString)", isDirectory: true)
+    let source = fixture.appendingPathComponent("Source", isDirectory: true)
+    let canceled = fixture.appendingPathComponent("Canceled Destination", isDirectory: true)
+    let approved = fixture.appendingPathComponent("Approved Destination", isDirectory: true)
+    let untouched = fixture.appendingPathComponent("Other Destination", isDirectory: true)
+    defer { try? files.removeItem(at: fixture) }
+    for folder in [source, canceled, approved, untouched] {
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+    let name = "Extraction Fixture.zip"
+    let entry = "Notes.txt"
+    let nested = "Documents/Readme.txt"
+    let notes = "Synthetic extraction notes.\n"
+    let readme = "Synthetic nested readme.\n"
+    let file = source.appendingPathComponent(name)
+    let sentinel = untouched.appendingPathComponent("Existing.txt")
+    let sentinelBytes = Data("Do not change this item.\n".utf8)
+    try sentinelBytes.write(to: sentinel)
+    let made = run("/usr/bin/python3", ["-I", "-c", """
+        import sys, zipfile
+        with zipfile.ZipFile(sys.argv[1], 'x') as archive:
+            archive.writestr(sys.argv[2], sys.argv[3])
+            archive.writestr(sys.argv[4], sys.argv[5])
+        """, file.path, entry, notes, nested, readme])
+    try require(made.status == 0, "Could not make the extraction fixture")
+    let before = try Data(contentsOf: file)
+    report["package_source_commit"] = environment["PACKAGE_COMMIT"]
+    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge", archive: file)
+    let window = try awaitState("The packaged app did not list the ZIP") {
+        recentArchiveListing(name, entry: entry)
+    }
+
+    let first = try appStoreExtractionOptions(for: canceled)
+    try shoot("01-extraction-options-before-cancel", window: first)
+    try pressButton("Cancel", in: first)
+    _ = try awaitState("Cancel did not return to the archive") {
+        guard sheets(window).isEmpty,
+              focusedWindow().map({ CFEqual($0, window) }) == true else { return nil as Bool? }
+        return true
+    }
+    try require(files.contentsOfDirectory(atPath: canceled.path).isEmpty &&
+                Data(contentsOf: file) == before, "Cancel wrote output or changed the source ZIP")
+    report["cancel_preserved_archive_and_destination"] = true
+
+    let options = try appStoreExtractionOptions(for: approved)
+    try shoot("02-extraction-options", window: options)
+    try pressButton("Continue…", in: options)
+    let review = try awaitState("The extraction review did not appear") {
+        currentPicker("Extract").flatMap { panel in
+            texts(panel).contains { $0.contains("Extract archive entries") } ? panel : nil
+        }
+    }
+    try require(files.contentsOfDirectory(atPath: approved.path).isEmpty &&
+                Data(contentsOf: file) == before, "Extraction wrote before confirmation")
+    report["confirmation_preceded_writes"] = true
+    try shoot("03-extraction-review", window: review)
+    try pressButton("Extract", in: review)
+
+    let completion = try awaitState("The authorized extraction did not complete", timeout: 35) {
+        sheets(window).first { panel in
+            buttons(panel).contains("Done") && texts(panel).contains { $0.contains("Extraction complete") }
+        }
+    }
+    try shoot("04-extraction-complete", window: completion)
+    let destination = approved.appendingPathComponent("Extraction Fixture-extracted", isDirectory: true)
+    let written = try files.contentsOfDirectory(atPath: approved.path)
+    let writtenRoot = try files.contentsOfDirectory(atPath: destination.path).sorted()
+    let writtenNested = try files.contentsOfDirectory(atPath: destination.appendingPathComponent("Documents").path)
+    try require(written == [destination.lastPathComponent] && writtenRoot == ["Documents", entry] &&
+                writtenNested == ["Readme.txt"], "Unexpected files or directories were written")
+    try require(Data(contentsOf: destination.appendingPathComponent(entry)) == Data(notes.utf8) &&
+                Data(contentsOf: destination.appendingPathComponent(nested)) == Data(readme.utf8),
+                "The extracted files did not contain the fixture bytes")
+    report["extracted_expected_files"] = [nested, entry]
+    try require(files.contentsOfDirectory(atPath: source.path) == [name] &&
+                Data(contentsOf: file) == before &&
+                files.contentsOfDirectory(atPath: canceled.path).isEmpty &&
+                files.contentsOfDirectory(atPath: untouched.path) == ["Existing.txt"] &&
+                Data(contentsOf: sentinel) == sentinelBytes, "The source or an unapproved location changed")
+    report["source_and_other_locations_unchanged"] = true
+    try pressButton("Done", in: completion)
+}
+
 // MARK: -
 
 func write() {
@@ -2021,12 +2156,14 @@ func write() {
     try? bytes?.write(to: output.appendingPathComponent("report.json"))
 }
 
-if appStoreRecents || appStoreEditor {
+if appStoreRecents || appStoreEditor || appStoreExtraction {
     try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
     if appStoreRecents {
         stage("App Store recent archive after a clean restart") { try captureAppStoreRecents() }
-    } else {
+    } else if appStoreEditor {
         stage("App Store TextEdit round trip") { try captureAppStoreEditor() }
+    } else {
+        stage("App Store extraction and destination authorization") { try captureAppStoreExtraction() }
     }
     quit()
     write()
