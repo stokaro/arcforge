@@ -62,6 +62,9 @@ jobs:
             printf 'Package run %s, built commit %s\n' "$REPLAY_PRODUCT_RUN" "$REPLAY_SOURCE"
             shasum -a 256 "$executable" | awk '{ print "Application SHA-256 " $1 }'
           } > "$base/results/environment.txt"
+      - name: Prepare VoiceOver preferences on the disposable runner
+        if: matrix.scenario == 'voiceover-captions'
+        run: npx --yes @guidepup/setup@0.30.0 setup --ci --macos-ignore-tcc-db
       - name: Replay the scenario on the native desktop
         run: |
           set -euo pipefail

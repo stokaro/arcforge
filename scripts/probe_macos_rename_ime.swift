@@ -908,6 +908,11 @@ func replayVoiceOverCaptions(_ executable: URL, fixture: URL, output: URL, envir
         report["stage"] = "start VoiceOver and show the caption panel"
         try session.wait("The expected archive rows did not appear", 20) { session.names() == ["large.txt", "readme.txt"] }
         try select("readme.txt")
+        guard let information = find("Information", "AXRadioButton") else {
+            throw ProbeError(description: "The workspace does not expose the Information tab")
+        }
+        try click(point(information))
+        try session.wait("Information did not show the CRC32 control") { checksumValue() == "CRC32" }
         let starter = Process()
         starter.executableURL = URL(fileURLWithPath: "/System/Library/CoreServices/VoiceOver.app/Contents/MacOS/VoiceOverStarter")
         try starter.run()
@@ -924,9 +929,6 @@ func replayVoiceOverCaptions(_ executable: URL, fixture: URL, output: URL, envir
         try shoot("02-voiceover-after-caption-toggle")
 
         report["stage"] = "capture both checksum values and the native popup"
-        try moveVoiceOverCursor("Information", "AXRadioButton")
-        voiceOverKey(49)
-        try session.wait("Information did not show the CRC32 control") { checksumValue() == "CRC32" }
         try moveVoiceOverCursor("Checksum algorithm", "AXPopUpButton")
         try shoot("03-crc32-button")
         for attempt in 1...2 where checksumValue() != "SHA-256" {
@@ -945,8 +947,10 @@ func replayVoiceOverCaptions(_ executable: URL, fixture: URL, output: URL, envir
         report["checksum_selected"] = checksumValue()
 
         report["stage"] = "capture the actual preview announcement three times"
-        try moveVoiceOverCursor("Overview", "AXRadioButton")
-        voiceOverKey(49)
+        guard let overview = find("Overview", "AXRadioButton") else {
+            throw ProbeError(description: "The workspace does not expose the Overview tab")
+        }
+        try click(point(overview))
         for attempt in 1...3 {
             try select("readme.txt")
             try select("large.txt")
