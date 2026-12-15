@@ -144,3 +144,48 @@ unchanged.
 | Folder pinned through the system picker | [Pin added to Files](macos-15/10-folder-pinned.png) |
 | Relaunched workspace lists the pinned folder's ZIP | [Listed after restart](macos-15/11-folder-listed-after-restart.png) |
 | ZIP opens from Files after relaunch | [Opened from the bookmark](macos-15/12-pinned-zip-opened.png) |
+
+## Open With and Finder reveal
+
+The [native handoff replay](https://github.com/stokaro/arcforge/actions/runs/49591815987/artifacts/16904294974)
+used the ad hoc-signed App Store package from `07d2f32ad4db` and observer
+`77facd0a6` on macOS 15.8.3 (24H241) ARM64. The captures are original screen
+regions from a 1,024 × 768 point display at 1× in light appearance. The menu
+and picker regions include native ArcForge chrome. The other regions show
+the TextEdit and Finder windows.
+
+1. Open the synthetic `Handoff Fixture.zip` in ArcForge. Right-click
+   `Handoff Notes.html` and choose **Open With > Other…**. Cancel the
+   application picker and verify that no private copy remains.
+2. Open the picker again and choose TextEdit. The replay verifies that Safari
+   is the HTML default on this runner, that TextEdit opened the exact bytes
+   inside ArcForge's private session, and that the unmodified copy is absent
+   after its window closes and ArcForge quits.
+3. Open `Unsupported Handoff.zip`, a synthetic text file with a ZIP extension.
+   Choose **Show in Finder** in the failure alert and verify Finder selects
+   that file. Both original files retain their bytes.
+
+| Scene | Original capture |
+| --- | --- |
+| Open With lists Safari as the default application | [Open With submenu](macos-15/13-open-with-other.png) |
+| The native application picker selects TextEdit | [Choose Application](macos-15/14-choose-textedit.png) |
+| TextEdit shows the file handed off from ArcForge | [Private copy in TextEdit](macos-15/15-explicit-textedit.png) |
+| Finder selects the source that could not be opened as an archive | [Source selected](macos-15/16-finder-selected-source.png) |
+
+## Edited copy after an unexpected exit
+
+The [native recovery replay](https://github.com/stokaro/arcforge/actions/runs/49593575192/artifacts/16905747420)
+used the ad hoc-signed App Store package from `144093c84e54` and observer
+`59fd8b87d` on macOS 15.8.3 (24H241) ARM64. The
+[startup recovery offer](macos-15/17-crash-recovery-offer.png) is an original
+1,024 × 713 screen region including the native application chrome on a
+1,024 × 768 point display at 1× in light appearance.
+
+The replay opens the synthetic `Synthetic Editor Notes.txt` member from
+`Editor Round Trip.zip` in TextEdit. TextEdit saves the changed copy and
+closes it. The observer terminates the disposable ArcForge process before
+it can stage the edit. The next launch offers recovery and Cancel preserves
+the copy. On another launch, choose **Recover…** and select a folder containing
+a file named `Synthetic Editor Notes.txt`. ArcForge recovers the changed bytes
+as `Synthetic Editor Notes (recovered).txt`. The existing file and source ZIP
+retain their bytes, and the abandoned private session is removed.

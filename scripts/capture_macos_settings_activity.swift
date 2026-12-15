@@ -22,10 +22,10 @@
 // not let it read a path from its command line.
 //
 // Set ARCFORGE_TEXTEDIT_REPLAY to the compiled TextEdit input driver for
-// "app-store-editor", which stages and saves the edit from another app.
+// "app-store-editor" or "app-store-recovery", which both edit a private copy.
 // Usage: capture_macos_settings_activity ARCFORGE_APP OUTPUT_DIRECTORY [MODE]
 // Modes: free-edition, unpacker, app-store-recents, app-store-editor,
-// app-store-extraction, app-store-favorites.
+// app-store-extraction, app-store-favorites, app-store-handoff, app-store-recovery.
 // Run it only on a disposable hosted runner: it drives the real desktop and
 // changes its appearance, keyboard settings and default applications.
 // Set ARCFORGE_CAPTURE_FUTURE_SETTINGS=1 to capture only the newer-schema notice.
@@ -160,7 +160,10 @@ let appStoreRecents = CommandLine.arguments.count == 4 && CommandLine.arguments[
 let appStoreEditor = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-editor"
 let appStoreExtraction = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-extraction"
 let appStoreFavorites = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-favorites"
-try require(freeEdition || unpacker || appStoreRecents || appStoreEditor || appStoreExtraction || appStoreFavorites || CommandLine.arguments.count == 3,
+let appStoreHandoff = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-handoff"
+let appStoreRecovery = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-recovery"
+let storeReplay = appStoreRecents || appStoreEditor || appStoreExtraction || appStoreFavorites || appStoreHandoff || appStoreRecovery
+try require(freeEdition || unpacker || storeReplay || CommandLine.arguments.count == 3,
             "Pass ArcForge.app, an output directory, and any capture mode")
 
 let bundle = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
@@ -1977,7 +1980,7 @@ func captureAppStoreRecents() throws {
 
 // MARK: App Store external editor
 
-func captureAppStoreEditor() throws {
+func captureAppStoreEditor(recoverAfterRestart: Bool = false) throws {
     guard let editorReplay = environment["ARCFORGE_TEXTEDIT_REPLAY"] else {
         throw Failure("Pass the TextEdit save replay executable")
     }
@@ -2029,6 +2032,11 @@ func captureAppStoreEditor() throws {
     let editor = try JSONSerialization.jsonObject(with: Data(saved.output.utf8)) as? [String: Any]
     try require(editor?["replacement_observed"] as? Bool == true, "TextEdit did not replace the watched copy")
     report["editor"] = editor
+    if recoverAfterRestart {
+        try recoverAppStoreEditorCopy(editorCopy, archive: file, original: before,
+                                      edited: Data((baseline + suffix).utf8))
+        return
+    }
     let question = "Do you want to update “\(entry)” in “\(name)”?"
     func watchedUpdateSheet() -> AXUIElement? {
         let windows = elements(arcforge, "AXWindows")
@@ -2077,6 +2085,238 @@ func captureAppStoreEditor() throws {
     try shoot("04-verified-zip", window: window)
 }
 
+// MARK: App Store crash recovery
+
+func recoverAppStoreEditorCopy(_ copy: URL, archive: URL, original: Data, edited: Data) throws {
+    let files = FileManager.default
+    let name = copy.lastPathComponent
+    var abandonedSession = copy.deletingLastPathComponent()
+    while abandonedSession.path != "/" && !abandonedSession.lastPathComponent.hasPrefix("session-") {
+        abandonedSession.deleteLastPathComponent()
+    }
+    try require(abandonedSession.path != "/", "The copy did not belong to an ArcForge session")
+    let destination = archive.deletingLastPathComponent().appendingPathComponent("Recovered Files", isDirectory: true)
+    try files.createDirectory(at: destination, withIntermediateDirectories: false)
+    let existing = destination.appendingPathComponent(name)
+    let existingBytes = Data("Already present: keep these bytes.\n".utf8)
+    try existingBytes.write(to: existing)
+    try require(Data(contentsOf: copy) == edited && Data(contentsOf: archive) == original,
+                "The saved editor bytes were not held in a separate private copy")
+
+    guard let originalApp = launched else { throw Failure("ArcForge did not launch through Launch Services") }
+    // Only the disposable replay's verified ArcForge process owns this copy.
+    try require(originalApp.forceTerminate(), "Could not terminate the replay's ArcForge process")
+    _ = try awaitState("The ArcForge process is still running") { originalApp.isTerminated ? true : nil }
+    try require(Data(contentsOf: copy) == edited, "The changed copy disappeared after termination")
+
+    func offer() throws -> AXUIElement {
+        try awaitState("ArcForge did not offer to recover the changed copy", timeout: 25) {
+            currentPicker("Recover…").flatMap { panel in
+                let visible = texts(panel)
+                return visible.contains { $0.contains("session that ended unexpectedly") }
+                    && visible.contains { $0.contains(archive.lastPathComponent) }
+                    && visible.contains { $0.contains(name) } ? panel : nil
+            }
+        }
+    }
+
+    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
+    let first = try offer()
+    try require(shoot("03-crash-recovery-offer", area: union([archiveWindow(), first])),
+                "The startup recovery offer was not captured")
+    try pressButton("Cancel", in: first)
+    _ = try awaitState("Cancel did not dismiss recovery") { currentPicker("Recover…") == nil ? true : nil }
+    try require(Data(contentsOf: copy) == edited && Data(contentsOf: archive) == original
+                && files.contentsOfDirectory(atPath: destination.path) == [name]
+                && Data(contentsOf: existing) == existingBytes,
+                "Cancel changed the retained copy, source archive, or destination")
+    report["cancel_preserved_recovery_copy"] = true
+    try press(Key.q, .maskCommand)
+    _ = try awaitState("ArcForge did not quit after canceling recovery") { running() ? nil : true }
+
+    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
+    let second = try offer()
+    try pressButton("Recover…", in: second)
+    _ = try awaitState("Recover… did not show the native folder picker", sandboxOpenPicker)
+    try chooseSandboxPath(destination)
+    let recovered = existing.deletingPathExtension().lastPathComponent + " (recovered)." + existing.pathExtension
+    let outputFile = destination.appendingPathComponent(recovered)
+    _ = try awaitState("ArcForge did not recover the edited bytes without replacing the existing file", timeout: 25) {
+        (try? Data(contentsOf: outputFile)) == edited ? true : nil
+    }
+    try require(files.contentsOfDirectory(atPath: destination.path).sorted() == [name, recovered].sorted()
+                && Data(contentsOf: existing) == existingBytes && Data(contentsOf: archive) == original,
+                "Recovery changed the existing file, archive, or destination listing")
+    _ = try awaitState("The original private session remained after recovery") {
+        var info = stat()
+        return lstat(abandonedSession.path, &info) == -1 && errno == ENOENT ? true : nil
+    }
+    report["recovered_exact_bytes_without_overwriting"] = true
+    report["source_archive_unchanged"] = true
+    report["abandoned_recovery_session_removed"] = true
+    let window = try awaitState("ArcForge showed no workspace after recovery", archiveWindow)
+    try shoot("04-recovered-copy", window: window)
+}
+
+// MARK: App Store Open With and Finder reveal
+
+func captureAppStoreHandoff() throws {
+    let files = FileManager.default
+    let documents = files.homeDirectoryForCurrentUser.appendingPathComponent("Documents", isDirectory: true)
+    let fixture = documents.appendingPathComponent("ArcForge Handoff \(UUID().uuidString)", isDirectory: true)
+    let folder = fixture.appendingPathComponent("Handoff \(UUID().uuidString.prefix(8))", isDirectory: true)
+    try files.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? files.removeItem(at: fixture) }
+    let archive = folder.appendingPathComponent("Handoff Fixture.zip")
+    let entry = "Handoff Notes.html"
+    let payload = "<p>Synthetic notes for a chosen editor.</p>\n"
+    let associationProbe = fixture.appendingPathComponent(entry)
+    try Data(payload.utf8).write(to: associationProbe)
+    guard let defaultApp = NSWorkspace.shared.urlForApplication(toOpen: associationProbe),
+          let defaultID = Bundle(url: defaultApp)?.bundleIdentifier else {
+        throw Failure("The HTML fixture has no observable default application")
+    }
+    try require(defaultID != "com.apple.TextEdit", "TextEdit is already the default for the HTML fixture")
+    report["default_handler_differs_from_chosen_editor"] = true
+    let made = run("/usr/bin/python3", ["-I", "-c",
+        "import sys, zipfile; archive = zipfile.ZipFile(sys.argv[1], 'x'); archive.writestr(sys.argv[2], sys.argv[3]); archive.close()",
+        archive.path, entry, payload])
+    try require(made.status == 0, "Could not make the Open With fixture")
+    let original = try Data(contentsOf: archive)
+    report["package_source_commit"] = environment["PACKAGE_COMMIT"]
+    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge", archive: archive)
+    let window = try awaitState("The Open With fixture did not open") {
+        recentArchiveListing(archive.lastPathComponent, entry: entry)
+    }
+
+    func chooseOther(capture: Bool) throws -> AXUIElement {
+        let row = try awaitState("The Open With entry did not have a visible row") {
+            namedArchiveRow(entry, in: window).flatMap { row in
+                guard let frame = bounds(row), !frame.isEmpty else { return nil as AXUIElement? }
+                return row
+            }
+        }
+        let (menu, _) = try openRowContextMenu(row)
+        guard let item = elements(menu).first(where: { label($0) == "Open With" }),
+              let frame = bounds(item) else { throw Failure("The row has no Open With submenu") }
+        clickRow(at: CGPoint(x: frame.midX, y: frame.midY), kinds: [.mouseMoved], button: .left)
+        let (submenu, other) = try awaitState("Open With did not offer Other…") {
+            elements(item).first.flatMap { submenu in
+                elements(submenu).first { label($0) == "Other…" && bounds($0) != nil }.map { (submenu, $0) }
+            }
+        }
+        try require(text(other, "AXEnabled") == "1", "Other… is disabled")
+        if capture {
+            try require(shoot("01-open-with-other", area: union([window, menu, submenu])), "Open With was not captured")
+        }
+        AXUIElementSetMessagingTimeout(other, 1)
+        let action = AXUIElementPerformAction(other, "AXPress" as CFString)
+        try require(action == .success, "Other… AXPress failed with \(action.rawValue)")
+        return try awaitState("Other… did not show an application picker", sandboxOpenPicker)
+    }
+
+    func editorDocument() -> AXUIElement? {
+        NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit")
+            .flatMap { elements(AXUIElementCreateApplication($0.processIdentifier), "AXWindows") }
+            .first { window in
+                text(window, "AXDocument").flatMap { URL(string: $0) }?.lastPathComponent == entry
+            }
+    }
+
+    let recoveryRoot = files.homeDirectoryForCurrentUser.appendingPathComponent(
+        "Library/Containers/com.stokaro.arcforge/Data/tmp/arcforge-\(geteuid())", isDirectory: true)
+    func fixtureCopies() -> [URL] {
+        let items = files.enumerator(at: recoveryRoot, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? []
+        return items.filter { $0.lastPathComponent == entry }.map { $0.resolvingSymlinksInPath() }
+    }
+
+    try require(editorDocument() == nil && fixtureCopies().isEmpty,
+                "The fixture already had an open editor or a private copy")
+    let picker = try chooseOther(capture: true)
+    try pressButton("Cancel", in: picker)
+    _ = try awaitState("Cancel did not return to the archive") {
+        guard sheets(window).isEmpty,
+              focusedWindow().map({ CFEqual($0, window) }) == true else { return nil as Bool? }
+        return true
+    }
+    try require(editorDocument() == nil && fixtureCopies().isEmpty && Data(contentsOf: archive) == original,
+                "Cancel opened the entry, left a private copy, or changed the archive")
+    report["cancel_left_no_copy_and_preserved_archive"] = true
+    let applicationPicker = try chooseOther(capture: false)
+    let textEdit = URL(fileURLWithPath: "/System/Applications/TextEdit.app", isDirectory: true)
+    try require(files.fileExists(atPath: textEdit.path), "TextEdit is unavailable")
+    try chooseSandboxPath(textEdit) {
+        let open = try awaitState("TextEdit could not be opened from the application picker") {
+            descendants(applicationPicker).first {
+                role($0) == "AXButton" && label($0) == "Open" && text($0, "AXEnabled") == "1"
+            }
+        }
+        try require(shoot("02-choose-textedit", area: union([window, applicationPicker])),
+                    "The application picker was not captured")
+        let action = AXUIElementPerformAction(open, "AXPress" as CFString)
+        try require(action == .success, "Open AXPress failed with \(action.rawValue)")
+        record("confirmed the chosen application", keys: "AXPress")
+    }
+    let document = try awaitState("The chosen TextEdit application did not open the ZIP entry", timeout: 25, editorDocument)
+    guard let url = text(document, "AXDocument").flatMap({ URL(string: $0) }), url.isFileURL else {
+        throw Failure("TextEdit did not expose a file URL for the copy")
+    }
+    let copy = url.resolvingSymlinksInPath()
+    try require(copy.pathComponents.contains("com.stokaro.arcforge")
+                && copy.pathComponents.contains { $0.hasPrefix("session-") }
+                && fixtureCopies() == [copy] && Data(contentsOf: copy) == Data(payload.utf8),
+                "The chosen editor did not open the exact private session copy")
+    report["explicit_editor_received_private_copy"] = true
+    try require(shoot("03-chosen-editor-copy", area: union([document])), "TextEdit was not captured")
+    guard let close = element(document, "AXCloseButton") else { throw Failure("TextEdit has no close button") }
+    let closed = AXUIElementPerformAction(close, "AXPress" as CFString)
+    try require(closed == .success, "TextEdit could not close the unmodified copy")
+    _ = try awaitState("TextEdit kept the copy open") { editorDocument() == nil ? true : nil }
+
+    let unsupported = folder.appendingPathComponent("Unsupported Handoff.zip")
+    let unsupportedBytes = Data("This fixture is plain text.\n".utf8)
+    try unsupportedBytes.write(to: unsupported)
+    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge", archive: unsupported)
+    let failure = try awaitState("The failed open did not provide Show in Finder") {
+        currentPicker("Show in Finder").flatMap { panel in
+            texts(panel).contains { $0.contains(unsupported.lastPathComponent) } ? panel : nil
+        }
+    }
+    try require(shoot("04-reveal-source-command", area: union([archiveWindow(), failure])), "The reveal command was not captured")
+    try pressButton("Show in Finder", in: failure)
+    let finderWindow = try awaitState("Finder did not select the failed source file") { () -> AXUIElement? in
+        guard let finder = NSWorkspace.shared.frontmostApplication,
+              finder.bundleIdentifier == "com.apple.finder" else { return nil }
+        let app = AXUIElementCreateApplication(finder.processIdentifier)
+        guard let window = element(app, "AXFocusedWindow") ?? elements(app, "AXWindows").first,
+              text(window, "AXTitle") == folder.lastPathComponent else { return nil }
+        let nodes = descendants(window)
+        let selection = nodes.filter { text($0, "AXSelected") == "1" } + nodes.flatMap {
+            elements($0, "AXSelectedRows") + elements($0, "AXSelectedChildren")
+        }
+        return selection.flatMap { descendants($0) }.contains { node in
+            if let url = attribute(node, "AXURL") as? URL {
+                return url.resolvingSymlinksInPath() == unsupported.resolvingSymlinksInPath()
+            }
+            let names = [unsupported.lastPathComponent, unsupported.deletingPathExtension().lastPathComponent]
+            let labels = ["AXTitle", "AXDescription", "AXValue"].compactMap { text(node, $0) }
+            return names.contains { name in labels.contains { $0 == name || $0.hasPrefix(name + ", ") } }
+        } ? window : nil
+    }
+    report["finder_selected_failed_source"] = true
+    try require(shoot("05-finder-selected-source", area: union([finderWindow])), "The selected source was not captured")
+    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
+    try press(Key.q, .maskCommand)
+    _ = try awaitState("ArcForge did not exit after closing the temporary copy") { running() ? nil : true }
+    var info = stat()
+    try require(lstat(copy.path, &info) == -1 && errno == ENOENT,
+                "The unmodified copy was not confirmed absent after ArcForge quit")
+    report["private_copy_absent_after_quit"] = true
+    try require(Data(contentsOf: archive) == original && Data(contentsOf: unsupported) == unsupportedBytes,
+                "The external application or Finder reveal changed a source")
+    report["sources_unchanged"] = true
+}
+
 // MARK: App Store extraction
 
 func extractionFolderPicker() -> AXUIElement? {
@@ -2085,7 +2325,25 @@ func extractionFolderPicker() -> AXUIElement? {
     }
 }
 
-func chooseSandboxFolder(_ destination: URL) throws {
+func sandboxOpenPicker() -> AXUIElement? {
+    if let picker = currentPicker("Open") ?? currentPicker("Choose") { return picker }
+    // The system can host the sandboxed panel in another process.
+    var focus = element(AXUIElementCreateSystemWide(), "AXFocusedUIElement")
+    for _ in 0..<12 {
+        guard let node = focus else { break }
+        if ["AXSheet", "AXWindow"].contains(role(node)) {
+            let names = buttons(node)
+            if names.contains("Cancel") && (names.contains("Open") || names.contains("Choose")) {
+                return node
+            }
+        }
+        focus = element(node, "AXParent")
+    }
+    return nil
+}
+
+func chooseSandboxPath(_ destination: URL,
+                       confirm: () throws -> Void = { try press(Key.enter) }) throws {
     try press(Key.g, [.maskCommand, .maskShift])
     func pathField() -> AXUIElement? {
         let focus = focused() ?? element(AXUIElementCreateSystemWide(), "AXFocusedUIElement")
@@ -2107,7 +2365,7 @@ func chooseSandboxFolder(_ destination: URL) throws {
     _ = try awaitState("Go to Folder did not close the path field") {
         pathField() == nil ? true : nil
     }
-    try press(Key.enter)
+    try confirm()
 }
 
 func appStoreExtractionOptions(for destination: URL,
@@ -2118,7 +2376,7 @@ func appStoreExtractionOptions(for destination: URL,
     if (try? awaitState("The native destination panel", timeout: 3, extractionFolderPicker)) == nil {
         record("the destination panel was outside the workspace accessibility tree", keys: "")
     }
-    try chooseSandboxFolder(destination)
+    try chooseSandboxPath(destination)
     let options = try awaitState("The selected \(destination.lastPathComponent) did not open native extraction options") {
         currentPicker("Continue…")
     }
@@ -2250,7 +2508,7 @@ func captureAppStoreFavorites() throws {
     }
     try click(add)
     _ = try? awaitState("The pin folder panel", timeout: 3) { currentPicker("Open") ?? currentPicker("Choose") }
-    try chooseSandboxFolder(place)
+    try chooseSandboxPath(place)
     _ = try awaitState("Files did not show the selected folder") { sidebarItem(place.lastPathComponent, in: window) }
 
     let grants = files.homeDirectoryForCurrentUser.appendingPathComponent(
@@ -2309,7 +2567,7 @@ func write() {
     try? bytes?.write(to: output.appendingPathComponent("report.json"))
 }
 
-if appStoreRecents || appStoreEditor || appStoreExtraction || appStoreFavorites {
+if storeReplay {
     try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
     if appStoreRecents {
         stage("App Store recent archive after a clean restart") { try captureAppStoreRecents() }
@@ -2317,8 +2575,12 @@ if appStoreRecents || appStoreEditor || appStoreExtraction || appStoreFavorites 
         stage("App Store TextEdit round trip") { try captureAppStoreEditor() }
     } else if appStoreExtraction {
         stage("App Store extraction and destination authorization") { try captureAppStoreExtraction() }
-    } else {
+    } else if appStoreFavorites {
         stage("App Store Files after a clean restart") { try captureAppStoreFavorites() }
+    } else if appStoreHandoff {
+        stage("App Store native Open With, temporary copy, and Finder reveal") { try captureAppStoreHandoff() }
+    } else {
+        stage("App Store edited copy recovery after termination") { try captureAppStoreEditor(recoverAfterRestart: true) }
     }
     quit()
     write()

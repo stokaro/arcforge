@@ -1098,7 +1098,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scene: [editor, recents, extraction, favorites, quicklook]
+        scene: [editor, recents, extraction, favorites, quicklook, handoff, recovery]
     env:
       PACKAGE_COMMIT: ${{ github.sha }}
     steps:
@@ -1164,6 +1164,29 @@ jobs:
           jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
             and .volume_qualified_folder_bookmark_written and .folder_listed_after_restart_without_question
             and .file_opened_after_restart_without_question and .archive_unchanged and .failures == []' "$output/report.json"
+      - name: Open a private copy with a chosen application and reveal the source in Finder
+        if: matrix.scene == 'handoff'
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/arcforge-mas-handoff"
+          xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" app-store-handoff
+          jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
+            and .cancel_left_no_copy_and_preserved_archive and .default_handler_differs_from_chosen_editor
+            and .explicit_editor_received_private_copy
+            and .finder_selected_failed_source and .private_copy_absent_after_quit
+            and .sources_unchanged and .failures == []' "$output/report.json"
+      - name: Recover an edited private copy after unexpectedly terminating ArcForge
+        if: matrix.scene == 'recovery'
+        run: |
+          set -euo pipefail
+          export ARCFORGE_TEXTEDIT_REPLAY="$RUNNER_TEMP/arcforge-mas-textedit-replay"
+          output="$RUNNER_TEMP/arcforge-mas-recovery"
+          xcrun swiftc scripts/replay_macos_textedit_save.swift -o "$ARCFORGE_TEXTEDIT_REPLAY"
+          xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" app-store-recovery
+          jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
+            and .copy_in_app_container and .copy_in_private_session and .editor.replacement_observed
+            and .cancel_preserved_recovery_copy and .recovered_exact_bytes_without_overwriting
+            and .source_archive_unchanged and .abandoned_recovery_session_removed and .failures == []' "$output/report.json"
       - name: Show the ZIP through the App Store Quick Look extension in Finder
         if: matrix.scene == 'quicklook'
         run: |

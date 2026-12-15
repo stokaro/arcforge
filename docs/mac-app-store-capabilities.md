@@ -105,9 +105,9 @@ write access.
 
 | Capability | App Store now | Adapted by |
 | --- | --- | --- |
-| Open an entry in its application, and Open With | Seen with Open in Default App and TextEdit. A separate test tool opened a file in the container using Open With | #635 |
+| Open an entry in its application, and Open With | Seen: Open in Default App opens a private copy in TextEdit. The [native Open With replay](../screenshots/mac-app-store-access/README.md#open-with-and-finder-reveal) chooses TextEdit for an HTML entry whose default is Safari. Cancel leaves no copy, and the unmodified copy is absent after a normal quit | #635 |
 | Watch the copy and stage its changes | Seen: TextEdit replaced the private session copy, Update staged the change, and Save wrote the edited entry. An independent ZIP reader verified the result. [Replay and captures](../screenshots/mac-app-store-access/README.md#external-editor) | #635 |
-| Show in Finder | Seen with the settings file | None |
+| Show in Finder | Seen with the settings file and the failed-open alert for a source with a ZIP extension. [Finder selects the original file](../screenshots/mac-app-store-access/README.md#open-with-and-finder-reveal) | None |
 | Quick Look preview of archives | Seen: Space in Finder shows the archive rows through the installed App Store extension, without Open in ArcForge. The original ZIP is unchanged. [Replay and capture](../screenshots/mac-app-store-access/README.md#finder-quick-look) | #635 |
 | Always Open with ArcForge | Seen on macOS 26, which asks the user. Refused on macOS 15 | #635: say on macOS 15 that Get Info in Finder sets it |
 | Notifications, the Dock and recent documents | Not tried | #635 |
@@ -124,7 +124,7 @@ folders, so nothing had to change.
 | What | Full | App Store |
 | --- | --- | --- |
 | Settings and presets | `~/Library/Application Support/ArcForge` | The same path in the container. Seen |
-| Temporary copies and their recovery | `arcforge-{uid}` in the user's temporary folder | The same name in the container's `tmp` |
+| Temporary copies and their recovery | `arcforge-{uid}` in the user's temporary folder | The same name in the container's `tmp`. The [native crash-recovery replay](../screenshots/mac-app-store-access/README.md#edited-copy-after-an-unexpected-exit) recovers an edited copy to a selected folder without replacing an existing file or changing the archive |
 | Folders the user allowed | None | `folder-access.json` beside the settings: the directory identity, path, and security-scoped bookmark of each, the 128 used last |
 | A save's stage | `.arcforge-save-…` beside the archive | The same when the folder is allowed. Otherwise in the folder macOS makes for replacing that file, on its volume, which macOS clears after some days |
 | `ARCFORGE_PORTABLE_HOME` | Any folder | Only one that ArcForge may write, such as a folder of the container |
