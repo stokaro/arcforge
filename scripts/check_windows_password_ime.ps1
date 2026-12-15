@@ -70,6 +70,7 @@ $contents = 'ArcForge synthetic password input fixture.'
 [IO.File]::WriteAllText($fixture, "$contents`n")
 $originalHash = (Get-FileHash -LiteralPath $fixture).Hash
 $word = '日本'
+$reading = 'にほん'
 $report = [ordered]@{
     status = 'incomplete'; product = Get-ProductIdentity $Application; desktop = Get-DesktopIdentity
     stage = 'start'
@@ -202,8 +203,12 @@ function Start-ArcForge([string]$SettingsName, [string]$Document = '') {
     [Diagnostics.Process]::Start($start)
 }
 
-function Compose {
+function Type-Reading {
     foreach ($key in 'N', 'I', 'H', 'O', 'N', 'N') { Press $key; Start-Sleep -Milliseconds 100 }
+}
+
+function Compose {
+    Type-Reading
     # The native Edit returns committed text through WM_GETTEXT. Only the
     # compositor shows the marked candidate before the confirming Return.
     Press 'Space'
@@ -278,7 +283,7 @@ try {
     if (Test-PendingPasswordReading $dialog.window $dialog.first) {
         throw 'The committed prefix already covers the preedit observation region.'
     }
-    foreach ($key in 'N', 'I', 'H', 'O', 'N', 'N') { Press $key; Start-Sleep -Milliseconds 100 }
+    Type-Reading
     $null = Wait-For 'visible preedit after the committed Japanese word' {
         Test-PendingPasswordReading $dialog.window $dialog.first
     } 4
@@ -295,19 +300,22 @@ try {
     if ($escapeCount -gt 3) { throw 'Escape did not clear the visible preedit.' }
     $report.escapes_to_clear_preedit = $escapeCount
     Capture '04-after-escape'
-    Compose
-    $null = Wait-For 'visible candidate before hiding the password' {
+    # The visibility step uses the pending reading, without selecting a new
+    # conversion candidate. Microsoft IME can change candidate ordering
+    # after Escape, so Space would introduce another operation here.
+    Type-Reading
+    $null = Wait-For 'visible reading before hiding the password' {
         Test-PendingPasswordReading $dialog.window $dialog.first
     } 4
     if ([ArcForgePasswordReplay]::RevealedValue($dialog.first) -cne $word) {
         throw 'The pending word unexpectedly changed the already committed prefix.'
     }
-    Capture '05-candidate-before-hide'
+    Capture '05-reading-before-hide'
     Click-Control @('Show password') @('CheckBox','Button')
     if (-not [ArcForgePasswordReplay]::IsHidden($dialog.first)) { throw 'Visibility did not toggle.' }
     Capture '06-hidden'
     Click-Control @('Show password') @('CheckBox','Button')
-    if ((Foreground) -ne $dialog.window -or [ArcForgePasswordReplay]::RevealedValue($dialog.first) -cnotin @($word, "$word$word")) {
+    if ((Foreground) -ne $dialog.window -or [ArcForgePasswordReplay]::RevealedValue($dialog.first) -cnotin @($word, "$word$reading")) {
         if ((Foreground) -eq $dialog.window -and -not [ArcForgePasswordReplay]::IsHidden($dialog.first)) {
             $report.revealed_synthetic_text = [ArcForgePasswordReplay]::RevealedValue($dialog.first)
         }
