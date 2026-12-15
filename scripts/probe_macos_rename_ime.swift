@@ -1128,10 +1128,24 @@ func replayPasswordIME(_ executable: URL, fixture: URL, output: URL, environment
         press(36)
         pause(0.7)
     }
-    func selectJapanese() throws {
-        try require(TISSelectInputSource(japanese) == noErr, "Could not select Japanese Romaji")
-        pause(1.0)
-        try require(currentSource().flatMap(sourceID) == japaneseID, "Japanese Romaji did not become active")
+    func selectJapaneseFromFocusedField() throws {
+        let keyboard = CGEventSource(stateID: .hidSystemState)
+        func post(_ key: CGKeyCode, down: Bool, flags: CGEventFlags, modifier: Bool = false) {
+            let event = CGEvent(keyboardEventSource: keyboard, virtualKey: key, keyDown: down)
+            if modifier { event?.type = .flagsChanged }
+            event?.flags = flags
+            event?.post(tap: .cghidEventTap)
+            pause(0.06)
+        }
+        try require(currentSource().flatMap(sourceID) == sourceID(original),
+                    "The initial keyboard layout was not active at the visible field")
+        post(59, down: true, flags: .maskControl, modifier: true)
+        post(49, down: true, flags: .maskControl)
+        post(49, down: false, flags: .maskControl)
+        post(59, down: false, flags: [], modifier: true)
+        pause(1.5)
+        try require(currentSource().flatMap(sourceID) == japaneseID,
+                    "Control-Space did not select Japanese Romaji in the visible field")
     }
     func compose(_ session: Session, after prefix: String) throws {
         for key: CGKeyCode in [45, 34, 4, 31, 45] { press(key) } // n i h o n
@@ -1145,6 +1159,10 @@ func replayPasswordIME(_ executable: URL, fixture: URL, output: URL, environment
 
     do {
         report["stage"] = "choose the input file through New Archive"
+        // Make Japanese Romaji the previous input source so the real
+        // Control-Space shortcut selects it once the field takes focus.
+        try require(TISSelectInputSource(japanese) == noErr && TISSelectInputSource(original) == noErr,
+                    "Could not prepare the two input sources")
         let creation = try start([], homeName: "settings-create")
         defer {
             if creation.process.isRunning {
@@ -1199,8 +1217,12 @@ func replayPasswordIME(_ executable: URL, fixture: URL, output: URL, environment
         report["hidden_ascii_verified"] = true
         press(0, flags: .maskCommand)
         press(51)
-        try selectJapanese()
+        try require(TISSelectInputSource(original) == noErr, "Could not reset the layout before the shortcut")
+        pause(0.4)
         try focusPassword(creation)
+        try selectJapaneseFromFocusedField()
+        report["visible_input_source_before_keys"] = currentSource().flatMap(sourceID) ?? ""
+        try shoot("02-source-in-visible-password")
         try compose(creation, after: "")
         report["candidate_windows_before_return"] = panels()
         try shoot("02-japanese-candidate")
