@@ -223,7 +223,7 @@ enum Key {
     static let up: CGKeyCode = 126, down: CGKeyCode = 125, left: CGKeyCode = 123, right: CGKeyCode = 124
     static let comma: CGKeyCode = 43, period: CGKeyCode = 47, zero: CGKeyCode = 29, f2: CGKeyCode = 120
     static let f: CGKeyCode = 3, g: CGKeyCode = 5, o: CGKeyCode = 31, q: CGKeyCode = 12, r: CGKeyCode = 15, t: CGKeyCode = 17
-    static let a: CGKeyCode = 0, v: CGKeyCode = 9, w: CGKeyCode = 13, s: CGKeyCode = 1
+    static let a: CGKeyCode = 0, v: CGKeyCode = 9, w: CGKeyCode = 13, s: CGKeyCode = 1, n: CGKeyCode = 45
 }
 
 let modifiers: [(CGEventFlags, CGKeyCode)] = [(.maskControl, 59), (.maskAlternate, 58), (.maskShift, 56), (.maskCommand, 55)]
@@ -2871,6 +2871,101 @@ func listingCornerColors(_ source: CGImageSource) throws -> [[Int]] {
     }
 }
 
+func captureListingCreation(
+    in window: AXUIElement, frame: CGRect,
+    capture: (String, AXUIElement, CGRect) throws -> Void
+) throws {
+    let files = FileManager.default
+    let folder = URL(fileURLWithPath: "/Users/Shared/Design Project", isDirectory: true)
+    let input = folder.appendingPathComponent("Design Brief", isDirectory: true)
+    let destination = folder.appendingPathComponent("Exports", isDirectory: true)
+    try require(!files.fileExists(atPath: folder.path), "The synthetic creation folder already exists")
+    try files.createDirectory(at: folder, withIntermediateDirectories: false)
+    defer { try? files.removeItem(at: folder) }
+    for path in [input, destination] {
+        try files.createDirectory(at: path, withIntermediateDirectories: false)
+    }
+    let inputs = [
+        "Overview.txt": Data("Design brief for the riverside exhibition.\n".utf8),
+        "Palette.txt": Data("Ink, indigo, and warm paper.\n".utf8),
+    ]
+    for (name, data) in inputs {
+        try data.write(to: input.appendingPathComponent(name))
+    }
+
+    try press(Key.n, .maskCommand)
+    let sources = try awaitState("New Archive did not show its input sheet") { currentPicker("Add Folders…") }
+    try pressButton("Add Folders…", in: sources)
+    _ = try? awaitState("New Archive's folder picker", timeout: 3, sandboxOpenPicker)
+    try chooseSandboxPath(input)
+    let selected = try awaitState("New Archive did not accept the selected folder") {
+        currentPicker("Review Contents…").flatMap { sheet in
+            texts(sheet).contains { $0.contains("1 item selected.") } ? sheet : nil
+        }
+    }
+    try pressButton("Review Contents…", in: selected)
+    let review = try awaitState("The selected files were not visible in the ZIP review") {
+        currentPicker("Choose Destination…").flatMap { sheet in
+            let detail = ([label(sheet) ?? ""] + texts(sheet)).joined(separator: "\n")
+            return detail.contains("Review New ZIP Archive") && inputs.keys.allSatisfy { detail.contains($0) } ? sheet : nil
+        }
+    }
+    try require(files.contentsOfDirectory(atPath: destination.path).isEmpty,
+                "New Archive wrote to the destination before confirmation")
+    _ = try awaitState("The review sheet did not settle on the listing display") {
+        bounds(review).flatMap { !$0.isEmpty && frame.contains($0) ? true : nil }
+    }
+    try capture("03-create-zip-review", window, frame)
+
+    try pressButton("Choose Destination…", in: review)
+    let save = try awaitState("New Archive did not show a native Save panel") { currentPicker("Save") }
+    try require(descendants(save).contains { role($0) == "AXPopUpButton"
+                && text($0, "AXValue")?.contains("(.zip)") == true },
+                "The Save panel did not show the chosen ZIP format")
+    let name = "Design Brief.zip"
+    try chooseSandboxPath(destination) {
+        let field = try awaitState("The Save panel did not focus the archive name") {
+            (focused() ?? element(AXUIElementCreateSystemWide(), "AXFocusedUIElement")).flatMap {
+                role($0) == "AXTextField" ? $0 : nil
+            }
+        }
+        let clipboard = NSPasteboard.general
+        clipboard.clearContents()
+        defer { clipboard.clearContents() }
+        try require(clipboard.setString(name, forType: .string), "Could not set the fixture archive name")
+        try press(Key.a, .maskCommand)
+        try press(Key.v, .maskCommand)
+        _ = try awaitState("The Save panel did not receive the archive name") {
+            text(field, "AXValue") == name ? true : nil
+        }
+        try pressButton("Save", in: save)
+    }
+
+    let archive = destination.appendingPathComponent(name)
+    let created = try awaitState("The paid application did not open the ZIP it created", timeout: 35) {
+        recentArchiveListing(name, entry: input.lastPathComponent)
+    }
+    let check = run("/usr/bin/python3", ["-I", "-c", """
+        import sys, zipfile
+        from pathlib import Path
+        folder = Path(sys.argv[1])
+        with zipfile.ZipFile(sys.argv[2]) as archive:
+            members = [f"{folder.name}/{name}" for name in sorted(p.name for p in folder.iterdir())]
+            assert set(archive.namelist()) == set([folder.name + "/"] + members)
+            assert len(archive.namelist()) == len(members) + 1 and archive.testzip() is None
+            for member in members:
+                assert archive.read(member) == (folder / Path(member).name).read_bytes()
+        """, input.path, archive.path])
+    try require(check.status == 0 && files.contentsOfDirectory(atPath: destination.path) == [name],
+                "The saved ZIP did not contain exactly the expected entries: \(check.output)")
+    for (name, data) in inputs {
+        try require(Data(contentsOf: input.appendingPathComponent(name)) == data, "Creation changed \(name)")
+    }
+    try require(CFEqual(created, window), "Creation did not return to the listing workspace")
+    report["created_zip_entries"] = inputs.keys.sorted()
+    report["creation_inputs_unchanged"] = true
+}
+
 func captureListing() throws {
     guard let id = environment["ARCFORGE_PROBE_DISPLAY_ID"].flatMap(UInt32.init),
           let screen = NSScreen.screens.first(where: { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == id }),
@@ -3017,13 +3112,12 @@ func captureListing() throws {
     }
     try capture("02-preview-text", window: window, frame: frame)
     try press(Key.escape)
-    try require(Data(contentsOf: fixture) == original, "The listing capture changed the source ZIP")
-    report["source_zip_unchanged"] = true
-
-    if !listingPaid {
-        _ = try awaitState("The ZIP preview did not close") {
-            elements(arcforge, "AXWindows").contains { CFEqual($0, preview) } ? nil : true
-        }
+    _ = try awaitState("The ZIP preview did not close") {
+        elements(arcforge, "AXWindows").contains { CFEqual($0, preview) } ? nil : true
+    }
+    if listingPaid {
+        try captureListingCreation(in: window, frame: frame, capture: capture)
+    } else {
         try makeUnpackerNotesArchives([tarGz.lastPathComponent: "x:gz"])
         let tarBefore = try Data(contentsOf: tarGz)
         try startUnpacker(tarGz)
@@ -3054,6 +3148,8 @@ func captureListing() throws {
         report["selected_tar_files"] = ["Route.txt"]
         try files.removeItem(at: destination)
     }
+    try require(Data(contentsOf: fixture) == original, "The listing capture changed the source ZIP")
+    report["source_zip_unchanged"] = true
 }
 
 // MARK: -
