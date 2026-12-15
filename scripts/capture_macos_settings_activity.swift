@@ -1255,6 +1255,20 @@ func captureEdition() {
 let tarGz = fixtures.appendingPathComponent("Field Notes.tar.gz")
 let sealed = fixtures.appendingPathComponent("Sealed Letters.zip")
 let rar = fixtures.appendingPathComponent("Field Data.rar")
+let unpackerAliases = [
+    (file: "Trip Photos.dat", entry: "Captions.txt", scene: "17-renamed-zip"),
+    (file: "Station Notes.tgz", entry: "Route.txt", scene: "18-tgz-archive"),
+    (file: "Route Plan.zip", entry: "Route.txt", scene: "19-renamed-tar-gz"),
+]
+let unpackerRefusals = [
+    (file: "Plain Notes.tar.gz", reason: "is in the tar format", scene: "20-raw-tar-refused"),
+    (file: "Compressed Note.tgz", reason: "is compressed with gzip and holds no TAR archive",
+     scene: "21-gzip-stream-refused"),
+    (file: "Packed Notes.tar.bz2", reason: "is in the bzip2 format", scene: "22-bzip2-tar-refused"),
+    (file: "Packed Data.zip", reason: "is in the 7-Zip format", scene: "23-seven-zip-refused"),
+]
+let unpackerInputs = [photos, tarGz, sealed, rar]
+    + (unpackerAliases.map(\.file) + unpackerRefusals.map(\.file)).map { fixtures.appendingPathComponent($0) }
 let unpackerName = "ArcForge Unpacker Free"
 var digests: [String: String] = [:]
 
@@ -1266,17 +1280,28 @@ func digest(_ file: URL) -> String {
 /// window must refuse before it asks for anything, and a RAR archive.
 func makeUnpackerArchives() throws {
     let source = """
-    import io, sys, tarfile, zipfile
+    import gzip, io, shutil, sys, tarfile, zipfile
     from pathlib import Path
     folder = Path(sys.argv[1])
-    with tarfile.open(folder / "Field Notes.tar.gz", "x:gz") as archive:
-        for name, text in [("Notes/Day 1.txt", "Met at the station at nine.\\n"),
-                           ("Notes/Day 2.txt", "Rain all day; read in the library.\\n"),
-                           ("Route.txt", "Lisbon, Porto, Braga.\\n")]:
-            data = text.encode()
-            info = tarfile.TarInfo(name)
-            info.size, info.mtime, info.mode = len(data), 1773480360, 0o644
-            archive.addfile(info, io.BytesIO(data))
+    def notes_tar(name, mode):
+        with tarfile.open(folder / name, mode) as archive:
+            for name, text in [("Notes/Day 1.txt", "Met at the station at nine.\\n"),
+                               ("Notes/Day 2.txt", "Rain all day; read in the library.\\n"),
+                               ("Route.txt", "Lisbon, Porto, Braga.\\n")]:
+                data = text.encode()
+                info = tarfile.TarInfo(name)
+                info.size, info.mtime, info.mode = len(data), 1773480360, 0o644
+                archive.addfile(info, io.BytesIO(data))
+    notes_tar("Field Notes.tar.gz", "x:gz")
+    notes_tar("Plain Notes.tar.gz", "x")
+    notes_tar("Packed Notes.tar.bz2", "x:bz2")
+    for original, alias in [("Trip Photos.zip", "Trip Photos.dat"),
+                            ("Field Notes.tar.gz", "Station Notes.tgz"),
+                            ("Field Notes.tar.gz", "Route Plan.zip")]:
+        shutil.copyfile(folder / original, folder / alias)
+    (folder / "Compressed Note.tgz").write_bytes(gzip.compress(b"Only text.\\n", mtime=0))
+    seven_zip = Path("tests/fixtures/7zip-26.06-stored.hex")
+    (folder / "Packed Data.zip").write_bytes(bytes.fromhex(seven_zip.read_text()))
     sealed = folder / "Sealed Letters.zip"
     with zipfile.ZipFile(sealed, "x") as archive:
         archive.writestr(zipfile.ZipInfo("Letter.txt", (2026, 3, 14, 9, 26, 0)), "Private.\\n")
@@ -1288,7 +1313,9 @@ func makeUnpackerArchives() throws {
     let result = run("/usr/bin/python3", ["-I", "-c", source, fixtures.path])
     try require(result.status == 0, "The archives were not made: \(result.output)")
     try FileManager.default.copyItem(at: URL(fileURLWithPath: "tests/fixtures/rars/rar50/multifile.rar"), to: rar)
-    for archive in [photos, tarGz, sealed, rar] { digests[archive.lastPathComponent] = digest(archive) }
+    for archive in unpackerInputs { digests[archive.lastPathComponent] = digest(archive) }
+    try require(digests.count == unpackerInputs.count && digests.values.allSatisfy { !$0.isEmpty },
+                "A format fixture was not written or could not be hashed")
     report["archives_before"] = digests
 }
 
@@ -1507,10 +1534,37 @@ func captureUnpackerRefusal(_ archive: URL, _ name: String, saying expected: Str
     let windows = elements(arcforge, "AXWindows")
     let added = windows.filter { window in !before.contains { CFEqual($0, window) } }
     record("opened \(archive.lastPathComponent)", keys: "open -a", ["texts": found, "windows": windows.compactMap { text($0, "AXTitle") }])
-    _ = shoot(name, area: union([archiveWindow()] + added.map { Optional($0) } + sheets(archiveWindow()).map { Optional($0) }))
+    let area = union([archiveWindow()] + added.map { Optional($0) } + sheets(archiveWindow()).map { Optional($0) })
+    try require(shoot(name, area: area), "\(name) was not captured")
     for _ in 0..<3 where !sheets(archiveWindow()).isEmpty || elements(arcforge, "AXWindows").count > before.count {
         try press(Key.escape)
         pause(0.6)
+    }
+}
+
+/// Open each content alias through Launch Services and check a known entry.
+/// The rejected fixtures must identify both this pathname and its content.
+func captureUnpackerFormatNames() {
+    for (file, entry, scene) in unpackerAliases {
+        quit()
+        stage("format under another name: \(file)") {
+            try startUnpacker(fixtures.appendingPathComponent(file))
+            let window = try awaitState("The listing did not contain \(entry)") {
+                guard let window = archiveWindow(),
+                      descendants(window).contains(where: { row in
+                          role(row) == "AXRow" && (cells(row) + [label(row) ?? ""]).contains { $0.contains(entry) }
+                      })
+                else { return nil as AXUIElement? }
+                return window
+            }
+            record("listed \(entry) in \(file)", keys: "open -a")
+            try shoot(scene, window: window)
+        }
+    }
+    for (file, reason, scene) in unpackerRefusals {
+        stage("content-specific refusal: \(file)") {
+            try captureUnpackerRefusal(fixtures.appendingPathComponent(file), scene, saying: "“\(file)” \(reason)")
+        }
     }
 }
 
@@ -1520,7 +1574,7 @@ func checkUnpackerFiles() throws {
     report["arcforge_folder_outside_the_container"] = FileManager.default.fileExists(
         atPath: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/ArcForge").path)
     var after: [String: String] = [:]
-    for archive in [photos, tarGz, sealed, rar] { after[archive.lastPathComponent] = digest(archive) }
+    for archive in unpackerInputs { after[archive.lastPathComponent] = digest(archive) }
     report["archives_after"] = after
     // The formats Launch Services offers the edition for.
     var opens: [String: Any] = [:]
@@ -1555,9 +1609,10 @@ func captureUnpacker() {
         stage("encrypted ZIP") { try captureUnpackerRefusal(sealed, "16-encrypted-zip-refused", saying: "encrypted") }
         write()
     }
+    stage("system appearance") { try setDark(false) }
+    captureUnpackerFormatNames()
     quit()
     stage("files") { try checkUnpackerFiles() }
-    stage("system appearance") { try setDark(false) }
     write()
 }
 
