@@ -158,6 +158,39 @@ function Capture([string]$Name) {
     } finally { $image.Dispose() }
 }
 
+function Test-PendingPasswordReading([IntPtr]$Window, [IntPtr]$Field) {
+    if ((Foreground) -ne $Window -or [ArcForgePasswordReplay]::IsHidden($Field)) {
+        throw 'The password edit must be visible and in the foreground.'
+    }
+    $bounds = (Get-Root $Field).Current.BoundingRectangle
+    $scale = [ArcForgeDesktop]::GetDpiForWindow($Window) / 96.0
+    # The committed prefix contains two full-width glyphs. Sample farther
+    # right in the edit so its blinking caret is never mistaken for preedit.
+    $left = [int]($bounds.Left + 40 * $scale)
+    $top = [int]($bounds.Top + 4 * $scale)
+    $width = [int](75 * $scale)
+    $height = [int]($bounds.Height - 8 * $scale)
+    if ($height -lt 6 -or $left + $width -gt $bounds.Right) {
+        throw 'The password edit bounds cannot contain the observation region.'
+    }
+    $image = [Drawing.Bitmap]::new($width, $height)
+    try {
+        $graphics = [Drawing.Graphics]::FromImage($image)
+        try { $graphics.CopyFromScreen($left, $top, 0, 0, $image.Size) }
+        finally { $graphics.Dispose() }
+        $dark = 0
+        for ($y = 0; $y -lt $height; $y++) {
+            for ($x = 0; $x -lt $width; $x++) {
+                $pixel = $image.GetPixel($x, $y)
+                if ($pixel.R -lt 120 -and $pixel.G -lt 120 -and $pixel.B -lt 120) {
+                    if ((++$dark) -ge 12) { return $true }
+                }
+            }
+        }
+        return $false
+    } finally { $image.Dispose() }
+}
+
 function Start-ArcForge([string]$SettingsName, [string]$Document = '') {
     $settings = (New-Item -ItemType Directory -Path (Join-Path $Output $SettingsName)).FullName
     [IO.File]::WriteAllText((Join-Path $settings 'settings.json'),
@@ -242,22 +275,45 @@ try {
     $report.marked_state_frames_require_visual_review = $true
 
     $report.stage = 'cancel the reading and toggle visibility'
-    foreach ($key in 'N', 'I', 'H', 'O', 'N', 'N') { Press $key; Start-Sleep -Milliseconds 100 }
-    Capture '04-before-escape'
-    Press 'Escape'
-    if ((Foreground) -ne $dialog.window -or [ArcForgePasswordReplay]::RevealedValue($dialog.first) -cne $word) {
-        throw 'The prompt and the committed word must survive Escape.'
+    if (Test-PendingPasswordReading $dialog.window $dialog.first) {
+        throw 'The committed prefix already covers the preedit observation region.'
     }
+    foreach ($key in 'N', 'I', 'H', 'O', 'N', 'N') { Press $key; Start-Sleep -Milliseconds 100 }
+    $null = Wait-For 'visible preedit after the committed Japanese word' {
+        Test-PendingPasswordReading $dialog.window $dialog.first
+    } 4
+    Capture '04-before-escape'
+    for ($escapeCount = 1; $escapeCount -le 3; $escapeCount++) {
+        Press 'Escape'
+        Start-Sleep -Milliseconds 400
+        if ((Foreground) -ne $dialog.window -or [ArcForgePasswordReplay]::RevealedValue($dialog.first) -cne $word) {
+            throw 'The prompt and the committed word must survive Escape.'
+        }
+        Capture "04-escape-$escapeCount"
+        if (-not (Test-PendingPasswordReading $dialog.window $dialog.first)) { break }
+    }
+    if ($escapeCount -gt 3) { throw 'Escape did not clear the visible preedit.' }
+    $report.escapes_to_clear_preedit = $escapeCount
     Capture '04-after-escape'
     Compose
+    $null = Wait-For 'visible candidate before hiding the password' {
+        Test-PendingPasswordReading $dialog.window $dialog.first
+    } 4
+    if ([ArcForgePasswordReplay]::RevealedValue($dialog.first) -cne $word) {
+        throw 'The pending word unexpectedly changed the already committed prefix.'
+    }
     Capture '05-candidate-before-hide'
     Click-Control @('Show password') @('CheckBox','Button')
     if (-not [ArcForgePasswordReplay]::IsHidden($dialog.first)) { throw 'Visibility did not toggle.' }
     Capture '06-hidden'
     Click-Control @('Show password') @('CheckBox','Button')
     if ((Foreground) -ne $dialog.window -or [ArcForgePasswordReplay]::RevealedValue($dialog.first) -cnotin @($word, "$word$word")) {
+        if ((Foreground) -eq $dialog.window -and -not [ArcForgePasswordReplay]::IsHidden($dialog.first)) {
+            $report.revealed_synthetic_text = [ArcForgePasswordReplay]::RevealedValue($dialog.first)
+        }
         throw 'Toggling visibility changed text outside the pending word.'
     }
+    $report.revealed_synthetic_text = [ArcForgePasswordReplay]::RevealedValue($dialog.first)
     Capture '07-revealed'
 
     $report.stage = 'confirm matching values and write the encrypted RAR'
