@@ -162,7 +162,7 @@ def replay(application, output, source):
         click(move)
         wait("Move me.txt selected", lambda: row("Move me.txt").getState().contains(pyatspi.STATE_SELECTED))
         wait("the selected member's verified text preview", lambda: status("Data verified"))
-        keys("F2")
+        assert edit_action("archive list", "Rename…"), "Rename is disabled for this writable entry"
         history("rename", "Move me.txt", "Edited name.txt")
         keys("Escape")
         move = wait("the original name after canceling Rename", lambda: row("Move me.txt"))

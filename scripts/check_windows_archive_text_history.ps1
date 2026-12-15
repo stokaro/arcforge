@@ -41,10 +41,7 @@ function Click-Element($Element) {
 }
 
 function Select-Member([string]$Name) {
-    $row = Wait-For "the visible $Name row" { Find-Row $workspace $Name }
-    $bounds = $row.Current.BoundingRectangle
-    [ArcForgeDesktop]::ClickAt($workspace, [int]($bounds.Left + [Math]::Min(58, $bounds.Width / 4)),
-        [int]($bounds.Top + $bounds.Height / 2), $true)
+    $null = Select-ArchiveRow $app.Id $Name
     $null = Wait-For "$Name selected" { Test-Selected $workspace $Name }
 }
 
