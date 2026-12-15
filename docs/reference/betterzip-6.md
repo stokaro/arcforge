@@ -1353,6 +1353,10 @@ Linux offers only simple choices, so accessory controls would split the flow
 three ways. One flow of native alerts keeps the three platforms alike and
 lets the capture scenes check the same labels everywhere.
 
+The [native password input replay](../../screenshots/native-password-input/README.md)
+records input while the password is hidden, Japanese composition after reveal,
+confirmation, and reopening the encrypted archive.
+
 **One suffix rule (#549):** the macOS Format pop-up, the Windows type list's
 event sink, the GTK helper and ArcForge's check of the answer each had their
 own way of changing the suffix, and they disagreed: the pop-up and the check
