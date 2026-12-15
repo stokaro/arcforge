@@ -214,6 +214,7 @@ fn verify_installer(
     check_children(expanded, &["Distribution", &component_name])?;
     let component = expanded.join(&component_name);
     check_children(&component, &["Bom", "PackageInfo", "Payload"])?;
+    super::regular_file(&component.join("Bom"))?;
     let distribution = read_small(&expanded.join("Distribution"), 64 * 1024)?;
     let info = read_small(&component.join("PackageInfo"), 64 * 1024)?;
     check_metadata(
@@ -227,6 +228,7 @@ fn verify_installer(
     let payload = component.join("Payload");
     check_children(&payload, &[application.bundle])?;
     let installed = payload.join(application.bundle);
+    plain_directory(&installed)?;
     let expected = relative_files(app, app)?;
     if relative_files(&installed, &installed)? != expected {
         return Err(
@@ -247,7 +249,15 @@ fn verify_installer(
     Ok(())
 }
 
+fn plain_directory(path: &Path) -> Result<()> {
+    if !path.symlink_metadata()?.is_dir() {
+        return Err("a Store installer payload root must be a real directory".into());
+    }
+    Ok(())
+}
+
 fn check_children(path: &Path, names: &[&str]) -> Result<()> {
+    plain_directory(path)?;
     let children = fs::read_dir(path)?
         .map(|entry| entry.map(|entry| entry.file_name()))
         .collect::<std::io::Result<std::collections::BTreeSet<_>>>()?;
@@ -316,6 +326,7 @@ fn check_metadata(
         || options.and_then(|node| node.attribute("require-scripts")) != Some("false")
         || options.and_then(|node| node.attribute("hostArchitectures")) != Some("arm64,x86_64")
         || minimum_os.and_then(|node| node.attribute("min")) != Some(minimum)
+        || minimum_os.is_some_and(|node| node.attribute("before").is_some())
         || distribution
             .descendants()
             .any(|node| node.has_tag_name("script"))
@@ -409,6 +420,7 @@ mod tests {
             ("#com.stokaro.arcforge.pkg", "#some.other.pkg"),
             ("<choice id=", "<choice enabled=\"false\" id="),
             ("arm64,x86_64", "x86_64"),
+            ("min=\"11.0\"", "min=\"11.0\" before=\"15.0\""),
             ("<pkg-ref id=", "<pkg-ref active=\"false\" id="),
         ] {
             assert!(distribution.contains(from), "fixture must contain {from}");
@@ -428,6 +440,19 @@ mod tests {
             )
             .is_err()
         );
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn installer_verification_refuses_a_link_to_another_payload_root() -> Result<()> {
+        let parent = Directory::new()?;
+        let genuine = parent.0.join("Payload");
+        let alias = parent.0.join("AliasedPayload");
+        fs::create_dir(&genuine)?;
+        std::os::unix::fs::symlink(&genuine, &alias)?;
+        check_children(&genuine, &[])?;
+        assert!(check_children(&alias, &[]).is_err());
         Ok(())
     }
 
