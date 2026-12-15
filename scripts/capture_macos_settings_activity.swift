@@ -1928,7 +1928,10 @@ func captureAppStoreEditor() throws {
         record("clicked Update", keys: "primary click")
         return try awaitState("The Update did not stage the edit or report a newer version", timeout: 25) {
             let status = texts(window)
-            if status.contains("Staged the edited file. Save to update the archive.") || text(window, "AXEdited") == "1" { return true }
+            let stagedLabel = "\(entry), Replacement from disk, written when you save"
+            let staged = namedArchiveRow(entry, in: window).flatMap(label) == stagedLabel
+                || descendants(window).contains { role($0) == "AXRow" && label($0) == stagedLabel }
+            if staged && watchedUpdateSheet() == nil { return true }
             if observeNewVersion && status.contains("The editor file changed during review. Watching for the next settled save.") { return false }
             return nil
         }
