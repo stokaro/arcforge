@@ -87,9 +87,13 @@ details do not belong in this public directory.
 ## Store field checks
 
 Apple documents a 30-character maximum for the name and subtitle,
-4,000 characters for descriptions, and **100 UTF-8 bytes** for keywords.
-The draft values fit these limits. Subsequent edits must preserve them.
+4,000 characters for descriptions, 170 for promotional text, and **100 UTF-8
+bytes** for keywords. The credential-free Mac App Store workflow checks these
+limits for each localization in both listings and checks their product identities.
 The primary store category must agree with the bundle's category.
+
+Run the same draft checks locally with
+`python3 -B -m unittest discover -s scripts -p test_mas_listing.py -v`.
 
 Sources: [App information](https://developer.apple.com/help/app-store-connect/reference/app-information/app-information/),
 [Platform version information](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/),

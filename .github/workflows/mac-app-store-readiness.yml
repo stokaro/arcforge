@@ -9,6 +9,8 @@ on:
       - release/targets.json
       - scripts/check_mas_readiness.py
       - scripts/test_check_mas_readiness.py
+      - scripts/test_mas_listing.py
+      - appstore/*listing.json
       - scripts/release_assets.py
       - scripts/test_release_assets.py
   push:
@@ -20,6 +22,8 @@ on:
       - release/targets.json
       - scripts/check_mas_readiness.py
       - scripts/test_check_mas_readiness.py
+      - scripts/test_mas_listing.py
+      - appstore/*listing.json
       - scripts/release_assets.py
       - scripts/test_release_assets.py
   workflow_dispatch:
@@ -48,6 +52,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - run: python3 -B -m unittest discover -s scripts -p test_check_mas_readiness.py -v
+      - run: python3 -B -m unittest discover -s scripts -p test_mas_listing.py -v
       - run: python3 -B -m unittest discover -s scripts -p test_release_assets.py -v
   credentials:
     name: Validate App Store credential inputs locally
