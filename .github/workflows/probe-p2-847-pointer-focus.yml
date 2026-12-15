@@ -1,0 +1,56 @@
+name: P2 macOS archive-pointer focus
+
+on:
+  push:
+    branches: [probe/p2-847-pointer-focus]
+
+permissions:
+  contents: read
+
+jobs:
+  pointer:
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      TARGET: aarch64-apple-darwin
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+      ARCFORGE_CAPTURE_DISPLAY: GitHub-hosted macOS 26 native desktop session
+      SOURCE: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Confirm the product tree matches the failed job
+        run: git diff --exit-code 1775f68eff3a56112921c6021fe2e6685aeba119 -- Cargo.toml Cargo.lock apps crates vendor
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: native-gui-macos-26
+      - name: Build the native archive-pointer test application
+        run: cargo build --locked --target "$TARGET" -p arcforge --features native-capture
+      - name: Replay both native file drops and the subsequent archive operations twice
+        run: |
+          set -euo pipefail
+          binary="$PWD/target/$TARGET/debug/arcforge"
+          swiftc scripts/probe_macos_archive_pointer.swift -o "$RUNNER_TEMP/archive-pointer-probe"
+          for repeat in 1 2; do
+            output="$RUNNER_TEMP/pointer-focus/repeat-$repeat"
+            mkdir -p "$output"
+            python3 scripts/generate_archive_pointer_fixture.py "$output/ArchivePointer.zip"
+            "$RUNNER_TEMP/archive-pointer-probe" "$binary" "$output" scripts/generate_archive_pointer_fixture.py
+            jq -e '.status == "passed" and .native_zip_drop_opened_in_same_workspace and .copy_kept_dropped_file
+                   and (.zip_focus_after_drop == "already-foreground" or .zip_focus_after_drop == "title-bar-click")
+                   and (.text_focus_after_drop == "already-foreground" or .text_focus_after_drop == "title-bar-click")' "$output/replay.json"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: macos-archive-pointer-focus
+          path: |
+            ${{ runner.temp }}/pointer-focus/*/*.png
+            ${{ runner.temp }}/pointer-focus/*/*.log
+            ${{ runner.temp }}/pointer-focus/*/replay.json
+          if-no-files-found: warn
+          retention-days: 14
