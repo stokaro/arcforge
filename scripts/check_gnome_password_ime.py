@@ -208,7 +208,7 @@ def replay(application, output, source):
             wait("the US layout before chooser paths", lambda: ime().startswith("xkb:us:"))
         keys("ctrl+n")
         choose("Add Files")
-        wait("GTK file picker", lambda: button(native(), {"open", "choose", "add"}))
+        wait("GTK file picker", lambda: button(native(), {"open", "choose", "add"}, enabled=False))
         begin_location(selected_file)
         if not button(native(), {"review contents"}):
             time.sleep(0.5)
@@ -216,7 +216,7 @@ def replay(application, output, source):
                 choose("Open", "Choose", "Add")
         choose("Review Contents")
         choose("Choose Destination")
-        wait("GTK Save picker", lambda: button(native(), {"save"}))
+        wait("GTK Save picker", lambda: button(native(), {"save"}, enabled=False))
         begin_location(target)
         if not button(native(), {"options"}):
             time.sleep(0.5)
