@@ -8,4 +8,4 @@ password dialog, and reopens the archive to verify the unlocked preview.
 | --- | --- |
 | macOS 26 ARM64 | [AppKit sheet and Romaji](macos-26-arm64/README.md) |
 | Windows Server 2025 x64 | Microsoft IME replay in progress. |
-| GNOME Wayland | GTK and Mozc replay in progress. |
+| GNOME Wayland x64 | [GTK password dialog and Mozc](gnome-wayland-x64/README.md) |
