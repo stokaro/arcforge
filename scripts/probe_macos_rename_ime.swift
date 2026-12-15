@@ -1134,24 +1134,56 @@ func replayPasswordIME(_ executable: URL, fixture: URL, output: URL, environment
         press(36)
         pause(0.7)
     }
-    func selectJapaneseFromFocusedField() throws {
-        let keyboard = CGEventSource(stateID: .hidSystemState)
-        func post(_ key: CGKeyCode, down: Bool, flags: CGEventFlags, modifier: Bool = false) {
-            let event = CGEvent(keyboardEventSource: keyboard, virtualKey: key, keyDown: down)
-            if modifier { event?.type = .flagsChanged }
-            event?.flags = flags
-            event?.post(tap: .cghidEventTap)
-            pause(0.06)
+    func selectJapaneseFromInputMenu(_ session: Session) throws {
+        let processes = NSWorkspace.shared.runningApplications.filter {
+            $0.bundleIdentifier == "com.apple.systemuiserver"
+                || $0.bundleIdentifier == "com.apple.controlcenter"
+                || $0.executableURL?.lastPathComponent == "TextInputMenuAgent"
         }
-        try require(currentSource().flatMap(sourceID) == sourceID(original),
-                    "The initial keyboard layout was not active at the visible field")
-        post(59, down: true, flags: .maskControl, modifier: true)
-        post(49, down: true, flags: .maskControl)
-        post(49, down: false, flags: .maskControl)
-        post(59, down: false, flags: [], modifier: true)
-        pause(1.5)
+        let roots = processes.flatMap { process -> [AXUIElement] in
+            let root = AXUIElementCreateApplication(process.processIdentifier)
+            AXUIElementSetMessagingTimeout(root, 1)
+            return [root] + ["AXExtrasMenuBar", "AXMenuBar"].compactMap { key in
+                guard let bar = attribute(root, key), CFGetTypeID(bar) == AXUIElementGetTypeID() else { return nil }
+                return (bar as! AXUIElement)
+            }
+        }
+        func titles(_ node: AXUIElement) -> [String] {
+            ["AXTitle", "AXDescription", "AXHelp", "AXIdentifier"].compactMap { attribute(node, $0) as? String }
+        }
+        let extras = roots.flatMap(descendants).filter { attribute($0, "AXRole") as? String == "AXMenuBarItem" }
+        report["system_menu_items"] = extras.map(titles)
+        guard let input = extras.first(where: { node in
+            titles(node).contains { title in
+                let value = title.lowercased()
+                return value.contains("input menu") || value.contains("text input") || value.contains("textinput")
+                    || value.contains("keyboard input") || value == "u.s." || value == "us"
+            }
+        }) else { throw ProbeError(description: "The macOS Input menu did not appear in accessibility") }
+        try click(point(input))
+        try shoot("02-macos-input-menu")
+        func japaneseMenuItem() -> AXUIElement? {
+            let opened = descendants(input) + roots.flatMap(descendants)
+            let choices = opened.filter { attribute($0, "AXRole") as? String == "AXMenuItem" }
+            report["input_menu_choices"] = choices.map(titles).filter { !$0.isEmpty }
+            return choices.first { item in
+                titles(item).contains { title in
+                    let value = title.lowercased()
+                    return value == "hiragana" || (value.hasPrefix("japanese") && value.contains("romaji"))
+                }
+            }
+        }
+        try session.wait("The Input menu did not expose Japanese Romaji") { japaneseMenuItem() != nil }
+        guard let item = japaneseMenuItem() else { throw ProbeError(description: "The Japanese menu item disappeared") }
+        try require(attribute(item, "AXEnabled") as? Bool == true,
+                    "macOS disabled the Japanese source while the revealed password is focused")
+        try click(point(item))
+        pause(0.7)
         try require(currentSource().flatMap(sourceID) == japaneseID,
-                    "Control-Space did not select Japanese Romaji in the visible field")
+                    "The Input menu did not select Japanese Romaji for the revealed field")
+        try require(NSWorkspace.shared.frontmostApplication?.processIdentifier == session.process.processIdentifier,
+                    "ArcForge did not regain keyboard focus after closing the Input menu")
+        report["visible_input_source_method"] = "macOS Input menu"
     }
     func compose(_ session: Session, after prefix: String) throws {
         for key: CGKeyCode in [45, 34, 4, 31, 45] { press(key) } // n i h o n
@@ -1221,13 +1253,10 @@ func replayPasswordIME(_ executable: URL, fixture: URL, output: URL, environment
         report["hidden_ascii_verified"] = true
         press(0, flags: .maskCommand)
         press(51)
-        try require(TISSelectInputSource(japanese) == noErr && TISSelectInputSource(original) == noErr,
-                    "Could not set the previous layout for Control-Space")
+        try require(TISSelectInputSource(original) == noErr, "Could not reset the layout before opening the Input menu")
         pause(0.4)
-        try require(NSWorkspace.shared.frontmostApplication?.processIdentifier == creation.process.processIdentifier,
-                    "Changing the input source took focus away from ArcForge")
         try focusPassword(creation)
-        try selectJapaneseFromFocusedField()
+        try selectJapaneseFromInputMenu(creation)
         report["visible_input_source_before_keys"] = currentSource().flatMap(sourceID) ?? ""
         try shoot("02-source-in-visible-password")
         try compose(creation, after: "")
