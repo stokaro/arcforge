@@ -48,7 +48,7 @@ jobs:
           jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
             and .copy_in_app_container and .copy_in_private_session and .editor.replacement_observed
             and .cancel_preserved_recovery_copy and .recovered_exact_bytes_without_overwriting
-            and .source_archive_unchanged and .private_recovery_copy_removed and .failures == []' "$output/report.json"
+            and .source_archive_unchanged and .abandoned_recovery_session_removed and .failures == []' "$output/report.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:

@@ -2090,6 +2090,11 @@ func captureAppStoreEditor(recoverAfterRestart: Bool = false) throws {
 func recoverAppStoreEditorCopy(_ copy: URL, archive: URL, original: Data, edited: Data) throws {
     let files = FileManager.default
     let name = copy.lastPathComponent
+    var abandonedSession = copy.deletingLastPathComponent()
+    while abandonedSession.path != "/" && !abandonedSession.lastPathComponent.hasPrefix("session-") {
+        abandonedSession.deleteLastPathComponent()
+    }
+    try require(abandonedSession.path != "/", "The copy did not belong to an ArcForge session")
     let destination = archive.deletingLastPathComponent().appendingPathComponent("Recovered Files", isDirectory: true)
     try files.createDirectory(at: destination, withIntermediateDirectories: false)
     let existing = destination.appendingPathComponent(name)
@@ -2109,6 +2114,7 @@ func recoverAppStoreEditorCopy(_ copy: URL, archive: URL, original: Data, edited
             currentPicker("Recover…").flatMap { panel in
                 let visible = texts(panel)
                 return visible.contains { $0.contains("session that ended unexpectedly") }
+                    && visible.contains { $0.contains(archive.lastPathComponent) }
                     && visible.contains { $0.contains(name) } ? panel : nil
             }
         }
@@ -2131,6 +2137,7 @@ func recoverAppStoreEditorCopy(_ copy: URL, archive: URL, original: Data, edited
     try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
     let second = try offer()
     try pressButton("Recover…", in: second)
+    _ = try awaitState("Recover… did not show the native folder picker", sandboxOpenPicker)
     try chooseSandboxPath(destination)
     let recovered = existing.deletingPathExtension().lastPathComponent + " (recovered)." + existing.pathExtension
     let outputFile = destination.appendingPathComponent(recovered)
@@ -2140,16 +2147,15 @@ func recoverAppStoreEditorCopy(_ copy: URL, archive: URL, original: Data, edited
     try require(files.contentsOfDirectory(atPath: destination.path).sorted() == [name, recovered].sorted()
                 && Data(contentsOf: existing) == existingBytes && Data(contentsOf: archive) == original,
                 "Recovery changed the existing file, archive, or destination listing")
-    _ = try awaitState("The private copy remained after recovery") {
+    _ = try awaitState("The original private session remained after recovery") {
         var info = stat()
-        return lstat(copy.path, &info) == -1 && errno == ENOENT ? true : nil
+        return lstat(abandonedSession.path, &info) == -1 && errno == ENOENT ? true : nil
     }
     report["recovered_exact_bytes_without_overwriting"] = true
     report["source_archive_unchanged"] = true
-    report["private_recovery_copy_removed"] = true
-    if let window = archiveWindow() {
-        try shoot("04-recovered-copy", window: window)
-    }
+    report["abandoned_recovery_session_removed"] = true
+    let window = try awaitState("ArcForge showed no workspace after recovery", archiveWindow)
+    try shoot("04-recovered-copy", window: window)
 }
 
 // MARK: App Store Open With and Finder reveal
@@ -2206,22 +2212,7 @@ func captureAppStoreHandoff() throws {
         AXUIElementSetMessagingTimeout(other, 1)
         let action = AXUIElementPerformAction(other, "AXPress" as CFString)
         try require(action == .success, "Other… AXPress failed with \(action.rawValue)")
-        return try awaitState("Other… did not show an application picker") {
-            if let picker = currentPicker("Open") ?? currentPicker("Choose") { return picker }
-            // The system can host the sandboxed panel in another process.
-            var focus = element(AXUIElementCreateSystemWide(), "AXFocusedUIElement")
-            for _ in 0..<12 {
-                guard let node = focus else { break }
-                if ["AXSheet", "AXWindow"].contains(role(node)) {
-                    let names = buttons(node)
-                    if names.contains("Cancel") && (names.contains("Open") || names.contains("Choose")) {
-                        return node
-                    }
-                }
-                focus = element(node, "AXParent")
-            }
-            return nil
-        }
+        return try awaitState("Other… did not show an application picker", sandboxOpenPicker)
     }
 
     func editorDocument() -> AXUIElement? {
@@ -2332,6 +2323,23 @@ func extractionFolderPicker() -> AXUIElement? {
     (currentPicker("Open") ?? currentPicker("Choose")).flatMap { picker in
         texts(picker).contains { $0.contains("Choose a folder for extraction") } ? picker : nil
     }
+}
+
+func sandboxOpenPicker() -> AXUIElement? {
+    if let picker = currentPicker("Open") ?? currentPicker("Choose") { return picker }
+    // The system can host the sandboxed panel in another process.
+    var focus = element(AXUIElementCreateSystemWide(), "AXFocusedUIElement")
+    for _ in 0..<12 {
+        guard let node = focus else { break }
+        if ["AXSheet", "AXWindow"].contains(role(node)) {
+            let names = buttons(node)
+            if names.contains("Cancel") && (names.contains("Open") || names.contains("Choose")) {
+                return node
+            }
+        }
+        focus = element(node, "AXParent")
+    }
+    return nil
 }
 
 func chooseSandboxPath(_ destination: URL,
