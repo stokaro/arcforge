@@ -27,6 +27,7 @@
 // Modes: free-edition, unpacker, app-store-recents, app-store-editor,
 // app-store-extraction, app-store-favorites, app-store-handoff, app-store-recovery,
 // app-store-association, app-store-split-zip, app-store-keychain, app-store-clipboard,
+// app-store-update,
 // app-store-listing-paid, app-store-listing-free.
 // Run it only on a disposable hosted runner: it drives the real desktop and
 // changes its appearance, keyboard settings and default applications.
@@ -162,6 +163,7 @@ let appStoreRecents = CommandLine.arguments.count == 4 && CommandLine.arguments[
 let appStoreEditor = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-editor"
 let appStoreExtraction = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-extraction"
 let appStoreClipboard = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-clipboard"
+let appStoreUpdate = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-update"
 let appStoreFavorites = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-favorites"
 let appStoreHandoff = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-handoff"
 let appStoreRecovery = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-recovery"
@@ -172,7 +174,8 @@ let listingPaid = CommandLine.arguments.count == 4 && CommandLine.arguments[3] =
 let listingFree = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-listing-free"
 let listingCapture = listingPaid || listingFree
 let storeReplay = appStoreRecents || appStoreEditor || appStoreExtraction || appStoreFavorites
-    || appStoreHandoff || appStoreRecovery || appStoreAssociation || appStoreSplitZip || appStoreKeychain || appStoreClipboard
+    || appStoreHandoff || appStoreRecovery || appStoreAssociation || appStoreSplitZip || appStoreKeychain
+    || appStoreClipboard || appStoreUpdate
 try require(freeEdition || unpacker || storeReplay || listingCapture || CommandLine.arguments.count == 3,
             "Pass ArcForge.app, an output directory, and any capture mode")
 
@@ -2746,6 +2749,149 @@ func captureAppStoreClipboard() throws {
     report["archive_and_finder_source_preserved_after_outbound_copy"] = true
 }
 
+// MARK: App Store folder synchronization
+
+func captureAppStoreUpdate() throws {
+    let files = FileManager.default
+    let documents = files.homeDirectoryForCurrentUser.appendingPathComponent("Documents", isDirectory: true)
+    let fixture = documents.appendingPathComponent("ArcForge Update Replay \(UUID().uuidString)", isDirectory: true)
+    let source = fixture.appendingPathComponent("Current Files", isDirectory: true)
+    let archives = fixture.appendingPathComponent("Archives", isDirectory: true)
+    let archive = archives.appendingPathComponent("Field Notes.zip")
+    let updates = ["Itinerary.txt": Data("Revised itinerary.\n".utf8),
+                   "Checklist.txt": Data("New checklist.\n".utf8)]
+    defer { try? files.removeItem(at: fixture) }
+    for folder in [source, archives] {
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+    for (name, data) in updates {
+        let file = source.appendingPathComponent(name)
+        try data.write(to: file)
+        try files.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_770_000_000)], ofItemAtPath: file.path)
+    }
+    let made = run("/usr/bin/python3", ["-I", "-c", """
+        import sys, zipfile
+        with zipfile.ZipFile(sys.argv[1], "x") as archive:
+            for name, payload in (("Itinerary.txt", b"Original itinerary."), ("Obsolete.txt", b"Old note.")):
+                archive.writestr(zipfile.ZipInfo(name, (2026, 1, 15, 10, 30, 0)), payload)
+        """, archive.path])
+    try require(made.status == 0, "Could not make the synchronization ZIP")
+    let original = try Data(contentsOf: archive)
+    report["package_source_commit"] = environment["PACKAGE_COMMIT"]
+    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge", archive: archive)
+    let window = try awaitState("The installed app did not list the synchronization ZIP") {
+        recentArchiveListing(archive.lastPathComponent, entry: "Obsolete.txt")
+    }
+
+    func diskInputsUnchanged() throws -> Bool {
+        guard try files.contentsOfDirectory(atPath: source.path).sorted() == updates.keys.sorted(),
+              try files.contentsOfDirectory(atPath: archives.path) == [archive.lastPathComponent] else { return false }
+        return try updates.allSatisfy { name, bytes in
+            try Data(contentsOf: source.appendingPathComponent(name)) == bytes
+        }
+    }
+
+    func awaitWorkspace(after action: String, edited: Bool) throws {
+        _ = try awaitState("\(action) did not return to the archive with the expected edit state") {
+            guard foreground(), let front = focusedWindow(), CFEqual(front, window),
+                  currentPicker("Stage Changes") == nil, sandboxOpenPicker() == nil else { return nil as Bool? }
+            let edit = text(window, "AXEdited") ?? descendants(window)
+                .first(where: { role($0) == "AXButton" && label($0) == "Save" })
+                .flatMap { text($0, "AXEnabled") }
+            return edit == (edited ? "1" : "0") ? true : nil
+        }
+    }
+
+    func reviewSynchronization() throws -> AXUIElement {
+        let (fileMenu, _) = try openMenu("File")
+        guard let updating = elements(fileMenu).first(where: { label($0) == "Update from Disk" }),
+              let position = bounds(updating) else { throw Failure("Update from Disk is missing from File") }
+        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
+                mouseCursorPosition: CGPoint(x: position.midX, y: position.midY), mouseButton: .left)?
+            .post(tap: .cghidEventTap)
+        let sync = try awaitState("Synchronize Folder is missing or disabled") {
+            elements(updating).first.flatMap { menu in
+                elements(menu).first {
+                    label($0) == "Synchronize Folder…" && text($0, "AXEnabled") == "1" && bounds($0) != nil
+                }
+            }
+        }
+        AXUIElementSetMessagingTimeout(sync, 1)
+        AXUIElementPerformAction(sync, "AXPress" as CFString)
+        _ = try awaitState("Synchronize Folder did not open a folder picker", sandboxOpenPicker)
+        try chooseSandboxPath(source) {
+            let action: AXUIElement = try awaitState("The picker did not select the synthetic update folder") {
+                guard let panel = sandboxOpenPicker() else { return nil }
+                let controls = descendants(panel)
+                let folders = controls.filter { role($0) == "AXPopUpButton" }.flatMap { item in
+                    [label(item), text(item, "AXValue")].compactMap { $0 }
+                }
+                report["synchronization_picker_locations"] = folders
+                guard folders.contains(source.lastPathComponent) else { return nil }
+                return controls.first {
+                    role($0) == "AXButton" && text($0, "AXEnabled") == "1"
+                        && ["Open", "Choose"].contains(label($0) ?? "")
+                }
+            }
+            AXUIElementSetMessagingTimeout(action, 2)
+            try require(AXUIElementPerformAction(action, "AXPress" as CFString) == .success,
+                        "The native picker did not confirm the requested update folder")
+            record("confirmed the selected update folder", keys: "AXPress")
+        }
+        let review = try awaitState("The selected folder did not open synchronization review") {
+            currentPicker("Stage Changes")
+        }
+        let reviewText = texts(review).joined(separator: "\n")
+        for line in ["Archive folder · Archive root", "Disk folder ·", source.lastPathComponent,
+                     "Add · Checklist.txt", "Replace · Itinerary.txt", "Remove · Obsolete.txt"] {
+            try require(reviewText.contains(line), "Synchronization review did not show \(line)")
+        }
+        return review
+    }
+
+    try awaitWorkspace(after: "Opening the ZIP", edited: false)
+    let first = try reviewSynchronization()
+    try pressButton("Cancel", in: first)
+    try awaitWorkspace(after: "Canceling synchronization", edited: false)
+    try require(Data(contentsOf: archive) == original && diskInputsUnchanged()
+                && namedArchiveRow("Obsolete.txt", in: window) != nil
+                && namedArchiveRow("Checklist.txt", in: window) == nil,
+                "Canceling synchronization changed the archive or disk files")
+    report["synchronize_cancel_preserved_inputs"] = true
+
+    let approved = try reviewSynchronization()
+    try shoot("01-synchronize-review", window: approved)
+    try pressButton("Stage Changes", in: approved)
+    try awaitWorkspace(after: "Staging synchronization", edited: true)
+    _ = try awaitState("The staged ZIP did not reflect the proposed additions and removals") {
+        namedArchiveRow("Checklist.txt", in: window) != nil && namedArchiveRow("Obsolete.txt", in: window) == nil
+            ? true : nil
+    }
+    try require(Data(contentsOf: archive) == original && diskInputsUnchanged(),
+                "Staging synchronization wrote to the archive or disk files")
+    report["synchronize_staged_without_writing"] = true
+
+    try press(Key.s, .maskCommand)
+    _ = try awaitState("Save did not publish the synchronized ZIP", timeout: 35) {
+        (try? Data(contentsOf: archive)).map { $0 == original ? nil : true } ?? nil
+    }
+    try awaitWorkspace(after: "Saving synchronization", edited: false)
+    let checked = run("/usr/bin/python3", ["-I", "-c", """
+        import sys, zipfile
+        from pathlib import Path
+        folder = Path(sys.argv[2])
+        with zipfile.ZipFile(sys.argv[1]) as archive:
+            assert sorted(archive.namelist()) == ["Checklist.txt", "Itinerary.txt"]
+            assert archive.testzip() is None
+            for name in archive.namelist():
+                assert archive.read(name) == (folder / name).read_bytes()
+        """, archive.path, source.path])
+    try require(checked.status == 0 && diskInputsUnchanged(),
+                "The saved ZIP did not contain exactly the disk inputs or it changed them")
+    try shoot("02-synchronized-zip", window: window)
+    report["synchronize_saved_exact_zip"] = true
+}
+
 // MARK: App Store Files
 
 func captureAppStoreFavorites() throws {
@@ -3498,6 +3644,8 @@ if storeReplay {
         stage("App Store extraction and destination authorization") { try captureAppStoreExtraction() }
     } else if appStoreClipboard {
         stage("App Store Finder clipboard round trip") { try captureAppStoreClipboard() }
+    } else if appStoreUpdate {
+        stage("App Store folder synchronization") { try captureAppStoreUpdate() }
     } else if appStoreFavorites {
         stage("App Store Files after a clean restart") { try captureAppStoreFavorites() }
     } else if appStoreHandoff {
