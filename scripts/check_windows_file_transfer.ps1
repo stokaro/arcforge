@@ -352,6 +352,18 @@ function Get-FailureState {
         windows = $windows
         clipboard_formats = [ArcForgeClipboardFiles]::Formats()
         clipboard_files = [ArcForgeClipboardFiles]::Files()
+        transfers = @(Get-Sessions | ForEach-Object {
+            $sessionPath = Join-Path $sessionRoot $_
+            Get-ChildItem -LiteralPath $sessionPath -Directory | ForEach-Object {
+                if (Test-Path -LiteralPath (Join-Path $_.FullName 'transfer.json')) {
+                    [ordered]@{
+                        session = [IO.Path]::GetFileName($sessionPath)
+                        directory = $_.Name
+                        records = @(Get-ChildItem -LiteralPath $_.FullName -Name)
+                    }
+                }
+            }
+        })
         frames = $frames
     }
 }

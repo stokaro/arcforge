@@ -1,0 +1,60 @@
+name: Reproduce Windows clipboard transfer between windows
+
+on:
+  push:
+    branches: [probe/847-clipboard-window]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  windows-clipboard:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    env:
+      TARGET: x86_64-pc-windows-msvc
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the original packaged application
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $package = Join-Path $env:RUNNER_TEMP 'clipboard-original-package'
+          gh run download 49482724618 -R $env:GITHUB_REPOSITORY --name "arcforge-$env:TARGET" --dir $package
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $zip = @(Get-ChildItem -LiteralPath $package -Filter '*.zip')
+          if ($zip.Count -ne 1) { throw 'Expected one packaged Windows archive.' }
+          $expected = ((Get-Content -Raw -LiteralPath ($zip[0].FullName + '.sha256')).Trim() -split '\s+')[0]
+          if ((Get-FileHash -LiteralPath $zip[0].FullName -Algorithm SHA256).Hash -ne $expected) {
+            throw 'The packaged Windows archive checksum does not match.'
+          }
+          $unpacked = Join-Path $env:RUNNER_TEMP 'clipboard-original-unpacked'
+          Expand-Archive -LiteralPath $zip[0].FullName -DestinationPath $unpacked
+          $manifest = @(Get-ChildItem -LiteralPath $unpacked -Filter BUILD-INFO.json -Recurse)
+          if ($manifest.Count -ne 1) { throw 'Could not identify the original build manifest.' }
+          $info = Get-Content -LiteralPath $manifest[0].FullName -Raw | ConvertFrom-Json
+          if ($info.source_commit -ne '50dca201616546168fc2c7f208d20d2370528766' -or
+              $info.source_dirty -ne $false -or $info.target -ne $env:TARGET) {
+            throw 'The application does not match the failing pull request build.'
+          }
+          $app = @(Get-ChildItem -LiteralPath $unpacked -Filter arcforge.exe -Recurse)
+          if ($app.Count -ne 1) { throw 'Could not identify arcforge.exe in the original package.' }
+          $null = New-Item -ItemType Directory -Path "target/$env:TARGET/debug" -Force
+          Copy-Item -Path (Join-Path $app[0].Directory.FullName '*') -Destination "target/$env:TARGET/debug" -Recurse
+      - name: Prepare the CI-only native GUI renderer
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Replay the Windows clipboard transfer
+        run: ./scripts/check_windows_file_transfer.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/clipboard-window"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: windows-clipboard-window
+          path: ${{ runner.temp }}/clipboard-window
+          if-no-files-found: warn
+          retention-days: 7
