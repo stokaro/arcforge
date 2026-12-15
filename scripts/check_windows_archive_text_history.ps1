@@ -141,9 +141,13 @@ try {
     Send-Chord $app.Id 'Ctrl+F'
     Verify-TextHistory 'search' '' 'Copy'
     $report.stage = 'close search'
-    Click-Element (Wait-For 'the Close search button' {
-        Find-Typed $workspace 'Close search' ([System.Windows.Automation.ControlType]::Button)
-    })
+    Send-Chord $app.Id 'Ctrl+A'
+    Send-Chord $app.Id 'Backspace'
+    Wait-Editor ''
+    Send-Chord $app.Id 'Escape'
+    $null = Wait-For 'the archive workspace after closing Search' {
+        [ArcForgeDesktop]::GetForegroundWindow() -eq $workspace -and (Find-Row $workspace 'Move me.txt')
+    }
     Select-Member 'Move me.txt'
     $report.stage = 'rename'
     Send-Chord $app.Id 'F2'
