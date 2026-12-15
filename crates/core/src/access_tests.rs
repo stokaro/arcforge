@@ -221,7 +221,13 @@ fn a_recent_archive_restores_only_that_file_and_releases_it_with_its_last_holder
     );
     assert!(restarted.hold([archive.join("child").as_path()]).is_empty());
     assert_eq!(sandbox.balance(), (1, 0));
-    settings.remember_recent_archive_bookmark(&archive, sibling.to_str().unwrap().as_bytes());
+    settings.remember_recent_archive_bookmark(
+        &archive,
+        &RecentArchiveBookmark {
+            data: sibling.to_str().unwrap().as_bytes().to_vec(),
+            ..bookmark
+        },
+    );
     settings.save(&preferences).unwrap();
     assert!(restarted.hold_recent_archive(&archive).is_none());
     assert_eq!(
@@ -267,25 +273,35 @@ fn a_recent_bookmark_does_not_authorize_an_archive_at_the_old_path_of_a_moved_on
     let root = folder.0.canonicalize().unwrap();
     let original = root.join("original.zip");
     let moved = root.join("moved.zip");
-    fs::write(&original, b"replacement").unwrap();
-    fs::write(&moved, b"original").unwrap();
+    fs::write(&original, b"original").unwrap();
     let preferences = root.join("settings.json");
+    let sandbox = Counting::default();
+    sandbox.choose(original.to_str().unwrap());
+    let opened = Access::sandboxed_for_settings(sandbox, Some(&preferences));
+    let bookmark = opened
+        .make_recent_archive_bookmark(&HostFile::open_selected(&original).unwrap())
+        .unwrap();
     let mut settings = Settings::default();
     settings.update_recent_archives(&RecentArchiveChange::Opened(original.clone()));
-    settings.remember_recent_archive_bookmark(&original, original.to_str().unwrap().as_bytes());
+    settings.remember_recent_archive_bookmark(&original, &bookmark);
     settings.save(&preferences).unwrap();
+    fs::rename(&original, &moved).unwrap();
+    fs::write(&original, b"original").unwrap();
+    // macOS may resolve the bookmark to a byte-identical replacement at the
+    // old path rather than to the moved file.
     let sandbox = Counting::default();
+    let access = Access::sandboxed_for_settings(sandbox.clone(), Some(&preferences));
+    assert!(access.hold_recent_archive(&original).is_none());
+    assert!(!access.allows(&original, Use::Read));
+    assert_eq!(sandbox.balance(), (1, 1));
     sandbox
         .0
         .moved
         .lock()
         .unwrap()
         .insert(original.clone(), moved);
-
-    let access = Access::sandboxed_for_settings(sandbox.clone(), Some(&preferences));
     assert!(access.hold_recent_archive(&original).is_none());
-    assert!(!access.allows(&original, Use::Read));
-    assert_eq!(sandbox.balance(), (1, 1));
+    assert_eq!(sandbox.balance(), (2, 2));
 }
 
 #[test]
