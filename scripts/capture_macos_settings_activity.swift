@@ -1310,14 +1310,13 @@ func digest(_ file: URL) -> String {
     run("/usr/bin/shasum", ["-a", "256", file.path]).output.split(separator: " ").first.map(String.init) ?? ""
 }
 
-/// A TAR archive in gzip, a ZIP archive with the encryption flag, which the
-/// window must refuse before it asks for anything, and a RAR archive.
-func makeUnpackerArchives() throws {
+/// Synthetic notes shared by the free edition replay and the listing capture.
+func makeUnpackerNotesArchives(_ formats: [String: String]) throws {
     let source = """
-    import gzip, io, shutil, sys, tarfile, zipfile
+    import io, sys, tarfile
     from pathlib import Path
     folder = Path(sys.argv[1])
-    def notes_tar(name, mode):
+    for name, mode in zip(sys.argv[2::2], sys.argv[3::2]):
         with tarfile.open(folder / name, mode) as archive:
             for name, text in [("Notes/Day 1.txt", "Met at the station at nine.\\n"),
                                ("Notes/Day 2.txt", "Rain all day; read in the library.\\n"),
@@ -1326,9 +1325,20 @@ func makeUnpackerArchives() throws {
                 info = tarfile.TarInfo(name)
                 info.size, info.mtime, info.mode = len(data), 1773480360, 0o644
                 archive.addfile(info, io.BytesIO(data))
-    notes_tar("Field Notes.tar.gz", "x:gz")
-    notes_tar("Plain Notes.tar.gz", "x")
-    notes_tar("Packed Notes.tar.bz2", "x:bz2")
+    """
+    let arguments = formats.sorted(by: { $0.key < $1.key }).flatMap { [$0.key, $0.value] }
+    let result = run("/usr/bin/python3", ["-I", "-c", source, fixtures.path] + arguments)
+    try require(result.status == 0, "Could not make the notes archives: \(result.output)")
+}
+
+/// Format fixtures for the Unpacker Free replay.
+func makeUnpackerArchives() throws {
+    try makeUnpackerNotesArchives([tarGz.lastPathComponent: "x:gz",
+                                   "Plain Notes.tar.gz": "x", "Packed Notes.tar.bz2": "x:bz2"])
+    let source = """
+    import gzip, shutil, sys, zipfile
+    from pathlib import Path
+    folder = Path(sys.argv[1])
     for original, alias in [("Trip Photos.zip", "Trip Photos.dat"),
                             ("Field Notes.tar.gz", "Station Notes.tgz"),
                             ("Field Notes.tar.gz", "Route Plan.zip")]:
@@ -1576,7 +1586,10 @@ func captureUnpackerTar() throws {
 }
 
 /// Use the row's native command to extract one TAR member from several.
-func captureUnpackerTarSelection() throws {
+func captureUnpackerTarSelection(
+    destination: URL = output.appendingPathComponent("extracted-tar-selection-\(look)", isDirectory: true),
+    capture: (String, AXUIElement, AXUIElement) throws -> Void = { name, _, panel in try shoot(name, window: panel) }
+) throws {
     let name = "Route.txt"
     let window = try awaitState("The TAR workspace did not list \(name)") {
         recentArchiveListing(tarGz.lastPathComponent, entry: name)
@@ -1586,7 +1599,6 @@ func captureUnpackerTarSelection() throws {
             bounds(row).map { $0.isEmpty ? nil : row } ?? nil
         }
     }
-    let destination = output.appendingPathComponent("extracted-tar-selection-\(look)", isDirectory: true)
     let files = FileManager.default
     try files.createDirectory(at: destination, withIntermediateDirectories: false)
     let source = try Data(contentsOf: tarGz)
@@ -1596,7 +1608,7 @@ func captureUnpackerTarSelection() throws {
         try press(Key.enter)
         record("chose Extract Selected for \(name)", keys: "right click, Down, Return")
     }
-    try shoot("24-tar-selection-options", window: options)
+    try capture("24-tar-selection-options", window, options)
     try pressButton("Continue…", in: options)
     let review = try awaitState("The selected extraction review did not appear") {
         currentPicker("Extract").flatMap { panel in
@@ -1612,7 +1624,7 @@ func captureUnpackerTarSelection() throws {
             buttons(panel).contains("Done") && texts(panel).contains { $0.contains("Extraction complete") }
         }
     }
-    try shoot("25-tar-selection-complete", window: completion)
+    try capture("25-tar-selection-complete", window, completion)
     try require(files.contentsOfDirectory(atPath: destination.path) == [name]
                 && Data(contentsOf: destination.appendingPathComponent(name)) == Data("Lisbon, Porto, Braga.\n".utf8),
                 "Extract Selected failed to write only \(name) with its original bytes")
@@ -2815,6 +2827,50 @@ func captureAppStoreKeychain() throws {
 
 // MARK: Mac App Store listing capture
 
+private let listingBackground = [231, 234, 238]
+private let listingColorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+
+func setListingDesktopImage(for screen: NSScreen) throws {
+    let wallpaper = output.appendingPathComponent("listing-desktop.png")
+    guard let bitmap = CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8,
+                                 bytesPerRow: 256, space: listingColorSpace,
+                                 bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else {
+        throw Failure("Could not create the virtual display wallpaper")
+    }
+    let channels = listingBackground.map { CGFloat($0) / 255 }
+    bitmap.setFillColor(red: channels[0], green: channels[1], blue: channels[2], alpha: 1)
+    bitmap.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+    guard let image = bitmap.makeImage(),
+          let writer = CGImageDestinationCreateWithURL(wallpaper as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+        throw Failure("Could not encode the virtual display wallpaper")
+    }
+    CGImageDestinationAddImage(writer, image, nil)
+    try require(CGImageDestinationFinalize(writer), "Could not write the virtual display wallpaper")
+    try NSWorkspace.shared.setDesktopImageURL(wallpaper, for: screen)
+}
+
+func listingCornerColors(_ source: CGImageSource) throws -> [[Int]] {
+    guard let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+        throw Failure("Could not read the composited listing image")
+    }
+    let positions = [CGPoint(x: 0, y: 0), CGPoint(x: image.width - 1, y: 0),
+                     CGPoint(x: 0, y: image.height - 1), CGPoint(x: image.width - 1, y: image.height - 1)]
+    return try positions.map { origin in
+        var pixel = [UInt8](repeating: 0, count: 4)
+        try pixel.withUnsafeMutableBytes { raw in
+            guard let corner = image.cropping(to: CGRect(origin: origin, size: CGSize(width: 1, height: 1))),
+                  let canvas = CGContext(data: raw.baseAddress, width: 1, height: 1, bitsPerComponent: 8,
+                                         bytesPerRow: 4, space: listingColorSpace,
+                                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                                             | CGBitmapInfo.byteOrder32Big.rawValue) else {
+                throw Failure("Could not sample a listing image corner")
+            }
+            canvas.draw(corner, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
+        return pixel.prefix(3).map(Int.init)
+    }
+}
+
 func captureListing() throws {
     guard let id = environment["ARCFORGE_PROBE_DISPLAY_ID"].flatMap(UInt32.init),
           let screen = NSScreen.screens.first(where: { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == id }),
@@ -2829,6 +2885,17 @@ func captureListing() throws {
     try files.createDirectory(at: fixtures, withIntermediateDirectories: true)
     let generated = run("/usr/bin/python3", ["-I", "scripts/generate_ui_fixture.py", fixture.path, "--file-types"])
     try require(generated.status == 0, "Could not make the listing ZIP fixture")
+    let previewEntry = listingPaid ? "Guide.txt" : "Captions.txt"
+    if !listingPaid {
+        let added = run("/usr/bin/python3", ["-I", "-c", """
+            import sys, zipfile
+            with zipfile.ZipFile(sys.argv[1], "a", compression=zipfile.ZIP_DEFLATED) as archive:
+                captions = zipfile.ZipInfo(sys.argv[2], (2026, 1, 15, 10, 30, 0))
+                captions.compress_type = zipfile.ZIP_DEFLATED
+                archive.writestr(captions, "Trip captions\\n\\nLisbon: Early light in Alfama.\\nPorto: Boats on the Douro.\\nBraga: Steps at Bom Jesus.\\n")
+            """, fixture.path, previewEntry])
+        try require(added.status == 0, "Could not add the synthetic trip captions")
+    }
     let original = try Data(contentsOf: fixture)
     report["package_source_commit"] = environment["PACKAGE_COMMIT"]
     report["product"] = product
@@ -2839,30 +2906,34 @@ func captureListing() throws {
     report["listing_display_points"] = [display.width, display.height]
     report["listing_backing_scale"] = screen.backingScaleFactor
     try setDark(false)
+    try setListingDesktopImage(for: screen)
     try openPackagedApplication(bundleID, name: product, archive: fixture)
     let window = try awaitState("The installed product did not list the ZIP fixture") {
         recentArchiveListing(fixture.lastPathComponent, entry: "Image.png")
     }
-    var size = CGSize(width: 1440, height: 900)
-    var origin = CGPoint(x: display.midX - size.width / 2, y: display.minY + 38)
-    try require(display.contains(CGRect(origin: origin, size: size)), "The virtual display is too small to hold the listing workspace")
-    guard let axPosition = AXValueCreate(.cgPoint, &origin), let axSize = AXValueCreate(.cgSize, &size) else {
-        throw Failure("Could not prepare the listing workspace dimensions")
-    }
-    try require(AXUIElementSetAttributeValue(window, "AXPosition" as CFString, axPosition) == .success,
-                "Could not move the listing workspace to the Retina display")
-    _ = try awaitState("The workspace did not move to the Retina display") {
-        bounds(window).flatMap { display.contains($0) ? true : nil }
-    }
-    try require(AXUIElementSetAttributeValue(window, "AXSize" as CFString, axSize) == .success
-                && AXUIElementSetAttributeValue(window, "AXPosition" as CFString, axPosition) == .success,
-                "Could not resize the listing workspace")
-    let frame = try awaitState("The listing workspace did not settle at 1440 × 900 points on the Retina display") {
-        bounds(window).flatMap { observed in
-            report["observed_listing_window"] = [observed.minX, observed.minY, observed.width, observed.height]
-            return observed.size == size && display.contains(observed) ? observed : nil
+    func placeWorkspace(_ window: AXUIElement) throws -> CGRect {
+        var size = CGSize(width: 1440, height: 900)
+        var origin = CGPoint(x: display.midX - size.width / 2, y: display.minY + 38)
+        try require(display.contains(CGRect(origin: origin, size: size)), "The virtual display is too small to hold the listing workspace")
+        guard let axPosition = AXValueCreate(.cgPoint, &origin), let axSize = AXValueCreate(.cgSize, &size) else {
+            throw Failure("Could not prepare the listing workspace dimensions")
+        }
+        try require(AXUIElementSetAttributeValue(window, "AXPosition" as CFString, axPosition) == .success,
+                    "Could not move the listing workspace to the Retina display")
+        _ = try awaitState("The workspace did not move to the Retina display") {
+            bounds(window).flatMap { display.contains($0) ? true : nil }
+        }
+        try require(AXUIElementSetAttributeValue(window, "AXSize" as CFString, axSize) == .success
+                    && AXUIElementSetAttributeValue(window, "AXPosition" as CFString, axPosition) == .success,
+                    "Could not resize the listing workspace")
+        return try awaitState("The listing workspace did not settle at 1440 × 900 points on the Retina display") {
+            bounds(window).flatMap { observed in
+                report["observed_listing_window"] = [observed.minX, observed.minY, observed.width, observed.height]
+                return observed.size == size && display.contains(observed) ? observed : nil
+            }
         }
     }
+    let frame = try placeWorkspace(window)
 
     func outlineRow(_ name: String) -> AXUIElement? {
         descendants(window).first { role($0) == "AXOutline" && label($0) == "Archive contents" }
@@ -2883,7 +2954,7 @@ func captureListing() throws {
     }
 
     var scenes: [[String: Any]] = []
-    func capture(_ name: String) throws {
+    func capture(_ name: String, window: AXUIElement, frame: CGRect) throws {
         try require(foreground() && bounds(window) == frame, "The listing workspace moved or lost focus")
         let rectangle = [frame.minX, frame.minY, frame.width, frame.height].map { String(Int($0)) }.joined(separator: ",")
         try require(shoot(name, arguments: ["-R" + rectangle]), "Could not capture \(name)")
@@ -2891,6 +2962,7 @@ func captureListing() throws {
         let jpg = output.appendingPathComponent("\(name)-\(look).jpg")
         let exported = run("/usr/bin/sips", ["-s", "format", "jpeg", "-s", "formatOptions", "best", png.path, "--out", jpg.path])
         try require(exported.status == 0, "Could not export the composite without alpha")
+        var cornerColors: [String: [[Int]]] = [:]
         for file in [png, jpg] {
             guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
                   let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any] else {
@@ -2899,13 +2971,20 @@ func captureListing() throws {
             try require(properties[kCGImagePropertyPixelWidth as String] as? Int == 2880
                         && properties[kCGImagePropertyPixelHeight as String] as? Int == 1800,
                         "\(file.pathExtension) did not contain 2880 × 1800 pixels")
+            let corners = try listingCornerColors(source)
+            report["last_listing_corner_rgb"] = corners
+            // AppKit casts a deeper shadow below the window than above it.
+            try require(corners.allSatisfy { zip($0, listingBackground).allSatisfy { ($1 - 54...$1 + 20).contains($0) } },
+                        "The \(file.pathExtension) corners did not show the neutral desktop: \(corners)")
+            cornerColors[file.pathExtension] = corners
             if file == jpg {
                 try require(properties[kCGImagePropertyHasAlpha as String] as? Bool != true,
                             "The listing export contains alpha")
             }
         }
         scenes.append(["scene": name, "original": png.lastPathComponent, "export": jpg.lastPathComponent,
-                       "pixels": [2880, 1800], "window_points": [1440, 900], "theme": look])
+                       "pixels": [2880, 1800], "window_points": [1440, 900],
+                       "theme": look, "corner_rgb": cornerColors])
         report["listing_scenes"] = scenes
     }
 
@@ -2918,14 +2997,14 @@ func captureListing() throws {
         texts(window).first { $0.contains("PNG image") }
     }
     pause(1)
-    try capture("01-browse-zip")
-    try selectListingRow("Guide.txt")
+    try capture("01-browse-zip", window: window, frame: frame)
+    try selectListingRow(previewEntry)
     let existing = elements(arcforge, "AXWindows")
     try press(Key.space)
     let preview = try awaitState("Space did not open the text preview window") {
         elements(arcforge, "AXWindows").first { candidate in
             !existing.contains { CFEqual($0, candidate) }
-                && text(candidate, "AXTitle")?.contains("Guide.txt") == true
+                && text(candidate, "AXTitle")?.contains(previewEntry) == true
         }
     }
     let previewSize = try awaitState("The preview has no visible frame") { bounds(preview)?.size }
@@ -2936,10 +3015,45 @@ func captureListing() throws {
     _ = try awaitState("The preview did not settle within the frame") {
         bounds(preview).flatMap { frame.contains($0) ? true : nil }
     }
-    try capture("02-preview-text")
+    try capture("02-preview-text", window: window, frame: frame)
     try press(Key.escape)
     try require(Data(contentsOf: fixture) == original, "The listing capture changed the source ZIP")
     report["source_zip_unchanged"] = true
+
+    if !listingPaid {
+        _ = try awaitState("The ZIP preview did not close") {
+            elements(arcforge, "AXWindows").contains { CFEqual($0, preview) } ? nil : true
+        }
+        try makeUnpackerNotesArchives([tarGz.lastPathComponent: "x:gz"])
+        let tarBefore = try Data(contentsOf: tarGz)
+        try startUnpacker(tarGz)
+        let tarWindow = try awaitState("The listing workspace did not list the TAR selection") {
+            recentArchiveListing(tarGz.lastPathComponent, entry: "Route.txt")
+        }
+        let tarFrame = try placeWorkspace(tarWindow)
+        let destination = URL(fileURLWithPath: "/Users/Shared/Trip Notes", isDirectory: true)
+        try require(!files.fileExists(atPath: destination.path), "The synthetic listing destination already exists")
+        try captureUnpackerTarSelection(destination: destination) { scene, workspace, panel in
+            let sceneNames = ["24-tar-selection-options": "03-extract-selected-options",
+                              "25-tar-selection-complete": "04-extract-selected-complete"]
+            guard let name = sceneNames[scene], CFEqual(workspace, tarWindow) else {
+                throw Failure("The TAR selection did not belong to the listing workspace")
+            }
+            _ = try awaitState("The selected extraction sheet did not settle within the frame") {
+                bounds(panel).flatMap { !$0.isEmpty && tarFrame.contains($0) ? true : nil }
+            }
+            // The context click can leave a row tooltip underneath the sheet.
+            let margin = CGPoint(x: display.minX + 5, y: display.midY)
+            CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
+                    mouseCursorPosition: margin, mouseButton: .left)?.post(tap: .cghidEventTap)
+            pause(0.5)
+            try capture(name, window: workspace, frame: tarFrame)
+        }
+        try require(Data(contentsOf: tarGz) == tarBefore, "The listing capture changed the source TAR.GZ")
+        report["source_tar_gz_unchanged"] = true
+        report["selected_tar_files"] = ["Route.txt"]
+        try files.removeItem(at: destination)
+    }
 }
 
 // MARK: -

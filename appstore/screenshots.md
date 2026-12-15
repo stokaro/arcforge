@@ -60,18 +60,25 @@ Run **Mac App Store development candidates** with `capture_listing_reference`
 enabled to capture both products from the verified ARM64 packages built in that
 same workflow. Jobs use separate hosted macOS desktops and verify the bundle
 variant, source revision, signature, and App Sandbox entitlement before launch.
-The original is an OS-composited PNG. The companion JPEG has the same 2880 × 1800
-pixels and no alpha channel. The workflow checks both sizes and records the
-window geometry, backing scale, fixture and product in `report.json`.
 
-The first successful rehearsal used development packages from `c3f4ffbd2ddf`
-and observer `36095cecbb9f` on macOS 26.7.3 (25G342) ARM64. Each product browsed
-a synthetic ZIP with an expanded Documents folder and an image in the inspector,
-then opened its text preview in a separate window. Both windows were 1440 × 900
-points on a 2× display. The source archives retained their bytes.
-[Paid ArcForge originals and exports](https://github.com/stokaro/arcforge/actions/runs/49612019745/artifacts/16912339745) ·
-[Unpacker Free originals and exports](https://github.com/stokaro/arcforge/actions/runs/49612019745/artifacts/16914032576).
+The replay sets a neutral wallpaper on an isolated virtual display. It checks
+all four corners of each image for that background under the native window
+shadow. The original is an OS-composited PNG. The companion JPEG has the same
+2880 × 1800 pixels and no alpha channel. The workflow records both sizes, sampled
+corner colors, window geometry, backing scale, fixture, and product in
+`report.json`.
 
-These two scenes per edition are development references. Before submission,
-complete the remaining product scenes, use a neutral desktop background around
-the rounded window corners, and repeat capture from the signed candidates.
+The rehearsal used development packages from `c3f4ffbd2ddf` and observer
+`967076a82` on macOS 26.7.3 (25G342) ARM64. Each edition browsed a ZIP with an
+expanded Documents folder and an image in the inspector, then opened a separate
+text preview. Unpacker Free previewed `Captions.txt`, selected `Route.txt` from
+`Field Notes.tar.gz`, used the system destination panel, and captured the
+extraction options and completion. Before confirming extraction, the output
+folder was empty. Afterward, it contained only `Route.txt` with the original
+bytes. Both products preserved their ZIPs, and Unpacker Free preserved its
+TAR.GZ. The workspace stayed at 1440 × 900 points on a 2× display.
+[Paid ArcForge originals and exports](https://github.com/stokaro/arcforge/actions/runs/49616558197/artifacts/16916236695) ·
+[Unpacker Free originals and exports](https://github.com/stokaro/arcforge/actions/runs/49616558197/artifacts/16917750737).
+
+Before submission, complete the remaining paid-product scenes and repeat the
+capture with the signed candidates.
