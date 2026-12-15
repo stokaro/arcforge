@@ -87,30 +87,64 @@ class Flow:
              if matches(node, label) and node.getRoleName() in BUTTONS and enabled(node)), None))
         activate_native(button)
 
-    def choose_destination(self, directory, location):
+    def choose_destination(self, directory):
         def picker():
             return next((node for node in self.native_nodes() if matches(node, "Choose a folder for extraction")
                          and node.getRoleName() in {"file chooser", "dialog", "frame"}), None)
 
         wait("the OS extraction folder picker", picker)
-        if self.session == "gnome":
-            keys("ctrl+l")
-            xdotool("type", "--clearmodifiers", str(directory))
-        elif location == "destination":
-            def selected(label):
-                root = picker()
-                return root and next((node for node in visible(root) if matches(node, label)
-                                     and node.getState().contains(pyatspi.STATE_SELECTED)), None)
 
-            wait("Source selected in the KDE folder tree", lambda: selected("Source"))
-            keys("Right")
-            if not selected("Destination"):
-                keys("Down")
-            wait("Destination selected in the KDE folder tree", lambda: selected("Destination"))
-        self.native_press(next(label for label in ("Open", "Select", "OK", "Select Folder")
-                               if any(matches(node, label) and node.getRoleName() in BUTTONS and enabled(node)
-                                      for node in visible(picker()))))
+        def path_field(expected=None):
+            root = picker()
+            if root is None:
+                return None
+            for node in visible(root):
+                if not node.getState().contains(pyatspi.STATE_EDITABLE):
+                    continue
+                try:
+                    value = node.queryText().getText(0, -1)
+                except NotImplementedError:
+                    continue
+                if value.startswith("/") and (expected is None or value == str(expected)):
+                    return node
+            return None
+
+        def accept():
+            root = picker()
+            return root and next((node for node in visible(root)
+                                  if any(matches(node, label) for label in ("Open", "Select", "OK", "Select Folder"))
+                                  and node.getRoleName() in BUTTONS and enabled(node)), None)
+
+        if self.session == "gnome":
+            keys("ctrl+l", "ctrl+a")
+            xdotool("type", "--clearmodifiers", str(directory))
+            wait("the requested path in the GTK folder picker", lambda: path_field(directory))
+            activate_native(wait("the GTK folder picker confirmation", accept))
+        else:
+            field = wait("the editable location in the KDE folder picker", path_field)
+            assert field.queryComponent().grabFocus(), "Could not focus the KDE location field"
+            keys("ctrl+a")
+            xdotool("type", "--clearmodifiers", str(directory))
+            wait("the requested path in the KDE folder picker", lambda: path_field(directory))
+            keys("Return")
+        wait("the OS extraction folder picker to close", lambda: picker() is None)
         wait("keyboard focus back after the folder picker", self.focused)
+
+    def submit_conflict_review(self):
+        def bottom_extract():
+            root = self.workspace()
+            if root is None:
+                return None
+            actions = (node for node in visible(root) if matches(node, "Extract")
+                       and node.getRoleName() in BUTTONS and enabled(node))
+            action = max(actions, default=None,
+                         key=lambda node: node.queryComponent().getExtents(pyatspi.WINDOW_COORDS).y)
+            if action is None:
+                return None
+            bounds = action.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
+            return action if bounds.y > 150 else None
+
+        self.click(wait("the Extract button in the conflict review", bottom_extract))
 
     def set_choice(self, name, value):
         def combo(existing_value=None):
@@ -155,7 +189,7 @@ def run_case(application, directory, desktop, accessibility, session, name, repo
         def open_extract():
             flow.press("Extract")
             flow.press(f"Extract {scope}", MENU_ITEMS)
-            flow.choose_destination(destination, location)
+            flow.choose_destination(destination)
             # Multiple roots propose a new directory. This fixture has a
             # collision in the explicitly chosen existing directory.
             if scope == "all":
@@ -190,10 +224,16 @@ def run_case(application, directory, desktop, accessibility, session, name, repo
             verify(directory, name, manifest["archive_sha256"], canceled_review=True)
             if folder_policy == "ask":
                 flow.set_choice("Action for Reports,", "Merge")
+                flow.screenshot(output / "02-folder-conflict-review.png")
+                flow.submit_conflict_review()
+                wait("the file decisions after choosing Merge for the folder", lambda: flow.find(
+                    lambda node: (node.name or "").startswith("Action for Reports/Older.txt")))
+                report["before_file_decisions"] = verify(
+                    directory, name, manifest["archive_sha256"], canceled_review=True)
             flow.set_choice("Action for Reports/Older.txt", "Replace")
             flow.set_choice("Action for Reports/Newer.txt", "Keep both")
             flow.screenshot(output / "02-conflict-review.png")
-            flow.press("Extract")
+            flow.submit_conflict_review()
         if metadata:
             report["stage"] = "inspect and accept the native metadata review"
             flow.screenshot(output / "02-metadata-review.png", ("metadata", "restore"))

@@ -21,6 +21,16 @@ $cases = @('all-here-ask', 'selected-here-newer', 'all-destination-replace',
 $fileChoices = @{ ask = 0; replace = 1; newer = 2; both = 3; skip = 4 }
 $folderChoices = @{ merge = 0; ask = 1; both = 2; skip = 3 }
 $comboType = [System.Windows.Automation.ControlType]::ComboBox
+# IDs from the Win32 extraction form and conflict dialog templates.
+$comboIds = @{ 'Placement' = 104; 'If a file exists' = 109; 'If a folder exists' = 111; 'For selected item' = 106 }
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class ArcForgeExtractionReplay {
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetDlgItem(IntPtr dialog, int id);
+}
+'@
 
 function Fixture([string]$Verb, [string]$Directory, [string]$Case, [string]$Hash = '') {
     $argsForVerifier = @($verifier, $Verb, $Directory, $Case)
@@ -61,12 +71,23 @@ function Click-Element([IntPtr]$Window, $Element) {
 }
 
 function Combo([IntPtr]$Window, [string]$Name, [int]$Index) {
-    $null = Wait-For "the $Name combo box" {
-        $candidate = Find-Typed $Window $Name $comboType
-        if ($candidate -and (Test-Shown $candidate) -and $candidate.Current.IsEnabled) { $candidate }
+    $control = Wait-For "the $Name combo box" {
+        $handle = [ArcForgeExtractionReplay]::GetDlgItem($Window, $comboIds[$Name])
+        if ($handle -eq [IntPtr]::Zero) { return }
+        $candidate = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+        if ($candidate -and $candidate.Current.ControlType -eq $comboType -and
+            (Test-Shown $candidate) -and $candidate.Current.IsEnabled) { $candidate }
     }
-    $null = Move-FocusTo $app.Id @($Name) -Maximum 65
-    Press 'Alt+Down'
+    if (-not $Step.Contains('observed_controls')) { $Step.observed_controls = [ordered]@{} }
+    $Step.observed_controls[$Name] = $control.Current.Name
+    Click-Element $Window $control
+    $menu = $control.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+    if ($menu.Current.ExpandCollapseState -ne [System.Windows.Automation.ExpandCollapseState]::Expanded) {
+        Press 'Alt+Down'
+    }
+    $null = Wait-For "the expanded $Name list" {
+        $menu.Current.ExpandCollapseState -eq [System.Windows.Automation.ExpandCollapseState]::Expanded
+    }
     Press 'Home'
     for ($i = 0; $i -lt $Index; $i++) { Press 'Down' }
     Press 'Enter'
@@ -177,7 +198,17 @@ function Replay([string]$Case, $Step) {
             $Step.stage = 'make independent choices in the conflict review'
             $review = Wait-Dialog @('Cancel') 'Existing items'
             $null = Fixture 'verify-canceled-review' $directory $Case $manifest.archive_sha256
-            if ($manifest.folder_policy -eq 'ask') { Choose-Conflict $review 'Reports' 1 }
+            if ($manifest.folder_policy -eq 'ask') {
+                Choose-Conflict $review 'Reports' 1
+                Save-Frame '02-folder-conflict-review' $review
+                Activate 'Extract'
+                $review = Wait-For 'the file decisions after choosing Merge for the folder' {
+                    $foreground = [ArcForgeDesktop]::GetForegroundWindow()
+                    if ($foreground -ne [IntPtr]::Zero -and [ArcForgeDesktop]::ProcessOf($foreground) -eq $app.Id -and
+                        (Find-Named $foreground 'Reports/Older.txt')) { $foreground }
+                }
+                $Step.before_file_decisions = Fixture 'verify-canceled-review' $directory $Case $manifest.archive_sha256
+            }
             Choose-Conflict $review 'Reports/Older.txt' 1
             Choose-Conflict $review 'Reports/Newer.txt' 3
             Save-Frame '02-conflict-review' $review
