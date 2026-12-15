@@ -903,11 +903,22 @@ func replayVoiceOverCaptions(_ executable: URL, fixture: URL, output: URL, envir
         guard let node = find(name, role) else { throw ProbeError(description: "\(name) disappeared") }
         let location = try point(node)
         try require(session.frame.contains(location), "\(name) is outside the visible workspace")
-        CGWarpMouseCursorPosition(location)
-        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: location, mouseButton: .left)?
-            .post(tap: .cghidEventTap)
-        pause(0.4)
-        voiceOverKey(96, shift: true, function: true) // VO-Shift-F5 moves its cursor to the pointer.
+        // The system Item Chooser goes directly to the control, even when
+        // the VO cursor remains in an interactive outline group.
+        let spelling: [Character: CGKeyCode] = [
+            "c": 8, "h": 4, "e": 14, "k": 40, "s": 1, "u": 32, "m": 46,
+            "l": 37, "o": 31, "a": 0, "d": 2, " ": 49, "f": 3,
+        ]
+        let query = name.hasPrefix("Checksum") ? "checksum" : "load full"
+        voiceOverKey(34) // VO-I.
+        pause(0.8)
+        try shoot("item-chooser-\(query.replacingOccurrences(of: " ", with: "-"))-open")
+        for letter in query {
+            guard let code = spelling[letter] else { throw ProbeError(description: "No key code for \(letter)") }
+            press(code)
+        }
+        try shoot("item-chooser-\(query.replacingOccurrences(of: " ", with: "-"))-filtered")
+        press(36)
         pause(0.7)
     }
     func checksumValue() -> String {
