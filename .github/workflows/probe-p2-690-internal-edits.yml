@@ -27,11 +27,13 @@ jobs:
       - name: Build and identify the candidate
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          cargo build --locked -p arcforge
+          cargo build --locked -p arcforge -p arcforge-alert-gtk
           mkdir "$RUNNER_TEMP/candidate"
-          cp target/debug/arcforge "$RUNNER_TEMP/candidate/"
+          cp target/debug/{arcforge,arcforge-alert-gtk} "$RUNNER_TEMP/candidate/"
+          install -D -m 644 assets/brand/org.stokaro.arcforge.desktop \
+            "$RUNNER_TEMP/candidate/share/applications/org.stokaro.arcforge.desktop"
           cd "$RUNNER_TEMP/candidate"
-          sha256sum arcforge > arcforge.sha256
+          sha256sum arcforge arcforge-alert-gtk share/applications/org.stokaro.arcforge.desktop > candidate.sha256
           printf '%s\n' "$GITHUB_SHA" > source-commit
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -76,8 +78,8 @@ jobs:
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name internal-archive-edits-linux-candidate --dir "$dist"
           cd "$dist"
           test "$(cat source-commit)" = "$GITHUB_SHA"
-          sha256sum --check arcforge.sha256
-          chmod +x arcforge
+          sha256sum --check candidate.sha256
+          chmod +x arcforge arcforge-alert-gtk
           printf 'ARCFORGE_PROBE_APP=%s\n' "$dist/arcforge" >> "$GITHUB_ENV"
       - name: Drag, create a folder, and verify Save As
         run: |
