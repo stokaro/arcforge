@@ -53,3 +53,13 @@ are screen regions of the native dialog over the workspace.
 | Compressed Note.tgz | Refused the gzip stream because it holds no TAR | [Alert](macos-15/light/21-gzip-stream-refused-light.png) |
 | Packed Notes.tar.bz2 | Refused and identified the bzip2 stream | [Alert](macos-15/light/22-bzip2-tar-refused-light.png) |
 | Packed Data.zip | Refused and identified the 7-Zip content | [Alert](macos-15/light/23-seven-zip-refused-light.png) |
+
+## First open and source attributes
+
+The [updated light and dark replay](https://github.com/stokaro/arcforge/actions/runs/49548782852/artifacts/16883654101)
+used package source `7fd3fd2460f5`, the CI merge of PR head `c203dedcf`, on
+macOS 15.8.3 (24H241) at 1×. It opened the synthetic ZIP through Launch
+Services, previewed `Captions.txt` in a separate window, and extracted four
+entries in both appearances. The archive digests matched before and after
+the replay, and opening a clean ZIP added no quarantine attribute. The artifact includes
+the new light and dark preview captures and the attribute observations.

@@ -97,6 +97,18 @@ still requires Allow. The [saved archive after relaunch](macos-15/07-recent-afte
 shows the renamed entry on the same macOS 15.8.3, Apple silicon, 1× setup.
 The development package and driver are from `af11377527fb`.
 
+The [read-only bookmark replay](https://github.com/stokaro/arcforge/actions/runs/49548782852/artifacts/16884319382)
+used package source `7fd3fd2460f5`, the CI merge of PR head `c203dedcf`.
+Open Recent reopened the original ZIP without a question. Save asked for
+permission on the exact file when ArcForge lacked write access. Cancel kept
+the original bytes and the staged rename. A second Save with Allow published
+the verified ZIP, which opened again after relaunch. Replacing it with an
+identical ZIP still required permission.
+
+The [Save permission sheet](macos-15/09-save-file-access.png) is a 1,024 × 713
+pixel screen region with the native menu bar and sheet visible on the same
+macOS 15.8.3, Apple silicon, 1× light setup.
+
 ## Finder Quick Look
 
 The [Finder replay](https://github.com/stokaro/arcforge/actions/runs/49530609150/artifacts/16873581605)
