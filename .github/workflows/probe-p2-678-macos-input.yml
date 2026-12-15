@@ -92,6 +92,7 @@ jobs:
           name: macos-${{ matrix.scenario }}-replay
           path: |
             ${{ runner.temp }}/arcforge-dead-key/results/*.png
+            ${{ runner.temp }}/arcforge-dead-key/results/*.mov
             ${{ runner.temp }}/arcforge-dead-key/results/*.json
             ${{ runner.temp }}/arcforge-dead-key/results/environment.txt
           if-no-files-found: warn

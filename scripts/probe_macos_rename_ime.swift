@@ -920,6 +920,165 @@ func replayVoiceOverCaptions(_ executable: URL, fixture: URL, output: URL, envir
     func checksumValue() -> String {
         find("Checksum algorithm", "AXPopUpButton").flatMap { attribute($0, "AXValue") as? String } ?? ""
     }
+    func captureChecksAndPreviews(_ pass: String) throws {
+        try select("readme.txt")
+        guard let information = find("Information", "AXRadioButton") else {
+            throw ProbeError(description: "The workspace does not expose the Information tab")
+        }
+        try click(point(information))
+        if checksumValue() != "CRC32" {
+            try moveVoiceOverCursor("Checksum algorithm", "AXPopUpButton")
+            voiceOverKey(49)
+            pause(0.7)
+            press(126)
+            press(126)
+            press(36)
+            try session.wait("The checksum picker did not reset to CRC32") { checksumValue() == "CRC32" }
+        }
+        report["stage"] = "\(pass): capture both checksum values and the native popup"
+        try moveVoiceOverCursor("Checksum algorithm", "AXPopUpButton")
+        try shoot("\(pass)-03-crc32-button")
+        for attempt in 1...2 where checksumValue() != "SHA-256" {
+            voiceOverKey(49)
+            pause(0.7)
+            try shoot("\(pass)-04-menu-\(attempt)")
+            for index in 0..<attempt {
+                press(125) // Down moves through CRC32 and SHA-256.
+                try shoot("\(pass)-05-menu-\(attempt)-down-\(index + 1)")
+            }
+            press(36)
+            pause(0.5)
+        }
+        try session.wait("Return did not choose SHA-256") { checksumValue() == "SHA-256" }
+        try shoot("\(pass)-06-sha256-button")
+        report["\(pass)_checksum_selected"] = checksumValue()
+
+        report["stage"] = "\(pass): capture the actual preview announcement three times"
+        guard let overview = find("Overview", "AXRadioButton") else {
+            throw ProbeError(description: "The workspace does not expose the Overview tab")
+        }
+        try click(point(overview))
+        for attempt in 1...3 {
+            try select("readme.txt")
+            try select("large.txt")
+            // A row selection leaves VoiceOver interacting with the native
+            // outline. Exit that interaction before routing to the egui button.
+            voiceOverKey(126, shift: true)
+            pause(0.8)
+            try moveVoiceOverCursor("Load Full Preview", "AXButton")
+            pause(4)
+            try shoot("\(pass)-preview-\(attempt)-before")
+            let recording = Process()
+            let movie = output.appendingPathComponent("\(pass)-preview-\(attempt).mov")
+            recording.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+            recording.arguments = ["-x", "-D", "1", "-v", "-V", "7", movie.path]
+            try recording.run()
+            defer {
+                if recording.isRunning {
+                    recording.terminate()
+                    recording.waitUntilExit()
+                }
+            }
+            pause(0.7)
+            var started = Date()
+            voiceOverKey(49)
+            let activationDeadline = Date().addingTimeInterval(1)
+            while find("Load Full Preview", "AXButton") != nil && Date() < activationDeadline {
+                pause(0.1)
+            }
+            if find("Load Full Preview", "AXButton") != nil {
+                // Check the announcement independently if VoiceOver cannot
+                // activate the button. The report keeps this trial distinct.
+                try shoot("\(pass)-preview-\(attempt)-voiceover-activation-failed")
+                guard let load = find("Load Full Preview", "AXButton") else {
+                    throw ProbeError(description: "The preview action disappeared before pointer activation")
+                }
+                report["\(pass)_preview_\(attempt)_activation"] = "pointer after VO-Space did not activate"
+                started = Date()
+                try click(point(load))
+            } else {
+                report["\(pass)_preview_\(attempt)_activation"] = "VO-Space"
+            }
+            var sample = 1
+            while Date().timeIntervalSince(started) < 5 {
+                let elapsed = Int(1000 * Date().timeIntervalSince(started))
+                try shoot(String(format: "\(pass)-preview-%d-frame-%02d-%04d-ms", attempt, sample, elapsed))
+                sample += 1
+                pause(0.3)
+            }
+            try session.wait("Load Full Preview was not activated") {
+                find("Load Full Preview", "AXButton") == nil && session.rowSelected("large.txt")
+            }
+            try session.wait("The screen recording did not finish", 4) { !recording.isRunning }
+            let movieBytes = try? movie.resourceValues(forKeys: [.fileSizeKey]).fileSize
+            report["\(pass)_preview_\(attempt)_video"] = [
+                "status": Int(recording.terminationStatus), "size": movieBytes ?? 0,
+            ]
+            report["\(pass)_preview_\(attempt)_frames"] = sample - 1
+            try save()
+        }
+
+    }
+
+    func chooseLowVerbosity() throws {
+        let bundleID = "com.apple.VoiceOverUtility"
+        let utility = URL(fileURLWithPath: "/System/Applications/Utilities/VoiceOver Utility.app")
+        try require(NSWorkspace.shared.open(utility), "Could not open VoiceOver Utility")
+        var app: NSRunningApplication?
+        try session.wait("VoiceOver Utility did not open") {
+            app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first
+            return app != nil
+        }
+        guard let app else { throw ProbeError(description: "VoiceOver Utility disappeared") }
+        let root = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(root, 1)
+        func nodes() -> [AXUIElement] {
+            (attribute(root, "AXWindows") as? [AXUIElement] ?? []).flatMap(descendants)
+        }
+        func semanticName(_ node: AXUIElement) -> [String] {
+            ["AXTitle", "AXDescription", "AXValue"].compactMap { attribute(node, $0) as? String }
+        }
+        func item(_ title: String) -> AXUIElement? {
+            nodes().first { semanticName($0).contains(title) && (try? point($0)) != nil }
+        }
+        try session.wait("VoiceOver Utility did not expose the Verbosity category") { item("Verbosity") != nil }
+        guard let category = item("Verbosity") else { throw ProbeError(description: "Verbosity category disappeared") }
+        try click(point(category))
+        pause(0.7)
+        if let speech = item("Speech") { try click(point(speech)) }
+        func verbosity() -> AXUIElement? {
+            nodes().first { node in
+                attribute(node, "AXRole") as? String == "AXPopUpButton"
+                    && semanticName(node).contains { ["High", "Medium", "Low"].contains($0) }
+            }
+        }
+        try shoot("verbosity-utility")
+        try session.wait("VoiceOver Utility did not expose its speech verbosity picker") { verbosity() != nil }
+        guard let picker = verbosity() else { throw ProbeError(description: "Speech verbosity picker disappeared") }
+        report["normal_speech_verbosity"] = attribute(picker, "AXValue") as? String ?? "unknown"
+        if !semanticName(picker).contains("Low") {
+            try click(point(picker))
+            func lowItem() -> AXUIElement? {
+                (descendants(picker) + nodes()).first { node in
+                    attribute(node, "AXRole") as? String == "AXMenuItem" && semanticName(node).contains("Low")
+                }
+            }
+            try session.wait("The speech verbosity menu did not offer Low") { lowItem() != nil }
+            guard let low = lowItem() else { throw ProbeError(description: "Low verbosity disappeared") }
+            try click(point(low))
+        }
+        try session.wait("Speech verbosity did not change to Low") {
+            verbosity().map { semanticName($0).contains("Low") } == true
+        }
+        try shoot("verbosity-low-confirmed")
+        report["low_speech_verbosity"] = "Low"
+        _ = app.terminate()
+        _ = NSRunningApplication(processIdentifier: session.process.processIdentifier)?.activate()
+        try session.wait("ArcForge did not regain the foreground after VoiceOver Utility") {
+            NSWorkspace.shared.frontmostApplication?.processIdentifier == session.process.processIdentifier
+        }
+    }
+
     var startedVoiceOver = false
     defer {
         if startedVoiceOver && voiceOverProcess() != nil {
@@ -950,71 +1109,10 @@ func replayVoiceOverCaptions(_ executable: URL, fixture: URL, output: URL, envir
         pause(1)
         try shoot("02-voiceover-after-caption-toggle")
 
-        report["stage"] = "capture both checksum values and the native popup"
-        try moveVoiceOverCursor("Checksum algorithm", "AXPopUpButton")
-        try shoot("03-crc32-button")
-        for attempt in 1...2 where checksumValue() != "SHA-256" {
-            voiceOverKey(49)
-            pause(0.7)
-            try shoot("04-menu-\(attempt)")
-            for index in 0..<attempt {
-                press(125) // Down moves through CRC32 and SHA-256.
-                try shoot("05-menu-\(attempt)-down-\(index + 1)")
-            }
-            press(36)
-            pause(0.5)
-        }
-        try session.wait("Return did not choose SHA-256") { checksumValue() == "SHA-256" }
-        try shoot("06-sha256-button")
-        report["checksum_selected"] = checksumValue()
-
-        report["stage"] = "capture the actual preview announcement three times"
-        guard let overview = find("Overview", "AXRadioButton") else {
-            throw ProbeError(description: "The workspace does not expose the Overview tab")
-        }
-        try click(point(overview))
-        for attempt in 1...3 {
-            try select("readme.txt")
-            try select("large.txt")
-            // A row selection leaves VoiceOver interacting with the native
-            // outline. Exit that interaction before routing to the egui button.
-            voiceOverKey(126, shift: true)
-            pause(0.8)
-            try moveVoiceOverCursor("Load Full Preview", "AXButton")
-            pause(4)
-            try shoot("preview-\(attempt)-before")
-            var started = Date()
-            voiceOverKey(49)
-            let activationDeadline = Date().addingTimeInterval(1)
-            while find("Load Full Preview", "AXButton") != nil && Date() < activationDeadline {
-                pause(0.1)
-            }
-            if find("Load Full Preview", "AXButton") != nil {
-                // Check the announcement independently if VoiceOver cannot
-                // activate the button. The report keeps this trial distinct.
-                try shoot("preview-\(attempt)-voiceover-activation-failed")
-                guard let load = find("Load Full Preview", "AXButton") else {
-                    throw ProbeError(description: "The preview action disappeared before pointer activation")
-                }
-                report["preview_\(attempt)_activation"] = "pointer after VO-Space did not activate"
-                started = Date()
-                try click(point(load))
-            } else {
-                report["preview_\(attempt)_activation"] = "VO-Space"
-            }
-            var sample = 1
-            while Date().timeIntervalSince(started) < 5 {
-                let elapsed = Int(1000 * Date().timeIntervalSince(started))
-                try shoot(String(format: "preview-%d-frame-%02d-%04d-ms", attempt, sample, elapsed))
-                sample += 1
-                pause(0.3)
-            }
-            try session.wait("Load Full Preview was not activated") {
-                find("Load Full Preview", "AXButton") == nil && session.rowSelected("large.txt")
-            }
-            report["preview_\(attempt)_frames"] = sample - 1
-            try save()
-        }
+        try captureChecksAndPreviews("normal")
+        report["stage"] = "select low speech verbosity in VoiceOver Utility"
+        try chooseLowVerbosity()
+        try captureChecksAndPreviews("low")
 
         report["stage"] = "capture the offered rotor lists"
         voiceOverKey(32) // VO-U.
