@@ -76,12 +76,12 @@ def generate(output):
                               "minimum_separation": 22, "source_size": [8000, 6000]})
             path = temp / UNSUPPORTED
             source.write_bytes(artwork(POSITIONS[len(FORMATS) + 1]))
-            try:
-                run([convert, str(source), "-strip", str(path)])
-            except subprocess.CalledProcessError:
+            attempt = subprocess.run([convert, str(source), "-strip", str(path)], capture_output=True, timeout=60)
+            data = path.read_bytes() if attempt.returncode == 0 and path.is_file() else b""
+            if data[4:12] != b"ftypavif":
                 run([ffmpeg, "-nostdin", "-v", "error", "-y", "-i", str(source), "-frames:v", "1",
                      "-c:v", "libaom-av1", "-still-picture", "1", "-pix_fmt", "yuv420p", str(path)])
-            data = path.read_bytes()
+                data = path.read_bytes()
             if data[4:12] != b"ftypavif":
                 raise ValueError("The unsupported fixture is not an AVIF file.")
             archive.writestr(entry(UNSUPPORTED, ZIP_STORED), data)
