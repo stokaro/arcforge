@@ -69,16 +69,22 @@ corner colors, window geometry, backing scale, fixture, and product in
 `report.json`.
 
 The rehearsal used development packages from `c3f4ffbd2ddf` and observer
-`967076a82` on macOS 26.7.3 (25G342) ARM64. Each edition browsed a ZIP with an
+`cfaae79f4` on macOS 26.7.3 (25G342) ARM64. Each edition browsed a ZIP with an
 expanded Documents folder and an image in the inspector, then opened a separate
-text preview. Unpacker Free previewed `Captions.txt`, selected `Route.txt` from
+text preview. Paid ArcForge picked `Overview.txt` and `Palette.txt` in the
+system open panel, showed both entries in the ZIP review, and created
+`Design Brief.zip` through the system Save panel. The destination stayed empty
+until Save. An independent ZIP reader verified the two names, payloads, and CRCs.
+The input directory, source files, and open sample ZIP stayed unchanged.
+
+Unpacker Free previewed `Captions.txt`, selected `Route.txt` from
 `Field Notes.tar.gz`, used the system destination panel, and captured the
 extraction options and completion. Before confirming extraction, the output
 folder was empty. Afterward, it contained only `Route.txt` with the original
-bytes. Both products preserved their ZIPs, and Unpacker Free preserved its
-TAR.GZ. The workspace stayed at 1440 × 900 points on a 2× display.
-[Paid ArcForge originals and exports](https://github.com/stokaro/arcforge/actions/runs/49616558197/artifacts/16916236695) ·
-[Unpacker Free originals and exports](https://github.com/stokaro/arcforge/actions/runs/49616558197/artifacts/16917750737).
+bytes. Unpacker Free preserved its ZIP and TAR.GZ. The workspace stayed at
+1440 × 900 points on a 2× display.
+[Paid ArcForge originals and exports](https://github.com/stokaro/arcforge/actions/runs/49620658007/artifacts/16917654908) ·
+[Unpacker Free originals and exports](https://github.com/stokaro/arcforge/actions/runs/49620658007/artifacts/16917929631).
 
 Before submission, complete the remaining paid-product scenes and repeat the
 capture with the signed candidates.
