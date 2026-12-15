@@ -11737,6 +11737,16 @@ fn entry_name(workspace: &ArchiveWorkspace, id: EntryId) -> String {
 
 #[test]
 fn dragging_a_row_onto_a_folder_row_stages_the_move() {
+    assert_drag_drop_release(false, true);
+}
+
+#[test]
+fn drag_release_before_pointer_exit_uses_the_release_target() {
+    assert_drag_drop_release(true, true);
+    assert_drag_drop_release(true, false);
+}
+
+fn assert_drag_drop_release(pointer_leaves: bool, release_inside: bool) {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
     configure_style(&context);
@@ -11785,21 +11795,32 @@ fn dragging_a_row_onto_a_folder_row_stages_the_move() {
         1,
         "the dragged row is selected"
     );
-    send(
-        &mut workspace,
-        vec![egui::Event::PointerButton {
-            pos: target,
-            button: egui::PointerButton::Primary,
-            pressed: false,
-            modifiers: egui::Modifiers::NONE,
-        }],
-    );
+    let release = if release_inside {
+        target
+    } else {
+        egui::pos2(size.x + 1.0, target.y)
+    };
+    let mut events = vec![egui::Event::PointerButton {
+        pos: release,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::NONE,
+    }];
+    if pointer_leaves {
+        events.push(egui::Event::PointerGone);
+    }
+    send(&mut workspace, events);
     send(&mut workspace, vec![]);
     finish_job(&mut workspace);
     assert!(workspace.error.is_none(), "{:?}", workspace.error);
     assert!(!egui::DragAndDrop::has_any_payload(&context));
-    assert_eq!(entry_name(&workspace, 0), "Archive/notes.txt");
-    assert!(workspace.toolbar_state().can_undo);
+    let expected = if release_inside {
+        "Archive/notes.txt"
+    } else {
+        "notes.txt"
+    };
+    assert_eq!(entry_name(&workspace, 0), expected);
+    assert_eq!(workspace.toolbar_state().can_undo, release_inside);
 }
 
 #[test]

@@ -314,10 +314,16 @@ impl ArchiveWorkspace {
     /// inside it: below the last row the empty space takes the drop.
     pub(super) fn drop_hovered(&self, response: &egui::Response, folder: &str) -> bool {
         let copy = copy_modifier(&response.ctx);
-        response
-            .ctx
-            .pointer_latest_pos()
-            .is_some_and(|pointer| response.interact_rect.contains(pointer))
+        let pointer = response.ctx.input(|input| {
+            if input.pointer.button_released(egui::PointerButton::Primary) {
+                // PointerGone can arrive in the same frame as the release.
+                // The hit test preserves the interaction position for that frame.
+                input.pointer.interact_pos()
+            } else {
+                input.pointer.latest_pos()
+            }
+        });
+        pointer.is_some_and(|pointer| response.interact_rect.contains(pointer))
             && response
                 .dnd_hover_payload::<MovePayload>()
                 .is_some_and(|payload| self.accepts(&payload, folder, copy))
