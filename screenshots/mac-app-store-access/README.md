@@ -159,6 +159,19 @@ unchanged.
 | Relaunched workspace lists the pinned folder's ZIP | [Listed after restart](macos-15/11-folder-listed-after-restart.png) |
 | ZIP opens from Files after relaunch | [Opened from the bookmark](macos-15/12-pinned-zip-opened.png) |
 
+A second [Files replay](https://github.com/stokaro/arcforge/actions/runs/49655177549)
+used the universal development package `e78f77dca328` with observer
+`36b94f3a6` on [macOS 15.8.3 on Intel](https://github.com/stokaro/arcforge/actions/runs/49655177549/artifacts/16934496856),
+[macOS 15.8.3 on Apple silicon](https://github.com/stokaro/arcforge/actions/runs/49655177549/artifacts/16934875630)
+and [macOS 26.7.3 on Apple silicon](https://github.com/stokaro/arcforge/actions/runs/49655177549/artifacts/16934811464).
+After restart the observer added `Incoming Notes.zip`, renamed it to
+`Revised Notes.zip`, then removed it while the app remained idle. Files
+reflected each change without a manual refresh or another access request.
+The [Intel window after the rename](macos-15/34-watched-folder.png)
+shows both archives. It includes the native title bar in light appearance
+on a 1,920 × 1,080 point display at 1× (24H241). The observer finally opened
+the original ZIP and verified its unchanged bytes.
+
 ## Open With and Finder reveal
 
 The [native handoff replay](https://github.com/stokaro/arcforge/actions/runs/49591815987/artifacts/16904294974)
